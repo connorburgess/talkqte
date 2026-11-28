@@ -75,6 +75,7 @@ mod dev_user_name;
 pub mod dictation;
 pub mod engine;
 mod export_file;
+pub mod fireflies;
 pub mod gemini_api;
 pub mod granola;
 #[cfg(all(

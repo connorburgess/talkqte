@@ -1,0 +1,282 @@
+use super::*;
+use std::collections::VecDeque;
+
+struct Fake {
+    replies: VecDeque<Result<Reply, Error>>,
+    requests: Vec<Value>,
+    retire_on_call: Option<(usize, Retirement)>,
+}
+impl Transport for Fake {
+    fn post(&mut self, _: &ApiKey, request: &Value) -> Result<Reply, Error> {
+        self.requests.push(request.clone());
+        if let Some((call, retirement)) = &self.retire_on_call {
+            if *call == self.requests.len() {
+                retirement.retire();
+            }
+        }
+        self.replies
+            .pop_front()
+            .expect("unexpected network request")
+    }
+}
+fn reply(body: Value) -> Result<Reply, Error> {
+    Ok(Reply {
+        status: 200,
+        retry_after_seconds: None,
+        reset_seconds: None,
+        body: serde_json::to_vec(&body).unwrap(),
+    })
+}
+fn meeting(id: &str) -> Value {
+    json!({"id":id,"title":"Fictional lunar garden review","date":1767225600000_f64,
+        "dateString":"2026-01-01T00:00:00.000Z","is_live":false,
+        "sentences":[{"index":0,"speaker_id":0,"speaker_name":"River","text":"Use the blue planter.","raw_text":"Use the blue planter.","start_time":0.0,"end_time":2.0}],
+        "speakers":[{"id":0,"name":"River"}],"summary":{"overview":"A fictional planter decision.","action_items":"River will check the planter."},
+        "meeting_info":{"summary_status":"processed"}})
+}
+fn adapter(responses: Vec<Result<Reply, Error>>, selection: Selection) -> Adapter<Fake> {
+    let mut replies = VecDeque::from([reply(
+        json!({"data":{"user":{"user_id":"fictional-account"}}}),
+    )]);
+    replies.extend(responses);
+    Adapter::connect(
+        Fake {
+            replies,
+            requests: vec![],
+            retire_on_call: None,
+        },
+        ApiKey::new("fictional-key".into()).unwrap(),
+        selection,
+        Retirement::default(),
+        1000,
+    )
+    .unwrap()
+}
+fn page(items: Vec<Value>) -> Result<Reply, Error> {
+    reply(json!({"data":{"transcripts":items}}))
+}
+
+#[test]
+fn full_content_keeps_source_creation_distinct_from_unknown_meeting_date() {
+    let mut source = meeting("garden-1");
+    let complete = "Fictional context. ".repeat(1000);
+    source["sentences"][0]["text"] = json!(complete);
+    let mut adapter = adapter(vec![page(vec![source])], Selection::AllAccessibleMeetings);
+    let result = adapter.page(None, 12345).unwrap();
+    let record = &result.meetings[0];
+    assert_eq!(record.provider_created_at_ms, Some(1767225600000));
+    assert_eq!(record.meeting_date, None);
+    assert_eq!(record.meeting_timezone, None);
+    assert_eq!(record.provider_updated_at_ms, None);
+    assert_eq!(record.content["sentences"][0]["text"], complete);
+    assert_eq!(record.content["sentences"][0]["speaker_name"], "River");
+    assert!(result.next.is_none());
+    assert!(!result.coverage.is_empty());
+    assert_eq!(
+        adapter.transport.requests[1]["variables"]["mine"],
+        Value::Null
+    );
+    assert!(adapter
+        .transport
+        .requests
+        .iter()
+        .all(|r| !r.to_string().contains("fictional-key")));
+}
+
+#[test]
+fn offset_resume_is_bound_to_account_and_selection() {
+    let rows = (0..PAGE_SIZE)
+        .map(|n| meeting(&format!("garden-{n}")))
+        .collect();
+    let mut adapter = adapter(vec![page(rows), page(vec![])], Selection::OwnedMeetings);
+    let next = adapter.page(None, 0).unwrap().next.unwrap();
+    assert_eq!(next.skip, PAGE_SIZE as u32);
+    assert_eq!(adapter.transport.requests[1]["variables"]["mine"], true);
+    let mut foreign = next.clone();
+    foreign.scope.account_id = "other-fictional-account".into();
+    assert_eq!(adapter.page(Some(&foreign), 0), Err(Error::WrongScope));
+    foreign.scope = next.scope.clone();
+    foreign.scope.selection = Selection::AllAccessibleMeetings;
+    assert_eq!(adapter.page(Some(&foreign), 0), Err(Error::WrongScope));
+    assert!(adapter.page(Some(&next), 0).unwrap().next.is_none());
+    assert_eq!(adapter.transport.requests.len(), 3);
+    assert_eq!(
+        adapter.transport.requests[2]["variables"]["skip"],
+        PAGE_SIZE
+    );
+}
+
+#[test]
+fn daily_rate_limit_is_not_shortened_and_epoch_is_not_seconds() {
+    let limited = Ok(Reply {
+        status: 429,
+        retry_after_seconds: Some(86_400),
+        reset_seconds: Some(30),
+        body: vec![],
+    });
+    let graphql = reply(
+        json!({"errors":[{"extensions":{"code":"too_many_requests","metadata":{"retryAfter":90_000_000}}}]}),
+    );
+    let mut adapter = adapter(vec![limited, graphql], Selection::AllAccessibleMeetings);
+    assert_eq!(
+        adapter.page(None, 1000),
+        Err(Error::RateLimited {
+            retry_at_ms: 86_401_000
+        })
+    );
+    assert_eq!(
+        adapter.page(None, 2000),
+        Err(Error::RateLimited {
+            retry_at_ms: 86_401_000
+        })
+    );
+    assert_eq!(adapter.transport.requests.len(), 2); // blocked without a request
+    assert_eq!(
+        adapter.page(None, 86_401_000),
+        Err(Error::RateLimited {
+            retry_at_ms: 90_000_000
+        })
+    );
+    assert_eq!(adapter.transport.requests.len(), 3); // no hidden retry
+}
+
+#[test]
+fn partial_graphql_success_never_commits_or_leaks_error_text() {
+    let mut adapter = adapter(
+        vec![reply(
+            json!({"data":{"transcripts":[meeting("garden-1")]},"errors":[{"message":"fictional confidential detail","extensions":{"code":"unknown"}}]}),
+        )],
+        Selection::AllAccessibleMeetings,
+    );
+    let error = adapter.page(None, 0).unwrap_err();
+    assert_eq!(error, Error::InvalidResponse);
+    assert!(!format!("{error:?}").contains("confidential"));
+}
+
+#[test]
+fn authentication_failure_retires_key_and_requires_new_connection() {
+    let mut adapter = adapter(
+        vec![Ok(Reply {
+            status: 401,
+            retry_after_seconds: None,
+            reset_seconds: None,
+            body: vec![],
+        })],
+        Selection::AllAccessibleMeetings,
+    );
+    assert_eq!(adapter.page(None, 0), Err(Error::Authentication));
+    assert!(adapter.key.is_none());
+    assert_eq!(adapter.page(None, 0), Err(Error::Cancelled));
+    assert_eq!(adapter.transport.requests.len(), 2);
+}
+
+#[test]
+fn disconnect_discards_inflight_reply_and_prevents_later_access() {
+    let mut adapter = adapter(
+        vec![page(vec![meeting("garden-1")])],
+        Selection::AllAccessibleMeetings,
+    );
+    adapter.transport.retire_on_call = Some((2, adapter.retirement.clone()));
+    assert_eq!(adapter.page(None, 0), Err(Error::Cancelled));
+    adapter.disconnect();
+    assert!(adapter.key.is_none());
+    assert_eq!(adapter.page(None, 0), Err(Error::Cancelled));
+    assert_eq!(adapter.transport.requests.len(), 2);
+}
+
+#[test]
+fn live_captions_are_not_archived_as_complete_postmeeting_content() {
+    let mut live = meeting("garden-live");
+    live["is_live"] = json!(true);
+    let mut adapter = adapter(
+        vec![page(vec![live, meeting("garden-ended")])],
+        Selection::AllAccessibleMeetings,
+    );
+    let result = adapter.page(None, 0).unwrap();
+    assert_eq!(result.deferred_live_ids, ["garden-live"]);
+    assert_eq!(result.meetings.len(), 1);
+    assert_eq!(result.meetings[0].source_id, "garden-ended");
+}
+
+#[test]
+fn unknown_dates_and_unavailable_components_are_preserved_honestly() {
+    let mut source = meeting("garden-1");
+    source["date"] = Value::Null;
+    source["dateString"] = Value::Null;
+    source["summary"] = Value::Null;
+    let mut adapter = adapter(vec![page(vec![source])], Selection::AllAccessibleMeetings);
+    let record = adapter.page(None, 999999).unwrap().meetings.remove(0);
+    assert_eq!(record.provider_created_at_ms, None);
+    assert_eq!(record.meeting_date, None);
+    assert!(record
+        .coverage
+        .iter()
+        .any(|s| s.contains("summary unavailable")));
+}
+
+#[test]
+fn refresh_keeps_stable_ids_and_detectable_edits_without_inventing_revision() {
+    let original = meeting("garden-1");
+    let mut edited = original.clone();
+    edited["summary"]["overview"] = json!("Revised fictional planter decision.");
+    let mut adapter = adapter(
+        vec![
+            reply(json!({"data":{"transcript":original}})),
+            reply(json!({"data":{"transcript":edited}})),
+            reply(json!({"data":{"transcript":null}})),
+        ],
+        Selection::AllAccessibleMeetings,
+    );
+    let first = adapter.refresh("garden-1", 10).unwrap().unwrap();
+    let second = adapter.refresh("garden-1", 20).unwrap().unwrap();
+    assert_eq!(first.source_id, second.source_id);
+    assert_ne!(first.content, second.content);
+    assert_eq!(second.provider_updated_at_ms, None);
+    assert!(adapter.refresh("garden-1", 30).unwrap().is_none()); // unavailable, not delete
+}
+
+#[test]
+fn wrong_id_or_scope_cannot_enter_catalog_on_refresh() {
+    let mut all = adapter(
+        vec![reply(json!({"data":{"transcript":meeting("other")}}))],
+        Selection::AllAccessibleMeetings,
+    );
+    assert_eq!(all.refresh("garden-1", 0), Err(Error::WrongScope));
+    let mut own = adapter(vec![], Selection::OwnedMeetings);
+    assert_eq!(own.refresh("garden-1", 0), Err(Error::WrongScope));
+    assert_eq!(own.transport.requests.len(), 1);
+}
+
+#[test]
+fn duplicate_ids_missing_fields_and_oversize_fail_whole_page() {
+    let mut malformed = meeting("garden-2");
+    malformed.as_object_mut().unwrap().remove("sentences");
+    let mut adapter = adapter(
+        vec![
+            page(vec![meeting("garden-1"), meeting("garden-1")]),
+            page(vec![meeting("garden-1"), malformed]),
+            Ok(Reply {
+                status: 200,
+                retry_after_seconds: None,
+                reset_seconds: None,
+                body: vec![b' '; MAX_RESPONSE_BYTES + 1],
+            }),
+        ],
+        Selection::AllAccessibleMeetings,
+    );
+    assert_eq!(adapter.page(None, 0), Err(Error::InvalidResponse));
+    assert_eq!(adapter.page(None, 0), Err(Error::InvalidResponse));
+    assert_eq!(adapter.page(None, 0), Err(Error::TooLarge));
+}
+
+#[test]
+fn offline_recovery_resends_same_checkpoint_without_implicit_retry() {
+    let mut adapter = adapter(
+        vec![Err(Error::Unavailable), page(vec![meeting("garden-1")])],
+        Selection::AllAccessibleMeetings,
+    );
+    assert_eq!(adapter.page(None, 0), Err(Error::Unavailable));
+    assert_eq!(adapter.transport.requests.len(), 2);
+    assert_eq!(adapter.page(None, 5000).unwrap().meetings.len(), 1);
+    assert_eq!(adapter.transport.requests[1], adapter.transport.requests[2]);
+}
