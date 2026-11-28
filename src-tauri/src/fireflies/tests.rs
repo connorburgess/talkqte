@@ -552,3 +552,30 @@ fn thirty_day_catalog_coverage_never_claims_meeting_date_history() {
         .any(|c| c == "last30TranscriptCreationDaysNotMeetingDays"));
     assert_eq!(sync.catalog().entries()[0].source.meeting_date, None);
 }
+
+#[test]
+fn cancelled_request_still_records_provider_quota_deadline_in_catalog() {
+    use crate::integration_catalog::{Catalog, Sync};
+    let dir = TempCatalog::new();
+    let mut adapter = adapter(
+        vec![Ok(Reply {
+            status: 429,
+            retry_after_seconds: Some(86400),
+            reset_seconds: None,
+            body: vec![],
+        })],
+        Selection::OwnedMeetings,
+    );
+    let scope = adapter.catalog_scope();
+    let mut sync = Sync::new(Catalog::open(&dir.0, scope.clone()).unwrap());
+    sync.enable(&scope).unwrap();
+    let ticket = sync.begin(1000).unwrap();
+    adapter.transport.retire_on_call = Some((2, adapter.retirement.clone()));
+    let response = adapter.fetch_ticket(&ticket, 1000);
+    sync.stop(true);
+    assert!(sync.finish(&ticket, response, 1000).is_err());
+    sync.enable(&scope).unwrap();
+    assert_eq!(sync.status().next_attempt_at_ms, Some(86401000));
+    assert!(sync.begin(2000).is_err());
+    assert!(sync.catalog().entries().is_empty());
+}

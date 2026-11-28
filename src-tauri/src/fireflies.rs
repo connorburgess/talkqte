@@ -535,7 +535,8 @@ fn request<T: Transport>(
 ) -> Result<Value, Error> {
     retirement.check()?;
     let result = transport.post(key, &json!({"query": query, "variables": variables}));
-    retirement.check()?;
+    // A request already sent may consume quota even after retirement. Preserve
+    // its fixed rate-limit metadata for Sync::finish; never accept late data.
     let reply = result?;
     if reply.body.len() > MAX_RESPONSE_BYTES {
         return Err(Error::TooLarge);
@@ -617,6 +618,7 @@ fn request<T: Transport>(
             return Err(Error::InvalidResponse);
         }
     }
+    retirement.check()?;
     body.get("data")
         .filter(|v| v.is_object())
         .cloned()
