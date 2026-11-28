@@ -208,6 +208,7 @@ impl<T: Transport> Adapter<T> {
             now_ms,
         )?;
         let account_id = identifier(data.pointer("/user/user_id"))?.to_owned();
+        retirement.check()?;
         Ok(Self {
             transport,
             key: Some(key),
@@ -270,6 +271,7 @@ impl<T: Transport> Adapter<T> {
                 None => return Err(Error::InvalidResponse),
             }
         }
+        self.retirement.check()?;
         Ok(Page {
             scope: self.scope.clone(), meetings, deferred_live_ids,
             next: (items.len() == PAGE_SIZE).then(|| Checkpoint { scope: self.scope.clone(), skip: skip + PAGE_SIZE as u32 }),
@@ -302,7 +304,9 @@ impl<T: Transport> Adapter<T> {
         if item.get("is_live").and_then(Value::as_bool) != Some(false) {
             return Err(Error::Unavailable);
         }
-        map_meeting(item).map(Some)
+        let meeting = map_meeting(item)?;
+        self.retirement.check()?;
+        Ok(Some(meeting))
     }
     fn call(&mut self, query: &str, variables: Value, now_ms: i64) -> Result<Value, Error> {
         self.retirement.check()?;
@@ -357,15 +361,37 @@ fn request<T: Transport>(
         return Err(Error::Forbidden);
     }
     if reply.status == 429 {
-        let seconds = reply
+        let header_deadline = reply
             .retry_after_seconds
-            .or(reply.reset_seconds)
-            .unwrap_or(3600);
-        let wait = i64::try_from(seconds)
-            .unwrap_or(i64::MAX)
-            .saturating_mul(1000);
+            .into_iter()
+            .chain(reply.reset_seconds)
+            .max()
+            .map(|seconds| {
+                now_ms.saturating_add(
+                    i64::try_from(seconds)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(1000),
+                )
+            });
+        let body: Option<Value> = serde_json::from_slice(&reply.body).ok();
+        let body_deadline = body
+            .as_ref()
+            .and_then(|b| b.get("errors"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                e.pointer("/extensions/metadata/retryAfter")
+                    .and_then(Value::as_i64)
+            })
+            .max();
+        let retry_at_ms = header_deadline
+            .into_iter()
+            .chain(body_deadline)
+            .max()
+            .unwrap_or_else(|| now_ms.saturating_add(3_600_000));
         return Err(Error::RateLimited {
-            retry_at_ms: now_ms.saturating_add(wait.max(1000)),
+            retry_at_ms: retry_at_ms.max(now_ms.saturating_add(1000)),
         });
     }
     if reply.status >= 500 {

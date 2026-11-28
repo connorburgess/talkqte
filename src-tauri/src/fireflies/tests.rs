@@ -280,3 +280,47 @@ fn offline_recovery_resends_same_checkpoint_without_implicit_retry() {
     assert_eq!(adapter.page(None, 5000).unwrap().meetings.len(), 1);
     assert_eq!(adapter.transport.requests[1], adapter.transport.requests[2]);
 }
+
+#[test]
+fn rate_limit_uses_body_epoch_when_header_is_missing_or_shorter() {
+    let body = serde_json::to_vec(&json!({"errors":[{"extensions":{"code":"too_many_requests","metadata":{"retryAfter":90_000_000}}}]})).unwrap();
+    for header in [None, Some(30)] {
+        let mut adapter = adapter(
+            vec![Ok(Reply {
+                status: 429,
+                retry_after_seconds: header,
+                reset_seconds: None,
+                body: body.clone(),
+            })],
+            Selection::AllAccessibleMeetings,
+        );
+        assert_eq!(
+            adapter.page(None, 1000),
+            Err(Error::RateLimited {
+                retry_at_ms: 90_000_000
+            })
+        );
+        assert_eq!(
+            adapter.page(None, 5000),
+            Err(Error::RateLimited {
+                retry_at_ms: 90_000_000
+            })
+        );
+        assert_eq!(adapter.transport.requests.len(), 2);
+    }
+}
+
+#[test]
+fn plan_and_missing_object_failures_do_not_claim_deletion() {
+    for (code, expected) in [
+        ("paid_required", Error::PlanRestricted),
+        ("object_not_found", Error::NotFound),
+    ] {
+        let mut adapter = adapter(
+            vec![reply(json!({"errors":[{"extensions":{"code":code}}]}))],
+            Selection::AllAccessibleMeetings,
+        );
+        assert_eq!(adapter.refresh("garden-1", 0), Err(expected));
+        assert!(adapter.key.is_some());
+    }
+}
