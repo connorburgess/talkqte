@@ -225,3 +225,14 @@ lines. A changed/withheld copy revokes the scope. Pause cancels pending effects
 but retains unchanged approval. Request/spend totals persist across these scope
 changes; fresh cited speech is still mandatory for nonquiet decisions. See
 [scope/lifecycle guidance](own-key-cues.md#explicitly-approved-prior-note-snapshots).
+
+### Integration archive boundary (not activated)
+
+`integration_catalog.rs` owns a separate full-source store and opt-in sync state
+machine, with provider/account/workspace/access-scope identity, atomic page
+commits, revision and cancellation fences. No production command opens it and it
+does not project into ContextStore or approve model context. `granola/archive.rs`
+normalizes documented REST payloads offline only. Local summary overlays are
+separate from provider components; generated drafts remain unimplemented. See
+[catalog scope, bounds and acceptance](integration-catalog.md) and the
+[Granola capability review](granola-integration-capabilities.md).
