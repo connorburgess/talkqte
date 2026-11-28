@@ -1,0 +1,1078 @@
+/**
+ * Shared frontend contract and pure helpers aligned with
+ * `src-tauri/src/integration_catalog.rs` (commit 689e81b) and the Fireflies
+ * adapter mapping (commit fafe77a).
+ *
+ * No production native commands or background sync schedulers are activated
+ * yet (`backendActivated` remains false until verified provider bindings and
+ * native coordinator commands ship).
+ */
+
+export type ProviderId = 'granola' | 'fireflies';
+
+export type SyncState =
+  | 'paused'
+  | 'ready'
+  | 'fetching'
+  | 'backoff'
+  | 'reconnectRequired'
+  | 'disconnected'
+  | 'failed';
+
+/** Exact camelCase mirror of `integration_catalog::Scope`. */
+export interface CatalogScope {
+  provider: ProviderId | string;
+  accountId: string;
+  /** Uses accountId only when the provider has no workspace concept. */
+  workspaceId: string;
+  /** Stable adapter selection, including filters and approved access breadth. */
+  accessScope: string;
+}
+
+/** Exact camelCase mirror of `integration_catalog::Component`. */
+export interface CatalogComponent {
+  kind: string;
+  text: string;
+}
+
+/** Exact camelCase mirror of `integration_catalog::SourceRecord`. */
+export interface SourceRecord {
+  sourceId: string;
+  title: string;
+  /** Exact source ISO date or RFC3339 timestamp retaining its supplied offset.
+   * Absent/null means unknown—never providerCreatedAtMs, updated or imported time. */
+  meetingDate?: string | null;
+  dateBasis?: string | null;
+  providerCreatedAtMs?: number | null;
+  providerUpdatedAtMs?: number | null;
+  components: CatalogComponent[];
+  /** Fixed adapter labels for missing/limited content; never server prose. */
+  coverage: string[];
+}
+
+/** Exact camelCase mirror of `integration_catalog::Entry`. */
+export interface CatalogEntry {
+  source: SourceRecord;
+  importedAtMs: number;
+  fetchedAtMs: number;
+  /** Monotonic local content & availability revision (u64). */
+  revision: number;
+  /** False when provider explicitly reported the item unavailable/withdrawn. */
+  available: boolean;
+  /** Optional local summary overlay; provider components remain intact. */
+  localSummary?: string | null;
+  /** Monotonic local summary revision (u64); increments on both edit and revert. */
+  localSummaryRevision: number;
+}
+
+/** Exact camelCase mirror of `integration_catalog::Status`. */
+export interface CatalogSyncStatus {
+  state: SyncState;
+  retainedCount: number;
+  unavailableCount: number;
+  lastScanAtMs?: number | null;
+  nextAttemptAtMs?: number | null;
+  coverage: string[];
+  pagesInScan: number;
+}
+
+/** UI view wrapper pairing a catalog entry with its owning provider and scope. */
+export interface CatalogEntryView {
+  provider: ProviderId;
+  scope: CatalogScope;
+  scopeDisplayLabel: string;
+  entry: CatalogEntry;
+  /** Latest provider scan time from Status.lastScanAtMs; kept strictly separate
+   * from per-entry entry.fetchedAtMs so aged-out rolling-window items are never
+   * mislabeled as refreshed or confirmed by a newer scan. */
+  providerLastScanAtMs?: number | null;
+  /** Optional UI-side indicator when a newer source revision arrived while a local edit existed. */
+  providerSummaryUpdatedSinceLocalEdit?: boolean;
+}
+
+/** UI view wrapper pairing provider connection metadata with backend `Status`. */
+export interface IntegrationProviderSnapshot {
+  provider: ProviderId;
+  displayName: string;
+  authKind: 'oauth_mcp' | 'api_key';
+  authLabel: string;
+  bindingLabel: string | null;
+  bindingVerified: boolean;
+  accessScope: string;
+  accessScopeOptions?: { value: string; label: string; detail: string }[];
+  timeWindowLabel: string;
+  transcriptEntitlement: 'available' | 'planLimited' | 'unknown';
+  transcriptEntitlementDetail: string;
+  autoSyncOptIn: boolean;
+  status: CatalogSyncStatus;
+  scanCounts?: {
+    newlyImported: number;
+    updated: number;
+    unchanged: number;
+  };
+  rateLimitNote: string;
+  manualExportNote?: string;
+}
+
+export interface DecodedComponent {
+  kind: string;
+  label: string;
+  role:
+    | 'transcript'
+    | 'summary'
+    | 'privateNotes'
+    | 'speakers'
+    | 'meetingInfo'
+    | 'other';
+  /** Validated display text, or null if structured JSON failed validation. */
+  displayText: string | null;
+  structured: boolean;
+  validated: boolean;
+  lineCount?: number;
+  charCount: number;
+  validationError?: string;
+}
+
+export interface MeetingDateDisplay {
+  known: boolean;
+  /** Primary display text (ISO string with offset when known, or explicit unknown copy). */
+  primaryLabel: string;
+  /** YYYY-MM-DD prefix strictly from known `meetingDate` for date-range filtering; null when unknown. */
+  isoDateOnly: string | null;
+  basisLabel: string | null;
+}
+
+export interface ResolvedSummaryState {
+  activeKind: 'localEdited' | 'providerOriginal' | 'none';
+  activeText: string;
+  providerOriginalText: string | null;
+  providerOriginalStructured: boolean;
+  sourceRevision: number;
+  localSummaryRevision: number;
+}
+
+export type RegenerationEligibility =
+  | {
+      eligible: true;
+      transcriptLineCount: number;
+      transcriptCharCount: number;
+    }
+  | {
+      eligible: false;
+      reason:
+        | 'unavailableEntry'
+        | 'planLimited'
+        | 'missingTranscript'
+        | 'unvalidatedTranscript';
+      message: string;
+    };
+
+export interface CatalogLibraryFilter {
+  query: string;
+  provider: 'all' | ProviderId;
+  transcript:
+    'all' | 'hasTranscript' | 'missingTranscript' | 'unconfirmedRetained';
+  availability: 'all' | 'available' | 'unavailable';
+  fromDate: string;
+  toDate: string;
+  includeUnknownDates: boolean;
+}
+
+export type SummaryEditResult =
+  | { ok: true; entry: CatalogEntry }
+  | { ok: false; error: 'conflict' | 'empty'; message: string };
+
+/** Human-readable explanations for fixed backend and adapter coverage codes. */
+const COVERAGE_LABELS: Record<string, string> = {
+  // Shared catalog codes (integration_catalog.rs)
+  retainedComponentsNotConfirmed:
+    'Previously imported component bytes were preserved after a partial provider response; not freshly confirmed.',
+  olderOrUnknownRevision:
+    'An older or unversioned provider response was skipped so a newer local copy was not rolled back.',
+  scanIncomplete:
+    'Scan in progress or stopped before traversal finished; retained items stay available locally.',
+  // Granola coverage codes
+  basicPlan30DayWindow:
+    'Granola Basic returns personal and public notes from the last 30 days only.',
+  transcriptPlanLimited:
+    'Full transcripts require a paid Granola plan; summary and notes are never labeled as transcripts.',
+  workspaceBindingUnverified:
+    'Active Granola workspace binding is not yet verified by the adapter.',
+  // Fireflies adapter codes (fafe77a)
+  accountScoped:
+    'Scoped to your Fireflies account API view (not an implicit workspace/team sync).',
+  noWorkspaceBinding:
+    'Fireflies reviewed schema exposes no stable team/workspace ID; bound to key owner user_id.',
+  offsetScanNotSnapshot:
+    'Offset pagination (10 items/page) is not an atomic snapshot across pages.',
+  accessibleHistoryOnly:
+    'Covers accessible API results only; no complete-history guarantee.',
+  providerCreationDateNotMeetingDate:
+    'Fireflies date is transcript creation time, not meeting start; meeting date and timezone stay unknown.',
+  last30TranscriptCreationDaysNotMeetingDays:
+    'Window covers records created in the last 30 days (not meetings held in the last 30 days); older uploaded recordings can qualify while retained older rows stay intact as the window moves.',
+  noDeletionFeed:
+    'No provider deletion feed; omissions never delete local copies.',
+  appOutputsAndCustomSummarySectionsNotImported:
+    'AI App outputs and custom summary sections are not imported in the first slice.',
+  mediaNotImported: 'Audio and video media files are not imported.',
+  liveRecordsDeferred:
+    'In-progress live recordings are deferred until complete.',
+};
+
+export function describeCoverageCode(code: string): string {
+  return COVERAGE_LABELS[code] ?? `Partial coverage (${code}).`;
+}
+
+export function describeSyncState(state: SyncState): {
+  label: string;
+  tone: 'neutral' | 'amber' | 'danger';
+} {
+  switch (state) {
+    case 'ready':
+      return { label: 'Ready', tone: 'amber' };
+    case 'fetching':
+      return { label: 'Fetching', tone: 'amber' };
+    case 'backoff':
+      return { label: 'Backoff · Rate limited', tone: 'amber' };
+    case 'paused':
+      return { label: 'Paused', tone: 'neutral' };
+    case 'disconnected':
+      return { label: 'Disconnected', tone: 'neutral' };
+    case 'reconnectRequired':
+      return { label: 'Reconnect required', tone: 'danger' };
+    case 'failed':
+      return { label: 'Failed', tone: 'danger' };
+  }
+}
+
+export function formatUtcTimestamp(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) {
+    return 'Not provided';
+  }
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return 'Not provided';
+  return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+}
+
+/**
+ * Formats a SourceRecord's meeting date strictly from `meetingDate` + `dateBasis`.
+ * Never substitutes `providerCreatedAtMs`, `providerUpdatedAtMs`, or local import time.
+ */
+export function describeMeetingDate(source: SourceRecord): MeetingDateDisplay {
+  const raw = source.meetingDate?.trim() ?? '';
+  if (!raw) {
+    return {
+      known: false,
+      primaryLabel: 'Unknown meeting date (timezone unknown)',
+      isoDateOnly: null,
+      basisLabel: null,
+    };
+  }
+  const dateMatch = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
+  const isoDateOnly = dateMatch ? dateMatch[1] : null;
+  const formatted = raw.includes('T')
+    ? raw.replace('T', ' · ').replace(/:00([+-]\d{2}:\d{2}|Z)$/, ' $1')
+    : raw;
+  return {
+    known: true,
+    primaryLabel: formatted,
+    isoDateOnly,
+    basisLabel: source.dateBasis?.trim() || null,
+  };
+}
+
+/**
+ * Decodes and validates a catalog component.
+ * Structured Fireflies `*Json` components are explicitly parsed and validated
+ * rather than being rendered blindly as plain-text transcripts.
+ */
+export function decodeComponent(component: CatalogComponent): DecodedComponent {
+  const { kind, text } = component;
+
+  if (kind === 'transcript') {
+    const trimmed = text.trim();
+    const lines = trimmed ? trimmed.split(/\r?\n/).filter((l) => l.trim()) : [];
+    return {
+      kind,
+      label: 'Full transcript',
+      role: 'transcript',
+      displayText: trimmed || null,
+      structured: false,
+      validated: trimmed.length > 0,
+      lineCount: lines.length,
+      charCount: trimmed.length,
+      validationError:
+        trimmed.length === 0 ? 'Transcript text is empty.' : undefined,
+    };
+  }
+
+  if (kind === 'transcriptJson') {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (!Array.isArray(parsed)) {
+        return {
+          kind,
+          label: 'Full transcript (structured)',
+          role: 'transcript',
+          displayText: null,
+          structured: true,
+          validated: false,
+          charCount: text.length,
+          validationError:
+            'Structured Fireflies transcript JSON is not a valid sentence array.',
+        };
+      }
+      const lines: string[] = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== 'object') continue;
+        const row = item as Record<string, unknown>;
+        const spoken =
+          typeof row.text === 'string'
+            ? row.text.trim()
+            : typeof row.raw_text === 'string'
+              ? row.raw_text.trim()
+              : '';
+        if (!spoken) continue;
+        const speaker =
+          typeof row.speaker_name === 'string' && row.speaker_name.trim()
+            ? row.speaker_name.trim()
+            : typeof row.speaker === 'string' && row.speaker.trim()
+              ? row.speaker.trim()
+              : 'Speaker';
+        const time =
+          typeof row.start_time === 'number' && Number.isFinite(row.start_time)
+            ? `[${Math.floor(row.start_time / 60)}:${String(Math.floor(row.start_time % 60)).padStart(2, '0')}] `
+            : '';
+        lines.push(`${time}${speaker}: ${spoken}`);
+      }
+      if (lines.length === 0) {
+        return {
+          kind,
+          label: 'Full transcript (structured)',
+          role: 'transcript',
+          displayText: null,
+          structured: true,
+          validated: false,
+          lineCount: 0,
+          charCount: text.length,
+          validationError:
+            'Structured Fireflies transcript contains no spoken sentences.',
+        };
+      }
+      const joined = lines.join('\n');
+      return {
+        kind,
+        label: 'Full transcript (decoded)',
+        role: 'transcript',
+        displayText: joined,
+        structured: true,
+        validated: true,
+        lineCount: lines.length,
+        charCount: joined.length,
+      };
+    } catch {
+      return {
+        kind,
+        label: 'Full transcript (structured)',
+        role: 'transcript',
+        displayText: null,
+        structured: true,
+        validated: false,
+        charCount: text.length,
+        validationError:
+          'Structured Fireflies transcript JSON could not be decoded.',
+      };
+    }
+  }
+
+  if (kind === 'summary') {
+    const trimmed = text.trim();
+    return {
+      kind,
+      label: 'Summary',
+      role: 'summary',
+      displayText: trimmed || null,
+      structured: false,
+      validated: trimmed.length > 0,
+      charCount: trimmed.length,
+    };
+  }
+
+  if (kind === 'summaryJson') {
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('not-object');
+      }
+      const sections: string[] = [];
+      for (const [key, label] of [
+        ['overview', 'Overview'],
+        ['short_summary', 'Short summary'],
+        ['notes', 'Notes'],
+        ['action_items', 'Action items'],
+        ['keywords', 'Keywords'],
+      ] as const) {
+        const value = parsed[key];
+        if (typeof value === 'string' && value.trim()) {
+          sections.push(`${label}: ${value.trim()}`);
+        } else if (Array.isArray(value)) {
+          const items = value
+            .filter(
+              (v): v is string => typeof v === 'string' && v.trim().length > 0,
+            )
+            .map((v) => v.trim());
+          if (items.length) sections.push(`${label}: ${items.join(', ')}`);
+        }
+      }
+      const joined = sections.join('\n');
+      return {
+        kind,
+        label: 'Summary (decoded)',
+        role: 'summary',
+        displayText: joined || null,
+        structured: true,
+        validated: joined.length > 0,
+        charCount: joined.length,
+        validationError:
+          joined.length === 0 ? 'No readable summary fields found.' : undefined,
+      };
+    } catch {
+      return {
+        kind,
+        label: 'Summary (structured)',
+        role: 'summary',
+        displayText: null,
+        structured: true,
+        validated: false,
+        charCount: text.length,
+        validationError: 'Structured summary JSON could not be decoded.',
+      };
+    }
+  }
+
+  if (kind === 'privateNotes' || kind === 'private_notes') {
+    const trimmed = text.trim();
+    return {
+      kind,
+      label: 'Private notes',
+      role: 'privateNotes',
+      displayText: trimmed || null,
+      structured: false,
+      validated: trimmed.length > 0,
+      charCount: trimmed.length,
+    };
+  }
+
+  if (kind === 'speakersJson') {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (!Array.isArray(parsed)) throw new Error('not-array');
+      const names = parsed
+        .map((item) =>
+          typeof item === 'string'
+            ? item.trim()
+            : item &&
+                typeof item === 'object' &&
+                typeof (item as Record<string, unknown>).name === 'string'
+              ? ((item as Record<string, unknown>).name as string).trim()
+              : '',
+        )
+        .filter(Boolean);
+      const joined = names.join(', ');
+      return {
+        kind,
+        label: `Speakers (${names.length})`,
+        role: 'speakers',
+        displayText: joined || null,
+        structured: true,
+        validated: names.length > 0,
+        charCount: joined.length,
+      };
+    } catch {
+      return {
+        kind,
+        label: 'Speakers (structured)',
+        role: 'speakers',
+        displayText: null,
+        structured: true,
+        validated: false,
+        charCount: text.length,
+        validationError: 'Structured speakers JSON could not be decoded.',
+      };
+    }
+  }
+
+  if (kind === 'meetingInfoJson') {
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('not-object');
+      }
+      const pairs = Object.entries(parsed)
+        .filter(
+          ([, v]) => v !== null && v !== undefined && String(v).trim() !== '',
+        )
+        .map(([k, v]) => `${k}: ${String(v)}`);
+      const joined = pairs.join(' · ');
+      return {
+        kind,
+        label: 'Meeting info',
+        role: 'meetingInfo',
+        displayText: joined || null,
+        structured: true,
+        validated: pairs.length > 0,
+        charCount: joined.length,
+      };
+    } catch {
+      return {
+        kind,
+        label: 'Meeting info (structured)',
+        role: 'meetingInfo',
+        displayText: null,
+        structured: true,
+        validated: false,
+        charCount: text.length,
+        validationError: 'Structured meeting info JSON could not be decoded.',
+      };
+    }
+  }
+
+  const trimmed = text.trim();
+  return {
+    kind,
+    label: kind === 'providerDateString' ? 'Provider date string' : kind,
+    role: 'other',
+    displayText: trimmed || null,
+    structured: kind.endsWith('Json'),
+    validated: trimmed.length > 0,
+    charCount: trimmed.length,
+  };
+}
+
+export function decodeEntryComponents(entry: CatalogEntry): DecodedComponent[] {
+  return entry.source.components.map(decodeComponent);
+}
+
+/** Resolves the active summary (local overlay vs immutable provider original). */
+export function resolveSummaryState(entry: CatalogEntry): ResolvedSummaryState {
+  const decoded = decodeEntryComponents(entry);
+  const providerSummary = decoded.find(
+    (c) => c.role === 'summary' && c.validated,
+  );
+  const providerOriginalText = providerSummary?.displayText ?? null;
+  const local = entry.localSummary?.trim() ?? '';
+
+  if (local) {
+    return {
+      activeKind: 'localEdited',
+      activeText: local,
+      providerOriginalText,
+      providerOriginalStructured: providerSummary?.structured ?? false,
+      sourceRevision: entry.revision,
+      localSummaryRevision: entry.localSummaryRevision,
+    };
+  }
+  if (providerOriginalText) {
+    return {
+      activeKind: 'providerOriginal',
+      activeText: providerOriginalText,
+      providerOriginalText,
+      providerOriginalStructured: providerSummary?.structured ?? false,
+      sourceRevision: entry.revision,
+      localSummaryRevision: entry.localSummaryRevision,
+    };
+  }
+  return {
+    activeKind: 'none',
+    activeText: '',
+    providerOriginalText: null,
+    providerOriginalStructured: false,
+    sourceRevision: entry.revision,
+    localSummaryRevision: entry.localSummaryRevision,
+  };
+}
+
+/**
+ * Exact mirror of `Catalog::edit_summary(id, source_revision, local_revision, Some(text))`.
+ * Compares BOTH expected source revision and local summary revision.
+ */
+export function editEntryLocalSummary(
+  entry: CatalogEntry,
+  expectedSourceRevision: number,
+  expectedLocalSummaryRevision: number,
+  nextText: string,
+): SummaryEditResult {
+  const trimmed = nextText.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: 'empty',
+      message:
+        'Summary text cannot be empty. Use Revert to provider original to clear your local edit.',
+    };
+  }
+  if (
+    entry.revision !== expectedSourceRevision ||
+    entry.localSummaryRevision !== expectedLocalSummaryRevision
+  ) {
+    return {
+      ok: false,
+      error: 'conflict',
+      message:
+        'This meeting or its local summary changed before your save completed. Review the latest revisions and save again so no edits are overwritten.',
+    };
+  }
+  return {
+    ok: true,
+    entry: {
+      ...entry,
+      localSummary: trimmed,
+      localSummaryRevision: entry.localSummaryRevision + 1,
+    },
+  };
+}
+
+/**
+ * Exact mirror of `Catalog::edit_summary(id, source_revision, local_revision, None)`.
+ * Clears the local overlay while incrementing `localSummaryRevision`.
+ */
+export function revertEntryLocalSummary(
+  entry: CatalogEntry,
+  expectedSourceRevision: number,
+  expectedLocalSummaryRevision: number,
+): SummaryEditResult {
+  if (
+    entry.revision !== expectedSourceRevision ||
+    entry.localSummaryRevision !== expectedLocalSummaryRevision
+  ) {
+    return {
+      ok: false,
+      error: 'conflict',
+      message:
+        'This meeting or its local summary changed before revert completed. Review the latest revisions and try again.',
+    };
+  }
+  return {
+    ok: true,
+    entry: {
+      ...entry,
+      localSummary: null,
+      localSummaryRevision: entry.localSummaryRevision + 1,
+    },
+  };
+}
+
+/**
+ * Determines whether a canonical entry has a valid stored Full Transcript
+ * eligible for future transcript-grounded summary regeneration.
+ * Never pretends a summary-only record has a full transcript.
+ */
+export function evaluateRegenerationEligibility(
+  entry: CatalogEntry,
+): RegenerationEligibility {
+  if (!entry.available) {
+    return {
+      eligible: false,
+      reason: 'unavailableEntry',
+      message:
+        'Provider reported this record unavailable. Retained locally for reference only; ineligible for regeneration or cues.',
+    };
+  }
+  const decoded = decodeEntryComponents(entry);
+  const transcript = decoded.find((c) => c.role === 'transcript');
+  if (!transcript) {
+    const planLimited = entry.source.coverage.includes('transcriptPlanLimited');
+    return {
+      eligible: false,
+      reason: planLimited ? 'planLimited' : 'missingTranscript',
+      message: planLimited
+        ? 'No full transcript stored (plan-limited). TalkQTE never regenerates a summary from a summary alone.'
+        : 'No full transcript is stored for this meeting. Summary-only records cannot be regenerated as transcript-grounded summaries.',
+    };
+  }
+  if (!transcript.validated || !transcript.displayText) {
+    return {
+      eligible: false,
+      reason: 'unvalidatedTranscript',
+      message:
+        transcript.validationError ??
+        'Stored transcript component could not be decoded or validated.',
+    };
+  }
+  return {
+    eligible: true,
+    transcriptLineCount: transcript.lineCount ?? 1,
+    transcriptCharCount: transcript.charCount,
+  };
+}
+
+/**
+ * Filters canonical catalog entries strictly honoring:
+ * - One canonical row per entry (never duplicates summary & transcript)
+ * - Source meeting date range filtering ONLY against known `meetingDate`
+ *   (never substituting `providerCreatedAtMs`)
+ * - Explicit `includeUnknownDates` control
+ */
+export function filterCatalogEntries(
+  items: CatalogEntryView[],
+  filter: CatalogLibraryFilter,
+): CatalogEntryView[] {
+  const q = filter.query.trim().toLowerCase();
+  return items.filter((item) => {
+    const { entry, provider } = item;
+    if (filter.provider !== 'all' && provider !== filter.provider) return false;
+
+    if (filter.availability === 'available' && !entry.available) return false;
+    if (filter.availability === 'unavailable' && entry.available) return false;
+
+    const decoded = decodeEntryComponents(entry);
+    const hasValidTranscript = decoded.some(
+      (c) => c.role === 'transcript' && c.validated,
+    );
+    const hasUnconfirmedRetained = entry.source.coverage.includes(
+      'retainedComponentsNotConfirmed',
+    );
+    if (filter.transcript === 'hasTranscript' && !hasValidTranscript) {
+      return false;
+    }
+    if (filter.transcript === 'missingTranscript' && hasValidTranscript) {
+      return false;
+    }
+    if (
+      filter.transcript === 'unconfirmedRetained' &&
+      !hasUnconfirmedRetained
+    ) {
+      return false;
+    }
+
+    const meetingDate = describeMeetingDate(entry.source);
+    if (!meetingDate.known) {
+      if (!filter.includeUnknownDates) return false;
+    } else if (meetingDate.isoDateOnly) {
+      if (filter.fromDate && meetingDate.isoDateOnly < filter.fromDate) {
+        return false;
+      }
+      if (filter.toDate && meetingDate.isoDateOnly > filter.toDate) {
+        return false;
+      }
+    }
+
+    if (q) {
+      const haystackParts = [
+        entry.source.title,
+        entry.localSummary ?? '',
+        ...decoded.map((c) => c.displayText ?? ''),
+      ];
+      const matches = haystackParts.some((part) =>
+        part.toLowerCase().includes(q),
+      );
+      if (!matches) return false;
+    }
+
+    return true;
+  });
+}
+
+/**
+ * Fictional dataset for isolated UI/accessibility browser tests and design verification.
+ * Never mounted as live user data in the desktop application.
+ */
+export function createFictionalIntegrationFixtures(): {
+  providers: IntegrationProviderSnapshot[];
+  entries: CatalogEntryView[];
+} {
+  const granolaScope: CatalogScope = {
+    provider: 'granola',
+    accountId: 'acct_harbor_01',
+    workspaceId: 'ws_harbor_studio',
+    accessScope: 'workspace:last30Days',
+  };
+  const firefliesScope: CatalogScope = {
+    provider: 'fireflies',
+    accountId: 'user_harbor_04',
+    workspaceId: 'user_harbor_04',
+    accessScope: 'ownedMeetings:last30CreationDays',
+  };
+
+  const providers: IntegrationProviderSnapshot[] = [
+    {
+      provider: 'granola',
+      displayName: 'Granola',
+      authKind: 'oauth_mcp',
+      authLabel: 'OAuth 2.0 · MCP',
+      bindingLabel: 'Harbor Studio (verified workspace)',
+      bindingVerified: true,
+      accessScope: granolaScope.accessScope,
+      timeWindowLabel: 'Last 30 days (default initial window)',
+      transcriptEntitlement: 'planLimited',
+      transcriptEntitlementDetail:
+        'Granola Basic MCP excludes transcript tools (notes & summaries only); paid plans may include full transcripts and wider history.',
+      autoSyncOptIn: true,
+      status: {
+        state: 'ready',
+        retainedCount: 2,
+        unavailableCount: 0,
+        lastScanAtMs: Date.UTC(2026, 10, 28, 18, 10),
+        nextAttemptAtMs: Date.UTC(2026, 10, 28, 18, 15),
+        coverage: ['basicPlan30DayWindow', 'transcriptPlanLimited'],
+        pagesInScan: 1,
+      },
+      scanCounts: { newlyImported: 1, updated: 1, unchanged: 0 },
+      rateLimitNote:
+        'Granola MCP averages ~100 requests/min across tools, shared with other connected clients.',
+      manualExportNote:
+        'Official Granola manual CSV export covers your own summarized non-deleted notes and transcripts across full history even on Basic (>30 days; emailed within hours, 24h link, 1 export/24h). TalkQTE CSV importer is Designed, not built and cannot yet claim deduplication against MCP sync.',
+    },
+    {
+      provider: 'fireflies',
+      displayName: 'Fireflies',
+      authKind: 'api_key',
+      authLabel: 'GraphQL API key',
+      bindingLabel: 'Account user_harbor_04 (no workspace binding)',
+      bindingVerified: true,
+      accessScope: firefliesScope.accessScope,
+      accessScopeOptions: [
+        {
+          value: 'ownedMeetings:last30CreationDays',
+          label: 'Owned meetings · Records created in last 30 days',
+          detail:
+            'Scans your owned Fireflies records created in the last 30 days (not meeting dates; old uploads can qualify).',
+        },
+        {
+          value: 'allAccessibleMeetings:last30CreationDays',
+          label: 'All accessible meetings · Records created in last 30 days',
+          detail:
+            'Scans all account-visible records created in the last 30 days; never implies team-wide access.',
+        },
+        {
+          value: 'ownedMeetings:allAvailableCreationDates',
+          label: 'Owned meetings · All available creation dates',
+          detail:
+            'Scans all accessible owned Fireflies records without a 30-day creation cutoff.',
+        },
+        {
+          value: 'allAccessibleMeetings:allAvailableCreationDates',
+          label: 'All accessible meetings · All available creation dates',
+          detail:
+            'Scans all meetings visible to this account API view; never implies team-wide access.',
+        },
+      ],
+      timeWindowLabel:
+        'Records created in last 30 days (creation dates, not meeting dates)',
+      transcriptEntitlement: 'available',
+      transcriptEntitlementDetail:
+        'Full structured transcript sentences, speakers, summary fields, and meeting info; no privateNotes field; AI App outputs, custom summary sections, and media omitted in first slice.',
+      autoSyncOptIn: true,
+      status: {
+        state: 'backoff',
+        retainedCount: 2,
+        unavailableCount: 1,
+        lastScanAtMs: Date.UTC(2026, 10, 28, 18, 14),
+        nextAttemptAtMs: Date.UTC(2026, 10, 30, 0, 0),
+        coverage: [
+          'accountScoped',
+          'noWorkspaceBinding',
+          'offsetScanNotSnapshot',
+          'accessibleHistoryOnly',
+          'providerCreationDateNotMeetingDate',
+          'last30TranscriptCreationDaysNotMeetingDays',
+          'noDeletionFeed',
+          'appOutputsAndCustomSummarySectionsNotImported',
+          'mediaNotImported',
+          'liveRecordsDeferred',
+        ],
+        pagesInScan: 2,
+      },
+      scanCounts: { newlyImported: 2, updated: 0, unchanged: 0 },
+      rateLimitNote:
+        'Fireflies limits: Free 30/min & 500/day; Pro 60/min & 5,000/day; Business/Enterprise pooled. Retry-After is honored unchanged, including daily waits.',
+    },
+  ];
+
+  const entries: CatalogEntryView[] = [
+    {
+      provider: 'granola',
+      scope: granolaScope,
+      scopeDisplayLabel: 'Granola · Harbor Studio',
+      providerSummaryUpdatedSinceLocalEdit: true,
+      entry: {
+        source: {
+          sourceId: 'grn_harbor_q4_01',
+          title: 'Northwind Harbor Q4 launch sync',
+          meetingDate: '2026-11-18T14:00:00-08:00',
+          dateBasis: 'meeting_at',
+          providerCreatedAtMs: Date.UTC(2026, 10, 18, 22, 2),
+          providerUpdatedAtMs: Date.UTC(2026, 10, 18, 23, 19),
+          components: [
+            {
+              kind: 'transcript',
+              text: '[03:14] Maya: Legal confirmed harbor permit review needs two business days.\n[04:02] Jordan: So draft signage copy has to land Wednesday morning to hold Friday.\n[11:28] Jordan: I will also verify the backup ferry courier cutoff.',
+            },
+            {
+              kind: 'summary',
+              text: 'Team aligned on Q4 launch milestones for Northwind Harbor. Legal requires two business days for signage copy review. Maya will share draft copy by Wednesday morning; Jordan will verify printer cutoff times.',
+            },
+            {
+              kind: 'privateNotes',
+              text: 'Check Wednesday draft handoff with Maya so legal gets the full two-day review window before Friday lock.',
+            },
+          ],
+          coverage: [],
+        },
+        importedAtMs: Date.UTC(2026, 10, 18, 23, 25),
+        fetchedAtMs: Date.UTC(2026, 10, 28, 18, 10),
+        revision: 3,
+        available: true,
+        localSummary:
+          'Northwind Harbor Q4 launch: Legal needs 2 full business days for permit review. Maya delivers draft Wednesday 9am so Friday lock holds.',
+        localSummaryRevision: 2,
+      },
+    },
+    {
+      provider: 'granola',
+      scope: granolaScope,
+      scopeDisplayLabel: 'Granola · Harbor Studio',
+      entry: {
+        source: {
+          sourceId: 'grn_cedar_mill_02',
+          title: 'Cedar Mill vendor onboarding',
+          meetingDate: '2026-11-12T10:30:00-08:00',
+          dateBasis: 'meeting_at',
+          providerCreatedAtMs: Date.UTC(2026, 10, 12, 18, 31),
+          providerUpdatedAtMs: Date.UTC(2026, 10, 12, 19, 10),
+          components: [
+            {
+              kind: 'summary',
+              text: 'Reviewed Cedar Mill invoicing schedule and sample badge proofs. No transcript imported on Granola Basic.',
+            },
+            {
+              kind: 'privateNotes',
+              text: 'Confirm billing contact before December billing cycle.',
+            },
+          ],
+          coverage: ['basicPlan30DayWindow', 'transcriptPlanLimited'],
+        },
+        importedAtMs: Date.UTC(2026, 10, 12, 19, 45),
+        fetchedAtMs: Date.UTC(2026, 10, 28, 18, 10),
+        revision: 1,
+        available: true,
+        localSummary: null,
+        localSummaryRevision: 0,
+      },
+    },
+    {
+      provider: 'fireflies',
+      scope: firefliesScope,
+      scopeDisplayLabel: 'Fireflies · OwnedMeetings',
+      entry: {
+        source: {
+          sourceId: 'ff_solstice_obs_03',
+          title: 'Solstice Observatory hardware review',
+          meetingDate: null,
+          dateBasis: null,
+          providerCreatedAtMs: Date.UTC(2026, 10, 21, 9, 42),
+          providerUpdatedAtMs: Date.UTC(2026, 10, 21, 10, 5),
+          components: [
+            {
+              kind: 'transcriptJson',
+              text: JSON.stringify([
+                {
+                  speaker_name: 'Jordan',
+                  start_time: 194,
+                  text: 'The dome sensor harness ships from Portland on Tuesday.',
+                },
+                {
+                  speaker_name: 'Priya',
+                  start_time: 221,
+                  text: 'I own the calibration checklist before Friday assembly.',
+                },
+              ]),
+            },
+            {
+              kind: 'summaryJson',
+              text: JSON.stringify({
+                overview:
+                  'Reviewed observatory dome sensor harness shipment and calibration readiness.',
+                action_items: [
+                  'Priya to finalize calibration checklist before Friday',
+                ],
+                keywords: ['dome sensor', 'Portland shipment', 'calibration'],
+              }),
+            },
+            {
+              kind: 'speakersJson',
+              text: JSON.stringify([{ name: 'Jordan' }, { name: 'Priya' }]),
+            },
+            {
+              kind: 'meetingInfoJson',
+              text: JSON.stringify({
+                duration_minutes: 28,
+                source: 'fictional',
+              }),
+            },
+          ],
+          coverage: [
+            'providerCreationDateNotMeetingDate',
+            'appOutputsAndCustomSummarySectionsNotImported',
+            'mediaNotImported',
+          ],
+        },
+        importedAtMs: Date.UTC(2026, 10, 28, 18, 14),
+        fetchedAtMs: Date.UTC(2026, 10, 28, 18, 14),
+        revision: 1,
+        available: true,
+        localSummary: null,
+        localSummaryRevision: 0,
+      },
+    },
+    {
+      provider: 'fireflies',
+      scope: firefliesScope,
+      scopeDisplayLabel: 'Fireflies · OwnedMeetings',
+      providerLastScanAtMs: Date.UTC(2026, 10, 28, 18, 14),
+      entry: {
+        source: {
+          sourceId: 'ff_linden_creek_04',
+          title: 'Linden Creek contract scope',
+          meetingDate: null,
+          dateBasis: null,
+          providerCreatedAtMs: Date.UTC(2026, 9, 15, 16, 0),
+          providerUpdatedAtMs: null,
+          components: [
+            {
+              kind: 'transcriptJson',
+              text: JSON.stringify([
+                {
+                  speaker_name: 'Alex',
+                  start_time: 85,
+                  text: 'Hold off on renewal terms until revised pricing lands.',
+                },
+              ]),
+            },
+            {
+              kind: 'summaryJson',
+              text: JSON.stringify({
+                overview:
+                  'Initial renewal pricing discussion retained locally after provider marked item unavailable.',
+              }),
+            },
+          ],
+          coverage: [
+            'providerCreationDateNotMeetingDate',
+            'retainedComponentsNotConfirmed',
+          ],
+        },
+        importedAtMs: Date.UTC(2026, 9, 16, 9, 0),
+        // Older per-entry last-observed time than providerLastScanAtMs (rolling-window aged-out)
+        fetchedAtMs: Date.UTC(2026, 10, 10, 12, 0),
+        revision: 2,
+        available: false,
+        localSummary: null,
+        localSummaryRevision: 0,
+      },
+    },
+  ];
+
+  return { providers, entries };
+}

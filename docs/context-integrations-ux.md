@@ -1,0 +1,91 @@
+# Granola & Fireflies Context Integrations — UX & Shared Contract Design
+
+Status: **Designed, not built** (first native catalog slice has no production command or scheduler activation; transcript-grounded summary regeneration, outbound selected-cue writeback, and embedded vendor-app display remain unbuilt/unverified capabilities). All fixtures and specimens use fictional data.
+
+Rendered Direction C specimens: [context-integrations.html](brand/context-integrations.html).
+
+## 1. Two Directions and Four Independent Capabilities
+
+Inbound context importing does **not** establish two-way completion. TalkQTE tracks four separate capabilities with explicit boundaries:
+
+1. **Inbound Continual Context Archive (Direction 1)** — Opt-in, stoppable sync of canonical deduplicated meetings from Granola and Fireflies into a dated, searchable local archive, prioritizing full transcripts alongside summaries. **Never sent to a cue model automatically.**
+2. **Local Summary Editing & Transcript-Grounded Regeneration (Local Layer)** — Preserves provider original summaries verbatim, supports a distinct local editable summary revision that sync never clobbers, and specifies explicit pre-reviewed regeneration strictly from stored full transcripts. **Never writes back to providers silently.**
+3. **Outbound Selected-Cue Sharing into Vendor Knowledge Base / Workflow (Direction 2A · Designed, not built)** — Explicitly reviewed export/append/source-linking of selected TalkQTE cues into Granola or Fireflies, always labeled as suggestions with provenance and status—never silently becoming meeting facts, commitments, or decisions.
+4. **Embedded Live Cue Display Inside Vendor Apps (Direction 2B · Designed, not built · Unverified)** — Separate from both TalkQTE's standalone floating dock and knowledge-base writeback; strictly ephemeral with zero silent writeback into the host meeting record.
+
+## 2. Three-Tier Inbound Data Separation
+
+- **Layer 1 · Local Context Archive:** One canonical `Entry` per `(provider, accessScope, sourceId)` holding full available source components (`Full transcript`, `Summary`, `Private notes`, etc.). Searchable locally even when offline or disconnected.
+- **Layer 2 · Session Prior Context:** Small bounded selection attached to the active meeting in Notebook → Prior context. Items marked `available: false` (provider-reported unavailable/withdrawn) stay locally inspectable until deleted, but are ineligible for Prior context or cues.
+- **Layer 3 · Approved Cue Processing:** Existing separate **Cue processing → Review processing** exact-snapshot approval remains required before Anthropic, OpenAI, or Gemini receives any prior context. Automatic sync never widens model approval.
+
+## 3. Shared Catalog Contract Alignment (`integration_catalog.rs` v1)
+
+Aligned with the shared catalog backend (`thr_fkzefxt7gq`) and Fireflies provider adapter (`thr_fivh4vid98`):
+
+### Provider Sync Status
+
+| Field | Type | UI Presentation |
+| --- | --- | --- |
+| `state` | `'paused' \| 'ready' \| 'fetching' \| 'backoff' \| 'reconnectRequired' \| 'disconnected' \| 'failed'` | Distinct Direction C monochrome / amber-ink / danger status chip + recovery action. |
+| `retainedCount` | `number` | Tabular mono count of canonical meetings stored locally (persists across disconnect). |
+| `unavailableCount` | `number` | Count of locally retained meetings marked unavailable/withdrawn by the provider. |
+| `lastScanAtMs` | `number \| null` | Device local clock of last completed scan. |
+| `nextAttemptAtMs` | `number \| null` | Next scheduled attempt or honored `Retry-After` unlock time (including daily waits). |
+| `coverage` | `string[]` | Explicit partial-coverage disclosures; UI never claims complete history. |
+| `pagesInScan` | `number` | Visible resumable page progress while `state === 'fetching'`. |
+
+### Canonical Archived Entry
+
+| Field | Type | UI Presentation |
+| --- | --- | --- |
+| `source.sourceId`, `source.title` | `string` | Canonical meeting identity scoped by `(provider, accessScope, sourceId)` — never duplicated across summary/transcript components. |
+| `source.meetingDate` | `string \| null` | ISO 8601 string retaining timezone offset when known. **Absent = explicitly shown as `Unknown meeting date`.** |
+| `source.dateBasis` | `string \| null` | Provenance of `meetingDate` (e.g. `meeting_at`). **Never populated from `providerCreatedAtMs`.** |
+| `source.providerCreatedAtMs` | `number \| null` | Shown strictly separately (e.g. Fireflies `Transcript created`), never substituted for `meetingDate`. |
+| `source.providerUpdatedAtMs` | `number \| null` | Provider's modification time for revision ordering. |
+| `importedAtMs`, `fetchedAtMs` | `number` | Local device timestamps for first import and latest verification/fetch. |
+| `revision` | `number` | Monotonic source revision (`u64`). |
+| `available` | `boolean` | `false` = provider reported unavailable/withdrawn; retained locally as ineligible. Omissions never delete local copies. |
+| `source.components` | `{ kind: string; text: string }[]` | Separate Full transcript, Summary, Private notes, etc. on the single canonical record. If a later scan omits an existing component, stored bytes are retained with `retainedComponentsNotConfirmed` — a summary-only response never destroys a stored transcript. |
+| `source.coverage` | `string[]` | Per-entry partial coverage reasons (e.g. plan-limited transcript, `retainedComponentsNotConfirmed`, excluded AI Apps/media). |
+| `localSummary` | `string \| null` | Optional local edited summary overlay (v1 first slice). Sync never overwrites it. |
+| `localSummaryRevision` | `number` | Monotonic local summary revision (`u64`). Edits check **both** expected `revision` and `localSummaryRevision`; revert clears `localSummary` and increments `localSummaryRevision`. |
+
+## 4. Provider-Specific Honest Disclosures
+
+### Granola
+- **Auth & binding:** Browser OAuth 2.0 PKCE via Streamable HTTP MCP (`https://mcp.granola.ai/mcp`). Continual sync requires verified active workspace binding; workspace mismatch halts closed (`reconnectRequired`).
+- **Window vs transcript entitlement (kept strictly distinct):** Initial `Last 30 days` window is acceptable for first useful slice; paid plans may expose wider history. On Basic, Granola MCP covers personal/public notes and summaries from the last 30 days and **excludes transcript tools**. Missing transcripts are labeled explicitly (`Transcript plan-limited`) and never substituted with summaries; TalkQTE never initiates plan upgrades.
+- **Official manual CSV export (not yet built):** Granola documents a manual CSV export covering a user's own summarized non-deleted notes + transcripts across full history even on Basic (>30 days; default on for Basic/Business, Enterprise admin-controlled; emailed within hours, link valid 24h, 1 export/24h). Because no stable CSV ID/column schema is verified yet, a TalkQTE CSV importer is **Designed, not built** and cannot claim deduplication against MCP entries.
+
+### Fireflies
+- **Auth & binding:** GraphQL API key (Bearer token), bound to key owner `user { user_id }`. First backend slice retains the key in zeroized process memory only; OS Keychain persistence and production UI activation are **Designed, not built**.
+- **Scope & creation-date window (`2abead0`):** No stable team/workspace ID verified in reviewed schema. Scope is explicitly **Account API view** with an explicit window selected at connect (`ownedMeetings:last30CreationDays`, `allAccessibleMeetings:last30CreationDays`, `ownedMeetings:allAvailableCreationDates`, or `allAccessibleMeetings:allAvailableCreationDates`) and included in catalog identity so scopes never widen silently.
+- **Dating & window honesty:** Fireflies' `date` field is documented transcript creation epoch ms, not meeting start (`providerCreationDateNotMeetingDate`). `meetingDate` and timezone stay explicitly **Unknown**, while `providerCreatedAtMs` displays as `Transcript created`. The 30-day window (`last30TranscriptCreationDaysNotMeetingDays`) is acquisition by transcript creation date—labeled **"Records created in last 30 days"** (NEVER "Meetings in last 30 days")—not deletion or a complete lifetime archive. Aged-out records retain full components, local edits, and their older per-entry `fetchedAtMs`, shown strictly separately from the provider's latest scan timestamp (`status.lastScanAtMs`) so a newer scan never mislabels aged-out records as refreshed or confirmed accessible.
+- **Structured components & rate limits (`fafe77a`):** Preserves complete structured fields in `transcriptJson`, `summaryJson`, `speakersJson`, `meetingInfoJson`, and `providerDateString`; the UI explicitly decodes and validates structured JSON components rather than treating raw JSON blindly as plain-text transcript. No `privateNotes` field exists; AI App outputs, custom summary sections, media, and in-progress live records are excluded (`appOutputsAndCustomSummarySectionsNotImported`, `mediaNotImported`, `liveRecordsDeferred`). Rate limits: Free 30/min & 500/day; Pro 60/min & 5,000/day; Business/Enterprise pooled—honors `Retry-After` unchanged including multi-hour daily waits.
+
+## 5. Editable Summaries & Transcript-Grounded Regeneration
+
+- **Preserved source version:** Provider original summary stays immutable in `source.components` at `Entry.revision`.
+- **Local editable summary:** Stored in `localSummary` with `localSummaryRevision`. Editing requires matching both expected `Entry.revision` and `localSummaryRevision`. Sync updates never clobber `localSummary`; when a newer provider summary arrives, the UI alerts the user non-destructively so they can compare or revert.
+- **Revert:** Clears `localSummary` and increments `localSummaryRevision`, retiring any late draft bound to earlier revisions.
+- **Regenerated summary draft (Designed, not built):** Requires a stored **Full transcript** (explicitly disabled when transcript is missing or plan-limited—never pretending a summary-only rewrite used a full transcript). Requires explicit pre-send review disclosing model, provider, exact transcript revision scope, and worst-case cost ceiling; outputs verbatim transcript citations; presents review-before-replace comparison; cancels/retires on any local edit, revert, delete, or source transcript change. Zero silent writeback to providers.
+
+## 6. Outbound Selected Cues & Embedded Display (Designed, Not Built)
+
+- **Selected-cue export / writeback / source linking:** User selects specific cue(s) and destination, reviews exact outbound payload labeled `TalkQTE suggestion` with status (e.g. `Shown · Held`), provenance, and stable `cueDedupId`, and confirms.
+  - **Granola:** Paid private-notes append tool exists, but structured schema and idempotency are unverified (disclosed as append-only until verified).
+  - **Fireflies:** Official **AskFred Custom MCP Connector** supports remote custom tools via OAuth 2.0 or API key with explicit user permission toggles and instant disconnect (pull/tool-based exposure of selected suggestions; no live push renderer guarantee).
+- **Embedded live cue display:** Separately tracked unverified capability for both Granola and Fireflies. Not equivalent to TalkQTE's standalone macOS floating dock; requires a documented non-focus-stealing vendor UI surface and guaranteed ephemeral lifecycle with zero silent writeback.
+
+## 7. Disconnect vs Delete Local Archive
+
+- **Disconnect** stops sync, retires credentials, and preserves all local copies (including local summary edits). No combined default deletion.
+- **Delete local archive** (single meeting or all entries for a provider) is a separate explicit action behind an inline confirmation banner (`--danger-surface` / `--danger` all-round border).
+
+## 8. Isolation & Shared Mount Coordination
+
+- All frontend implementation files stay isolated (`src/lib/integrationCatalog.ts`, `src/components/ContextIntegrations.tsx`, `src/components/ContextLibrary.tsx`, `src/components/context-integrations.css`, and dedicated Playwright/axe tests).
+- No floating dock changes (`FloatingQuestion`, `Question.tsx`, `cue-card.css`).
+- Common `src/App.tsx` / `MeetingHistory.tsx` / Settings mounts wait for explicit coordination with the existing UI redesign lane (`thr_y49ngftf7t`) and root integration, and no real controls claiming live sync activation are mounted while `backendActivated` is false.
