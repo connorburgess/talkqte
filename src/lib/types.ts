@@ -49,6 +49,14 @@ export interface Cue {
   /** The line uses words from a focus line: shown sooner, kept longer. */
   aboutFocus: boolean;
 }
+/** Narrow read-only prepared-notes projection for explicit dock peek.
+ * Local notebook content only: viewing in the dock never sends notes to any
+ * provider and never grants or widens cue processing. */
+export interface DockPreparedNotes {
+  notes: string;
+  focus?: string[];
+  sessionMode?: SessionMode;
+}
 export interface CueSnapshot {
   revision: number;
   status: Status;
@@ -70,6 +78,9 @@ export interface CueSnapshot {
   callEndPrompt?: import('../components/CallEndPrompt').CallEndPromptOffer;
   /** An ended non-empty live session prompt: counts and keep status only. */
   endPrompt?: EndPrompt;
+  /** Optional read-only prepared notes for explicit dock peek; absent when
+   * nothing is prepared or before native snapshot wiring supplies it. */
+  preparedNotes?: DockPreparedNotes | null;
   cuesPaused: boolean;
   cue: Cue | null;
   overlayEnabled: boolean;

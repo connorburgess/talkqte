@@ -1952,6 +1952,27 @@ svg {
   padding: 0 2px 0 8px;
   color: var(--companion-muted);
 }
+/* When six 44×44 controls sit on the 320px bar (Pause, Turn off, Stop,
+   Prepared notes, Transcript/Ask, Hide), tighten status chrome spacing so
+   every control stays >= 44×44 without horizontal overflow. */
+.companion-bar.has-peek-dense {
+  gap: 0;
+  padding: 0 0 0 2px;
+}
+.companion-bar.has-peek-dense .companion-status {
+  gap: 4px;
+}
+.companion-bar.has-peek-dense .companion-capture {
+  gap: 3px;
+}
+.companion-bar.has-peek-dense .companion-capture svg {
+  width: 14px;
+  height: 14px;
+}
+.companion-bar.has-peek-dense .status-dot {
+  width: 5px;
+  height: 5px;
+}
 /* Kept by its bottom edge, the window has its bar at the bottom. The bar
    stays first for the keyboard and assistive technology. */
 .companion-shell.is-bottom {
@@ -2040,6 +2061,10 @@ svg {
 .companion-control:hover:not(:disabled),
 .companion-control:focus-visible {
   color: var(--companion-fg);
+  background: var(--companion-hover);
+}
+.companion-control.is-active {
+  color: var(--companion-live);
   background: var(--companion-hover);
 }
 .floating-surface button:focus-visible {

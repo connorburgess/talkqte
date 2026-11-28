@@ -1442,6 +1442,9 @@ declare global {
       /** Lab recordings replay a whole session state at its own times. */
       publish: typeof publish;
       setCue: (cue: Snapshot['cue']) => Promise<void>;
+      setPreparedNotes: (
+        preparedNotes: Snapshot['preparedNotes'],
+      ) => Promise<void>;
       setQuestionSize: (size: Snapshot['questionSize']) => Promise<void>;
       /** The edge the native companion window keeps when it grows. */
       anchor: (edge: 'top' | 'bottom') => Promise<void>;
@@ -1594,6 +1597,7 @@ window.liveTest = {
   say,
   publish,
   setCue: (cue) => publish({ cue }),
+  setPreparedNotes: (preparedNotes) => publish({ preparedNotes }),
   setQuestionSize: (questionSize) => publish({ questionSize }),
   anchor: (edge) => {
     companionEdge = edge;

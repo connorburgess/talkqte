@@ -12,6 +12,12 @@ The provider request adds `sessionMode: "interview"`. Meeting mode omits the fie
 
 Default provider speech labels remain anonymous `Speaker`. The model cannot reliably identify which person is the candidate, determine who finished answering, or infer that unheard context does not exist. The policy asks it to stay quiet when that ambiguity matters. There is no answer-completion detector or interview scoring system. **Pause cues** and **Stop live session** retain their normal behavior.
 
+## Dock prepared-notes peek (frontend presentation)
+
+`FloatingQuestion` (`src/App.tsx`) and `DockNotesPeek` (`src/components/DockNotesPeek.tsx`) provide an explicit, read-only prepared-notes glance inside the floating companion dock when `CueSnapshot.preparedNotes` supplies local working notes or Focus lines during a live session. When nothing is prepared (or before native snapshot wiring supplies `preparedNotes`), the dock bar keeps its existing controls unchanged. Opening or closing **Prepared notes** (`Escape`, corner close, or toggling the bar button) stays strictly local, never starts capture, never dispatches or widens provider processing, preserves **Pause cues**, **Turn off processing**, and **Stop live session**, and surfaces an explicit **Live cue waiting · Show cue** return control if a cue arrives while peeking.
+
+Native Rust wiring (`CueSnapshot::prepared_notes` in `src-tauri/src/engine.rs`, companion window-height expansion in `src-tauri/src/companion.rs`, and `src-tauri/capabilities/cue.json`) and native macOS window/VoiceOver acceptance remain separate follow-up gates; browser stand-in tests verify the frontend dock presentation and boundaries only.
+
 ## Acceptance and remaining blocker
 
 Offline command, lifecycle, serialization and browser checks cover mode selection and boundaries. Authored examples and synthetic previews are not evidence that a live model follows the policy. The next readiness blocker is useful timing with ambiguous speakers. A bounded, separately approved fictional interview evaluation should measure interruptions during developing answers, unsupported nudges, repeated questions, and helpful recovery of explicit unanswered requests across human-led and AI-led scenarios. Do not describe this mode as validated interview coaching until that evidence exists.

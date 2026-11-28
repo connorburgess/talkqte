@@ -36,6 +36,10 @@ import {
 
 import { CueCard, cueAnnouncement } from './components/Question';
 import {
+  DockNotesPeek,
+  hasDockPreparedNotes,
+} from './components/DockNotesPeek';
+import {
   ProcessingControl,
   processingIssueText,
 } from './components/ProcessingControl';
@@ -267,7 +271,35 @@ function FloatingQuestion() {
   // other controls are enabled again, focus goes to the first of them, but
   // only if it was dropped; never from another control or application.
   const dismissed = useRef(false);
+  const peekButtonRef = useRef<HTMLButtonElement>(null);
+  const [notesPeekOpen, setNotesPeekOpen] = useState(false);
   const cueId = state?.cue?.id;
+  const hasPreparedNotes =
+    live && hasDockPreparedNotes(state?.preparedNotes ?? null);
+  const showNotesPeek =
+    notesPeekOpen && hasPreparedNotes && !state?.callEndPrompt && !!active;
+  const densePeekBar =
+    hasPreparedNotes && (state?.model === 'on' || state?.model === 'sending');
+  const closeNotesPeek = useCallback((restoreFocus = false) => {
+    setNotesPeekOpen(false);
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        if (
+          document.hasFocus() &&
+          (document.activeElement === document.body ||
+            !document.activeElement ||
+            document.activeElement.closest('#dock-notes-peek'))
+        ) {
+          peekButtonRef.current?.focus();
+        }
+      });
+    }
+  }, []);
+  useEffect(() => {
+    if (!hasPreparedNotes || !active || state?.callEndPrompt) {
+      setNotesPeekOpen(false);
+    }
+  }, [hasPreparedNotes, active, state?.callEndPrompt]);
   useEffect(() => {
     if (!dismissed.current || busy) return;
     dismissed.current = false;
@@ -291,7 +323,10 @@ function FloatingQuestion() {
           <>
             {/* The bar is the handle: the native window follows a drag on
                 it or on its text, and remembers where it was put. */}
-            <header className="companion-bar" data-tauri-drag-region>
+            <header
+              className={`companion-bar${densePeekBar ? ' has-peek-dense' : ''}`}
+              data-tauri-drag-region
+            >
               <div className="companion-status" data-tauri-drag-region>
                 {/* What is being captured, as a glyph with a dot while it
                     is on. Nothing here when nothing is captured. */}
@@ -486,6 +521,27 @@ function FloatingQuestion() {
                   <Square size={14} aria-hidden="true" />
                 </button>
               ) : null}
+              {hasPreparedNotes && (
+                <button
+                  ref={peekButtonRef}
+                  type="button"
+                  className={`companion-control${
+                    showNotesPeek ? ' is-active' : ''
+                  }`}
+                  aria-label="Prepared notes"
+                  aria-expanded={showNotesPeek}
+                  aria-controls={showNotesPeek ? 'dock-notes-peek' : undefined}
+                  title={
+                    showNotesPeek
+                      ? 'Close prepared notes'
+                      : 'Peek prepared notes (local only; never sent to providers)'
+                  }
+                  disabled={busy}
+                  onClick={() => setNotesPeekOpen((open) => !open)}
+                >
+                  <FileText size={16} aria-hidden="true" />
+                </button>
+              )}
               {state?.live && (
                 <button
                   type="button"
@@ -526,6 +582,14 @@ function FloatingQuestion() {
                       }),
                     )
                   }
+                />
+              ) : showNotesPeek && state.preparedNotes ? (
+                <DockNotesPeek
+                  preparedNotes={state.preparedNotes}
+                  size={state.questionSize}
+                  hasLiveCue={!!state.cue}
+                  onClose={() => closeNotesPeek(true)}
+                  onShowLiveCue={() => closeNotesPeek(true)}
                 />
               ) : (
                 <CueCard
