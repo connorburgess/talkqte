@@ -492,3 +492,30 @@ fn stopping_an_inflight_request_does_not_discard_its_late_rate_limit() {
     assert_eq!(sync.begin(60_099).unwrap_err(), Error::NotDue);
     assert!(sync.catalog().entries().is_empty());
 }
+
+#[test]
+fn empty_or_restricted_component_values_cannot_erase_a_retained_transcript() {
+    let fixture = Fixture::new();
+    let mut sync = fixture.sync();
+    sync.enable(&scope()).unwrap();
+    let mut source = record("note1", Some(10), "Summary");
+    source.components.push(Component {
+        kind: "transcript_json".into(),
+        text: r#"[{"text":"Full fictional meeting"}]"#.into(),
+    });
+    apply(&mut sync, page(vec![source.clone()], Some("p0")), 1);
+    for (index, empty) in ["", " ", "[]", "null", "{}"].into_iter().enumerate() {
+        source.provider_updated_at_ms = Some(20 + index as i64);
+        source.components[1].text = empty.into();
+        apply(
+            &mut sync,
+            page(vec![source.clone()], Some(&format!("p{}", index + 1))),
+            2 + index as u64,
+        );
+        let kept = &sync.catalog().entries()[0].source;
+        assert!(kept.components[1].text.contains("Full fictional meeting"));
+        assert!(kept
+            .coverage
+            .contains(&"retainedComponentsNotConfirmed".into()));
+    }
+}

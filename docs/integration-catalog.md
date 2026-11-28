@@ -38,7 +38,9 @@ older or unknown provider revisions cannot replace a known newer copy. Unversion
 sources can update by content when both versions are unknown. A response omitting
 a previously retained component preserves it and adds
 `retainedComponentsNotConfirmed`; retained text is not freshly confirmed evidence.
-An explicit provider withdrawal keeps the copy but marks the entry unavailable and
+Empty strings and empty/null JSON placeholders also preserve a previously nonempty
+component as unconfirmed. Authoritative per-component deletion is not implemented;
+it requires a distinct provider withdrawal contract. An explicit provider withdrawal keeps the copy but marks the entry unavailable and
 increments its revision. No omission, even a finished listing, proves deletion.
 
 ## Storage and lifecycle
