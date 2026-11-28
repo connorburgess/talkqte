@@ -78,6 +78,7 @@ mod export_file;
 pub mod fireflies;
 pub mod gemini_api;
 pub mod granola;
+pub mod integration_catalog;
 #[cfg(all(
     debug_assertions,
     target_os = "macos",
