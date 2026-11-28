@@ -586,7 +586,7 @@ fn rolling_window_retains_archive_without_refreshing_aged_out_records() {
         adapter.transport.requests[2]["variables"]["from"],
         adapter.transport.requests[1]["variables"]["to"]
     );
-    assert_eq!(sync.catalog().entries(), &[archived.clone()]);
+    assert_eq!(sync.catalog().entries(), std::slice::from_ref(&archived));
     assert_eq!(archived.fetched_at_ms, first_scan);
     assert!(archived.fetched_at_ms < later_scan);
     assert!(archived.available); // Outside acquisition window is not withdrawal.
