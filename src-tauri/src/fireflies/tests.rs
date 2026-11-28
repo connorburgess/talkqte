@@ -35,6 +35,13 @@ fn meeting(id: &str) -> Value {
         "meeting_info":{"summary_status":"processed"}})
 }
 fn adapter(responses: Vec<Result<Reply, Error>>, selection: Selection) -> Adapter<Fake> {
+    adapter_with_window(responses, selection, DateWindow::AllAvailableCreationDates)
+}
+fn adapter_with_window(
+    responses: Vec<Result<Reply, Error>>,
+    selection: Selection,
+    window: DateWindow,
+) -> Adapter<Fake> {
     let mut replies = VecDeque::from([reply(
         json!({"data":{"user":{"user_id":"fictional-account"}}}),
     )]);
@@ -47,6 +54,7 @@ fn adapter(responses: Vec<Result<Reply, Error>>, selection: Selection) -> Adapte
         },
         ApiKey::new("fictional-key".into()).unwrap(),
         selection,
+        window,
         Retirement::default(),
         1000,
     )
@@ -455,4 +463,92 @@ fn catalog_backfill_deduplicates_page_overlap_and_never_deletes_on_omission() {
         .coverage
         .iter()
         .any(|c| c == "accessibleHistoryOnly"));
+}
+
+#[test]
+fn thirty_day_creation_filter_is_explicit_and_frozen_across_pages() {
+    let now = 1768003200000; // Fictional scan: 2026-01-10 UTC.
+    let rows = (0..PAGE_SIZE)
+        .map(|n| meeting(&format!("garden-{n}")))
+        .collect();
+    let mut adapter = adapter_with_window(
+        vec![page(rows), page(vec![])],
+        Selection::OwnedMeetings,
+        DateWindow::Last30CreationDays,
+    );
+    let first = adapter.page(None, now).unwrap();
+    let checkpoint = first.next.unwrap();
+    assert_eq!(
+        checkpoint.creation_bounds,
+        Some(CreationBounds {
+            from_ms: now - THIRTY_DAYS_MS,
+            to_ms: now
+        })
+    );
+    let variables = adapter.transport.requests[1]["variables"].clone();
+    assert_eq!(variables["from"], "2025-12-11T00:00:00.000Z");
+    assert_eq!(variables["to"], "2026-01-10T00:00:00.000Z");
+    assert_eq!(first.meetings[0].meeting_date, None);
+    adapter.page(Some(&checkpoint), now + 60_000).unwrap();
+    assert_eq!(
+        adapter.transport.requests[2]["variables"]["from"],
+        variables["from"]
+    );
+    assert_eq!(
+        adapter.transport.requests[2]["variables"]["to"],
+        variables["to"]
+    );
+    assert_eq!(
+        adapter.catalog_scope().access_scope,
+        "ownedMeetings:last30CreationDays"
+    );
+    assert_eq!(adapter.refresh("garden-1", now), Err(Error::WrongScope));
+}
+
+#[test]
+fn date_window_cannot_reuse_broader_checkpoint_or_accept_out_of_window_content() {
+    let now = 1768003200000;
+    let mut too_old = meeting("old-garden");
+    too_old["date"] = json!(now - THIRTY_DAYS_MS - 1);
+    let mut unknown = meeting("unknown-garden");
+    unknown["date"] = Value::Null;
+    let mut adapter = adapter_with_window(
+        vec![page(vec![too_old]), page(vec![unknown])],
+        Selection::AllAccessibleMeetings,
+        DateWindow::Last30CreationDays,
+    );
+    let mut wrong = Checkpoint {
+        scope: adapter.scope.clone(),
+        skip: 10,
+        creation_bounds: None,
+    };
+    assert_eq!(adapter.page(Some(&wrong), now), Err(Error::WrongScope));
+    wrong.scope.date_window = DateWindow::AllAvailableCreationDates;
+    assert_eq!(adapter.page(Some(&wrong), now), Err(Error::WrongScope));
+    assert_eq!(adapter.transport.requests.len(), 1);
+    assert_eq!(adapter.page(None, now), Err(Error::WrongScope));
+    assert_eq!(adapter.page(None, now), Err(Error::InvalidResponse));
+}
+
+#[test]
+fn thirty_day_catalog_coverage_never_claims_meeting_date_history() {
+    use crate::integration_catalog::{Catalog, Sync};
+    let dir = TempCatalog::new();
+    let mut adapter = adapter_with_window(
+        vec![page(vec![meeting("garden-1")])],
+        Selection::OwnedMeetings,
+        DateWindow::Last30CreationDays,
+    );
+    let scope = adapter.catalog_scope();
+    let mut sync = Sync::new(Catalog::open(&dir.0, scope.clone()).unwrap());
+    sync.enable(&scope).unwrap();
+    let ticket = sync.begin(1768003200000).unwrap();
+    let result = adapter.fetch_ticket(&ticket, 1768003200000);
+    sync.finish(&ticket, result, 1768003200000).unwrap();
+    assert!(sync
+        .status()
+        .coverage
+        .iter()
+        .any(|c| c == "last30TranscriptCreationDaysNotMeetingDays"));
+    assert_eq!(sync.catalog().entries()[0].source.meeting_date, None);
 }

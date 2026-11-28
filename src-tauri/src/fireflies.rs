@@ -29,6 +29,20 @@ pub enum Selection {
     AllAccessibleMeetings,
 }
 
+/// The provider filters transcript creation, not the actual meeting date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DateWindow {
+    Last30CreationDays,
+    AllAvailableCreationDates,
+}
+const THIRTY_DAYS_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreationBounds {
+    pub from_ms: i64,
+    pub to_ms: i64,
+}
+
 /// Opaque to the UI. Never persist or log credentials with checkpoint data.
 pub struct ApiKey(Zeroizing<String>);
 impl ApiKey {
@@ -146,6 +160,7 @@ impl Retirement {
 pub struct Scope {
     pub account_id: String,
     pub selection: Selection,
+    pub date_window: DateWindow,
 }
 
 /// Offset pagination is not a consistent snapshot or an edit/deletion feed.
@@ -154,6 +169,7 @@ pub struct Scope {
 pub struct Checkpoint {
     pub scope: Scope,
     pub skip: u32,
+    pub creation_bounds: Option<CreationBounds>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -195,6 +211,7 @@ impl<T: Transport> Adapter<T> {
         mut transport: T,
         key: ApiKey,
         selection: Selection,
+        date_window: DateWindow,
         retirement: Retirement,
         now_ms: i64,
     ) -> Result<Self, Error> {
@@ -215,6 +232,7 @@ impl<T: Transport> Adapter<T> {
             scope: Scope {
                 account_id,
                 selection,
+                date_window,
             },
             retirement,
             retry_not_before_ms: None,
@@ -232,13 +250,17 @@ impl<T: Transport> Adapter<T> {
             provider: "fireflies".into(),
             account_id: self.scope.account_id.clone(),
             workspace_id: self.scope.account_id.clone(),
-            access_scope: match self.scope.selection {
-                Selection::OwnedMeetings => "ownedMeetings:allAvailableCreationDates",
-                Selection::AllAccessibleMeetings => {
-                    "allAccessibleMeetings:allAvailableCreationDates"
+            access_scope: format!(
+                "{}:{}",
+                match self.scope.selection {
+                    Selection::OwnedMeetings => "ownedMeetings",
+                    Selection::AllAccessibleMeetings => "allAccessibleMeetings",
+                },
+                match self.scope.date_window {
+                    DateWindow::Last30CreationDays => "last30CreationDays",
+                    DateWindow::AllAvailableCreationDates => "allAvailableCreationDates",
                 }
-            }
-            .into(),
+            ),
         }
     }
 
@@ -325,6 +347,13 @@ impl<T: Transport> Adapter<T> {
         if !page.deferred_live_ids.is_empty() {
             coverage.push("liveRecordsDeferred".into());
         }
+        coverage.push(
+            match self.scope.date_window {
+                DateWindow::Last30CreationDays => "last30TranscriptCreationDaysNotMeetingDays",
+                DateWindow::AllAvailableCreationDates => "allAvailableCreationDatesRequested",
+            }
+            .into(),
+        );
         Ok(SyncPage {
             scope: self.catalog_scope(),
             records,
@@ -353,14 +382,46 @@ impl<T: Transport> Adapter<T> {
             Some(_) => return Err(Error::WrongScope),
             None => 0,
         };
-        let query = format!("query TalkQTEArchive($limit: Int, $skip: Int, $mine: Boolean) {{ transcripts(limit: $limit, skip: $skip, mine: $mine) {{ {FIELDS} }} }}");
+        let creation_bounds = match (self.scope.date_window, checkpoint) {
+            (DateWindow::AllAvailableCreationDates, Some(c)) if c.creation_bounds.is_some() => {
+                return Err(Error::WrongScope)
+            }
+            (DateWindow::AllAvailableCreationDates, _) => None,
+            (DateWindow::Last30CreationDays, Some(c)) => {
+                let bounds = c.creation_bounds.as_ref().ok_or(Error::WrongScope)?;
+                if bounds.from_ms < 0
+                    || bounds.to_ms.checked_sub(bounds.from_ms) != Some(THIRTY_DAYS_MS)
+                {
+                    return Err(Error::WrongScope);
+                }
+                Some(bounds.clone())
+            }
+            (DateWindow::Last30CreationDays, None) => Some(CreationBounds {
+                from_ms: now_ms
+                    .checked_sub(THIRTY_DAYS_MS)
+                    .filter(|v| *v >= 0)
+                    .ok_or(Error::WrongScope)?,
+                to_ms: now_ms,
+            }),
+        };
+        let iso = |ms| {
+            chrono::DateTime::from_timestamp_millis(ms)
+                .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+                .ok_or(Error::WrongScope)
+        };
+        let from = creation_bounds
+            .as_ref()
+            .map(|b| iso(b.from_ms))
+            .transpose()?;
+        let to = creation_bounds.as_ref().map(|b| iso(b.to_ms)).transpose()?;
+        let query = format!("query TalkQTEArchive($limit: Int, $skip: Int, $mine: Boolean, $from: DateTime, $to: DateTime) {{ transcripts(limit: $limit, skip: $skip, mine: $mine, fromDate: $from, toDate: $to) {{ {FIELDS} }} }}");
         let mine = match self.scope.selection {
             Selection::OwnedMeetings => Some(true),
             Selection::AllAccessibleMeetings => None,
         };
         let data = self.call(
             &query,
-            json!({"limit": PAGE_SIZE, "skip": skip, "mine": mine}),
+            json!({"limit": PAGE_SIZE, "skip": skip, "mine": mine, "from": from, "to": to}),
             now_ms,
         )?;
         let items = data
@@ -378,6 +439,16 @@ impl<T: Transport> Adapter<T> {
             if !seen.insert(id) {
                 return Err(Error::InvalidResponse);
             }
+            if let Some(bounds) = &creation_bounds {
+                let date = item
+                    .get("date")
+                    .and_then(Value::as_f64)
+                    .filter(|n| n.is_finite() && n.fract() == 0.0)
+                    .ok_or(Error::InvalidResponse)?;
+                if date < bounds.from_ms as f64 || date > bounds.to_ms as f64 {
+                    return Err(Error::WrongScope);
+                }
+            }
             match item.get("is_live").and_then(Value::as_bool) {
                 Some(true) => deferred_live_ids.push(id.to_owned()),
                 Some(false) => meetings.push(map_meeting(item)?),
@@ -387,7 +458,7 @@ impl<T: Transport> Adapter<T> {
         self.retirement.check()?;
         Ok(Page {
             scope: self.scope.clone(), meetings, deferred_live_ids,
-            next: (items.len() == PAGE_SIZE).then(|| Checkpoint { scope: self.scope.clone(), skip: skip + PAGE_SIZE as u32 }),
+            next: (items.len() == PAGE_SIZE).then(|| Checkpoint { scope: self.scope.clone(), skip: skip + PAGE_SIZE as u32, creation_bounds }),
             coverage: vec!["Accessible records only; offset scan is not proof of complete history.".into(),
                 "No deletion or edit cursor; repeat scans are needed and omissions never mean deleted.".into(),
                 "AI App outputs, custom summary sections, media and attachments are not acquired in this slice.".into()],
@@ -401,7 +472,9 @@ impl<T: Transport> Adapter<T> {
         identifier(Some(&Value::String(source_id.into())))?;
         // Owned-only scope is checked by the same query filter before details;
         // a direct ID lookup cannot enforce that selection with this schema.
-        if self.scope.selection == Selection::OwnedMeetings {
+        if self.scope.selection == Selection::OwnedMeetings
+            || self.scope.date_window == DateWindow::Last30CreationDays
+        {
             return Err(Error::WrongScope);
         }
         let query =

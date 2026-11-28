@@ -17,11 +17,23 @@ Their execution belongs to the reviewed commit's hosted checks; no account or
 native acceptance is claimed by the source inventory.
 
 An explicit acquisition choice selects owned meetings or all meetings accessible
-to the supplied key. The key owner comes from the provider's `user.user_id`.
+to the supplied key, and separately selects the last 30 transcript-creation days
+or all available creation dates. The key owner comes from the provider's `user.user_id`.
 Checkpoint identity includes that account and selection, so changing either
 requires a new scan. This is an account API view, not a verified team/workspace
 binding. No documented stable workspace identifier was found in the reviewed
 User schema. Runtime activation must preserve this distinction in its disclosure.
+
+For the initial 30-day preference, `Last30CreationDays` sends the documented
+`fromDate`/`toDate` creation filters. Both bounds are frozen in each scan's
+checkpoint; a later scan advances the window. Returned creation dates are
+checked against those bounds. An out-of-window or missing creation date rejects
+the page instead of broadening acquisition. A 30-day checkpoint cannot resume
+under the all-history selection or vice versa. This is **records created in the
+last 30 days**, not proof of the last 30 days of meetings: a recently uploaded
+older meeting can qualify. Existing retained records are not deleted when they
+age outside the next acquisition window. Wider backfill needs its own explicit
+scope and catalog choice. No UI activates either scope yet.
 
 Each call fetches at most ten records. It preserves full requested sentences,
 raw text, sentence indices, speaker names/IDs, relative timing, summary fields
@@ -122,8 +134,8 @@ editing nor regeneration authorizes provider writeback.
 Never delete by omission. A null detail result, `object_not_found`, forbidden
 result or failed recheck cannot distinguish deletion from lost access. Retain
 the local copy with unavailable/not-verified state and exclude it from newly
-approved context until reconciled. Owned-only direct-ID refresh is refused
-because the detail query does not carry the `mine` filter; that scope uses
+approved context until reconciled. Owned-only and 30-day direct-ID refresh is
+refused because the detail query does not carry these filters; those scopes use
 filtered repeat scans. User removal and stop/disconnect must retire outstanding
 tickets so a late page cannot recreate a removed copy.
 
