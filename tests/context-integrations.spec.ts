@@ -296,3 +296,81 @@ test('passes WCAG 2.1/2.2 AA accessibility audit and has zero horizontal overflo
   expect(narrowOverflow).toBe(0);
   expect(await axeViolations(page)).toEqual([]);
 });
+
+test('isolates same sourceId across different accounts and workspaces for selection, summary edits, and deletion', async ({
+  page,
+}) => {
+  await openHarness(page, '?activated=true&duplicateSourceId=true');
+
+  const list = page.getByRole('list', { name: 'Canonical imported meetings' });
+  await expect(list.getByRole('listitem')).toHaveCount(5);
+
+  const harborBtn = list.getByRole('button', {
+    name: /Northwind Harbor Q4 launch sync.*Granola · Harbor Studio/i,
+  });
+  const beaconBtn = list.getByRole('button', {
+    name: /Northwind Harbor Q4 launch sync \(Beacon Ops copy\).*Granola · Beacon Ops/i,
+  });
+  await expect(harborBtn).toBeVisible();
+  await expect(beaconBtn).toBeVisible();
+
+  // Edit local summary in Harbor Studio and verify Beacon Ops (same sourceId) is unchanged
+  await harborBtn.click();
+  const harborDetail = page.getByRole('article', {
+    name: 'Details for Northwind Harbor Q4 launch sync',
+  });
+  await harborDetail
+    .getByRole('button', { name: 'Edit local summary' })
+    .click();
+  await harborDetail
+    .getByLabel('Local summary text (stored on this computer only)')
+    .fill('Harbor Studio isolated local summary update.');
+  await harborDetail
+    .getByRole('button', { name: 'Save local summary' })
+    .click();
+  await expect(harborDetail).toContainText(
+    'Harbor Studio isolated local summary update.',
+  );
+
+  await beaconBtn.click();
+  const beaconDetail = page.getByRole('article', {
+    name: 'Details for Northwind Harbor Q4 launch sync (Beacon Ops copy)',
+  });
+  await expect(beaconDetail).toContainText(
+    'Beacon Ops independent summary for the same source ID in a separate account and workspace.',
+  );
+  await expect(beaconDetail).not.toContainText(
+    'Harbor Studio isolated local summary update.',
+  );
+
+  // Delete Harbor Studio copy and verify Beacon Ops copy remains intact
+  await harborBtn.click();
+  await harborDetail
+    .getByRole('button', { name: 'Delete local copy…' })
+    .click();
+  await harborDetail
+    .getByRole('button', { name: 'Delete local copy', exact: true })
+    .click();
+
+  await expect(list.getByRole('listitem')).toHaveCount(4);
+  await expect(beaconBtn).toBeVisible();
+  await expect(harborBtn).toHaveCount(0);
+});
+
+test('retains persisted provider retry deadline visibly after pausing or disconnecting', async ({
+  page,
+}) => {
+  await openHarness(page, '?activated=true');
+  const firefliesCard = page.locator('article[data-provider="fireflies"]');
+
+  // Starts in backoff with nextAttemptAtMs 2026-11-30 00:00 UTC
+  await expect(firefliesCard).toContainText('2026-11-30 00:00 UTC');
+
+  // Pausing sync keeps the persisted retry deadline visible
+  await firefliesCard.getByRole('button', { name: 'Pause sync' }).click();
+  await expect(firefliesCard).toHaveAttribute('data-sync-state', 'paused');
+  await expect(firefliesCard).toContainText(
+    'Persisted provider retry deadline retained',
+  );
+  await expect(firefliesCard).toContainText('2026-11-30 00:00 UTC');
+});

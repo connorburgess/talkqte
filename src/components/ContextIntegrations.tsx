@@ -324,13 +324,33 @@ export function ContextIntegrations({
                       <strong>
                         {formatUtcTimestamp(item.status.nextAttemptAtMs)}
                       </strong>
-                      . TalkQTE never shortens provider rate-limit waits
-                      (including multi-hour daily waits). Your{' '}
+                      . Retry deadlines persist across Stop, Disconnect,
+                      re-enable, and app restart—TalkQTE never shortens provider
+                      rate-limit waits (including multi-hour daily waits). Your{' '}
                       {item.status.retainedCount} local meetings stay
                       searchable, and live sessions remain unaffected.
                     </p>
                   </div>
                 )}
+
+                {!isBackoff &&
+                  (isPaused || !isConnected || isFailed) &&
+                  item.status.nextAttemptAtMs != null && (
+                    <div className="ci-banner" role="status">
+                      <p className="ci-banner-title">
+                        Persisted provider retry deadline retained
+                      </p>
+                      <p>
+                        Next allowed attempt:{' '}
+                        <strong>
+                          {formatUtcTimestamp(item.status.nextAttemptAtMs)}
+                        </strong>
+                        . Deadlines from earlier requests (including cancelled
+                        in-flight calls) persist across Stop, Disconnect, and
+                        restart so provider quotas are honored.
+                      </p>
+                    </div>
+                  )}
 
                 {isFailed && (
                   <div className="ci-banner is-danger" role="alert">

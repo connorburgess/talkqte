@@ -926,7 +926,7 @@
           <article class="tier-box">
             <h3>1. Local context archive</h3>
             <p>
-              <strong>One canonical record per (provider, scope, source ID)</strong>
+              <strong>One canonical record per (provider, accountId, workspaceId, accessScope, sourceId)</strong>
               holding separate <em>Full transcript</em>, <em>Summary</em>, and
               <em>Private notes</em> components. Local edits and regenerated
               summaries stay on this Mac only.
@@ -1185,9 +1185,10 @@
                 </li>
                 <li>
                   <strong>Component protection:</strong> If a later scan omits a
-                  previously stored transcript, TalkQTE keeps the stored
-                  transcript bytes and marks
-                  <code>retainedComponentsNotConfirmed</code>.
+                  previously stored transcript or returns an empty/placeholder
+                  value (<code>""</code>, <code>[]</code>, <code>{}</code>,
+                  <code>null</code>), TalkQTE keeps the stored transcript bytes
+                  and marks <code>retainedComponentsNotConfirmed</code>.
                 </li>
               </ul>
             </div>
@@ -1267,7 +1268,8 @@
                 Free plan allows 30 req/min and 500/day (Pro: 60/min,
                 5,000/day; Business/Enterprise pooled). Next attempt:
                 <strong>2026-11-30 00:00 UTC</strong> (14h 12m). TalkQTE honors
-                <code>Retry-After</code> unchanged.
+                <code>Retry-After</code> unchanged and persists the deadline
+                across Stop, Disconnect, and restart.
               </p>
             </div>
             <div class="ci-meta-line">

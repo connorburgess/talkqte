@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import {
+  catalogEntryKey,
   decodeEntryComponents,
   describeCoverageCode,
   describeMeetingDate,
@@ -43,12 +44,13 @@ const DEFAULT_FILTER: CatalogLibraryFilter = {
 };
 
 function entryKey(view: CatalogEntryView): string {
-  return `${view.provider}:${view.scope.accessScope}:${view.entry.source.sourceId}`;
+  return catalogEntryKey(view.scope, view.entry.source.sourceId);
 }
 
 /**
  * Isolated Direction C Dated Searchable Context Library.
- * - One canonical meeting row per (provider, scope, sourceId) with separate
+ * - One canonical meeting row per full scope + sourceId tuple
+ *   `(provider, accountId, workspaceId, accessScope, sourceId)` with separate
  *   Full transcript, Summary, Private notes, Speakers & Meeting info components.
  * - Strictly separates source meetingDate/offset/basis from providerCreatedAtMs,
  *   providerUpdatedAtMs, importedAtMs, and fetchedAtMs.

@@ -1,7 +1,7 @@
 /**
  * Shared frontend contract and pure helpers aligned with
- * `src-tauri/src/integration_catalog.rs` (commit 689e81b) and the Fireflies
- * adapter mapping (commit fafe77a).
+ * `src-tauri/src/integration_catalog.rs` (PR #499 final head 2fc7520) and the
+ * Fireflies adapter mapping (PR #501 final head c8df53a).
  *
  * No production native commands or background sync schedulers are activated
  * yet (`backendActivated` remains false until verified provider bindings and
@@ -23,10 +23,27 @@ export type SyncState =
 export interface CatalogScope {
   provider: ProviderId | string;
   accountId: string;
-  /** Uses accountId only when the provider has no workspace concept. */
+  /** An account-scoped API may use accountId here only when its adapter
+   * explicitly documents that scope; this does not prove workspace binding. */
   workspaceId: string;
   /** Stable adapter selection, including filters and approved access breadth. */
   accessScope: string;
+}
+
+/**
+ * Collision-free canonical identity key across all five identity fields:
+ * `(provider, accountId, workspaceId, accessScope, sourceId)`.
+ * Ensures records from multiple accounts, workspaces, or scopes with the same
+ * `sourceId` never collide in multi-catalog views.
+ */
+export function catalogEntryKey(scope: CatalogScope, sourceId: string): string {
+  return JSON.stringify([
+    scope.provider,
+    scope.accountId,
+    scope.workspaceId,
+    scope.accessScope,
+    sourceId,
+  ]);
 }
 
 /** Exact camelCase mirror of `integration_catalog::Component`. */
@@ -186,7 +203,7 @@ export type SummaryEditResult =
 const COVERAGE_LABELS: Record<string, string> = {
   // Shared catalog codes (integration_catalog.rs)
   retainedComponentsNotConfirmed:
-    'Previously imported component bytes were preserved after a partial provider response; not freshly confirmed.',
+    'Previously imported component bytes were preserved after an omitted or empty/placeholder provider response; not freshly confirmed.',
   olderOrUnknownRevision:
     'An older or unversioned provider response was skipped so a newer local copy was not rolled back.',
   scanIncomplete:

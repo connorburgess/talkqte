@@ -5,6 +5,7 @@ import '../../src/styles.css';
 import { ContextIntegrations } from '../../src/components/ContextIntegrations';
 import { ContextLibrary } from '../../src/components/ContextLibrary';
 import {
+  catalogEntryKey,
   createFictionalIntegrationFixtures,
   editEntryLocalSummary,
   revertEntryLocalSummary,
@@ -19,6 +20,7 @@ function Harness() {
   const backendActivated = params.get('activated') === 'true';
   const overrideState = params.get('granolaState') as SyncState | null;
   const simulateConflict = params.get('simulateConflict') === 'true';
+  const includeDuplicateSourceId = params.get('duplicateSourceId') === 'true';
 
   const initial = createFictionalIntegrationFixtures();
   const [providers, setProviders] = useState<IntegrationProviderSnapshot[]>(
@@ -31,9 +33,45 @@ function Harness() {
           )
         : initial.providers,
   );
-  const [entries, setEntries] = useState<CatalogEntryView[]>(
-    () => initial.entries,
-  );
+  const [entries, setEntries] = useState<CatalogEntryView[]>(() => {
+    if (!includeDuplicateSourceId) return initial.entries;
+    // Same provider, accessScope, and sourceId (`grn_harbor_q4_01`),
+    // distinct accountId + workspaceId to verify full 5-tuple isolation.
+    const secondWorkspaceEntry: CatalogEntryView = {
+      provider: 'granola',
+      scope: {
+        provider: 'granola',
+        accountId: 'acct_beacon_02',
+        workspaceId: 'ws_beacon_ops',
+        accessScope: 'workspace:last30Days',
+      },
+      scopeDisplayLabel: 'Granola · Beacon Ops',
+      entry: {
+        source: {
+          sourceId: 'grn_harbor_q4_01',
+          title: 'Northwind Harbor Q4 launch sync (Beacon Ops copy)',
+          meetingDate: '2026-11-18T14:00:00-08:00',
+          dateBasis: 'meeting_at',
+          providerCreatedAtMs: Date.UTC(2026, 10, 18, 22, 5),
+          providerUpdatedAtMs: Date.UTC(2026, 10, 18, 23, 20),
+          components: [
+            {
+              kind: 'summary',
+              text: 'Beacon Ops independent summary for the same source ID in a separate account and workspace.',
+            },
+          ],
+          coverage: ['basicPlan30DayWindow', 'transcriptPlanLimited'],
+        },
+        importedAtMs: Date.UTC(2026, 10, 19, 8, 0),
+        fetchedAtMs: Date.UTC(2026, 10, 28, 18, 10),
+        revision: 1,
+        available: true,
+        localSummary: null,
+        localSummaryRevision: 0,
+      },
+    };
+    return [...initial.entries, secondWorkspaceEntry];
+  });
   const [sessionPriorIds, setSessionPriorIds] = useState<string[]>([]);
   const [conflictInjected, setConflictInjected] = useState(simulateConflict);
 
@@ -143,10 +181,13 @@ function Harness() {
           expectedLocalRev,
           text,
         ) => {
+          const targetKey = catalogEntryKey(
+            view.scope,
+            view.entry.source.sourceId,
+          );
           const current = entries.find(
             (e) =>
-              e.provider === view.provider &&
-              e.entry.source.sourceId === view.entry.source.sourceId,
+              catalogEntryKey(e.scope, e.entry.source.sourceId) === targetKey,
           );
           if (!current) {
             return {
@@ -173,8 +214,8 @@ function Harness() {
           if (result.ok) {
             setEntries((prev) =>
               prev.map((item) =>
-                item.provider === view.provider &&
-                item.entry.source.sourceId === view.entry.source.sourceId
+                catalogEntryKey(item.scope, item.entry.source.sourceId) ===
+                targetKey
                   ? { ...item, entry: result.entry }
                   : item,
               ),
@@ -183,10 +224,13 @@ function Harness() {
           return result;
         }}
         onRevertLocalSummary={(view, expectedSourceRev, expectedLocalRev) => {
+          const targetKey = catalogEntryKey(
+            view.scope,
+            view.entry.source.sourceId,
+          );
           const current = entries.find(
             (e) =>
-              e.provider === view.provider &&
-              e.entry.source.sourceId === view.entry.source.sourceId,
+              catalogEntryKey(e.scope, e.entry.source.sourceId) === targetKey,
           );
           if (!current) {
             return {
@@ -203,8 +247,8 @@ function Harness() {
           if (result.ok) {
             setEntries((prev) =>
               prev.map((item) =>
-                item.provider === view.provider &&
-                item.entry.source.sourceId === view.entry.source.sourceId
+                catalogEntryKey(item.scope, item.entry.source.sourceId) ===
+                targetKey
                   ? { ...item, entry: result.entry }
                   : item,
               ),
@@ -213,13 +257,15 @@ function Harness() {
           return result;
         }}
         onDeleteLocalEntry={(view) => {
+          const targetKey = catalogEntryKey(
+            view.scope,
+            view.entry.source.sourceId,
+          );
           setEntries((prev) =>
             prev.filter(
               (item) =>
-                !(
-                  item.provider === view.provider &&
-                  item.entry.source.sourceId === view.entry.source.sourceId
-                ),
+                catalogEntryKey(item.scope, item.entry.source.sourceId) !==
+                targetKey,
             ),
           );
           updateProvider(view.provider, (p) => ({
@@ -234,7 +280,7 @@ function Harness() {
           }));
         }}
         onSelectForSession={(view) => {
-          const id = `${view.provider}:${view.entry.source.sourceId}`;
+          const id = catalogEntryKey(view.scope, view.entry.source.sourceId);
           setSessionPriorIds((prev) =>
             prev.includes(id) ? prev : [...prev, id],
           );

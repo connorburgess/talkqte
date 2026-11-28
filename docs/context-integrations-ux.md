@@ -15,13 +15,13 @@ Inbound context importing does **not** establish two-way completion. TalkQTE tra
 
 ## 2. Three-Tier Inbound Data Separation
 
-- **Layer 1 · Local Context Archive:** One canonical `Entry` per `(provider, accessScope, sourceId)` holding full available source components (`Full transcript`, `Summary`, `Private notes`, etc.). Searchable locally even when offline or disconnected.
+- **Layer 1 · Local Context Archive:** One canonical `Entry` per full 5-tuple `(provider, accountId, workspaceId, accessScope, sourceId)` (`catalogEntryKey` in `src/lib/integrationCatalog.ts`) holding full available source components (`Full transcript`, `Summary`, `Private notes`, etc.). Records from different accounts, workspaces, or access scopes with the same `sourceId` never collide. Searchable locally even when offline or disconnected.
 - **Layer 2 · Session Prior Context:** Small bounded selection attached to the active meeting in Notebook → Prior context. Items marked `available: false` (provider-reported unavailable/withdrawn) stay locally inspectable until deleted, but are ineligible for Prior context or cues.
 - **Layer 3 · Approved Cue Processing:** Existing separate **Cue processing → Review processing** exact-snapshot approval remains required before Anthropic, OpenAI, or Gemini receives any prior context. Automatic sync never widens model approval.
 
-## 3. Shared Catalog Contract Alignment (`integration_catalog.rs` v1)
+## 3. Shared Catalog Contract Alignment (`integration_catalog.rs` v1 · PR #499 `2fc7520` & PR #501 `c8df53a`)
 
-Aligned with the shared catalog backend (`thr_fkzefxt7gq`) and Fireflies provider adapter (`thr_fivh4vid98`):
+Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499) and the Fireflies adapter (`c8df53a`, PR #501):
 
 ### Provider Sync Status
 
@@ -30,8 +30,8 @@ Aligned with the shared catalog backend (`thr_fkzefxt7gq`) and Fireflies provide
 | `state` | `'paused' \| 'ready' \| 'fetching' \| 'backoff' \| 'reconnectRequired' \| 'disconnected' \| 'failed'` | Distinct Direction C monochrome / amber-ink / danger status chip + recovery action. |
 | `retainedCount` | `number` | Tabular mono count of canonical meetings stored locally (persists across disconnect). |
 | `unavailableCount` | `number` | Count of locally retained meetings marked unavailable/withdrawn by the provider. |
-| `lastScanAtMs` | `number \| null` | Device local clock of last completed scan. |
-| `nextAttemptAtMs` | `number \| null` | Next scheduled attempt or honored `Retry-After` unlock time (including daily waits). |
+| `lastScanAtMs` | `number \| null` | Device local clock of last completed accessible scan (kept strictly separate from per-entry `fetchedAtMs`). |
+| `nextAttemptAtMs` | `number \| null` | Next scheduled attempt or persisted `Retry-After` deadline (`retryNotBeforeMs` survives Stop, Disconnect, re-enable, and restart, including late rate limits on cancelled in-flight requests). |
 | `coverage` | `string[]` | Explicit partial-coverage disclosures; UI never claims complete history. |
 | `pagesInScan` | `number` | Visible resumable page progress while `state === 'fetching'`. |
 
@@ -39,15 +39,15 @@ Aligned with the shared catalog backend (`thr_fkzefxt7gq`) and Fireflies provide
 
 | Field | Type | UI Presentation |
 | --- | --- | --- |
-| `source.sourceId`, `source.title` | `string` | Canonical meeting identity scoped by `(provider, accessScope, sourceId)` — never duplicated across summary/transcript components. |
+| `source.sourceId`, `source.title` | `string` | Canonical meeting identity scoped by full 5-tuple `(provider, accountId, workspaceId, accessScope, sourceId)` — never duplicated across summary/transcript components and never colliding across accounts or workspaces. |
 | `source.meetingDate` | `string \| null` | ISO 8601 string retaining timezone offset when known. **Absent = explicitly shown as `Unknown meeting date`.** |
 | `source.dateBasis` | `string \| null` | Provenance of `meetingDate` (e.g. `meeting_at`). **Never populated from `providerCreatedAtMs`.** |
 | `source.providerCreatedAtMs` | `number \| null` | Shown strictly separately (e.g. Fireflies `Transcript created`), never substituted for `meetingDate`. |
 | `source.providerUpdatedAtMs` | `number \| null` | Provider's modification time for revision ordering. |
-| `importedAtMs`, `fetchedAtMs` | `number` | Local device timestamps for first import and latest verification/fetch. |
+| `importedAtMs`, `fetchedAtMs` | `number` | Local device timestamps for first import and per-entry last observation (preserved across rolling-window aging so newer provider scans never mislabel older retained entries as refreshed). |
 | `revision` | `number` | Monotonic source revision (`u64`). |
 | `available` | `boolean` | `false` = provider reported unavailable/withdrawn; retained locally as ineligible. Omissions never delete local copies. |
-| `source.components` | `{ kind: string; text: string }[]` | Separate Full transcript, Summary, Private notes, etc. on the single canonical record. If a later scan omits an existing component, stored bytes are retained with `retainedComponentsNotConfirmed` — a summary-only response never destroys a stored transcript. |
+| `source.components` | `{ kind: string; text: string }[]` | Separate Full transcript, Summary, Private notes, etc. on the single canonical record. Omitted components as well as empty strings and empty/null JSON placeholders (`""`, `"[]"`, `"{}"`, `"null"`) preserve previously stored nonempty bytes with `retainedComponentsNotConfirmed` (`2fc7520`) — authoritative per-component deletion is not implemented. |
 | `source.coverage` | `string[]` | Per-entry partial coverage reasons (e.g. plan-limited transcript, `retainedComponentsNotConfirmed`, excluded AI Apps/media). |
 | `localSummary` | `string \| null` | Optional local edited summary overlay (v1 first slice). Sync never overwrites it. |
 | `localSummaryRevision` | `number` | Monotonic local summary revision (`u64`). Edits check **both** expected `revision` and `localSummaryRevision`; revert clears `localSummary` and increments `localSummaryRevision`. |
