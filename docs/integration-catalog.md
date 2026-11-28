@@ -63,8 +63,8 @@ already committed deduplicate on replay. The host drives `begin`/`finish` outsid
 network locks. One request may remain outstanding after Stop/Disconnect; late
 results cannot commit, and re-enabling waits for settlement. Scope changes require
 reconnection. Success schedules another scan after five minutes; adapters may
-restrict cadence further for provider quotas. Rate-limit deadlines are never
-shortened. Transient failures back off exponentially and stop after five failures;
+restrict cadence further for provider quotas. Retry deadlines persist atomically and survive Stop, re-enable and process
+restart; provider rate-limit deadlines are never shortened. Transient failures back off exponentially and stop after five failures;
 authentication/unsupported failures do not automatically retry. Cursor cycles stop
 without committing the repeated page. A host timeout must call Stop and eventually
 settle the ticket, not start overlapping work.
