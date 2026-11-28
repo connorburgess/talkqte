@@ -102,7 +102,7 @@ provider keys. Selecting bounded prior context must still use the existing exact
 snapshot review. Any future projection must reconcile source/local revisions,
 withdrawal and removal through `context_runtime` before allowing cues; copying
 bytes into an archive does not authorize sending them to a model. Outbound selected
-cue sharing is another review, described in [Granola capability review](granola-integration-capabilities.md).
+cue sharing is another review, described in [Granola capability review](granola-import-validation.md).
 
 ## Acceptance and next blocker
 

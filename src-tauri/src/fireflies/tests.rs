@@ -324,3 +324,135 @@ fn plan_and_missing_object_failures_do_not_claim_deletion() {
         assert!(adapter.key.is_some());
     }
 }
+
+struct TempCatalog(std::path::PathBuf);
+impl TempCatalog {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(std::env::temp_dir().join(format!(
+            "talkqte-fictional-fireflies-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+}
+impl Drop for TempCatalog {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn synced_provider_edit_survives_restart_without_clobbering_local_summary() {
+    use crate::integration_catalog::{Catalog, Sync};
+    let dir = TempCatalog::new();
+    let mut edited = meeting("garden-1");
+    edited["summary"]["overview"] = json!("A revised fictional provider summary.");
+    let mut adapter = adapter(
+        vec![page(vec![meeting("garden-1")]), page(vec![edited])],
+        Selection::AllAccessibleMeetings,
+    );
+    let scope = adapter.catalog_scope();
+    let mut sync = Sync::new(Catalog::open(&dir.0, scope.clone()).unwrap());
+    assert!(sync.begin(1000).is_err()); // retention/sync stays off until enabled
+    sync.enable(&scope).unwrap();
+    let ticket = sync.begin(1000).unwrap();
+    let response = adapter.fetch_ticket(&ticket, 1000);
+    sync.finish(&ticket, response, 1000).unwrap();
+    sync.edit_summary(
+        "garden-1",
+        1,
+        0,
+        Some("My fictional local interpretation.".into()),
+    )
+    .unwrap();
+    let ticket = sync.begin(301000).unwrap();
+    let response = adapter.fetch_ticket(&ticket, 301000);
+    sync.finish(&ticket, response, 301000).unwrap();
+    assert_eq!(sync.catalog().entries().len(), 1);
+    let entry = &sync.catalog().entries()[0];
+    assert_eq!(entry.source.meeting_date, None);
+    assert_eq!(entry.source.provider_created_at_ms, Some(1767225600000));
+    assert_eq!(entry.imported_at_ms, 1000);
+    assert_eq!(entry.fetched_at_ms, 301000);
+    assert_eq!(
+        entry.local_summary.as_deref(),
+        Some("My fictional local interpretation.")
+    );
+    assert_eq!(entry.local_summary_revision, 1);
+    assert!(entry
+        .source
+        .components
+        .iter()
+        .any(|c| c.kind == "summaryJson" && c.text.contains("revised fictional")));
+    assert!(entry
+        .source
+        .components
+        .iter()
+        .any(|c| c.kind == "transcriptJson" && c.text.contains("blue planter")));
+    assert!(sync
+        .status()
+        .coverage
+        .iter()
+        .any(|c| c == "noWorkspaceBinding"));
+    drop(sync);
+    let reopened = Catalog::open(&dir.0, scope).unwrap();
+    assert_eq!(reopened.entries()[0].local_summary_revision, 1);
+    assert_eq!(
+        reopened.entries()[0].local_summary.as_deref(),
+        Some("My fictional local interpretation.")
+    );
+}
+
+#[test]
+fn shared_sync_rejects_late_adapter_page_after_stop_and_scope_change() {
+    use crate::integration_catalog::{Catalog, Sync};
+    let dir = TempCatalog::new();
+    let mut adapter = adapter(
+        vec![page(vec![meeting("garden-1")])],
+        Selection::OwnedMeetings,
+    );
+    let scope = adapter.catalog_scope();
+    let mut sync = Sync::new(Catalog::open(&dir.0, scope.clone()).unwrap());
+    sync.enable(&scope).unwrap();
+    let ticket = sync.begin(0).unwrap();
+    let page = adapter.fetch_ticket(&ticket, 0);
+    sync.stop(true);
+    assert!(sync.finish(&ticket, page, 1000).is_err());
+    assert!(sync.catalog().entries().is_empty());
+    let mut other = ticket;
+    other.scope.access_scope = "allAccessibleMeetings:allAvailableCreationDates".into();
+    assert!(matches!(
+        adapter.fetch_ticket(&other, 0),
+        Err(crate::integration_catalog::Failure::Unauthorized)
+    ));
+    assert_eq!(adapter.transport.requests.len(), 2);
+}
+
+#[test]
+fn catalog_backfill_deduplicates_page_overlap_and_never_deletes_on_omission() {
+    use crate::integration_catalog::{Catalog, Sync};
+    let dir = TempCatalog::new();
+    let rows = (0..PAGE_SIZE)
+        .map(|n| meeting(&format!("garden-{n}")))
+        .collect();
+    let mut adapter = adapter(
+        vec![page(rows), page(vec![meeting("garden-0")]), page(vec![])],
+        Selection::OwnedMeetings,
+    );
+    let scope = adapter.catalog_scope();
+    let mut sync = Sync::new(Catalog::open(&dir.0, scope.clone()).unwrap());
+    sync.enable(&scope).unwrap();
+    for now in [0, 1000, 301000] {
+        let ticket = sync.begin(now).unwrap();
+        let response = adapter.fetch_ticket(&ticket, now);
+        sync.finish(&ticket, response, now).unwrap();
+    }
+    assert_eq!(sync.catalog().entries().len(), PAGE_SIZE);
+    assert_eq!(sync.status().unavailable_count, 0);
+    assert!(sync
+        .status()
+        .coverage
+        .iter()
+        .any(|c| c == "accessibleHistoryOnly"));
+}

@@ -223,6 +223,119 @@ impl<T: Transport> Adapter<T> {
     pub fn scope(&self) -> &Scope {
         &self.scope
     }
+
+    /// This namespace is the authenticated account API view, not a team claim.
+    /// AllAccessibleMeetings is broader than OwnedMeetings only by explicit
+    /// selection; changing it cannot reuse a catalog or checkpoint.
+    pub fn catalog_scope(&self) -> crate::integration_catalog::Scope {
+        crate::integration_catalog::Scope {
+            provider: "fireflies".into(),
+            account_id: self.scope.account_id.clone(),
+            workspace_id: self.scope.account_id.clone(),
+            access_scope: match self.scope.selection {
+                Selection::OwnedMeetings => "ownedMeetings:allAvailableCreationDates",
+                Selection::AllAccessibleMeetings => {
+                    "allAccessibleMeetings:allAvailableCreationDates"
+                }
+            }
+            .into(),
+        }
+    }
+
+    /// Worker-side half of the shared sync transaction. The host first calls
+    /// Sync::begin, releases its lock, calls this, then reacquires the lock for
+    /// Sync::finish. Only finish may commit, and it rejects retired tickets.
+    /// Opening a catalog/connecting this adapter does not enable Sync.
+    pub fn fetch_ticket(
+        &mut self,
+        ticket: &crate::integration_catalog::Ticket,
+        now_ms: u64,
+    ) -> Result<crate::integration_catalog::SyncPage, crate::integration_catalog::Failure> {
+        use crate::integration_catalog::{Component, Failure, SourceRecord, SyncPage};
+        if ticket.scope != self.catalog_scope() {
+            return Err(Failure::Unauthorized);
+        }
+        let checkpoint: Option<Checkpoint> = ticket
+            .cursor
+            .as_ref()
+            .map(|cursor| serde_json::from_str(cursor).map_err(|_| Failure::Unsupported))
+            .transpose()?;
+        let now = i64::try_from(now_ms).map_err(|_| Failure::Unsupported)?;
+        let page = self
+            .page(checkpoint.as_ref(), now)
+            .map_err(|error| match error {
+                Error::Authentication | Error::Forbidden | Error::WrongScope => {
+                    Failure::Unauthorized
+                }
+                Error::Unavailable => Failure::Transient,
+                Error::RateLimited { retry_at_ms } => Failure::RateLimited {
+                    retry_after_ms: retry_at_ms.saturating_sub(now).max(0) as u64,
+                },
+                _ => Failure::Unsupported,
+            })?;
+        let records = page
+            .meetings
+            .into_iter()
+            .map(|meeting| {
+                let mut components = Vec::new();
+                for (field, kind) in [
+                    ("sentences", "transcriptJson"),
+                    ("summary", "summaryJson"),
+                    ("speakers", "speakersJson"),
+                    ("meeting_info", "meetingInfoJson"),
+                ] {
+                    if let Some(value) = meeting.content.get(field).filter(|v| !v.is_null()) {
+                        components.push(Component {
+                            kind: kind.into(),
+                            text: value.to_string(),
+                        });
+                    }
+                }
+                if let Some(date) = meeting.provider_date_string {
+                    components.push(Component {
+                        kind: "providerDateString".into(),
+                        text: date,
+                    });
+                }
+                SourceRecord {
+                    source_id: meeting.source_id,
+                    title: meeting.title,
+                    meeting_date: None,
+                    date_basis: None,
+                    provider_created_at_ms: meeting.provider_created_at_ms,
+                    provider_updated_at_ms: None,
+                    components,
+                    coverage: meeting.coverage,
+                }
+            })
+            .collect();
+        let mut coverage: Vec<String> = [
+            "accountScoped",
+            "noWorkspaceBinding",
+            "offsetScanNotSnapshot",
+            "accessibleHistoryOnly",
+            "providerCreationDateNotMeetingDate",
+            "noDeletionFeed",
+            "appOutputsAndCustomSummarySectionsNotImported",
+            "mediaNotImported",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        if !page.deferred_live_ids.is_empty() {
+            coverage.push("liveRecordsDeferred".into());
+        }
+        Ok(SyncPage {
+            scope: self.catalog_scope(),
+            records,
+            withdrawn_ids: vec![],
+            next_cursor: page
+                .next
+                .map(|c| serde_json::to_string(&c).map_err(|_| Failure::Unsupported))
+                .transpose()?,
+            coverage,
+        })
+    }
     pub fn disconnect(&mut self) {
         self.retirement.retire();
         self.key = None;

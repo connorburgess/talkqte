@@ -93,14 +93,31 @@ availability does not establish complete history.
 
 ## Continual reconciliation and catalog handoff
 
-The coordinated shared catalog owns durable storage, local imported/checked
-timestamps, opt-in state, generation tickets and atomic page/checkpoint commits.
+The [shared catalog](integration-catalog.md) owns durable storage, local
+imported/checked timestamps, opt-in state and generation tickets. `fetch_ticket`
+maps a scoped adapter page into that catalog's transaction. Records commit
+atomically; the in-memory offset advances only after success. Restart begins a
+fresh scan and deduplicates retained IDs rather than claiming a durable provider
+cursor. Rate-limit deadlines persist across disconnect and restart.
 The adapter's source ID plus account and acquisition scope form identity. Repeated
 observations reconcile content under that identity; changed text must invalidate
 an approved cue snapshot rather than silently widening it. Because this endpoint
 does not expose a revision, a later local fetch is an observation, not proof of a
 newer provider revision. Serial page/recheck work prevents local reply reordering;
 provider consistency remains unverified.
+
+Catalog component kinds are `transcriptJson`, `summaryJson`, `speakersJson`,
+`meetingInfoJson` and `providerDateString`. Structured JSON retains source
+sentence IDs/timing and summary sections without lossy flattening. A later cue
+selection or regeneration adapter must explicitly decode and validate the
+appropriate component; it must not treat JSON as already approved prompt text.
+The provider summary remains separate from the catalog's editable local summary
+overlay. Sync updates the original provider component without replacing local
+edits. Regeneration remains unimplemented: its reviewed draft must bind source,
+full-transcript and local-summary revisions, model/data/cost approval and
+citations, with review before replacement and original/revert preserved. Missing
+transcripts cannot be presented as full-transcript regeneration. Neither local
+editing nor regeneration authorizes provider writeback.
 
 Never delete by omission. A null detail result, `object_not_found`, forbidden
 result or failed recheck cannot distinguish deletion from lost access. Retain
@@ -211,9 +228,10 @@ and whether that differs across desktop, web and extension clients.
 
 The first acceptance is hosted Rust execution of fictional transport tests for
 scope-bound pagination, full text, unknown dates, quota deadlines, revoked access,
-partial errors, oversize responses, edits and late disconnect. Next: connect the
-adapter to the shared durable catalog with atomic checkpoint/retry tests and
-exact-snapshot cue selection. Then finish approved component coverage and the
+partial errors, oversize responses, edits and late disconnect, plus the catalog
+bridge's page-overlap deduplication, atomic stop rejection, restart and preservation
+of local summary edits. Next: exact-snapshot cue selection and a host worker
+that drives the opt-in sync contract. Then finish approved component coverage and the
 designer-owned opt-in/disconnect/retention flow with credential storage.
 
 Before claiming supported continual import: independently authorize and verify

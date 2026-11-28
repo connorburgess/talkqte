@@ -235,4 +235,4 @@ does not project into ContextStore or approve model context. `granola/archive.rs
 normalizes documented REST payloads offline only. Local summary overlays are
 separate from provider components; generated drafts remain unimplemented. See
 [catalog scope, bounds and acceptance](integration-catalog.md) and the
-[Granola capability review](granola-integration-capabilities.md).
+[Granola capability review](granola-import-validation.md).
