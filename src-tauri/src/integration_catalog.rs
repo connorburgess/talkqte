@@ -322,9 +322,22 @@ impl Catalog {
                 // with a summary. Retained components are explicitly unconfirmed;
                 // a future reviewed projection must not treat them as fresh.
                 for old in &entry.source.components {
-                    if !source.components.iter().any(|part| part.kind == old.kind) {
-                        source.components.push(old.clone());
-                        add_reason(&mut source.coverage, "retainedComponentsNotConfirmed");
+                    match source
+                        .components
+                        .iter_mut()
+                        .find(|part| part.kind == old.kind)
+                    {
+                        Some(part)
+                            if !component_has_content(part) && component_has_content(old) =>
+                        {
+                            *part = old.clone();
+                            add_reason(&mut source.coverage, "retainedComponentsNotConfirmed");
+                        }
+                        None => {
+                            source.components.push(old.clone());
+                            add_reason(&mut source.coverage, "retainedComponentsNotConfirmed");
+                        }
+                        _ => {}
                     }
                 }
                 if !valid_record(&source) {
@@ -422,6 +435,12 @@ impl Catalog {
         }
     }
 }
+// Empty transport values are not authoritative component deletion. A future
+// adapter contract must carry explicit component withdrawal before clearing one.
+fn component_has_content(component: &Component) -> bool {
+    !matches!(component.text.trim(), "" | "[]" | "{}" | "null")
+}
+
 fn add_reason(reasons: &mut Vec<String>, reason: &str) {
     if !reasons.iter().any(|r| r == reason) && reasons.len() < 32 {
         reasons.push(reason.into());
