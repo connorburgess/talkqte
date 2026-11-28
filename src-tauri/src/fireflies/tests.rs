@@ -554,6 +554,48 @@ fn thirty_day_catalog_coverage_never_claims_meeting_date_history() {
 }
 
 #[test]
+fn rolling_window_retains_archive_without_refreshing_aged_out_records() {
+    use crate::integration_catalog::{Catalog, Sync};
+    let dir = TempCatalog::new();
+    let first_scan = 1768003200000_u64; // 2026-01-10 UTC.
+    let later_scan = first_scan + THIRTY_DAYS_MS as u64;
+    let mut adapter = adapter_with_window(
+        vec![page(vec![meeting("garden-1")]), page(vec![])],
+        Selection::OwnedMeetings,
+        DateWindow::Last30CreationDays,
+    );
+    let scope = adapter.catalog_scope();
+    let mut sync = Sync::new(Catalog::open(&dir.0, scope.clone()).unwrap());
+    sync.enable(&scope).unwrap();
+    let ticket = sync.begin(first_scan).unwrap();
+    let result = adapter.fetch_ticket(&ticket, first_scan);
+    sync.finish(&ticket, result, first_scan).unwrap();
+    sync.edit_summary(
+        "garden-1",
+        1,
+        0,
+        Some("Local garden interpretation.".into()),
+    )
+    .unwrap();
+    let archived = sync.catalog().entries()[0].clone();
+
+    let ticket = sync.begin(later_scan).unwrap();
+    let result = adapter.fetch_ticket(&ticket, later_scan);
+    sync.finish(&ticket, result, later_scan).unwrap();
+    assert_eq!(
+        adapter.transport.requests[2]["variables"]["from"],
+        adapter.transport.requests[1]["variables"]["to"]
+    );
+    assert_eq!(sync.catalog().entries(), &[archived.clone()]);
+    assert_eq!(archived.fetched_at_ms, first_scan);
+    assert!(archived.fetched_at_ms < later_scan);
+    assert!(archived.available); // Outside acquisition window is not withdrawal.
+    drop(sync);
+    let reopened = Catalog::open(&dir.0, scope).unwrap();
+    assert_eq!(reopened.entries(), &[archived]);
+}
+
+#[test]
 fn cancelled_request_still_records_provider_quota_deadline_in_catalog() {
     use crate::integration_catalog::{Catalog, Sync};
     let dir = TempCatalog::new();

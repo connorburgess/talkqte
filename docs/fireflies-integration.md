@@ -33,7 +33,13 @@ under the all-history selection or vice versa. This is **records created in the
 last 30 days**, not proof of the last 30 days of meetings: a recently uploaded
 older meeting can qualify. Existing retained records are not deleted when they
 age outside the next acquisition window. Wider backfill needs its own explicit
-scope and catalog choice. No UI activates either scope yet.
+scope and catalog choice. Last30 describes acquisition, not automatic deletion
+or a complete lifetime archive. An aged-out entry keeps its full source components,
+local summary edits and original per-entry `fetchedAtMs` across scans and restarts.
+A successful later scan must not label that entry refreshed: the UI must show its
+own last-observed time and distinguish retained archive content from records
+observed in the latest scan. Scan-level success is not per-entry freshness or
+confirmation that an older record remains accessible. No UI activates either scope yet.
 
 Each call fetches at most ten records. It preserves full requested sentences,
 raw text, sentence indices, speaker names/IDs, relative timing, summary fields
@@ -242,7 +248,7 @@ The first acceptance is hosted Rust execution of fictional transport tests for
 scope-bound pagination, full text, unknown dates, quota deadlines, revoked access,
 partial errors, oversize responses, edits and late disconnect, plus the catalog
 bridge's page-overlap deduplication, atomic stop rejection, restart and preservation
-of local summary edits. Next: exact-snapshot cue selection and a host worker
+of local summary edits, plus aged-out archive retention without false freshness. Next: exact-snapshot cue selection and a host worker
 that drives the opt-in sync contract. Then finish approved component coverage and the
 designer-owned opt-in/disconnect/retention flow with credential storage.
 
