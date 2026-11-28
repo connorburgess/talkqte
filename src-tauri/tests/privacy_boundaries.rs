@@ -407,7 +407,10 @@ fn the_companion_notes_peek_projects_only_eligible_prepared_content_while_open()
         "Withheld seed vault",
         "Withheld combination",
     ] {
-        assert!(!open_json.contains(forbidden), "open peek leaked {forbidden}");
+        assert!(
+            !open_json.contains(forbidden),
+            "open peek leaked {forbidden}"
+        );
     }
 
     // Withdrawing the eligible note removes it immediately from the open peek.

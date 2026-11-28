@@ -8086,7 +8086,10 @@ mod tests {
             original_chars: None,
             revision: 1,
         };
-        e.set_prior_notes(vec![(eligible_v1.clone(), None)], vec![withheld_note.clone()]);
+        e.set_prior_notes(
+            vec![(eligible_v1.clone(), None)],
+            vec![withheld_note.clone()],
+        );
         e.start().unwrap();
 
         // While closed, only `has_prepared_notes` is exposed; zero content leaks.
@@ -8101,7 +8104,10 @@ mod tests {
         let open = e.cue_snapshot();
         assert!(open.notes_peek_open);
         let projected = open.prepared_notes.expect("projected while open");
-        assert_eq!(projected.notes, "Mention the bounded worker queue trade-off.");
+        assert_eq!(
+            projected.notes,
+            "Mention the bounded worker queue trade-off."
+        );
         assert_eq!(projected.focus, vec!["Explain migration rollback guard"]);
         assert_eq!(
             projected.session_mode,
