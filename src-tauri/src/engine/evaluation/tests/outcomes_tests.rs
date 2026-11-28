@@ -135,3 +135,46 @@ fn outcome_projection_has_only_counts_and_fixed_codes_and_legacy_history_is_unkn
         "absence is unknown, never quiet"
     );
 }
+
+#[test]
+fn a_transport_failure_is_not_quiet_and_survives_end_without_raw_error_text() {
+    struct Offline;
+    impl Evaluator for Offline {
+        fn evaluate(&mut self, _: &Request, _: &Cancellation) -> Result<String, Failure> {
+            Err(Failure::Unreachable)
+        }
+    }
+    let worker = Worker::start(Offline, Duration::from_secs(5)).unwrap();
+    let mut engine = Engine::live_with_evaluator(worker, fictional_processor());
+    engine.start().unwrap();
+    let review = engine
+        .review_processing(ConversationScope::NewSpeechOnly, &[])
+        .unwrap();
+    engine.approve_processing(review).unwrap();
+    engine.advance(10);
+    engine
+        .ingest(
+            engine.session(),
+            Segment {
+                id: "fictional-line".into(),
+                at_ms: 10,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "The fictional delivery still needs an owner.".into(),
+            },
+        )
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.cue_outcomes().pending != 0 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(1));
+        engine.poll_evaluation();
+    }
+    engine.end();
+    let outcomes = engine.cue_outcomes();
+    assert_eq!(outcomes.dispatched, 1);
+    assert_eq!(outcomes.errors, 1);
+    assert_eq!(outcomes.quiet, 0);
+    assert_eq!(outcomes.last_issue, Some(projection::Issue::Unreachable));
+    balanced(&engine);
+}
