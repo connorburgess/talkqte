@@ -249,13 +249,14 @@ fn retries_are_bounded_and_repeated_cursor_does_not_commit() {
     }
     assert_eq!(sync.status().state, SyncState::Failed);
     sync.enable(&scope()).unwrap();
-    apply(&mut sync, page(vec![], Some("p2")), 1);
-    let ticket = sync.begin(2).unwrap();
+    let now = sync.status().next_attempt_at_ms.unwrap();
+    apply(&mut sync, page(vec![], Some("p2")), now);
+    let ticket = sync.begin(now + 1).unwrap();
     assert_eq!(
         sync.finish(
             &ticket,
             Ok(page(vec![record("bad", None, "Loop")], Some("p2"))),
-            2
+            now + 1
         ),
         Err(Error::CursorLoop)
     );
@@ -440,4 +441,31 @@ fn local_summary_edits_survive_source_sync_and_reject_stale_writers() {
         reopened.catalog().entries()[0].source.components[0].text,
         "Provider edited"
     );
+}
+
+#[test]
+fn rate_limit_deadline_survives_stop_reenable_and_process_restart() {
+    let fixture = Fixture::new();
+    let mut sync = fixture.sync();
+    sync.enable(&scope()).unwrap();
+    let ticket = sync.begin(100).unwrap();
+    sync.finish(
+        &ticket,
+        Err(Failure::RateLimited {
+            retry_after_ms: 86_400_000,
+        }),
+        100,
+    )
+    .unwrap();
+    sync.stop(true);
+    sync.enable(&scope()).unwrap();
+    assert_eq!(sync.begin(101).unwrap_err(), Error::NotDue);
+    drop(sync);
+    let mut reopened = fixture.sync();
+    reopened.enable(&scope()).unwrap();
+    assert_eq!(reopened.begin(86_400_099).unwrap_err(), Error::NotDue);
+    let ticket = reopened.begin(86_400_100).unwrap();
+    reopened
+        .finish(&ticket, Ok(page(vec![], None)), 86_400_100)
+        .unwrap();
 }

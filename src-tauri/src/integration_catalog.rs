@@ -25,7 +25,8 @@ static OWNERS: AtomicU64 = AtomicU64::new(1);
 pub struct Scope {
     pub provider: String,
     pub account_id: String,
-    /// Use account_id only when the provider has no workspace concept.
+    /// An account-scoped API may use account_id here only when its adapter
+    /// explicitly documents that scope; this does not prove workspace binding.
     pub workspace_id: String,
     /// Stable adapter selection, including filters and approved access breadth.
     pub access_scope: String,
@@ -105,6 +106,8 @@ struct Disk {
     coverage: Vec<String>,
     /// Finished the accessible listing, not proof of complete provider history.
     last_scan_at_ms: Option<u64>,
+    #[serde(default)]
+    retry_not_before_ms: Option<u64>,
 }
 
 /// A caller-supplied app-data directory, never a path derived from source IDs.
@@ -228,6 +231,7 @@ impl Catalog {
                 entries: vec![],
                 coverage: vec![],
                 last_scan_at_ms: None,
+                retry_not_before_ms: None,
             },
             Err(_) => return Err(Error::Storage),
         };
@@ -358,9 +362,18 @@ impl Catalog {
         for reason in page.coverage {
             add_reason(&mut data.coverage, &reason);
         }
+        data.retry_not_before_ms = None;
         if page.next_cursor.is_none() {
             data.last_scan_at_ms = Some(now_ms);
         }
+        self.write(&data)?;
+        self.data = data;
+        Ok(())
+    }
+
+    fn retain_retry_deadline(&mut self, deadline: u64) -> Result<(), Error> {
+        let mut data = self.data.clone();
+        data.retry_not_before_ms = Some(data.retry_not_before_ms.unwrap_or(0).max(deadline));
         self.write(&data)?;
         self.data = data;
         Ok(())
@@ -474,6 +487,7 @@ pub struct Sync {
 }
 impl Sync {
     pub fn new(catalog: Catalog) -> Self {
+        let next_at = catalog.data.retry_not_before_ms;
         Self {
             catalog,
             owner: OWNERS.fetch_add(1, Ordering::Relaxed),
@@ -486,7 +500,7 @@ impl Sync {
             pages: 0,
             scan_started: false,
             failures: 0,
-            next_at: None,
+            next_at,
         }
     }
     pub fn catalog(&self) -> &Catalog {
@@ -539,7 +553,7 @@ impl Sync {
         self.pages = 0;
         self.scan_started = false;
         self.failures = 0;
-        self.next_at = None;
+        self.next_at = self.catalog.data.retry_not_before_ms;
         Ok(())
     }
     pub fn stop(&mut self, disconnect: bool) {
@@ -549,7 +563,7 @@ impl Sync {
         } else {
             SyncState::Paused
         };
-        self.next_at = None;
+        self.next_at = self.catalog.data.retry_not_before_ms;
     }
     pub fn begin(&mut self, now_ms: u64) -> Result<Ticket, Error> {
         if self.pending.is_some() {
@@ -639,18 +653,22 @@ impl Sync {
             }
             Err(failure) => {
                 self.failures = self.failures.saturating_add(1);
-                if self.failures >= 5 {
-                    self.state = SyncState::Failed;
-                    self.next_at = None;
-                    return Ok(());
-                }
                 let backoff = 1_000_u64 << self.failures.min(8);
                 let delay = match failure {
                     Failure::RateLimited { retry_after_ms } => backoff.max(retry_after_ms),
                     _ => backoff,
                 };
-                self.next_at = Some(now_ms.saturating_add(delay));
-                self.state = SyncState::Backoff;
+                let deadline = now_ms.saturating_add(delay);
+                if let Err(error) = self.catalog.retain_retry_deadline(deadline) {
+                    self.state = SyncState::Failed;
+                    return Err(error);
+                }
+                self.next_at = self.catalog.data.retry_not_before_ms;
+                self.state = if self.failures >= 5 {
+                    SyncState::Failed
+                } else {
+                    SyncState::Backoff
+                };
                 Ok(())
             }
         }
