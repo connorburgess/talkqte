@@ -469,3 +469,26 @@ fn rate_limit_deadline_survives_stop_reenable_and_process_restart() {
         .finish(&ticket, Ok(page(vec![], None)), 86_400_100)
         .unwrap();
 }
+
+#[test]
+fn stopping_an_inflight_request_does_not_discard_its_late_rate_limit() {
+    let fixture = Fixture::new();
+    let mut sync = fixture.sync();
+    sync.enable(&scope()).unwrap();
+    let ticket = sync.begin(0).unwrap();
+    sync.stop(true);
+    assert_eq!(
+        sync.finish(
+            &ticket,
+            Err(Failure::RateLimited {
+                retry_after_ms: 60_000
+            }),
+            100
+        ),
+        Err(Error::Stopped)
+    );
+    assert_eq!(sync.status().state, SyncState::Disconnected);
+    sync.enable(&scope()).unwrap();
+    assert_eq!(sync.begin(60_099).unwrap_err(), Error::NotDue);
+    assert!(sync.catalog().entries().is_empty());
+}

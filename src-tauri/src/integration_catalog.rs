@@ -605,6 +605,13 @@ impl Sync {
         }
         self.pending = None;
         if ticket.generation != self.generation {
+            // Cancellation retires content, not the provider's already incurred
+            // quota. Keep a late rate-limit deadline for this exact scope.
+            if let Err(Failure::RateLimited { retry_after_ms }) = result {
+                self.catalog
+                    .retain_retry_deadline(now_ms.saturating_add(retry_after_ms))?;
+                self.next_at = self.catalog.data.retry_not_before_ms;
+            }
             return Err(Error::Stopped);
         }
         match result {
