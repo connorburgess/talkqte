@@ -10150,11 +10150,14 @@ Date: 2026-11-23 · Length: 06:42
           <p>
             Read-only prepared-notes glance inside the floating companion dock
             (resting toggle, dense 6-control bar, Interview standard/large peek,
-            live-cue-waiting return, and bottom-anchored layout). Viewing notes
-            is strictly local and never grants provider processing; native
-            <code>CueSnapshot.preparedNotes</code> projection and
-            <code>companion.rs</code> window-height expansion remain a separate
-            Rust wiring gate.
+            live-cue-waiting return, and bottom-anchored layout with eligible
+            prior notes). Validated native
+            <code>set_companion_notes_peek</code> projects local working notes,
+            Focus lines, and eligible non-withheld prior notes only while open,
+            expanding <code>companion.rs</code> height and restoring 320 × 76 on
+            close, new cue, hide, Stop, or session replacement. Viewing notes is
+            strictly local and never grants provider processing; native macOS
+            focus, Spaces, and VoiceOver checks remain separate.
           </p>
           <iframe
             title="Dock prepared-notes peek states"

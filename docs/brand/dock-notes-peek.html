@@ -69,12 +69,16 @@
     <p class="specimen-note">
       Fictional specimens for the read-only prepared-notes peek inside the
       floating companion dock (<code>FloatingQuestion</code> +
-      <code>DockNotesPeek</code>). Uses shared Direction C tokens, uniform
-      all-round borders, and 44 × 44 px dock controls. Viewing prepared notes is
-      strictly local and never triggers capture or grants provider processing.
-      Native desktop projection (<code>CueSnapshot.preparedNotes</code>) and
-      native window-height expansion (<code>companion.rs</code>) remain a
-      separate follow-up wiring gate.
+      <code>DockNotesPeek</code> + native
+      <code>set_companion_notes_peek</code>). Uses shared Direction C tokens,
+      uniform all-round borders, and 44 × 44 px dock controls. Projects only
+      local working notes, Focus lines, and eligible non-withheld selected prior
+      notes (preserving source, date, revision, and unconfirmed standing) while
+      explicitly open, restoring the resting 320 × 76 bar on close, new cue,
+      hide, Stop, or session replacement. Viewing prepared notes is strictly
+      local and never triggers capture or grants provider processing. Native
+      macOS focus, Spaces, and VoiceOver acceptance remain separate hardware
+      checks.
     </p>
     <main class="specimen-grid">
       <article class="specimen-card">
@@ -919,13 +923,28 @@
                 </button>
               </div>
               <div class="dock-notes-peek-scroll">
-                <p class="dock-notes-peek-text">
-                  Fictional meeting prep: confirm Q3 supplier lead time and ask
-                  whether the Friday sign-off still holds.
-                </p>
+                <div class="dock-notes-peek-group">
+                  <p class="dock-notes-peek-label">Prior notes</p>
+                  <ul class="dock-notes-peek-prior-list">
+                    <li class="dock-notes-peek-prior-item">
+                      <p class="dock-notes-peek-prior-title">
+                        Supplier timeline check
+                      </p>
+                      <p class="dock-notes-peek-prior-meta">
+                        Granola · 2026-11-04 · rev 2 ·
+                        <span class="dock-notes-peek-prior-warning"
+                          >Not verified</span
+                        >
+                      </p>
+                      <p class="dock-notes-peek-prior-excerpt">
+                        Fictional vendor needs two days for Friday sign-off.
+                      </p>
+                    </li>
+                  </ul>
+                </div>
                 <p class="dock-notes-peek-note">
-                  Read-only glance from your notebook. Viewing does not share
-                  notes with providers.
+                  Read-only glance from local preparation. Viewing does not
+                  share notes with providers or grant processing.
                 </p>
               </div>
             </section>

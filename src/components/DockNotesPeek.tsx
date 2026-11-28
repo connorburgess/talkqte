@@ -1,23 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import type { DockPreparedNotes } from '../lib/types';
+import type { DockPreparedNotes, DockPriorNote } from '../lib/types';
 import './dock-notes-peek.css';
 
 const MAX_FOCUS_LINES = 5;
 
+function priorNoteProviderLabel(provider: DockPriorNote['provider']): string {
+  switch (provider) {
+    case 'granola':
+      return 'Granola';
+    case 'history':
+      return 'Meetings';
+    case 'file':
+    default:
+      return 'File';
+  }
+}
+
 export function normalizeDockPreparedNotes(
   preparedNotes: DockPreparedNotes | null | undefined,
-): { notes: string; focus: string[]; interview: boolean } | null {
+): {
+  notes: string;
+  focus: string[];
+  priorNotes: DockPriorNote[];
+  interview: boolean;
+} | null {
   if (!preparedNotes) return null;
   const notes = preparedNotes.notes.trim();
   const focus = (preparedNotes.focus ?? [])
     .map((line) => line.trim())
     .filter(Boolean)
     .slice(0, MAX_FOCUS_LINES);
-  if (!notes && focus.length === 0) return null;
+  const priorNotes = (preparedNotes.priorNotes ?? [])
+    .map((item) => ({
+      ...item,
+      title: item.title.trim(),
+      sourceDate: item.sourceDate.trim(),
+      excerpt: item.excerpt.trim(),
+    }))
+    .filter((item) => item.title.length > 0 || item.excerpt.length > 0);
+  if (!notes && focus.length === 0 && priorNotes.length === 0) return null;
   return {
     notes,
     focus,
+    priorNotes,
     interview: preparedNotes.sessionMode === 'interview',
   };
 }
@@ -57,6 +83,13 @@ export function DockNotesPeek({
     setMoreBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 2);
   }, []);
 
+  const priorNotesSignature = (normalized?.priorNotes ?? [])
+    .map(
+      (item) =>
+        `${item.provider}:${item.sourceId}:${item.revision}:${item.unconfirmed ? 1 : 0}`,
+    )
+    .join('|');
+
   useEffect(() => {
     measure();
     const el = scrollRef.current;
@@ -64,7 +97,14 @@ export function DockNotesPeek({
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [measure, normalized?.notes, normalized?.focus.length, size, hasLiveCue]);
+  }, [
+    measure,
+    normalized?.notes,
+    normalized?.focus.length,
+    priorNotesSignature,
+    size,
+    hasLiveCue,
+  ]);
 
   if (!normalized) return null;
 
@@ -154,9 +194,47 @@ export function DockNotesPeek({
         {normalized.notes && (
           <p className="dock-notes-peek-text">{normalized.notes}</p>
         )}
+        {normalized.priorNotes.length > 0 && (
+          <div className="dock-notes-peek-group">
+            <p className="dock-notes-peek-label" id="dock-notes-prior-label">
+              Prior notes
+            </p>
+            <ul
+              className="dock-notes-peek-prior-list"
+              aria-labelledby="dock-notes-prior-label"
+            >
+              {normalized.priorNotes.map((item) => (
+                <li
+                  key={`${item.provider}:${item.sourceId}`}
+                  className="dock-notes-peek-prior-item"
+                >
+                  <p className="dock-notes-peek-prior-title">{item.title}</p>
+                  <p className="dock-notes-peek-prior-meta">
+                    {priorNoteProviderLabel(item.provider)} ·{' '}
+                    {item.sourceDate || 'Unknown date'} · rev {item.revision}
+                    {item.unconfirmed && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <span className="dock-notes-peek-prior-warning">
+                          Not verified
+                        </span>
+                      </>
+                    )}
+                  </p>
+                  {item.excerpt && (
+                    <p className="dock-notes-peek-prior-excerpt">
+                      {item.excerpt}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p className="dock-notes-peek-note">
-          Read-only glance from your notebook. Viewing does not share notes with
-          providers.
+          Read-only glance from local preparation. Viewing does not share notes
+          with providers or grant processing.
         </p>
       </div>
     </section>

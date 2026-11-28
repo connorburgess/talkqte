@@ -48,6 +48,7 @@ fn main() {
             "set_focus",
             "set_session_mode",
             "set_overlay",
+            "set_companion_notes_peek",
             "export_markdown",
             "export_preview",
             "set_keep_meeting",

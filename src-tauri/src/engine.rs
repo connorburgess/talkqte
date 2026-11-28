@@ -597,7 +597,41 @@ fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
-// The floating window never receives the notebook or full transcript.
+/// One eligible locally selected prior note projected into the dock peek only
+/// while the person explicitly has prepared-notes peek open. Preserves source
+/// identity, date, revision, and unconfirmed status; withheld or removed notes
+/// are never projected, and viewing never grants provider cue processing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockPriorNote {
+    pub provider: crate::context::Provider,
+    pub source_id: String,
+    pub title: String,
+    pub source_date: String,
+    pub excerpt: String,
+    pub revision: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
+}
+
+/// Narrow read-only projection of locally prepared session content for the
+/// floating dock peek, serialized only while `notes_peek_open` is true during
+/// an active live session. Never includes transcript lines, user_name,
+/// withheld/removed prior notes, calendar metadata, Ask history, or keys.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockPreparedNotes {
+    pub notes: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub focus: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prior_notes: Vec<DockPriorNote>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_mode: Option<crate::cue_evaluator::SessionMode>,
+}
+
+// The floating window never receives the full transcript or notebook by
+// default; only an explicit native-validated peek opens `prepared_notes`.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CueSnapshot {
@@ -632,6 +666,18 @@ pub struct CueSnapshot {
     /// An ended non-empty live session prompt: counts and keep status only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_prompt: Option<EndPrompt>,
+    /// True while a live running session (not stopping) has locally prepared
+    /// content eligible for explicit dock peek. Carries no note content itself.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_prepared_notes: bool,
+    /// Native-owned validated dock peek state; cleared on close, new cue,
+    /// hide, Stop, session replacement, or clearing all prepared content.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub notes_peek_open: bool,
+    /// Read-only projection of locally prepared content, serialized only while
+    /// `notes_peek_open` is true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prepared_notes: Option<DockPreparedNotes>,
     /// Whether conversation lines may leave the device for a model, and
     /// whether a request is being sent. Absent without a model connection.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -733,6 +779,13 @@ pub struct Engine {
     withheld_notes: Vec<String>,
     /// A cue type created since the last publish, with its previous time.
     unshown: Option<(String, Option<u64>)>,
+    /// Native-owned dock prepared-notes peek state. Always false on fresh or
+    /// replaced engines and cleared on close, new cue, hide, Stop, or empty
+    /// preparation.
+    notes_peek_open: bool,
+    /// Cue ID already visible when peek was explicitly opened, so a newly
+    /// arriving cue closes peek automatically instead of hiding behind notes.
+    notes_peek_cue_id: Option<String>,
 }
 
 impl Default for Engine {
@@ -836,6 +889,8 @@ impl Engine {
             reminded_revisions: vec![],
             withheld_notes: vec![],
             unshown: None,
+            notes_peek_open: false,
+            notes_peek_cue_id: None,
         }
     }
 
@@ -857,7 +912,80 @@ impl Engine {
         )
     }
 
+    /// True while a live running session (not stopping) has locally prepared
+    /// content eligible for explicit dock peek: manual working notes, session
+    /// focus lines, or eligible (non-withheld) selected prior notes.
+    pub fn has_prepared_notes(&self) -> bool {
+        self.state.live
+            && self.state.status == Status::Running
+            && !self.live_stopping
+            && (!self.state.notes.trim().is_empty()
+                || !self.state.focus.is_empty()
+                || !self.notes.is_empty())
+    }
+
+    fn prepared_notes_projection(&self) -> Option<DockPreparedNotes> {
+        if !self.notes_peek_open || !self.has_prepared_notes() {
+            return None;
+        }
+        Some(DockPreparedNotes {
+            notes: self.state.notes.trim().to_string(),
+            focus: self.state.focus.clone(),
+            prior_notes: self
+                .notes
+                .iter()
+                .map(|entry| DockPriorNote {
+                    provider: entry.item.provider,
+                    source_id: entry.item.source_id.clone(),
+                    title: entry.item.title.clone(),
+                    source_date: entry.item.source_date.clone(),
+                    excerpt: entry.item.excerpt.clone(),
+                    revision: entry.item.revision,
+                    unconfirmed: entry.unconfirmed.is_some(),
+                })
+                .collect(),
+            session_mode: (self.state.session_mode != crate::cue_evaluator::SessionMode::Meeting)
+                .then_some(self.state.session_mode),
+        })
+    }
+
+    /// Validated native open/close control for the dock prepared-notes peek.
+    /// Viewing prepared notes stays strictly local and never grants or widens
+    /// provider cue processing.
+    pub fn set_companion_notes_peek(&mut self, open: bool) -> Result<(), String> {
+        if !open {
+            if self.notes_peek_open {
+                self.notes_peek_open = false;
+                self.notes_peek_cue_id = None;
+                self.changed();
+            }
+            return Ok(());
+        }
+        if !self.state.overlay_enabled {
+            return Err("Show the companion in Settings before peeking prepared notes.".into());
+        }
+        if self.live_stopping {
+            return Err("The live session is stopping.".into());
+        }
+        if !self.state.live || self.state.status != Status::Running {
+            return Err("Prepared-notes peek is available only during a live session.".into());
+        }
+        if !self.has_prepared_notes() {
+            return Err("Add notes, focus lines, or prior notes before peeking.".into());
+        }
+        if self.notes_peek_open {
+            return Ok(());
+        }
+        self.notes_peek_open = true;
+        self.notes_peek_cue_id = self.state.cue.as_ref().map(|cue| cue.id.clone());
+        self.changed();
+        Ok(())
+    }
+
     pub fn cue_snapshot(&self) -> CueSnapshot {
+        let has_prepared_notes = self.has_prepared_notes();
+        let prepared_notes = self.prepared_notes_projection();
+        let notes_peek_open = prepared_notes.is_some();
         CueSnapshot {
             revision: self.state.revision,
             status: self.state.status,
@@ -874,6 +1002,9 @@ impl Engine {
             calendar_prompt: None,
             call_end_prompt: None,
             end_prompt: None,
+            has_prepared_notes,
+            notes_peek_open,
+            prepared_notes,
             model: match self.evaluation_status() {
                 Some(EvaluationStatus::Unavailable(_)) if self.state.live => {
                     Some(ModelLink::Stopped)
@@ -895,6 +1026,20 @@ impl Engine {
     }
 
     fn changed(&mut self) {
+        if self.notes_peek_open {
+            let current_cue_id = self.state.cue.as_ref().map(|cue| cue.id.as_str());
+            let new_cue_arrived = match (current_cue_id, self.notes_peek_cue_id.as_deref()) {
+                (Some(current), Some(seen)) => current != seen,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if !self.state.overlay_enabled || !self.has_prepared_notes() || new_cue_arrived {
+                self.notes_peek_open = false;
+                self.notes_peek_cue_id = None;
+            } else if current_cue_id.is_none() {
+                self.notes_peek_cue_id = None;
+            }
+        }
         self.state.session = self.generation.to_string();
         // Publishing the state shows any cue created since the last change.
         self.unshown = None;
@@ -961,6 +1106,8 @@ impl Engine {
         self.generation += 1;
         self.state.auto_started = false;
         self.state.cues_paused = false;
+        self.notes_peek_open = false;
+        self.notes_peek_cue_id = None;
         self.cues_after_ms = None;
         self.last_shown.clear();
         self.shown_notes.clear();
@@ -2174,6 +2321,7 @@ impl Engine {
         if self.notes == notes && self.withheld_notes == withheld {
             return;
         }
+        let had_prepared = self.has_prepared_notes();
         self.invalidate_evaluation();
         // A newer revision can invalidate a reminder even when its excerpt
         // stayed the same. Compare the complete original item so a changed
@@ -2213,6 +2361,7 @@ impl Engine {
             .retain(|(key, _)| keys.contains(&key) || withheld.contains(key));
         // Keep a refreshed note marked shown: no automatic replacement or
         // second reminder this session. Removal releases its copied evidence.
+        let mut published = false;
         if obsolete || self.reconcile_evaluated_sources() {
             self.forget_unshown();
             self.state.cue = None;
@@ -2220,6 +2369,7 @@ impl Engine {
             self.cooldown_until = self.state.elapsed_ms + self.cooldown();
             self.pause_model_after(self.state.elapsed_ms, false);
             self.changed();
+            published = true;
         } else {
             // Same note, different standing: keep the reminder, even held
             // open, and bring its warning line up to date.
@@ -2234,8 +2384,14 @@ impl Engine {
                 if note.unconfirmed != warning {
                     note.unconfirmed = warning;
                     self.changed();
+                    published = true;
                 }
             }
+        }
+        // Keep dock peek presence and open prior-note projections reconciled
+        // immediately on import, revision update, withdrawal, or removal.
+        if !published && (self.notes_peek_open || had_prepared != self.has_prepared_notes()) {
+            self.changed();
         }
     }
 
@@ -7891,6 +8047,181 @@ mod tests {
         with_line.return_to_ready_if_empty();
         assert!(with_line.state.live);
         assert_eq!(with_line.state.status, Status::Ended);
+    }
+
+    #[test]
+    fn dock_notes_peek_projects_local_prepared_content_and_respects_boundaries() {
+        use crate::context::{Provider, Unconfirmed};
+        let mut e = Engine::live();
+        e.start().unwrap();
+        assert!(!e.cue_snapshot().has_prepared_notes);
+        assert!(e.set_companion_notes_peek(true).is_err());
+        assert!(e.cue_snapshot().prepared_notes.is_none());
+
+        // Add manual working notes, focus lines, Interview mode, user_name, an
+        // eligible prior note, and a withheld prior note.
+        e.end();
+        e.set_session_mode(crate::cue_evaluator::SessionMode::Interview)
+            .unwrap();
+        e.set_user_name(Some("Marisol".into())).unwrap();
+        e.update_notes("  Mention the bounded worker queue trade-off.  ".into())
+            .unwrap();
+        e.set_focus(vec!["Explain migration rollback guard".into()])
+            .unwrap();
+        let eligible_v1 = ContextItem {
+            provider: Provider::Granola,
+            source_id: "g-eligible".into(),
+            title: "Architecture prep notes".into(),
+            source_date: "2026-11-04".into(),
+            excerpt: "Bounded worker queue cut p99 errors by 64%.".into(),
+            original_chars: None,
+            revision: 1,
+        };
+        let withheld_note = ContextItem {
+            provider: Provider::Granola,
+            source_id: "g-withheld".into(),
+            title: "Withheld private draft".into(),
+            source_date: "2026-11-03".into(),
+            excerpt: "Secret withheld line must never appear in peek.".into(),
+            original_chars: None,
+            revision: 1,
+        };
+        e.set_prior_notes(vec![(eligible_v1.clone(), None)], vec![withheld_note.clone()]);
+        e.start().unwrap();
+
+        // While closed, only `has_prepared_notes` is exposed; zero content leaks.
+        let closed = e.cue_snapshot();
+        assert!(closed.has_prepared_notes);
+        assert!(!closed.notes_peek_open);
+        assert!(closed.prepared_notes.is_none());
+
+        // Opening peek projects local prepared content only and grants zero provider permission.
+        e.set_companion_notes_peek(true).unwrap();
+        assert!(!e.has_processing_permission());
+        let open = e.cue_snapshot();
+        assert!(open.notes_peek_open);
+        let projected = open.prepared_notes.expect("projected while open");
+        assert_eq!(projected.notes, "Mention the bounded worker queue trade-off.");
+        assert_eq!(projected.focus, vec!["Explain migration rollback guard"]);
+        assert_eq!(
+            projected.session_mode,
+            Some(crate::cue_evaluator::SessionMode::Interview)
+        );
+        assert_eq!(projected.prior_notes.len(), 1);
+        assert_eq!(projected.prior_notes[0].provider, Provider::Granola);
+        assert_eq!(projected.prior_notes[0].source_id, "g-eligible");
+        assert_eq!(projected.prior_notes[0].revision, 1);
+        assert!(!projected.prior_notes[0].unconfirmed);
+        let open_json = serde_json::to_string(&open).unwrap();
+        assert!(!open_json.contains("Withheld private draft"));
+        assert!(!open_json.contains("Secret withheld line"));
+        assert!(!open_json.contains("Marisol"));
+
+        // Source revision update + unconfirmed standing updates open peek immediately.
+        let mut eligible_v2 = eligible_v1;
+        eligible_v2.revision = 2;
+        eligible_v2.excerpt = "Revised worker queue benchmark from staging.".into();
+        let rev_before = e.state.revision;
+        e.set_prior_notes(
+            vec![(
+                eligible_v2.clone(),
+                Some(Unconfirmed {
+                    last_confirmed_ms: None,
+                }),
+            )],
+            vec![withheld_note.clone()],
+        );
+        assert!(e.state.revision > rev_before);
+        let refreshed = e.cue_snapshot().prepared_notes.unwrap();
+        assert_eq!(refreshed.prior_notes.len(), 1);
+        assert_eq!(refreshed.prior_notes[0].revision, 2);
+        assert_eq!(
+            refreshed.prior_notes[0].excerpt,
+            "Revised worker queue benchmark from staging."
+        );
+        assert!(refreshed.prior_notes[0].unconfirmed);
+
+        // Withdrawing the eligible note removes it immediately from open peek.
+        e.set_prior_notes(vec![], vec![eligible_v2, withheld_note]);
+        let after_withdraw = e.cue_snapshot().prepared_notes.unwrap();
+        assert!(after_withdraw.prior_notes.is_empty());
+
+        // Clearing remaining notes and focus closes peek automatically.
+        e.update_notes("   ".into()).unwrap();
+        e.set_focus(vec![]).unwrap();
+        let empty = e.cue_snapshot();
+        assert!(!empty.has_prepared_notes);
+        assert!(!empty.notes_peek_open);
+        assert!(empty.prepared_notes.is_none());
+    }
+
+    #[test]
+    fn dock_notes_peek_resets_on_new_cue_hide_stop_and_session_replacement() {
+        let mut e = live_session();
+        e.update_notes("Fictional talking points for the garden sync.".into())
+            .unwrap();
+
+        // Opening peek, then receiving a new cue closes peek automatically.
+        e.set_companion_notes_peek(true).unwrap();
+        assert!(e.cue_snapshot().notes_peek_open);
+        e.ingest(
+            e.session(),
+            live("p1", 9_000, "Someone should send the checklist."),
+        )
+        .unwrap();
+        let after_cue = e.cue_snapshot();
+        assert!(after_cue.cue.is_some());
+        assert!(!after_cue.notes_peek_open);
+        assert!(after_cue.prepared_notes.is_none());
+
+        // Explicitly opening peek over an existing cue preserves the cue intact.
+        let cue_id = after_cue.cue.unwrap().id;
+        e.set_companion_notes_peek(true).unwrap();
+        let over_cue = e.cue_snapshot();
+        assert!(over_cue.notes_peek_open);
+        assert_eq!(
+            over_cue.cue.as_ref().map(|cue| cue.id.as_str()),
+            Some(cue_id.as_str())
+        );
+
+        // Closing peek reveals the intact cue.
+        e.set_companion_notes_peek(false).unwrap();
+        assert!(!e.cue_snapshot().notes_peek_open);
+        assert_eq!(
+            e.cue_snapshot().cue.as_ref().map(|cue| cue.id.as_str()),
+            Some(cue_id.as_str())
+        );
+        e.respond(&cue_id, Response::Dismiss).unwrap();
+
+        // Hide companion (`set_overlay(false)`) closes peek and keeps it closed on re-show.
+        e.set_companion_notes_peek(true).unwrap();
+        e.set_overlay(false);
+        assert!(!e.cue_snapshot().notes_peek_open);
+        assert!(e.set_companion_notes_peek(true).is_err());
+        e.set_overlay(true);
+        assert!(!e.cue_snapshot().notes_peek_open);
+
+        // Stop (`begin_live_stop` / `finish_live_stop`) closes peek immediately and refuses re-open.
+        e.set_companion_notes_peek(true).unwrap();
+        let session = e.session();
+        e.begin_live_stop();
+        assert!(!e.cue_snapshot().notes_peek_open);
+        assert!(!e.cue_snapshot().has_prepared_notes);
+        assert!(e.set_companion_notes_peek(true).is_err());
+        assert!(e.finish_live_stop(session));
+        assert!(!e.cue_snapshot().notes_peek_open);
+
+        // Starting a fresh session or replacing the engine keeps peek closed.
+        e.start().unwrap();
+        assert!(e.cue_snapshot().has_prepared_notes);
+        assert!(!e.cue_snapshot().notes_peek_open);
+        let mut replacement = Engine::live();
+        replacement.state.notes = e.state.notes.clone();
+        replacement.copy_focus_from(&e);
+        replacement.copy_notes_from(&e);
+        replacement.start().unwrap();
+        assert!(replacement.cue_snapshot().has_prepared_notes);
+        assert!(!replacement.cue_snapshot().notes_peek_open);
     }
 }
 

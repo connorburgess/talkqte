@@ -1,8 +1,11 @@
 // Read-only prepared-notes peek inside the floating companion dock.
-// Fictional stand-in fixtures only: verifies Direction C layout, 44x44 targets,
-// WCAG contrast, keyboard accessibility, Pause/Stop preservation, active-cue
-// coexistence, and zero provider/capture/Ask dispatch when peeking. Native Rust
-// CueSnapshot projection and macOS window-height expansion remain separate.
+// Fictional stand-in fixtures only: mirrors native Rust validated
+// `set_companion_notes_peek` open/close, least-privilege closed snapshots,
+// eligible prior-note source/date/revision/withdrawal boundaries, Direction C
+// layout, 44x44 targets, WCAG contrast, keyboard accessibility, Pause/Stop
+// preservation, new-cue auto-close vs existing-cue return, and zero
+// provider/capture/Ask dispatch when peeking. Native macOS focus, Spaces, and
+// VoiceOver acceptance remain separate from browser fixtures.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import type { Cue, DockPreparedNotes } from '../src/lib/types';
@@ -12,6 +15,17 @@ const samplePrepared: DockPreparedNotes = {
   focus: ['Queue trade-off', 'Migration rollback'],
   notes:
     'Fictional example: moved batch billing to a bounded worker queue.\nTrade-off was 2 engineer-days of monthly upkeep; cut p99 timeout errors by 64%.',
+  priorNotes: [
+    {
+      provider: 'granola',
+      sourceId: 'g-fictional-1',
+      title: 'Billing queue retro',
+      sourceDate: '2026-11-04',
+      excerpt:
+        'Dry-run replay cap prevented duplicate invoices during the staging cutover.',
+      revision: 2,
+    },
+  ],
 };
 
 const longPrepared: DockPreparedNotes = {
@@ -23,6 +37,18 @@ const longPrepared: DockPreparedNotes = {
     'Trade-off: added two engineer-days of monthly upkeep and required manual operator review before replaying stalled items.',
     'Result: zero missed invoices over two quarters and median recovery dropped from forty minutes to under four minutes.',
   ].join('\n\n'),
+  priorNotes: [
+    {
+      provider: 'file',
+      sourceId: 'f-undated-1',
+      title: 'Cutover runbook',
+      sourceDate: '',
+      excerpt:
+        'Keep manual replay confirmation enabled until queue depth clears.',
+      revision: 1,
+      unconfirmed: true,
+    },
+  ],
 };
 
 const sampleCue: Cue = {
@@ -194,15 +220,27 @@ for (const size of ['standard', 'large'] as const)
       peek.getByRole('list', { name: 'Focus' }).getByRole('listitem'),
     ).toHaveText(['Queue trade-off', 'Migration rollback']);
     await expect(peek).toContainText('moved batch billing');
+    await expect(peek.getByRole('list', { name: 'Prior notes' })).toContainText(
+      'Billing queue retro',
+    );
+    await expect(peek.getByRole('list', { name: 'Prior notes' })).toContainText(
+      'Granola · 2026-11-04 · rev 2',
+    );
     await expect(peek).toContainText(
-      'Viewing does not share notes with providers.',
+      'Viewing does not share notes with providers or grant processing.',
     );
 
-    // WCAG contrast on light card and dark toggle.
+    // WCAG contrast on light card, prior-note surface, and dark toggle.
     expect(
       await contrastAgainst(
         peek.locator('.dock-notes-peek-text'),
         '.dock-notes-peek',
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      await contrastAgainst(
+        peek.locator('.dock-notes-peek-prior-meta'),
+        '.dock-notes-peek-prior-item',
       ),
     ).toBeGreaterThanOrEqual(4.5);
     expect(
@@ -229,14 +267,15 @@ for (const size of ['standard', 'large'] as const)
       await peek.evaluate((el) => el.getAnimations({ subtree: true }).length),
     ).toBe(0);
 
-    // Strictly local: viewing prepared notes invokes zero capture/processing/Ask/provider commands.
+    // Native-validated peek toggle calls ONLY `set_companion_notes_peek` — zero
+    // capture, processing, Ask, or provider commands.
     const ipcSinceToggle = await page.evaluate(
       (startIndex) => window.microphoneTest.calls.slice(startIndex),
       beforeMicCalls,
     );
     expect(
       ipcSinceToggle.filter((cmd) => !cmd.startsWith('plugin:event|')),
-    ).toEqual([]);
+    ).toEqual(['set_companion_notes_peek']);
     expect(await page.evaluate(() => window.qaTest.calls.length)).toBe(
       beforeQaCalls,
     );
@@ -252,7 +291,7 @@ for (const size of ['standard', 'large'] as const)
     expect(peekBox.y + peekBox.height).toBeLessThanOrEqual(barBox.y + 1);
   });
 
-test('long notes scroll internally, Escape closes and restores focus, and Pause/Stop keep working', async ({
+test('long notes and undated unconfirmed prior notes scroll internally, Escape closes and restores focus, and Pause/Stop keep working', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 232 });
@@ -275,6 +314,8 @@ test('long notes scroll internally, Escape closes and restores focus, and Pause/
     name: 'Prepared notes text',
   });
   await expect(scrollRegion).toBeVisible();
+  await expect(peek).toContainText('File · Unknown date · rev 1');
+  await expect(peek).toContainText('Not verified');
   await expectFitsViewport(page, 'long peek');
 
   const overflowsInternally = await scrollRegion.evaluate(
@@ -286,7 +327,7 @@ test('long notes scroll internally, Escape closes and restores focus, and Pause/
   const scrolledDown = await scrollRegion.evaluate((el) => el.scrollTop > 0);
   expect(scrolledDown).toBe(true);
 
-  // Escape inside peek closes it and returns keyboard focus to Prepared notes.
+  // Escape inside peek closes it via native command and returns focus to Prepared notes.
   await page.keyboard.press('Escape');
   await expect(peek).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -301,6 +342,14 @@ test('long notes scroll internally, Escape closes and restores focus, and Pause/
   ).toBeVisible();
   await expect(peek).toBeVisible();
 
+  // Updating/withdrawing prior notes removes them immediately from the open peek.
+  await page.evaluate(
+    (prepared) =>
+      window.liveTest.setPreparedNotes({ ...prepared, priorNotes: [] }),
+    longPrepared,
+  );
+  await expect(peek.getByRole('list', { name: 'Prior notes' })).toHaveCount(0);
+
   // Stop live session ends capture and closes peek automatically.
   await bar
     .getByRole('button', { name: 'Stop live session', exact: true })
@@ -308,7 +357,7 @@ test('long notes scroll internally, Escape closes and restores focus, and Pause/
   await expect(peek).toHaveCount(0);
 });
 
-test('a live cue arriving while peeking is preserved and reachable via Show cue', async ({
+test('a new live cue closes open peek automatically, while opening peek over an existing cue preserves Show cue', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 232 });
@@ -329,9 +378,20 @@ test('a live cue arriving while peeking is preserved and reachable via Show cue'
   });
   await expect(peek).toBeVisible();
 
-  // Cue arrives while user is glancing at prepared notes: peek stays calm,
-  // cue is not dismissed, and an explicit Show cue return button appears.
+  // When a brand-new cue arrives while peeking, native state closes peek so
+  // the new cue is surfaced immediately rather than hidden behind notes.
   await page.evaluate((value) => window.liveTest.setCue(value), sampleCue);
+  await expect(peek).toHaveCount(0);
+  const question = page.getByRole('region', { name: 'Suggested question' });
+  await expect(question).toBeVisible();
+  await expect(question.getByRole('heading')).toContainText(
+    'Mention the 2 engineer-days of monthly upkeep trade-off.',
+  );
+
+  // Explicitly opening peek while that existing cue is visible preserves the
+  // cue and offers the explicit Show cue return control.
+  await toggle.click();
+  await expect(peek).toBeVisible();
   const showCue = peek.getByRole('button', {
     name: 'Live cue waiting · Show cue',
     exact: true,
@@ -344,9 +404,50 @@ test('a live cue arriving while peeking is preserved and reachable via Show cue'
   // Clicking Show cue closes peek and immediately reveals the intact cue.
   await showCue.click();
   await expect(peek).toHaveCount(0);
-  const question = page.getByRole('region', { name: 'Suggested question' });
   await expect(question).toBeVisible();
   await expect(question.getByRole('heading')).toContainText(
     'Mention the 2 engineer-days of monthly upkeep trade-off.',
   );
+});
+
+test('Hide companion and session replacement both reset native peek state closed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 232 });
+  const bar = await openCompanion(page);
+  await page.evaluate(
+    (prepared) => window.liveTest.setPreparedNotes(prepared),
+    samplePrepared,
+  );
+
+  const toggle = bar.getByRole('button', {
+    name: 'Prepared notes',
+    exact: true,
+  });
+  const peek = page.getByRole('region', {
+    name: 'Prepared notes',
+    exact: true,
+  });
+  await toggle.click();
+  await expect(peek).toBeVisible();
+
+  // Hide companion resets peek closed; showing companion again stays resting.
+  await bar
+    .getByRole('button', { name: 'Hide companion', exact: true })
+    .click();
+  await expect(peek).toHaveCount(0);
+  await page.evaluate(() => window.liveTest.publish({ overlayEnabled: true }));
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(peek).toHaveCount(0);
+
+  // Opening peek, stopping, and starting a replacement live session stays closed.
+  await toggle.click();
+  await expect(peek).toBeVisible();
+  await bar
+    .getByRole('button', { name: 'Stop live session', exact: true })
+    .click();
+  await expect(peek).toHaveCount(0);
+  await page.evaluate(() => window.liveTest.start());
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(peek).toHaveCount(0);
 });

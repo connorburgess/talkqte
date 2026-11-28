@@ -209,6 +209,10 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-respond-to-end-prompt",
         // Only opens/focuses one of two notebook panels; returns no transcript.
         "allow-open-meeting-panel",
+        // Native-validated read-only toggle for locally prepared notes during a
+        // live session; projects eligible local preparation only while open,
+        // writes nothing, and never grants or widens provider processing.
+        "allow-set-companion-notes-peek",
     ]);
     assert!(
         cue.is_subset(&companion),
@@ -295,8 +299,10 @@ fn the_companion_receives_the_cue_and_display_state_but_no_notebook_content() {
             "companionPosition",
             "questionSize",
             "sensitivity",
+            "hasPreparedNotes",
         ])
     );
+    assert_eq!(payload["hasPreparedNotes"], json!(true));
     let cue = &payload["cue"];
     assert_eq!(cue["question"], "Who will take the first draft?");
     assert_eq!(cue["sourceId"], "l2");
@@ -333,6 +339,91 @@ fn the_companion_receives_the_cue_and_display_state_but_no_notebook_content() {
     let notebook = serde_json::to_string(&engine.state).unwrap();
     for held in ["blue tin", "seed budget", "Marisol", "seating chart"] {
         assert!(notebook.contains(held), "the notebook lost {held}");
+    }
+}
+
+#[test]
+fn the_companion_notes_peek_projects_only_eligible_prepared_content_while_open() {
+    let mut engine = Engine::live();
+    engine.set_user_name(Some("Marisol".into())).unwrap();
+    engine
+        .set_focus(vec!["Agree the seating chart for the potluck".into()])
+        .unwrap();
+    engine
+        .update_notes("A notebook line about the seed budget.".into())
+        .unwrap();
+    let eligible = imported_note();
+    let withheld = ContextItem {
+        provider: Provider::Granola,
+        source_id: "withheld-1".into(),
+        title: "Withheld seed vault".into(),
+        source_date: "2026-11-01".into(),
+        excerpt: "Withheld combination must never reach the companion.".into(),
+        original_chars: None,
+        revision: 1,
+    };
+    engine.set_prior_notes(vec![(eligible.clone(), None)], vec![withheld.clone()]);
+    engine.start().unwrap();
+    engine.advance(2_000);
+    let session = engine.session();
+    engine
+        .ingest(
+            session,
+            line("l1", 1_000, "The greenhouse keys are in the blue tin."),
+        )
+        .unwrap();
+
+    // Closed by default: zero prepared content in the companion payload.
+    let closed = serde_json::to_string(&engine.cue_snapshot()).unwrap();
+    for private in [
+        "blue tin",
+        "seed budget",
+        "Marisol",
+        "seating chart",
+        "Compost rota",
+        "padlock code",
+        "Withheld seed vault",
+    ] {
+        assert!(!closed.contains(private), "closed peek leaked {private}");
+    }
+
+    // Explicit native-validated peek opens only eligible local preparation.
+    engine.set_companion_notes_peek(true).unwrap();
+    assert!(!engine.has_processing_permission());
+    let open = serde_json::to_value(engine.cue_snapshot()).unwrap();
+    assert_eq!(open["notesPeekOpen"], json!(true));
+    assert_eq!(
+        keys(&open["preparedNotes"]),
+        set(&["notes", "focus", "priorNotes"])
+    );
+    let open_json = open.to_string();
+    assert!(open_json.contains("seed budget"));
+    assert!(open_json.contains("seating chart"));
+    assert!(open_json.contains("Compost rota handover"));
+    for forbidden in [
+        "blue tin",
+        "Marisol",
+        "withheld-1",
+        "Withheld seed vault",
+        "Withheld combination",
+    ] {
+        assert!(!open_json.contains(forbidden), "open peek leaked {forbidden}");
+    }
+
+    // Withdrawing the eligible note removes it immediately from the open peek.
+    engine.set_prior_notes(vec![], vec![eligible, withheld]);
+    let after_withdraw = serde_json::to_string(&engine.cue_snapshot()).unwrap();
+    assert!(!after_withdraw.contains("Compost rota"));
+    assert!(!after_withdraw.contains("padlock code"));
+
+    // Closing peek immediately drops all prepared text from the companion payload.
+    engine.set_companion_notes_peek(false).unwrap();
+    let closed_again = serde_json::to_string(&engine.cue_snapshot()).unwrap();
+    for private in ["seed budget", "seating chart", "Compost rota", "blue tin"] {
+        assert!(
+            !closed_again.contains(private),
+            "re-closed peek leaked {private}"
+        );
     }
 }
 

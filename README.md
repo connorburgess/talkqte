@@ -28,7 +28,7 @@ The live model policy favors useful sourced context over repeated questions, tre
 
 ## What the alpha includes
 
-- **A floating companion and live notebook.** Source quotes, Hold, Dismiss, Pause cues, Stop, your own notes, and the transcript. [Controls and limits](docs/glance-mode.md).
+- **A floating companion and live notebook.** Source quotes, Hold, Dismiss, Pause cues, Stop, your own notes, an explicit read-only **Prepared notes** peek for local working notes, Focus lines, and eligible selected prior notes during a live session (local only; never sends notes to providers or grants processing; native macOS focus, Spaces, and VoiceOver checks still pending), and the transcript. [Controls and limits](docs/glance-mode.md).
 - **Live transcription and model cues.** Choose Deepgram or ElevenLabs for transcription, and Anthropic, OpenAI, or Gemini for cue decisions and meeting notes. The app calls your chosen services directly with your keys; each provider bills your account. [Provider setup](docs/provider-keys.md).
 - **Interview nudges.** Open This meeting and choose Session type → Interview before starting an own-key session for brief reminders of relevant details already supplied about an example, contribution, reasoning or outcome. The mode adds no context sources and is instructed to use supplied evidence; it can still produce unsupported cues, and usefulness remains unvalidated. [Interview mode](docs/interview-mode.md).
 - **Prepare before a call.** Opt-in macOS Calendar prompts offer an editable meeting title before a linked event. **Prepare session** opens the notebook without starting capture; Calendar titles stay out of provider requests. [Calendar prompts](docs/calendar-prompts.md).

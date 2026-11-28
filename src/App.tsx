@@ -272,17 +272,32 @@ function FloatingQuestion() {
   // only if it was dropped; never from another control or application.
   const dismissed = useRef(false);
   const peekButtonRef = useRef<HTMLButtonElement>(null);
-  const [notesPeekOpen, setNotesPeekOpen] = useState(false);
+  const restorePeekFocus = useRef(false);
+  const prevShowNotesPeek = useRef(false);
   const cueId = state?.cue?.id;
   const hasPreparedNotes =
-    live && hasDockPreparedNotes(state?.preparedNotes ?? null);
+    live &&
+    (Boolean(state?.hasPreparedNotes) ||
+      hasDockPreparedNotes(state?.preparedNotes ?? null));
   const showNotesPeek =
-    notesPeekOpen && hasPreparedNotes && !state?.callEndPrompt && !!active;
+    Boolean(state?.notesPeekOpen) &&
+    live &&
+    hasDockPreparedNotes(state?.preparedNotes ?? null) &&
+    !state?.callEndPrompt &&
+    !!active;
   const densePeekBar =
     hasPreparedNotes && (state?.model === 'on' || state?.model === 'sending');
-  const closeNotesPeek = useCallback((restoreFocus = false) => {
-    setNotesPeekOpen(false);
-    if (restoreFocus) {
+  const setNotesPeek = (open: boolean, restoreFocus = false) => {
+    if (!open && restoreFocus) {
+      restorePeekFocus.current = true;
+    }
+    void run(() => bridge.command('set_companion_notes_peek', { open }));
+  };
+  useEffect(() => {
+    const wasOpen = prevShowNotesPeek.current;
+    prevShowNotesPeek.current = showNotesPeek;
+    if (wasOpen && !showNotesPeek && restorePeekFocus.current) {
+      restorePeekFocus.current = false;
       requestAnimationFrame(() => {
         if (
           document.hasFocus() &&
@@ -293,13 +308,10 @@ function FloatingQuestion() {
           peekButtonRef.current?.focus();
         }
       });
+    } else if (!showNotesPeek && !busy) {
+      restorePeekFocus.current = false;
     }
-  }, []);
-  useEffect(() => {
-    if (!hasPreparedNotes || !active || state?.callEndPrompt) {
-      setNotesPeekOpen(false);
-    }
-  }, [hasPreparedNotes, active, state?.callEndPrompt]);
+  }, [showNotesPeek, busy]);
   useEffect(() => {
     if (!dismissed.current || busy) return;
     dismissed.current = false;
@@ -537,7 +549,7 @@ function FloatingQuestion() {
                       : 'Peek prepared notes (local only; never sent to providers)'
                   }
                   disabled={busy}
-                  onClick={() => setNotesPeekOpen((open) => !open)}
+                  onClick={() => setNotesPeek(!showNotesPeek, showNotesPeek)}
                 >
                   <FileText size={16} aria-hidden="true" />
                 </button>
@@ -588,8 +600,8 @@ function FloatingQuestion() {
                   preparedNotes={state.preparedNotes}
                   size={state.questionSize}
                   hasLiveCue={!!state.cue}
-                  onClose={() => closeNotesPeek(true)}
-                  onShowLiveCue={() => closeNotesPeek(true)}
+                  onClose={() => setNotesPeek(false, true)}
+                  onShowLiveCue={() => setNotesPeek(false, true)}
                 />
               ) : (
                 <CueCard
