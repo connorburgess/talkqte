@@ -111,6 +111,7 @@ impl Engine {
             })
             .collect();
         Some(Content {
+            cue_outcomes: Some(self.cue_outcomes()),
             started_at_ms: self.started_at_ms,
             duration_ms: self.state.elapsed_ms,
             sources,

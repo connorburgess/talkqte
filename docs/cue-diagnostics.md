@@ -3,7 +3,7 @@
 An empty saved cue list does not establish that the model chose quiet. It can
 also mean no evaluated processing was enabled, permission was absent or revoked,
 a request failed, or a proposed cue did not pass the timing/source/display gates.
-Saved meetings do not retain evaluation outcome counts.
+Newly saved meetings retain a [content-free session outcome summary](cue-outcome-diagnostics.md) in native metadata. Older meetings without it remain unknown. The current diagnostic screen has not yet added this summary.
 
 Before restarting or starting another session, open **Settings → Privacy &
 setup → Diagnostics → Show diagnostics**. Review the report before copying it.
@@ -66,9 +66,9 @@ read it. Never include free-text fields in an aggregate report.
 
 ## Remaining acceptance
 
-Session-bound cumulative evaluation/quiet/failure/drop counters are not yet
-retained with kept meetings. A future bounded diagnostic summary needs fictional
-coverage for quiet, invalid replies, transport failures, gated proposals, Stop,
-replacement sessions and redaction. The current report guard does not add those
-counters or establish live model quality. Investigate the actual route and safe
+The session-owned native summary retains dispatch, quiet, failure and retired/gated
+outcomes with newly kept meetings, with fictional lifecycle and redaction coverage.
+The current report guard remains unchanged and does not render those new counters
+or establish live model quality. A separately reviewed UI and consented exact-session
+native acceptance are still needed. Investigate the actual route and safe
 counts before changing policy, scope, settings or provider behavior.
