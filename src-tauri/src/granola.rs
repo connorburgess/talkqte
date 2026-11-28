@@ -9,6 +9,8 @@
 //! taken from the fields the response carries, so an account check can
 //! confirm the mapping before anything depends on it.
 
+pub mod archive;
+
 use crate::context::{
     Capabilities, ContextItem, NoteSource, Provider, SourceError, MAX_EXCERPT_CHARS,
     MAX_TITLE_CHARS,
@@ -1632,19 +1634,14 @@ fn note_from(value: &Value) -> Option<Note> {
         .map(|title| title.trim().to_string())
         .filter(|title| !title.is_empty())
         .unwrap_or_else(|| "Untitled note".into());
-    let date = pick(&[
-        // Granola's display date is prose; meeting_at is the ISO source date.
-        "meeting_at",
-        "date",
-        "created_at",
-        "createdAt",
-        "start_time",
-        "startTime",
-        "updated_at",
-        "updatedAt",
-    ])
-    .map(|date| date.chars().take(10).collect::<String>())
-    .unwrap_or_default();
+    // A note's creation/edit time is not evidence of when the meeting occurred.
+    // Validate before taking the date; preserve the source offset's calendar day.
+    let date = ["meeting_at", "date", "start_time", "startTime"]
+        .iter()
+        .filter_map(|key| value.get(*key).and_then(Value::as_str))
+        .find(|date| crate::integration_catalog::valid_source_date(date))
+        .map(|date| date.chars().take(10).collect::<String>())
+        .unwrap_or_default();
     let text = pick(&[
         "notes_markdown",
         "notes",
@@ -1871,8 +1868,9 @@ impl NoteSource for Connection {
         Provider::Granola
     }
 
-    /// Import only. Granola's page documents no live transcript stream and
-    /// no writeback through MCP, and this client asks for neither.
+    /// Import only. Granola's page establishes no live transcript stream;
+    /// this adapter never requests transcript or write tools. Paid MCP plans
+    /// now document write tools; those are not enabled by this client.
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             import_notes: self.tool("get_meetings").is_some(),
@@ -2441,7 +2439,7 @@ pub(crate) mod tests {
                     continue;
                 }
                 let notes = json!([
-                    {"id": "m1", "title": "Garden welcome guide", "created_at": "2026-10-28T10:00:00Z", "notes_markdown": "Draft a one-page guide. Robin suggested a map of the tool shed."},
+                    {"id": "m1", "title": "Garden welcome guide", "meeting_at": "2026-10-28T10:00:00Z", "notes_markdown": "Draft a one-page guide. Robin suggested a map of the tool shed."},
                     {"id": "m2", "name": "Visitor questions", "date": "2026-11-02", "summary": "Visitors asked where to find watering cans."},
                     {"id": "", "title": "No id", "date": "2026-11-02", "summary": "dropped"}
                 ]);
@@ -2701,6 +2699,29 @@ The default range is the last thirty days.
     }
 
     #[test]
+    fn meeting_dates_never_use_record_creation_edits_or_unvalidated_prefixes() {
+        for fields in [
+            json!({"created_at":"2026-11-02T10:00:00Z", "updated_at":"2026-11-03T10:00:00Z"}),
+            json!({"date":"2026-02-30"}),
+            json!({"date":"2026-11-02 rubbish"}),
+            json!({"meeting_at":"2026-11-02T12:00:00"}),
+        ] {
+            let mut fields = fields;
+            fields["id"] = json!("fictional-note");
+            assert!(note_from(&fields).unwrap().date.is_empty());
+        }
+        let note = note_from(&json!({"id":"fictional-note", "meeting_at":"2026-10-31T23:30:00-07:00", "updated_at":"2026-11-20T00:00:00Z"})).unwrap();
+        assert_eq!(
+            note.date, "2026-10-31",
+            "do not shift to the UTC/import day"
+        );
+        let note =
+            note_from(&json!({"id":"fictional-note", "meeting_at":null, "date":"2024-02-29"}))
+                .unwrap();
+        assert_eq!(note.date, "2024-02-29");
+    }
+
+    #[test]
     fn absent_or_invalid_update_times_stay_unversioned_without_blocking_first_import() {
         for updated in [
             Value::Null,
@@ -2795,7 +2816,10 @@ The default range is the last thirty days.
         )
         .unwrap();
         assert_eq!(notes.len(), 1);
-        assert_eq!(notes[0].date, "2026-11-02");
+        assert!(
+            notes[0].date.is_empty(),
+            "creation date is not meeting date"
+        );
         assert_eq!(
             notes[0].text,
             "Summary:\n# Café & garden 🌱\n- Keep <two> bins.\n- Plain <text> & symbols."
