@@ -979,11 +979,11 @@ fn owner_only_dir(path: &Path) -> std::io::Result<()> {
     fs::create_dir_all(path)
 }
 
-/// An owner-only replacement, fully written and synced but not published.
-/// Dropping it after any failure leaves the destination untouched.
 #[cfg(test)]
 thread_local! { static FAIL_COMMIT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
 
+/// An owner-only replacement, fully written and synced but not published.
+/// Dropping it after any failure leaves the destination untouched.
 struct PreparedWrite {
     destination: PathBuf,
     temporary: PathBuf,
