@@ -42,8 +42,12 @@ JPEG (`<= 88 KiB` data URL), and `<= 15 fps`. No audio is captured, no files are
 written, nothing is persisted, and no frame leaves the local main window. Native
 lifecycle hooks (`CloseRequested`, `Destroyed`, `hide_notebook`, `ExitRequested`,
 `Exit`, live-session start) plus a 500 ms watchdog checking main-window visibility,
-a 10 s heartbeat/pull lease, and a 15-minute hard cap release the camera through
-`stopping` until actual teardown completes without relying solely on React unmount.
+a 10 s heartbeat/pull lease, and a 15-minute hard cap request camera release.
+The controller retains `stopping` and blocks new preview/live admission until
+teardown and serial callback drain are confirmed. An unconfirmed cleanup retains
+its resources instead of reporting `off`; this does not rely solely on React unmount.
+The frontend displays frames only for a preview explicitly started by the current
+visible Settings instance; passive snapshots cannot resume a previous preview.
 `call_prompt` tracks `own_camera_preview` separately so Settings preview never
 triggers call offers, auto-start, or false call-end signals. Windows, Linux, and
 lab runs report explicit `unavailable`.
