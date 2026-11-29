@@ -107,6 +107,10 @@ for (const state of states) {
     await expect(outcomes).toContainText(
       'not a bill or proof of a provider call',
     );
+    if (state.name === 'failed' || state.name === 'blocked')
+      await expect(outcomes).toContainText(
+        'This view does not retry requests.',
+      );
     if (state.name === 'failed')
       await expect(outcomes).toContainText(
         'The reply did not pass validation.',

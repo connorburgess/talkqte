@@ -43,6 +43,12 @@ export function SessionCueOutcomes({
               </p>
             )}
           {issue && <p className="small">Last stopping issue: {issue}</p>}
+          {(outcomes.errors > 0 || outcomes.blocked > 0) && (
+            <p className="small muted">
+              Review provider and processing settings before another session.
+              This view does not retry requests.
+            </p>
+          )}
           <details className="session-cue-outcome-details">
             <summary>Review outcome counts</summary>
             <dl>
