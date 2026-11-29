@@ -1,6 +1,6 @@
 # Direct Google and Microsoft calendars
 
-## Contract under implementation
+## Connection and scope
 
 This connection reads selected calendars directly from Google or Microsoft. It does
 not require Apple Calendar, EventKit or a macOS permission. Each account has an
@@ -20,7 +20,8 @@ browser, pasted token, client secret or automatic sign-in is used.
 
 Main-only commands: direct_calendar_status, direct_calendar_connect
 (provider), direct_calendar_cancel_connect, direct_calendar_select(accountId,
-calendarIds), direct_calendar_sync(accountId), direct_calendar_disconnect(accountId).
+calendarIds), direct_calendar_sync(accountId), direct_calendar_set_auto_sync
+(accountId, enabled), direct_calendar_disconnect(accountId).
 Status includes configured providers, accounts with calendars and selection,
 events with provider/account/calendar identity, last successful sync, stale/error
 state and explicit result limits. Selection changes clear removed calendars and
@@ -107,8 +108,14 @@ milliseconds; `connectingProvider` identifies the active browser flow. Per-accou
 `resultsLimited` is true on overflow; an error retains the previous cache marked
 stale. There are no partial-complete or native acceptance claims.
 
+The Settings connection controls and Notebook/Schedule glance integration are
+implemented alongside the host. The UI accepts ordered snapshots from one host
+lifetime, keeps concurrent account actions independent, and excludes events from
+missing, mismatched, disconnected or unselected account/calendar identities.
+Unconfigured providers remain visibly unavailable.
+
 The next blocker is configuring and verifying the shipped registrations, followed
-by the independently owned Settings/agenda UI and authorized account-level tests.
+by authorized account-level and native UI tests.
 Concrete acceptance: connect two fictional accounts, select different calendars,
 verify unselected exclusion, recurrence/DST/all-day/deletion, limit refusal, token
 rotation across restart, denial/cancel/disconnect races and removal of consent.

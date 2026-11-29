@@ -90,9 +90,18 @@ TalkQTE is built in public. Read [CONTRIBUTING.md](CONTRIBUTING.md) for focused 
 
 **Prior context → Add notes from files** supports a reviewed batch of up to 20 Markdown, text or TalkQTE JSON files (1 MB each, 4 MB total). Readable notes remain reviewable when another file fails. Undated file references can stay **Unknown date**; source dates are optional and never replaced by import time. Nothing is selected, imported or approved for provider processing automatically. See [file formats and limits](docs/note-file-formats.md#multiple-files-and-review). Native multi-file picker/accessibility acceptance remains separate from browser fixtures.
 
-Direct Google and Microsoft calendar connections are being added separately from
-Apple Calendar. They require shipped OAuth client registrations; a configured
-build lets the person sign in and choose calendars without macOS Calendar setup.
-The bounded read-only backend and its remaining account/native acceptance gates
-are described in [direct calendars](docs/direct-calendars.md). Connecting does not
-start capture or approve calendar data for model processing.
+### Connecting calendars
+
+**Settings → Capture & prompts** includes direct **Google Calendar** and
+**Microsoft Outlook** connections, explicit per-account calendar selection,
+manual sync, optional five-minute sync, and disconnect. Selected events appear
+in the Notebook calendar and Schedule glance; preparing a meeting stays local
+and does not start capture or approve calendar data for model processing.
+**Calendars on this Mac** remains an optional separate connection.
+
+Direct sign-in requires shipped OAuth client registrations. Until those are
+configured, the provider controls explain that setup is unavailable; normal
+users will sign in rather than create a Cloud project. Automatic sync starts
+off and pauses after restarting TalkQTE. See [direct calendars](docs/direct-calendars.md)
+for scope, limits and outstanding real-account/native acceptance. Full guided
+onboarding remains planned.
