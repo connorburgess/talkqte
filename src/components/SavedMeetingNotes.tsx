@@ -126,7 +126,7 @@ export function SavedMeetingNotes({
         Meeting notes
       </h2>
       <p className="history-help">
-        Local edits do not change the transcript or send anything to a provider.
+        Local edits do not change the transcript or send anything to a provider.{' '}
         {meeting.meetingNotes === undefined
           ? 'No earlier kept summary exists for this meeting.'
           : 'The original kept notes stay available.'}
