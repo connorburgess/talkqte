@@ -79,6 +79,8 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
     // What the notebook alone may do. Each must exist for the notebook, so a
     // renamed command cannot make this check pass by matching nothing.
     let notebook_only = set(&[
+        "allow-speaker-name-suggestions",
+        "allow-respond-speaker-name",
         "allow-build-info",
         "allow-export-preview",
         "allow-export-markdown",

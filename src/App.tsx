@@ -52,6 +52,10 @@ import { KeepInHistory } from './components/KeepInHistory';
 import { MeetingHistory } from './components/MeetingHistory';
 import { SpeakerChip } from './components/SpeakerChip';
 import {
+  SpeakerNameSuggestion,
+  useSpeakerNameSuggestions,
+} from './components/SpeakerNameSuggestion';
+import {
   formatTurnTime,
   groupTranscriptTurns,
   type GroupableLine,
@@ -805,6 +809,7 @@ function Notebook() {
   const sourceApp = sourceOnlyApplication(capture.state, microphone.state);
   const [startPending, setStartPending] = useState(false);
   const [startInstalled, setStartInstalled] = useState(false);
+  const speakerSuggestions = useSpeakerNameSuggestions(state);
   const [editingSpeaker, setEditingSpeaker] = useState<{
     key: string;
     speakerId: number;
@@ -3258,6 +3263,18 @@ function Notebook() {
                     aria-labelledby="transcript-tab"
                     className="transcript"
                   >
+                    {speakerSuggestions.error && (
+                      <p className="muted small" role="status">
+                        {speakerSuggestions.error}{' '}
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={speakerSuggestions.retry}
+                        >
+                          Retry name suggestions
+                        </button>
+                      </p>
+                    )}
                     {(state.transcript.length > 0 ||
                       sessionLive ||
                       simulated) && (
@@ -3535,6 +3552,48 @@ function Notebook() {
                                       ),
                                     )}
                                   </div>
+                                  {speakerSuggestions.proposals
+                                    .filter((proposal) =>
+                                      turn.lines.some(
+                                        ({ segment }) =>
+                                          segment.id ===
+                                          proposal.sources[0]?.id,
+                                      ),
+                                    )
+                                    .map((proposal) => (
+                                      <SpeakerNameSuggestion
+                                        key={`${state.session}:${proposal.id}`}
+                                        proposal={proposal}
+                                        session={state.session}
+                                        onRespond={(accept) =>
+                                          speakerSuggestions.respond(
+                                            proposal,
+                                            state.session,
+                                            accept,
+                                          )
+                                        }
+                                        onSource={(id) => {
+                                          document
+                                            .getElementById(
+                                              `transcript-line-${id}`,
+                                            )
+                                            ?.focus({ preventScroll: true });
+                                          document
+                                            .getElementById(
+                                              `transcript-line-${id}`,
+                                            )
+                                            ?.scrollIntoView({
+                                              block: 'nearest',
+                                            });
+                                        }}
+                                        onEdit={() =>
+                                          setEditingSpeaker({
+                                            key: turn.id,
+                                            speakerId: proposal.speakerId,
+                                          })
+                                        }
+                                      />
+                                    ))}
                                 </article>
                               );
                             })
