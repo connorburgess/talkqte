@@ -818,7 +818,15 @@ impl Controller {
         now: Instant,
     ) -> (Option<Snapshot>, Option<Box<dyn ActiveStream>>) {
         let Ok(mut inner) = self.inner.lock() else {
-            return (None, outcome.ok().map(|(_, _, stream)| stream));
+            return match outcome {
+                Ok((_, _, stream)) => (None, Some(stream)),
+                Err(OpenError::UnconfirmedCleanup(stream)) => {
+                    // Never drop an un-drained stream when the controller mutex is poisoned.
+                    std::mem::forget(stream);
+                    (None, None)
+                }
+                Err(_) => (None, None),
+            };
         };
         let supported = self.backend.supported();
         if inner.in_flight_start == Some(generation) {
@@ -2214,6 +2222,42 @@ mod tests {
                 None,
                 Instant::now()
             )
+            .is_err());
+    }
+
+    #[test]
+    fn poisoned_inner_preserves_unconfirmed_cleanup_stream_without_dropping_or_admitting() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        let backend = FakeBackend::new();
+        let ctrl = Controller::new(backend);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = ctrl.inner.lock().unwrap();
+            panic!("simulated camera controller poison");
+        }));
+
+        let resource_drops = Arc::new(AtomicUsize::new(0));
+        let unconfirmed_stream: Box<dyn ActiveStream> = Box::new(TestStream {
+            stops: Arc::new(AtomicUsize::new(0)),
+            block_stop: None,
+            confirm_drain: false,
+            _resource: ResourceDropCounter(Arc::clone(&resource_drops)),
+        });
+
+        let (snap, orphaned) = ctrl.finish_start(
+            1,
+            Err(OpenError::UnconfirmedCleanup(unconfirmed_stream)),
+            Instant::now(),
+        );
+        assert!(snap.is_none());
+        assert!(orphaned.is_none());
+        // Un-drained stream resources MUST NOT be dropped on poisoned inner.
+        assert_eq!(resource_drops.load(AtomicOrdering::SeqCst), 0);
+        // Both camera preview start and live-session admission fail closed.
+        assert_eq!(ctrl.try_not_capturing(), None);
+        assert!(ctrl.is_idle_for_live_admission().is_err());
+        assert!(ctrl
+            .begin_start(None, Some("req-after-poison".into()), None, Instant::now())
             .is_err());
     }
 }
