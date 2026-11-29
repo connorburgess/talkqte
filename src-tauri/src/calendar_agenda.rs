@@ -251,7 +251,7 @@ pub struct Agenda {
     allow_permission: bool,
     horizon: Horizon,
     last_good: Option<Instant>,
-    next_due: Instant,
+    next_due: Option<Instant>,
     failures: u32,
     signal: u64,
     debounce: Option<Instant>,
@@ -289,7 +289,7 @@ impl Default for Agenda {
             allow_permission: false,
             horizon,
             last_good: None,
-            next_due: Instant::now(),
+            next_due: None,
             failures: 0,
             signal: 0,
             debounce: None,
@@ -321,6 +321,7 @@ impl Agenda {
         self.snapshot.error = None;
         self.snapshot.sync_state = SyncState::Idle;
         self.last_good = None;
+        self.next_due = None;
     }
     pub fn restore(&mut self, enabled: bool, ids: Option<Vec<String>>) {
         self.enable_revision += 1;
@@ -381,6 +382,9 @@ impl Agenda {
             self.allow_permission = false;
         } else {
             self.snapshot.error = None;
+            self.failures = 0;
+            self.next_due = None;
+            self.pending |= self.enabled();
         }
         self.snapshot.permission = permission;
         self.changed();
@@ -412,14 +416,14 @@ impl Agenda {
         self.explicit = true;
         self.allow_permission |= permission;
         self.failures = 0;
-        self.next_due = now;
+        self.next_due = Some(now);
     }
     pub fn begin(&mut self, now: Instant, live: bool) -> Option<Ticket> {
         if !self.enabled()
             || self.flight.is_some()
             || !self.pending
             || (live && !self.explicit)
-            || now < self.next_due
+            || self.next_due.is_some_and(|due| now < due)
         {
             return None;
         }
@@ -502,18 +506,21 @@ impl Agenda {
                 self.snapshot.sync_state = SyncState::Ready;
                 self.snapshot.error = None;
                 self.failures = 0;
-                self.next_due = now + POLL;
+                self.next_due = Some(now + POLL);
             }
             Err(_) => {
                 self.snapshot.sync_state = SyncState::Error;
                 self.snapshot.error = Some(READ_ERROR.into());
-                self.next_due = now
-                    + Duration::from_secs([15, 30, 60, 120, 300][self.failures.min(4) as usize]);
+                self.next_due = Some(
+                    now + Duration::from_secs(
+                        [15, 30, 60, 120, 300][self.failures.min(4) as usize],
+                    ),
+                );
                 self.failures = self.failures.saturating_add(1);
             }
         }
         if self.pending {
-            self.next_due = now;
+            self.next_due = Some(now);
         }
         self.changed();
     }
@@ -547,7 +554,7 @@ impl Agenda {
         }
         if self.was_live && !live {
             self.pending = true;
-            self.next_due = now;
+            self.next_due = Some(now);
         }
         self.was_live = live;
         if live {
@@ -557,9 +564,9 @@ impl Agenda {
             self.debounce = None;
             self.pending = true;
             self.failures = 0;
-            self.next_due = now;
+            self.next_due = Some(now);
         }
-        if self.flight.is_none() && now >= self.next_due {
+        if self.flight.is_none() && self.next_due.is_none_or(|due| now >= due) {
             self.pending = true;
         }
     }
