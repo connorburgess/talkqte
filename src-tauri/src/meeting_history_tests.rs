@@ -59,6 +59,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         meeting_notes: Some("## Decisions\n\n- Review takes two days.".into()),
         meeting_notes_edit: None,
         meeting_notes_original_retained: false,
+        meeting_notes_generation: None,
     }
 }
 
@@ -1861,4 +1862,165 @@ fn panic_after_index_publication_keeps_account_and_poison_fails_closed() {
     assert!(notes
         .with_snapshot(&reopened, &id, 1, |_, _, _| Ok(()))
         .is_err());
+}
+
+#[test]
+fn reviewed_regeneration_replaces_only_override_preserves_original_and_records_edits() {
+    let folder = Folder::new("reviewed-regeneration");
+    let store = folder.store();
+    let original = content(
+        1_700_000_000_000,
+        "The amber fixture needs its seed checked.",
+    );
+    let saved = store
+        .keep("Fictional seed review", original.clone())
+        .unwrap();
+    let checked = "## Summary\n\n- Check the amber seed.";
+    let edited = "## Summary\n\n- Check the amber seed before review.";
+    let committed = std::cell::Cell::new(false);
+    let replaced = store
+        .edit_meeting_notes_reviewed(
+            &saved.id,
+            1,
+            Some(edited.into()),
+            |meeting| {
+                assert_eq!(meeting.content, original);
+                Ok((
+                    Some(SummaryGeneration {
+                        provider: "Anthropic".into(),
+                        model: "fictional-model".into(),
+                        source_revision: 1,
+                        checked_markdown: checked.into(),
+                        person_edited: true,
+                    }),
+                    (),
+                ))
+            },
+            |_| committed.set(true),
+        )
+        .unwrap();
+    assert!(committed.get());
+    assert_eq!(replaced.content.meeting_notes, original.meeting_notes);
+    assert_eq!(replaced.content.transcript, original.transcript);
+    assert_eq!(replaced.content.effective_meeting_notes(), Some(edited));
+    let provenance = replaced.content.meeting_notes_generation.as_ref().unwrap();
+    assert_eq!(provenance.checked_markdown, checked);
+    assert!(provenance.person_edited);
+    assert_eq!(folder.store().open_meeting(&saved.id).unwrap(), replaced);
+    assert!(matches!(
+        store.edit_meeting_notes_reviewed(
+            &saved.id,
+            1,
+            Some("stale overwrite".into()),
+            |_| panic!("stale CAS cannot authorize"),
+            |_: &mut ()| {}
+        ),
+        Err(Error::Revision)
+    ));
+    let mut linked = original.clone();
+    linked.meeting_notes = Some("Later notebook summary cannot erase reviewed replacement.".into());
+    store.update(&saved.id, linked).unwrap();
+    let linked = store.open_meeting(&saved.id).unwrap();
+    assert_eq!(
+        linked.content.meeting_notes_generation,
+        replaced.content.meeting_notes_generation
+    );
+    assert_eq!(linked.content.effective_meeting_notes(), Some(edited));
+    let reverted = store
+        .edit_meeting_notes(&saved.id, linked.revision, None)
+        .unwrap();
+    assert_eq!(
+        reverted.content.effective_meeting_notes(),
+        original.meeting_notes.as_deref()
+    );
+    assert!(reverted.content.meeting_notes_generation.is_none());
+}
+
+#[test]
+fn generation_without_prior_summary_and_failed_authorization_never_fabricate_original() {
+    let folder = Folder::new("reviewed-regeneration-no-original");
+    let store = folder.store();
+    let mut original = content(1_700_000_000_000, "The amber seed needs review.");
+    original.meeting_notes = None;
+    let saved = store
+        .keep("Fictional first summary", original.clone())
+        .unwrap();
+    let denied = store.edit_meeting_notes_reviewed(
+        &saved.id,
+        1,
+        Some("Must not save".into()),
+        |_| Err::<(Option<SummaryGeneration>, ()), _>(Error::Revision),
+        |_| panic!("failed approval cannot commit"),
+    );
+    assert!(matches!(denied, Err(Error::Revision)));
+    assert_eq!(store.open_meeting(&saved.id).unwrap().content, original);
+    let replaced = store
+        .edit_meeting_notes_reviewed(
+            &saved.id,
+            1,
+            Some("Check the amber seed.".into()),
+            |_| {
+                Ok((
+                    Some(SummaryGeneration {
+                        provider: "OpenAI".into(),
+                        model: "fictional-model".into(),
+                        source_revision: 1,
+                        checked_markdown: "Check the amber seed.".into(),
+                        person_edited: false,
+                    }),
+                    (),
+                ))
+            },
+            |_| {},
+        )
+        .unwrap();
+    assert!(replaced.content.meeting_notes.is_none());
+    assert_eq!(
+        replaced.content.effective_meeting_notes(),
+        Some("Check the amber seed.")
+    );
+    let local = store
+        .edit_meeting_notes(&saved.id, 2, Some("Person changed this wording.".into()))
+        .unwrap();
+    assert!(
+        local
+            .content
+            .meeting_notes_generation
+            .as_ref()
+            .unwrap()
+            .person_edited
+    );
+    let reverted = store.edit_meeting_notes(&saved.id, 3, None).unwrap();
+    assert!(reverted.content.effective_meeting_notes().is_none());
+    assert!(reverted.content.meeting_notes_generation.is_none());
+}
+
+#[test]
+fn saved_notes_withdraw_independently_of_ask_on_mutation_and_delete() {
+    let folder = Folder::new("saved-notes-withdrawal");
+    let store = folder.store();
+    let saved = store
+        .keep(
+            "Fictional seed",
+            content(1_700_000_000_000, "Check the amber seed."),
+        )
+        .unwrap();
+    let notes = Arc::new(AtomicBool::new(false));
+    let ask = Arc::new(AtomicBool::new(false));
+    store
+        .with_question_snapshot(&saved.id, 1, |_| {
+            store.track_notes(&saved.id, notes.clone()).unwrap();
+            store.track_question(&saved.id, ask.clone()).unwrap();
+        })
+        .unwrap();
+    store.rename(&saved.id, "Fictional renamed seed").unwrap();
+    assert!(notes.load(Ordering::Acquire) && ask.load(Ordering::Acquire));
+    let next = Arc::new(AtomicBool::new(false));
+    store
+        .with_question_snapshot(&saved.id, 2, |_| {
+            store.track_notes(&saved.id, next.clone()).unwrap()
+        })
+        .unwrap();
+    store.delete(&saved.id).unwrap();
+    assert!(next.load(Ordering::Acquire));
 }

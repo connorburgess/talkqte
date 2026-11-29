@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reviewed saved regeneration · TalkQTE</title>
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link
+      rel="stylesheet"
+      href="../../src/components/saved-meeting-notes.css"
+    />
+    <style>
+      body {
+        padding: 24px;
+      }
+      .specimens {
+        max-width: 960px;
+        margin: auto;
+      }
+      .specimen {
+        margin-block: 32px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+      }
+      p {
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="specimens">
+      <h1>Saved notes regeneration</h1>
+      <p>
+        Built React states illustrated with fictional authored content. No
+        provider, native capture or billing proof.
+      </p>
+      <article class="specimen">
+        <h2>Idle / optional written notes</h2>
+        <section class="saved-meeting-notes">
+          <h3>Regenerate meeting notes</h3>
+          <p>
+            Review one saved meeting before sending. Its existing summary stays
+            unchanged until you choose Replace saved notes.
+          </p>
+          <label><input type="checkbox" /> Include my written notes</label
+          ><button class="secondary-button">Review regeneration</button>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Preparing / known truncated source</h2>
+        <button class="secondary-button" disabled>Preparing review…</button>
+        <p>
+          For a known truncated source, review is disabled: this saved
+          transcript is known to omit earlier lines. Whole-source regeneration
+          is unavailable. An empty transcript also disables review.
+        </p>
+      </article>
+      <article class="specimen">
+        <h2>Frozen review / legacy completeness unknown</h2>
+        <section class="saved-meeting-notes saved-notes-revert">
+          <h3>Review this request</h3>
+          <p><strong>Fictional seed review</strong> · saved revision 3</p>
+          <p>
+            Whole available saved transcript: 236 nonblank lines. Capture
+            completeness is unknown for this older saved meeting.
+          </p>
+          <p>
+            Your written notes are excluded. Previous summaries, prior Q&amp;A,
+            imported notes, other meetings and Calendar are excluded.
+          </p>
+          <p>Anthropic · fictional-model · api.anthropic.com</p>
+          <p>
+            Serialized request: 12 KiB. Likely estimate $0.0500; worst case
+            $0.1000.
+          </p>
+          <p>
+            1 of 2 sent attempts used; $0.1000 already reserved against the
+            shared $1 estimate for this notebook/saved meeting in this app run.
+            Reopening or clearing a draft does not reset it. Restart begins a
+            new memory-only allowance. Estimates are not a billing guarantee.
+          </p>
+          <div class="saved-notes-actions">
+            <button class="primary-button">Send reviewed request</button
+            ><button class="secondary-button">Cancel review</button>
+          </div>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Waiting / cancellation</h2>
+        <p>
+          Waiting for checked notes. Anything already sent may be billed;
+          stopping does not refund a sent attempt.
+        </p>
+        <div class="saved-notes-actions">
+          <button class="primary-button" disabled>Generating…</button
+          ><button class="secondary-button">Stop waiting</button>
+        </div>
+      </article>
+      <article class="specimen">
+        <h2>Checked draft / invalid editor / explicit replacement</h2>
+        <section class="saved-meeting-notes">
+          <p>
+            Generated with Anthropic · fictional-model from saved revision 3.
+            Inspect the checked sources before replacing. Your edits are not
+            citation-validated.
+          </p>
+          <label for="draft">Review and edit regenerated notes</label
+          ><textarea id="draft">
+## Summary
+
+- Check the fictional seed order.</textarea>
+          <p>46 / 40,000 characters. Tabs and line breaks are allowed.</p>
+          <details open>
+            <summary>Where each generated item came from</summary>
+            <p>Check the fictional seed order.</p>
+            <blockquote>
+              Check the fictional seed order.<br /><button class="link-button">
+                transcript 00:01
+              </button>
+            </blockquote>
+          </details>
+          <div class="saved-notes-actions">
+            <button class="primary-button">Replace saved notes</button
+            ><button class="secondary-button">Discard regenerated draft</button>
+          </div>
+          <p>
+            An empty, overlong or control-character draft disables replacement.
+            Replacing disables both controls until its result.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Failed replacement / stale source / exhausted allowance</h2>
+        <p class="saved-notes-error">
+          The saved meeting changed. Your draft is kept here. Reopen the saved
+          meeting to check its current revision before another replacement.
+          Nothing will be sent automatically.
+        </p>
+        <p>
+          Pricing unavailable, request/cost overflow, two sent attempts, an
+          unsettled earlier operation, unavailable saved source, or stale review
+          all refuse before another send. Generation failures retain the saved
+          summary; a new review is always explicit.
+        </p>
+      </article>
+      <article class="specimen">
+        <h2>Saved provenance</h2>
+        <p>
+          Reviewed regeneration · Anthropic · fictional-model · source revision
+          3. Edited after generation; edits are not citation-validated.
+        </p>
+        <p>
+          The original kept text remains separate if it existed. It may already
+          have been edited before Keep; it is not labeled a pristine provider
+          response.
+        </p>
+      </article>
+    </main>
+  </body>
+</html>

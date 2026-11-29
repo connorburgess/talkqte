@@ -30,6 +30,8 @@ export interface MeetingNotesPlan {
 }
 
 export interface CitedLine {
+  /** Position only within the exact frozen saved ID/revision. */
+  sourceIndex?: number;
   /** "transcript 03:41" or "your notes line 3". */
   label: string;
   text: string;

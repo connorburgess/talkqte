@@ -62,6 +62,14 @@ export interface KeptMeeting {
   meetingNotes?: string;
   /** Local override; meetingNotes retains the original kept text. */
   meetingNotesEdit?: string;
+  transcriptCut?: boolean;
+  meetingNotesGeneration?: {
+    provider: string;
+    model: string;
+    sourceRevision: number;
+    checkedMarkdown: string;
+    personEdited: boolean;
+  };
   archived?: boolean;
 }
 

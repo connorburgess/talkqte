@@ -1,7 +1,15 @@
 # Saved meeting notes regeneration boundary
 
-Regenerating a selected saved meeting is an implementation in progress. There
-is no saved-meeting provider command or regeneration button in this change yet.
+In **Meetings**, **Review regeneration** prepares a request without sending.
+Review its saved ID/revision, title, whole available transcript count, optional
+written notes, provider/model/destination, serialized request size and estimates.
+**Send reviewed request** sends only that frozen scope. There is no automatic
+send, refreshed-plan resend, provider fallback or repair call.
+
+Generation leaves the existing summary unchanged. Inspect its cited sources,
+edit the draft if needed, and explicitly **Replace saved notes**, or discard it.
+Edited wording is not citation-validated. Known capture truncation refuses the
+request; legacy absence means unknown completeness, never a complete meeting.
 Local saved-summary editing and Revert remain available as described in
 [kept meetings](meeting-history.md).
 
@@ -20,7 +28,7 @@ current request blocks a saved attempt. Settling an old operation affects only
 its exact reservation, even after cancellation or engine replacement. Unknown
 transport outcomes retain the worst-case reservation; only a confirmed unsent
 outcome releases it. Unpriced first current requests retain their existing
-behavior and block further attempts; saved regeneration will require known
+behavior and block further attempts; saved regeneration requires known
 pricing. This is process-local accounting, not an account bill or lifetime
 historical spending guarantee. Restart starts a new process-local allowance.
 
@@ -34,16 +42,30 @@ transaction. Existing native persistence/recovery gates remain open.
 Request bounds and conservative estimates count the actual serialized provider
 body, including JSON escaping and schema, before key access. Optional saved
 truncation metadata records known capture loss; old files without it have
-unknown completeness. The planned flow must say **whole available saved
+unknown completeness. The flow says **whole available saved
 transcript**, refuse known truncation and oversized sources, and never silently
 send a tail. Prior summaries, imported notes, Q&A, other meetings and Calendar
 content are not transcript evidence.
 
-Next acceptance: hosted native accounting/publication tests, followed by the
-separate frozen-source review/Send/draft/Replace command and UI. That workflow
-must preserve the prior summary through failed generation or cancellation,
-require a fresh explicit review after source/provider changes, and accept
-credential observations only behind the same source/operation guards. Fictional
+Navigation, source mutation/deletion, cancellation or a changed provider/model
+retires the frozen ticket/draft. A late response settles only its original
+reservation; credential rejection applies only behind the matching source and
+operation guards, with an immutable app-managed credential revision. External
+Keychain changes are outside that receipt guarantee. No key read or transport
+runs under the store/registry lock. Replacement holds Store → registry through
+its bounded disk commit; other saved-source operations can wait for that write.
+
+The original kept summary stays separate from the effective replacement. It may
+already have been edited before Keep, so it is not described as a pristine
+provider original. Regeneration provenance records provider/model, source
+revision and the checked generated Markdown separately from the person-reviewed
+replacement. Later edits are explicitly not citation-validated. A failed final
+index write can mean the notes file committed: reopen to check the saved revision
+instead of assuming rollback. A failed replacement retains the local draft.
+
+Next acceptance: exact hosted native transport/accounting/persistence checks and
+fictional browser/rendered review, then separately authorized native keyboard,
+cancellation/recovery and provider request/quality acceptance. Fictional
 tests establish boundary behavior, not provider accuracy, real cancellation,
 native accessibility or user benefit. No provider call is authorized by this
 document.

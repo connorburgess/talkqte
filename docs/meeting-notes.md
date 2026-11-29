@@ -43,3 +43,5 @@ The shared prompt/schema/fictional cases live in [`scripts/fixtures/meeting-note
 Chromium/WebKit stand-ins exercise the actual React component's explicit review, cancellation, excluded/included notes, changed-plan refusal, final failed retry, narrow layout and accessibility. These are scripted browser/transport evidence, not observed model quality or native capture proof.
 
 Next acceptance: a separately authorized fictional provider run on each supported provider must check request acceptance, citation quality, validation frequency, latency and actual usage against estimates. Native keyboard/VoiceOver, stop/cancellation and replacement-session behavior also need platform acceptance. No real interview data or paid call is required for the offline regressions, and no roadmap human/native gate is completed by them.
+
+Saved meetings have a separate [reviewed regeneration workflow](saved-notes-regeneration.md). It shares the current notebook allowance when Keep created that saved ID; reopening, renaming or revising it does not reset sent attempts or reservations during this app run. It never sends the previous summary as evidence.

@@ -138,6 +138,7 @@ impl Engine {
             meeting_notes: self.meeting_notes.kept().map(str::to_string),
             meeting_notes_edit: None,
             meeting_notes_original_retained: false,
+            meeting_notes_generation: None,
         })
     }
 

@@ -159,6 +159,10 @@ pub struct Line {
     /// Where to find it: "transcript 03:41" or "your notes line 3".
     pub label: String,
     pub text: String,
+    /// Raw saved transcript position, scoped to the review's saved ID/revision.
+    /// Absent on current-session and own-note sources; never provider input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_index: Option<usize>,
     /// Resolved custom speaker name when the person renamed a remote speaker.
     #[serde(skip)]
     owner_speaker: Option<String>,
@@ -514,6 +518,7 @@ fn prepare_inner(
             label: format!("transcript {at}"),
             text,
             owner_speaker,
+            source_index: None,
         });
     }
     let transcript_lines = lines.len();
@@ -538,6 +543,7 @@ fn prepare_inner(
                     label: format!("your notes line {number}"),
                     text: text.clone(),
                     owner_speaker: None,
+                    source_index: None,
                 });
             }
             Some(written.len())
@@ -561,6 +567,24 @@ fn prepare_inner(
 }
 
 impl Prepared {
+    /// Rendering-only positions for the checked sources. They do not alter the
+    /// serialized provider body, evidence IDs or request fingerprint.
+    pub(crate) fn bind_saved_positions(&mut self, positions: impl IntoIterator<Item = usize>) {
+        for (line, index) in self
+            .lines
+            .iter_mut()
+            .take(self.transcript_lines)
+            .zip(positions)
+        {
+            line.source_index = Some(index);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn saved_positions_for_test(&self) -> Vec<Option<usize>> {
+        self.lines.iter().map(|line| line.source_index).collect()
+    }
+
     pub fn target(&self) -> &ResolvedModel {
         &self.target
     }

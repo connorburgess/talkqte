@@ -1,6 +1,8 @@
 //! Saved notes ownership. Store -> registry -> allowance is the only nested
 //! order. Publication holds the registry across bounded disk writes only;
 //! no key read, network transport or async wait may run under these guards.
+pub(crate) mod commands;
+mod lifecycle;
 use crate::{
     meeting_history::{self, Meeting, Store},
     notes_allowance::Allowance,
@@ -17,6 +19,7 @@ pub(crate) struct SavedNotes(Mutex<Registry>);
 pub(crate) struct Registry {
     // Includes deleted IDs until process exit. Never evict a spent account.
     allowances: BTreeMap<String, Allowance>,
+    lifecycle: lifecycle::Lifecycle,
 }
 
 pub(crate) struct AliasPublication<'a> {
@@ -83,7 +86,6 @@ impl SavedNotes {
 
     /// Legacy allocation is permitted only after the saved ID/revision has
     /// been read under Store's guard. It cannot race Keep publication.
-    #[allow(dead_code)] // Command wiring follows the independently checked accounting boundary.
     pub fn with_snapshot<T>(
         &self,
         store: &Store,

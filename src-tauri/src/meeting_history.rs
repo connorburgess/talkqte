@@ -266,6 +266,20 @@ pub struct Content {
     /// Once locally edited, retain its original even after Revert and later notebook updates.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub meeting_notes_original_retained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_notes_generation: Option<SummaryGeneration>,
+}
+
+/// Provenance of an explicit reviewed replacement, never a claim that later
+/// person edits have validated citations. The original kept text is separate.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SummaryGeneration {
+    pub provider: String,
+    pub model: String,
+    pub source_revision: u64,
+    pub checked_markdown: String,
+    pub person_edited: bool,
 }
 
 /// One kept meeting as stored.
@@ -395,7 +409,19 @@ impl Meeting {
             }
         }
         if let Some(kept) = self.content.effective_meeting_notes() {
-            if self.content.meeting_notes_edit.is_some() {
+            if let Some(generation) = &self.content.meeting_notes_generation {
+                out.push_str(&format!(
+                    "\n_Reviewed regeneration with {} / {}, from saved revision {}. {}_\n",
+                    flat(&generation.provider),
+                    flat(&generation.model),
+                    generation.source_revision,
+                    if generation.person_edited {
+                        "Edited afterward; edits are not citation-validated."
+                    } else {
+                        "Checked generated text."
+                    }
+                ));
+            } else if self.content.meeting_notes_edit.is_some() {
                 out.push_str("\n_Local edit of kept meeting notes._\n");
             }
             out.push('\n');
@@ -751,11 +777,31 @@ impl Content {
                 .is_none_or(|notes| chars(notes) <= crate::meeting_notes::MAX_KEPT_CHARS)
             && application_ok
             && provider_ok
+            && self.meeting_notes_edit.as_ref().is_none_or(|notes| {
+                (self.meeting_notes.is_some() || self.meeting_notes_generation.is_some())
+                    && valid_summary_edit(notes)
+            })
             && self
-                .meeting_notes_edit
+                .meeting_notes_generation
                 .as_ref()
-                .is_none_or(|notes| self.meeting_notes.is_some() && valid_summary_edit(notes))
-            && (!self.meeting_notes_original_retained || self.meeting_notes.is_some())
+                .is_none_or(|generation| {
+                    self.meeting_notes_edit.is_some()
+                        && matches!(
+                            generation.provider.as_str(),
+                            "Anthropic" | "OpenAI" | "Gemini"
+                        )
+                        && !generation.model.is_empty()
+                        && chars(&generation.model) <= 200
+                        && !has_controls(&generation.model)
+                        && generation.source_revision > 0
+                        && valid_summary_edit(&generation.checked_markdown)
+                        && generation.person_edited
+                            == (self.meeting_notes_edit.as_deref()
+                                != Some(generation.checked_markdown.as_str()))
+                })
+            && (!self.meeting_notes_original_retained
+                || self.meeting_notes.is_some()
+                || self.meeting_notes_generation.is_some())
             && labels_ok
             && speakers_ok
     }
@@ -1017,6 +1063,7 @@ pub struct Store {
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    notes_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
 }
 
 /// Publication fence for a saved ID's process-local model allowance.
@@ -1041,6 +1088,7 @@ impl Store {
             availability: Mutex::new(availability),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
+            notes_withdrawal: Mutex::new(None),
         }
     }
 
@@ -1064,18 +1112,31 @@ impl Store {
         Ok(())
     }
 
-    fn withdraw_question(&self, id: Option<&str>) {
-        let Ok(mut active) = self.question_withdrawal.lock() else {
-            return;
-        };
-        if !active
-            .as_ref()
-            .is_some_and(|(selected, _)| id.is_none_or(|id| id == selected))
-        {
-            return;
-        }
-        if let Some((_, flag)) = active.take() {
+    /// Under the store snapshot guard, independently of Ask's cancellation.
+    pub(crate) fn track_notes(&self, id: &str, flag: Arc<AtomicBool>) -> Result<(), Error> {
+        let Ok(mut active) = self.notes_withdrawal.lock() else {
             flag.store(true, Ordering::Release);
+            return Err(Error::Unreadable);
+        };
+        if let Some((_, old)) = active.replace((id.into(), flag)) {
+            old.store(true, Ordering::Release);
+        }
+        Ok(())
+    }
+
+    fn withdraw_question(&self, id: Option<&str>) {
+        for withdrawal in [&self.question_withdrawal, &self.notes_withdrawal] {
+            let Ok(mut active) = withdrawal.lock() else {
+                continue;
+            };
+            if active
+                .as_ref()
+                .is_some_and(|(selected, _)| id.is_none_or(|id| id == selected))
+            {
+                if let Some((_, flag)) = active.take() {
+                    flag.store(true, Ordering::Release);
+                }
+            }
         }
     }
 
@@ -1475,13 +1536,26 @@ impl Store {
         revision: u64,
         edit: Option<String>,
     ) -> Result<Meeting, Error> {
+        self.edit_meeting_notes_reviewed(id, revision, edit, |_| Ok((None, ())), |_| {})
+    }
+
+    /// Store -> caller approval guard stays held through the bounded commit.
+    /// Used only by explicit saved regeneration replacement; never transport.
+    pub(crate) fn edit_meeting_notes_reviewed<G>(
+        &self,
+        id: &str,
+        revision: u64,
+        edit: Option<String>,
+        approve: impl FnOnce(&Meeting) -> Result<(Option<SummaryGeneration>, G), Error>,
+        committed: impl FnOnce(&mut G),
+    ) -> Result<Meeting, Error> {
         if !valid_id(id) {
             return Err(Error::Missing);
         }
         if edit.as_ref().is_some_and(|text| !valid_summary_edit(text)) {
             return Err(Error::SummaryEdit);
         }
-        let _guard = self.lock.lock();
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, mut entries, folders) = self.writable()?;
         let position = entries
             .iter()
@@ -1495,15 +1569,28 @@ impl Store {
         if meeting.revision != revision {
             return Err(Error::Revision);
         }
-        if meeting.content.meeting_notes.is_none() {
+        let (generation, mut approval) = approve(&meeting)?;
+        if meeting.content.meeting_notes.is_none()
+            && generation.is_none()
+            && meeting.content.meeting_notes_generation.is_none()
+        {
             return Err(Error::SummaryEdit);
         }
         meeting.folder = entries[position].folder.clone();
-        if meeting.content.meeting_notes_edit == edit {
+        if meeting.content.meeting_notes_edit == edit && generation.is_none() {
             return Ok(meeting);
         }
+        if let Some(generation) = generation {
+            meeting.content.meeting_notes_generation = Some(generation);
+        } else if edit.is_none() {
+            meeting.content.meeting_notes_generation = None;
+        } else if let Some(generation) = meeting.content.meeting_notes_generation.as_mut() {
+            generation.person_edited =
+                edit.as_deref() != Some(generation.checked_markdown.as_str());
+        }
         meeting.content.meeting_notes_edit = edit;
-        meeting.content.meeting_notes_original_retained = true;
+        meeting.content.meeting_notes_original_retained = meeting.content.meeting_notes.is_some()
+            || meeting.content.meeting_notes_generation.is_some();
         meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
         if !meeting.content.valid() {
             return Err(Error::Invalid);
@@ -1524,6 +1611,7 @@ impl Store {
         self.withdraw_question(Some(id));
         file.commit().map_err(|_| Error::Write)?;
         index.commit().map_err(|_| Error::SummaryIndex)?;
+        committed(&mut approval);
         Ok(meeting)
     }
 
@@ -1540,6 +1628,7 @@ impl Store {
                 content.meeting_notes = meeting.content.meeting_notes.clone();
                 content.meeting_notes_edit = meeting.content.meeting_notes_edit.clone();
                 content.meeting_notes_original_retained = true;
+                content.meeting_notes_generation = meeting.content.meeting_notes_generation.clone();
             }
             meeting.content = content;
             Ok(())
