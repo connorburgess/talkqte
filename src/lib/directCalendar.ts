@@ -78,6 +78,7 @@ export interface DirectCalendarLimits {
 }
 
 export interface DirectCalendarStatus {
+  revision: number;
   providers: DirectCalendarProviderAvailability[];
   accounts: DirectCalendarAccount[];
   events: DirectCalendarEvent[];
@@ -102,6 +103,7 @@ export const DEFAULT_DIRECT_CALENDAR_LIMITS: DirectCalendarLimits = {
 };
 
 export const UNAVAILABLE_DIRECT_CALENDAR_STATUS: DirectCalendarStatus = {
+  revision: 0,
   providers: [
     { provider: 'google', configured: false },
     { provider: 'microsoft', configured: false },
@@ -205,6 +207,8 @@ export function isDirectCalendarStatus(
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   return (
+    typeof v.revision === 'number' &&
+    Number.isFinite(v.revision) &&
     Array.isArray(v.providers) &&
     v.providers.every((entry) => {
       if (!entry || typeof entry !== 'object') return false;

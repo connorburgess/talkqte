@@ -184,6 +184,7 @@ function makeInitialStatus(): DirectCalendarStatus {
 
   if (mode === 'unconfigured') {
     return {
+      revision: 1,
       providers: [
         { provider: 'google', configured: false },
         { provider: 'microsoft', configured: false },
@@ -198,6 +199,7 @@ function makeInitialStatus(): DirectCalendarStatus {
 
   if (mode === 'readyEmpty') {
     return {
+      revision: 1,
       providers: [
         { provider: 'google', configured: true },
         { provider: 'microsoft', configured: true },
@@ -217,6 +219,7 @@ function makeInitialStatus(): DirectCalendarStatus {
       selected: i < 10,
     }));
     return {
+      revision: 1,
       providers: [
         { provider: 'google', configured: true },
         { provider: 'microsoft', configured: true },
@@ -244,6 +247,7 @@ function makeInitialStatus(): DirectCalendarStatus {
 
   if (mode === 'issues') {
     return {
+      revision: 1,
       providers: [
         { provider: 'google', configured: true },
         { provider: 'microsoft', configured: true },
@@ -283,6 +287,7 @@ function makeInitialStatus(): DirectCalendarStatus {
     structuredClone(FICTIONAL_MICROSOFT_ACCOUNT),
   ];
   return {
+    revision: 1,
     providers: [
       { provider: 'google', configured: true },
       { provider: 'microsoft', configured: true },
@@ -316,9 +321,13 @@ let pendingConnectResolve: ((value: DirectCalendarStatus) => void) | null =
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
 async function publishStatus(
-  next: DirectCalendarStatus,
+  next: Omit<DirectCalendarStatus, 'revision'> & { revision?: number },
 ): Promise<DirectCalendarStatus> {
-  status = structuredClone(next);
+  const nextRevision = status.revision + 1;
+  status = structuredClone({
+    ...next,
+    revision: nextRevision,
+  });
   const copy = structuredClone(status);
   await emit('direct-calendar:changed', copy);
   return copy;
@@ -566,7 +575,9 @@ window.directCalendarTest = {
     }
   },
   pushStatus: async (next) => {
-    await publishStatus(next);
+    // Emit raw payload directly (preserving its exact revision) so tests can
+    // exercise stale lower-revision event ordering after disconnect/retirement.
+    await emit('direct-calendar:changed', structuredClone(next));
   },
   setNextDisconnectFails: (fail) => {
     disconnectShouldFail = fail;

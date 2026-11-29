@@ -218,12 +218,25 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
   );
   expect(await page.evaluate(() => window.captureTest.liveStarts)).toEqual([]);
 
+  // Capture pre-disconnect snapshot so we can verify stale lower-revision events
+  // emitted after disconnect cannot restore disconnected accounts or events.
+  const preDisconnectSnapshot = await page.evaluate(() =>
+    window.directCalendarTest!.status(),
+  );
+
   // Disconnect alex@northwind.example -> retires its prepared title and removes its cached events
   await openCaptureSettings(page);
   await googleWorkCard.getByRole('button', { name: 'Disconnect…' }).click();
   await googleWorkCard
     .getByRole('button', { name: 'Disconnect account' })
     .click();
+  await expect(googleWorkCard).toHaveCount(0);
+
+  // Emit stale pre-disconnect snapshot with older revision -> UI ignores it completely
+  await page.evaluate(
+    (stale) => window.directCalendarTest!.pushStatus(stale),
+    preDisconnectSnapshot,
+  );
   await expect(googleWorkCard).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();

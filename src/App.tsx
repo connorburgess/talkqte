@@ -887,6 +887,7 @@ function Notebook() {
   const [scheduleGlanceOpen, setScheduleGlanceOpen] = useState(false);
   const scheduleGlanceTrigger = useRef<HTMLButtonElement>(null);
   const calendarRevision = useRef(0);
+  const directCalendarRevision = useRef(0);
   const [nowEpochS, setNowEpochS] = useState(() =>
     Math.floor(Date.now() / 1000),
   );
@@ -916,6 +917,8 @@ function Notebook() {
   );
   const applyDirectCalendarStatus = useCallback(
     (next: DirectCalendarStatus) => {
+      if (next.revision < directCalendarRevision.current) return;
+      directCalendarRevision.current = next.revision;
       setDirectCalendarStatus(next);
       const currentPrepared = preparedCalendarEventRef.current;
       if (
@@ -1176,13 +1179,14 @@ function Notebook() {
       syncable.map((account) => syncDirectCalendarAccount(account.id)),
     )
       .then((results) => {
-        let latest: DirectCalendarStatus | null = null;
         let hadFailure = false;
         for (const result of results) {
-          if (result.status === 'fulfilled') latest = result.value;
-          else hadFailure = true;
+          if (result.status === 'fulfilled') {
+            applyDirectCalendarStatus(result.value);
+          } else {
+            hadFailure = true;
+          }
         }
-        if (latest) applyDirectCalendarStatus(latest);
         if (hadFailure) {
           setCalendarError('One or more calendar accounts could not sync.');
         }
