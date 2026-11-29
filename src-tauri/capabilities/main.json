@@ -32,6 +32,8 @@
     "allow-set-keep-meeting",
     "allow-resolve-echo-line",
     "allow-rename-speaker",
+    "allow-speaker-name-suggestions",
+    "allow-respond-speaker-name",
     "allow-meeting-notes-plan",
     "allow-write-meeting-notes",
     "allow-cancel-meeting-notes",

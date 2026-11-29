@@ -9,6 +9,7 @@ import type {
   MergeOutcome,
   PickedNotes,
   Snapshot,
+  SpeakerNameList,
   UpdateCheckReport,
 } from './types';
 
@@ -187,4 +188,12 @@ export async function exportPreview() {
 export async function exportMarkdown() {
   if (preview) return (await preview).exportMarkdown();
   return invoke<boolean>('export_markdown');
+}
+
+/** Local, main-only proposals; never invokes a provider or grants processing. */
+export async function speakerNameSuggestions(
+  session: string,
+): Promise<SpeakerNameList> {
+  if (preview) return { session, revision: 0, proposals: [] };
+  return invoke<SpeakerNameList>('speaker_name_suggestions', { session });
 }

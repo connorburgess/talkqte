@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Confirmed speaker names · TalkQTE</title>
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link
+      rel="stylesheet"
+      href="../../src/components/speaker-name-suggestion.css"
+    />
+    <style>
+      body {
+        padding: var(--space-16);
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+        gap: var(--space-32);
+      }
+      section {
+        min-width: 0;
+      }
+      h2 {
+        font-size: 16px;
+        margin-bottom: var(--space-8);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Confirmed speaker names · implementation states</h1>
+    <p class="muted small">
+      Static fictional specimens of the implemented interaction. No real
+      meeting, verified identity or native acceptance is represented. Controls
+      here are illustrations.
+    </p>
+    <main>
+      <section>
+        <h2>Pending · original source and confirmation</h2>
+        <strong>Speaker 1</strong>
+        <p>My name is River.</p>
+        <aside
+          class="speaker-name-suggestion"
+          aria-label="Name suggestion for Speaker 1"
+        >
+          <p>Use <strong>River</strong> for Speaker 1?</p>
+          <p class="speaker-name-disclosure">
+            Suggested from the transcript. Words and speaker attribution may be
+            wrong; confirm before using.
+          </p>
+          <p class="speaker-name-source">
+            <button class="text-button" type="button">0:12</button>
+            <q>My name is River.</q>
+          </p>
+          <div class="speaker-name-actions">
+            <button class="secondary-button" type="button">Use name</button
+            ><button class="text-button" type="button">Rename manually</button
+            ><button class="text-button" type="button">
+              Dismiss name suggestion
+            </button>
+          </div>
+        </aside>
+      </section>
+      <section>
+        <h2>Conflict · manual choice only</h2>
+        <aside
+          class="speaker-name-suggestion"
+          aria-label="Conflicting name sources"
+        >
+          <p>Different names appear for this speaker. Rename manually.</p>
+          <p class="speaker-name-disclosure">
+            Suggested from the transcript. Words and speaker attribution may be
+            wrong; confirm before using.
+          </p>
+          <p class="speaker-name-source">0:12 <q>My name is River.</q></p>
+          <p class="speaker-name-source">0:24 <q>My name is Avery.</q></p>
+          <div class="speaker-name-actions">
+            <button class="text-button" type="button">Rename manually</button
+            ><button class="text-button" type="button">
+              Dismiss name suggestion
+            </button>
+          </div>
+        </aside>
+      </section>
+      <section>
+        <h2>Saving · controls wait</h2>
+        <aside class="speaker-name-suggestion">
+          <p>Use <strong>River</strong> for Speaker 1?</p>
+          <p class="speaker-name-source">0:12 <q>My name is River.</q></p>
+          <div class="speaker-name-actions">
+            <button class="secondary-button" type="button" disabled>
+              Use name</button
+            ><button class="text-button" type="button" disabled>
+              Rename manually</button
+            ><button class="text-button" type="button" disabled>
+              Dismiss name suggestion
+            </button>
+          </div>
+        </aside>
+      </section>
+      <section>
+        <h2>Stale or failed · name unchanged</h2>
+        <aside class="speaker-name-suggestion">
+          <p>Use <strong>River</strong> for Speaker 1?</p>
+          <p class="transcript-speaker-error">
+            This suggestion could not be applied. Review the transcript or
+            rename manually.
+          </p>
+          <button class="text-button" type="button">Rename manually</button>
+        </aside>
+        <p class="muted small">
+          Read failure: Name suggestions could not be loaded.
+          <button class="text-button" type="button">
+            Retry name suggestions
+          </button>
+        </p>
+      </section>
+      <section>
+        <h2>Confirmed · manual editor preserved</h2>
+        <button class="transcript-speaker-chip" type="button">
+          <strong>River</strong>
+        </button>
+        <p>My name is River.</p>
+        <p class="muted small">
+          No pending offer. Clicking the name opens the existing Save/Cancel
+          editor; clearing it restores Speaker 1 and does not reoffer this
+          session.
+        </p>
+      </section>
+      <section>
+        <h2>Dismissed, stopped or ineligible · quiet</h2>
+        <strong>Speaker 1</strong>
+        <p>My name is River.</p>
+        <p class="muted small">
+          No suggestion after dismissal or Stop. Microphone/You, unknown remote
+          speakers, post-reconnect Them, partials and nonmatching introductions
+          remain manual. No placeholder is added to the live transcript.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
