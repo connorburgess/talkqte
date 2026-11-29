@@ -11,11 +11,95 @@ import type {
   CameraDeviceSummary,
 } from '../../src/lib/cameraCheck';
 
-// 160-byte synthetic baseline JPEG (1x1), zero real imagery.
-const SYNTHETIC_JPEG_B64 =
+// Fallback 160-byte synthetic baseline JPEG (1x1) if canvas is unavailable.
+const FALLBACK_JPEG_B64 =
   '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
-const SYNTHETIC_JPEG_DATA_URL = `data:image/jpeg;base64,${SYNTHETIC_JPEG_B64}`;
-const SYNTHETIC_JPEG_BYTES = 160;
+
+// Generates a deterministic 320x240 asymmetric synthetic framing pattern JPEG
+// (no real photo): warm amber beacon + chevron on SOURCE-LEFT (flips to RIGHT
+// when CSS `scaleX(-1)` mirrors the preview) and teal marker on SOURCE-BOTTOM-RIGHT
+// (flips to bottom-left), proving mirroring, crop, and aspect-ratio layout.
+function buildAsymmetricSyntheticJpeg(): {
+  dataUrl: string;
+  jpegBytes: number;
+} {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#1b222c';
+      ctx.fillRect(0, 0, 320, 240);
+      ctx.strokeStyle = '#2d3748';
+      ctx.lineWidth = 1;
+      for (let x = 40; x < 320; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 240);
+        ctx.stroke();
+      }
+      for (let y = 40; y < 240; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(320, y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#4a5568';
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(80, 50, 160, 140);
+      ctx.setLineDash([]);
+      // Asymmetric warm amber bar + chevron on source-left (renders right when mirrored).
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(14, 18, 22, 204);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(46, 26);
+      ctx.lineTo(78, 44);
+      ctx.lineTo(46, 62);
+      ctx.closePath();
+      ctx.fill();
+      // Cool teal circle in source-bottom-right (renders bottom-left when mirrored).
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(282, 200, 16, 0, Math.PI * 2);
+      ctx.fill();
+      // Stylized geometric head-and-shoulders framing guide.
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(166, 98, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.ellipse(166, 176, 56, 38, 0, Math.PI, 0, false);
+      ctx.fill();
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      if (dataUrl.startsWith('data:image/jpeg;base64,')) {
+        const b64 = dataUrl.slice('data:image/jpeg;base64,'.length);
+        const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+        const jpegBytes = Math.floor((b64.length * 3) / 4) - padding;
+        if (
+          jpegBytes > 0 &&
+          jpegBytes <= 64 * 1024 &&
+          dataUrl.length <= 88 * 1024
+        ) {
+          return { dataUrl, jpegBytes };
+        }
+      }
+    }
+  } catch {
+    // Fall back to minimal baseline JPEG.
+  }
+  return {
+    dataUrl: `data:image/jpeg;base64,${FALLBACK_JPEG_B64}`,
+    jpegBytes: 160,
+  };
+}
+
+const SYNTHETIC_FRAME_ASSET = buildAsymmetricSyntheticJpeg();
+const SYNTHETIC_JPEG_DATA_URL = SYNTHETIC_FRAME_ASSET.dataUrl;
+const SYNTHETIC_JPEG_BYTES = SYNTHETIC_FRAME_ASSET.jpegBytes;
 
 const FICTIONAL_DEVICES: CameraDeviceSummary[] = [
   { id: 'cam-1', label: 'Studio FaceTime Camera (Fictional)', isDefault: true },

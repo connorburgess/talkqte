@@ -25,7 +25,10 @@ import {
 } from '../lib/cameraCheck';
 import './camera-check.css';
 
-const MAX_RETIRED_IDENTITIES = 32;
+interface AuthorizedPreviewOwner {
+  previewId: string | null;
+  requestId: string | null;
+}
 
 function errorMessage(err: unknown, fallback: string): string {
   if (typeof err === 'string' && err.trim()) return err;
@@ -39,14 +42,23 @@ function isDocumentVisible(): boolean {
   );
 }
 
-function rememberBounded(set: Set<string>, value: string | null): boolean {
-  if (!value || set.has(value)) return false;
-  if (set.size >= MAX_RETIRED_IDENTITIES) {
-    const oldest = set.values().next().value;
-    if (oldest !== undefined) set.delete(oldest);
+/** True only when `snap` belongs to the single preview explicitly started or
+ * switched by THIS visibly-open mounted instance. A fresh mount (e.g. after
+ * sidebar navigation unmounted Settings) starts with `owner = null` and never
+ * adopts an unstopped native preview for pulls or lease heartbeats. */
+function isSnapshotAuthorized(
+  snap: CameraCheckSnapshot,
+  owner: AuthorizedPreviewOwner | null,
+): boolean {
+  if (!owner) return false;
+  if (snap.state !== 'starting' && snap.state !== 'previewing') return false;
+  if (owner.previewId !== null && snap.previewId === owner.previewId) {
+    return true;
   }
-  set.add(value);
-  return true;
+  if (owner.requestId !== null && snap.requestId === owner.requestId) {
+    return true;
+  }
+  return false;
 }
 
 /** Collects independent scoped stop targets for the current native preview
@@ -76,13 +88,12 @@ function collectStopIdentities(
  *
  * - Passive in-memory read only on mount (zero hardware enumeration or OS
  *   camera permission request until the person explicitly presses Check camera).
- * - Gates loops, frame acceptance, heartbeats, and starts on BOTH the explicit
- *   `visible` prop (guarding Settings `hidden={...}` sections) AND reactive
- *   `document.visibilityState` / `pagehide` plus a monotonic visibility epoch.
- * - Retires hidden preview identities (`previewId` / `requestId`) on the UI
- *   side so if a hidden Stop fails, reopening the document or Settings tab
- *   never resumes frame pulls or renews heartbeats for that retired identity
- *   while still displaying native's honest unconfirmed state (never faking Off).
+ * - Uses explicit current-owner authorization (`authorizedOwner`): starts `null`
+ *   on every mount and clears synchronously on tab hide, document hide,
+ *   pagehide, Stop, or unmount. If a hidden or unmount Stop fails, reopening
+ *   the document, Settings tab, or Settings view never adopts the old preview
+ *   for frame pulls or lease heartbeats while preserving honest native state
+ *   and retryable scoped Stop.
  * - Cancels the active preview and any distinct pending start/switch request
  *   nonce separately so held switches never mix old `previewId` with a new
  *   `requestId` and never resurrect or stop a later preview.
@@ -104,7 +115,8 @@ export function CameraCheck({ visible }: { visible: boolean }) {
   const [pendingAction, setPendingAction] = useState<
     'start' | 'switch' | 'stop' | null
   >(null);
-  const [retiredVersion, setRetiredVersion] = useState(0);
+  const [authorizedOwner, setAuthorizedOwner] =
+    useState<AuthorizedPreviewOwner | null>(null);
 
   const effectiveVisible = visible && docVisible;
   const visiblePropRef = useRef(visible);
@@ -118,8 +130,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     controllerId: null,
     revision: 0,
   });
-  const retiredPreviewIdsRef = useRef<Set<string>>(new Set());
-  const retiredRequestIdsRef = useRef<Set<string>>(new Set());
+  const authorizedOwnerRef = useRef<AuthorizedPreviewOwner | null>(null);
   const lastFrameSeqRef = useRef(0);
   const visibilityEpochRef = useRef(0);
   const requestSeqRef = useRef(0);
@@ -128,37 +139,10 @@ export function CameraCheck({ visible }: { visible: boolean }) {
   const startBtnRef = useRef<HTMLButtonElement>(null);
   const stopBtnRef = useRef<HTMLButtonElement>(null);
 
-  const isSnapshotRetired = useCallback(
-    (snap: CameraCheckSnapshot): boolean => {
-      if (snap.state !== 'starting' && snap.state !== 'previewing')
-        return false;
-      return (
-        (snap.previewId !== null &&
-          retiredPreviewIdsRef.current.has(snap.previewId)) ||
-        (snap.requestId !== null &&
-          retiredRequestIdsRef.current.has(snap.requestId))
-      );
-    },
-    [],
-  );
-
-  const markIdentitiesRetired = useCallback(
-    (snap: CameraCheckSnapshot, pendingRequestId: string | null) => {
-      let changed = false;
-      if (snap.state === 'starting' || snap.state === 'previewing') {
-        if (rememberBounded(retiredPreviewIdsRef.current, snap.previewId)) {
-          changed = true;
-        }
-        if (rememberBounded(retiredRequestIdsRef.current, snap.requestId)) {
-          changed = true;
-        }
-      }
-      if (rememberBounded(retiredRequestIdsRef.current, pendingRequestId)) {
-        changed = true;
-      }
-      if (changed) {
-        setRetiredVersion((v) => v + 1);
-      }
+  const updateAuthorizedOwner = useCallback(
+    (nextOwner: AuthorizedPreviewOwner | null) => {
+      authorizedOwnerRef.current = nextOwner;
+      setAuthorizedOwner(nextOwner);
     },
     [],
   );
@@ -188,11 +172,33 @@ export function CameraCheck({ visible }: { visible: boolean }) {
         setPreferredDeviceId(null);
       }
 
+      // Upgrade pending request authorization with its confirmed previewId once
+      // native echoes that exact requestId while visibly open; revoke owner
+      // once native transitions out of active states.
+      const currentOwner = authorizedOwnerRef.current;
+      if (next.state !== 'starting' && next.state !== 'previewing') {
+        if (currentOwner !== null && pendingRequestIdRef.current === null) {
+          updateAuthorizedOwner(null);
+        }
+      } else if (
+        currentOwner !== null &&
+        currentOwner.requestId !== null &&
+        next.requestId === currentOwner.requestId &&
+        next.previewId !== null &&
+        currentOwner.previewId !== next.previewId &&
+        effectiveVisibleRef.current
+      ) {
+        updateAuthorizedOwner({
+          previewId: next.previewId,
+          requestId: currentOwner.requestId,
+        });
+      }
+
       if (
         !effectiveVisibleRef.current ||
         next.state !== 'previewing' ||
         next.previewId !== prevPreviewId ||
-        isSnapshotRetired(next)
+        !isSnapshotAuthorized(next, authorizedOwnerRef.current)
       ) {
         clearFrame();
       }
@@ -221,7 +227,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
 
       return true;
     },
-    [clearFrame, isSnapshotRetired],
+    [clearFrame, updateAuthorizedOwner],
   );
 
   const sendScopedStops = useCallback(
@@ -279,8 +285,8 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     effectiveVisibleRef.current = false;
     visibilityEpochRef.current += 1;
     focusStartAfterStopRef.current = false;
+    updateAuthorizedOwner(null);
     clearFrame();
-    markIdentitiesRetired(snapshotRef.current, pendingRequestIdRef.current);
     const targets = collectStopIdentities(
       snapshotRef.current,
       pendingRequestIdRef.current,
@@ -289,9 +295,11 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     if (targets.length > 0) {
       sendScopedStops(targets, 'hidden');
     }
-  }, [clearFrame, markIdentitiesRetired, sendScopedStops]);
+  }, [clearFrame, sendScopedStops, updateAuthorizedOwner]);
 
   // Passive mount read + main-window-only status listener (zero enumeration).
+  // `authorizedOwner` starts `null`, so passive reads never adopt an unstopped
+  // preview left over from an earlier mount or failed unmount Stop.
   useEffect(() => {
     mountedRef.current = true;
     let disposed = false;
@@ -308,7 +316,6 @@ export function CameraCheck({ visible }: { visible: boolean }) {
             !effectiveVisibleRef.current &&
             (next.state === 'starting' || next.state === 'previewing')
           ) {
-            markIdentitiesRetired(next, null);
             const targets = collectStopIdentities(next, null);
             for (const target of targets) {
               void stopCameraCheck(target).catch(() => {});
@@ -324,13 +331,13 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       setBackendRegistered(true);
       const accepted = applySnapshot(next);
       // If a native preview entered starting/previewing while this pane or
-      // document is hidden, retire that exact preview immediately.
+      // document is hidden, revoke authorization and retire it immediately.
       if (
         accepted &&
         !effectiveVisibleRef.current &&
         (next.state === 'starting' || next.state === 'previewing')
       ) {
-        markIdentitiesRetired(next, null);
+        updateAuthorizedOwner(null);
         const targets = collectStopIdentities(next, null);
         for (const target of targets) {
           void stopCameraCheck(target).catch(() => {});
@@ -344,6 +351,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     return () => {
       disposed = true;
       mountedRef.current = false;
+      authorizedOwnerRef.current = null;
       stopStatusWatch?.();
       const targets = collectStopIdentities(
         snapshotRef.current,
@@ -356,7 +364,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
         }
       }
     };
-  }, [applySnapshot, markIdentitiesRetired]);
+  }, [applySnapshot, updateAuthorizedOwner]);
 
   // Explicit Settings pane visibility guard: Settings sections use
   // `hidden={...}` and do not unmount on tab switch.
@@ -371,7 +379,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
   }, [visible, retireForHidden]);
 
   // Reactive document visibility and pagehide lifecycle guard: synchronously
-  // flips `effectiveVisibleRef` false, retires the active identity, and bumps
+  // clears owner authorization, flips `effectiveVisibleRef` false, and bumps
   // the visibility epoch so held frame pulls cannot republish and reopening
   // after a failed Stop cannot resume pulls or renew heartbeats.
   useEffect(() => {
@@ -404,17 +412,20 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     };
   }, [retireForHidden]);
 
-  const isRetiredPreview = retiredVersion >= 0 && isSnapshotRetired(snapshot);
+  const isAuthorizedPreview = isSnapshotAuthorized(snapshot, authorizedOwner);
+  const isUnownedActive =
+    (snapshot.state === 'starting' || snapshot.state === 'previewing') &&
+    !isAuthorizedPreview;
 
   // Bounded pull-based latest-frame loop: single in-flight read at a time,
-  // gated on pane visibility, document visibility, epoch, and non-retired ID.
+  // gated on pane visibility, document visibility, epoch, and explicit owner.
   useEffect(() => {
     if (
       !effectiveVisible ||
       !backendRegistered ||
       snapshot.state !== 'previewing' ||
       !snapshot.previewId ||
-      isRetiredPreview
+      !isAuthorizedPreview
     ) {
       return;
     }
@@ -428,7 +439,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
         cancelled ||
         !effectiveVisibleRef.current ||
         visibilityEpochRef.current !== pullEpoch ||
-        isSnapshotRetired(snapshotRef.current)
+        !isSnapshotAuthorized(snapshotRef.current, authorizedOwnerRef.current)
       ) {
         return;
       }
@@ -442,7 +453,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           !mountedRef.current ||
           !effectiveVisibleRef.current ||
           visibilityEpochRef.current !== pullEpoch ||
-          isSnapshotRetired(snapshotRef.current)
+          !isSnapshotAuthorized(snapshotRef.current, authorizedOwnerRef.current)
         ) {
           return;
         }
@@ -467,7 +478,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
         visibilityEpochRef.current === pullEpoch &&
         snapshotRef.current.state === 'previewing' &&
         snapshotRef.current.previewId === activePreviewId &&
-        !isSnapshotRetired(snapshotRef.current)
+        isSnapshotAuthorized(snapshotRef.current, authorizedOwnerRef.current)
       ) {
         timerId = window.setTimeout(() => {
           void pullNext();
@@ -485,17 +496,16 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     backendRegistered,
     snapshot.state,
     snapshot.previewId,
-    isRetiredPreview,
-    isSnapshotRetired,
+    isAuthorizedPreview,
   ]);
 
-  // Scoped lease heartbeat while visibly starting or previewing a non-retired
-  // identity (reopening after a failed hidden Stop never renews a retired ID).
+  // Scoped lease heartbeat while visibly starting or previewing an explicitly
+  // authorized preview owned by this mounted instance.
   useEffect(() => {
     if (
       !effectiveVisible ||
       !backendRegistered ||
-      isRetiredPreview ||
+      !isAuthorizedPreview ||
       (snapshot.state !== 'starting' && snapshot.state !== 'previewing')
     ) {
       return;
@@ -511,7 +521,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       if (
         !effectiveVisibleRef.current ||
         visibilityEpochRef.current !== heartbeatEpoch ||
-        isSnapshotRetired(snapshotRef.current)
+        !isSnapshotAuthorized(snapshotRef.current, authorizedOwnerRef.current)
       ) {
         return;
       }
@@ -524,8 +534,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
   }, [
     effectiveVisible,
     backendRegistered,
-    isRetiredPreview,
-    isSnapshotRetired,
+    isAuthorizedPreview,
     snapshot.state,
     snapshot.previewId,
     snapshot.requestId,
@@ -539,6 +548,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     const seq = ++requestSeqRef.current;
     const requestId = nextCameraRequestId();
     pendingRequestIdRef.current = requestId;
+    updateAuthorizedOwner({ previewId: null, requestId });
     setPendingAction('start');
     setActionError('');
     clearFrame();
@@ -555,11 +565,11 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           !effectiveVisibleRef.current ||
           visibilityEpochRef.current !== epochAtStart;
         const matchesThisRequest = next.requestId === requestId;
-        if (hiddenSinceStart && matchesThisRequest) {
-          markIdentitiesRetired(next, requestId);
-        }
-        applySnapshot(next);
         if (hiddenSinceStart) {
+          if (authorizedOwnerRef.current?.requestId === requestId) {
+            updateAuthorizedOwner(null);
+          }
+          applySnapshot(next);
           if (
             matchesThisRequest &&
             (next.state === 'starting' || next.state === 'previewing')
@@ -571,6 +581,15 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           }
           return;
         }
+        if (
+          matchesThisRequest &&
+          (next.state === 'starting' || next.state === 'previewing')
+        ) {
+          updateAuthorizedOwner({ previewId: next.previewId, requestId });
+        } else if (authorizedOwnerRef.current?.requestId === requestId) {
+          updateAuthorizedOwner(null);
+        }
+        applySnapshot(next);
         if (matchesThisRequest && next.state === 'previewing') {
           requestAnimationFrame(() => stopBtnRef.current?.focus());
         }
@@ -578,6 +597,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       .catch((err) => {
         if (pendingRequestIdRef.current === requestId) {
           pendingRequestIdRef.current = null;
+        }
+        if (authorizedOwnerRef.current?.requestId === requestId) {
+          updateAuthorizedOwner(null);
         }
         if (
           !mountedRef.current ||
@@ -606,14 +628,14 @@ export function CameraCheck({ visible }: { visible: boolean }) {
   const handleSelectDevice = (nextDeviceId: string) => {
     setPreferredDeviceId(nextDeviceId);
     const current = snapshotRef.current;
-    // Only invoke native device switching when a non-retired active preview
-    // owns a previewId; otherwise remember the choice for the next Start.
+    // Only invoke native device switching when this visibly-open instance owns
+    // an authorized active preview; otherwise remember the choice for Start.
     if (
       !backendRegisteredRef.current ||
       !effectiveVisibleRef.current ||
       current.state !== 'previewing' ||
       !current.previewId ||
-      isSnapshotRetired(current)
+      !isSnapshotAuthorized(current, authorizedOwnerRef.current)
     ) {
       return;
     }
@@ -622,6 +644,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     const seq = ++requestSeqRef.current;
     const requestId = nextCameraRequestId();
     pendingRequestIdRef.current = requestId;
+    updateAuthorizedOwner({ previewId: null, requestId });
     setPendingAction('switch');
     setActionError('');
     // Clear previous generation's frame immediately before retiring it.
@@ -634,11 +657,11 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           !effectiveVisibleRef.current ||
           visibilityEpochRef.current !== epochAtSwitch;
         const matchesThisRequest = next.requestId === requestId;
-        if (hiddenSinceSwitch && matchesThisRequest) {
-          markIdentitiesRetired(next, requestId);
-        }
-        applySnapshot(next);
         if (hiddenSinceSwitch) {
+          if (authorizedOwnerRef.current?.requestId === requestId) {
+            updateAuthorizedOwner(null);
+          }
+          applySnapshot(next);
           if (
             matchesThisRequest &&
             (next.state === 'starting' || next.state === 'previewing')
@@ -648,11 +671,24 @@ export function CameraCheck({ visible }: { visible: boolean }) {
               requestId,
             }).catch(() => {});
           }
+          return;
         }
+        if (
+          matchesThisRequest &&
+          (next.state === 'starting' || next.state === 'previewing')
+        ) {
+          updateAuthorizedOwner({ previewId: next.previewId, requestId });
+        } else if (authorizedOwnerRef.current?.requestId === requestId) {
+          updateAuthorizedOwner(null);
+        }
+        applySnapshot(next);
       })
       .catch((err) => {
         if (pendingRequestIdRef.current === requestId) {
           pendingRequestIdRef.current = null;
+        }
+        if (authorizedOwnerRef.current?.requestId === requestId) {
+          updateAuthorizedOwner(null);
         }
         if (
           !mountedRef.current ||
@@ -684,6 +720,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       pendingRequestIdRef.current,
     );
     pendingRequestIdRef.current = null;
+    updateAuthorizedOwner(null);
     sendScopedStops(targets, 'user');
   };
 
@@ -715,12 +752,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     snapshot.state === 'error';
 
   const chipClass =
-    isPreviewing && !isRetiredPreview
+    isPreviewing && !isUnownedActive
       ? 'camera-chip is-ink'
-      : isStarting ||
-          isStopping ||
-          isRetiredPreview ||
-          snapshot.state === 'busy'
+      : isStarting || isStopping || isUnownedActive || snapshot.state === 'busy'
         ? 'camera-chip is-amber'
         : isProblem
           ? 'camera-chip is-danger'
@@ -763,9 +797,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           </div>
           <p className="camera-check-copy">
             Optional mirrored local preview for checking framing before a call.
-            TalkQTE never records video, saves images, or sends camera frames to
-            providers. Leaving Settings or starting a live session stops the
-            preview.
+            Off by default; never records video, saves images, or sends frames
+            to providers, and does not start audio capture, call detection, or
+            cues. Stops when you leave Settings or start a live session.
           </p>
         </div>
 
@@ -822,7 +856,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
               disabled={
                 isStopping ||
                 isStarting ||
-                isRetiredPreview ||
+                isUnownedActive ||
                 pendingAction !== null
               }
               onChange={(event) => handleSelectDevice(event.target.value)}
@@ -858,9 +892,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
                 Waiting for native camera cleanup to finish before showing Off.
               </p>
             </div>
-          ) : isRetiredPreview ? (
+          ) : isUnownedActive ? (
             <div className="camera-preview-overlay" role="status">
-              <strong>Preview paused after leaving</strong>
+              <strong>Preview paused</strong>
               <p>
                 Waiting for native camera stop to finish. Press Stop camera to
                 retry.
@@ -961,12 +995,6 @@ export function CameraCheck({ visible }: { visible: boolean }) {
             <p>{displayError}</p>
           </div>
         )}
-
-      <p className="camera-check-footnote">
-        Preview is off by default, pre-call only, and stops automatically when
-        you switch Settings sections or leave Settings. It does not start audio
-        capture, call detection, or AI cue processing.
-      </p>
     </section>
   );
 }

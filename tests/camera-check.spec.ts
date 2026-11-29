@@ -347,6 +347,105 @@ test('hidden document with held frame reply and failed Stop halts pull/heartbeat
   await expect(img).toBeVisible();
 });
 
+test('navigating via sidebar to Notebook unmounts Settings and never adopts an unstopped preview or held switch on remount', async ({
+  page,
+}) => {
+  await openCameraApp(page);
+  await openCaptureSettings(page);
+
+  const card = page.getByRole('region', { name: 'Camera check' });
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(
+    card.getByAltText('Mirrored local camera preview'),
+  ).toBeVisible();
+
+  const previewBeforeUnmount = await page.evaluate(
+    () => window.cameraCheckTest!.snapshot().previewId,
+  );
+
+  // Fail the unmount Stop, then navigate via the sidebar to Notebook (which
+  // fully unmounts Settings / CameraCheck).
+  await page.evaluate(() => {
+    window.cameraCheckTest!.failNextStop('Stop failed on unmount.');
+    window.cameraCheckTest!.clearCalls();
+  });
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect(card).toHaveCount(0);
+
+  // Reopen Settings → Capture & prompts (fresh mount): passive snapshot still
+  // reports the native `previewing` preview, which must NOT be adopted for
+  // frame pulls or lease heartbeats without a new explicit Check camera.
+  await page.evaluate(() => window.cameraCheckTest!.clearCalls());
+  await openCaptureSettings(page);
+
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(card.getByAltText('Mirrored local camera preview')).toHaveCount(
+    0,
+  );
+  await expect(card).toContainText('Preview paused');
+
+  await page.waitForTimeout(2700);
+  const callsAfterRemount = await page.evaluate(() =>
+    window.cameraCheckTest!.calls(),
+  );
+  expect(
+    callsAfterRemount.filter((c) => c.cmd === 'camera_check_frame'),
+  ).toEqual([]);
+  expect(
+    callsAfterRemount.filter((c) => c.cmd === 'camera_check_heartbeat'),
+  ).toEqual([]);
+
+  // Scoped Stop retry succeeds and releases the unowned preview to Off.
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'off');
+
+  // Explicit Check camera starts a fresh preview, then a held device-switch
+  // during sidebar unmount with failed Stop must likewise not be adopted on
+  // remount.
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  const secondPreviewId = await page.evaluate(
+    () => window.cameraCheckTest!.snapshot().previewId,
+  );
+  expect(secondPreviewId).not.toBe(previewBeforeUnmount);
+
+  await page.evaluate(() => {
+    window.cameraCheckTest!.holdNextSelect({ afterReservation: true });
+    window.cameraCheckTest!.failNextStop('Stop failed during held switch.');
+  });
+  await card.getByLabel('Camera', { exact: true }).selectOption('cam-2');
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.cameraCheckTest!.snapshot().selectedDeviceId),
+    )
+    .toBe('cam-2');
+
+  // Unmount via sidebar Meetings navigation while switch is held & first stop fails.
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await expect(card).toHaveCount(0);
+
+  // Release held switch, return to Settings: must not adopt or pull frames.
+  await page.evaluate(() => window.cameraCheckTest!.releaseHeldSelect());
+  await page.evaluate(() => window.cameraCheckTest!.clearCalls());
+  await openCaptureSettings(page);
+  await expect(card).toBeVisible();
+  await expect(card.getByAltText('Mirrored local camera preview')).toHaveCount(
+    0,
+  );
+  await page.waitForTimeout(300);
+  const callsAfterHeldUnmount = await page.evaluate(() =>
+    window.cameraCheckTest!.calls(),
+  );
+  expect(
+    callsAfterHeldUnmount.filter((c) => c.cmd === 'camera_check_frame'),
+  ).toEqual([]);
+  expect(
+    callsAfterHeldUnmount.filter((c) => c.cmd === 'camera_check_heartbeat'),
+  ).toEqual([]);
+});
+
 test('held device-switch before and after reservation cancels cleanly on hide without resurrecting or stopping a later preview', async ({
   page,
 }) => {
