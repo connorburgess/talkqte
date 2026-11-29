@@ -2013,6 +2013,16 @@ fn saved_notes_withdraw_independently_of_ask_on_mutation_and_delete() {
             store.track_question(&saved.id, ask.clone()).unwrap();
         })
         .unwrap();
+    assert!(
+        !notes.load(Ordering::Acquire) && !ask.load(Ordering::Acquire),
+        "registering either independent operation must not withdraw the other"
+    );
+    notes.store(true, Ordering::Release);
+    assert!(
+        !ask.load(Ordering::Acquire),
+        "notes-only cancellation must not affect Ask"
+    );
+    notes.store(false, Ordering::Release);
     store.rename(&saved.id, "Fictional renamed seed").unwrap();
     assert!(notes.load(Ordering::Acquire) && ask.load(Ordering::Acquire));
     let next = Arc::new(AtomicBool::new(false));

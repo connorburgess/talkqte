@@ -34,6 +34,7 @@ export function SavedNotesRegeneration({
   const [error, setError] = useState('');
   const mounted = useRef(false);
   const epoch = useRef(0);
+  const running = useRef<number | null>(null);
   const ticket = useRef<string | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
@@ -52,6 +53,7 @@ export function SavedNotesRegeneration({
     mounted.current && epoch.current === operation;
   function clear() {
     epoch.current++;
+    running.current = null;
     if (ticket.current) void cancelSavedNotes(ticket.current).catch(() => {});
     ticket.current = undefined;
     setPlan(undefined);
@@ -62,7 +64,9 @@ export function SavedNotesRegeneration({
     requestAnimationFrame(() => reviewButton.current?.focus());
   }
   async function review() {
+    if (running.current !== null) return;
     const operation = ++epoch.current;
+    running.current = operation;
     setError('');
     setBusy('review');
     try {
@@ -78,12 +82,14 @@ export function SavedNotesRegeneration({
       if (current(operation))
         setError(failure(cause, 'The saved notes operation could not finish.'));
     } finally {
+      if (running.current === operation) running.current = null;
       if (current(operation)) setBusy('');
     }
   }
   async function send() {
-    if (!plan || busy) return;
+    if (!plan || running.current !== null) return;
     const operation = ++epoch.current;
+    running.current = operation;
     setBusy('send');
     setError('');
     try {
@@ -100,12 +106,14 @@ export function SavedNotesRegeneration({
         requestAnimationFrame(() => heading.current?.focus());
       }
     } finally {
+      if (running.current === operation) running.current = null;
       if (current(operation)) setBusy('');
     }
   }
   async function replace() {
-    if (!draft || busy) return;
+    if (!draft || running.current !== null) return;
     const operation = ++epoch.current;
+    running.current = operation;
     setBusy('replace');
     setError('');
     try {
@@ -121,6 +129,7 @@ export function SavedNotesRegeneration({
         requestAnimationFrame(() => heading.current?.focus());
       }
     } finally {
+      if (running.current === operation) running.current = null;
       if (current(operation)) setBusy('');
     }
   }

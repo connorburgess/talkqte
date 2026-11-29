@@ -526,4 +526,48 @@ mod tests {
         );
         assert!(state.plan(&meeting, &allowance, false, model).is_err());
     }
+    #[test]
+    fn reviewed_draft_cannot_replace_after_metadata_local_summary_or_provider_revision() {
+        let original = meeting();
+        let mut state = Lifecycle::default();
+        let allowance = Allowance::default();
+        let model = target(CueProvider::Anthropic);
+        let plan = state
+            .plan(&original, &allowance, false, model.clone())
+            .unwrap();
+        let (_, lease) = state
+            .begin(&original, &allowance, &model, &plan.ticket)
+            .unwrap();
+        lease.settle(true);
+        assert!(state
+            .finish(&original, &model, &plan.ticket, written(Ok(draft()), true))
+            .1
+            .is_ok());
+        for kind in ["rename", "archive", "summary", "provider"] {
+            let mut changed = original.clone();
+            let mut changed_model = model.clone();
+            match kind {
+                "rename" => {
+                    changed.title.push_str(" renamed");
+                    changed.revision += 1;
+                }
+                "archive" => {
+                    changed.archived = true;
+                    changed.revision += 1;
+                }
+                "summary" => {
+                    changed.content.meeting_notes_edit = Some("Person saved a correction.".into());
+                    changed.revision += 1;
+                }
+                _ => changed_model.provider = CueProvider::OpenAi,
+            }
+            assert!(state
+                .replacement(&changed, &changed_model, &plan.ticket)
+                .is_err());
+        }
+        assert_eq!(
+            original.content.meeting_notes.as_deref(),
+            Some("Previous kept summary must survive.")
+        );
+    }
 }

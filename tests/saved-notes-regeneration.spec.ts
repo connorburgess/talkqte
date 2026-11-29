@@ -237,3 +237,86 @@ for (const width of [390, 1320])
       ).toEqual([]);
     }
   });
+
+test('direct same-ID reopen without Back retires held generation and restores controls', async ({
+  page,
+}) => {
+  await setup(page);
+  await review(page);
+  await page.evaluate(() => window.savedNotesTest.hold());
+  await send(page);
+  await page.evaluate(() =>
+    window.historyTest.reopen(window.historyTest.meetings()[0].id),
+  );
+  await expect(
+    region(page).getByRole('button', { name: 'Review regeneration' }),
+  ).toBeEnabled();
+  await page.evaluate(() => window.savedNotesTest.release());
+  await expect(region(page).getByRole('textbox')).toHaveCount(0);
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0]))
+      .meetingNotesEdit,
+  ).toBeUndefined();
+  await review(page);
+  await expect(
+    region(page).getByRole('button', { name: 'Send reviewed request' }),
+  ).toBeEnabled();
+});
+
+test('a metadata revision retires the old reviewed generated draft without replacing summary', async ({
+  page,
+}) => {
+  await setup(page);
+  await draft(page);
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Meeting title', exact: true })
+    .fill('Garden renamed after draft');
+  await page.getByRole('button', { name: 'Save title', exact: true }).click();
+  await expect(region(page).getByRole('textbox')).toHaveCount(0);
+  await expect(
+    region(page).getByRole('button', { name: 'Review regeneration' }),
+  ).toBeVisible();
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0])).meetingNotes,
+  ).toBe(original);
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0]))
+      .meetingNotesEdit,
+  ).toBeUndefined();
+});
+
+test('repeated Replace activates one CAS and does not resend or overwrite original', async ({
+  page,
+}) => {
+  await setup(page);
+  await draft(page);
+  await region(page)
+    .getByRole('button', { name: 'Replace saved notes' })
+    .evaluate((node: HTMLButtonElement) => {
+      node.click();
+      node.click();
+    });
+  await expect(
+    page.getByText(/Reviewed regeneration · Anthropic/),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (call) => call.command === 'replace_saved_notes',
+        ).length,
+    ),
+  ).toBe(1);
+  expect(
+    await page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (call) => call.command === 'write_saved_notes',
+        ).length,
+    ),
+  ).toBe(1);
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0])).meetingNotes,
+  ).toBe(original);
+});

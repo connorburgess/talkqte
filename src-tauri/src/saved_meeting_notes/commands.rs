@@ -12,6 +12,26 @@ use crate::{
 };
 use tauri::Manager;
 
+/// Caller retains Store -> registry through both source acceptance and memo
+/// mutation. The transport observation carries an immutable read receipt.
+fn finish_saved(
+    lifecycle: &mut super::lifecycle::Lifecycle,
+    meeting: &crate::meeting_history::Meeting,
+    target: &llm_provider::ResolvedModel,
+    ticket: &str,
+    written: Written,
+    observation: Option<provider_keys::CredentialRevision>,
+    keys: &provider_keys::Keys,
+) -> Result<ReviewedDraft, String> {
+    let (accepted, result) = lifecycle.finish(meeting, target, ticket, written);
+    if accepted {
+        if let Some(receipt) = observation {
+            keys.mark_rejected(&receipt);
+        }
+    }
+    result
+}
+
 fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
     (window.label() == "main")
         .then_some(())
@@ -155,18 +175,15 @@ pub(crate) async fn write_saved_notes(
     lease.settle(written.sent);
     let finish_ticket = ticket.clone();
     let result = access(&app, source, move |state, meeting, _, _| {
-        let (accepted, result) = state.lifecycle.finish(
+        finish_saved(
+            &mut state.lifecycle,
             meeting,
             &llm_provider::resolved_notes_model(),
             &finish_ticket,
             written,
-        );
-        if accepted {
-            if let Some(receipt) = observation {
-                provider_keys::global().mark_rejected(&receipt);
-            }
-        }
-        result
+            observation,
+            provider_keys::global(),
+        )
     })
     .await;
     if result.is_err() {
@@ -207,4 +224,132 @@ pub(crate) async fn replace_saved_notes(
             Ok((Some(provenance), state))
         }, |state| state.lifecycle.replaced(&ticket)).map_err(|error| error.message().to_string())
     }).await.map_err(|_| "The saved-notes worker stopped. Reopen the meeting to check its saved text before retrying.".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        anthropic_api::{NoReply, Reply, Transport},
+        provider_keys::{Keys, MemoryStore, Probe, ProbeResult, Provider, Secret},
+    };
+    struct Offline;
+    impl Probe for Offline {
+        fn check(&self, _: Provider, _: &Secret) -> ProbeResult {
+            panic!("no key probe")
+        }
+    }
+    struct Refused;
+    impl Transport for Refused {
+        fn post(
+            &mut self,
+            _: &Secret,
+            body: &[u8],
+            _: std::time::Duration,
+        ) -> Result<Reply, NoReply> {
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            assert!(body.contains("Check the amber seed"));
+            assert!(!body.contains("OLD SUMMARY MUST NOT LEAVE"));
+            Ok(Reply {
+                status: 401,
+                body: Box::new(std::io::Cursor::new(Vec::<u8>::new())),
+            })
+        }
+    }
+    #[test]
+    fn saved_observed_401_after_cancel_edit_or_delete_has_no_auth_or_summary_effect() {
+        const KEY: &str = "sk-ant-api03-FICTIONALfictional0123456789abcdefghij-_XYZ";
+        for action in ["cancel", "edit", "delete", "accept"] {
+            let root = std::env::temp_dir().join(format!(
+                "talkqte-saved-auth-{}-{action}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            struct Cleanup(std::path::PathBuf);
+            impl Drop for Cleanup {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_dir_all(&self.0);
+                }
+            }
+            let _cleanup = Cleanup(root.clone());
+            let store = Store::open(Some(root), false);
+            let content = serde_json::from_value(serde_json::json!({"startedAtMs":1,"durationMs":10,"sources":"microphone","notes":"","meetingNotes":"OLD SUMMARY MUST NOT LEAVE","cues":[],"transcript":[{"atMs":0,"text":"Check the amber seed."}]})).unwrap();
+            let saved = store.keep("Fictional seed review", content).unwrap();
+            let notes = SavedNotes::default();
+            let model = llm_provider::ResolvedModel {
+                provider: llm_provider::CueProvider::Anthropic,
+                id: "fictional-priced-model".into(),
+                price: Some([0.001; 4]),
+                thinking: None,
+                custom: false,
+            };
+            let (review, prepared, lease) = notes
+                .with_snapshot(&store, &saved.id, 1, |state, meeting, allowance| {
+                    let review = state
+                        .lifecycle
+                        .plan(meeting, &allowance, false, model.clone())?;
+                    let (prepared, lease) =
+                        state
+                            .lifecycle
+                            .begin(meeting, &allowance, &model, &review.ticket)?;
+                    store
+                        .track_notes(&meeting.id, prepared.cancel_flag())
+                        .unwrap();
+                    Ok((review, prepared, lease))
+                })
+                .unwrap();
+            let keys = Keys::new(Box::new(MemoryStore::default()), Box::new(Offline));
+            keys.set(Provider::Anthropic, KEY).unwrap();
+            let (key, receipt) = keys.get_with_revision(Provider::Anthropic).unwrap();
+            let mut observed = false;
+            let written = meeting_notes::write(&mut Refused, key, &prepared, || observed = true);
+            assert!(observed && written.sent);
+            // The production observation is held AFTER its transport callback,
+            // exactly where applying auth in that callback used to race.
+            match action {
+                "cancel" => notes.0.lock().unwrap().lifecycle.cancel(&review.ticket),
+                "edit" => {
+                    store
+                        .edit_meeting_notes(&saved.id, 1, Some("Local correction remains.".into()))
+                        .unwrap();
+                }
+                "delete" => store.delete(&saved.id).unwrap(),
+                _ => {}
+            }
+            lease.settle(written.sent);
+            let result = notes.with_snapshot(&store, &saved.id, 1, |state, meeting, allowance| {
+                assert_eq!(allowance.usage().unwrap().sent_attempts, 1);
+                finish_saved(
+                    &mut state.lifecycle,
+                    meeting,
+                    &model,
+                    &review.ticket,
+                    written,
+                    Some(receipt),
+                    &keys,
+                )
+            });
+            assert!(result.is_err());
+            assert_eq!(
+                keys.status().anthropic.state == KeyState::Rejected,
+                action == "accept"
+            );
+            let usage = notes.0.lock().unwrap().allowances[&saved.id]
+                .usage()
+                .unwrap();
+            assert_eq!(usage.sent_attempts, 1);
+            assert!(!usage.pending);
+            if action != "delete" {
+                let meeting = store.open_meeting(&saved.id).unwrap();
+                assert_eq!(
+                    meeting.content.meeting_notes.as_deref(),
+                    Some("OLD SUMMARY MUST NOT LEAVE")
+                );
+                assert_eq!(
+                    meeting.content.meeting_notes_edit.is_some(),
+                    action == "edit"
+                );
+            }
+        }
+    }
 }
