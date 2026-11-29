@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import {
   Calendar,
   ChevronLeft,
@@ -33,6 +38,13 @@ import {
   type MergedAgendaEvent,
 } from '../lib/directCalendar';
 import './calendar-agenda.css';
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
 
 function directSourceSummary(
   directStatus: DirectCalendarStatus,
@@ -155,6 +167,16 @@ export function CalendarAgenda({
   const [selectedDate, setSelectedDate] = useState<string>(todayLocalDate);
   const prevTodayRef = useRef<string>(todayLocalDate);
   const dayButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingFocusDateRef = useRef<string | null>(null);
+
+  const activeDate = selectedDate || todayLocalDate;
+  const weekDates = buildWeekWindow(
+    activeDate,
+    todayLocalDate,
+    horizonStartDate,
+    horizonEndDate,
+  );
+  const weekWindowKey = weekDates.join(',');
 
   // Keep selectedDate valid within the horizon and follow midnight rollover
   // automatically if the user was viewing Today.
@@ -166,6 +188,18 @@ export function CalendarAgenda({
       return clampDate(current, horizonStartDate, horizonEndDate);
     });
   }, [todayLocalDate, horizonStartDate, horizonEndDate]);
+
+  // Restore focus to the selected day pill after React commits date or
+  // week-window shifts triggered by keyboard navigation or boundary disable.
+  useEffect(() => {
+    const target = pendingFocusDateRef.current;
+    if (!target) return;
+    const node = dayButtonRefs.current[target];
+    if (node) {
+      pendingFocusDateRef.current = null;
+      node.focus();
+    }
+  }, [activeDate, weekWindowKey]);
 
   if (!appleAvailable && !hasDirectAccounts && !hasConfiguredDirect) {
     return null;
@@ -249,13 +283,6 @@ export function CalendarAgenda({
     );
   }
 
-  const activeDate = selectedDate || todayLocalDate;
-  const weekDates = buildWeekWindow(
-    activeDate,
-    todayLocalDate,
-    horizonStartDate,
-    horizonEndDate,
-  );
   const appleEvents =
     appleEnabled && snapshot && snapshot.permission === 'connected'
       ? snapshot.events
@@ -346,11 +373,45 @@ export function CalendarAgenda({
 
   const moveSelectedDay = (nextDate: string, focusPill = false) => {
     const clamped = clampDate(nextDate, horizonStartDate, horizonEndDate);
-    setSelectedDate(clamped);
     if (focusPill) {
-      requestAnimationFrame(() => dayButtonRefs.current[clamped]?.focus());
+      if (clamped === activeDate) {
+        pendingFocusDateRef.current = null;
+        dayButtonRefs.current[clamped]?.focus();
+      } else {
+        pendingFocusDateRef.current = clamped;
+      }
+    }
+    setSelectedDate(clamped);
+  };
+
+  const handleDayNavKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      isEditableTarget(event.target)
+    ) {
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      moveSelectedDay(addDays(activeDate, -1), true);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      moveSelectedDay(addDays(activeDate, 1), true);
+    } else if (event.key === 'Home' && weekDates.length > 0) {
+      event.preventDefault();
+      moveSelectedDay(weekDates[0], true);
+    } else if (event.key === 'End' && weekDates.length > 0) {
+      event.preventDefault();
+      moveSelectedDay(weekDates[weekDates.length - 1], true);
     }
   };
+
+  const rovingDate = weekDates.includes(activeDate)
+    ? activeDate
+    : (weekDates[0] ?? activeDate);
 
   return (
     <section className="calendar-agenda-panel" aria-label="Calendar agenda">
@@ -368,13 +429,19 @@ export function CalendarAgenda({
                 className="calendar-date-controls"
                 role="group"
                 aria-label="Change day"
+                onKeyDown={handleDayNavKeyDown}
               >
                 <button
                   type="button"
                   className="icon-button calendar-nav-btn"
                   aria-label="Previous day"
+                  aria-keyshortcuts="ArrowLeft"
+                  title="Previous day (←)"
                   disabled={!canPrev}
-                  onClick={() => moveSelectedDay(addDays(activeDate, -1))}
+                  onClick={() => {
+                    const prev = addDays(activeDate, -1);
+                    moveSelectedDay(prev, prev <= horizonStartDate);
+                  }}
                 >
                   <ChevronLeft size={15} aria-hidden="true" />
                 </button>
@@ -382,7 +449,7 @@ export function CalendarAgenda({
                   type="button"
                   className="secondary-button calendar-today-btn"
                   disabled={isToday}
-                  onClick={() => moveSelectedDay(todayLocalDate)}
+                  onClick={() => moveSelectedDay(todayLocalDate, true)}
                 >
                   Today
                 </button>
@@ -390,8 +457,13 @@ export function CalendarAgenda({
                   type="button"
                   className="icon-button calendar-nav-btn"
                   aria-label="Next day"
+                  aria-keyshortcuts="ArrowRight"
+                  title="Next day (→)"
                   disabled={!canNext}
-                  onClick={() => moveSelectedDay(addDays(activeDate, 1))}
+                  onClick={() => {
+                    const next = addDays(activeDate, 1);
+                    moveSelectedDay(next, next >= horizonEndDate);
+                  }}
                 >
                   <ChevronRight size={15} aria-hidden="true" />
                 </button>
@@ -620,21 +692,8 @@ export function CalendarAgenda({
             className="calendar-week-strip"
             role="group"
             aria-label="Week schedule"
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowLeft') {
-                event.preventDefault();
-                moveSelectedDay(addDays(activeDate, -1), true);
-              } else if (event.key === 'ArrowRight') {
-                event.preventDefault();
-                moveSelectedDay(addDays(activeDate, 1), true);
-              } else if (event.key === 'Home') {
-                event.preventDefault();
-                moveSelectedDay(weekDates[0], true);
-              } else if (event.key === 'End') {
-                event.preventDefault();
-                moveSelectedDay(weekDates[weekDates.length - 1], true);
-              }
-            }}
+            aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+            onKeyDown={handleDayNavKeyDown}
           >
             {weekDates.map((date) => {
               const { weekday, dayNum, fullLabel } = formatWeekDayParts(date);
@@ -645,9 +704,14 @@ export function CalendarAgenda({
                 <button
                   key={date}
                   ref={(node) => {
-                    dayButtonRefs.current[date] = node;
+                    if (node) {
+                      dayButtonRefs.current[date] = node;
+                    } else {
+                      delete dayButtonRefs.current[date];
+                    }
                   }}
                   type="button"
+                  tabIndex={date === rovingDate ? 0 : -1}
                   className={`calendar-day-pill${selected ? ' is-selected' : ''}${today ? ' is-today' : ''}`}
                   aria-pressed={selected}
                   aria-label={`${fullLabel}${today ? ', today' : ''}${hasItems ? ', has meetings' : ''}`}
