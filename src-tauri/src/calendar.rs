@@ -473,19 +473,21 @@ mod store_state {
         Mutex, TryLockError,
     };
 
-    enum ClearOutcome {
-        Cleared { had_store: bool },
-        Busy,
-        Poisoned,
-    }
-
     /// Coordinates an optional cached calendar store handle with OS authorization
     /// queries.
     ///
-    /// Lock ordering invariant: `store` and `auth_check` are never held at the
-    /// same time, preventing lock inversion between UI-thread refreshes and
-    /// background enumeration workers. If either mutex is poisoned, all queries
-    /// and reads fail closed (`PermissionStatus::Off` / `Err(())`).
+    /// Lock ordering invariant: `store` is always acquired before `auth_check`
+    /// whenever both are held (`store` -> `auth_check`), and `auth_check` is
+    /// never held while acquiring `store`. Enumeration (`with_store`) holds only
+    /// `store`, so nonblocking UI refreshes (`refresh_authorization_status`)
+    /// never wait on an in-flight read; they record `pending_refresh` on
+    /// `WouldBlock` and let `with_store` dispose of the handle on release.
+    /// Fresh verification (`verify_authorization_after_read`,
+    /// `clear_and_query_blocking`, and idle `refresh_authorization_status`)
+    /// holds `store` across clear and `query_raw` so no concurrent `with_store`
+    /// can create or query a cached handle between store disposal and the OS
+    /// status query. If either mutex is poisoned, all operations fail closed
+    /// (`PermissionStatus::Off` / `Err(())`).
     pub(super) struct AuthStoreState<S> {
         store: Mutex<Option<S>>,
         auth_check: Mutex<()>,
@@ -505,7 +507,10 @@ mod store_state {
             self.store.is_poisoned() || self.auth_check.is_poisoned()
         }
 
-        fn query_status(&self, query_raw: impl FnOnce() -> PermissionStatus) -> PermissionStatus {
+        fn query_status_locked(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+        ) -> PermissionStatus {
             if self.is_poisoned() {
                 return PermissionStatus::Off;
             }
@@ -513,53 +518,6 @@ mod store_state {
                 return PermissionStatus::Off;
             };
             query_raw()
-        }
-
-        fn clear_store_if_idle(&self, drop_store: impl FnOnce(S)) -> ClearOutcome {
-            match self.store.try_lock() {
-                Ok(mut guard) => {
-                    self.pending_refresh.store(false, Ordering::Release);
-                    let old = guard.take();
-                    let had_store = old.is_some();
-                    // Drop the handle while holding `store` so no concurrent
-                    // status query can observe `store == None` while the old
-                    // handle is still live on this stack.
-                    if let Some(old) = old {
-                        drop_store(old);
-                    }
-                    ClearOutcome::Cleared { had_store }
-                }
-                Err(TryLockError::WouldBlock) => {
-                    self.pending_refresh.store(true, Ordering::Release);
-                    ClearOutcome::Busy
-                }
-                Err(TryLockError::Poisoned(_)) => ClearOutcome::Poisoned,
-            }
-        }
-
-        pub(super) fn clear_store_blocking(&self, drop_store: impl FnOnce(S)) -> Result<(), ()> {
-            let mut guard = self.store.lock().map_err(|_| ())?;
-            self.pending_refresh.store(false, Ordering::Release);
-            let old = guard.take();
-            if let Some(old) = old {
-                drop_store(old);
-            }
-            Ok(())
-        }
-
-        fn ensure_store_if_idle(&self, make_store: impl FnOnce() -> Option<S>) -> Result<(), ()> {
-            match self.store.try_lock() {
-                Ok(mut guard) => {
-                    if guard.is_none() && !self.pending_refresh.load(Ordering::Acquire) {
-                        if let Some(store) = make_store() {
-                            *guard = Some(store);
-                        }
-                    }
-                    Ok(())
-                }
-                Err(TryLockError::WouldBlock) => Ok(()),
-                Err(TryLockError::Poisoned(_)) => Err(()),
-            }
         }
 
         pub(super) fn authorization_status(
@@ -570,29 +528,44 @@ mod store_state {
             if self.is_poisoned() {
                 return PermissionStatus::Off;
             }
-            if self.pending_refresh.load(Ordering::Acquire)
-                && matches!(
-                    self.clear_store_if_idle(&drop_store),
-                    ClearOutcome::Poisoned
-                )
-            {
-                return PermissionStatus::Off;
+            if self.pending_refresh.load(Ordering::Acquire) {
+                match self.store.try_lock() {
+                    Ok(mut guard) => {
+                        self.pending_refresh.store(false, Ordering::Release);
+                        if let Some(old) = guard.take() {
+                            drop_store(old);
+                        }
+                        let status = self.query_status_locked(query_raw);
+                        drop(guard);
+                        return status;
+                    }
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Poisoned(_)) => return PermissionStatus::Off,
+                }
             }
-            let status = self.query_status(query_raw);
-            if status != PermissionStatus::Connected
-                && matches!(
-                    self.clear_store_if_idle(&drop_store),
-                    ClearOutcome::Poisoned
-                )
-            {
-                return PermissionStatus::Off;
+            let status = self.query_status_locked(query_raw);
+            if status != PermissionStatus::Connected {
+                match self.store.try_lock() {
+                    Ok(mut guard) => {
+                        self.pending_refresh.store(false, Ordering::Release);
+                        if let Some(old) = guard.take() {
+                            drop_store(old);
+                        }
+                    }
+                    Err(TryLockError::WouldBlock) => {
+                        self.pending_refresh.store(true, Ordering::Release);
+                    }
+                    Err(TryLockError::Poisoned(_)) => return PermissionStatus::Off,
+                }
             }
             status
         }
 
         /// Nonblocking refresh safe for UI commands and background polls.
-        /// If a worker currently holds `store`, records `pending_refresh` so the
-        /// store is disposed on release instead of blocking the caller.
+        /// When `store` is idle, holds `store` across clear and `query_raw` so
+        /// no concurrent `with_store` can inject a cached handle in between.
+        /// When a worker holds `store`, records `pending_refresh` without
+        /// blocking so `with_store` disposes of the handle on release.
         pub(super) fn refresh_authorization_status(
             &self,
             query_raw: impl FnOnce() -> PermissionStatus,
@@ -602,24 +575,60 @@ mod store_state {
             if self.is_poisoned() {
                 return PermissionStatus::Off;
             }
-            let clear = self.clear_store_if_idle(&drop_store);
-            if matches!(clear, ClearOutcome::Poisoned) {
+            match self.store.try_lock() {
+                Ok(mut guard) => {
+                    self.pending_refresh.store(false, Ordering::Release);
+                    let old = guard.take();
+                    let had_store = old.is_some();
+                    if let Some(old) = old {
+                        drop_store(old);
+                    }
+                    let status = self.query_status_locked(query_raw);
+                    if status == PermissionStatus::Connected
+                        && had_store
+                        && !self.pending_refresh.load(Ordering::Acquire)
+                    {
+                        if let Some(store) = make_store() {
+                            *guard = Some(store);
+                        }
+                    }
+                    drop(guard);
+                    status
+                }
+                Err(TryLockError::WouldBlock) => {
+                    self.pending_refresh.store(true, Ordering::Release);
+                    self.query_status_locked(query_raw)
+                }
+                Err(TryLockError::Poisoned(_)) => PermissionStatus::Off,
+            }
+        }
+
+        /// Blocking store clear + OS status query for background workers
+        /// (`request_access`), holding `store` across clear and `query_raw`.
+        pub(super) fn clear_and_query_blocking(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+            drop_store: impl Fn(S),
+        ) -> PermissionStatus {
+            if self.is_poisoned() {
                 return PermissionStatus::Off;
             }
-            let status = self.query_status(query_raw);
-            if status == PermissionStatus::Connected
-                && matches!(clear, ClearOutcome::Cleared { had_store: true })
-                && !self.pending_refresh.load(Ordering::Acquire)
-                && self.ensure_store_if_idle(make_store).is_err()
-            {
+            let Ok(mut guard) = self.store.lock() else {
                 return PermissionStatus::Off;
+            };
+            self.pending_refresh.store(false, Ordering::Release);
+            if let Some(old) = guard.take() {
+                drop_store(old);
             }
+            let status = self.query_status_locked(query_raw);
+            drop(guard);
             status
         }
 
-        /// Blocking post-read verification for background workers: waits to drop
-        /// any live store before querying OS status so revocation during
-        /// enumeration cannot hide behind a cached daemon connection.
+        /// Blocking post-read verification for background workers: holds
+        /// `store` across handle disposal and `query_raw` so no concurrent
+        /// `with_store` can create or query a cached handle before the OS
+        /// status check completes.
         pub(super) fn verify_authorization_after_read(
             &self,
             query_raw: impl FnOnce() -> PermissionStatus,
@@ -629,22 +638,28 @@ mod store_state {
             if self.is_poisoned() {
                 return PermissionStatus::Off;
             }
-            if self.clear_store_blocking(&drop_store).is_err() {
+            let Ok(mut guard) = self.store.lock() else {
                 return PermissionStatus::Off;
+            };
+            self.pending_refresh.store(false, Ordering::Release);
+            if let Some(old) = guard.take() {
+                drop_store(old);
             }
-            let status = self.query_status(query_raw);
+            let status = self.query_status_locked(query_raw);
             if status == PermissionStatus::Connected
                 && !self.pending_refresh.load(Ordering::Acquire)
-                && self.ensure_store_if_idle(make_store).is_err()
             {
-                return PermissionStatus::Off;
+                if let Some(store) = make_store() {
+                    *guard = Some(store);
+                }
             }
+            drop(guard);
             status
         }
 
         /// Runs a read closure while holding `store`. Honors any refresh
         /// deferred before or during the read by disposing of the store before
-        /// releasing the lock.
+        /// releasing `store`.
         pub(super) fn with_store<R>(
             &self,
             make_store: impl FnOnce() -> Option<S>,
@@ -802,10 +817,9 @@ mod macos {
         }
 
         fn request_access(&self) -> PermissionStatus {
-            if self.state.clear_store_blocking(drop_store).is_err() {
-                return PermissionStatus::Off;
-            }
-            let current = self.authorization_status();
+            let current = self
+                .state
+                .clear_and_query_blocking(query_os_status, drop_store);
             if current != PermissionStatus::Off {
                 return current;
             }
@@ -845,13 +859,8 @@ mod macos {
             // Denied when macOS leaves authorization NotDetermined (e.g.
             // missing entitlement or prompt timeout); callers surface an
             // explicit recovery error.
-            let status = self.authorization_status();
-            if status != PermissionStatus::Connected
-                && self.state.clear_store_blocking(drop_store).is_err()
-            {
-                return PermissionStatus::Off;
-            }
-            status
+            self.state
+                .clear_and_query_blocking(query_os_status, drop_store)
         }
 
         fn upcoming_events(
@@ -1528,6 +1537,10 @@ mod tests {
             ),
             PermissionStatus::Off
         );
+        assert_eq!(
+            poisoned_auth.clear_and_query_blocking(|| PermissionStatus::Connected, |_| {}),
+            PermissionStatus::Off
+        );
         assert!(poisoned_auth
             .with_store(|| Some(()), |_| {}, |_| 1_u8)
             .is_err());
@@ -1557,9 +1570,145 @@ mod tests {
             ),
             PermissionStatus::Off
         );
-        assert!(poisoned_store.clear_store_blocking(|_| {}).is_err());
+        assert_eq!(
+            poisoned_store.clear_and_query_blocking(|| PermissionStatus::Connected, |_| {}),
+            PermissionStatus::Off
+        );
         assert!(poisoned_store
             .with_store(|| Some(()), |_| {}, |_| 1_u8)
             .is_err());
+    }
+
+    #[test]
+    fn overlapping_second_read_cannot_inject_stale_connected_into_post_read_verification() {
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+
+        // Interleaving 1: A enters verify_authorization_after_read, clears the
+        // existing store, and pauses inside query_raw. B attempts with_store
+        // concurrently while OS status is still Connected, then OS revokes to
+        // Denied before A reads status. Because A holds `store` across clear
+        // and query_raw, B cannot create or query a cached Connected handle
+        // before A observes Denied.
+        let model = CachedEventKitModel::new(PermissionStatus::Connected);
+        let state = Arc::new(store_state::AuthStoreState::<ModelHandle>::new());
+        state
+            .with_store(
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+                |handle| model.record_query(handle),
+            )
+            .unwrap();
+        assert_eq!(model.live_handle_count(), 1);
+
+        let (a_in_query_tx, a_in_query_rx) = mpsc::channel();
+        let (a_resume_tx, a_resume_rx) = mpsc::channel();
+        let a_model = Arc::clone(&model);
+        let a_state = Arc::clone(&state);
+        let thread_a = std::thread::spawn(move || {
+            a_state.verify_authorization_after_read(
+                || {
+                    assert_eq!(a_model.live_handle_count(), 0);
+                    a_in_query_tx.send(()).unwrap();
+                    a_resume_rx.recv().unwrap();
+                    a_model.query_raw()
+                },
+                || a_model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            )
+        });
+
+        a_in_query_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        let (b_entered_tx, b_entered_rx) = mpsc::channel();
+        let b_model = Arc::clone(&model);
+        let b_state = Arc::clone(&state);
+        let thread_b = std::thread::spawn(move || {
+            b_state
+                .with_store(
+                    || {
+                        b_entered_tx.send(()).unwrap();
+                        b_model.make_handle()
+                    },
+                    CachedEventKitModel::drop_handle,
+                    |handle| b_model.record_query(handle),
+                )
+                .unwrap();
+        });
+
+        // B must remain blocked on `store` while A is between clear and query.
+        assert!(matches!(
+            b_entered_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        model.set_os_status(PermissionStatus::Denied);
+        a_resume_tx.send(()).unwrap();
+        assert_eq!(thread_a.join().unwrap(), PermissionStatus::Denied);
+
+        // Once A finishes, B unblocks and its own post-read check also sees Denied.
+        b_entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        thread_b.join().unwrap();
+        assert_eq!(
+            state.verify_authorization_after_read(
+                || model.query_raw(),
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            ),
+            PermissionStatus::Denied
+        );
+        assert_eq!(model.live_handle_count(), 0);
+
+        // Interleaving 2: B already holds `with_store` with a cached Connected
+        // handle, OS revokes to Denied, and A calls verify_authorization_after_read.
+        // A must wait for B to release `store`, drop B's live handle, and observe
+        // Denied instead of reading B's cached Connected status.
+        model.set_os_status(PermissionStatus::Connected);
+        let (b_holding_tx, b_holding_rx) = mpsc::channel();
+        let (b_release_tx, b_release_rx) = mpsc::channel();
+        let b2_model = Arc::clone(&model);
+        let b2_state = Arc::clone(&state);
+        let thread_b2 = std::thread::spawn(move || {
+            b2_state
+                .with_store(
+                    || b2_model.make_handle(),
+                    CachedEventKitModel::drop_handle,
+                    |handle| {
+                        b2_model.record_query(handle);
+                        b_holding_tx.send(()).unwrap();
+                        b_release_rx.recv().unwrap();
+                    },
+                )
+                .unwrap();
+        });
+
+        b_holding_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        model.set_os_status(PermissionStatus::Denied);
+
+        let (a2_done_tx, a2_done_rx) = mpsc::channel();
+        let a2_model = Arc::clone(&model);
+        let a2_state = Arc::clone(&state);
+        let thread_a2 = std::thread::spawn(move || {
+            let status = a2_state.verify_authorization_after_read(
+                || a2_model.query_raw(),
+                || a2_model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            );
+            a2_done_tx.send(status).unwrap();
+        });
+
+        assert!(matches!(
+            a2_done_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        b_release_tx.send(()).unwrap();
+        thread_b2.join().unwrap();
+        assert_eq!(
+            a2_done_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            PermissionStatus::Denied
+        );
+        thread_a2.join().unwrap();
+        assert_eq!(model.live_handle_count(), 0);
     }
 }
