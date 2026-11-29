@@ -1,8 +1,10 @@
 # Durable integration catalog boundary
 
-Status: backend foundation, not activated in the application. No command, timer,
-credential read, account request or model request opens this catalog. Existing
-selected-note imports remain memory-only. This does not complete continual sync.
+Status: backend foundation, now used by the [Fireflies native host](fireflies-app-sync.md)
+for explicitly scoped archive acquisition. Granola archive mapping remains offline
+and its continual-sync binding gate remains disabled. Existing selected-note
+imports remain memory-only; archive access never grants model access. Native UI
+and account acceptance remain separate.
 
 The owner requested importing available source context, prioritizing full
 transcripts and retaining summaries, with a last-30-days initial window. Wider
@@ -13,7 +15,8 @@ must remain visible even when the chosen time window has been scanned.
 
 `integration_catalog.rs` owns storage and sync lifecycle. Provider adapters own
 verified binding, transport and mapping. The UI renders metadata and eventually
-issues narrow main-window commands; no such commands are added in this slice.
+uses narrow main-window commands. The shared catalog defines none; the Fireflies
+host owns its provider-specific commands.
 
 `Scope` contains provider, provider-supported account/workspace IDs and a stable
 `access_scope` selection (including filters/window). All fields participate in

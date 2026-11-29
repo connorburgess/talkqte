@@ -75,6 +75,9 @@ mod dev_user_name;
 pub mod dictation;
 pub mod engine;
 mod export_file;
+pub mod fireflies;
+mod fireflies_commands;
+pub mod fireflies_host;
 pub mod gemini_api;
 pub mod granola;
 pub mod integration_catalog;
@@ -2545,6 +2548,13 @@ pub fn run() {
             meeting_history_commands::list_kept_meetings_for_context,
             meeting_history_commands::respond_to_end_prompt,
             live_status,
+            fireflies_commands::fireflies_status,
+            fireflies_commands::fireflies_connect,
+            fireflies_commands::fireflies_set_auto_sync,
+            fireflies_commands::fireflies_sync_now,
+            fireflies_commands::fireflies_pause_sync,
+            fireflies_commands::fireflies_disconnect,
+            fireflies_commands::fireflies_catalog_list,
             provider_key_commands::provider_keys_status,
             provider_key_commands::set_provider_key,
             provider_key_commands::test_provider_key,
@@ -2604,6 +2614,7 @@ pub fn run() {
             // Kept meetings: off in a lab run, read only when asked.
             meeting_history_commands::manage(app);
             app.manage(meeting_qa::SavedQuestions::default());
+            fireflies_commands::manage(app);
             // Pre-select relevant recent kept meetings (notes only) when
             // enabled; lab runs skip this completely.
             refresh_auto_prior_context_sync(app.handle());
