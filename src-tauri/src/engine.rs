@@ -8103,7 +8103,7 @@ mod tests {
         assert!(!e.has_processing_permission());
         let open = e.cue_snapshot();
         assert!(open.notes_peek_open);
-        let projected = open.prepared_notes.expect("projected while open");
+        let projected = open.prepared_notes.as_ref().expect("projected while open");
         assert_eq!(
             projected.notes,
             "Mention the bounded worker queue trade-off."
