@@ -38,15 +38,6 @@ fn horizon() -> agenda::Horizon {
         agenda::Horizon::utc(now)
     }
 }
-fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
-    let state = app.state::<AppState>();
-    snapshot_with(
-        &state,
-        supported(),
-        || app.state::<CalendarBackend>().0.authorization_status(),
-        horizon,
-    )
-}
 fn snapshot_fresh(app: &tauri::AppHandle) -> Result<Snapshot, String> {
     let state = app.state::<AppState>();
     snapshot_with(
@@ -134,7 +125,7 @@ fn emit(app: &tauri::AppHandle, snapshot: &Snapshot) {
     let _ = app.emit_to("main", "calendar:agenda-changed", snapshot);
 }
 pub(crate) fn emit_current(app: &tauri::AppHandle) {
-    if let Ok(snapshot) = snapshot(app) {
+    if let Ok(snapshot) = snapshot_fresh(app) {
         emit(app, &snapshot);
     }
 }
@@ -160,7 +151,7 @@ fn read(
     if ticket.cancelled() {
         return (PermissionStatus::Off, Err(agenda::ReadError::Cancelled));
     }
-    let mut auth = backend.authorization_status();
+    let mut auth = backend.refresh_authorization_status();
     if auth == PermissionStatus::Off && ticket.request_permission && !ticket.cancelled() {
         auth = backend.request_access();
     }
@@ -172,7 +163,7 @@ fn read(
     }
     let result = backend.agenda(ticket);
     // Revocation during enumeration wins before accepting any projected fields.
-    (backend.authorization_status(), result)
+    (backend.verify_authorization_after_read(), result)
 }
 fn worker(app: &tauri::AppHandle, mut ticket: Ticket) {
     loop {
@@ -214,7 +205,7 @@ pub(crate) fn set_calendar_agenda(
 ) -> Result<Snapshot, String> {
     main_only(&window)?;
     if !supported() {
-        return snapshot(&app);
+        return snapshot_fresh(&app);
     }
     let enable_revision = {
         let state = app.state::<AppState>();
@@ -246,7 +237,7 @@ pub(crate) fn set_included_calendars(
     main_only(&window)?;
     let ids = agenda::included_ids(ids).map_err(str::to_owned)?;
     if !supported() {
-        return snapshot(&app);
+        return snapshot_fresh(&app);
     }
     {
         let state = app.state::<AppState>();
@@ -257,7 +248,7 @@ pub(crate) fn set_included_calendars(
         });
         runtime.calendar_agenda.request(false, Instant::now());
     }
-    let _ = snapshot(&app)?;
+    let _ = snapshot_fresh(&app)?;
     dispatch(&app);
     let value = view_snapshot(&app)?;
     emit(&app, &value);
@@ -327,7 +318,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 let now = Instant::now();
                 let observed = if auth_poll_due(last_auth_poll, now) {
                     last_auth_poll = Some(now);
-                    snapshot(&app)
+                    snapshot_fresh(&app)
                 } else {
                     clock_snapshot(&app)
                 };
@@ -729,5 +720,98 @@ mod tests {
             rolled.error.as_deref(),
             Some(agenda::PERMISSION_PROMPT_ERROR)
         );
+    }
+    #[test]
+    fn post_projection_revocation_uses_fresh_verification_not_stale_cached_status() {
+        use std::sync::Mutex;
+        struct StaleCacheAfterRead {
+            reads: AtomicUsize,
+            fresh_verifications: AtomicUsize,
+        }
+        impl CalendarSource for StaleCacheAfterRead {
+            fn authorization_status(&self) -> PermissionStatus {
+                // Models a live EKDaemonConnection still returning cached Full Access
+                // after revocation until the store handle is dropped.
+                PermissionStatus::Connected
+            }
+            fn refresh_authorization_status(&self) -> PermissionStatus {
+                if self.reads.load(Ordering::SeqCst) > 0 {
+                    PermissionStatus::Denied
+                } else {
+                    PermissionStatus::Connected
+                }
+            }
+            fn verify_authorization_after_read(&self) -> PermissionStatus {
+                self.fresh_verifications.fetch_add(1, Ordering::SeqCst);
+                PermissionStatus::Denied
+            }
+            fn request_access(&self) -> PermissionStatus {
+                PermissionStatus::Denied
+            }
+            fn agenda(&self, ticket: &Ticket) -> Result<agenda::Batch, agenda::ReadError> {
+                self.reads.fetch_add(1, Ordering::SeqCst);
+                Ok(agenda::Batch {
+                    calendars: vec![agenda::CalendarSummary {
+                        id: "atlas".into(),
+                        title: "Atlas".into(),
+                        source_label: "On this Mac".into(),
+                        included: true,
+                    }],
+                    events: vec![agenda::Event {
+                        occurrence_key: agenda::Event::key(
+                            "atlas",
+                            "fictional-revoked-sync",
+                            ticket.horizon.start + 60,
+                            None,
+                        ),
+                        title: "Fictional Revoked Sync".into(),
+                        calendar_id: "atlas".into(),
+                        calendar_title: "Atlas".into(),
+                        is_all_day: false,
+                        local_date: ticket.horizon.today.clone(),
+                        end_local_date: ticket.horizon.today.clone(),
+                        start_epoch_s: ticket.horizon.start + 60,
+                        end_epoch_s: ticket.horizon.start + 1860,
+                        has_meeting_link: true,
+                    }],
+                    truncated: false,
+                })
+            }
+            fn upcoming_events(&self, _: i64, _: i64) -> Vec<CalendarEvent> {
+                Vec::new()
+            }
+        }
+
+        let state = AppState(Mutex::new(crate::Runtime::default()));
+        let now = Instant::now();
+        let ticket = {
+            let mut runtime = state.0.lock().unwrap();
+            runtime
+                .calendar_agenda
+                .clock(agenda::Horizon::utc(1_800_000_000));
+            runtime.calendar_agenda.set_enabled(true);
+            runtime
+                .calendar_agenda
+                .permission(PermissionStatus::Connected);
+            runtime.calendar_agenda.request(false, now);
+            runtime.calendar_agenda.begin(now, false).unwrap()
+        };
+        let backend = StaleCacheAfterRead {
+            reads: AtomicUsize::new(0),
+            fresh_verifications: AtomicUsize::new(0),
+        };
+        let (auth, result) = read(&backend, &ticket);
+        assert_eq!(backend.reads.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.fresh_verifications.load(Ordering::SeqCst), 1);
+        assert_eq!(auth, PermissionStatus::Denied);
+
+        let mut runtime = state.0.lock().unwrap();
+        runtime
+            .calendar_agenda
+            .finish(&ticket, auth, result, now, 1_800_000_000);
+        let view = runtime.calendar_agenda.view(now, false, false);
+        assert_eq!(view.permission, PermissionStatus::Denied);
+        assert!(view.events.is_empty());
+        assert!(view.calendars.is_empty());
     }
 }
