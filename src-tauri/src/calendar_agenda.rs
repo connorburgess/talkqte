@@ -16,6 +16,7 @@ pub const POLL: Duration = Duration::from_secs(300);
 pub const STALE_AFTER: Duration = Duration::from_secs(600);
 pub const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
 const READ_ERROR: &str = "Could not refresh Apple Calendar. Try again.";
+pub(crate) const PERMISSION_PROMPT_ERROR: &str = "macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then choose Check again.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Horizon {
@@ -378,6 +379,8 @@ impl Agenda {
             self.clear();
             self.pending = false;
             self.allow_permission = false;
+        } else {
+            self.snapshot.error = None;
         }
         self.snapshot.permission = permission;
         self.changed();
@@ -467,9 +470,13 @@ impl Agenda {
         }
         self.permission(auth);
         if auth != PermissionStatus::Connected {
-            // Authorization can remain Off when an initial ticket expires
-            // before dispatch. Equal permission must still finish Loading.
+            // Authorization can remain Off when macOS rejects or times out an
+            // access request without recording a decision. Still finish Loading
+            // and surface a fixed recovery error so the UI never fails silently.
             self.clear();
+            if auth == PermissionStatus::Off && ticket.request_permission {
+                self.snapshot.error = Some(PERMISSION_PROMPT_ERROR.into());
+            }
             self.pending = false;
             self.allow_permission = false;
             self.changed();

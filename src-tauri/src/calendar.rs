@@ -557,46 +557,51 @@ mod macos {
             if let Some(status) = map_auth_status(current_raw_status()) {
                 return status;
             }
-            let Ok(mut guard) = self.store.lock() else {
-                return PermissionStatus::Denied;
-            };
-            // Always create a fresh EKEventStore for a new authorization request.
-            let store: Option<Retained<AnyObject>> =
-                unsafe { msg_send![class!(EKEventStore), new] };
-            let Some(store) = store else {
-                return PermissionStatus::Denied;
-            };
-            let (tx, rx) = mpsc::channel::<bool>();
-            let block = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
-                let _ = tx.send(granted.as_bool());
-            });
-            unsafe {
-                let responds_full: Bool = msg_send![
-                    &*store,
-                    respondsToSelector: sel!(requestFullAccessToEventsWithCompletion:)
-                ];
-                if responds_full.as_bool() {
-                    let _: () =
-                        msg_send![&*store, requestFullAccessToEventsWithCompletion: &*block];
-                } else {
-                    let _: () = msg_send![
+            // Create and prompt with a fresh EKEventStore outside `self.store`
+            // so waiting on macOS TCC never holds the store lock for up to 60 s.
+            let (store, granted) = autoreleasepool(|_| {
+                let store: Option<Retained<AnyObject>> =
+                    unsafe { msg_send![class!(EKEventStore), new] };
+                let Some(store) = store else {
+                    return (None, false);
+                };
+                let (tx, rx) = mpsc::channel::<bool>();
+                let block = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
+                    let _ = tx.send(granted.as_bool());
+                });
+                unsafe {
+                    let responds_full: Bool = msg_send![
                         &*store,
-                        requestAccessToEntityType: EK_ENTITY_TYPE_EVENT,
-                        completion: &*block
+                        respondsToSelector: sel!(requestFullAccessToEventsWithCompletion:)
                     ];
+                    if responds_full.as_bool() {
+                        let _: () =
+                            msg_send![&*store, requestFullAccessToEventsWithCompletion: &*block];
+                    } else {
+                        let _: () = msg_send![
+                            &*store,
+                            requestAccessToEntityType: EK_ENTITY_TYPE_EVENT,
+                            completion: &*block
+                        ];
+                    }
+                }
+                let granted = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
+                (Some(store), granted)
+            });
+            if let Ok(mut guard) = self.store.lock() {
+                if granted {
+                    // Re-create store after grant so EventKit picks up newly authorized calendars.
+                    let refreshed: Option<Retained<AnyObject>> =
+                        unsafe { msg_send![class!(EKEventStore), new] };
+                    *guard = refreshed.map(StoreHandle);
+                } else if let Some(store) = store {
+                    *guard = Some(StoreHandle(store));
                 }
             }
-            let granted = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
-            if granted {
-                // Re-create store after grant so EventKit picks up newly authorized calendars.
-                let refreshed: Option<Retained<AnyObject>> =
-                    unsafe { msg_send![class!(EKEventStore), new] };
-                *guard = refreshed.map(StoreHandle);
-            } else {
-                *guard = Some(StoreHandle(store));
-            }
-            drop(guard);
-            map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Denied)
+            // Return the actual OS status instead of fabricating Denied when
+            // macOS leaves authorization NotDetermined (e.g. missing entitlement
+            // or prompt timeout); callers surface an explicit recovery error.
+            map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
         }
 
         fn upcoming_events(

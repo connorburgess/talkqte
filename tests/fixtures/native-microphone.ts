@@ -106,7 +106,7 @@ let calendarSettings = {
   enabled: false,
   status: 'off' as 'off' | 'connected' | 'denied' | 'unavailable',
 };
-let calendarGrantResult: 'connected' | 'denied' = 'connected';
+let calendarGrantResult: 'connected' | 'denied' | 'off' = 'connected';
 let calendarSettingsOpened = 0;
 const calendarPromptAnswers: unknown[] = [];
 /** The settings file, as the stand-in keeps it: set
@@ -1249,12 +1249,21 @@ mockIPC(
           };
         }
         const enabled = (args as { enabled: boolean }).enabled;
+        const status = enabled ? calendarGrantResult : 'off';
         calendarSettings = {
           enabled,
-          status: enabled ? calendarGrantResult : 'off',
+          status,
         };
         calendarAgendaFixture.setPromptsEnabled(enabled);
-        return structuredClone(calendarSettings);
+        return structuredClone({
+          ...calendarSettings,
+          ...(enabled && status === 'off'
+            ? {
+                error:
+                  'macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then try again.',
+              }
+            : {}),
+        });
       }
       case 'open_calendar_settings':
         calendarSettingsOpened++;
@@ -1473,7 +1482,7 @@ declare global {
         status: 'off' | 'connected' | 'denied' | 'unavailable';
       };
       answers: () => unknown[];
-      setGrantResult: (next: 'connected' | 'denied') => void;
+      setGrantResult: (next: 'connected' | 'denied' | 'off') => void;
       setSettings: (next: {
         enabled: boolean;
         status: 'off' | 'connected' | 'denied' | 'unavailable';
