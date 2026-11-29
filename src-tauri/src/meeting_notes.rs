@@ -595,10 +595,10 @@ impl Prepared {
     }
 
     fn sent_bytes(&self) -> usize {
-        system_prompt().len() + self.user.len() + schema().to_string().len()
+        self.body().to_string().len()
     }
 
-    /// An estimated worst case: one token per byte of everything sent (text
+    /// An estimated worst case: one token per serialized provider-body byte (text
     /// rarely uses more) plus 1,500 tokens for the structured-output prompt,
     /// at the input price (nothing is cached), plus the whole output bound.
     pub fn worst_micro_usd(&self) -> u64 {
@@ -671,6 +671,9 @@ impl Prepared {
 
     /// Refuses a request whose worst case passes the per-meeting cap (when pricing is known).
     pub fn check_cap(&self) -> Result<(), Refusal> {
+        if self.sent_bytes() > MAX_REQUEST_BYTES {
+            return Err(Refusal::TooLong);
+        }
         if let Some(worst) = self.worst_micro_usd_opt() {
             if worst > SPEND_CAP_MICRO_USD {
                 return Err(Refusal::SpendCap);
@@ -1349,11 +1352,10 @@ pub struct Record {
     custom_model: bool,
     /// Stop waiting for the request in flight, if one is.
     in_flight: Option<Arc<AtomicBool>>,
-    sent_attempts: u8,
+    allowance: crate::notes_allowance::Allowance,
+    reservation: Option<crate::notes_allowance::Reservation>,
     validation_failed: bool,
     // Reserve the full estimate even when actual usage is missing or smaller.
-    reserved_micro_usd: u64,
-    unpriced_sent: bool,
     pending: Option<(Option<u64>, Option<&'static str>, bool)>,
     generation: u64,
 }
@@ -1387,7 +1389,10 @@ impl Record {
     }
 
     /// Records the request now in flight, so Stop waiting reaches it.
-    pub fn begin(&mut self, prepared: &Prepared) {
+    pub fn begin(&mut self, prepared: &Prepared) -> Result<(), Refusal> {
+        prepared.check_cap()?;
+        let reservation = self.allowance.reserve(prepared.worst_micro_usd_opt())?;
+        self.reservation = Some(reservation);
         self.generation = self.generation.saturating_add(1);
         self.pending = Some((
             prepared.worst_micro_usd_opt(),
@@ -1397,6 +1402,15 @@ impl Record {
         self.provider_name = Some(prepared.target.provider.name());
         self.custom_model = prepared.target.custom;
         self.in_flight = Some(prepared.cancel_flag());
+        Ok(())
+    }
+
+    pub(crate) fn allowance(&self) -> crate::notes_allowance::Allowance {
+        self.allowance.clone()
+    }
+
+    pub(crate) fn reservation(&self) -> Option<crate::notes_allowance::Reservation> {
+        self.reservation.clone()
     }
 
     pub fn generation(&self) -> u64 {
@@ -1405,13 +1419,19 @@ impl Record {
 
     pub fn retry_available(&self) -> bool {
         self.validation_failed
-            && self.sent_attempts == 1
+            && self
+                .allowance
+                .usage()
+                .is_ok_and(|usage| usage.sent_attempts == 1 && !usage.pending)
             && self.in_flight.is_none()
             && self.pending.is_none()
     }
 
     pub fn reserved_micro_usd(&self) -> u64 {
-        self.reserved_micro_usd
+        self.allowance
+            .usage()
+            .map(|usage| usage.reserved_micro_usd)
+            .unwrap_or(SPEND_CAP_MICRO_USD)
     }
 
     pub fn check_retry(&self, prepared: &Prepared) -> Result<(), Refusal> {
@@ -1421,13 +1441,7 @@ impl Record {
         let worst = prepared
             .worst_micro_usd_opt()
             .ok_or(Refusal::RetryUnpriced)?;
-        if self.unpriced_sent {
-            return Err(Refusal::RetryUnpriced);
-        }
-        if self.reserved_micro_usd.saturating_add(worst) > SPEND_CAP_MICRO_USD {
-            return Err(Refusal::SpendCap);
-        }
-        Ok(())
+        self.allowance.check(Some(worst))
     }
 
     /// Nothing left the device: restore the prior failure and provider metadata.
@@ -1437,7 +1451,14 @@ impl Record {
             self.provider_name = provider;
             self.custom_model = custom;
         }
-        if self.sent_attempts == 0 {
+        if let Some(reservation) = self.reservation.take() {
+            reservation.settle(false);
+        }
+        if self
+            .allowance
+            .usage()
+            .is_ok_and(|usage| usage.sent_attempts == 0)
+        {
             Phase::None
         } else {
             Phase::Failed
@@ -1463,12 +1484,10 @@ impl Record {
         spent: Option<u64>,
     ) -> Phase {
         self.in_flight = None;
-        self.sent_attempts = self.sent_attempts.saturating_add(1);
-        if let Some((Some(worst), _, _)) = self.pending.take() {
-            self.reserved_micro_usd = self.reserved_micro_usd.saturating_add(worst);
-        } else {
-            self.unpriced_sent = true;
+        if let Some(reservation) = self.reservation.take() {
+            reservation.settle(true);
         }
+        self.pending.take();
         self.validation_failed = matches!(result, Err(Failure::Invalid(_)));
         self.failure = None;
         self.draft = None;

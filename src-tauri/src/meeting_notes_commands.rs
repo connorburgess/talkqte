@@ -92,7 +92,7 @@ pub async fn write_meeting_notes(
     fingerprint: String,
     retry: Option<bool>,
 ) -> Result<DraftReply, String> {
-    let (prepared, session, generation) = {
+    let (prepared, session, generation, reservation) = {
         let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
         let active_provider = llm_provider::cue_provider();
         let prepared = if retry.unwrap_or(false) {
@@ -111,6 +111,7 @@ pub async fn write_meeting_notes(
             prepared,
             session,
             runtime.engine.meeting_notes().generation(),
+            runtime.engine.meeting_notes().reservation(),
         )
     };
     let provider = prepared.target().provider;
@@ -131,6 +132,14 @@ pub async fn write_meeting_notes(
         }))
     })
     .await;
+    if let Some(reservation) = reservation {
+        let sent = match &outcome {
+            Ok(Ok(written)) => written.sent,
+            Ok(Err(_)) => false,
+            Err(_) => true,
+        };
+        reservation.settle(sent);
+    }
     let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
     let result = match outcome {
         // Nothing was sent: the key could not be used.

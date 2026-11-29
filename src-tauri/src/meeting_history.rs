@@ -230,6 +230,9 @@ pub struct Cue {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {
+    /// Known capture truncation; absence in older files means unknown, never complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_cut: Option<bool>,
     /// Session-bound counts only; absent for meetings saved by older builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cue_outcomes: Option<crate::engine::CueOutcomes>,
@@ -1016,6 +1019,14 @@ pub struct Store {
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
 }
 
+/// Publication fence for a saved ID's process-local model allowance.
+/// Callbacks must be infallible and do no network/key/async work.
+pub(crate) trait KeepPublication {
+    fn committed(&mut self) {}
+    fn proven_unpublished(&mut self) {}
+}
+impl KeepPublication for () {}
+
 impl Store {
     /// The history in `root` (the `meetings` folder), or none when there is
     /// nowhere to keep it. In a lab run nothing is read or written.
@@ -1311,11 +1322,20 @@ impl Store {
     /// Keeps a new meeting. The meeting's file is written before the index,
     /// so a failure part-way leaves the list as it was.
     pub fn keep(&self, title: &str, content: Content) -> Result<Summary, Error> {
+        self.keep_with_publication(title, content, |_| Ok(()))
+    }
+
+    pub(crate) fn keep_with_publication<P: KeepPublication>(
+        &self,
+        title: &str,
+        content: Content,
+        bind: impl FnOnce(&str) -> Result<P, Error>,
+    ) -> Result<Summary, Error> {
         let title = valid_title(title)?;
         if !content.valid() {
             return Err(Error::Invalid);
         }
-        let _guard = self.lock.lock();
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, mut entries, folders) = self.writable()?;
         if entries.len() >= MAX_MEETINGS {
             return Err(Error::Full);
@@ -1328,14 +1348,46 @@ impl Store {
             archived: false,
             content,
         };
-        self.withdraw_question(Some(&meeting.id));
-        Self::write_meeting(&root, &meeting)?;
-        entries.insert(0, meeting.summary());
-        if let Err(error) = Self::write_index(&root, &entries, &folders) {
-            let _ = fs::remove_dir_all(root.join(&meeting.id));
-            return Err(error);
+        let summary = meeting.summary();
+        let bytes = render(&MeetingFileOut {
+            version: VERSION,
+            meeting: &meeting,
+        });
+        if bytes.len() as u64 > MAX_MEETING_BYTES {
+            return Err(Error::Invalid);
         }
-        Ok(meeting.summary())
+        entries.insert(0, summary.clone());
+        // Capacity/divergence refusal precedes every disk write. Saved readers
+        // acquire these same guards in this order and cannot allocate a second
+        // allowance in the publication gap.
+        let mut publication = bind(&meeting.id)?;
+        let prepared = (|| {
+            let content = PreparedWrite::new(&Self::meeting_path(&root, &meeting.id), &bytes)
+                .map_err(|_| Error::Write)?;
+            let index = Self::prepare_index(&root, &entries, &folders)?;
+            Ok::<_, Error>((content, index))
+        })();
+        let (content, index) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                // Neither canonical rename has been attempted.
+                publication.proven_unpublished();
+                return Err(error);
+            }
+        };
+        self.withdraw_question(Some(&meeting.id));
+        // Once a canonical commit is attempted, retain the allowance on error
+        // or panic rather than risk reallocation after ambiguous publication.
+        content.commit().map_err(|_| Error::Write)?;
+        if let Err(error) = index.commit() {
+            let _ = fs::remove_dir_all(root.join(&meeting.id));
+            let _ = error;
+            return Err(Error::Write);
+        }
+        // Index rename is the exact publication point. No fallible work or
+        // allocation intervenes before this infallible notification.
+        publication.committed();
+        Ok(summary)
     }
 
     fn change_meeting(

@@ -79,6 +79,7 @@ pub(crate) struct Status {
 pub(crate) fn manage(app: &tauri::App) {
     app.manage(Store::for_app(app.handle()));
     app.manage(Keeping::default());
+    app.manage(crate::saved_meeting_notes::SavedNotes::default());
 }
 
 /// Runs `work` with the store on a blocking thread.
@@ -174,14 +175,14 @@ pub(crate) async fn keep_meeting_in_history(
     include_application: bool,
 ) -> Result<Summary, String> {
     main_only(&window)?;
-    let (session, content) = {
+    let (session, content, allowance) = {
         let state = app.state::<AppState>();
         let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
-        let content = runtime
+        let (content, allowance) = runtime
             .engine
-            .keepable_meeting(include_application)
+            .keepable_with_allowance(include_application)
             .ok_or("Only a live session that has ended, with a transcript, can be kept.")?;
-        (runtime.engine.history_session(), content)
+        (runtime.engine.history_session(), content, allowance)
     };
     {
         let keeping = app.state::<Keeping>();
@@ -198,9 +199,13 @@ pub(crate) async fn keep_meeting_in_history(
         }
     }
     let stored = content.clone();
-    let summary = blocking(&app, move |store| store.keep(&title, stored))
-        .await?
-        .map_err(message)?;
+    let budget_app = app.clone();
+    let summary = blocking(&app, move |store| {
+        let notes = budget_app.state::<crate::saved_meeting_notes::SavedNotes>();
+        store.keep_with_publication(&title, stored, |id| notes.publication(id, allowance))
+    })
+    .await?
+    .map_err(message)?;
     let keeping = app.state::<Keeping>();
     if let Ok(mut keeping) = keeping.0.lock() {
         keeping.kept = Some(Kept {
@@ -689,7 +694,7 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
     let Some(keeping_state) = app.try_state::<Keeping>() else {
         return;
     };
-    let (counts, content, meeting_title) = {
+    let (counts, content, meeting_title, allowance) = {
         let state = app.state::<AppState>();
         let Ok(mut runtime) = state.0.lock() else {
             return;
@@ -722,18 +727,22 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
             crate::companion::refresh(app);
             return;
         }
-        let Some(content) = runtime.engine.keepable_meeting(false) else {
+        let Some((content, allowance)) = runtime.engine.keepable_with_allowance(false) else {
             return;
         };
         (
             counts,
             content,
             runtime.engine.meeting_title().map(str::to_string),
+            allowance,
         )
     };
 
     let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
-    let result = store.keep(&title, content.clone());
+    let notes = app.state::<crate::saved_meeting_notes::SavedNotes>();
+    let result = store.keep_with_publication(&title, content.clone(), |id| {
+        notes.publication(id, allowance)
+    });
     let state = app.state::<AppState>();
     let Ok(mut runtime) = state.0.lock() else {
         return;
@@ -866,16 +875,20 @@ pub(crate) async fn respond_to_end_prompt(
             if prompt.state != EndPromptState::Ask {
                 return Ok(());
             }
-            let (content, meeting_title) = {
+            let (content, meeting_title, allowance) = {
                 let runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
                 if runtime.engine.history_session() != session {
                     return Ok(());
                 }
-                let content = runtime
+                let (content, allowance) = runtime
                     .engine
-                    .keepable_meeting(false)
+                    .keepable_with_allowance(false)
                     .ok_or("Only an ended session with transcript or notes can be kept.")?;
-                (content, runtime.engine.meeting_title().map(str::to_string))
+                (
+                    content,
+                    runtime.engine.meeting_title().map(str::to_string),
+                    allowance,
+                )
             };
             let already_kept =
                 app.state::<Keeping>().0.lock().is_ok_and(|keeping| {
@@ -886,7 +899,12 @@ pub(crate) async fn respond_to_end_prompt(
             }
             let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
             let stored = content.clone();
-            let result = blocking(&app, move |store| store.keep(&title, stored)).await?;
+            let budget_app = app.clone();
+            let result = blocking(&app, move |store| {
+                let notes = budget_app.state::<crate::saved_meeting_notes::SavedNotes>();
+                store.keep_with_publication(&title, stored, |id| notes.publication(id, allowance))
+            })
+            .await?;
             match result {
                 Ok(summary) => {
                     if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {

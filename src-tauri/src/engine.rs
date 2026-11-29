@@ -2634,6 +2634,11 @@ impl Engine {
             &self.state.speaker_names,
         )?;
         prepared.check_cap()?;
+        if !retry {
+            self.meeting_notes
+                .allowance()
+                .check(prepared.worst_micro_usd_opt())?;
+        }
         if retry {
             self.meeting_notes.check_retry(&prepared)?;
         }
@@ -2670,7 +2675,7 @@ impl Engine {
         if self.notes_retry_fingerprint(&prepared) != fingerprint {
             return Err(crate::meeting_notes::Refusal::Changed);
         }
-        self.meeting_notes.begin(&prepared);
+        self.meeting_notes.begin(&prepared)?;
         self.state.meeting_notes = crate::meeting_notes::Phase::Writing;
         self.changed();
         Ok(prepared)
@@ -2705,7 +2710,7 @@ impl Engine {
         if prepared.fingerprint() != fingerprint {
             return Err(crate::meeting_notes::Refusal::Changed);
         }
-        self.meeting_notes.begin(&prepared);
+        self.meeting_notes.begin(&prepared)?;
         self.state.meeting_notes = crate::meeting_notes::Phase::Writing;
         self.changed();
         Ok(prepared)

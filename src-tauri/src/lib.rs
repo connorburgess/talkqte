@@ -96,6 +96,8 @@ mod login_item;
 pub mod meeting_history;
 mod meeting_history_commands;
 pub mod meeting_notes;
+mod notes_allowance;
+mod saved_meeting_notes;
 mod meeting_notes_commands;
 mod meeting_qa;
 mod meeting_qa_commands;
