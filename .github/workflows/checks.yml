@@ -139,6 +139,16 @@ jobs:
       - name: Third-party notices match the linked crates and bundled packages
         run: npm run check:notices
       - run: npm run tauri -- build --debug --bundles app
+      - name: Report debug bundle composition (metadata only)
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          bundle = Path("src-tauri/target/debug/bundle/macos/TalkQTE.app")
+          for path in sorted(bundle.rglob("*")):
+              if path.is_file():
+                  print(f"{path.relative_to(bundle).as_posix()}: {path.stat().st_size} bytes")
+          PYTHON
+          xcrun size -m src-tauri/target/debug/bundle/macos/TalkQTE.app/Contents/MacOS/talkqte
       - name: Pre-flight the debug bundle (no signing, no release)
         run: node scripts/release-preflight.mjs src-tauri/target/debug/bundle/macos/TalkQTE.app
       # The lab's ScreenCaptureKit helper is otherwise compiled only on the
