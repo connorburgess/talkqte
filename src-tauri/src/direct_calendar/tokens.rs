@@ -24,7 +24,7 @@ impl Store for SystemStore {
     fn get(&self, account: &str) -> Result<Option<Zeroizing<String>>, Error> {
         #[cfg(all(not(test), target_os = "macos"))]
         {
-            return match security_framework::passwords::get_generic_password(SERVICE, account) {
+            match security_framework::passwords::get_generic_password(SERVICE, account) {
                 Ok(b) => {
                     let b = Zeroizing::new(b);
                     Ok(Some(Zeroizing::new(
@@ -35,14 +35,14 @@ impl Store for SystemStore {
                 }
                 Err(e) if e.code() == -25300 => Ok(None),
                 Err(_) => Err(Error::CredentialStore),
-            };
+            }
         }
         #[cfg(all(not(test), any(windows, target_os = "linux")))]
         {
-            return platform()
+            platform()
                 .get(account)
                 .map(|s| s.map(|s| Zeroizing::new(s.expose().into())))
-                .map_err(|_| Error::CredentialStore);
+                .map_err(|_| Error::CredentialStore)
         }
         #[cfg(any(test, not(any(target_os = "macos", windows, target_os = "linux"))))]
         {
@@ -53,18 +53,18 @@ impl Store for SystemStore {
     fn set(&self, account: &str, refresh: &str) -> Result<(), Error> {
         #[cfg(all(not(test), target_os = "macos"))]
         {
-            return security_framework::passwords::set_generic_password(
+            security_framework::passwords::set_generic_password(
                 SERVICE,
                 account,
                 refresh.as_bytes(),
             )
-            .map_err(|_| Error::CredentialStore);
+            .map_err(|_| Error::CredentialStore)
         }
         #[cfg(all(not(test), any(windows, target_os = "linux")))]
         {
-            return platform()
+            platform()
                 .set(account, &Secret::integration_token(refresh.into()))
-                .map_err(|_| Error::CredentialStore);
+                .map_err(|_| Error::CredentialStore)
         }
         #[cfg(any(test, not(any(target_os = "macos", windows, target_os = "linux"))))]
         {
@@ -75,17 +75,17 @@ impl Store for SystemStore {
     fn delete(&self, account: &str) -> Result<(), Error> {
         #[cfg(all(not(test), target_os = "macos"))]
         {
-            return match security_framework::passwords::delete_generic_password(SERVICE, account) {
+            match security_framework::passwords::delete_generic_password(SERVICE, account) {
                 Ok(()) => Ok(()),
                 Err(e) if e.code() == -25300 => Ok(()),
                 Err(_) => Err(Error::CredentialStore),
-            };
+            }
         }
         #[cfg(all(not(test), any(windows, target_os = "linux")))]
         {
-            return platform()
+            platform()
                 .delete(account)
-                .map_err(|_| Error::CredentialStore);
+                .map_err(|_| Error::CredentialStore)
         }
         #[cfg(any(test, not(any(target_os = "macos", windows, target_os = "linux"))))]
         {

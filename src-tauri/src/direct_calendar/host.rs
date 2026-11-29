@@ -710,8 +710,7 @@ impl Host {
             let copy = match sync::events(
                 &transport,
                 p,
-                &op.account,
-                &c.id,
+                (&op.account, &c.id),
                 &access.access,
                 &window,
                 prior.get(&c.id),
@@ -720,8 +719,7 @@ impl Host {
                 Err(Error::ExpiredCursor) => sync::events(
                     &transport,
                     p,
-                    &op.account,
-                    &c.id,
+                    (&op.account, &c.id),
                     &access.access,
                     &window,
                     None,

@@ -182,13 +182,13 @@ fn next_page(p: Provider, v: &Value, current: &str, path: &str) -> Result<Option
 pub fn events(
     t: &dyn Transport,
     p: Provider,
-    account: &str,
-    calendar: &str,
+    identity: (&str, &str),
     key: &str,
     window: &Window,
     prior: Option<&Copy>,
     cancel: &Cancel,
 ) -> Result<Copy, Error> {
+    let (account, calendar) = identity;
     let same = prior.filter(|old| old.window.start == window.start && old.window.end == window.end);
     let cursor = if p == Provider::Google {
         same.and_then(|s| s.cursor.as_ref())

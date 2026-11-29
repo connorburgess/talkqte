@@ -306,8 +306,7 @@ fn google_incremental_cancellation_and_update_keep_scoped_identity_and_cursor() 
     let prior = sync::events(
         &s,
         Provider::Google,
-        "account-a",
-        "cal/a",
+        ("account-a", "cal/a"),
         "key",
         &window(),
         None,
@@ -317,8 +316,7 @@ fn google_incremental_cancellation_and_update_keep_scoped_identity_and_cursor() 
     let next = sync::events(
         &s,
         Provider::Google,
-        "account-a",
-        "cal/a",
+        ("account-a", "cal/a"),
         "key",
         &window(),
         Some(&prior),
@@ -349,8 +347,7 @@ fn microsoft_full_selected_window_reconciles_missing_and_cancelled_without_fake_
     let prior = sync::events(
         &s,
         Provider::Microsoft,
-        "a",
-        "secondary",
+        ("a", "secondary"),
         "key",
         &window(),
         None,
@@ -360,8 +357,7 @@ fn microsoft_full_selected_window_reconciles_missing_and_cancelled_without_fake_
     let next = sync::events(
         &s,
         Provider::Microsoft,
-        "a",
-        "secondary",
+        ("a", "secondary"),
         "key",
         &window(),
         Some(&prior),
@@ -387,8 +383,7 @@ fn pagination_cycles_and_partial_failure_never_return_committable_copy() {
         sync::events(
             &s,
             Provider::Google,
-            "a",
-            "c",
+            ("a", "c"),
             "key",
             &window(),
             None,
@@ -404,8 +399,7 @@ fn pagination_cycles_and_partial_failure_never_return_committable_copy() {
         sync::events(
             &s,
             Provider::Google,
-            "a",
-            "c",
+            ("a", "c"),
             "key",
             &window(),
             None,
@@ -423,8 +417,7 @@ fn all_day_exclusive_dates_are_kept_and_unknown_time_zone_refuses() {
     let copy = sync::events(
         &s,
         Provider::Google,
-        "a",
-        "c",
+        ("a", "c"),
         "key",
         &window(),
         None,
@@ -444,8 +437,7 @@ fn all_day_exclusive_dates_are_kept_and_unknown_time_zone_refuses() {
         sync::events(
             &s,
             Provider::Microsoft,
-            "a",
-            "c",
+            ("a", "c"),
             "key",
             &window(),
             None,
@@ -472,8 +464,7 @@ fn calendar_and_event_caps_refuse_without_partial_success() {
         sync::events(
             &s,
             Provider::Google,
-            "a",
-            "c",
+            ("a", "c"),
             "key",
             &window(),
             None,
@@ -805,8 +796,7 @@ fn original_zone_reread_preserves_non_utc_all_day_dates_across_dst() {
         let copy = sync::events(
             &budget,
             Provider::Microsoft,
-            "a",
-            "calendar/one",
+            ("a", "calendar/one"),
             "key",
             &w,
             None,
@@ -838,8 +828,7 @@ fn cancelled_during_original_zone_reread_is_removed_and_moved_identity_refuses()
     let copy = sync::events(
         &s,
         Provider::Microsoft,
-        "a",
-        "c",
+        ("a", "c"),
         "key",
         &window(),
         None,
@@ -854,8 +843,7 @@ fn cancelled_during_original_zone_reread_is_removed_and_moved_identity_refuses()
         sync::events(
             &s,
             Provider::Microsoft,
-            "a",
-            "c",
+            ("a", "c"),
             "key",
             &window(),
             None,
@@ -896,7 +884,7 @@ fn auto_sync_requires_explicit_optin_and_restart_pauses_without_key_or_network_r
     let id = connected(&h, Provider::Google, "one");
     assert!(h.due(0).unwrap().is_empty());
     h.set_auto_sync(&id, true, 10).unwrap();
-    assert_eq!(h.due(10).unwrap(), [id.clone()]);
+    assert_eq!(h.due(10).unwrap().as_slice(), std::slice::from_ref(&id));
     h.set_auto_sync(&id, false, 10).unwrap();
     assert!(h.due(10).unwrap().is_empty());
     let restart = Host::new(
