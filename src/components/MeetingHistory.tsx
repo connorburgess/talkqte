@@ -159,6 +159,9 @@ export function MeetingHistory({
   useEffect(
     () => () => {
       ++openRequestRef.current;
+      // Strict Mode replays mount effects. Its retired read must be issued
+      // again rather than left marked handled on the retained ref instance.
+      handledOpenSeq.current = 0;
     },
     [],
   );

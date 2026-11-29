@@ -596,3 +596,35 @@ for (const held of ['write', 'full-read'] as const) {
     }
   });
 }
+
+test('direct saved meeting event mounts an openable editor from Notebook', async ({
+  page,
+}) => {
+  await setup(page);
+  const id = await page.evaluate(() => window.historyTest.meetings()[0].id);
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await page.evaluate(() => window.historyTest.holdNextOpen());
+  await page.evaluate((id) => window.historyTest.reopen(id), id);
+  await expect(
+    page.getByRole('heading', { name: 'Garden review', exact: true }),
+  ).toBeVisible();
+  // The replay's replacement read succeeds while the original read is held.
+  await renameOpenMeeting(page, 'Garden after replacement read');
+  await page.evaluate(() => window.historyTest.releaseOpen());
+  await expect(
+    page.getByRole('heading', {
+      name: 'Garden after replacement read',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await edit(page, 'Direct-open draft remains usable.');
+  await expect(
+    page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
+  ).toBeEnabled();
+  await section(page)
+    .getByRole('button', { name: 'Save edit', exact: true })
+    .click();
+  await expect(section(page).locator(':scope > pre')).toHaveText(
+    'Direct-open draft remains usable.',
+  );
+});
