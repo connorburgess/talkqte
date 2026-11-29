@@ -20,11 +20,49 @@ import {
   formatWeekDayParts,
   hasEventsOnDate,
   isOngoingEvent,
+  localTodayIso,
   remainingMinutes,
   type CalendarAgendaEvent,
   type CalendarAgendaSnapshot,
 } from '../lib/calendarAgenda';
+import {
+  formatDirectProviderName,
+  formatDirectProviderShort,
+  mergeAgendaEvents,
+  type DirectCalendarStatus,
+  type MergedAgendaEvent,
+} from '../lib/directCalendar';
 import './calendar-agenda.css';
+
+function directSourceSummary(
+  directStatus: DirectCalendarStatus,
+  appleActive: boolean,
+): string {
+  const hasGoogle = directStatus.accounts.some((a) => a.provider === 'google');
+  const hasMs = directStatus.accounts.some((a) => a.provider === 'microsoft');
+  const parts: string[] = [];
+  if (hasGoogle) parts.push('Google Calendar');
+  if (hasMs) parts.push('Microsoft Outlook');
+  if (appleActive) parts.push('Apple Calendar');
+  const sourceLabel = parts.join(' & ') || 'Connected calendars';
+
+  if (directStatus.accounts.some((a) => a.state === 'syncing')) {
+    return `Syncing ${sourceLabel}…`;
+  }
+  const latestSync = directStatus.accounts.reduce<number | null>(
+    (latest, acc) => {
+      if (acc.lastSyncedAt == null) return latest;
+      return latest == null
+        ? acc.lastSyncedAt
+        : Math.max(latest, acc.lastSyncedAt);
+    },
+    null,
+  );
+  if (latestSync != null) {
+    return `${sourceLabel} · Updated ${formatClockTime(latestSync)}`;
+  }
+  return sourceLabel;
+}
 
 function freshnessLabel(snapshot: CalendarAgendaSnapshot): string {
   if (snapshot.permission === 'denied') return 'Calendar permission off';
@@ -58,59 +96,111 @@ function freshnessLabel(snapshot: CalendarAgendaSnapshot): string {
  * and never starts capture or contacts a provider. */
 export function CalendarAgenda({
   snapshot,
+  directStatus = null,
+  directBackendRegistered = false,
   busy,
   error,
   preparedKey,
   nowEpochS,
   onEnable,
   onRefresh,
+  onSyncDirectAccounts,
   onOpenSettings,
+  onOpenDirectCalendars,
   onOpenSystemSettings,
   onPrepare,
   onClearPrepared,
 }: {
   snapshot: CalendarAgendaSnapshot | null;
+  directStatus?: DirectCalendarStatus | null;
+  directBackendRegistered?: boolean;
   busy: boolean;
   error: string;
   preparedKey: string | null;
   nowEpochS: number;
   onEnable: () => void;
   onRefresh: () => void;
+  onSyncDirectAccounts?: () => void;
   onOpenSettings: () => void;
+  onOpenDirectCalendars?: () => void;
   onOpenSystemSettings: () => void;
-  onPrepare: (event: CalendarAgendaEvent) => void;
+  onPrepare: (event: CalendarAgendaEvent | MergedAgendaEvent) => void;
   onClearPrepared: () => void;
 }) {
-  const [selectedDate, setSelectedDate] = useState<string>(
-    snapshot?.todayLocalDate ?? '',
+  const fallbackToday = localTodayIso();
+  const hasDirectAccounts = (directStatus?.accounts.length ?? 0) > 0;
+  const hasConfiguredDirect =
+    directBackendRegistered &&
+    !!directStatus?.providers.some((p) => p.configured);
+  const appleAvailable = !!snapshot && snapshot.permission !== 'unavailable';
+  const appleEnabled = appleAvailable && snapshot.agendaEnabled;
+
+  const todayLocalDate =
+    appleEnabled && snapshot ? snapshot.todayLocalDate : fallbackToday;
+  const horizonStartDate =
+    appleEnabled && snapshot
+      ? snapshot.horizonStartDate
+      : addDays(fallbackToday, -1);
+  const directWindowEnd = addDays(
+    fallbackToday,
+    Math.max(14, (directStatus?.limits.windowDays ?? 31) - 1),
   );
-  const prevTodayRef = useRef<string>(snapshot?.todayLocalDate ?? '');
+  const horizonEndDate =
+    appleEnabled && snapshot
+      ? hasDirectAccounts && directWindowEnd > snapshot.horizonEndDate
+        ? directWindowEnd
+        : snapshot.horizonEndDate
+      : directWindowEnd;
+
+  const [selectedDate, setSelectedDate] = useState<string>(todayLocalDate);
+  const prevTodayRef = useRef<string>(todayLocalDate);
   const dayButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   // Keep selectedDate valid within the horizon and follow midnight rollover
   // automatically if the user was viewing Today.
   useEffect(() => {
-    if (!snapshot) return;
     const prevToday = prevTodayRef.current;
-    prevTodayRef.current = snapshot.todayLocalDate;
+    prevTodayRef.current = todayLocalDate;
     setSelectedDate((current) => {
-      if (!current || current === prevToday) return snapshot.todayLocalDate;
-      return clampDate(
-        current,
-        snapshot.horizonStartDate,
-        snapshot.horizonEndDate,
-      );
+      if (!current || current === prevToday) return todayLocalDate;
+      return clampDate(current, horizonStartDate, horizonEndDate);
     });
-  }, [
-    snapshot?.todayLocalDate,
-    snapshot?.horizonStartDate,
-    snapshot?.horizonEndDate,
-  ]);
+  }, [todayLocalDate, horizonStartDate, horizonEndDate]);
 
-  if (!snapshot || snapshot.permission === 'unavailable') return null;
+  if (!appleAvailable && !hasDirectAccounts && !hasConfiguredDirect) {
+    return null;
+  }
 
-  // Default-off state: one quiet line with explicit opt-in and zero bloat.
-  if (!snapshot.agendaEnabled) {
+  // Default-off state when neither Apple Calendar nor any direct account is active.
+  if (!appleEnabled && !hasDirectAccounts) {
+    if (!appleAvailable) {
+      return (
+        <section className="calendar-optin-bar" aria-label="Calendar agenda">
+          <div className="calendar-optin-copy">
+            <Calendar
+              size={15}
+              aria-hidden="true"
+              className="calendar-optin-icon"
+            />
+            <span>
+              <strong>Calendar agenda is off.</strong> Connect Google Calendar
+              or Microsoft Outlook directly to see upcoming meetings before you
+              start.
+            </span>
+          </div>
+          <div className="calendar-optin-actions">
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              onClick={onOpenDirectCalendars ?? onOpenSettings}
+            >
+              Connect calendars
+            </button>
+          </div>
+        </section>
+      );
+    }
+
     return (
       <section
         className="calendar-optin-bar"
@@ -123,11 +213,22 @@ export function CalendarAgenda({
             className="calendar-optin-icon"
           />
           <span>
-            <strong>Calendar agenda is off.</strong> See upcoming Apple Calendar
-            meetings (local Mac cache) before you start.
+            <strong>Calendar agenda is off.</strong>{' '}
+            {hasConfiguredDirect
+              ? 'Connect Google Calendar or Microsoft Outlook directly, or see upcoming Apple Calendar meetings (local Mac cache) before you start.'
+              : 'See upcoming Apple Calendar meetings (local Mac cache) before you start.'}
           </span>
         </div>
         <div className="calendar-optin-actions">
+          {hasConfiguredDirect && (
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              onClick={onOpenDirectCalendars ?? onOpenSettings}
+            >
+              Connect calendars
+            </button>
+          )}
           <button
             type="button"
             className="secondary-button calendar-compact-btn"
@@ -148,45 +249,103 @@ export function CalendarAgenda({
     );
   }
 
-  const activeDate = selectedDate || snapshot.todayLocalDate;
+  const activeDate = selectedDate || todayLocalDate;
   const weekDates = buildWeekWindow(
     activeDate,
-    snapshot.todayLocalDate,
-    snapshot.horizonStartDate,
-    snapshot.horizonEndDate,
+    todayLocalDate,
+    horizonStartDate,
+    horizonEndDate,
   );
+  const appleEvents =
+    appleEnabled && snapshot && snapshot.permission === 'connected'
+      ? snapshot.events
+      : [];
+  const mergedEvents = mergeAgendaEvents(appleEvents, directStatus);
   const { allDay, timed, overlappingKeys } = eventsForDate(
-    snapshot.events,
+    mergedEvents,
     activeDate,
   );
-  const canPrev = activeDate > snapshot.horizonStartDate;
-  const canNext = activeDate < snapshot.horizonEndDate;
-  const isToday = activeDate === snapshot.todayLocalDate;
-  const allHidden =
+  const canPrev = activeDate > horizonStartDate;
+  const canNext = activeDate < horizonEndDate;
+  const isToday = activeDate === todayLocalDate;
+  const directAllUnselected =
+    hasDirectAccounts &&
+    !!directStatus &&
+    directStatus.accounts.every((a) => a.calendars.every((c) => !c.selected));
+  const appleAllHidden =
+    appleEnabled &&
+    !!snapshot &&
     snapshot.permission === 'connected' &&
     snapshot.calendars.length > 0 &&
     snapshot.calendars.every((c) => !c.included);
-  const alertMessage = error || snapshot.error || '';
+  const allHidden = hasDirectAccounts
+    ? directAllUnselected && (!appleEnabled || appleAllHidden)
+    : appleAllHidden;
+  const directReconnectAccounts =
+    directStatus?.accounts.filter((a) => a.state === 'reconnectRequired') ?? [];
+  const directDisconnectFailedAccounts =
+    directStatus?.accounts.filter((a) => a.state === 'disconnectFailed') ?? [];
+  const directLimitedAccounts =
+    directStatus?.accounts.filter((a) => a.resultsLimited) ?? [];
+  const directStaleAccounts =
+    directStatus?.accounts.filter(
+      (a) => a.state === 'stale' && !a.resultsLimited,
+    ) ?? [];
+  const directSyncing =
+    directStatus?.accounts.some((a) => a.state === 'syncing') ?? false;
+  const alertMessage = error || (appleEnabled ? snapshot?.error : '') || '';
   const showLoadingSkeleton =
+    !hasDirectAccounts &&
+    appleEnabled &&
+    !!snapshot &&
     snapshot.syncState === 'loading' &&
     snapshot.events.length === 0 &&
     snapshot.permission !== 'denied';
   const waitingForPermission =
+    !hasDirectAccounts &&
+    appleEnabled &&
+    !!snapshot &&
     snapshot.permission === 'off' &&
     !showLoadingSkeleton &&
     snapshot.syncState !== 'refreshing';
+  const showAppleDenied =
+    !hasDirectAccounts &&
+    appleEnabled &&
+    !!snapshot &&
+    snapshot.permission === 'denied';
   const showStaleNotice =
+    appleEnabled &&
+    !!snapshot &&
     snapshot.stale &&
     !alertMessage &&
     snapshot.permission === 'connected' &&
     !showLoadingSkeleton;
+  const headerFreshness =
+    hasDirectAccounts && directStatus
+      ? directSourceSummary(
+          directStatus,
+          appleEnabled && snapshot?.permission === 'connected',
+        )
+      : snapshot
+        ? freshnessLabel(snapshot)
+        : '';
+  const headerWarn =
+    (appleEnabled &&
+      !!snapshot &&
+      (snapshot.stale ||
+        snapshot.permission === 'denied' ||
+        waitingForPermission)) ||
+    directReconnectAccounts.length > 0 ||
+    directDisconnectFailedAccounts.length > 0 ||
+    directLimitedAccounts.length > 0 ||
+    directStaleAccounts.length > 0;
+  const handleRefreshAll = () => {
+    if (appleEnabled) onRefresh();
+    if (hasDirectAccounts) onSyncDirectAccounts?.();
+  };
 
   const moveSelectedDay = (nextDate: string, focusPill = false) => {
-    const clamped = clampDate(
-      nextDate,
-      snapshot.horizonStartDate,
-      snapshot.horizonEndDate,
-    );
+    const clamped = clampDate(nextDate, horizonStartDate, horizonEndDate);
     setSelectedDate(clamped);
     if (focusPill) {
       requestAnimationFrame(() => dayButtonRefs.current[clamped]?.focus());
@@ -198,13 +357,11 @@ export function CalendarAgenda({
       <div className="calendar-agenda-head">
         <div className="calendar-agenda-nav">
           <h2 className="calendar-agenda-day">
-            {snapshot.permission === 'denied' ||
-            showLoadingSkeleton ||
-            waitingForPermission
+            {showAppleDenied || showLoadingSkeleton || waitingForPermission
               ? 'Apple Calendar'
-              : formatDayHeading(activeDate, snapshot.todayLocalDate)}
+              : formatDayHeading(activeDate, todayLocalDate)}
           </h2>
-          {snapshot.permission !== 'denied' &&
+          {!showAppleDenied &&
             !showLoadingSkeleton &&
             !waitingForPermission && (
               <div
@@ -225,7 +382,7 @@ export function CalendarAgenda({
                   type="button"
                   className="secondary-button calendar-today-btn"
                   disabled={isToday}
-                  onClick={() => moveSelectedDay(snapshot.todayLocalDate)}
+                  onClick={() => moveSelectedDay(todayLocalDate)}
                 >
                   Today
                 </button>
@@ -244,31 +401,39 @@ export function CalendarAgenda({
 
         <div className="calendar-agenda-meta">
           <span
-            className={`calendar-freshness${snapshot.stale || snapshot.permission === 'denied' || waitingForPermission ? ' is-warn' : ''}`}
+            className={`calendar-freshness${headerWarn ? ' is-warn' : ''}`}
             role="status"
           >
-            {freshnessLabel(snapshot)}
+            {headerFreshness}
           </span>
           <button
             type="button"
             className="icon-button calendar-nav-btn"
             aria-label="Refresh calendar agenda"
-            title="Refresh from Apple Calendar"
-            disabled={busy || snapshot.syncState === 'refreshing'}
-            onClick={onRefresh}
+            title="Refresh calendars"
+            disabled={
+              busy || snapshot?.syncState === 'refreshing' || directSyncing
+            }
+            onClick={handleRefreshAll}
           >
             <RefreshCw
               size={14}
               aria-hidden="true"
               className={
-                snapshot.syncState === 'refreshing' ? 'is-spinning' : undefined
+                snapshot?.syncState === 'refreshing' || directSyncing
+                  ? 'is-spinning'
+                  : undefined
               }
             />
           </button>
           <button
             type="button"
             className="text-button calendar-settings-link"
-            onClick={onOpenSettings}
+            onClick={
+              hasDirectAccounts && !appleEnabled
+                ? (onOpenDirectCalendars ?? onOpenSettings)
+                : onOpenSettings
+            }
           >
             Calendar settings
           </button>
@@ -283,7 +448,7 @@ export function CalendarAgenda({
               type="button"
               className="secondary-button calendar-compact-btn"
               disabled={busy}
-              onClick={onRefresh}
+              onClick={handleRefreshAll}
             >
               Retry
             </button>
@@ -291,7 +456,76 @@ export function CalendarAgenda({
         </div>
       )}
 
-      {showStaleNotice && (
+      {directReconnectAccounts.length > 0 && (
+        <div className="calendar-agenda-alert" role="alert">
+          <span>
+            {directReconnectAccounts.length === 1
+              ? `${formatDirectProviderName(directReconnectAccounts[0].provider)} (${directReconnectAccounts[0].label}) needs reconnection.`
+              : `${directReconnectAccounts.length} connected calendar accounts need reconnection.`}
+          </span>
+          <button
+            type="button"
+            className="secondary-button calendar-compact-btn"
+            onClick={onOpenDirectCalendars ?? onOpenSettings}
+          >
+            Reconnect in Settings
+          </button>
+        </div>
+      )}
+
+      {directDisconnectFailedAccounts.length > 0 && (
+        <div className="calendar-agenda-alert" role="alert">
+          <span>
+            Could not finish disconnecting{' '}
+            {directDisconnectFailedAccounts[0].label}. Retry disconnect in
+            Calendar settings.
+          </span>
+          <button
+            type="button"
+            className="secondary-button calendar-compact-btn"
+            onClick={onOpenDirectCalendars ?? onOpenSettings}
+          >
+            Manage accounts
+          </button>
+        </div>
+      )}
+
+      {directLimitedAccounts.length > 0 && (
+        <div className="calendar-stale-bar" role="status">
+          <span>
+            Results limited on {directLimitedAccounts[0].label}: calendar cap
+            exceeded, so the update was refused and the prior cached schedule is
+            retained.
+          </span>
+          <button
+            type="button"
+            className="secondary-button calendar-compact-btn"
+            onClick={onOpenDirectCalendars ?? onOpenSettings}
+          >
+            Manage calendars
+          </button>
+        </div>
+      )}
+
+      {directStaleAccounts.length > 0 && directLimitedAccounts.length === 0 && (
+        <div className="calendar-stale-bar" role="status">
+          <span>
+            Showing a cached schedule for {directStaleAccounts[0].label}.{' '}
+            {directStaleAccounts[0].lastIssue ||
+              'Sync to check for recent changes.'}
+          </span>
+          <button
+            type="button"
+            className="secondary-button calendar-compact-btn"
+            disabled={busy || directSyncing}
+            onClick={handleRefreshAll}
+          >
+            Sync now
+          </button>
+        </div>
+      )}
+
+      {showStaleNotice && snapshot && (
         <div className="calendar-stale-bar" role="status">
           <span>
             Showing a cached schedule
@@ -311,7 +545,7 @@ export function CalendarAgenda({
         </div>
       )}
 
-      {snapshot.permission === 'denied' ? (
+      {showAppleDenied ? (
         <div className="calendar-agenda-empty">
           <p>
             Calendar access is off or was revoked in macOS System Settings →
@@ -405,8 +639,8 @@ export function CalendarAgenda({
             {weekDates.map((date) => {
               const { weekday, dayNum, fullLabel } = formatWeekDayParts(date);
               const selected = date === activeDate;
-              const today = date === snapshot.todayLocalDate;
-              const hasItems = hasEventsOnDate(snapshot.events, date);
+              const today = date === todayLocalDate;
+              const hasItems = hasEventsOnDate(mergedEvents, date);
               return (
                 <button
                   key={date}
@@ -481,14 +715,15 @@ export function CalendarAgenda({
 
               {timed.length === 0 && allDay.length === 0 ? (
                 <p className="calendar-agenda-none">
-                  {snapshot.truncated
-                    ? `No meetings shown for ${formatDayHeading(activeDate, snapshot.todayLocalDate)}. You can still write notes or start an ad-hoc session above.`
-                    : `No meetings scheduled for ${formatDayHeading(activeDate, snapshot.todayLocalDate)}. You can still write notes or start an ad-hoc session above.`}
+                  {snapshot?.truncated || directLimitedAccounts.length > 0
+                    ? `No meetings shown for ${formatDayHeading(activeDate, todayLocalDate)}. You can still write notes or start an ad-hoc session above.`
+                    : `No meetings scheduled for ${formatDayHeading(activeDate, todayLocalDate)}. You can still write notes or start an ad-hoc session above.`}
                 </p>
               ) : (
                 timed.length > 0 && (
                   <ul className="calendar-event-list">
                     {timed.map((event) => {
+                      const mergedEvent = event as MergedAgendaEvent;
                       const ongoing = isOngoingEvent(event, nowEpochS);
                       const prepared = preparedKey === event.occurrenceKey;
                       const overlaps = overlappingKeys.has(event.occurrenceKey);
@@ -499,7 +734,9 @@ export function CalendarAgenda({
                             className={`calendar-event-row${ongoing ? ' is-now' : ''}${prepared ? ' is-prepared' : ''}`}
                             aria-pressed={prepared}
                             onClick={() =>
-                              prepared ? onClearPrepared() : onPrepare(event)
+                              prepared
+                                ? onClearPrepared()
+                                : onPrepare(mergedEvent)
                             }
                           >
                             <span className="calendar-event-time">
@@ -530,6 +767,15 @@ export function CalendarAgenda({
                               </span>
                               <span className="calendar-event-meta">
                                 <span>{event.calendarTitle}</span>
+                                {(mergedEvent.sourceProvider === 'google' ||
+                                  mergedEvent.sourceProvider ===
+                                    'microsoft') && (
+                                  <span className="calendar-source-badge">
+                                    {formatDirectProviderShort(
+                                      mergedEvent.sourceProvider,
+                                    )}
+                                  </span>
+                                )}
                                 {event.hasMeetingLink && (
                                   <span className="calendar-event-tag">
                                     <Video size={11} aria-hidden="true" />
@@ -562,7 +808,7 @@ export function CalendarAgenda({
                 )
               )}
 
-              {snapshot.truncated && (
+              {appleEnabled && snapshot?.truncated && (
                 <div className="calendar-truncated-note" role="status">
                   <span>{CALENDAR_RESULTS_LIMITED_DETAIL}</span>
                   <button
@@ -589,23 +835,27 @@ export function CalendarAgenda({
 export function LiveScheduleGlance({
   id,
   snapshot,
+  directStatus = null,
   open,
   busy,
   error,
   nowEpochS,
   onClose,
   onRefresh,
+  onSyncDirectAccounts,
   onOpenSettings,
   onOpenSystemSettings,
 }: {
   id?: string;
   snapshot: CalendarAgendaSnapshot | null;
+  directStatus?: DirectCalendarStatus | null;
   open: boolean;
   busy: boolean;
   error: string;
   nowEpochS: number;
   onClose: () => void;
   onRefresh: () => void;
+  onSyncDirectAccounts?: () => void;
   onOpenSettings?: () => void;
   onOpenSystemSettings: () => void;
 }) {
@@ -621,27 +871,71 @@ export function LiveScheduleGlance({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open || !snapshot || !snapshot.agendaEnabled) return null;
+  const appleEnabled =
+    !!snapshot &&
+    snapshot.permission !== 'unavailable' &&
+    snapshot.agendaEnabled;
+  const hasDirectAccounts = (directStatus?.accounts.length ?? 0) > 0;
+  if (!open || (!appleEnabled && !hasDirectAccounts)) return null;
 
-  const { allDay, timed } = eventsForDate(
-    snapshot.events,
-    snapshot.todayLocalDate,
-  );
+  const todayLocalDate =
+    appleEnabled && snapshot ? snapshot.todayLocalDate : localTodayIso();
+  const appleEvents =
+    appleEnabled && snapshot && snapshot.permission === 'connected'
+      ? snapshot.events
+      : [];
+  const mergedEvents = mergeAgendaEvents(appleEvents, directStatus);
+  const { allDay, timed } = eventsForDate(mergedEvents, todayLocalDate);
   const upcomingTimed = timed.filter((e) => e.endEpochS > nowEpochS);
   const displayTimed = upcomingTimed.length > 0 ? upcomingTimed : timed;
-  const alertMessage = error || snapshot.error || '';
+  const alertMessage = error || (appleEnabled ? snapshot?.error : '') || '';
   const showLoadingSkeleton =
+    !hasDirectAccounts &&
+    appleEnabled &&
+    !!snapshot &&
     snapshot.syncState === 'loading' &&
     snapshot.events.length === 0 &&
     snapshot.permission !== 'denied';
   const waitingForPermission =
+    !hasDirectAccounts &&
+    appleEnabled &&
+    !!snapshot &&
     snapshot.permission === 'off' &&
     !showLoadingSkeleton &&
     snapshot.syncState !== 'refreshing';
-  const allHidden =
+  const showAppleDenied =
+    !hasDirectAccounts &&
+    appleEnabled &&
+    !!snapshot &&
+    snapshot.permission === 'denied';
+  const appleAllHidden =
+    appleEnabled &&
+    !!snapshot &&
     snapshot.permission === 'connected' &&
     snapshot.calendars.length > 0 &&
     snapshot.calendars.every((c) => !c.included);
+  const directAllUnselected =
+    hasDirectAccounts &&
+    !!directStatus &&
+    directStatus.accounts.every((a) => a.calendars.every((c) => !c.selected));
+  const allHidden = hasDirectAccounts
+    ? directAllUnselected && (!appleEnabled || appleAllHidden)
+    : appleAllHidden;
+  const directSyncing =
+    directStatus?.accounts.some((a) => a.state === 'syncing') ?? false;
+  const glanceFreshness =
+    hasDirectAccounts && directStatus
+      ? directSourceSummary(
+          directStatus,
+          appleEnabled && snapshot?.permission === 'connected',
+        )
+      : snapshot
+        ? freshnessLabel(snapshot)
+        : '';
+  const handleGlanceRefresh = () => {
+    if (appleEnabled) onRefresh();
+    if (hasDirectAccounts) onSyncDirectAccounts?.();
+  };
 
   return (
     <section
@@ -653,24 +947,28 @@ export function LiveScheduleGlance({
         <div className="calendar-live-glance-title">
           <h2>Schedule glance</h2>
           <span
-            className={`calendar-freshness${snapshot.stale || snapshot.permission === 'denied' || waitingForPermission ? ' is-warn' : ''}`}
+            className={`calendar-freshness${(appleEnabled && snapshot && (snapshot.stale || snapshot.permission === 'denied')) || waitingForPermission ? ' is-warn' : ''}`}
             role="status"
           >
-            {freshnessLabel(snapshot)}
+            {glanceFreshness}
           </span>
         </div>
         <div className="calendar-live-glance-actions">
           <button
             type="button"
             className="secondary-button calendar-compact-btn"
-            disabled={busy || snapshot.syncState === 'refreshing'}
-            onClick={onRefresh}
+            disabled={
+              busy || snapshot?.syncState === 'refreshing' || directSyncing
+            }
+            onClick={handleGlanceRefresh}
           >
             <RefreshCw
               size={13}
               aria-hidden="true"
               className={
-                snapshot.syncState === 'refreshing' ? 'is-spinning' : undefined
+                snapshot?.syncState === 'refreshing' || directSyncing
+                  ? 'is-spinning'
+                  : undefined
               }
             />
             Refresh
@@ -694,7 +992,7 @@ export function LiveScheduleGlance({
               type="button"
               className="secondary-button calendar-compact-btn"
               disabled={busy}
-              onClick={onRefresh}
+              onClick={handleGlanceRefresh}
             >
               Retry
             </button>
@@ -702,7 +1000,7 @@ export function LiveScheduleGlance({
         </div>
       )}
 
-      {snapshot.permission === 'denied' ? (
+      {showAppleDenied ? (
         <div className="calendar-agenda-empty">
           <p>
             Calendar access was revoked in macOS System Settings. Cached events
@@ -779,7 +1077,7 @@ export function LiveScheduleGlance({
         </div>
       ) : displayTimed.length === 0 && allDay.length === 0 ? (
         <p className="calendar-agenda-none">
-          {snapshot.truncated
+          {appleEnabled && snapshot?.truncated
             ? `No more meetings shown on today’s cached schedule. ${CALENDAR_RESULTS_LIMITED_SHORT}`
             : 'No more meetings on today’s cached schedule.'}
         </p>
@@ -809,7 +1107,7 @@ export function LiveScheduleGlance({
                           event.startEpochS,
                           event.endEpochS,
                           {
-                            isoDate: snapshot.todayLocalDate,
+                            isoDate: todayLocalDate,
                             localDate: event.localDate,
                             endLocalDate: event.endLocalDate,
                           },
@@ -823,7 +1121,7 @@ export function LiveScheduleGlance({
               );
             })}
           </ul>
-          {snapshot.truncated && (
+          {appleEnabled && snapshot?.truncated && (
             <p className="calendar-agenda-footnote" role="status">
               {CALENDAR_RESULTS_LIMITED_SHORT}
             </p>
