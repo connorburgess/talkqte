@@ -32,6 +32,7 @@ export function ContextNotes({
   onNotice,
   onGranola,
   onOpenMeetings,
+  onOpenImportedContext,
   onOpenSettings,
 }: {
   items: ContextItem[];
@@ -41,6 +42,7 @@ export function ContextNotes({
   /** Called whenever the Granola connection is known or changes. */
   onGranola?: (status: GranolaStatus) => void;
   onOpenMeetings?: () => void;
+  onOpenImportedContext?: () => void;
   onOpenSettings?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -410,6 +412,16 @@ export function ContextNotes({
               >
                 Use a local file path
               </button>
+              {onOpenImportedContext && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || working}
+                  onClick={onOpenImportedContext}
+                >
+                  Browse imported context
+                </button>
+              )}
               {bridge.desktop && granola.connected && (
                 <button
                   className="text-button"

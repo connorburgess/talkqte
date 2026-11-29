@@ -473,6 +473,7 @@ pub(crate) async fn set_kept_meeting_archived(
     let summary = blocking(&app, move |store| store.set_archived(&target, archived))
         .await?
         .map_err(message)?;
+    let mut refresh_companion = false;
     if archived {
         if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
             runtime.auto_context_ids.remove(&id);
@@ -481,10 +482,14 @@ pub(crate) async fn set_kept_meeting_archived(
                 runtime.remove_imported_note(crate::context::Provider::History, &id)
             {
                 crate::emit_context(&app, &mut runtime, cue_changed);
+                refresh_companion = cue_changed;
             }
         }
     } else if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         runtime.dismissed_auto_context_ids.remove(&id);
+    }
+    if refresh_companion {
+        crate::companion::refresh(&app);
     }
     let _ = app.emit_to("main", "meeting-history:changed", ());
     if !archived {

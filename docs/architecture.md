@@ -49,7 +49,7 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 The main webview receives session snapshots. The floating webview receives only the current question and display state, and has a smaller Tauri command capability. Revisions keep late snapshots from replacing newer UI state. React sends note edits through an ordered command queue; export preparation waits for those edits.
 
-`src-tauri/src/companion.rs` owns the floating window's compact, question, and context states. It defaults to the bottom-right of the active display's work area (following the frontmost application window or pointer, falling back to the notebook display and primary display), with optional top-center, top-left, and top-right presets. Rust-owned appearance settings travel with both snapshots. Native window queries run on the main thread after releasing the engine lock. Placement is checked on notebook moves and once per second so display and Dock changes can be handled without querying window state in the engine's critical section. Only changed layouts are applied. The window is configured not to take focus; keyboard question controls remain in the notebook. Full-screen apps, Spaces, native assistive access, and screen sharing still require separate verification. Automatic meeting detection is not implemented.
+`src-tauri/src/companion.rs` owns the floating window's compact, question, and context states, including the native-validated read-only prepared-notes peek (`set_companion_notes_peek`). While peek is closed, `CueSnapshot` emits only `hasPreparedNotes` (never note, focus, or prior-note text); while explicitly open during an active live session, Rust expands the window to question height (`320×232` standard / `320×276` large) and projects only local working notes, Focus lines, and eligible non-withheld selected prior notes (preserving provider, date, revision, and unconfirmed status), never granting or widening provider processing. Peek closes and restores compact height automatically on close, arrival of a new cue, hide, Stop, clearing all prepared content, or session replacement. It defaults to the bottom-right of the active display's work area (following the frontmost application window or pointer, falling back to the notebook display and primary display), with optional top-center, top-left, and top-right presets. Rust-owned appearance settings travel with both snapshots. Native window queries run on the main thread after releasing the engine lock. Placement is checked on notebook moves and once per second so display and Dock changes can be handled without querying window state in the engine's critical section. Only changed layouts are applied. The window is configured not to take focus; keyboard question controls remain in the notebook. Full-screen apps, Spaces, native assistive access, and screen sharing still require separate verification. Automatic meeting detection is not implemented.
 
 Glance view initially hides the evidence excerpt. The ID-validated `inspect_cue` command updates shared disclosure state and marks the current question held in Rust. Playback and transcript updates continue, but expiry cannot remove a held question and later suggestions do not replace it. Collapsing context retains the hold. The original deadline still supplies an earlier-question label; it is not semantic resolution. Dismiss remains available in the UI whenever that same question exists. Stopping the session clears it, held or not. Untouched questions retain the existing expiry/cooldown policy. Skipped questions are never replayed from a backlog. See [design and evidence](glance-mode.md).
 
@@ -225,3 +225,16 @@ lines. A changed/withheld copy revokes the scope. Pause cancels pending effects
 but retains unchanged approval. Request/spend totals persist across these scope
 changes; fresh cited speech is still mandatory for nonquiet decisions. See
 [scope/lifecycle guidance](own-key-cues.md#explicitly-approved-prior-note-snapshots).
+
+### Integration archive boundary
+
+`integration_catalog.rs` owns a separate full-source store and opt-in sync state
+machine, with provider/account/workspace/access-scope identity, atomic page
+commits, revision and cancellation fences. The [Fireflies main-window host](fireflies-app-sync.md)
+opens an explicitly scoped catalog; registration does not establish native/account
+acceptance. Archive access does not project into ContextStore or approve model
+context. Granola continual-sync binding remains disabled. `granola/archive.rs`
+normalizes documented REST payloads offline only. Local summary overlays are
+separate from provider components; generated drafts remain unimplemented. See
+[catalog scope, bounds and acceptance](integration-catalog.md) and the
+[Granola capability review](granola-integration-capabilities.md).

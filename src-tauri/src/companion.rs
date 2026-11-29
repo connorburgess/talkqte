@@ -26,6 +26,7 @@ impl Mode {
         if !state.overlay_enabled {
             Self::Hidden
         } else if state.cue.is_some()
+            || state.notes_peek_open
             || state.calendar_prompt.is_some()
             || state.end_prompt.is_some()
             || state.call_end_prompt.is_some()
@@ -1436,6 +1437,143 @@ mod tests {
         assert_eq!(
             Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Off),
             Mode::Hidden
+        );
+    }
+
+    #[test]
+    fn dock_notes_peek_expands_and_restores_companion_window_height() {
+        let mut engine = Engine::live();
+        engine
+            .update_notes("Fictional talking point for the garden tour.".into())
+            .unwrap();
+        engine.start().unwrap();
+        engine.advance(2_000);
+
+        // Resting live bar: compact 320x76.
+        let resting = engine.cue_snapshot();
+        assert!(resting.has_prepared_notes);
+        assert!(!resting.notes_peek_open);
+        assert_eq!(
+            Mode::for_snapshot(&resting, MicrophoneStatus::Listening),
+            Mode::Compact
+        );
+        let compact_frame = frame(
+            (0, 0),
+            (1440, 900),
+            1.0,
+            Mode::Compact,
+            CompanionPosition::BottomRight,
+            QuestionSize::Standard,
+        );
+        assert_eq!((compact_frame.width, compact_frame.height), (320, 76));
+
+        // Opening peek expands to Question height (232 standard / 276 large) anchored at bottom.
+        engine.set_companion_notes_peek(true).unwrap();
+        let open_snap = engine.cue_snapshot();
+        assert!(open_snap.notes_peek_open);
+        assert_eq!(
+            Mode::for_snapshot(&open_snap, MicrophoneStatus::Listening),
+            Mode::Question
+        );
+        let standard_frame = frame(
+            (0, 0),
+            (1440, 900),
+            1.0,
+            Mode::Question,
+            CompanionPosition::BottomRight,
+            QuestionSize::Standard,
+        );
+        let large_frame = frame(
+            (0, 0),
+            (1440, 900),
+            1.0,
+            Mode::Question,
+            CompanionPosition::BottomRight,
+            QuestionSize::Large,
+        );
+        assert_eq!((standard_frame.width, standard_frame.height), (320, 232));
+        assert_eq!((large_frame.width, large_frame.height), (320, 276));
+        assert_eq!(
+            standard_frame.y + standard_frame.height as i32,
+            compact_frame.y + compact_frame.height as i32
+        );
+
+        // Closing peek restores Compact height.
+        engine.set_companion_notes_peek(false).unwrap();
+        assert_eq!(
+            Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Listening),
+            Mode::Compact
+        );
+
+        // New cue closes peek; dismissing the cue restores Compact height.
+        engine.set_companion_notes_peek(true).unwrap();
+        let session = engine.session();
+        engine
+            .ingest(
+                session,
+                crate::engine::Segment {
+                    id: "l1".into(),
+                    at_ms: 2_000,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "Someone should send the checklist.".into(),
+                },
+            )
+            .unwrap();
+        let cue_snap = engine.cue_snapshot();
+        assert!(!cue_snap.notes_peek_open);
+        assert!(cue_snap.cue.is_some());
+        assert_eq!(
+            Mode::for_snapshot(&cue_snap, MicrophoneStatus::Listening),
+            Mode::Question
+        );
+        let cue_id = cue_snap.cue.unwrap().id;
+        engine
+            .respond(&cue_id, crate::engine::Response::Dismiss)
+            .unwrap();
+        assert_eq!(
+            Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Listening),
+            Mode::Compact
+        );
+
+        // Hide companion closes peek so showing it again restores Compact height.
+        engine.set_companion_notes_peek(true).unwrap();
+        engine.set_overlay(false);
+        assert_eq!(
+            Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Listening),
+            Mode::Hidden
+        );
+        engine.set_overlay(true);
+        assert!(!engine.cue_snapshot().notes_peek_open);
+        assert_eq!(
+            Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Listening),
+            Mode::Compact
+        );
+
+        // Stop live session closes peek immediately and restores Compact -> Hidden.
+        engine.set_companion_notes_peek(true).unwrap();
+        engine.begin_live_stop();
+        assert!(!engine.cue_snapshot().notes_peek_open);
+        assert_eq!(
+            Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Stopping),
+            Mode::Compact
+        );
+        engine.end();
+        assert_eq!(
+            Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Off),
+            Mode::Hidden
+        );
+
+        // Session replacement starts with peek closed in Compact mode.
+        let mut replacement = Engine::live();
+        replacement
+            .update_notes("Fictional talking point for the garden tour.".into())
+            .unwrap();
+        replacement.start().unwrap();
+        assert!(!replacement.cue_snapshot().notes_peek_open);
+        assert_eq!(
+            Mode::for_snapshot(&replacement.cue_snapshot(), MicrophoneStatus::Listening),
+            Mode::Compact
         );
     }
 }

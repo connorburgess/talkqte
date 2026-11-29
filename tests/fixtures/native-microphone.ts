@@ -16,7 +16,12 @@ import type {
   DictationSnapshot,
   DictationTarget,
 } from '../../src/lib/dictation';
-import type { Commands, LiveStatus, Snapshot } from '../../src/lib/types';
+import type {
+  Commands,
+  DockPreparedNotes,
+  LiveStatus,
+  Snapshot,
+} from '../../src/lib/types';
 import type {
   AvailableUpdate,
   UpdateHoldReason,
@@ -432,11 +437,66 @@ async function sendDictation(value: Partial<DictationSnapshot>) {
 // Stands in for the Rust live session: no device, stream, or transcription.
 /** Counts sessions, as Rust's session number does, for kept meetings. */
 let historySession = 0;
+let storedPreparedNotes: DockPreparedNotes | null = null;
+let notesPeekOpen = false;
+let notesPeekCueId: string | null = null;
+
+function hasPreparedContent(prepared: DockPreparedNotes | null): boolean {
+  if (!prepared) return false;
+  const hasNotes = prepared.notes.trim().length > 0;
+  const hasFocus = (prepared.focus ?? []).some(
+    (line) => line.trim().length > 0,
+  );
+  const hasPrior = (prepared.priorNotes ?? []).some(
+    (item) => item.title.trim().length > 0 || item.excerpt.trim().length > 0,
+  );
+  return hasNotes || hasFocus || hasPrior;
+}
+
+function projectCueSnapshot(base: Snapshot): Snapshot {
+  const liveRunning = !!base.live && base.status === 'running';
+  const hasPrepared = liveRunning && hasPreparedContent(storedPreparedNotes);
+  if (notesPeekOpen) {
+    const currentCueId = base.cue?.id ?? null;
+    const newCueArrived =
+      currentCueId !== null && currentCueId !== notesPeekCueId;
+    if (
+      !base.overlayEnabled ||
+      !hasPrepared ||
+      !!base.callEndPrompt ||
+      newCueArrived
+    ) {
+      notesPeekOpen = false;
+      notesPeekCueId = null;
+    } else if (currentCueId === null) {
+      notesPeekCueId = null;
+    }
+  }
+  const cueSnapshot: Snapshot = structuredClone(base);
+  if (hasPrepared) cueSnapshot.hasPreparedNotes = true;
+  else delete cueSnapshot.hasPreparedNotes;
+  if (notesPeekOpen && hasPrepared && storedPreparedNotes) {
+    cueSnapshot.notesPeekOpen = true;
+    cueSnapshot.preparedNotes = structuredClone(storedPreparedNotes);
+  } else {
+    delete cueSnapshot.notesPeekOpen;
+    delete cueSnapshot.preparedNotes;
+  }
+  return cueSnapshot;
+}
+
 async function publish(value: Partial<Snapshot>, forceSave = false) {
   const wasRunning = session?.status === 'running';
+  if ('preparedNotes' in value) {
+    storedPreparedNotes = value.preparedNotes
+      ? structuredClone(value.preparedNotes)
+      : null;
+  }
   if (value.status === 'running' && session?.status !== 'running') {
     historySession += 1;
     historyFixture.clearEndPrompt();
+    notesPeekOpen = false;
+    notesPeekCueId = null;
   }
   const next: Snapshot = {
     ...session,
@@ -444,6 +504,9 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     revision: Math.max(session.revision, 1_000) + 1,
     session: String(historySession),
   };
+  delete next.hasPreparedNotes;
+  delete next.notesPeekOpen;
+  delete next.preparedNotes;
   let historyChanged = false;
   if (value.status === 'running') {
     delete next.endPrompt;
@@ -464,8 +527,9 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     historyChanged = ended.changed;
   }
   session = next;
+  const cuePayload = projectCueSnapshot(session);
   await emit('session:changed', session);
-  await emit('cue:changed', session);
+  await emit('cue:changed', cuePayload);
   if (historyChanged) await emit('meeting-history:changed');
   const hold = currentUpdateHold();
   if (hold !== lastEmittedUpdateHold) {
@@ -693,7 +757,46 @@ mockIPC(
         return;
       }
       case 'snapshot':
-        return structuredClone(session);
+        return new URLSearchParams(location.search).get('window') === 'cue'
+          ? projectCueSnapshot(session)
+          : structuredClone(session);
+      case 'set_companion_notes_peek': {
+        const { open } = args as Commands['set_companion_notes_peek'];
+        if (!open) {
+          if (notesPeekOpen) {
+            notesPeekOpen = false;
+            notesPeekCueId = null;
+            await publish({});
+          }
+          return;
+        }
+        if (!session.overlayEnabled) {
+          throw new Error(
+            'Show the companion in Settings before peeking prepared notes.',
+          );
+        }
+        if (!session.live || session.status !== 'running') {
+          throw new Error(
+            'Prepared-notes peek is available only during a live session.',
+          );
+        }
+        if (session.callEndPrompt) {
+          throw new Error(
+            'Answer the call-ended prompt before peeking prepared notes.',
+          );
+        }
+        if (!hasPreparedContent(storedPreparedNotes)) {
+          throw new Error(
+            'Add notes, focus lines, or prior notes before peeking.',
+          );
+        }
+        if (!notesPeekOpen) {
+          notesPeekOpen = true;
+          notesPeekCueId = session.cue?.id ?? null;
+          await publish({});
+        }
+        return;
+      }
       case 'build_info': {
         const mode = new URLSearchParams(location.search).get('build-info');
         if (mode === 'error') throw new Error('Build identity unavailable.');
@@ -1442,6 +1545,9 @@ declare global {
       /** Lab recordings replay a whole session state at its own times. */
       publish: typeof publish;
       setCue: (cue: Snapshot['cue']) => Promise<void>;
+      setPreparedNotes: (
+        preparedNotes: Snapshot['preparedNotes'],
+      ) => Promise<void>;
       setQuestionSize: (size: Snapshot['questionSize']) => Promise<void>;
       /** The edge the native companion window keeps when it grows. */
       anchor: (edge: 'top' | 'bottom') => Promise<void>;
@@ -1594,6 +1700,7 @@ window.liveTest = {
   say,
   publish,
   setCue: (cue) => publish({ cue }),
+  setPreparedNotes: (preparedNotes) => publish({ preparedNotes }),
   setQuestionSize: (questionSize) => publish({ questionSize }),
   anchor: (edge) => {
     companionEdge = edge;

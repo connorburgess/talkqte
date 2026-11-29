@@ -161,12 +161,12 @@ test('Transcript and Ask cross-link cleanly, highlight cited lines, and Settings
     page.getByRole('button', { name: 'Export Markdown…', exact: true }),
   ).toBeEnabled();
 
-  // Grouped Settings keeps 5 clear sections and passes axe checks.
+  // Grouped Settings keeps 6 clear sections and passes axe checks.
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settingsNav = page.getByRole('navigation', {
     name: 'Settings sections',
   });
-  await expect(settingsNav.getByRole('link')).toHaveCount(5);
+  await expect(settingsNav.getByRole('link')).toHaveCount(6);
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .disableRules(['color-contrast'])

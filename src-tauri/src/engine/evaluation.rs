@@ -3,6 +3,8 @@
 use super::*;
 use crate::cue_evaluator::{Action, Decision, Failure, Provenance, Request, Source, Worker};
 
+mod outcomes;
+pub use outcomes::CueOutcomes;
 mod permission;
 mod projection;
 mod question_repeat;
@@ -360,6 +362,14 @@ impl Engine {
                 self.changed();
             }
         }
+        if matches!(status, EvaluationStatus::Unavailable(_)) {
+            self.cue_outcomes.last_issue = self.processing_issue();
+        }
+    }
+
+    fn block_evaluation(&mut self, failure: Failure) {
+        self.cue_outcomes.blocked = self.cue_outcomes.blocked.saturating_add(1);
+        self.fail_evaluation(failure);
     }
 
     fn fail_evaluation(&mut self, failure: Failure) {
@@ -406,6 +416,7 @@ impl Engine {
     }
 
     fn record_evaluation_outcome(&mut self, request: &Request, outcome: EvaluationOutcome) {
+        self.cue_outcomes.accept(outcome);
         self.set_evaluation_status(EvaluationStatus::Decided(outcome));
         self.evaluation.as_mut().unwrap().outcome_at_ms =
             request.sources().iter().filter_map(source_time).max();
@@ -423,6 +434,7 @@ impl Engine {
             state.latest_speech_waiting = false;
             state.worker.cancel_pending();
             if let Some(pending) = state.pending.take() {
+                self.cue_outcomes.cancelled = self.cue_outcomes.cancelled.saturating_add(1);
                 // Drain the cancelled ticket without waiting for the adapter.
                 // Stop need not receive another clock tick to release the
                 // caller's copies of the request and its source text.
@@ -679,6 +691,7 @@ impl Engine {
             return;
         }
         if self.model_calls_exhausted() {
+            self.cue_outcomes.blocked = self.cue_outcomes.blocked.saturating_add(1);
             self.revoke_processing();
             let issue = if self.is_own_key() {
                 EvaluationIssue::RequestLimit
@@ -698,7 +711,7 @@ impl Engine {
         let request = match self.evaluation_request() {
             Ok(request) => request,
             Err(error) => {
-                self.fail_evaluation(error);
+                self.block_evaluation(error);
                 return;
             }
         };
@@ -707,6 +720,7 @@ impl Engine {
         if let Some(request) = request {
             match state.worker.submit(request.clone()) {
                 Ok(()) => {
+                    self.cue_outcomes.dispatched = self.cue_outcomes.dispatched.saturating_add(1);
                     state.last_dispatch_ms = Some(now);
                     state.requests_sent += 1;
                     let number = state.requests_sent;
@@ -745,7 +759,7 @@ impl Engine {
                     self.set_evaluation_status(EvaluationStatus::Pending);
                 }
                 Err(Failure::Busy) => state.latest_speech_waiting = true,
-                Err(error) => self.fail_evaluation(error),
+                Err(error) => self.block_evaluation(error),
             }
         }
     }
@@ -843,6 +857,7 @@ impl Engine {
             };
             let settlement = link.settle(&submitted.request, verdict);
             if let Err(failure) = result.as_ref() {
+                self.cue_outcomes.finish_error(*failure);
                 self.record_result(&submitted, &result, true, late.as_ref(), None);
                 match settlement {
                     // The link retired only this request: a recorded "no
@@ -867,9 +882,15 @@ impl Engine {
                 return;
             }
             if let Err(failure) = settlement {
+                self.cue_outcomes.finish_error(failure);
                 self.fail_evaluation(failure);
                 return;
             }
+        }
+        if !applies {
+            self.cue_outcomes.stale = self.cue_outcomes.stale.saturating_add(1);
+        } else if let Err(failure) = &result {
+            self.cue_outcomes.finish_error(*failure);
         }
         self.record_result(&submitted, &result, applies, late.as_ref(), lag.as_ref());
         if !applies
@@ -989,6 +1010,17 @@ impl Engine {
     }
 
     fn apply_evaluation(&mut self, request: &Request, decision: Decision, number: u64) {
+        if !self.apply_evaluation_inner(request, decision, number) {
+            self.cue_outcomes.suppressed = self.cue_outcomes.suppressed.saturating_add(1);
+        }
+    }
+
+    fn apply_evaluation_inner(
+        &mut self,
+        request: &Request,
+        decision: Decision,
+        number: u64,
+    ) -> bool {
         // A reply in time ends any run of timeouts.
         if let Some(state) = &mut self.evaluation {
             state.timeouts_in_row = 0;
@@ -1003,7 +1035,7 @@ impl Engine {
             .cloned()
             .collect();
         let Some(first) = cited.first() else {
-            return;
+            return false;
         };
         if decision.action != Action::Quiet
             && !cited.iter().filter_map(source_time).any(|at_ms| {
@@ -1017,16 +1049,16 @@ impl Engine {
             if decision.action == Action::Show {
                 self.drop_show(number, "stale");
             }
-            return;
+            return false;
         }
         match decision.action {
             Action::Quiet => {
                 self.record_evaluation_outcome(request, EvaluationOutcome::Quiet);
-                return;
+                return true;
             }
             Action::Show => {
                 let Some(question) = decision.cue else {
-                    return;
+                    return false;
                 };
                 let at_ms = cited.iter().filter_map(source_time).max().unwrap_or(0);
                 let now = self.state.elapsed_ms;
@@ -1076,7 +1108,7 @@ impl Engine {
                 };
                 if let Some(reason) = dropped {
                     self.drop_show(number, reason);
-                    return;
+                    return false;
                 }
                 // Do not grant a fresh 18 seconds to a late response.
                 self.cue_deadline = at_ms.saturating_add(CUE_MS);
@@ -1131,16 +1163,16 @@ impl Engine {
             }
             Action::Resolved | Action::Withdraw => {
                 let Some(cue) = &mut self.state.cue else {
-                    return;
+                    return false;
                 };
                 // The model may say a question asked of the user was
                 // answered, but not withdraw it: a topic change does not
                 // take back a question someone put to them.
                 if decision.action == Action::Withdraw && cue.kind == super::ASKED {
-                    return;
+                    return false;
                 }
                 if request.existing_cue().is_none_or(|old| old.id != cue.id) {
-                    return;
+                    return false;
                 }
                 if decision.action == Action::Resolved && cue.held {
                     // Keep the same words under the reader's eyes. Resolution
@@ -1186,6 +1218,7 @@ impl Engine {
             },
         );
         self.changed();
+        true
     }
 
     /// A model's `show` that is not displayed, with a fixed reason and no
@@ -1424,6 +1457,7 @@ mod lab_tests;
 mod tests {
     mod boundary_tests;
     mod history_tests;
+    mod outcomes_tests;
     mod usefulness_tests;
     use super::*;
     use crate::cue_evaluator::{Cancellation, Evaluator, Failure};

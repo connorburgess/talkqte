@@ -280,3 +280,7 @@ those interrupted multi-file operations, tested at each destructive boundary
 and across reopen, while preserving explicit deletion and newer-version
 protection. Synthetic failure injection does not establish filesystem or
 power-loss behavior on supported devices. No roadmap item is completed here.
+
+## Cue outcome metadata
+
+Newly kept meetings retain fixed-size, content-free [cue outcome counts](cue-outcome-diagnostics.md) from their ended engine session. Older meetings without this field remain unknown; no cues does not imply model quiet. This adds no transcript logging or provider transmission. Saved meeting details shows a readable Session cue outcomes summary with expandable counts. Old or malformed metadata is shown as unavailable, never quiet.

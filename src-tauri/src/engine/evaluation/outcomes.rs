@@ -1,0 +1,68 @@
+//! Session-owned, fixed-size diagnostics. No requests, text, source identifiers,
+//! credentials, provider responses, or wall-clock timestamps are retained here.
+use super::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CueOutcomes {
+    pub registered: bool,
+    /// Accepted by the worker, not proof of an HTTP request or provider billing.
+    pub dispatched: u64,
+    pub pending: u64,
+    pub quiet: u64,
+    pub shown: u64,
+    pub resolved: u64,
+    pub withdrawn: u64,
+    /// Valid current decision that the engine did not apply (e.g. repeat gate).
+    pub suppressed: u64,
+    pub stale: u64,
+    pub cancelled: u64,
+    pub errors: u64,
+    /// Failed before worker submission; separate from terminal request outcomes.
+    pub blocked: u64,
+    /// Last fixed stopping issue, retained through revoke and session end.
+    pub last_issue: Option<projection::Issue>,
+}
+
+impl CueOutcomes {
+    #[cfg(test)]
+    pub(super) fn accepted(&self) -> u64 {
+        self.quiet
+            .saturating_add(self.shown)
+            .saturating_add(self.resolved)
+            .saturating_add(self.withdrawn)
+    }
+
+    pub(super) fn accept(&mut self, outcome: EvaluationOutcome) {
+        let count = match outcome {
+            EvaluationOutcome::Quiet => &mut self.quiet,
+            EvaluationOutcome::Shown => &mut self.shown,
+            EvaluationOutcome::Resolved => &mut self.resolved,
+            EvaluationOutcome::Withdrawn => &mut self.withdrawn,
+        };
+        *count = count.saturating_add(1);
+    }
+
+    pub(super) fn finish_error(&mut self, failure: Failure) {
+        let count = match failure {
+            Failure::Cancelled | Failure::Busy => &mut self.cancelled,
+            Failure::Stale => &mut self.stale,
+            _ => &mut self.errors,
+        };
+        *count = count.saturating_add(1);
+    }
+}
+
+impl Engine {
+    pub fn cue_outcomes(&self) -> CueOutcomes {
+        let mut outcomes = self.cue_outcomes.clone();
+        outcomes.registered = self.evaluation.is_some();
+        outcomes.last_issue = outcomes.last_issue.or_else(|| self.processing_issue());
+        outcomes.pending = u64::from(
+            self.evaluation
+                .as_ref()
+                .is_some_and(|s| s.pending.is_some()),
+        );
+        outcomes
+    }
+}

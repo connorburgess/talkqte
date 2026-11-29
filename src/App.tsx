@@ -36,6 +36,10 @@ import {
 
 import { CueCard, cueAnnouncement } from './components/Question';
 import {
+  DockNotesPeek,
+  hasDockPreparedNotes,
+} from './components/DockNotesPeek';
+import {
   ProcessingControl,
   processingIssueText,
 } from './components/ProcessingControl';
@@ -52,6 +56,8 @@ import {
   type GroupableLine,
 } from './lib/transcriptTurns';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
+import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
+import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { BuildVersion } from './components/BuildVersion';
@@ -267,7 +273,47 @@ function FloatingQuestion() {
   // other controls are enabled again, focus goes to the first of them, but
   // only if it was dropped; never from another control or application.
   const dismissed = useRef(false);
+  const peekButtonRef = useRef<HTMLButtonElement>(null);
+  const restorePeekFocus = useRef(false);
+  const prevShowNotesPeek = useRef(false);
   const cueId = state?.cue?.id;
+  const hasPreparedNotes =
+    live &&
+    (Boolean(state?.hasPreparedNotes) ||
+      hasDockPreparedNotes(state?.preparedNotes ?? null));
+  const showNotesPeek =
+    Boolean(state?.notesPeekOpen) &&
+    live &&
+    hasDockPreparedNotes(state?.preparedNotes ?? null) &&
+    !state?.callEndPrompt &&
+    !!active;
+  const densePeekBar =
+    hasPreparedNotes && (state?.model === 'on' || state?.model === 'sending');
+  const setNotesPeek = (open: boolean, restoreFocus = false) => {
+    if (!open && restoreFocus) {
+      restorePeekFocus.current = true;
+    }
+    void run(() => bridge.command('set_companion_notes_peek', { open }));
+  };
+  useEffect(() => {
+    const wasOpen = prevShowNotesPeek.current;
+    prevShowNotesPeek.current = showNotesPeek;
+    if (wasOpen && !showNotesPeek && restorePeekFocus.current) {
+      restorePeekFocus.current = false;
+      requestAnimationFrame(() => {
+        if (
+          document.hasFocus() &&
+          (document.activeElement === document.body ||
+            !document.activeElement ||
+            document.activeElement.closest('#dock-notes-peek'))
+        ) {
+          peekButtonRef.current?.focus();
+        }
+      });
+    } else if (!showNotesPeek && !busy) {
+      restorePeekFocus.current = false;
+    }
+  }, [showNotesPeek, busy]);
   useEffect(() => {
     if (!dismissed.current || busy) return;
     dismissed.current = false;
@@ -291,7 +337,10 @@ function FloatingQuestion() {
           <>
             {/* The bar is the handle: the native window follows a drag on
                 it or on its text, and remembers where it was put. */}
-            <header className="companion-bar" data-tauri-drag-region>
+            <header
+              className={`companion-bar${densePeekBar ? ' has-peek-dense' : ''}`}
+              data-tauri-drag-region
+            >
               <div className="companion-status" data-tauri-drag-region>
                 {/* What is being captured, as a glyph with a dot while it
                     is on. Nothing here when nothing is captured. */}
@@ -486,6 +535,27 @@ function FloatingQuestion() {
                   <Square size={14} aria-hidden="true" />
                 </button>
               ) : null}
+              {hasPreparedNotes && (
+                <button
+                  ref={peekButtonRef}
+                  type="button"
+                  className={`companion-control${
+                    showNotesPeek ? ' is-active' : ''
+                  }`}
+                  aria-label="Prepared notes"
+                  aria-expanded={showNotesPeek}
+                  aria-controls={showNotesPeek ? 'dock-notes-peek' : undefined}
+                  title={
+                    showNotesPeek
+                      ? 'Close prepared notes'
+                      : 'Peek prepared notes (local only; never sent to providers)'
+                  }
+                  disabled={busy}
+                  onClick={() => setNotesPeek(!showNotesPeek, showNotesPeek)}
+                >
+                  <FileText size={16} aria-hidden="true" />
+                </button>
+              )}
               {state?.live && (
                 <button
                   type="button"
@@ -526,6 +596,14 @@ function FloatingQuestion() {
                       }),
                     )
                   }
+                />
+              ) : showNotesPeek && state.preparedNotes ? (
+                <DockNotesPeek
+                  preparedNotes={state.preparedNotes}
+                  size={state.questionSize}
+                  hasLiveCue={!!state.cue}
+                  onClose={() => setNotesPeek(false, true)}
+                  onShowLiveCue={() => setNotesPeek(false, true)}
                 />
               ) : (
                 <CueCard
@@ -947,15 +1025,25 @@ function Notebook() {
   const [view, setView] = useState<'notebook' | 'meetings' | 'settings'>(
     'notebook',
   );
+  const [meetingsTab, setMeetingsTab] = useState<'saved' | 'imported'>('saved');
   const [settingsSection, setSettingsSection] = useState<
-    'providers' | 'cues' | 'capture' | 'meetings' | 'privacy'
+    'providers' | 'cues' | 'capture' | 'meetings' | 'integrations' | 'privacy'
   >('providers');
   const openSettingsSection = (
     section:
-      'providers' | 'cues' | 'capture' | 'meetings' | 'privacy' = 'providers',
+      | 'providers'
+      | 'cues'
+      | 'capture'
+      | 'meetings'
+      | 'integrations'
+      | 'privacy' = 'providers',
   ) => {
     setSettingsSection(section);
     setView('settings');
+  };
+  const openImportedContext = () => {
+    setMeetingsTab('imported');
+    setView('meetings');
   };
   const openCalendarSettingsSection = () => {
     openSettingsSection('capture');
@@ -984,6 +1072,8 @@ function Notebook() {
           setView('settings');
         }
       } else if (hash === '#settings-meetings') setSettingsSection('meetings');
+      else if (hash === '#settings-integrations')
+        setSettingsSection('integrations');
       else if (hash === '#settings-privacy') setSettingsSection('privacy');
     };
     applyHash();
@@ -3491,7 +3581,11 @@ function Notebook() {
                   onError={setError}
                   onNotice={setNotice}
                   onGranola={granolaChanged}
-                  onOpenMeetings={() => setView('meetings')}
+                  onOpenMeetings={() => {
+                    setMeetingsTab('saved');
+                    setView('meetings');
+                  }}
+                  onOpenImportedContext={openImportedContext}
                   onOpenSettings={() => openSettingsSection('meetings')}
                 />
               </div>
@@ -3513,10 +3607,35 @@ function Notebook() {
 
         {view === 'meetings' && (
           <div className="secondary-page history-page">
-            <MeetingHistory
-              refreshKey={historyRevision}
-              openRequest={openMeetingRequest}
-            />
+            <nav className="ci-subtabs" aria-label="Meetings views">
+              <button
+                type="button"
+                className={`ci-subtab${meetingsTab === 'saved' ? ' is-active' : ''}`}
+                aria-current={meetingsTab === 'saved' ? 'page' : undefined}
+                onClick={() => setMeetingsTab('saved')}
+              >
+                Saved meetings
+              </button>
+              <button
+                type="button"
+                className={`ci-subtab${meetingsTab === 'imported' ? ' is-active' : ''}`}
+                aria-current={meetingsTab === 'imported' ? 'page' : undefined}
+                onClick={() => setMeetingsTab('imported')}
+              >
+                Imported context
+              </button>
+            </nav>
+            <hr className="ci-rule" />
+            {meetingsTab === 'saved' ? (
+              <MeetingHistory
+                refreshKey={historyRevision}
+                openRequest={openMeetingRequest}
+              />
+            ) : (
+              <ImportedContextView
+                onOpenIntegrations={() => openSettingsSection('integrations')}
+              />
+            )}
           </div>
         )}
 
@@ -3531,6 +3650,7 @@ function Notebook() {
                     ['cues', 'Cues & companion'],
                     ['capture', 'Capture & prompts'],
                     ['meetings', 'Meetings & storage'],
+                    ['integrations', 'Integrations'],
                     ['privacy', 'Privacy & setup'],
                   ] as const
                 ).map(([sectionId, label]) => (
@@ -3868,6 +3988,23 @@ function Notebook() {
                   }
                   setSettingsEpoch((epoch) => epoch + 1);
                 }}
+              />
+            </div>
+
+            <div
+              className="settings-group"
+              id="settings-integrations"
+              hidden={settingsSection !== 'integrations'}
+            >
+              <h2
+                id="settings-group-integrations"
+                className="settings-group-heading"
+              >
+                Integrations
+              </h2>
+              <IntegrationsSettingsSection
+                key={`integrations-${settingsEpoch}`}
+                onOpenImportedContext={openImportedContext}
               />
             </div>
 

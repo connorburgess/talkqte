@@ -42,6 +42,7 @@ import {
 import { clockTime } from '../lib/types';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
+import { SessionCueOutcomes } from './SessionCueOutcomes';
 import { SpeakerChip } from './SpeakerChip';
 import {
   formatTurnTime,
@@ -782,6 +783,12 @@ export function MeetingHistory({
             </ul>
           )}
         </section>
+
+        <SessionCueOutcomes
+          value={selected.cueOutcomes}
+          saved
+          headingLevel={2}
+        />
 
         <SavedMeetingAsk
           meeting={selected}

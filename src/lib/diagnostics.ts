@@ -5,6 +5,11 @@
 // device names, file paths, or keys. Nothing is sent or stored; the person
 // reads it, then copies it.
 import type { Snapshot } from './types';
+import {
+  currentCueOutcomes,
+  cueOutcomeCounts,
+  cueOutcomeMessage,
+} from './cueOutcomes';
 import type { ProcessingSnapshot } from './processing';
 import type { MicrophoneSnapshot } from './microphone';
 import type {
@@ -167,5 +172,19 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     ['Estimated cue spend (USD)', spend],
     ['Meeting notes', code(session?.meetingNotes)],
   ];
+  const outcomes = input.desktop
+    ? currentCueOutcomes(session, processing)
+    : null;
+  lines.push(['Session cue outcomes', cueOutcomeMessage(outcomes)]);
+  if (outcomes) {
+    lines.push([
+      'Outcome count basis',
+      'worker tickets, not HTTP requests or billing',
+    ]);
+    lines.push(['Model cue processor registered', flag(outcomes.registered)]);
+    for (const [key, label] of cueOutcomeCounts)
+      lines.push([label, String(outcomes[key])]);
+    lines.push(['Last session stopping issue', outcomes.lastIssue ?? '-']);
+  }
   return lines.map(([name, value]) => `${name}: ${value}`).join('\n');
 }

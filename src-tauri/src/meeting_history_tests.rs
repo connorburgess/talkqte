@@ -34,6 +34,7 @@ impl Drop for Folder {
 
 fn content(started_at_ms: u64, line: &str) -> Content {
     Content {
+        cue_outcomes: None,
         started_at_ms,
         duration_ms: 1_800_000,
         sources: Sources::Microphone,

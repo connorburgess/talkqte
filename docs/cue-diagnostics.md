@@ -3,7 +3,7 @@
 An empty saved cue list does not establish that the model chose quiet. It can
 also mean no evaluated processing was enabled, permission was absent or revoked,
 a request failed, or a proposed cue did not pass the timing/source/display gates.
-Saved meetings do not retain evaluation outcome counts.
+Newly saved meetings retain a [content-free session outcome summary](cue-outcome-diagnostics.md) in native metadata. Older meetings without it remain unknown. Saved meeting details shows this summary independently of current-session diagnostics.
 
 Before restarting or starting another session, open **Settings → Privacy &
 setup → Diagnostics → Show diagnostics**. Review the report before copying it.
@@ -13,8 +13,11 @@ credentials. Showing this report does not test a key or call a model.
 Useful fields include Cue processor, Cue processing, Cue processing approved,
 Cue processing stopped, Cues paused, Sensitivity, Companion shown, Cue requests
 and estimated cue spend. A stopped issue is different from a quiet decision.
-The live processing panel may show the latest quiet decision; it does not
-provide a session-wide history of those decisions.
+The live processing panel may show the latest quiet decision. **Show diagnostics**
+also shows a session-wide outcome summary when the processing and session tokens
+match. **Review outcome counts** separates quiet decisions, accepted model cues,
+gated/outdated/cancelled work, failures and pre-queue blocks. **Refresh** takes a
+new snapshot; an unavailable summary never means zero or quiet.
 
 The native usage counter is process-local and survives Stop until another
 connection replaces it or the process exits. It has no session identifier.
@@ -66,9 +69,9 @@ read it. Never include free-text fields in an aggregate report.
 
 ## Remaining acceptance
 
-Session-bound cumulative evaluation/quiet/failure/drop counters are not yet
-retained with kept meetings. A future bounded diagnostic summary needs fictional
-coverage for quiet, invalid replies, transport failures, gated proposals, Stop,
-replacement sessions and redaction. The current report guard does not add those
-counters or establish live model quality. Investigate the actual route and safe
+The session-owned native summary retains dispatch, quiet, failure and retired/gated
+outcomes with newly kept meetings, with fictional lifecycle and redaction coverage.
+The current report guard remains unchanged. The UI renders a separate allowlisted
+session summary; neither this summary nor the usage guard establishes live model
+quality. Consented exact-session native acceptance is still needed. Investigate the actual route and safe
 counts before changing policy, scope, settings or provider behavior.
