@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session cue outcomes · TalkQTE</title>
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link
+      rel="stylesheet"
+      href="../../src/components/session-cue-outcomes.css"
+    />
+    <style>
+      body {
+        padding: 24px;
+      }
+      .specimens {
+        max-width: 960px;
+        margin: auto;
+      }
+      .specimen {
+        margin-block: 32px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+      }
+      .specimen > h2 {
+        font-size: 16px;
+        color: var(--muted);
+      }
+      h1 {
+        margin-block: 20px;
+      }
+      p {
+        max-width: 70ch;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="specimens">
+      <a href="index.html">Back to specimens</a>
+      <h1>Session cue outcomes</h1>
+      <p>
+        Built React surface represented here with fictional static states.
+        Settings diagnostics reads matching session metadata; saved details
+        reads only that saved record. Older, mismatched or malformed metadata
+        remains unknown. No provider or native acceptance is implied.
+      </p>
+      <article class="specimen">
+        <h2>Unknown history</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-0">
+          <h3 id="case-0">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            Outcome details are unavailable for this meeting.
+          </p>
+          <p class="small muted">
+            Older builds may not retain these details. An empty cue list does
+            not mean the model chose quiet.
+          </p>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>No processor</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-1">
+          <h3 id="case-1">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            No model cue processor was registered for this session.
+          </p>
+          <p class="small muted"></p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>No dispatch</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-2">
+          <h3 id="case-2">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            No cue requests were queued for evaluation.
+          </p>
+          <p class="small muted">
+            This does not identify why no request was queued. Processing
+            permission and eligible speech are separate requirements.
+          </p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Quiet</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-3">
+          <h3 id="case-3">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            The model chose quiet for every evaluated request.
+          </p>
+          <p class="small muted"></p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>3</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>3</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Failure with quiet</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-4">
+          <h3 id="case-4">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            Some cue requests failed. Other outcomes are listed below.
+          </p>
+          <p class="small muted">
+            Last stopping issue: The reply did not pass validation.
+          </p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>2</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Gated or retired</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-5">
+          <h3 id="case-5">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            Requests were gated or retired without a displayed model cue.
+          </p>
+          <p class="small muted"></p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>3</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Awaiting outcome</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-6">
+          <h3 id="case-6">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            A cue request is still awaiting an outcome.
+          </p>
+          <p class="small muted"></p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Accepted cue</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-7">
+          <h3 id="case-7">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            The engine accepted model cues for display.
+          </p>
+          <p class="small muted"></p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>2</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Blocked</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-8">
+          <h3 id="case-8">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            Processing was blocked before a cue request could be queued.
+          </p>
+          <p class="small muted">
+            Last stopping issue: The session request limit was reached.
+          </p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>1</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            For the session shown when you refreshed diagnostics. Queued
+            requests are not a bill or proof of a provider call. Accepted cues
+            do not establish that they were seen or useful.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Saved failure</h2>
+        <section class="session-cue-outcomes" aria-labelledby="case-9">
+          <h3 id="case-9">Session cue outcomes</h3>
+          <p class="session-cue-outcome-message">
+            Some cue requests failed. Other outcomes are listed below.
+          </p>
+          <p class="small muted">
+            Last stopping issue: The provider could not be reached.
+          </p>
+          <details class="session-cue-outcome-details" open>
+            <summary>Review outcome counts</summary>
+            <dl>
+              <div>
+                <dt>Queued for evaluation</dt>
+                <dd>2</dd>
+              </div>
+              <div>
+                <dt>Awaiting outcome</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Chose quiet</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Cues accepted for display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Resolved a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Withdrew a cue</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Gated before display</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Outdated results</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Cancelled requests</dt>
+                <dd>0</dd>
+              </div>
+              <div>
+                <dt>Failed requests</dt>
+                <dd>1</dd>
+              </div>
+              <div>
+                <dt>Blocked before queueing</dt>
+                <dd>0</dd>
+              </div>
+            </dl>
+          </details>
+          <p class="small muted">
+            Recorded with this saved meeting. Queued requests are not a bill or
+            proof of a provider call. Accepted cues do not establish that they
+            were seen or useful.
+          </p>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>

@@ -4,8 +4,9 @@ The native processing snapshot includes `outcomes`, a fixed-size, session-owned
 operational summary. Saved meetings created by this build also carry optional
 `cueOutcomes`. Older meetings and older/browser snapshots without this field
 have **unknown diagnostics**; an empty cue list never establishes a quiet model
-decision. This backend projection does not add a new screen or change the
-existing process-global provider usage display guard.
+decision. Diagnostics and saved meeting details present these counts in a readable summary,
+with expandable details. The existing process-global provider usage display guard
+remains separate and unchanged.
 
 - `registered`: whether this engine has an evaluator. Registration is not approval.
 - `dispatched`: requests accepted by the evaluator worker. This is not a count of
@@ -53,8 +54,14 @@ new-session reset, pause/end retention, pre-dispatch call limit, stale lab
 results, history compatibility and a content-free serialization allowlist.
 These are offline behavior checks, not live provider or native capture proof.
 
-Next acceptance: render these states through a separately reviewed diagnostic
-surface, then compare its exact session token and counts with a consented native
-run. Keep native permission/capture/Stop, provider credential behavior and human
+The UI rejects a mismatched current-session token, malformed/unsafe counts and
+unknown issue codes as unavailable. The report copies only the allowlisted counts
+and codes after review. It does not infer that worker dispatch reached a provider.
+The summary is a snapshot taken when diagnostics is shown/refreshed, not a live
+event stream. Saved details reads only the selected record; navigation cannot
+carry another record’s outcome into it.
+
+Next acceptance: compare the rendered exact-session token and counts with a
+consented native run. Keep native permission/capture/Stop, provider credential behavior and human
 cue-usefulness acceptance separate. No Sessionpipe or Antigravity integration is
 introduced by this projection.

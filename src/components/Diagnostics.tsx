@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
 import { desktop } from '../lib/bridge';
+import { currentCueOutcomes } from '../lib/cueOutcomes';
+import type { CueOutcomes } from '../lib/processing';
+import { SessionCueOutcomes } from './SessionCueOutcomes';
 import { diagnosticsReport, type DiagnosticsInput } from '../lib/diagnostics';
 import {
   cueUsage,
@@ -21,6 +24,7 @@ export function Diagnostics({
 }) {
   const [report, setReport] = useState<string | null>(null);
   const [said, setSaid] = useState('');
+  const [outcomes, setOutcomes] = useState<CueOutcomes | null>(null);
   const preview = useRef<HTMLPreElement>(null);
 
   const show = async () => {
@@ -32,9 +36,15 @@ export function Diagnostics({
       transcriptionLanguage().catch(() => null),
       providerPreferences().catch(() => null),
     ]);
+    const latest = current();
+    setOutcomes(
+      latest.desktop
+        ? currentCueOutcomes(latest.session, latest.processing)
+        : null,
+    );
     setReport(
       diagnosticsReport({
-        ...current(),
+        ...latest,
         keys,
         usage,
         transcriptionProvider: provider,
@@ -70,6 +80,7 @@ export function Diagnostics({
           </button>
         ) : (
           <>
+            <SessionCueOutcomes value={outcomes} />
             <pre
               ref={preview}
               className="diagnostics-report"

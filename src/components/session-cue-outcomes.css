@@ -1,0 +1,61 @@
+.session-cue-outcomes {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin-block: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.session-cue-outcomes h2,
+.session-cue-outcomes h3,
+.session-cue-outcomes p {
+  margin: 0;
+  max-width: 70ch;
+}
+.session-cue-outcomes h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.session-cue-outcome-message {
+  font-weight: 600;
+}
+.session-cue-outcome-details {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--band);
+  padding: 12px;
+}
+.session-cue-outcome-details summary {
+  cursor: pointer;
+  min-height: 24px;
+  color: var(--ink);
+}
+.session-cue-outcome-details summary:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
+}
+.session-cue-outcome-details dl {
+  display: grid;
+  gap: 10px 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 16px 0 0;
+}
+.session-cue-outcome-details dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.session-cue-outcome-details dt {
+  color: var(--muted);
+}
+.session-cue-outcome-details dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .session-cue-outcome-details dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
