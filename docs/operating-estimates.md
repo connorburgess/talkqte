@@ -1,25 +1,38 @@
 # Operating estimates
 
-Status: refreshed 27 November 2026 against merged main `a26d6ff`; historical artifact measurements retain their original dates. It separates what was measured from what is estimated or still unknown. It is planning input for the [product readiness plan](product-readiness.md#production-and-scaling-approach), not a budget or a commitment. Nothing here is a current call to download.
+Status: artifact evidence updated 30 November 2026 for the source delivered through PR #519; provider-price estimates retain their 27 November 2026 date and have not been rechecked in this update. Historical artifact measurements retain their original dates. It separates what was measured from what is estimated or still unknown. It is planning input for the [product readiness plan](product-readiness.md#production-and-scaling-approach), not a budget or a commitment. Nothing here is a current call to download.
 
 ## Measured
 
-Historical artifact measurements only; these are not current release sizes.
+### Current development artifact
+
+The [29 November unsigned hosted build](https://github.com/connorburgess/talkqte/actions/runs/46280205521) produced these arm64, release-profile packages for PR #519. Its manifest pins commit `88bd9ee4e184e15b412918c6f0030d7e19f88756`; its source tree `065055c25e1bd5d3682a2da53b91171183ed96a9` matches PR head `5b7d6de` and merged `d586b499`. The downloaded file sizes and SHA-256 checksums were verified again on 30 November.
+
+| Unsigned development package |      Bytes | Decimal MB |
+| ---------------------------- | ---------: | ---------: |
+| Disk image (`.dmg`)          | 10,508,509 |     10.509 |
+| Zip (`.zip`)                 |  8,569,113 |      8.569 |
+
+These are alternative packages of the same app, not two downloads a person needs. Both filenames explicitly say `unsigned-not-for-release`. They measure this development build only: no speech model is bundled or downloaded, and no Developer ID signature, notarization, universal/Intel build or public distribution readiness is established. Later features can change the sizes.
+
+### Historical measurements
+
+The following older artifacts are retained for comparison; they do not describe the current app.
 
 | Item                     | Size                            | How it was measured                                                                                                                       |
 | ------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | App bundle               | 15.3 MiB on disk, 4.7 MB zipped | `npm run tauri -- build --bundles app --features local-whisper`, ad-hoc signed, Apple silicon (arm64) only, compressed with `ditto -c -k` |
 | Speech model (`tiny.en`) | 77.7 MB (77,704,715 bytes)      | The pinned file in [model delivery](model-delivery.md); gzip shrinks it only to 70.5 MB, so compressing it for delivery saves little      |
 
-Derived from these: a first download is about 82 MB (4.7 MB app plus 77.7 MB model), and about 94 MB on disk once installed. At the time of that measurement, the model was optional and needed only for live sessions. Local transcription was removed on 16 November 2026, so the model and its bandwidth on this page no longer apply and the first download is the app alone. The app bundle above was measured with the former `local-whisper` feature; a build without it has not been measured for download size.
+Derived from these: a first download is about 82 MB (4.7 MB app plus 77.7 MB model), and about 94 MB on disk once installed. At the time of that measurement, the model was optional and needed only for live sessions. Local transcription was removed on 16 November 2026, so the model and its bandwidth on this page no longer apply and the first download is the app alone. The historical app bundle above used the former `local-whisper` feature; the current development packages measured above do not.
 
 A debug bundle without the speech feature or a Developer ID signature measured 46.0 MiB (48,270,947 bytes) on 13 November 2026 ([release path](release-path.md#what-the-debug-bundle-contains)); it is a development artifact, not a download size.
 
-A disk image, a universal build that also runs on Intel Macs, and a notarized build were not measured. A universal build carries a second copy of the executable, so expect a larger app download than the arm64 figure.
+A current unsigned arm64 disk image is measured above. A universal build that also runs on Intel Macs and a Developer ID signed/notarized build remain unmeasured. A universal build carries a second copy of the executable, so expect a larger app download than the arm64 figure.
 
 ## Release bandwidth assumptions
 
-There is no speech-model download in the current app. The former 82 MB first-install estimate and model-download scale table are retired, not current delivery forecasts. Current signed/notarized arm64, universal and disk-image sizes need a fresh measurement from the actual release candidate; neither historical bundle above substitutes for it.
+There is no speech-model download in the current app. The former 82 MB first-install estimate and model-download scale table are retired, not current delivery forecasts. Signed/notarized arm64 and universal package sizes still need measurement from the actual release candidate. The current unsigned arm64 measurements provide a development reference, not a signed-release forecast; neither the historical bundles nor the unsigned packages substitute for release-candidate evidence.
 
 For a measured artifact of `A` MB, `N` new installations and `U` full updates per existing installation, delivery is approximately `A × N` MB initially and `A × N × U` MB for those updates, before retries or mirrors. For illustration only, a hypothetical 50 MB artifact delivered to 1,000 people is 50 GB per full rollout (decimal units). This is arithmetic, not a measured package size or hosting bill. GitHub Releases remains the planned distribution path ([release path](release-path.md)); provider terms, current limits and actual traffic must be reviewed before a release or hosting commitment.
 
@@ -87,4 +100,4 @@ Record the evidence first, as the [product readiness plan](product-readiness.md#
 
 ## Follow-up
 
-- Measure the disk image, universal, and notarized builds when signing is decided; the [release path](release-path.md#remaining-steps-in-order) lists the steps that produce them.
+- Measure signed/notarized arm64 packages and universal builds when signing is decided; the [release path](release-path.md#remaining-steps-in-order) lists the steps that produce them.
