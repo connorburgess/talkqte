@@ -14,6 +14,12 @@ import {
   type CalendarPermissionStatus,
 } from '../lib/calendarAgenda';
 import { platformName, usePlatform } from '../lib/platform';
+import {
+  UNAVAILABLE_DIRECT_CALENDAR_STATUS,
+  type DirectCalendarProvider,
+  type DirectCalendarStatus,
+} from '../lib/directCalendar';
+import { DirectCalendarSettings } from './DirectCalendarSettings';
 
 export type { CalendarPermissionStatus };
 
@@ -64,16 +70,39 @@ function agendaStatusLabel(snapshot: CalendarAgendaSnapshot): string {
 }
 
 /** Settings → Capture & prompts:
- * 1) Pre-call dock prompts (calendar_settings / set_calendar_prompts), off by default.
- * 2) Separate Notebook Home Calendar agenda (calendar_agenda / set_calendar_agenda /
- *    set_included_calendars), also off by default. Reads Apple Calendar's local Mac
- *    cache only; never uploads calendar data or reads attendees. */
+ * 1) Direct Google Calendar & Microsoft Outlook connections (prominent, cross-platform,
+ *    multiple accounts, explicit calendar selection, read-only OAuth PKCE in Rust).
+ * 2) Optional Calendars on this Mac: pre-call dock prompts (calendar_settings /
+ *    set_calendar_prompts) and Notebook Apple Calendar agenda (calendar_agenda /
+ *    set_calendar_agenda / set_included_calendars), both off by default. */
 export function CalendarSettings({
   agendaSnapshot,
   onAgendaChange,
+  directStatus = UNAVAILABLE_DIRECT_CALENDAR_STATUS,
+  directBackendRegistered = false,
+  directBusyAccountId = null,
+  directActionError = '',
+  directSelectionSavedAccountId = null,
+  onConnectDirect,
+  onCancelDirectConnect,
+  onSelectDirectCalendars,
+  onSyncDirectAccount,
+  onSetDirectAutoSync,
+  onDisconnectDirectAccount,
 }: {
   agendaSnapshot?: CalendarAgendaSnapshot | null;
   onAgendaChange?: (next: CalendarAgendaSnapshot) => void;
+  directStatus?: DirectCalendarStatus;
+  directBackendRegistered?: boolean;
+  directBusyAccountId?: string | null;
+  directActionError?: string;
+  directSelectionSavedAccountId?: string | null;
+  onConnectDirect?: (provider: DirectCalendarProvider) => void;
+  onCancelDirectConnect?: () => void;
+  onSelectDirectCalendars?: (accountId: string, calendarIds: string[]) => void;
+  onSyncDirectAccount?: (accountId: string) => void;
+  onSetDirectAutoSync?: (accountId: string, enabled: boolean) => void;
+  onDisconnectDirectAccount?: (accountId: string) => void;
 }) {
   const [settings, setSettings] = useState<CalendarSettingsState | null>(null);
   const [localAgenda, setLocalAgenda] = useState<CalendarAgendaSnapshot | null>(
@@ -230,10 +259,33 @@ export function CalendarSettings({
 
   if (!desktop) return null;
 
+  const directSection = (
+    <DirectCalendarSettings
+      status={directStatus}
+      backendRegistered={directBackendRegistered}
+      busyAccountId={directBusyAccountId}
+      actionError={directActionError}
+      selectionSavedAccountId={directSelectionSavedAccountId}
+      onConnect={(provider) => onConnectDirect?.(provider)}
+      onCancelConnect={() => onCancelDirectConnect?.()}
+      onSelectCalendars={(accountId, calendarIds) =>
+        onSelectDirectCalendars?.(accountId, calendarIds)
+      }
+      onSyncAccount={(accountId) => onSyncDirectAccount?.(accountId)}
+      onSetAutoSync={(accountId, enabled) =>
+        onSetDirectAutoSync?.(accountId, enabled)
+      }
+      onDisconnectAccount={(accountId) =>
+        onDisconnectDirectAccount?.(accountId)
+      }
+    />
+  );
+
   if (platform && !platform.calendarPrompts) {
     const osName = platformName(platform);
     return (
       <>
+        {directSection}
         <section className="setting" aria-labelledby="calendar-prompts-setting">
           <div>
             <h2 id="calendar-prompts-setting">Calendar &amp; call prompts</h2>
@@ -270,14 +322,16 @@ export function CalendarSettings({
 
   return (
     <>
+      {directSection}
+
       <section className="setting" aria-labelledby="calendar-prompts-setting">
         <div>
           <h2 id="calendar-prompts-setting">Calendar &amp; call prompts</h2>
           <p>
-            Reads upcoming meeting titles and links locally from Apple Calendar
-            (which syncs Google Calendar, iCloud, and Outlook) within a few
-            minutes of start, and never uploads your calendar or reads
-            attendees.
+            Optional local Mac route. Reads upcoming meeting titles and links
+            locally from Apple Calendar (which syncs Google Calendar, iCloud,
+            and Outlook) within a few minutes of start, and never uploads your
+            calendar or reads attendees.
           </p>
           {settings && (
             <>
@@ -326,15 +380,15 @@ export function CalendarSettings({
               Notebook Calendar agenda
             </h2>
             <p>
-              Reads titles, times, and local calendar names from Apple
-              Calendar’s local Mac cache (yesterday through 14 days ahead;
-              bounded at up to 100 calendars, 10,000 scanned items, and 250
-              shown events). Google Calendar, iCloud, and Outlook appear only if
-              already synced in Apple Calendar. Never uploads your calendar or
-              reads attendees. Your chosen calendar filter IDs save locally in
-              Settings; preparing a meeting fills the editable session title
-              only (which can save to Meetings or Markdown export if you keep or
-              export that session).
+              Optional Calendars on this Mac route: reads titles, times, and
+              local calendar names from Apple Calendar’s local Mac cache
+              (yesterday through 14 days ahead; bounded at up to 100 calendars,
+              10,000 scanned items, and 250 shown events). Use Connected
+              calendars above for direct Google Calendar or Microsoft Outlook
+              accounts. Never uploads your calendar or reads attendees. Your
+              chosen calendar filter IDs save locally in Settings; preparing a
+              meeting fills the editable session title only (which can save to
+              Meetings or Markdown export if you keep or export that session).
             </p>
           </div>
           {agenda && agenda.permission === 'unavailable' ? (

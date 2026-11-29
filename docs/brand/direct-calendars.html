@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Direct Google Calendar &amp; Microsoft Outlook · TalkQTE Direction C
+    </title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      ul {
+        margin: 0;
+      }
+
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: var(--space-24);
+        display: grid;
+        gap: var(--space-24);
+      }
+
+      .spec-header {
+        display: grid;
+        gap: var(--space-8);
+        padding: var(--space-16) var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .spec-header-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-12);
+      }
+
+      .spec-header h1 {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.22;
+      }
+
+      .spec-header a {
+        color: var(--accent-ink);
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+      }
+
+      .spec-copy {
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 78ch;
+      }
+
+      .sheet {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .sheet-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+      }
+
+      .sheet h2 {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .sheet h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .sheet h4 {
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .dc-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        line-height: 1.35;
+      }
+
+      .dc-chip-band {
+        border-color: var(--line);
+        background: var(--band);
+        color: var(--muted);
+      }
+
+      .dc-chip-amber {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+        color: var(--accent-ink);
+      }
+
+      .dc-chip-danger {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .dc-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: var(--space-12);
+      }
+
+      .dc-card {
+        display: grid;
+        align-content: space-between;
+        gap: var(--space-12);
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .dc-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+      }
+
+      .dc-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .dc-mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .dc-note {
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .dc-note strong {
+        color: var(--ink);
+      }
+
+      .dc-banner {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        font-size: 13px;
+      }
+
+      .dc-banner.is-amber {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+      }
+
+      .dc-banner.is-danger {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .dc-banner-title {
+        font-weight: 600;
+      }
+
+      .btn-primary,
+      .btn-secondary,
+      .btn-danger {
+        min-height: 34px;
+        padding: 5px 12px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .btn-primary {
+        background: var(--btn-primary-bg);
+        border-color: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
+      }
+
+      .btn-secondary {
+        background: var(--paper);
+        color: var(--ink);
+      }
+
+      .btn-danger {
+        background: var(--paper);
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+
+      .btn-primary:disabled,
+      .btn-secondary:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .dc-mono {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .dc-cal-box {
+        display: grid;
+        gap: 8px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+      }
+
+      .dc-cal-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+
+      .dc-agenda-list {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+      }
+
+      .dc-agenda-row {
+        display: grid;
+        grid-template-columns: 112px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .dc-agenda-row.is-prepared {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+      }
+
+      .dc-agenda-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .dc-rule {
+        border: 0;
+        height: 1px;
+        background: var(--line);
+        margin: 0;
+      }
+
+      @media (max-width: 600px) {
+        .wrap {
+          padding: var(--space-12);
+        }
+        .sheet {
+          padding: var(--space-16);
+        }
+        .dc-agenda-row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="spec-header">
+        <div class="spec-header-top">
+          <h1>Direct Google Calendar &amp; Microsoft Outlook</h1>
+          <a href="index.html">Back to Direction C specimen index</a>
+        </div>
+        <p class="spec-copy">
+          Fictional Direction C specimen covering direct Google Calendar and
+          Microsoft Outlook connections, optional Calendars on this Mac,
+          multiple accounts, explicit calendar selection (up to 10 per account),
+          browser PKCE connect/cancel, merged Notebook Home agenda, and honest
+          unconfigured, stale/results-limited, reconnect-required, and
+          disconnect-failed states. Calendar access never starts capture or
+          shares data with AI cue models.
+        </p>
+      </header>
+
+      <!-- State 1: Unconfigured build + optional Calendars on this Mac -->
+      <section class="sheet" aria-labelledby="state-unconfigured">
+        <div class="sheet-head">
+          <h2 id="state-unconfigured">
+            1. Unconfigured build state &amp; optional Calendars on this Mac
+          </h2>
+          <span class="dc-chip dc-chip-band">Default safe state</span>
+        </div>
+        <p class="dc-note">
+          <strong>Read-only schedule metadata only.</strong> TalkQTE reads
+          upcoming titles, times, and recognized meeting links across a 31-day
+          window—never attendees or descriptions. Connecting a calendar never
+          starts audio capture or shares calendar data with AI cue models.
+        </p>
+        <div class="dc-grid">
+          <article class="dc-card">
+            <div class="dc-row">
+              <span class="dc-brand">
+                <span class="dc-mark" aria-hidden="true">G</span>
+                <h3>Google Calendar</h3>
+              </span>
+              <span class="dc-chip dc-chip-band">Not configured in build</span>
+            </div>
+            <p class="spec-copy">
+              Read-only calendars and verified account email (openid, email).
+              Never reads attendees, descriptions, or writes to your calendar.
+            </p>
+            <div>
+              <button type="button" class="btn-primary" disabled>
+                Connect Google Calendar
+              </button>
+            </div>
+            <p class="dc-mono">
+              Google Calendar sign-in is not configured in this build yet.
+            </p>
+          </article>
+
+          <article class="dc-card">
+            <div class="dc-row">
+              <span class="dc-brand">
+                <span class="dc-mark" aria-hidden="true">M</span>
+                <h3>Microsoft Outlook</h3>
+              </span>
+              <span class="dc-chip dc-chip-band">Not configured in build</span>
+            </div>
+            <p class="spec-copy">
+              Read-only calendars and verified account profile (User.Read).
+              Never reads attendees, descriptions, or writes to your calendar.
+            </p>
+            <div>
+              <button type="button" class="btn-primary" disabled>
+                Connect Microsoft Outlook
+              </button>
+            </div>
+            <p class="dc-mono">
+              Microsoft Outlook sign-in is not configured in this build yet.
+            </p>
+          </article>
+        </div>
+        <hr class="dc-rule" />
+        <div class="dc-note">
+          <strong>Optional Calendars on this Mac (Apple Calendar):</strong>
+          Remains available below as an optional local macOS cache route,
+          independent of direct Google and Microsoft sign-in.
+        </div>
+      </section>
+
+      <!-- State 2: Waiting for browser PKCE sign-in -->
+      <section class="sheet" aria-labelledby="state-connecting">
+        <div class="sheet-head">
+          <h2 id="state-connecting">2. Browser PKCE sign-in in progress</h2>
+          <span class="dc-chip dc-chip-amber">Waiting for browser</span>
+        </div>
+        <div class="dc-banner is-amber" role="status">
+          <div class="dc-row">
+            <div>
+              <p class="dc-banner-title">
+                Waiting for Google Calendar sign-in in your browser…
+              </p>
+              <p>
+                Complete read-only approval in your system browser, or cancel
+                here at any time. OAuth tokens remain in TalkQTE’s native
+                keychain and never enter the interface.
+              </p>
+            </div>
+            <button type="button" class="btn-secondary">Cancel sign-in</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- State 3: Multi-account connected + explicit selection + merged Notebook Home -->
+      <section class="sheet" aria-labelledby="state-connected">
+        <div class="sheet-head">
+          <h2 id="state-connected">
+            3. Multi-account connected, explicit selection &amp; merged agenda
+          </h2>
+          <span class="dc-chip">2 of 8 accounts</span>
+        </div>
+
+        <div class="dc-grid">
+          <article class="dc-card">
+            <div class="dc-row">
+              <div>
+                <span class="dc-chip dc-chip-band">Google Calendar</span>
+                <h3>alex@northwind.example</h3>
+              </div>
+              <span class="dc-chip">Connected</span>
+            </div>
+            <p class="dc-mono">
+              Last synced 10:12 · 2 of 3 calendars selected (max 10) · Next sync
+              10:17
+            </p>
+            <div class="dc-cal-box">
+              <label class="dc-cal-item">
+                <input type="checkbox" checked disabled />
+                <span>
+                  Keep calendar synced automatically (every 5 min while open)
+                </span>
+              </label>
+              <p class="dc-mono">
+                Auto-sync on · next check at 10:17. Resets to off on app
+                restart; never starts capture or AI processing.
+              </p>
+            </div>
+            <div class="dc-cal-box">
+              <div class="dc-row">
+                <h4>Selected calendars</h4>
+                <span class="dc-mono">2 of 10 selected</span>
+              </div>
+              <label class="dc-cal-item">
+                <input type="checkbox" checked disabled />
+                <span>Primary</span>
+              </label>
+              <label class="dc-cal-item">
+                <input type="checkbox" checked disabled />
+                <span>Product Launches</span>
+              </label>
+              <label class="dc-cal-item">
+                <input type="checkbox" disabled />
+                <span>Team PTO</span>
+              </label>
+              <p class="dc-mono">
+                Selection saves locally without automatic network sync. Press
+                Sync now to refresh.
+              </p>
+            </div>
+            <div class="dc-row">
+              <button type="button" class="btn-secondary">Sync now</button>
+              <button type="button" class="btn-secondary">Disconnect…</button>
+            </div>
+          </article>
+
+          <article class="dc-card">
+            <div class="dc-row">
+              <div>
+                <span class="dc-chip dc-chip-band">Microsoft Outlook</span>
+                <h3>alex@solstice-ops.example</h3>
+              </div>
+              <span class="dc-chip">Connected</span>
+            </div>
+            <p class="dc-mono">
+              Last synced 10:14 · 2 of 3 calendars selected (max 10)
+            </p>
+            <div class="dc-cal-box">
+              <div class="dc-row">
+                <h4>Selected calendars</h4>
+                <span class="dc-mono">2 of 10 selected</span>
+              </div>
+              <label class="dc-cal-item">
+                <input type="checkbox" checked disabled />
+                <span>Calendar</span>
+              </label>
+              <label class="dc-cal-item">
+                <input type="checkbox" checked disabled />
+                <span>Board &amp; Reviews</span>
+              </label>
+              <label class="dc-cal-item">
+                <input type="checkbox" disabled />
+                <span>Travel</span>
+              </label>
+            </div>
+            <div class="dc-row">
+              <button type="button" class="btn-secondary">Sync now</button>
+              <button type="button" class="btn-secondary">Disconnect…</button>
+            </div>
+          </article>
+        </div>
+
+        <h3>Merged Notebook Home agenda (Today)</h3>
+        <ul class="dc-agenda-list">
+          <li class="dc-agenda-row is-prepared">
+            <span class="dc-mono">10:00 – 10:45</span>
+            <div>
+              <strong>Northwind Q4 launch readiness</strong>
+              <div class="dc-agenda-meta">
+                <span>Primary</span>
+                <span class="dc-chip dc-chip-band">Google</span>
+                <span class="dc-chip dc-chip-band">Video link</span>
+              </div>
+            </div>
+            <span class="dc-chip dc-chip-amber">Prepared</span>
+          </li>
+          <li class="dc-agenda-row">
+            <span class="dc-mono">14:30 – 15:15</span>
+            <div>
+              <strong>Solstice partner architecture review</strong>
+              <div class="dc-agenda-meta">
+                <span>Calendar</span>
+                <span class="dc-chip dc-chip-band">Outlook</span>
+                <span class="dc-chip dc-chip-band">Video link</span>
+              </div>
+            </div>
+            <span class="dc-mono">Prepare</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- State 4: Recovery states (stale + resultsLimited, reconnectRequired, disconnectFailed) -->
+      <section class="sheet" aria-labelledby="state-recovery">
+        <div class="sheet-head">
+          <h2 id="state-recovery">
+            4. Honest stale/limit, reconnect-required &amp; disconnect-failed
+            states
+          </h2>
+          <span class="dc-chip dc-chip-danger">Recovery states</span>
+        </div>
+
+        <div class="dc-banner is-amber" role="status">
+          <p class="dc-banner-title">
+            Update refused — calendar limit reached (prior cache retained)
+          </p>
+          <p>
+            Account “alex@northwind.example” exceeded 5,000 events in the 31-day
+            window; the partial update was rejected and the prior cached
+            schedule is retained without claiming completeness.
+          </p>
+        </div>
+
+        <div class="dc-banner is-danger" role="alert">
+          <div class="dc-row">
+            <div>
+              <p class="dc-banner-title">
+                Microsoft Outlook needs reconnection (alex@solstice-ops.example)
+              </p>
+              <p>
+                Access expired or was revoked. Reconnecting with the same
+                verified account preserves your selected calendars and leaves
+                newly discovered calendars unselected.
+              </p>
+            </div>
+            <button type="button" class="btn-primary">
+              Reconnect Microsoft Outlook
+            </button>
+          </div>
+        </div>
+
+        <div class="dc-banner is-danger" role="alert">
+          <div class="dc-row">
+            <div>
+              <p class="dc-banner-title">
+                Could not finish disconnecting alex.studio@harbor.example
+              </p>
+              <p>
+                TalkQTE could not remove stored keychain credentials. Retry
+                disconnect so no stale access remains.
+              </p>
+            </div>
+            <button type="button" class="btn-danger">Retry disconnect</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
