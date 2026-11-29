@@ -643,18 +643,16 @@ impl CameraBackend for MacCameraBackend {
                 return Err(OpenError::Failed("Camera delegate unavailable.".into()));
             }
 
-            Ok((
-                device_info,
-                Box::new(MacActiveStream {
-                    session,
-                    input,
-                    output,
-                    _delegate: delegate,
-                    queue,
-                    stopped,
-                    observers,
-                }),
-            ))
+            let stream: Box<dyn ActiveStream> = Box::new(MacActiveStream {
+                session,
+                input,
+                output,
+                _delegate: delegate,
+                queue,
+                stopped,
+                observers,
+            });
+            Ok((device_info, stream))
         })
     }
 }

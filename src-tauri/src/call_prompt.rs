@@ -2384,7 +2384,6 @@ mod tests {
         let t0 = Instant::now();
         let browser_with_own_cam = Signals {
             microphone_in_use: false,
-            other_mic_in_use: Some(false),
             active_mic_apps: Vec::new(),
             camera_in_use: true,
             frontmost: Some(Frontmost {
@@ -2412,7 +2411,6 @@ mod tests {
         // still triggers normally (the preview did NOT spend the spell!).
         let real_call = Signals {
             microphone_in_use: true,
-            other_mic_in_use: Some(true),
             active_mic_apps: vec![Frontmost {
                 bundle_id: "com.google.Chrome".into(),
                 name: "Google Chrome".into(),
@@ -2447,7 +2445,6 @@ mod tests {
         let t0 = Instant::now();
         let zoom_call = Signals {
             microphone_in_use: true,
-            other_mic_in_use: Some(true),
             active_mic_apps: vec![Frontmost {
                 bundle_id: "us.zoom.xos".into(),
                 name: "Zoom".into(),
@@ -2479,7 +2476,6 @@ mod tests {
         // no false call-ended prompt fires.
         let zoom_cam_only = Signals {
             microphone_in_use: false,
-            other_mic_in_use: Some(false),
             active_mic_apps: Vec::new(),
             camera_in_use: true,
             frontmost: Some(Frontmost {

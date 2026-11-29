@@ -188,11 +188,7 @@ pub(crate) fn camera_check_start(
     let (snap, work) = admit_camera_start(
         &app.state::<AppState>(),
         controller.inner(),
-        || {
-            app.state::<crate::microphone::Controller>()
-                .try_not_capturing()
-                != Some(true)
-        },
+        || app.state::<crate::microphone::Controller>().is_busy(),
         || app.state::<crate::dictation::Controller>().is_active(),
         device_id,
         request_id,
@@ -218,11 +214,7 @@ pub(crate) fn camera_check_select_device(
     let (snap, work) = admit_camera_select(
         &app.state::<AppState>(),
         controller.inner(),
-        || {
-            app.state::<crate::microphone::Controller>()
-                .try_not_capturing()
-                != Some(true)
-        },
+        || app.state::<crate::microphone::Controller>().is_busy(),
         || app.state::<crate::dictation::Controller>().is_active(),
         &preview_id,
         &device_id,
