@@ -11,6 +11,15 @@
   font-family: var(--font);
 }
 
+.ci-page-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
 .ci-rule {
   border: 0;
   height: 1px;
@@ -616,6 +625,45 @@
 .ci-progress-fill {
   height: 100%;
   background: var(--accent-ink);
+}
+
+/* Subview tabs inside Meetings (underline active indicator, zero one-sided borders) */
+.ci-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+}
+
+.ci-subtab {
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ci-subtab:hover {
+  color: var(--ink);
+}
+
+.ci-subtab.is-active {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+}
+
+.ci-subtab:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
 }
 
 @media (prefers-reduced-motion: reduce) {

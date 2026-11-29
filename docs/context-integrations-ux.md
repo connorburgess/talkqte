@@ -86,8 +86,8 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 - **Disconnect** stops sync, retires credentials, and preserves all local copies (including local summary edits). No combined default deletion.
 - **Delete local archive** (single meeting or all entries for a provider) is a separate explicit action behind an inline confirmation banner (`--danger-surface` / `--danger` all-round border).
 
-## 8. Isolation & Shared Mount Coordination
+## 8. Mounted Production Slice & Isolation Plan
 
-- All frontend implementation files stay isolated (`src/lib/integrationCatalog.ts`, `src/components/ContextIntegrations.tsx`, `src/components/ContextLibrary.tsx`, `src/components/context-integrations.css`, and dedicated Playwright/axe tests).
-- No floating dock changes (`FloatingQuestion`, `Question.tsx`, `cue-card.css`).
-- Common `src/App.tsx` / `MeetingHistory.tsx` / Settings mounts wait for explicit coordination with the existing UI redesign lane (`thr_y49ngftf7t`) and root integration, and no real controls claiming live sync activation are mounted while `backendActivated` is false.
+- **Settings → Integrations** (`IntegrationsSettingsSection.tsx`) and **Meetings → Imported context** (`ImportedContextView.tsx`, with a quiet **Browse imported context** link from Notebook → Prior context) mount cleanly in `src/App.tsx` with zero edits to `FloatingQuestion`, `src/components/MeetingHistory.tsx`, `src/styles.css`, `src/lib/types.ts`, or `scripts/check-one-sided-borders.mjs`.
+- **Wired Fireflies commands only (`src/lib/firefliesHost.ts`):** Wires only the 7 implemented PR #503 (`e8a5a56`) commands (`fireflies_status`, `fireflies_connect`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`, metadata-only `fireflies_catalog_list` with snapshot pagination) and main-window events (`fireflies:status_changed`, `fireflies:catalog_changed`).
+- **Preserved unbuilt gates:** Granola continual sync stays explicitly disabled pending verified workspace binding; Fireflies detail-body reads, local summary edit/revert IPC, local archive deletion, transcript-grounded regeneration, outbound cues, and embedded display remain visibly unavailable / **Designed, not built**; restart stays paused with zero automatic credential reads until explicit reconnect.

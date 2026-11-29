@@ -678,21 +678,33 @@ export function ContextLibrary({
                     <div className="ci-provider-head">
                       <h4>
                         Summary{' '}
-                        {selectedSummary.activeKind === 'localEdited'
-                          ? '(Locally edited)'
-                          : '(Provider original)'}
+                        {selected.metadataOnly
+                          ? selected.metadataHasLocalSummary
+                            ? '(Local edit stored · metadata only)'
+                            : '(Metadata only)'
+                          : selectedSummary.activeKind === 'localEdited'
+                            ? '(Locally edited)'
+                            : '(Provider original)'}
                       </h4>
                       <div className="ci-actions">
                         <span
                           className={
-                            selectedSummary.activeKind === 'localEdited'
-                              ? 'ci-chip ci-chip-amber'
-                              : 'ci-chip ci-chip-band'
+                            selected.metadataOnly
+                              ? selected.metadataHasLocalSummary
+                                ? 'ci-chip ci-chip-amber'
+                                : 'ci-chip ci-chip-band'
+                              : selectedSummary.activeKind === 'localEdited'
+                                ? 'ci-chip ci-chip-amber'
+                                : 'ci-chip ci-chip-band'
                           }
                         >
-                          {selectedSummary.activeKind === 'localEdited'
-                            ? `Local rev ${selectedSummary.localSummaryRevision}`
-                            : `Provider rev ${selectedSummary.sourceRevision}`}
+                          {selected.metadataOnly
+                            ? selected.metadataHasLocalSummary
+                              ? `Local rev ${selected.entry.localSummaryRevision}`
+                              : `Source rev ${selected.entry.revision}`
+                            : selectedSummary.activeKind === 'localEdited'
+                              ? `Local rev ${selectedSummary.localSummaryRevision}`
+                              : `Provider rev ${selectedSummary.sourceRevision}`}
                         </span>
                       </div>
                     </div>
@@ -758,8 +770,18 @@ export function ContextLibrary({
                     ) : (
                       <>
                         <p className="ci-component-text">
-                          {selectedSummary.activeText ||
-                            'No summary stored for this meeting yet.'}
+                          {selected.metadataOnly
+                            ? selected.metadataHasLocalSummary
+                              ? `A local summary overlay (local rev ${selected.entry.localSummaryRevision}) is stored on disk; summary text is not loaded in the metadata-only host slice.`
+                              : (selected.metadataComponentKinds ?? []).some(
+                                    (kind) =>
+                                      kind === 'summary' ||
+                                      kind === 'summaryJson',
+                                  )
+                                ? 'Provider summary metadata is present; summary text is not loaded in the metadata-only host slice.'
+                                : 'No summary component is recorded in metadata for this entry.'
+                            : selectedSummary.activeText ||
+                              'No summary stored for this meeting yet.'}
                         </p>
                         {editError && (
                           <div className="ci-banner is-danger" role="alert">

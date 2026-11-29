@@ -3,6 +3,8 @@ import {
   describeCoverageCode,
   describeSyncState,
   formatUtcTimestamp,
+  type FirefliesDateWindow,
+  type FirefliesSelection,
   type IntegrationProviderSnapshot,
   type ProviderId,
 } from '../lib/integrationCatalog';
@@ -12,6 +14,14 @@ export interface ContextIntegrationsProps {
   providers: IntegrationProviderSnapshot[];
   /** False until native coordinator commands & verified provider bindings ship. */
   backendActivated: boolean;
+  /** Optional busy/error state for live wired host commands. */
+  busyProvider?: ProviderId | null;
+  actionError?: string;
+  onConnectFireflies?: (
+    apiKey: string | null,
+    selection: FirefliesSelection,
+    dateWindow: FirefliesDateWindow,
+  ) => void | Promise<void>;
   onToggleAutoSync?: (provider: ProviderId, enabled: boolean) => void;
   onSyncNow?: (provider: ProviderId) => void;
   onPauseSync?: (provider: ProviderId) => void;
@@ -20,6 +30,7 @@ export interface ContextIntegrationsProps {
   onDisconnect?: (provider: ProviderId) => void;
   onDeleteLocalArchive?: (provider: ProviderId) => void;
   onChangeAccessScope?: (provider: ProviderId, accessScope: string) => void;
+  onOpenImportedContext?: () => void;
 }
 
 /**
@@ -30,6 +41,9 @@ export interface ContextIntegrationsProps {
 export function ContextIntegrations({
   providers,
   backendActivated,
+  busyProvider = null,
+  actionError = '',
+  onConnectFireflies,
   onToggleAutoSync,
   onSyncNow,
   onPauseSync,
@@ -38,6 +52,7 @@ export function ContextIntegrations({
   onDisconnect,
   onDeleteLocalArchive,
   onChangeAccessScope,
+  onOpenImportedContext,
 }: ContextIntegrationsProps) {
   const headingId = useId();
   const [confirmDisconnect, setConfirmDisconnect] = useState<ProviderId | null>(
@@ -45,18 +60,26 @@ export function ContextIntegrations({
   );
   const [confirmDelete, setConfirmDelete] = useState<ProviderId | null>(null);
   const [statusNotice, setStatusNotice] = useState('');
+  const [ffSelection, setFfSelection] =
+    useState<FirefliesSelection>('OwnedMeetings');
+  const [ffDateWindow, setFfDateWindow] =
+    useState<FirefliesDateWindow>('Last30CreationDays');
+  const [ffApiKeyDraft, setFfApiKeyDraft] = useState('');
+
+  const anyActivated =
+    backendActivated || providers.some((p) => p.providerActivated === true);
 
   return (
     <section
       className="ci-root"
       aria-labelledby={headingId}
-      data-backend-activated={backendActivated ? 'true' : 'false'}
+      data-backend-activated={anyActivated ? 'true' : 'false'}
     >
       <div className="ci-section">
         <div className="ci-section-head">
           <div className="ci-heading-row">
             <h2 id={headingId}>Granola &amp; Fireflies Context Integrations</h2>
-            {!backendActivated && (
+            {!anyActivated && (
               <span className="ci-chip ci-chip-amber">
                 <span className="ci-dot" aria-hidden="true" />
                 Designed, not built · Activation pending
@@ -72,7 +95,7 @@ export function ContextIntegrations({
           </p>
         </div>
 
-        {!backendActivated && (
+        {!anyActivated && (
           <div className="ci-banner is-amber" role="status">
             <p className="ci-banner-title">
               Continual sync backend is not activated yet
@@ -86,6 +109,12 @@ export function ContextIntegrations({
           </div>
         )}
 
+        {actionError && (
+          <div className="ci-banner is-danger" role="alert">
+            <p>{actionError}</p>
+          </div>
+        )}
+
         {statusNotice && (
           <div className="ci-banner" role="status">
             <p>{statusNotice}</p>
@@ -95,7 +124,11 @@ export function ContextIntegrations({
         <div className="ci-provider-list">
           {providers.map((item) => {
             const stateMeta = describeSyncState(item.status.state);
+            const providerActive = item.providerActivated ?? backendActivated;
+            const isBusy = busyProvider === item.provider;
             const isConnected = item.status.state !== 'disconnected';
+            const isVerifiedSession =
+              item.credentialVerified ?? (isConnected && item.bindingVerified);
             const isFetching = item.status.state === 'fetching';
             const isBackoff = item.status.state === 'backoff';
             const isPaused = item.status.state === 'paused';
@@ -103,7 +136,10 @@ export function ContextIntegrations({
             const needsReconnect = item.status.state === 'reconnectRequired';
             const scopeSelectId = `${headingId}-${item.provider}-scope`;
             const switchId = `${headingId}-${item.provider}-autosync`;
-            const controlsDisabled = !backendActivated;
+            const controlsDisabled = !providerActive || isBusy;
+            const syncControlsDisabled =
+              controlsDisabled ||
+              (item.credentialVerified === false && !!onConnectFireflies);
             const supportsSeparateStopScan =
               item.capabilities?.supportsSeparateStopScan ?? true;
             const supportsLocalDelete =
@@ -116,6 +152,12 @@ export function ContextIntegrations({
               item.keyStoreKind != null &&
               item.keyStoreKind !== 'keychain' &&
               item.authKind === 'api_key';
+            const showFirefliesConnectForm =
+              item.provider === 'fireflies' &&
+              providerActive &&
+              !!onConnectFireflies &&
+              !isVerifiedSession &&
+              !platformKeystoreUnsupported;
 
             return (
               <article
@@ -199,7 +241,7 @@ export function ContextIntegrations({
                         <button
                           type="button"
                           className="secondary-button"
-                          disabled={controlsDisabled || isBackoff}
+                          disabled={syncControlsDisabled || isBackoff}
                           onClick={() => {
                             if (isFailed) onRetry?.(item.provider);
                             else onSyncNow?.(item.provider);
@@ -213,7 +255,7 @@ export function ContextIntegrations({
                         <button
                           type="button"
                           className="secondary-button"
-                          disabled={controlsDisabled}
+                          disabled={syncControlsDisabled}
                           onClick={() => {
                             if (isPaused)
                               onToggleAutoSync?.(item.provider, true);
@@ -261,8 +303,185 @@ export function ContextIntegrations({
                         Disconnect…
                       </button>
                     )}
+
+                    {onOpenImportedContext && item.status.retainedCount > 0 && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={onOpenImportedContext}
+                      >
+                        View in Meetings
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {!providerActive && anyActivated && (
+                  <div className="ci-banner is-amber" role="status">
+                    <p className="ci-banner-title">
+                      {item.displayName} continual sync is not activated yet
+                    </p>
+                    <p>
+                      Continual {item.displayName} archive syncing awaits a
+                      verified workspace binding and native coordinator
+                      commands. Manual per-session {item.displayName} import
+                      remains available in Notebook → Prior context.
+                    </p>
+                  </div>
+                )}
+
+                {showFirefliesConnectForm && (
+                  <form
+                    className="ci-provider"
+                    aria-label="Connect Fireflies account"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const keyToSend = ffApiKeyDraft.trim();
+                      if (!keyToSend) return;
+                      setFfApiKeyDraft('');
+                      void onConnectFireflies?.(
+                        keyToSend,
+                        ffSelection,
+                        ffDateWindow,
+                      );
+                    }}
+                  >
+                    <div className="ci-provider-title">
+                      <h4>
+                        {savedUnverifiedRestart
+                          ? 'Reconnect Fireflies (saved Keychain key available)'
+                          : 'Connect Fireflies (API key)'}
+                      </h4>
+                      <span className="ci-chip ci-chip-band">
+                        Starts paused after verify
+                      </span>
+                    </div>
+                    <p className="ci-copy">
+                      Verifies your Fireflies account identity (
+                      <code>user_id</code>) only; connecting stays paused and
+                      starts no archive scan until you press Check now or opt in
+                      to continual sync.
+                    </p>
+                    <div className="ci-field-grid">
+                      <div className="ci-field">
+                        <label htmlFor={`${headingId}-ff-selection`}>
+                          Account API view scope
+                        </label>
+                        <select
+                          id={`${headingId}-ff-selection`}
+                          value={ffSelection}
+                          disabled={isBusy}
+                          onChange={(event) =>
+                            setFfSelection(
+                              event.target.value as FirefliesSelection,
+                            )
+                          }
+                        >
+                          <option value="OwnedMeetings">
+                            Owned meetings (OwnedMeetings)
+                          </option>
+                          <option value="AllAccessibleMeetings">
+                            All accessible meetings (AllAccessibleMeetings)
+                          </option>
+                        </select>
+                        <span className="ci-help">
+                          Explicitly scoped to your account API view—never
+                          implicitly team-wide.
+                        </span>
+                      </div>
+
+                      <div className="ci-field">
+                        <label htmlFor={`${headingId}-ff-window`}>
+                          Acquisition window (by transcript creation date)
+                        </label>
+                        <select
+                          id={`${headingId}-ff-window`}
+                          value={ffDateWindow}
+                          disabled={isBusy}
+                          onChange={(event) =>
+                            setFfDateWindow(
+                              event.target.value as FirefliesDateWindow,
+                            )
+                          }
+                        >
+                          <option value="Last30CreationDays">
+                            Records created in last 30 days
+                          </option>
+                          <option value="AllAvailableCreationDates">
+                            All available creation dates
+                          </option>
+                        </select>
+                        <span className="ci-help">
+                          Filters by Fireflies transcript creation date, never
+                          actual meeting date; older retained entries stay
+                          intact as the window moves.
+                        </span>
+                      </div>
+                    </div>
+
+                    {savedUnverifiedRestart && (
+                      <div className="ci-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setFfApiKeyDraft('');
+                            void onConnectFireflies?.(
+                              null,
+                              ffSelection,
+                              ffDateWindow,
+                            );
+                          }}
+                        >
+                          Reconnect using saved Keychain key
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="ci-field">
+                      <label htmlFor={`${headingId}-ff-apikey`}>
+                        {savedUnverifiedRestart
+                          ? 'Or enter a replacement Fireflies API key'
+                          : 'Fireflies API key'}
+                      </label>
+                      <input
+                        id={`${headingId}-ff-apikey`}
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="Paste your Fireflies API key"
+                        disabled={isBusy}
+                        value={ffApiKeyDraft}
+                        onChange={(event) =>
+                          setFfApiKeyDraft(event.target.value)
+                        }
+                      />
+                      <span className="ci-help">
+                        Stored in macOS login Keychain on verify; cleared from
+                        the interface immediately after submission.
+                      </span>
+                    </div>
+
+                    <div className="ci-actions">
+                      <button
+                        type="submit"
+                        className={
+                          savedUnverifiedRestart
+                            ? 'secondary-button'
+                            : 'primary-button'
+                        }
+                        disabled={isBusy || !ffApiKeyDraft.trim()}
+                      >
+                        {isBusy
+                          ? 'Verifying…'
+                          : savedUnverifiedRestart
+                            ? 'Verify & save replacement key'
+                            : 'Verify & connect Fireflies'}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 <div className="ci-meta-line">
                   <span>
@@ -411,7 +630,7 @@ export function ContextIntegrations({
                     role="switch"
                     className="ci-switch"
                     checked={item.autoSyncOptIn}
-                    disabled={controlsDisabled || !isConnected}
+                    disabled={syncControlsDisabled || !isConnected}
                     onChange={(event) => {
                       onToggleAutoSync?.(item.provider, event.target.checked);
                       setStatusNotice(
@@ -424,7 +643,8 @@ export function ContextIntegrations({
                 </div>
 
                 {item.accessScopeOptions &&
-                  item.accessScopeOptions.length > 0 && (
+                  item.accessScopeOptions.length > 0 &&
+                  !showFirefliesConnectForm && (
                     <div className="ci-field">
                       <label htmlFor={scopeSelectId}>
                         {item.displayName} access scope &amp; window
@@ -432,7 +652,7 @@ export function ContextIntegrations({
                       <select
                         id={scopeSelectId}
                         value={item.accessScope}
-                        disabled={controlsDisabled}
+                        disabled={controlsDisabled || !onChangeAccessScope}
                         onChange={(event) => {
                           onChangeAccessScope?.(
                             item.provider,
@@ -555,7 +775,7 @@ export function ContextIntegrations({
                   </div>
                 )}
 
-                {!supportsDetailAndEdit && (
+                {providerActive && !supportsDetailAndEdit && (
                   <div className="ci-banner" role="note">
                     <p className="ci-banner-title">
                       Bounded 7-command host slice — metadata-only listing

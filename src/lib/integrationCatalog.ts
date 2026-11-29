@@ -223,6 +223,9 @@ export interface IntegrationProviderSnapshot {
   authLabel: string;
   bindingLabel: string | null;
   bindingVerified: boolean;
+  /** Per-provider native wiring flag; overrides top-level `backendActivated` when set
+   * so one wired provider (e.g. Fireflies PR #503) never enables an unbuilt one (Granola). */
+  providerActivated?: boolean;
   keyState?: FirefliesKeyState;
   keyStoreKind?: string;
   credentialVerified?: boolean;
@@ -951,6 +954,7 @@ export function firefliesHostStatusToProviderSnapshot(
       ? `Account ${host.scope.accountId} (account API view; no workspace binding)`
       : null,
     bindingVerified: host.credentialVerified,
+    providerActivated: host.backendActivated,
     keyState: host.keyState,
     keyStoreKind: host.keyStoreKind,
     credentialVerified: host.credentialVerified,
