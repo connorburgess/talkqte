@@ -39,3 +39,12 @@
   min-height: 44px;
   align-content: center;
 }
+
+.saved-meeting-notes summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.saved-notes-regeneration blockquote .text-button {
+  min-height: 44px;
+}

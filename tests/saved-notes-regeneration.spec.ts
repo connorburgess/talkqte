@@ -468,3 +468,28 @@ test('first generation has effective-notes badge and never invents an original s
       .getByText('Meeting notes', { exact: true }),
   ).toBeVisible();
 });
+
+test('source disclosure and citation use visible keyboard focus and shared citation treatment', async ({
+  page,
+}) => {
+  await setup(page);
+  await draft(page);
+  await expect(region(page).getByRole('textbox')).toBeFocused();
+  await region(page).getByRole('textbox').press('Tab');
+  const disclosure = region(page).locator('summary');
+  await expect(disclosure).toBeFocused();
+  await expect(disclosure).toHaveCSS('outline-style', 'solid');
+  await expect(disclosure).toHaveCSS('outline-width', '3px');
+  await disclosure.press('Enter');
+  await disclosure.press('Tab');
+  const citation = region(page).getByRole('button', {
+    name: 'transcript 00:01',
+  });
+  await expect(citation).toBeFocused();
+  await expect(citation).toHaveCSS('color', 'rgb(135, 85, 0)');
+  expect((await citation.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await citation.press('Enter');
+  await expect(
+    page.locator('[id^="saved-transcript-"][id$="saved-line-0"]'),
+  ).toBeFocused();
+});

@@ -278,7 +278,7 @@ export function SavedNotesRegeneration({
                       <span>{line.label}</span>
                     ) : (
                       <button
-                        className="link-button"
+                        className="text-button"
                         onClick={() => {
                           onRevealTranscript();
                           requestAnimationFrame(() =>
