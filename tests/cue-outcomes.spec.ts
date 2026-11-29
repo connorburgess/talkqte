@@ -212,7 +212,9 @@ test('saved meeting outcomes remain bound to the selected record and older histo
   await page.getByRole('button', { name: /^Garden review/ }).click();
   const outcomes = page.getByRole('region', { name: 'Session cue outcomes' });
   await expect(outcomes).toContainText('Some cue requests failed');
-  await expect(outcomes).toContainText('Recorded with this saved meeting');
+  await expect(outcomes).toContainText(
+    'Outcome details apply only to this saved meeting',
+  );
   await expect(outcomes).toContainText('The provider could not be reached');
   await page
     .getByRole('button', { name: 'Back to meetings', exact: true })

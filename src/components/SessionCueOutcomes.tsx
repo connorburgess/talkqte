@@ -64,7 +64,7 @@ export function SessionCueOutcomes({
       )}
       <p className="small muted">
         {saved
-          ? 'Recorded with this saved meeting. '
+          ? 'Outcome details apply only to this saved meeting. '
           : 'For the session shown when you refreshed diagnostics. '}
         Queued requests are not a bill or proof of a provider call. Accepted
         cues do not establish that they were seen or useful.
