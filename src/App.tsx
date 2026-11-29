@@ -44,6 +44,7 @@ import {
   processingIssueText,
 } from './components/ProcessingControl';
 import { MicrophoneControl } from './components/MicrophoneControl';
+import { CameraCheck } from './components/CameraCheck';
 import { ContextNotes } from './components/ContextNotes';
 import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
@@ -3979,6 +3980,10 @@ function Notebook() {
           <div className="secondary-page settings-page">
             <div className="settings-page-head">
               <h1>Settings</h1>
+              <p className="settings-page-summary">
+                Configure providers, cues, local device checks, calendars, and
+                privacy on {notMacos(platform) ? 'this computer' : 'this Mac'}.
+              </p>
               <nav className="settings-nav" aria-label="Settings sections">
                 {(
                   [
@@ -4015,12 +4020,18 @@ function Notebook() {
               id="settings-providers"
               hidden={settingsSection !== 'providers'}
             >
-              <h2
-                id="settings-group-providers"
-                className="settings-group-heading"
-              >
-                Providers &amp; keys
-              </h2>
+              <div className="settings-group-head">
+                <h2
+                  id="settings-group-providers"
+                  className="settings-group-heading"
+                >
+                  Providers &amp; keys
+                </h2>
+                <p className="settings-group-summary">
+                  Choose your transcription and cue services and manage API keys
+                  stored in your system keychain.
+                </p>
+              </div>
               <ProviderKeys
                 key={settingsEpoch}
                 onPreferencesChange={refreshLiveStatus}
@@ -4058,9 +4069,15 @@ function Notebook() {
               id="settings-cues"
               hidden={settingsSection !== 'cues'}
             >
-              <h2 id="settings-group-cues" className="settings-group-heading">
-                Cues &amp; companion
-              </h2>
+              <div className="settings-group-head">
+                <h2 id="settings-group-cues" className="settings-group-heading">
+                  Cues &amp; companion
+                </h2>
+                <p className="settings-group-summary">
+                  Tune cue timing, your name highlight, text size, and where the
+                  floating companion sits.
+                </p>
+              </div>
               <section className="setting">
                 <div>
                   <h2>Your name</h2>
@@ -4252,20 +4269,46 @@ function Notebook() {
               id="settings-capture"
               hidden={settingsSection !== 'capture'}
             >
-              <h2
-                id="settings-group-capture"
-                className="settings-group-heading"
+              <div className="settings-group-head">
+                <h2
+                  id="settings-group-capture"
+                  className="settings-group-heading"
+                >
+                  Capture &amp; prompts
+                </h2>
+                <p className="settings-group-summary">
+                  Check your microphone and camera locally, manage call-start
+                  offers, connect calendars, and set desktop preferences.
+                </p>
+              </div>
+
+              <div
+                className="settings-subgroup"
+                aria-label="Local device checks"
               >
-                Capture &amp; prompts
-              </h2>
-              {!liveCaptureBar && (
-                <MicrophoneControl
-                  microphone={microphone}
-                  inSettings
-                  sourceMayBeCapturing={!!capture.state?.source?.mayBeCapturing}
-                />
-              )}
+                <p className="settings-subgroup-label">Local device checks</p>
+                <div className="settings-device-stack">
+                  {!liveCaptureBar && (
+                    <MicrophoneControl
+                      microphone={microphone}
+                      inSettings
+                      sourceMayBeCapturing={
+                        !!capture.state?.source?.mayBeCapturing
+                      }
+                    />
+                  )}
+                  <CameraCheck
+                    visible={
+                      view === 'settings' && settingsSection === 'capture'
+                    }
+                  />
+                </div>
+              </div>
+
+              <p className="settings-subgroup-label">Call detection</p>
               <CallPromptSetting key={settingsEpoch} />
+
+              <p className="settings-subgroup-label">Calendars</p>
               <CalendarSettings
                 key={`calendar-${settingsEpoch}`}
                 agendaSnapshot={calendarSnap}
@@ -4282,6 +4325,8 @@ function Notebook() {
                 onSetDirectAutoSync={handleSetDirectAutoSync}
                 onDisconnectDirectAccount={handleDisconnectDirectAccount}
               />
+
+              <p className="settings-subgroup-label">Desktop app</p>
               <MenuBarSettings key={`menu-bar-${settingsEpoch}`} />
             </div>
 
@@ -4290,12 +4335,18 @@ function Notebook() {
               id="settings-meetings"
               hidden={settingsSection !== 'meetings'}
             >
-              <h2
-                id="settings-group-meetings"
-                className="settings-group-heading"
-              >
-                Meetings &amp; storage
-              </h2>
+              <div className="settings-group-head">
+                <h2
+                  id="settings-group-meetings"
+                  className="settings-group-heading"
+                >
+                  Meetings &amp; storage
+                </h2>
+                <p className="settings-group-summary">
+                  Control whether ended live sessions save locally and manage
+                  stored layout and app preferences.
+                </p>
+              </div>
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
                 onDeleted={() => setHistoryRevision((r) => r + 1)}
@@ -4343,12 +4394,17 @@ function Notebook() {
               id="settings-integrations"
               hidden={settingsSection !== 'integrations'}
             >
-              <h2
-                id="settings-group-integrations"
-                className="settings-group-heading"
-              >
-                Integrations
-              </h2>
+              <div className="settings-group-head">
+                <h2
+                  id="settings-group-integrations"
+                  className="settings-group-heading"
+                >
+                  Integrations
+                </h2>
+                <p className="settings-group-summary">
+                  Connect meeting services and manage imported context.
+                </p>
+              </div>
               <IntegrationsSettingsSection
                 key={`integrations-${settingsEpoch}`}
                 onOpenImportedContext={openImportedContext}
@@ -4360,21 +4416,29 @@ function Notebook() {
               id="settings-privacy"
               hidden={settingsSection !== 'privacy'}
             >
-              <h2
-                id="settings-group-privacy"
-                className="settings-group-heading"
-              >
-                Privacy &amp; setup
-              </h2>
+              <div className="settings-group-head">
+                <h2
+                  id="settings-group-privacy"
+                  className="settings-group-heading"
+                >
+                  Privacy &amp; setup
+                </h2>
+                <p className="settings-group-summary">
+                  Review how TalkQTE handles local data, updates, setup
+                  walkthrough, and diagnostics.
+                </p>
+              </div>
               <section className="setting">
                 <div>
                   <h2>Your data</h2>
                   <p>
-                    Mic check keeps no audio and never transcribes. During a
-                    live session, audio and recent lines go only to your chosen
-                    providers until you stop. Transcripts and notes stay in
-                    memory unless saved to Meetings or exported. Exports contain
-                    only the text you review.
+                    Mic check keeps no audio and never transcribes, and optional
+                    local camera preview never records video, saves frames, or
+                    sends images to providers. During a live session, audio and
+                    recent lines go only to your chosen providers until you
+                    stop. Transcripts and notes stay in memory unless saved to
+                    Meetings or exported. Exports contain only the text you
+                    review.
                   </p>
                 </div>
                 <ShieldCheck size={24} />
