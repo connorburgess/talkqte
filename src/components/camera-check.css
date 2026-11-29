@@ -1,0 +1,240 @@
+/* Direction C optional local Camera check in Settings.
+   Strict zero one-sided borders: uniform all-round borders only, using
+   shared src/tokens.css variables. */
+
+.camera-check-card {
+  display: grid;
+  gap: var(--space-12);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--paper);
+  min-width: 0;
+}
+
+.camera-check-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  min-width: 0;
+}
+
+.camera-check-title-block {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.camera-check-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.camera-check-title-row h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.camera-check-copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--muted);
+  max-width: 62ch;
+}
+
+.camera-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.camera-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.35;
+}
+
+.camera-chip.is-amber {
+  border-color: var(--accent-ink);
+  background: var(--cue-asked-surface);
+  color: var(--accent-ink);
+}
+
+.camera-chip.is-danger {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+.camera-chip.is-ink {
+  border-color: var(--border);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.camera-check-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.camera-device-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+
+.camera-device-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.camera-device-field select {
+  width: 100%;
+  max-width: 100%;
+  min-height: var(--control-h);
+  padding: 5px 24px 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+/* Mirrored local preview frame */
+
+.camera-preview-stage {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--companion-bg);
+  color: var(--companion-fg);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.camera-preview-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.camera-preview-image.is-mirrored {
+  transform: scaleX(-1);
+}
+
+.camera-preview-overlay {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--space-16);
+  text-align: center;
+  max-width: 36ch;
+}
+
+.camera-preview-overlay p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--companion-muted);
+}
+
+.camera-preview-overlay strong {
+  color: var(--companion-fg);
+  font-weight: 600;
+}
+
+.camera-preview-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border: 1px solid var(--companion-border);
+  border-radius: var(--radius-control);
+  background: rgba(13, 16, 20, 0.86);
+  color: var(--companion-fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.camera-check-banner {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.camera-check-banner.is-amber {
+  border-color: var(--accent-ink);
+  background: var(--cue-asked-surface);
+}
+
+.camera-check-banner.is-danger {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+.camera-check-banner p {
+  margin: 0;
+}
+
+.camera-check-banner-title {
+  font-weight: 600;
+}
+
+.camera-check-footnote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+@media (max-width: 520px) {
+  .camera-device-field {
+    max-width: 100%;
+  }
+  .camera-preview-stage {
+    max-width: 100%;
+  }
+}

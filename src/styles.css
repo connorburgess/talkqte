@@ -1700,28 +1700,45 @@ svg {
 .settings-page-head {
   padding-bottom: var(--space-12);
 }
+.settings-page-summary {
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 66ch;
+}
 .settings-nav {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   margin-top: var(--space-12);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--band);
+  max-width: 100%;
 }
 .settings-nav a {
   display: inline-flex;
   align-items: center;
   min-height: var(--control-h-sm);
   padding: 4px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--band);
-  color: var(--ink);
+  background: transparent;
+  color: var(--muted);
   font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    border-color 140ms ease-out;
 }
 .settings-nav a:hover {
-  background: var(--hover);
-  border-color: var(--border);
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
 }
 .settings-nav a.is-active {
   background: var(--ink);
@@ -1732,20 +1749,65 @@ svg {
 .settings-nav a.is-active:hover {
   background: var(--btn-primary-bg-hover);
   border-color: var(--btn-primary-bg-hover);
+  color: var(--paper);
 }
 .settings-group {
   margin-top: var(--space-24);
   scroll-margin-top: var(--space-16);
 }
+.settings-group-head {
+  display: grid;
+  gap: 4px;
+  margin-bottom: var(--space-12);
+}
 .settings-group-heading {
   font-family: var(--font);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
   color: var(--ink);
   padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--line);
+}
+.settings-group-summary {
+  margin-top: 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 68ch;
+}
+.settings-subgroup {
+  display: grid;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
+}
+.settings-subgroup-label {
+  margin: var(--space-24) 0 var(--space-8);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.settings-subgroup > .settings-subgroup-label {
+  margin: 0;
+}
+.settings-device-stack {
+  display: grid;
+  gap: var(--space-12);
+}
+.settings-device-stack > .microphone-panel.is-settings {
+  margin-top: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--paper);
+}
+.settings-device-stack > .microphone-panel.is-settings .microphone-panel-body {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .settings-group .setting:first-of-type {
   margin-top: 0;
@@ -1790,7 +1852,7 @@ svg {
 .setting-control {
   display: grid;
   gap: 6px;
-  min-width: 0;
+  min-width: 14rem;
 }
 .setting-control label {
   font-size: 13px;
@@ -1805,7 +1867,12 @@ svg {
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--ink);
-  margin-top: var(--space-8);
+  margin-top: var(--space-12);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--cue-surface);
+  max-width: 34ch;
 }
 .setting input:not([type='text']) {
   accent-color: var(--ink);
@@ -2463,6 +2530,13 @@ svg {
     gap: var(--space-16);
     flex-direction: column;
     align-items: stretch;
+  }
+  .setting-control {
+    min-width: 0;
+    width: 100%;
+  }
+  .settings-nav {
+    display: flex;
   }
 }
 @media (max-width: 400px) {

@@ -157,6 +157,10 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 .try_not_capturing()
                 != Some(true)
                 || app.state::<crate::dictation::Controller>().is_active();
+            let own_camera_preview = app
+                .state::<crate::camera_check::Controller>()
+                .try_not_capturing()
+                != Some(true);
             let Ok(mut runtime) = state.0.lock() else {
                 continue;
             };
@@ -164,10 +168,11 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 .live_session_running()
                 .then(|| runtime.engine.session());
             let busy = microphone_busy || runtime.live_session_open();
-            let observation = runtime.call_prompt.observe_session(
+            let observation = runtime.call_prompt.observe_session_with_camera_preview(
                 &signals,
                 live_session,
                 busy,
+                own_camera_preview,
                 can_auto_start,
                 std::time::Instant::now(),
             );

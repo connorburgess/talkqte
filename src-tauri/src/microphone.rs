@@ -554,6 +554,12 @@ pub async fn start_microphone(
         if app.state::<crate::dictation::Controller>().is_active() {
             return Some("Stop dictation before checking the microphone.");
         }
+        if app
+            .try_state::<crate::camera_check::Controller>()
+            .is_some_and(|camera| camera.try_not_capturing() != Some(true))
+        {
+            return Some("Stop camera preview before checking the microphone.");
+        }
         None
     };
     if let Some(reason) = refusal_reason(&app) {
