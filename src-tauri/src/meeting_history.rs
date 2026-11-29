@@ -320,8 +320,7 @@ impl Meeting {
             has_notes: !self.content.notes.trim().is_empty()
                 || self
                     .content
-                    .meeting_notes
-                    .as_deref()
+                    .effective_meeting_notes()
                     .is_some_and(|notes| !notes.trim().is_empty()),
             folder: self.folder.clone(),
             archived: self.archived,

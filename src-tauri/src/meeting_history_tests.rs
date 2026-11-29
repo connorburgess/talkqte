@@ -1669,3 +1669,33 @@ fn older_saved_notes_without_edit_fields_remain_readable_and_unchanged() {
     assert_eq!(restored, original);
     assert!(restored.valid());
 }
+
+#[test]
+fn editing_blank_legacy_summary_updates_notes_availability_and_revert_restores_it() {
+    let folder = Folder::new("summary-availability");
+    let store = folder.store();
+    let mut legacy = content(1_700_000_000_000, "Fictional seed review.");
+    legacy.notes.clear();
+    legacy.meeting_notes = Some(String::new());
+    let saved = store.keep("Fictional legacy summary", legacy).unwrap();
+    assert!(!saved.has_notes);
+    let edited = store
+        .edit_meeting_notes(
+            &saved.id,
+            saved.revision,
+            Some("Check the seed labels.".into()),
+        )
+        .unwrap();
+    assert!(edited.summary().has_notes);
+    assert!(store.list(None).meetings[0].has_notes);
+    assert!(edited
+        .context_item()
+        .unwrap()
+        .excerpt
+        .contains("seed labels"));
+    let reverted = store
+        .edit_meeting_notes(&saved.id, edited.revision, None)
+        .unwrap();
+    assert!(!reverted.summary().has_notes);
+    assert!(reverted.context_item().is_none());
+}

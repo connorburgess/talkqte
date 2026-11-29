@@ -362,7 +362,9 @@ const summary = (meeting: KeptMeeting): KeptSummary => ({
   durationMs: meeting.durationMs,
   sources: meeting.sources,
   hasMeetingNotes: meeting.meetingNotes !== undefined,
-  hasNotes: !!meeting.notes.trim() || !!meeting.meetingNotes?.trim(),
+  hasNotes:
+    !!meeting.notes.trim() ||
+    !!(meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim(),
   ...(meeting.folder ? { folder: meeting.folder } : {}),
   archived: !!meeting.archived,
 });
