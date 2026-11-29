@@ -483,4 +483,43 @@ mod tests {
             agenda::ReadError::Cancelled
         );
     }
+    #[test]
+    fn unresolved_permission_request_error_survives_snapshot_recheck() {
+        use std::sync::Mutex;
+        let state = AppState(Mutex::new(crate::Runtime::default()));
+        let clock = || agenda::Horizon::utc(1_800_000_000);
+        let next_day = || agenda::Horizon::utc(1_800_086_400);
+        let now = Instant::now();
+        let ticket = {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.calendar_agenda.clock(clock());
+            runtime.calendar_agenda.set_enabled(true);
+            runtime.calendar_agenda.request(true, now);
+            runtime.calendar_agenda.begin(now, false).unwrap()
+        };
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.calendar_agenda.finish(
+                &ticket,
+                PermissionStatus::Off,
+                Err(agenda::ReadError::Unavailable),
+                now,
+                0,
+            );
+        }
+        let observed = snapshot_with(&state, true, || PermissionStatus::Off, clock).unwrap();
+        assert_eq!(observed.permission, PermissionStatus::Off);
+        assert_eq!(observed.sync_state, agenda::SyncState::Idle);
+        assert_eq!(
+            observed.error.as_deref(),
+            Some(agenda::PERMISSION_PROMPT_ERROR)
+        );
+        let after_rollover =
+            snapshot_with(&state, true, || PermissionStatus::Off, next_day).unwrap();
+        assert_eq!(after_rollover.permission, PermissionStatus::Off);
+        assert_eq!(
+            after_rollover.error.as_deref(),
+            Some(agenda::PERMISSION_PROMPT_ERROR)
+        );
+    }
 }

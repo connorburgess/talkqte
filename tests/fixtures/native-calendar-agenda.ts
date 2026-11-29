@@ -170,10 +170,12 @@ function isUnavailableEnv(): boolean {
 const initialToday = localIso(new Date());
 let allEvents: CalendarAgendaEvent[] = defaultFictionalEvents(initialToday);
 let selectedIds: string[] | null = null;
-let grantResult: 'connected' | 'denied' = 'connected';
+let grantResult: 'connected' | 'denied' | 'off' = 'connected';
 let nextError: string | null = null;
 let liveRunning = false;
 const agendaCalls: { command: string; args?: unknown }[] = [];
+const PERMISSION_PROMPT_ERROR =
+  'macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then choose Check again.';
 
 let state: CalendarAgendaSnapshot = {
   revision: 1,
@@ -224,7 +226,7 @@ async function publish(
   return copy;
 }
 
-export function setGrant(next: 'connected' | 'denied') {
+export function setGrant(next: 'connected' | 'denied' | 'off') {
   grantResult = next;
 }
 
@@ -307,6 +309,18 @@ export async function command(name: string, args: unknown) {
           events: [],
         });
       }
+      if (grantResult === 'off') {
+        return publish({
+          agendaEnabled: true,
+          permission: 'off',
+          syncState: 'idle',
+          pausedWhileLive: liveRunning,
+          stale: false,
+          lastUpdatedEpochMs: null,
+          error: PERMISSION_PROMPT_ERROR,
+          events: [],
+        });
+      }
       if (grantResult === 'denied') {
         return publish({
           agendaEnabled: true,
@@ -368,6 +382,15 @@ export async function command(name: string, args: unknown) {
         });
       }
       if (!state.agendaEnabled) return structuredClone(state);
+      if (grantResult === 'off') {
+        return publish({
+          permission: 'off',
+          syncState: 'idle',
+          pausedWhileLive: liveRunning,
+          stale: false,
+          events: [],
+        });
+      }
       if (grantResult === 'denied') {
         return publish({
           permission: 'denied',

@@ -439,3 +439,46 @@ fn reset_retires_enable_continuations_without_losing_fresh_enable_intent() {
         "fresh enable survives its own clock observation"
     );
 }
+
+#[test]
+fn unresolved_permission_request_surfaces_error_and_clears_on_retry_or_grant() {
+    let now = Instant::now();
+    let mut a = Agenda::default();
+    a.set_enabled(true);
+    a.request(true, now);
+    let t = a.begin(now, false).unwrap();
+    assert!(t.request_permission);
+    a.finish(
+        &t,
+        PermissionStatus::Off,
+        Err(ReadError::Unavailable),
+        now,
+        0,
+    );
+    assert_eq!(a.snapshot.permission, PermissionStatus::Off);
+    assert_eq!(a.snapshot.sync_state, SyncState::Idle);
+    assert_eq!(a.snapshot.error.as_deref(), Some(PERMISSION_PROMPT_ERROR));
+
+    // Equal Off recheck preserves the error so emit_current does not erase it.
+    a.permission(PermissionStatus::Off);
+    assert_eq!(a.snapshot.error.as_deref(), Some(PERMISSION_PROMPT_ERROR));
+
+    // Explicit retry clears the error while loading and re-enables the prompt ticket.
+    a.request(true, now);
+    let retry = a.begin(now, false).unwrap();
+    assert!(retry.request_permission);
+    assert_eq!(a.snapshot.error, None);
+    a.finish(
+        &retry,
+        PermissionStatus::Off,
+        Err(ReadError::Unavailable),
+        now,
+        0,
+    );
+    assert_eq!(a.snapshot.error.as_deref(), Some(PERMISSION_PROMPT_ERROR));
+
+    // Granting permission in System Settings clears the error immediately.
+    a.permission(PermissionStatus::Connected);
+    assert_eq!(a.snapshot.permission, PermissionStatus::Connected);
+    assert_eq!(a.snapshot.error, None);
+}

@@ -48,6 +48,16 @@ fn current_settings(enabled: bool, backend: &dyn CalendarSource) -> Settings {
     }
 }
 
+const PROMPT_PERMISSION_ERROR: &str = "macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then try again.";
+
+fn settings_after_enable(before: PermissionStatus, backend: &dyn CalendarSource) -> Settings {
+    let mut settings = current_settings(true, backend);
+    if before == PermissionStatus::Off && settings.status == PermissionStatus::Off {
+        settings.error = Some(PROMPT_PERMISSION_ERROR.into());
+    }
+    settings
+}
+
 #[tauri::command]
 pub(crate) fn calendar_settings(
     window: tauri::WebviewWindow,
@@ -195,7 +205,7 @@ pub(crate) async fn set_calendar_prompts(
         }
     }
     crate::companion::refresh(&app);
-    Ok(current_settings(true, backend.0.as_ref()))
+    Ok(settings_after_enable(before, backend.0.as_ref()))
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -232,7 +242,7 @@ pub(crate) fn respond_to_calendar_prompt(
 }
 
 /// Opens System Settings → Privacy & Security → Calendars on macOS when permission
-/// was previously denied.
+/// was previously denied or remains undetermined after a request.
 #[tauri::command]
 pub(crate) fn open_calendar_settings(window: tauri::WebviewWindow) -> Result<(), String> {
     main_only(&window)?;
@@ -406,5 +416,40 @@ mod tests {
             settings.status,
             PermissionStatus::Off | PermissionStatus::Unavailable
         ));
+    }
+
+    #[test]
+    fn unresolved_enable_permission_reports_recovery_error() {
+        struct StaticSource(PermissionStatus);
+        impl CalendarSource for StaticSource {
+            fn authorization_status(&self) -> PermissionStatus {
+                self.0
+            }
+            fn request_access(&self) -> PermissionStatus {
+                self.0
+            }
+            fn upcoming_events(&self, _: i64, _: i64) -> Vec<calendar::CalendarEvent> {
+                Vec::new()
+            }
+        }
+
+        let stuck_off =
+            settings_after_enable(PermissionStatus::Off, &StaticSource(PermissionStatus::Off));
+        assert_eq!(stuck_off.status, PermissionStatus::Off);
+        assert_eq!(stuck_off.error.as_deref(), Some(PROMPT_PERMISSION_ERROR));
+
+        let granted = settings_after_enable(
+            PermissionStatus::Off,
+            &StaticSource(PermissionStatus::Connected),
+        );
+        assert_eq!(granted.status, PermissionStatus::Connected);
+        assert_eq!(granted.error, None);
+
+        let denied = settings_after_enable(
+            PermissionStatus::Off,
+            &StaticSource(PermissionStatus::Denied),
+        );
+        assert_eq!(denied.status, PermissionStatus::Denied);
+        assert_eq!(denied.error, None);
     }
 }
