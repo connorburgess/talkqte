@@ -89,6 +89,12 @@ impl Provider {
 pub struct Secret(Zeroizing<String>);
 
 impl Secret {
+    /// Wrap a bounded integration token without treating it as a provider API key.
+    #[cfg(all(not(test), any(windows, target_os = "linux")))]
+    pub(crate) fn integration_token(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+
     /// The key text, for the one request header that carries it.
     pub fn expose(&self) -> &str {
         &self.0
