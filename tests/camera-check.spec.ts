@@ -115,14 +115,15 @@ test('stopping remains distinct from off until native confirms release and faile
     card.getByAltText('Mirrored local camera preview'),
   ).toBeVisible();
 
-  // Failed stop must keep native state (previewing) and never falsely show Stopping or Off.
+  // Failed stop must keep native state (previewing), never fake Stopping or Off,
+  // and use the truthful unowned label while no frames are shown.
   await page.evaluate(() =>
     window.cameraCheckTest!.failNextStop('Hardware cleanup busy.'),
   );
   await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
   await expect(card).toHaveAttribute('data-camera-state', 'previewing');
   await expect(card.getByRole('status').first()).toHaveText(
-    'Previewing locally',
+    'Camera may still be active',
   );
   await expect(card.getByRole('alert')).toContainText('Hardware cleanup busy.');
 
@@ -228,9 +229,13 @@ test('hidden document with held frame reply and failed Stop halts pull/heartbeat
 
   // Hold the next frame pull AND make Stop fail so native stays `previewing`
   // while the document becomes hidden.
-  await page.evaluate(() => {
+  const pullsBeforeHold = await page.evaluate(() => {
+    const count = window
+      .cameraCheckTest!.calls()
+      .filter((c) => c.cmd === 'camera_check_frame').length;
     window.cameraCheckTest!.holdNextFrame();
     window.cameraCheckTest!.failNextStop('Transient stop failure.');
+    return count;
   });
 
   // Wait until the held frame pull is actually in flight.
@@ -243,7 +248,7 @@ test('hidden document with held frame reply and failed Stop halts pull/heartbeat
       );
       return pulls.length;
     })
-    .toBeGreaterThanOrEqual(2);
+    .toBeGreaterThan(pullsBeforeHold);
 
   // Simulate OS/window hiding the document (visibilityState = 'hidden').
   await page.evaluate(() => {
@@ -444,6 +449,157 @@ test('navigating via sidebar to Notebook unmounts Settings and never adopts an u
   expect(
     callsAfterHeldUnmount.filter((c) => c.cmd === 'camera_check_heartbeat'),
   ).toEqual([]);
+});
+
+test('explicit Stop without hide during held start or held switch never lets stale reply reauthorize or overwrite a newer preview', async ({
+  page,
+}) => {
+  await openCameraApp(page);
+  await openCaptureSettings(page);
+
+  const card = page.getByRole('region', { name: 'Camera check' });
+  const img = card.getByAltText('Mirrored local camera preview');
+
+  // --- 1A. Held start + explicit Stop FAILS (no hide) -> releasing start must NOT reauthorize ---
+  await page.evaluate(() => {
+    window.cameraCheckTest!.holdNextStart({ afterReservation: true });
+  });
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'starting');
+
+  await page.evaluate(() => {
+    window.cameraCheckTest!.failNextStop('Stop failed while starting.');
+    window.cameraCheckTest!.clearCalls();
+  });
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect(card.getByRole('status').first()).toHaveText(
+    'Camera may still be active',
+  );
+
+  // Release held start: native finishes to previewing (because stop failed),
+  // but UI owner was explicitly revoked so it must NOT reauthorize or pull frames.
+  await page.evaluate(() => window.cameraCheckTest!.releaseHeldStart());
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(card.getByRole('status').first()).toHaveText(
+    'Camera may still be active',
+  );
+  await page.waitForTimeout(300);
+  await expect(img).toHaveCount(0);
+  const callsAfterFailedStartStop = await page.evaluate(() =>
+    window.cameraCheckTest!.calls(),
+  );
+  expect(
+    callsAfterFailedStartStop.filter((c) => c.cmd === 'camera_check_frame'),
+  ).toEqual([]);
+  expect(
+    callsAfterFailedStartStop.filter((c) => c.cmd === 'camera_check_heartbeat'),
+  ).toEqual([]);
+
+  // Cleanly stop A now.
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'off');
+
+  // --- 1B. Held start A + explicit Stop SUCCEEDS + explicit start B -> releasing stale A must NOT overwrite B ---
+  await page.evaluate(() => {
+    window.cameraCheckTest!.holdNextStart({ afterReservation: true });
+  });
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'starting');
+
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.cameraCheckTest!.snapshot().state))
+    .toBe('off');
+
+  // Start B explicitly while A's IPC reply is still held.
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(img).toBeVisible();
+  const snapB1 = await page.evaluate(() => window.cameraCheckTest!.snapshot());
+
+  // Release stale start A reply: must NOT overwrite owner B or pause B.
+  await page.evaluate(() => window.cameraCheckTest!.releaseHeldStart());
+  await page.waitForTimeout(200);
+  expect(
+    await page.evaluate(() => window.cameraCheckTest!.snapshot().previewId),
+  ).toBe(snapB1.previewId);
+  await expect(card.getByRole('status').first()).toHaveText(
+    'Previewing locally',
+  );
+  await expect(img).toBeVisible();
+
+  // --- 2A. Held switch + explicit Stop FAILS (no hide) -> releasing switch must NOT reauthorize ---
+  await page.evaluate(() => {
+    window.cameraCheckTest!.holdNextSelect({ afterReservation: true });
+  });
+  await card.getByLabel('Camera', { exact: true }).selectOption('cam-2');
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.cameraCheckTest!.snapshot().selectedDeviceId),
+    )
+    .toBe('cam-2');
+
+  await page.evaluate(() => {
+    window.cameraCheckTest!.failNextStop('Stop failed on active.');
+    window.cameraCheckTest!.failNextStop('Stop failed on switch.');
+    window.cameraCheckTest!.clearCalls();
+  });
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await page.evaluate(() => window.cameraCheckTest!.releaseHeldSelect());
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(card.getByRole('status').first()).toHaveText(
+    'Camera may still be active',
+  );
+  await page.waitForTimeout(300);
+  await expect(img).toHaveCount(0);
+  const callsAfterFailedSwitchStop = await page.evaluate(() =>
+    window.cameraCheckTest!.calls(),
+  );
+  expect(
+    callsAfterFailedSwitchStop.filter((c) => c.cmd === 'camera_check_frame'),
+  ).toEqual([]);
+  expect(
+    callsAfterFailedSwitchStop.filter(
+      (c) => c.cmd === 'camera_check_heartbeat',
+    ),
+  ).toEqual([]);
+
+  // Cleanly stop before 2B.
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'off');
+
+  // --- 2B. Held switch A + explicit Stop SUCCEEDS + explicit start B -> releasing stale switch must NOT overwrite B ---
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+
+  await page.evaluate(() => {
+    window.cameraCheckTest!.holdNextSelect({ afterReservation: true });
+  });
+  await card.getByLabel('Camera', { exact: true }).selectOption('cam-2');
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.cameraCheckTest!.snapshot().selectedDeviceId),
+    )
+    .toBe('cam-2');
+
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'off');
+
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(img).toBeVisible();
+  const snapB2 = await page.evaluate(() => window.cameraCheckTest!.snapshot());
+
+  // Release stale switch reply: must NOT overwrite owner B or pause B.
+  await page.evaluate(() => window.cameraCheckTest!.releaseHeldSelect());
+  await page.waitForTimeout(200);
+  expect(
+    await page.evaluate(() => window.cameraCheckTest!.snapshot().previewId),
+  ).toBe(snapB2.previewId);
+  await expect(card.getByRole('status').first()).toHaveText(
+    'Previewing locally',
+  );
+  await expect(img).toBeVisible();
 });
 
 test('held device-switch before and after reservation cancels cleanly on hide without resurrecting or stopping a later preview', async ({

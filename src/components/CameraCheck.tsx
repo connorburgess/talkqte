@@ -565,12 +565,19 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           !effectiveVisibleRef.current ||
           visibilityEpochRef.current !== epochAtStart;
         const matchesThisRequest = next.requestId === requestId;
-        if (hiddenSinceStart) {
-          if (authorizedOwnerRef.current?.requestId === requestId) {
+        const stillCurrentOwner =
+          requestSeqRef.current === seq &&
+          authorizedOwnerRef.current?.requestId === requestId;
+        if (hiddenSinceStart || !stillCurrentOwner) {
+          if (
+            hiddenSinceStart &&
+            authorizedOwnerRef.current?.requestId === requestId
+          ) {
             updateAuthorizedOwner(null);
           }
           applySnapshot(next);
           if (
+            hiddenSinceStart &&
             matchesThisRequest &&
             (next.state === 'starting' || next.state === 'previewing')
           ) {
@@ -581,16 +588,17 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           }
           return;
         }
+        const accepted = applySnapshot(next);
         if (
+          accepted &&
           matchesThisRequest &&
-          (next.state === 'starting' || next.state === 'previewing')
+          next.state !== 'starting' &&
+          next.state !== 'previewing' &&
+          authorizedOwnerRef.current?.requestId === requestId
         ) {
-          updateAuthorizedOwner({ previewId: next.previewId, requestId });
-        } else if (authorizedOwnerRef.current?.requestId === requestId) {
           updateAuthorizedOwner(null);
         }
-        applySnapshot(next);
-        if (matchesThisRequest && next.state === 'previewing') {
+        if (accepted && matchesThisRequest && next.state === 'previewing') {
           requestAnimationFrame(() => stopBtnRef.current?.focus());
         }
       })
@@ -657,12 +665,19 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           !effectiveVisibleRef.current ||
           visibilityEpochRef.current !== epochAtSwitch;
         const matchesThisRequest = next.requestId === requestId;
-        if (hiddenSinceSwitch) {
-          if (authorizedOwnerRef.current?.requestId === requestId) {
+        const stillCurrentOwner =
+          requestSeqRef.current === seq &&
+          authorizedOwnerRef.current?.requestId === requestId;
+        if (hiddenSinceSwitch || !stillCurrentOwner) {
+          if (
+            hiddenSinceSwitch &&
+            authorizedOwnerRef.current?.requestId === requestId
+          ) {
             updateAuthorizedOwner(null);
           }
           applySnapshot(next);
           if (
+            hiddenSinceSwitch &&
             matchesThisRequest &&
             (next.state === 'starting' || next.state === 'previewing')
           ) {
@@ -673,15 +688,16 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           }
           return;
         }
+        const accepted = applySnapshot(next);
         if (
+          accepted &&
           matchesThisRequest &&
-          (next.state === 'starting' || next.state === 'previewing')
+          next.state !== 'starting' &&
+          next.state !== 'previewing' &&
+          authorizedOwnerRef.current?.requestId === requestId
         ) {
-          updateAuthorizedOwner({ previewId: next.previewId, requestId });
-        } else if (authorizedOwnerRef.current?.requestId === requestId) {
           updateAuthorizedOwner(null);
         }
-        applySnapshot(next);
       })
       .catch((err) => {
         if (pendingRequestIdRef.current === requestId) {
@@ -760,7 +776,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           ? 'camera-chip is-danger'
           : 'camera-chip';
 
-  const statusText = cameraStateLabel(snapshot.state);
+  const statusText = isUnownedActive
+    ? 'Camera may still be active'
+    : cameraStateLabel(snapshot.state);
   const osName = platform ? platformName(platform) : 'this platform';
   const displayError = actionError || snapshot.error || '';
   const showPreviewStage =
@@ -896,8 +914,8 @@ export function CameraCheck({ visible }: { visible: boolean }) {
             <div className="camera-preview-overlay" role="status">
               <strong>Preview paused</strong>
               <p>
-                Waiting for native camera stop to finish. Press Stop camera to
-                retry.
+                Camera release is not confirmed yet and no frames are shown.
+                Press Stop camera to retry.
               </p>
             </div>
           ) : isPreviewing && frame ? (

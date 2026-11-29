@@ -186,7 +186,7 @@ let holdSelectConfig: { afterReservation: boolean } | null = null;
 let heldSelect: HeldOperation | null = null;
 let holdStopFlag = false;
 let heldStop: HeldOperation | null = null;
-let failStopMessage: string | null = null;
+const failStopQueue: string[] = [];
 let holdFrameFlag = false;
 let heldFrame: HeldOperation | null = null;
 let nextFrameOverride: { hasValue: boolean; value: unknown } = {
@@ -507,9 +507,8 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
     }
 
     case 'camera_check_stop': {
-      if (failStopMessage !== null) {
-        const msg = failStopMessage;
-        failStopMessage = null;
+      if (failStopQueue.length > 0) {
+        const msg = failStopQueue.shift()!;
         throw new Error(msg);
       }
       const previewId =
@@ -564,9 +563,9 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
         state = 'stopping';
         revision += 1;
         const stoppingSnap = await emitSnapshot();
-        if (heldSelect) {
+        if (heldSelect || heldStart) {
           // Simulate native worker observing cancellation and releasing to Off
-          // while the old select IPC reply promise is still delayed in transit.
+          // while the old start/select IPC reply promise is still delayed in transit.
           queueMicrotask(() => {
             void finishStartWorker(activeGeneration || nextGeneration, null);
           });
@@ -682,7 +681,7 @@ window.cameraCheckTest = {
     await new Promise((r) => setTimeout(r, 20));
   },
   failNextStop: (message = 'Could not stop the camera preview.') => {
-    failStopMessage = message;
+    failStopQueue.push(message);
   },
   holdNextFrame: () => {
     holdFrameFlag = true;
