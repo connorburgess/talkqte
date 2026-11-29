@@ -1,0 +1,115 @@
+# Direct Google and Microsoft calendars
+
+## Contract under implementation
+
+This connection reads selected calendars directly from Google or Microsoft. It does
+not require Apple Calendar, EventKit or a macOS permission. Each account has an
+opaque local ID; provider calendar IDs and event IDs are scoped by that account.
+Multiple accounts remain separate even when their calendar names match. No
+calendar selection is implicit after sign-in. Connecting or syncing never starts
+capture, joins a meeting, sends calendar data to a model, imports prior context or
+writes provider events.
+
+Rust owns OAuth, tokens, account selection, generation/cancellation and sync.
+The webview receives status and bounded calendar/event metadata only. Auth codes,
+PKCE verifier, access/refresh tokens and provider response bodies never cross IPC.
+Connecting opens the system browser only after an explicit action; a random-state,
+S256 PKCE flow binds a loopback callback to one pending operation for at most five
+minutes. Cancel, disconnect or replacement retires the operation. No embedded
+browser, pasted token, client secret or automatic sign-in is used.
+
+Main-only commands: direct_calendar_status, direct_calendar_connect
+(provider), direct_calendar_cancel_connect, direct_calendar_select(accountId,
+calendarIds), direct_calendar_sync(accountId), direct_calendar_disconnect(accountId).
+Status includes configured providers, accounts with calendars and selection,
+events with provider/account/calendar identity, last successful sync, stale/error
+state and explicit result limits. Selection changes clear removed calendars and
+retire pending results. Disconnect clears local metadata and tokens and retires
+pending refresh/sync; failed token deletion stays fail-closed and is reported.
+
+Bounds: eight accounts; 100 calendars/account; ten selected calendars/account;
+31-day window; 20 pages and 5,000 events/calendar; 1 MiB/page; 30-second network
+requests; one in-flight operation/account. Only complete pagination commits a
+new cache/cursor. Overflow/error retains the prior copy marked stale; no partial
+result is described as complete. Dates preserve all-day exclusive end dates and
+explicit UTC timestamps; invalid/unknown timezones are refused, not guessed.
+Descriptions, attendees, organizers, attachments and response bodies are discarded.
+
+Google uses openid/email for authenticated account identity plus
+calendar.calendarlist.readonly + calendar.events.readonly, with offline
+access. A bounded initial expanded events window yields a sync token; subsequent
+pages keep the same non-time parameters. Expired token/HTTP410 clears that cursor
+and requires a fresh window. Window movement also starts a fresh sync. Cancellation
+and deleted instances remove cached events. Microsoft uses delegated Calendars.Read
+and offline_access plus User.Read for authenticated account identity. Selected-calendar calendarView pages are complete-window
+snapshots, whose successful commit removes missing/cancelled events. Do not claim
+Microsoft non-primary delta support: the documented v1 calendarView delta is for
+the primary calendar. No subscriptions/webhooks or background service is required.
+
+Refresh tokens are kept only in the operating system credential store, separately
+from provider API keys. Access tokens are memory-only. Refresh rotation must be
+persisted before accepting its new access token; write failure retires access and
+requires reconnect. A disconnected account cannot be restored by a late refresh.
+Google disconnect attempts remote grant revocation after retiring local access;
+a remote failure is reported separately from successful local removal. Microsoft disconnect removes TalkQTE's
+local tokens, with provider-side consent removal a separate account action. Never
+call broad revokeSignInSessions or imply logout revokes Microsoft consent.
+
+## Maintainer registration required before account acceptance
+
+Normal users sign in to a configured build; they should not create Cloud projects
+or OAuth clients. The following is maintainer setup, separate from end-user consent.
+
+- Google: enable Calendar API in a Cloud project, configure consent/audience and
+  test users, register application type **Desktop app**, and supply its public
+  client ID at build time through TALKQTE_GOOGLE_CALENDAR_CLIENT_ID. Do not ship the generated client secret. The current official desktop exchange
+  describes client_secret as optional: this implementation deliberately omits it
+  and uses PKCE. Successful code exchange/refresh with the actual registered
+  Desktop client remains a release gate; a provider rejection must be surfaced,
+  not worked around with an embedded secret or silent flow change. Public use of
+  sensitive scopes needs the applicable verification; testing refresh grants may
+  expire after seven days. Workspace policy can prevent consent.
+- Microsoft: register a public **Mobile and desktop application**, choose intended
+  audience (work/school and personal accounts for this implementation), configure
+  the exact loopback callback and delegated Calendars.Read/offline_access. Supply
+  public application/client ID through TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID. Do not create a secret or application permission.
+  Organization consent restrictions remain possible. This slice targets global
+  cloud endpoints, not sovereign-cloud authorities.
+
+No registration/account was accessed or created during implementation. Missing
+client IDs are an explicit setup-needed state, not a simulated successful sign-in.
+Account authorization, credential-store prompts/restart durability, recurrence,
+DST, limits and revocation must be checked on separately authorized fictional
+calendars before release. Automated fictional transport tests are not those gates.
+
+## Official references checked 29 November 2026
+
+- [Google desktop OAuth/PKCE and refresh](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Google audience/testing limits](https://support.google.com/cloud/answer/15549945)
+- [Google calendar-list scopes](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list)
+- [Google event pagination/sync restrictions](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+- [Google incremental sync and expired cursors](https://developers.google.com/workspace/calendar/api/guides/sync)
+- [Microsoft public-client authorization code/PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+- [Microsoft loopback registration](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+- [Microsoft calendar list](https://learn.microsoft.com/en-us/graph/api/user-list-calendars?view=graph-rest-1.0)
+- [Microsoft selected calendar view](https://learn.microsoft.com/en-us/graph/api/calendar-list-calendarview?view=graph-rest-1.0)
+- [Microsoft primary calendar delta](https://learn.microsoft.com/en-us/graph/api/event-delta?view=graph-rest-1.0)
+- [Microsoft refresh rotation/revocation](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens)
+
+## First implementation slice and remaining gates
+
+The Rust host, fixed-origin transport, PKCE browser callback, account identity,
+OS refresh-token store, explicit selection, bounded pagination and generation
+guards are implemented. Events/cursors are memory-only and reset on restart;
+account/calendar selection persists locally, with no automatic startup sync.
+The status event is main-only `direct-calendar:changed`. `lastSyncedAt` uses epoch
+milliseconds; `connectingProvider` identifies the active browser flow. Per-account
+`resultsLimited` is true on overflow; an error retains the previous cache marked
+stale. There are no partial-complete or native acceptance claims.
+
+The next blocker is configuring and verifying the shipped registrations, followed
+by the independently owned Settings/agenda UI and authorized account-level tests.
+Concrete acceptance: connect two fictional accounts, select different calendars,
+verify unselected exclusion, recurrence/DST/all-day/deletion, limit refusal, token
+rotation across restart, denial/cancel/disconnect races and removal of consent.
+Microsoft non-primary updates use complete-window reconciliation, not delta.

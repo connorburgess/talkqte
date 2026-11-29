@@ -103,6 +103,12 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-suggest-granola-focus",
         "allow-disconnect-granola",
         // Fireflies archive sync setup and metadata listing are main-window only.
+        "allow-direct-calendar-status",
+        "allow-direct-calendar-connect",
+        "allow-direct-calendar-cancel-connect",
+        "allow-direct-calendar-select",
+        "allow-direct-calendar-sync",
+        "allow-direct-calendar-disconnect",
         "allow-fireflies-status",
         "allow-fireflies-connect",
         "allow-fireflies-set-auto-sync",
