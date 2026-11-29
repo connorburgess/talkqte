@@ -104,6 +104,18 @@ export function ContextIntegrations({
             const scopeSelectId = `${headingId}-${item.provider}-scope`;
             const switchId = `${headingId}-${item.provider}-autosync`;
             const controlsDisabled = !backendActivated;
+            const supportsSeparateStopScan =
+              item.capabilities?.supportsSeparateStopScan ?? true;
+            const supportsLocalDelete =
+              item.capabilities?.supportsLocalDelete ?? true;
+            const supportsDetailAndEdit =
+              item.capabilities?.supportsDetailAndEdit ?? true;
+            const savedUnverifiedRestart =
+              item.keyState === 'saved' && item.credentialVerified === false;
+            const platformKeystoreUnsupported =
+              item.keyStoreKind != null &&
+              item.keyStoreKind !== 'keychain' &&
+              item.authKind === 'api_key';
 
             return (
               <article
@@ -164,19 +176,21 @@ export function ContextIntegrations({
                         >
                           Pause sync
                         </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          disabled={controlsDisabled}
-                          onClick={() => {
-                            onStopScan?.(item.provider);
-                            setStatusNotice(
-                              `Stopped ${item.displayName} scan. Committed pages stay retained locally.`,
-                            );
-                          }}
-                        >
-                          Stop scan
-                        </button>
+                        {supportsSeparateStopScan && (
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            disabled={controlsDisabled}
+                            onClick={() => {
+                              onStopScan?.(item.provider);
+                              setStatusNotice(
+                                `Stopped ${item.displayName} scan. Committed pages stay retained locally.`,
+                              );
+                            }}
+                          >
+                            Stop scan
+                          </button>
+                        )}
                       </>
                     )}
 
@@ -513,8 +527,68 @@ export function ContextIntegrations({
                   </div>
                 )}
 
+                {savedUnverifiedRestart && (
+                  <div className="ci-banner is-amber" role="status">
+                    <p className="ci-banner-title">
+                      Saved key present — paused after restart (zero credential
+                      reads)
+                    </p>
+                    <p>
+                      Restart restores local metadata paused without reading
+                      your saved key or making network calls. Reconnect
+                      explicitly (reusing the saved key or entering a new one)
+                      and re-enable sync when ready.
+                    </p>
+                  </div>
+                )}
+
+                {platformKeystoreUnsupported && (
+                  <div className="ci-banner is-danger" role="status">
+                    <p className="ci-banner-title">
+                      Credential storage unavailable on this platform
+                    </p>
+                    <p>
+                      First native host slice supports macOS login Keychain
+                      only; Windows Credential Manager and Linux Secret Service
+                      support remain unbuilt, so no network request is sent.
+                    </p>
+                  </div>
+                )}
+
+                {!supportsDetailAndEdit && (
+                  <div className="ci-banner" role="note">
+                    <p className="ci-banner-title">
+                      Bounded 7-command host slice — metadata-only listing
+                    </p>
+                    <p>
+                      Pause stops scans and discards pending pages (no separate
+                      Stop scan command). Full record detail reads, local
+                      summary edit/revert IPC, and local archive deletion remain
+                      visibly unavailable in this bounded host slice.
+                    </p>
+                  </div>
+                )}
+
                 {/* Strictly separate Delete Local Archive action + inline confirm */}
+                {item.status.retainedCount > 0 && !supportsLocalDelete && (
+                  <div className="ci-actions">
+                    <button
+                      type="button"
+                      className="secondary-button ci-danger-button"
+                      disabled
+                    >
+                      Delete local {item.displayName} archive (not wired yet)
+                    </button>
+                    <span className="ci-help">
+                      Local archive deletion IPC is not included in the bounded
+                      7-command host slice yet. Disconnecting still leaves
+                      retained metadata readable locally.
+                    </span>
+                  </div>
+                )}
+
                 {item.status.retainedCount > 0 &&
+                  supportsLocalDelete &&
                   confirmDelete !== item.provider && (
                     <div className="ci-actions">
                       <button

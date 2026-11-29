@@ -1,11 +1,11 @@
 /**
  * Shared frontend contract and pure helpers aligned with
- * `src-tauri/src/integration_catalog.rs` (PR #499 final head 2fc7520) and the
- * Fireflies adapter mapping (PR #501 final head c8df53a).
+ * `src-tauri/src/integration_catalog.rs` (PR #499 final head 2fc7520),
+ * `src-tauri/src/fireflies.rs` (PR #501 final head c8df53a), and
+ * `src-tauri/src/fireflies_host.rs` / `fireflies_commands.rs` (PR #503 e8a5a56).
  *
- * No production native commands or background sync schedulers are activated
- * yet (`backendActivated` remains false until verified provider bindings and
- * native coordinator commands ship).
+ * `backendActivated: true` on a host DTO means registered native wiring exists
+ * only—never UI acceptance, automatic account activation, or model approval.
  */
 
 export type ProviderId = 'granola' | 'fireflies';
@@ -93,6 +93,99 @@ export interface CatalogSyncStatus {
   pagesInScan: number;
 }
 
+/** Exact PascalCase wire enum of `fireflies::Selection` (PR #503 e8a5a56). */
+export type FirefliesSelection = 'OwnedMeetings' | 'AllAccessibleMeetings';
+
+/** Exact PascalCase wire enum of `fireflies::DateWindow` (PR #503 e8a5a56). */
+export type FirefliesDateWindow =
+  'Last30CreationDays' | 'AllAvailableCreationDates';
+
+/** Exact camelCase mirror of `fireflies_host::KeyState` (PR #503 e8a5a56). */
+export type FirefliesKeyState = 'notSet' | 'saved' | 'rejected' | 'unreadable';
+
+/** Exact camelCase mirror of `fireflies_host::Error` (PR #503 e8a5a56). */
+export type FirefliesHostError =
+  | 'busy'
+  | 'cancelled'
+  | 'storage'
+  | 'credentialStore'
+  | 'missingKey'
+  | 'invalidKey'
+  | 'authentication'
+  | 'scopeChanged'
+  | 'notConnected'
+  | 'notDue'
+  | 'invalidPage'
+  | 'stalePage'
+  | 'unavailable';
+
+/** Exact camelCase mirror of `fireflies_host::Status` (PR #503 e8a5a56). */
+export interface FirefliesHostStatus {
+  /** Registered native wiring exists only; never implies accepted UI or auto-activation. */
+  backendActivated: boolean;
+  keyState: FirefliesKeyState;
+  /** First slice supports macOS `keychain` only; other platforms return unavailable before network. */
+  keyStoreKind: string;
+  /** Separate from keyState: saved key on restart stays unverified until explicit reconnect. */
+  credentialVerified: boolean;
+  scope?: CatalogScope | null;
+  accessScope?: string | null;
+  autoSyncOptIn: boolean;
+  status?: CatalogSyncStatus | null;
+  error?: FirefliesHostError | null;
+  /** Conservative cross-scope provider retry deadline (epoch ms, 0 if none). */
+  retryNotBeforeMs: number;
+}
+
+/** Exact camelCase mirror of `fireflies_host::Metadata` (metadata-only; never record bodies). */
+export interface FirefliesCatalogMetadata {
+  sourceId: string;
+  title: string;
+  meetingDate?: string | null;
+  dateBasis?: string | null;
+  providerCreatedAtMs?: number | null;
+  providerUpdatedAtMs?: number | null;
+  importedAtMs: number;
+  fetchedAtMs: number;
+  revision: number;
+  available: boolean;
+  componentKinds: string[];
+  hasLocalSummary: boolean;
+  localSummaryRevision: number;
+  coverage: string[];
+}
+
+/** Exact camelCase mirror of `fireflies_host::Listing` (PR #503 e8a5a56). */
+export interface FirefliesCatalogListing {
+  scope: CatalogScope;
+  /** Pagination snapshot required on subsequent pages; stale pages are rejected. */
+  snapshot: number;
+  total: number;
+  lastScanAtMs?: number | null;
+  entries: FirefliesCatalogMetadata[];
+}
+
+/** Exact 7-command main-window-only Fireflies IPC contract (PR #503 e8a5a56).
+ * Pause is Stop (no separate stop_scan); detail/edit/delete remain unbuilt. */
+export type FirefliesHostCommands = {
+  fireflies_status: undefined;
+  fireflies_connect: {
+    apiKey: string | null;
+    selection: FirefliesSelection;
+    dateWindow: FirefliesDateWindow;
+  };
+  fireflies_set_auto_sync: { enabled: boolean };
+  fireflies_sync_now: undefined;
+  fireflies_pause_sync: undefined;
+  fireflies_disconnect: undefined;
+  fireflies_catalog_list: {
+    scope: CatalogScope;
+    offset: number;
+    limit: number;
+    snapshot?: number | null;
+  };
+};
+
 /** UI view wrapper pairing a catalog entry with its owning provider and scope. */
 export interface CatalogEntryView {
   provider: ProviderId;
@@ -105,6 +198,21 @@ export interface CatalogEntryView {
   providerLastScanAtMs?: number | null;
   /** Optional UI-side indicator when a newer source revision arrived while a local edit existed. */
   providerSummaryUpdatedSinceLocalEdit?: boolean;
+  /** True when populated from metadata-only IPC (`fireflies_catalog_list`), where
+   * record bodies, local summary editing, and per-item deletion are not wired. */
+  metadataOnly?: boolean;
+  metadataComponentKinds?: string[];
+  metadataHasLocalSummary?: boolean;
+}
+
+/** Explicit per-provider UI capability flags so unbuilt commands stay visibly unavailable. */
+export interface ProviderUiCapabilities {
+  /** False in PR #503 where pause IS Stop (no separate stop_scan command). */
+  supportsSeparateStopScan?: boolean;
+  /** False in PR #503 where no local archive delete IPC command exists yet. */
+  supportsLocalDelete?: boolean;
+  /** False in PR #503 where listing is metadata-only (no body/detail/edit commands). */
+  supportsDetailAndEdit?: boolean;
 }
 
 /** UI view wrapper pairing provider connection metadata with backend `Status`. */
@@ -115,6 +223,10 @@ export interface IntegrationProviderSnapshot {
   authLabel: string;
   bindingLabel: string | null;
   bindingVerified: boolean;
+  keyState?: FirefliesKeyState;
+  keyStoreKind?: string;
+  credentialVerified?: boolean;
+  hostError?: FirefliesHostError | null;
   accessScope: string;
   accessScopeOptions?: { value: string; label: string; detail: string }[];
   timeWindowLabel: string;
@@ -122,6 +234,7 @@ export interface IntegrationProviderSnapshot {
   transcriptEntitlementDetail: string;
   autoSyncOptIn: boolean;
   status: CatalogSyncStatus;
+  capabilities?: ProviderUiCapabilities;
   scanCounts?: {
     newlyImported: number;
     updated: number;
@@ -744,9 +857,11 @@ export function filterCatalogEntries(
     if (filter.availability === 'unavailable' && entry.available) return false;
 
     const decoded = decodeEntryComponents(entry);
-    const hasValidTranscript = decoded.some(
-      (c) => c.role === 'transcript' && c.validated,
-    );
+    const hasValidTranscript = item.metadataOnly
+      ? (item.metadataComponentKinds ?? []).some(
+          (k) => k === 'transcript' || k === 'transcriptJson',
+        )
+      : decoded.some((c) => c.role === 'transcript' && c.validated);
     const hasUnconfirmedRetained = entry.source.coverage.includes(
       'retainedComponentsNotConfirmed',
     );
@@ -789,6 +904,144 @@ export function filterCatalogEntries(
 
     return true;
   });
+}
+
+/**
+ * Maps PR #503 (`e8a5a56`) `fireflies_host::Status` to `IntegrationProviderSnapshot`.
+ * Preserves the exact 7-command bounded slice:
+ * - Pause is Stop (`supportsSeparateStopScan: false`)
+ * - No local delete/detail/edit commands yet (`supportsLocalDelete: false`, `supportsDetailAndEdit: false`)
+ * - `credentialVerified` kept distinct from `keyState === 'saved'` (restart stays paused with zero key reads)
+ * - Cross-scope `retryNotBeforeMs` conservatively merged into `nextAttemptAtMs`
+ */
+export function firefliesHostStatusToProviderSnapshot(
+  host: FirefliesHostStatus,
+): IntegrationProviderSnapshot {
+  const accessScope =
+    host.accessScope ??
+    host.scope?.accessScope ??
+    'ownedMeetings:last30CreationDays';
+  const catalogStatus: CatalogSyncStatus = host.status ?? {
+    state: host.credentialVerified
+      ? 'paused'
+      : host.keyState === 'saved'
+        ? 'paused'
+        : 'disconnected',
+    retainedCount: 0,
+    unavailableCount: 0,
+    lastScanAtMs: null,
+    nextAttemptAtMs: host.retryNotBeforeMs > 0 ? host.retryNotBeforeMs : null,
+    coverage: [],
+    pagesInScan: 0,
+  };
+  const mergedRetry = Math.max(
+    host.retryNotBeforeMs || 0,
+    catalogStatus.nextAttemptAtMs ?? 0,
+  );
+  const isLast30 = accessScope.includes('last30CreationDays');
+  return {
+    provider: 'fireflies',
+    displayName: 'Fireflies',
+    authKind: 'api_key',
+    authLabel:
+      host.keyStoreKind === 'keychain'
+        ? 'GraphQL API key · macOS Keychain'
+        : `GraphQL API key · ${host.keyStoreKind}`,
+    bindingLabel: host.scope
+      ? `Account ${host.scope.accountId} (account API view; no workspace binding)`
+      : null,
+    bindingVerified: host.credentialVerified,
+    keyState: host.keyState,
+    keyStoreKind: host.keyStoreKind,
+    credentialVerified: host.credentialVerified,
+    hostError: host.error ?? null,
+    accessScope,
+    accessScopeOptions: [
+      {
+        value: 'ownedMeetings:last30CreationDays',
+        label: 'Owned meetings · Records created in last 30 days',
+        detail:
+          'Scans your owned Fireflies records created in the last 30 days (not meeting dates; old uploads can qualify).',
+      },
+      {
+        value: 'allAccessibleMeetings:last30CreationDays',
+        label: 'All accessible meetings · Records created in last 30 days',
+        detail:
+          'Scans all account-visible records created in the last 30 days; never implies team-wide access.',
+      },
+      {
+        value: 'ownedMeetings:allAvailableCreationDates',
+        label: 'Owned meetings · All available creation dates',
+        detail:
+          'Scans all accessible owned Fireflies records without a 30-day creation cutoff.',
+      },
+      {
+        value: 'allAccessibleMeetings:allAvailableCreationDates',
+        label: 'All accessible meetings · All available creation dates',
+        detail:
+          'Scans all meetings visible to this account API view; never implies team-wide access.',
+      },
+    ],
+    timeWindowLabel: isLast30
+      ? 'Records created in last 30 days (creation dates, not meeting dates)'
+      : 'All available creation dates (creation dates, not meeting dates)',
+    transcriptEntitlement: 'available',
+    transcriptEntitlementDetail:
+      'Full structured transcript sentences, speakers, summary fields, and meeting info stored locally; listing IPC returns metadata only in this bounded slice (no privateNotes, AI Apps, custom summaries, or media).',
+    autoSyncOptIn: host.autoSyncOptIn,
+    status: {
+      ...catalogStatus,
+      nextAttemptAtMs: mergedRetry > 0 ? mergedRetry : null,
+    },
+    capabilities: {
+      supportsSeparateStopScan: false,
+      supportsLocalDelete: false,
+      supportsDetailAndEdit: false,
+    },
+    rateLimitNote:
+      'Fireflies limits: Free 30/min & 500/day; Pro 60/min & 5,000/day; Business/Enterprise pooled. Retry-After persists across Stop, Disconnect, scope change, and restart.',
+  };
+}
+
+/**
+ * Maps PR #503 (`e8a5a56`) metadata-only `fireflies_catalog_list` output into
+ * `CatalogEntryView[]` without fabricating bodies.
+ */
+export function firefliesListingToEntryViews(
+  listing: FirefliesCatalogListing,
+): CatalogEntryView[] {
+  const scopeLabel = listing.scope.accessScope.startsWith(
+    'allAccessibleMeetings',
+  )
+    ? 'Fireflies · AllAccessibleMeetings'
+    : 'Fireflies · OwnedMeetings';
+  return listing.entries.map((meta) => ({
+    provider: 'fireflies',
+    scope: listing.scope,
+    scopeDisplayLabel: scopeLabel,
+    providerLastScanAtMs: listing.lastScanAtMs ?? null,
+    metadataOnly: true,
+    metadataComponentKinds: meta.componentKinds,
+    metadataHasLocalSummary: meta.hasLocalSummary,
+    entry: {
+      source: {
+        sourceId: meta.sourceId,
+        title: meta.title,
+        meetingDate: meta.meetingDate ?? null,
+        dateBasis: meta.dateBasis ?? null,
+        providerCreatedAtMs: meta.providerCreatedAtMs ?? null,
+        providerUpdatedAtMs: meta.providerUpdatedAtMs ?? null,
+        components: [],
+        coverage: meta.coverage,
+      },
+      importedAtMs: meta.importedAtMs,
+      fetchedAtMs: meta.fetchedAtMs,
+      revision: meta.revision,
+      available: meta.available,
+      localSummary: null,
+      localSummaryRevision: meta.localSummaryRevision,
+    },
+  }));
 }
 
 /**

@@ -360,6 +360,11 @@ export function ContextLibrary({
                 const transcript = decoded.find(
                   (c) => c.role === 'transcript' && c.validated,
                 );
+                const hasMetadataTranscript =
+                  !!item.metadataOnly &&
+                  (item.metadataComponentKinds ?? []).some(
+                    (k) => k === 'transcript' || k === 'transcriptJson',
+                  );
                 const planLimited = item.entry.source.coverage.includes(
                   'transcriptPlanLimited',
                 );
@@ -417,6 +422,10 @@ export function ContextLibrary({
                               ? ` · ${transcript.lineCount} lines`
                               : ''}
                           </span>
+                        ) : hasMetadataTranscript ? (
+                          <span className="ci-chip ci-chip-amber">
+                            Full transcript (metadata only)
+                          </span>
                         ) : planLimited ? (
                           <span className="ci-chip ci-chip-danger">
                             No transcript · Plan-limited
@@ -424,7 +433,8 @@ export function ContextLibrary({
                         ) : (
                           <span className="ci-chip">No transcript</span>
                         )}
-                        {item.entry.localSummary && (
+                        {(item.entry.localSummary ||
+                          item.metadataHasLocalSummary) && (
                           <span className="ci-chip ci-chip-amber">
                             Local summary rev {item.entry.localSummaryRevision}
                           </span>
@@ -483,7 +493,9 @@ export function ContextLibrary({
                         type="button"
                         className="primary-button"
                         disabled={
-                          !selected.entry.available || !onSelectForSession
+                          !selected.entry.available ||
+                          selected.metadataOnly ||
+                          !onSelectForSession
                         }
                         onClick={() => {
                           onSelectForSession?.(selected);
@@ -498,16 +510,39 @@ export function ContextLibrary({
                         <button
                           type="button"
                           className="secondary-button ci-danger-button"
-                          disabled={!onDeleteLocalEntry}
+                          disabled={
+                            selected.metadataOnly || !onDeleteLocalEntry
+                          }
                           onClick={() =>
                             setConfirmDeleteKey(currentSelectedKey)
                           }
                         >
-                          Delete local copy…
+                          {selected.metadataOnly
+                            ? 'Delete local copy (not wired yet)'
+                            : 'Delete local copy…'}
                         </button>
                       )}
                     </div>
                   </div>
+
+                  {selected.metadataOnly && (
+                    <div className="ci-banner is-amber" role="status">
+                      <p className="ci-banner-title">
+                        Metadata-only listing — body, summary edit, and delete
+                        controls unavailable in bounded host slice
+                      </p>
+                      <p>
+                        <code>fireflies_catalog_list</code> returns provenance,
+                        timestamps, revisions, availability, and stored
+                        component kinds only (
+                        {(selected.metadataComponentKinds ?? []).join(', ') ||
+                          'none'}
+                        ). Full record body reads, local summary editing,
+                        per-item deletion, and session selection IPC are not
+                        wired in this slice.
+                      </p>
+                    </div>
+                  )}
 
                   {!selected.entry.available && (
                     <div className="ci-banner is-danger" role="status">
@@ -735,14 +770,18 @@ export function ContextLibrary({
                           <button
                             type="button"
                             className="secondary-button"
-                            disabled={!onEditLocalSummary}
+                            disabled={
+                              selected.metadataOnly || !onEditLocalSummary
+                            }
                             onClick={() => {
                               setEditError('');
                               setDraftSummary(selectedSummary.activeText);
                               setEditingSummary(true);
                             }}
                           >
-                            Edit local summary
+                            {selected.metadataOnly
+                              ? 'Edit local summary (not wired yet)'
+                              : 'Edit local summary'}
                           </button>
                           {selectedSummary.activeKind === 'localEdited' && (
                             <button
@@ -778,7 +817,20 @@ export function ContextLibrary({
                         Designed, not built
                       </span>
                     </div>
-                    {!selectedRegen.eligible ? (
+                    {selected.metadataOnly ? (
+                      <div className="ci-banner" role="status">
+                        <p className="ci-banner-title">
+                          Record bodies not loaded in metadata-only host slice
+                        </p>
+                        <p>
+                          {(selected.metadataComponentKinds ?? []).some(
+                            (k) => k === 'transcript' || k === 'transcriptJson',
+                          )
+                            ? 'A full transcript component is stored locally on disk, but record body reads and transcript-grounded regeneration IPC are not wired yet.'
+                            : 'No transcript component is recorded in metadata for this entry, and regeneration IPC is not wired yet.'}
+                        </p>
+                      </div>
+                    ) : !selectedRegen.eligible ? (
                       <div className="ci-banner is-danger" role="status">
                         <p className="ci-banner-title">
                           Transcript-grounded regeneration unavailable

@@ -19,9 +19,11 @@ Inbound context importing does **not** establish two-way completion. TalkQTE tra
 - **Layer 2 · Session Prior Context:** Small bounded selection attached to the active meeting in Notebook → Prior context. Items marked `available: false` (provider-reported unavailable/withdrawn) stay locally inspectable until deleted, but are ineligible for Prior context or cues.
 - **Layer 3 · Approved Cue Processing:** Existing separate **Cue processing → Review processing** exact-snapshot approval remains required before Anthropic, OpenAI, or Gemini receives any prior context. Automatic sync never widens model approval.
 
-## 3. Shared Catalog Contract Alignment (`integration_catalog.rs` v1 · PR #499 `2fc7520` & PR #501 `c8df53a`)
+## 3. Shared Catalog Contract Alignment (`integration_catalog.rs` v1 · PR #499 `2fc7520`, PR #501 `c8df53a`, & PR #503 `e8a5a56`)
 
-Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499) and the Fireflies adapter (`c8df53a`, PR #501):
+Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499), the Fireflies adapter (`c8df53a`, PR #501), and the registered 7-command Fireflies native host slice (`e8a5a56`, PR #503):
+
+- **Bounded 7-command Fireflies host DTO (`firefliesHostStatusToProviderSnapshot` & `firefliesListingToEntryViews`):** Maps `fireflies_status`, `fireflies_connect(apiKey: string | null, selection, dateWindow)`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync` (pause IS Stop — no separate `stop_scan`), `fireflies_disconnect`, and metadata-only `fireflies_catalog_list(scope, offset, limit, snapshot)`. Preserves `credentialVerified` separately from `keyState === 'saved'` (restart stays paused with zero credential reads until explicit reconnect), merges cross-scope `retryNotBeforeMs`, restricts credentials to macOS Keychain in the first slice, and keeps unbuilt detail-body, local-summary-edit, and delete-local-archive controls visibly unavailable. `backendActivated: true` means registered native wiring exists only, never accepted UI or auto-activation.
 
 ### Provider Sync Status
 

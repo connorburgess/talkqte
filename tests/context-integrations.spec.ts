@@ -374,3 +374,52 @@ test('retains persisted provider retry deadline visibly after pausing or disconn
   );
   await expect(firefliesCard).toContainText('2026-11-30 00:00 UTC');
 });
+
+test('maps PR503 Fireflies 7-command host DTO honestly with restart-paused key state and visibly unavailable unbuilt controls', async ({
+  page,
+}) => {
+  await openHarness(page, '?activated=true&firefliesHostSlice=true');
+
+  const firefliesCard = page.locator('article[data-provider="fireflies"]');
+  await expect(firefliesCard).toContainText(
+    'Saved key present — paused after restart (zero credential reads)',
+  );
+  await expect(firefliesCard).toContainText(
+    'Persisted provider retry deadline retained',
+  );
+  await expect(firefliesCard).toContainText('2026-11-30 00:00 UTC');
+  await expect(firefliesCard).toContainText(
+    'Bounded 7-command host slice — metadata-only listing',
+  );
+  // Delete local archive is visibly unavailable in bounded 7-command slice
+  await expect(
+    firefliesCard.getByRole('button', {
+      name: 'Delete local Fireflies archive (not wired yet)',
+    }),
+  ).toBeDisabled();
+
+  // Metadata-only library listing keeps body/edit/delete/select visibly unavailable
+  // while still showing stored component kinds and local summary revision
+  const detail = page.getByRole('article', {
+    name: 'Details for Solstice Harbor metadata-only record',
+  });
+  await expect(detail).toContainText(
+    'Metadata-only listing — body, summary edit, and delete controls unavailable in bounded host slice',
+  );
+  await expect(detail).toContainText(
+    'transcriptJson, summaryJson, speakersJson',
+  );
+  await expect(
+    detail.getByRole('button', { name: 'Edit local summary (not wired yet)' }),
+  ).toBeDisabled();
+  await expect(
+    detail.getByRole('button', { name: 'Delete local copy (not wired yet)' }),
+  ).toBeDisabled();
+  await expect(
+    detail.getByRole('button', { name: 'Add to session Prior context' }),
+  ).toBeDisabled();
+  // Never falsely claims transcript is missing when transcriptJson is in metadataComponentKinds
+  await expect(detail).not.toContainText(
+    'No full transcript is stored for this meeting',
+  );
+});
