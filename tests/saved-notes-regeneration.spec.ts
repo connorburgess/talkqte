@@ -5,10 +5,10 @@ import type {} from './fixtures/native-meeting-history';
 const original = 'Original kept fictional summary.';
 const region = (page: Page) =>
   page.getByRole('region', { name: 'Regenerate meeting notes', exact: true });
-async function setup(page: Page, cut?: boolean) {
+async function setup(page: Page, cut?: boolean, noOriginal = false) {
   await standIn(page);
   await page.evaluate(
-    ({ original, cut }) => {
+    ({ original, cut, noOriginal }) => {
       for (const title of ['Garden review', 'Orchard review'])
         window.historyTest.add({
           title,
@@ -16,13 +16,13 @@ async function setup(page: Page, cut?: boolean) {
           durationMs: 60_000,
           sources: 'microphone',
           notes: 'Bring labels.',
-          meetingNotes: original,
+          meetingNotes: noOriginal ? undefined : original,
           transcriptCut: cut,
           cues: [],
           transcript: [{ atMs: 1000, text: 'Check the fictional seed order.' }],
         });
     },
-    { original, cut },
+    { original, cut, noOriginal },
   );
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await page.getByRole('button', { name: /^Garden review/ }).click();
@@ -438,4 +438,33 @@ test('failure explains copy-before-reopen because explicit reopening retires the
   expect(
     (await page.evaluate(() => window.historyTest.meetings()[0])).meetingNotes,
   ).toBe(original);
+});
+
+test('first generation has effective-notes badge and never invents an original summary', async ({
+  page,
+}) => {
+  await setup(page, undefined, true);
+  await draft(page);
+  await region(page)
+    .getByRole('button', { name: 'Replace saved notes' })
+    .click();
+  const notes = page.getByRole('region', {
+    name: 'Meeting notes',
+    exact: true,
+  });
+  await expect(notes).toContainText('No earlier kept summary exists');
+  await expect(
+    notes.getByText('Original kept notes', { exact: true }),
+  ).toHaveCount(0);
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0])).meetingNotes,
+  ).toBeUndefined();
+  await page
+    .getByRole('button', { name: 'Back to meetings', exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole('button', { name: /^Garden review/ })
+      .getByText('Meeting notes', { exact: true }),
+  ).toBeVisible();
 });

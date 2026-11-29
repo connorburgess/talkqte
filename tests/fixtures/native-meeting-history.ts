@@ -370,7 +370,8 @@ const summary = (meeting: KeptMeeting): KeptSummary => ({
   startedAtMs: meeting.startedAtMs,
   durationMs: meeting.durationMs,
   sources: meeting.sources,
-  hasMeetingNotes: meeting.meetingNotes !== undefined,
+  hasMeetingNotes:
+    (meeting.meetingNotesEdit ?? meeting.meetingNotes) !== undefined,
   hasNotes:
     !!meeting.notes.trim() ||
     !!(meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim(),
@@ -913,8 +914,15 @@ export function command(
           /[\p{Cc}]/u.test(edit.replace(/[\r\n\t]/g, '')))
       )
         throw 'Use 1 to 40,000 characters of meeting notes.';
-      if (edit === null) delete meeting.meetingNotesEdit;
-      else meeting.meetingNotesEdit = edit;
+      if (edit === null) {
+        delete meeting.meetingNotesEdit;
+        delete meeting.meetingNotesGeneration;
+      } else {
+        meeting.meetingNotesEdit = edit;
+        if (meeting.meetingNotesGeneration)
+          meeting.meetingNotesGeneration.personEdited =
+            edit !== meeting.meetingNotesGeneration.checkedMarkdown;
+      }
       meeting.revision += 1;
       pendingExport = null;
       const response = structuredClone(meeting);

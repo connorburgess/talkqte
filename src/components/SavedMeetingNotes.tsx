@@ -127,7 +127,9 @@ export function SavedMeetingNotes({
       </h2>
       <p className="history-help">
         Local edits do not change the transcript or send anything to a provider.
-        The original kept notes stay available.
+        {meeting.meetingNotes === undefined
+          ? 'No earlier kept summary exists for this meeting.'
+          : 'The original kept notes stay available.'}
       </p>
       {editing ? (
         <>
@@ -303,12 +305,13 @@ export function SavedMeetingNotes({
           the meeting.
         </p>
       )}
-      {(editing || meeting.meetingNotesEdit !== undefined) && (
-        <details>
-          <summary>Original kept notes</summary>
-          <pre className="history-text">{meeting.meetingNotes}</pre>
-        </details>
-      )}
+      {meeting.meetingNotes !== undefined &&
+        (editing || meeting.meetingNotesEdit !== undefined) && (
+          <details>
+            <summary>Original kept notes</summary>
+            <pre className="history-text">{meeting.meetingNotes}</pre>
+          </details>
+        )}
       <p className="history-help">
         Leaving this meeting discards unsaved typing. Saving an edit changes its
         revision and clears this meeting’s Ask conversation. Export and a later
