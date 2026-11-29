@@ -298,7 +298,9 @@ Metadata changes refetch full content rather than attaching a new revision to
 cached notes. Every refresh is bound to its saved ID and selection generation;
 navigation, deletion, unavailable history and unmount retire that generation.
 A delayed response cannot reopen a cleared meeting or update a later visit,
-even when IDs or revision numbers happen to match. The native exact-revision
+even when IDs or revision numbers happen to match. Directly reopening the
+same ID retires the old pending UI operation so the retained draft can be
+reconciled; an old completion cannot unlock a newer save. The native exact-revision
 write check remains authoritative. Fictional browser regressions cover dirty
 and failed drafts, edit/rename response ordering, and held full-record reads
 across navigation and deletion. Native filesystem recovery and webview focus

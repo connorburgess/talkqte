@@ -1,6 +1,7 @@
 // Fictional kept meetings for browser tests: an in-memory stand-in for the
 // Rust history commands. It writes nothing; storage, permissions, versions
 // and bounds are tested in Rust.
+import { emit } from '@tauri-apps/api/event';
 import {
   clockTime,
   type ContextItem,
@@ -1098,6 +1099,7 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      reopen: (id: string) => Promise<void>;
       holdNextOpen: () => void;
       openHeld: () => boolean;
       releaseOpen: () => void;
@@ -1111,6 +1113,7 @@ declare global {
 
 window.historyTest = {
   calls,
+  reopen: (id) => emit('end-prompt:open-meeting', { id }),
   holdNextOpen: () => {
     holdOpen = true;
   },

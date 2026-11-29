@@ -28,6 +28,7 @@ export function SavedMeetingNotes({
   const conflict = (editing || reverting) && baseRevision !== meeting.revision;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const previousGeneration = useRef(sourceGeneration);
   const mounted = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -39,6 +40,17 @@ export function SavedMeetingNotes({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (previousGeneration.current === sourceGeneration) return;
+    previousGeneration.current = sourceGeneration;
+    // Explicit direct-open can retain this ID-keyed editor while retiring
+    // its request. Release only that old UI operation; its callbacks stay stale.
+    setBusy(false);
+    if (busy)
+      setError(
+        'This meeting was reopened. The earlier save may have completed; its response will not replace your draft. Review the latest saved notes before saving again.',
+      );
+  }, [sourceGeneration]);
   useEffect(() => {
     if (editing) editor.current?.focus();
   }, [editing]);

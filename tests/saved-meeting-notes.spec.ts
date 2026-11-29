@@ -519,3 +519,80 @@ for (const action of ['rename', 'archive'] as const) {
     await expect(section(page).locator(':scope > pre')).toHaveText(original);
   });
 }
+
+for (const held of ['write', 'full-read'] as const) {
+  test(`direct same-ID reopen retires held ${held} busy state without rebasing the draft`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await edit(page, 'Draft retained on direct reopen.');
+    await page.evaluate((held) => {
+      if (held === 'write') window.historyTest.holdNextEdit();
+      else window.historyTest.holdNextOpen();
+    }, held);
+    await section(page)
+      .getByRole('button', { name: 'Save edit', exact: true })
+      .click();
+    if (held === 'full-read')
+      await expect
+        .poll(() => page.evaluate(() => window.historyTest.openHeld()))
+        .toBe(true);
+    const previousOpens = await page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (c) => c.command === 'open_kept_meeting',
+        ).length,
+    );
+    await page.evaluate(() =>
+      window.historyTest.reopen(window.historyTest.meetings()[0].id),
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            window.historyTest.calls.filter(
+              (c) => c.command === 'open_kept_meeting',
+            ).length,
+        ),
+      )
+      .toBeGreaterThanOrEqual(previousOpens + 1);
+    const editor = page.getByRole('textbox', {
+      name: 'Edit saved meeting notes',
+    });
+    await expect(editor).toBeEnabled();
+    await expect(editor).toHaveValue('Draft retained on direct reopen.');
+    if (held === 'full-read') {
+      await expect(
+        page.getByRole('group', { name: 'Reconcile changed meeting' }),
+      ).toBeVisible();
+      await expect(
+        section(page).getByRole('button', { name: 'Save edit', exact: true }),
+      ).toBeDisabled();
+      await page
+        .getByRole('button', { name: 'Use latest revision, keep draft' })
+        .click();
+      await editor.fill('New explicitly reconciled draft.');
+      await page.evaluate(() => window.historyTest.holdNextEdit());
+      await section(page)
+        .getByRole('button', { name: 'Save edit', exact: true })
+        .click();
+      await page.evaluate(() => window.historyTest.releaseOpen());
+      // An old completion must not clear the new operation's busy state.
+      await expect(
+        section(page).getByRole('button', { name: 'Saving…', exact: true }),
+      ).toBeDisabled();
+      await expect(editor).toBeDisabled();
+      await page.evaluate(() => window.historyTest.releaseEdit());
+      await expect(section(page).locator(':scope > pre')).toHaveText(
+        'New explicitly reconciled draft.',
+      );
+    } else {
+      await page.evaluate(() => window.historyTest.releaseEdit());
+      await expect(editor).toBeEnabled();
+      await expect(editor).toHaveValue('Draft retained on direct reopen.');
+      await expect(
+        page.getByText('Meeting notes saved locally.', { exact: true }),
+      ).toHaveCount(0);
+    }
+  });
+}
