@@ -278,14 +278,16 @@ export function CalendarAgenda({
       {alertMessage && (
         <div className="calendar-agenda-alert" role="alert">
           <span>{alertMessage}</span>
-          <button
-            type="button"
-            className="secondary-button calendar-compact-btn"
-            disabled={busy}
-            onClick={onRefresh}
-          >
-            Retry
-          </button>
+          {!waitingForPermission && (
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy}
+              onClick={onRefresh}
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -349,6 +351,14 @@ export function CalendarAgenda({
               onClick={onEnable}
             >
               Request access again
+            </button>
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy}
+              onClick={onOpenSystemSettings}
+            >
+              Open Calendar privacy settings
             </button>
             <button
               type="button"
@@ -679,14 +689,16 @@ export function LiveScheduleGlance({
       {alertMessage && (
         <div className="calendar-agenda-alert" role="alert">
           <span>{alertMessage}</span>
-          <button
-            type="button"
-            className="secondary-button calendar-compact-btn"
-            disabled={busy}
-            onClick={onRefresh}
-          >
-            Retry
-          </button>
+          {!waitingForPermission && (
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy}
+              onClick={onRefresh}
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -730,14 +742,24 @@ export function LiveScheduleGlance({
             Apple Calendar permission has not been granted yet. Your live
             session continues unaffected.
           </p>
-          <button
-            type="button"
-            className="secondary-button calendar-compact-btn"
-            disabled={busy}
-            onClick={onRefresh}
-          >
-            Check again
-          </button>
+          <div className="calendar-empty-actions">
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy}
+              onClick={onOpenSystemSettings}
+            >
+              Open Calendar privacy settings
+            </button>
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy}
+              onClick={onRefresh}
+            >
+              Check again
+            </button>
+          </div>
         </div>
       ) : allHidden ? (
         <div className="calendar-agenda-empty">

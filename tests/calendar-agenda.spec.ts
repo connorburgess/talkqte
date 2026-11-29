@@ -592,18 +592,32 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
   await agenda.getByRole('button', { name: 'Check again' }).click();
   await expect(agenda).toContainText('Garden supply planning');
 
-  // Expired/undetermined initial Off state shows waiting-for-permission recovery on Home AND Settings.
+  // Unresolved permission request (OS stays Off) reports an explicit error and
+  // exposes Open Calendar privacy settings alongside Request access again and Check again.
+  await page.evaluate(() => window.calendarTest.setGrantResult('off'));
   await page.evaluate(() =>
     window.calendarTest.emitAgenda({
       agendaEnabled: true,
       permission: 'off',
       syncState: 'idle',
+      error: null,
       events: [],
     }),
   );
-  await expect(agenda).toContainText(
-    'Apple Calendar access has not been granted yet.',
+  await agenda.getByRole('button', { name: 'Request access again' }).click();
+  await expect(agenda.getByRole('alert')).toContainText(
+    'macOS did not grant Calendar access.',
   );
+  // While waiting for permission, alert should not show a misleading Retry wired to refresh.
+  await expect(agenda.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await agenda
+    .getByRole('button', { name: 'Open Calendar privacy settings' })
+    .click();
+  expect(await page.evaluate(() => window.calendarTest.settingsOpened())).toBe(
+    2,
+  );
+
+  // Settings reflects the same waiting-for-permission error + System Settings recovery button.
   await agenda
     .getByRole('button', { name: 'Calendar settings', exact: true })
     .click();
@@ -613,12 +627,23 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
   await expect(agendaSettings.getByRole('status').first()).toContainText(
     'Waiting for macOS Calendar permission',
   );
+  await expect(agendaSettings.getByRole('alert')).toContainText(
+    'macOS did not grant Calendar access.',
+  );
+  await agendaSettings
+    .getByRole('button', { name: 'Open Calendar privacy settings' })
+    .click();
+  expect(await page.evaluate(() => window.calendarTest.settingsOpened())).toBe(
+    3,
+  );
+  await page.evaluate(() => window.calendarTest.setGrantResult('connected'));
   await agendaSettings
     .getByRole('button', { name: 'Request access again' })
     .click();
   await expect(agendaSettings.getByRole('status').first()).toContainText(
     'Connected · 3 of 3 calendars shown',
   );
+  await expect(agendaSettings.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   await expect(agenda).toContainText('Garden supply planning');
 

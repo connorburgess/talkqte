@@ -27,7 +27,10 @@ const SCRIPT = join(
   'release-preflight.mjs',
 );
 const MICROPHONE = 'com.apple.security.device.audio-input';
+const CALENDARS = 'com.apple.security.personal-information.calendars';
 const USAGE = 'Listen only after you start the fictional practice session.';
+const CALENDAR_USAGE =
+  'Read fictional upcoming events locally only after you turn the agenda on.';
 
 const plist = (entries) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n${Object.entries(
@@ -137,7 +140,7 @@ function fixture(t, change = {}) {
   write(
     root,
     'src-tauri/Info.plist',
-    plist({ NSMicrophoneUsageDescription: USAGE }),
+    plist(change.sourceInfo ?? { NSMicrophoneUsageDescription: USAGE }),
   );
 
   const app = join(root, 'out', 'Orchard.app');
@@ -296,6 +299,34 @@ test('an entitlement outside the reviewed list fails before any build', (t) => {
   assert.deepEqual(failures(preflight({ root })), [
     'entitlements: com.apple.security.get-task-allow is not on the reviewed list',
   ]);
+});
+
+test('calendar hardened-runtime entitlement requires full-access usage text and is configured in the repo', (t) => {
+  const missingUsage = fixture(t, {
+    entitlements: { [MICROPHONE]: true, [CALENDARS]: true },
+  });
+  assert.deepEqual(failures(preflight({ root: missingUsage.root })), [
+    `entitlements: ${CALENDARS} needs NSCalendarsFullAccessUsageDescription in src-tauri/Info.plist`,
+  ]);
+
+  const paired = fixture(t, {
+    entitlements: { [MICROPHONE]: true, [CALENDARS]: true },
+    sourceInfo: {
+      NSMicrophoneUsageDescription: USAGE,
+      NSCalendarsFullAccessUsageDescription: CALENDAR_USAGE,
+    },
+  });
+  assert.deepEqual(failures(preflight({ root: paired.root })), []);
+
+  const repo = preflight();
+  assert.deepEqual(failures(repo), []);
+  const entitlementsFinding = repo.findings.find(
+    (finding) => finding.check === 'entitlements',
+  );
+  assert.ok(
+    entitlementsFinding?.message.includes(CALENDARS),
+    `repository Entitlements.plist must include ${CALENDARS} for hardened-runtime Calendar access; got: ${entitlementsFinding?.message}`,
+  );
 });
 
 test('a committed signing identity or disabled hardened runtime fails', (t) => {

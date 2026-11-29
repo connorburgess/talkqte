@@ -57,6 +57,20 @@ test('Settings → Calendar & call prompts is off by default and shows clear per
     1,
   );
 
+  // Opt in when macOS does not resolve permission (stays Off) -> inline alert + System Settings button.
+  await toggle.uncheck();
+  await page.evaluate(() => window.calendarTest.setGrantResult('off'));
+  await toggle.check();
+  await expect(section.getByRole('alert')).toContainText(
+    'macOS did not grant Calendar access.',
+  );
+  await section
+    .getByRole('button', { name: 'Open Calendar privacy settings' })
+    .click();
+  expect(await page.evaluate(() => window.calendarTest.settingsOpened())).toBe(
+    2,
+  );
+
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .disableRules(['color-contrast'])

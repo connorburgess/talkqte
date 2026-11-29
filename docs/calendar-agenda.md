@@ -44,7 +44,14 @@ retains its worker slot until it returns; disable clears visible data immediatel
 and late results cannot repopulate it. Cached reads check authorization without
 requesting it. Out-of-lock authorization/clock observations apply only to the
 unchanged snapshot revision. A retired enable command cannot enqueue fresh
-permission-capable work after disable, reset or a newer enable. Only explicitly enabling the agenda may request Calendar permission.
+permission-capable work after disable, reset or a newer enable. Only explicitly
+enabling the agenda may request Calendar permission. Signed macOS hardened-runtime
+builds require `com.apple.security.personal-information.calendars` in
+`src-tauri/Entitlements.plist` paired with `NSCalendarsFullAccessUsageDescription`
+in `src-tauri/Info.plist`. If macOS does not grant access and leaves authorization
+undetermined after an explicit request, the snapshot records a fixed recovery error
+(preserved across status rechecks until retry or grant) and offers System Settings
+recovery alongside **Request access again** and **Check again**.
 
 Store changes, day/timezone changes and wake notifications debounce for 500 ms.
 A five-minute fallback poll and 15/30/60/120/300-second error backoff provide

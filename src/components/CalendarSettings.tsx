@@ -296,7 +296,8 @@ export function CalendarSettings({
               >
                 {statusLabel(settings.status)}
               </p>
-              {settings.status === 'denied' && (
+              {(settings.status === 'denied' ||
+                (settings.enabled && settings.status === 'off')) && (
                 <div className="call-prompt-not-for">
                   <button
                     type="button"
@@ -389,6 +390,14 @@ export function CalendarSettings({
                       onClick={() => void toggleAgenda(true)}
                     >
                       Request access again
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={agendaBusy}
+                      onClick={() => void openSystemSettings(true)}
+                    >
+                      Open Calendar privacy settings
                     </button>
                     <button
                       type="button"

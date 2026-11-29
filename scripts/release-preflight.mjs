@@ -38,11 +38,16 @@ const MIB = 1024 * 1024;
 
 /** Entitlements the app may request. Adding one is a reviewed change here and
  * in docs/release-path.md, because each widens what a signed build may do. */
-export const ALLOWED_ENTITLEMENTS = ['com.apple.security.device.audio-input'];
+export const ALLOWED_ENTITLEMENTS = [
+  'com.apple.security.device.audio-input',
+  'com.apple.security.personal-information.calendars',
+];
 
 /** Usage description each entitlement needs before macOS will show a prompt. */
 const USAGE_FOR_ENTITLEMENT = {
   'com.apple.security.device.audio-input': 'NSMicrophoneUsageDescription',
+  'com.apple.security.personal-information.calendars':
+    'NSCalendarsFullAccessUsageDescription',
 };
 
 /** Size tripwires, not budgets: one arm64 debug bundle measured 46.0 MiB and
