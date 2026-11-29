@@ -8163,7 +8163,9 @@ mod tests {
 
     #[test]
     fn dock_notes_peek_resets_on_new_cue_hide_stop_and_session_replacement() {
-        let mut e = live_session();
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.advance(10_000);
         e.update_notes("Fictional talking points for the garden sync.".into())
             .unwrap();
 
