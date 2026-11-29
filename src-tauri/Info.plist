@@ -4,6 +4,8 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>TalkQTE uses the microphone only after you start it: to show whether there is input and, during a live session you start, to transcribe speech. TalkQTE does not save audio. It sends audio to Deepgram for transcription, with your own Deepgram key, only after you approve that for the session.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>TalkQTE uses the camera only when you explicitly start the optional local camera preview in Settings. Preview shows a mirrored local image only—no audio, no recording, no files written to disk, and no network or model sharing.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>TalkQTE reads Apple Calendar locally only after you enable the notebook agenda or pre-call prompts. The agenda shows selected calendars and upcoming events; prompts can pre-fill a session title. Calendar access starts no recording. A title you choose for a session can later be saved or exported with that session.</string>
     <key>NSCalendarsUsageDescription</key>

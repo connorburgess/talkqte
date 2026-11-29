@@ -27,8 +27,11 @@ const SCRIPT = join(
   'release-preflight.mjs',
 );
 const MICROPHONE = 'com.apple.security.device.audio-input';
+const CAMERA = 'com.apple.security.device.camera';
 const CALENDARS = 'com.apple.security.personal-information.calendars';
 const USAGE = 'Listen only after you start the fictional practice session.';
+const CAMERA_USAGE =
+  'Show a local mirrored camera preview only when explicitly started in Settings.';
 const CALENDAR_USAGE =
   'Read fictional upcoming events locally only after you turn the agenda on.';
 
@@ -327,6 +330,28 @@ test('calendar hardened-runtime entitlement requires full-access usage text and 
     entitlementsFinding?.message.includes(CALENDARS),
     `repository Entitlements.plist must include ${CALENDARS} for hardened-runtime Calendar access; got: ${entitlementsFinding?.message}`,
   );
+  assert.ok(
+    entitlementsFinding?.message.includes(CAMERA),
+    `repository Entitlements.plist must include ${CAMERA} for hardened-runtime Settings camera preview; got: ${entitlementsFinding?.message}`,
+  );
+});
+
+test('camera hardened-runtime entitlement requires camera usage text', (t) => {
+  const missingUsage = fixture(t, {
+    entitlements: { [MICROPHONE]: true, [CAMERA]: true },
+  });
+  assert.deepEqual(failures(preflight({ root: missingUsage.root })), [
+    `entitlements: ${CAMERA} needs NSCameraUsageDescription in src-tauri/Info.plist`,
+  ]);
+
+  const paired = fixture(t, {
+    entitlements: { [MICROPHONE]: true, [CAMERA]: true },
+    sourceInfo: {
+      NSMicrophoneUsageDescription: USAGE,
+      NSCameraUsageDescription: CAMERA_USAGE,
+    },
+  });
+  assert.deepEqual(failures(preflight({ root: paired.root })), []);
 });
 
 test('a committed signing identity or disabled hardened runtime fails', (t) => {

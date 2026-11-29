@@ -40,12 +40,14 @@ const MIB = 1024 * 1024;
  * in docs/release-path.md, because each widens what a signed build may do. */
 export const ALLOWED_ENTITLEMENTS = [
   'com.apple.security.device.audio-input',
+  'com.apple.security.device.camera',
   'com.apple.security.personal-information.calendars',
 ];
 
 /** Usage description each entitlement needs before macOS will show a prompt. */
 const USAGE_FOR_ENTITLEMENT = {
   'com.apple.security.device.audio-input': 'NSMicrophoneUsageDescription',
+  'com.apple.security.device.camera': 'NSCameraUsageDescription',
   'com.apple.security.personal-information.calendars':
     'NSCalendarsFullAccessUsageDescription',
 };
