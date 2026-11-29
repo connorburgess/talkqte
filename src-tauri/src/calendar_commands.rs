@@ -33,7 +33,7 @@ fn current_settings(enabled: bool, backend: &dyn CalendarSource) -> Settings {
             error: None,
         };
     }
-    let os_status = backend.authorization_status();
+    let os_status = backend.refresh_authorization_status();
     let status = match (os_status, enabled) {
         (PermissionStatus::Unavailable, _) => PermissionStatus::Unavailable,
         (_, false) => PermissionStatus::Off,
@@ -140,7 +140,7 @@ pub(crate) async fn set_calendar_prompts(
         .map_err(|_| "The session is unavailable.")?
         .calendar
         .begin_settings_change();
-    let before = backend.0.authorization_status();
+    let before = backend.0.refresh_authorization_status();
     if before == PermissionStatus::Unavailable {
         return Ok(Settings {
             enabled: false,

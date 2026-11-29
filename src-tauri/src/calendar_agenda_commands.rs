@@ -6,8 +6,17 @@ use crate::{
     calendar_commands::CalendarBackend,
     AppState,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
+
+/// Bounded cadence for background OS authorization checks while the agenda is
+/// enabled. Explicit user actions (returning to the app, Check again, turning
+/// on the agenda) always check immediately without waiting for this interval.
+const AUTH_POLL: Duration = Duration::from_secs(3);
+
+fn auth_poll_due(last_poll: Option<Instant>, now: Instant) -> bool {
+    last_poll.is_none_or(|last| now.saturating_duration_since(last) >= AUTH_POLL)
+}
 
 fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
     (window.label() == "main")
@@ -37,6 +46,47 @@ fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
         || app.state::<CalendarBackend>().0.authorization_status(),
         horizon,
     )
+}
+fn snapshot_fresh(app: &tauri::AppHandle) -> Result<Snapshot, String> {
+    let state = app.state::<AppState>();
+    snapshot_with(
+        &state,
+        supported(),
+        || {
+            app.state::<CalendarBackend>()
+                .0
+                .refresh_authorization_status()
+        },
+        horizon,
+    )
+}
+fn clock_snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
+    let state = app.state::<AppState>();
+    clock_snapshot_with(&state, horizon)
+}
+fn clock_snapshot_with(
+    state: &AppState,
+    clock: impl FnOnce() -> agenda::Horizon,
+) -> Result<Snapshot, String> {
+    let revision = {
+        let runtime = state.0.lock().map_err(|_| "The agenda is unavailable.")?;
+        runtime.calendar_agenda.snapshot.revision
+    };
+    let clock = clock();
+    let mut runtime = state.0.lock().map_err(|_| "The agenda is unavailable.")?;
+    if runtime.calendar_agenda.snapshot.revision == revision {
+        runtime.calendar_agenda.clock(clock);
+    }
+    let live = runtime.live_session_open();
+    let prompts = runtime.calendar.enabled();
+    Ok(runtime.calendar_agenda.view(Instant::now(), live, prompts))
+}
+fn view_snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
+    let state = app.state::<AppState>();
+    let mut runtime = state.0.lock().map_err(|_| "The agenda is unavailable.")?;
+    let live = runtime.live_session_open();
+    let prompts = runtime.calendar.enabled();
+    Ok(runtime.calendar_agenda.view(Instant::now(), live, prompts))
 }
 /// Authorization and local-clock reads stay outside the session lock. The seam
 /// permits held fictional reads without constructing a Tauri app or EventKit.
@@ -96,7 +146,9 @@ fn begin(app: &tauri::AppHandle) -> Option<Ticket> {
 }
 fn dispatch(app: &tauri::AppHandle) {
     if let Some(ticket) = begin(app) {
-        emit_current(app);
+        if let Ok(snapshot) = view_snapshot(app) {
+            emit(app, &snapshot);
+        }
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || worker(&app, ticket));
     }
@@ -135,7 +187,9 @@ fn worker(app: &tauri::AppHandle, mut ticket: Ticket) {
                 crate::calendar::now_epoch_secs(),
             );
         }
-        emit_current(app);
+        if let Ok(snapshot) = view_snapshot(app) {
+            emit(app, &snapshot);
+        }
         let Some(next) = begin(app) else {
             break;
         };
@@ -148,7 +202,7 @@ pub(crate) fn calendar_agenda(
     app: tauri::AppHandle,
 ) -> Result<Snapshot, String> {
     main_only(&window)?;
-    let value = snapshot(&app)?;
+    let value = snapshot_fresh(&app)?;
     emit(&app, &value);
     Ok(value)
 }
@@ -169,7 +223,7 @@ pub(crate) fn set_calendar_agenda(
         crate::settings_commands::record(&app, |settings| settings.calendar_agenda = enabled);
         revision
     };
-    let _ = snapshot(&app)?;
+    let _ = snapshot_fresh(&app)?;
     if enabled {
         app.state::<AppState>()
             .0
@@ -179,7 +233,7 @@ pub(crate) fn set_calendar_agenda(
             .request_for_enable(enable_revision, Instant::now());
         dispatch(&app);
     }
-    let value = snapshot(&app)?;
+    let value = view_snapshot(&app)?;
     emit(&app, &value);
     Ok(value)
 }
@@ -205,7 +259,7 @@ pub(crate) fn set_included_calendars(
     }
     let _ = snapshot(&app)?;
     dispatch(&app);
-    let value = snapshot(&app)?;
+    let value = view_snapshot(&app)?;
     emit(&app, &value);
     Ok(value)
 }
@@ -215,7 +269,7 @@ pub(crate) fn refresh_calendar_agenda(
     app: tauri::AppHandle,
 ) -> Result<Snapshot, String> {
     main_only(&window)?;
-    let _ = snapshot(&app)?;
+    let _ = snapshot_fresh(&app)?;
     app.state::<AppState>()
         .0
         .lock()
@@ -223,14 +277,23 @@ pub(crate) fn refresh_calendar_agenda(
         .calendar_agenda
         .request(false, Instant::now());
     dispatch(&app);
-    let value = snapshot(&app)?;
+    let value = view_snapshot(&app)?;
     emit(&app, &value);
     Ok(value)
 }
 pub(crate) fn resume(app: &tauri::AppHandle) {
-    let Ok(value) = snapshot(app) else {
+    let before_revision = app
+        .state::<AppState>()
+        .0
+        .lock()
+        .ok()
+        .map(|runtime| runtime.calendar_agenda.snapshot.revision);
+    let Ok(value) = snapshot_fresh(app) else {
         return;
     };
+    if before_revision.is_some_and(|prev| prev != value.revision) {
+        emit(app, &value);
+    }
     if !value.agenda_enabled || value.paused_while_live {
         return;
     }
@@ -248,6 +311,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
         .name("talkqte-agenda".into())
         .spawn(move || {
             let mut published = 0;
+            let mut last_auth_poll: Option<Instant> = None;
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 let state = app.state::<AppState>();
@@ -256,10 +320,18 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                     .lock()
                     .is_ok_and(|runtime| runtime.calendar_agenda.enabled())
                 {
+                    last_auth_poll = None;
                     continue;
                 }
                 let signal = app.state::<CalendarBackend>().0.agenda_change_version();
-                if snapshot(&app).is_err() {
+                let now = Instant::now();
+                let observed = if auth_poll_due(last_auth_poll, now) {
+                    last_auth_poll = Some(now);
+                    snapshot(&app)
+                } else {
+                    clock_snapshot(&app)
+                };
+                if observed.is_err() {
                     continue;
                 }
                 if let Ok(mut runtime) = state.0.lock() {
@@ -267,7 +339,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                     runtime.calendar_agenda.tick(Instant::now(), live, signal);
                 }
                 dispatch(&app);
-                if let Ok(value) = snapshot(&app) {
+                if let Ok(value) = view_snapshot(&app) {
                     if value.revision != published {
                         emit(&app, &value);
                         published = value.revision;
@@ -519,6 +591,142 @@ mod tests {
         assert_eq!(after_rollover.permission, PermissionStatus::Off);
         assert_eq!(
             after_rollover.error.as_deref(),
+            Some(agenda::PERMISSION_PROMPT_ERROR)
+        );
+    }
+    #[test]
+    fn returning_or_check_again_recognizes_existing_full_access_without_restart() {
+        use std::sync::Mutex;
+        struct GrantedNoPrompt {
+            reads: AtomicUsize,
+        }
+        impl CalendarSource for GrantedNoPrompt {
+            fn authorization_status(&self) -> PermissionStatus {
+                PermissionStatus::Connected
+            }
+            fn request_access(&self) -> PermissionStatus {
+                panic!("already-granted Full Access must not re-prompt macOS");
+            }
+            fn agenda(&self, ticket: &Ticket) -> Result<agenda::Batch, agenda::ReadError> {
+                self.reads.fetch_add(1, Ordering::SeqCst);
+                Ok(agenda::Batch {
+                    calendars: vec![agenda::CalendarSummary {
+                        id: "atlas".into(),
+                        title: "Atlas".into(),
+                        source_label: "On this Mac".into(),
+                        included: true,
+                    }],
+                    events: vec![agenda::Event {
+                        occurrence_key: agenda::Event::key(
+                            "atlas",
+                            "fictional-check-in",
+                            ticket.horizon.start + 60,
+                            None,
+                        ),
+                        title: "Fictional Check-in".into(),
+                        calendar_id: "atlas".into(),
+                        calendar_title: "Atlas".into(),
+                        is_all_day: false,
+                        local_date: ticket.horizon.today.clone(),
+                        end_local_date: ticket.horizon.today.clone(),
+                        start_epoch_s: ticket.horizon.start + 60,
+                        end_epoch_s: ticket.horizon.start + 1860,
+                        has_meeting_link: true,
+                    }],
+                    truncated: false,
+                })
+            }
+            fn upcoming_events(&self, _: i64, _: i64) -> Vec<CalendarEvent> {
+                Vec::new()
+            }
+        }
+
+        for starting in [PermissionStatus::Off, PermissionStatus::Denied] {
+            let state = AppState(Mutex::new(crate::Runtime::default()));
+            let clock = || agenda::Horizon::utc(1_800_000_000);
+            let now = Instant::now();
+            {
+                let mut runtime = state.0.lock().unwrap();
+                runtime.calendar_agenda.clock(clock());
+                runtime.calendar_agenda.set_enabled(true);
+                if starting == PermissionStatus::Off {
+                    runtime.calendar_agenda.request(true, now);
+                    let ticket = runtime.calendar_agenda.begin(now, false).unwrap();
+                    runtime.calendar_agenda.finish(
+                        &ticket,
+                        PermissionStatus::Off,
+                        Err(agenda::ReadError::Unavailable),
+                        now,
+                        0,
+                    );
+                } else {
+                    runtime.calendar_agenda.permission(PermissionStatus::Denied);
+                }
+            }
+
+            let backend = GrantedNoPrompt {
+                reads: AtomicUsize::new(0),
+            };
+            let refreshed = snapshot_with(
+                &state,
+                true,
+                || backend.refresh_authorization_status(),
+                clock,
+            )
+            .unwrap();
+            assert_eq!(refreshed.permission, PermissionStatus::Connected);
+            assert_eq!(refreshed.error, None);
+
+            let ticket = {
+                let mut runtime = state.0.lock().unwrap();
+                runtime.calendar_agenda.resume(now);
+                runtime.calendar_agenda.begin(now, false).unwrap()
+            };
+            assert!(!ticket.request_permission);
+            let (auth, result) = read(&backend, &ticket);
+            assert_eq!(auth, PermissionStatus::Connected);
+            assert_eq!(backend.reads.load(Ordering::SeqCst), 1);
+            let mut runtime = state.0.lock().unwrap();
+            runtime
+                .calendar_agenda
+                .finish(&ticket, auth, result, now, 1_800_000_000);
+            let view = runtime.calendar_agenda.view(now, false, false);
+            assert_eq!(view.sync_state, agenda::SyncState::Ready);
+            assert_eq!(view.events.len(), 1);
+            assert_eq!(view.events[0].title, "Fictional Check-in");
+        }
+    }
+    #[test]
+    fn background_auth_poll_cadence_bounds_queries_while_clock_rollover_stays_live() {
+        use std::sync::Mutex;
+        let now = Instant::now();
+        assert!(auth_poll_due(None, now));
+        assert!(!auth_poll_due(Some(now), now + Duration::from_millis(500)));
+        assert!(!auth_poll_due(Some(now), now + Duration::from_millis(2999)));
+        assert!(auth_poll_due(Some(now), now + AUTH_POLL));
+
+        let state = AppState(Mutex::new(crate::Runtime::default()));
+        let day1 = || agenda::Horizon::utc(1_800_000_000);
+        let day2 = || agenda::Horizon::utc(1_800_086_400);
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.calendar_agenda.clock(day1());
+            runtime.calendar_agenda.set_enabled(true);
+            runtime.calendar_agenda.request(true, now);
+            let ticket = runtime.calendar_agenda.begin(now, false).unwrap();
+            runtime.calendar_agenda.finish(
+                &ticket,
+                PermissionStatus::Off,
+                Err(agenda::ReadError::Unavailable),
+                now,
+                0,
+            );
+        }
+        let rolled = clock_snapshot_with(&state, day2).unwrap();
+        assert_eq!(rolled.today_local_date, day2().today);
+        assert_eq!(rolled.permission, PermissionStatus::Off);
+        assert_eq!(
+            rolled.error.as_deref(),
             Some(agenda::PERMISSION_PROMPT_ERROR)
         );
     }

@@ -194,6 +194,12 @@ pub struct CalendarEvent {
 /// unit tests use a scripted fake; lab runs and other OSes use `UnavailableSource`.
 pub trait CalendarSource: Send + Sync {
     fn authorization_status(&self) -> PermissionStatus;
+    /// Explicitly re-checks OS authorization, clearing any idle cached handle
+    /// first so already-granted, newly-granted, or revoked permissions are seen
+    /// without restarting the app.
+    fn refresh_authorization_status(&self) -> PermissionStatus {
+        self.authorization_status()
+    }
     fn request_access(&self) -> PermissionStatus;
     /// Separate wider agenda query. Existing prompt fakes remain unavailable.
     fn agenda(
@@ -479,6 +485,7 @@ mod macos {
 
     pub struct EventKitSource {
         store: Mutex<Option<StoreHandle>>,
+        auth_check: Mutex<()>,
         changes: crate::calendar_agenda_macos::Changes,
     }
 
@@ -486,6 +493,7 @@ mod macos {
         pub fn new() -> Self {
             Self {
                 store: Mutex::new(None),
+                auth_check: Mutex::new(()),
                 changes: crate::calendar_agenda_macos::Changes::default(),
             }
         }
@@ -495,13 +503,34 @@ mod macos {
             if guard.is_none() {
                 // SAFETY: `EKEventStore` responds to `new` and returns a retained instance.
                 let store: Option<Retained<AnyObject>> =
-                    unsafe { msg_send![class!(EKEventStore), new] };
+                    autoreleasepool(|_| unsafe { msg_send![class!(EKEventStore), new] });
                 let Some(store) = store else {
                     return Err(());
                 };
                 *guard = Some(StoreHandle(store));
             }
             Ok(())
+        }
+
+        fn clear_store(&self) {
+            let old = self.store.lock().ok().and_then(|mut guard| guard.take());
+            if let Some(old) = old {
+                autoreleasepool(|_| drop(old));
+            }
+        }
+
+        fn clear_store_if_idle(&self) -> bool {
+            let old = self
+                .store
+                .try_lock()
+                .ok()
+                .and_then(|mut guard| guard.take());
+            if let Some(old) = old {
+                autoreleasepool(|_| drop(old));
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -516,9 +545,12 @@ mod macos {
 
     fn current_raw_status() -> isize {
         // SAFETY: class method taking EKEntityTypeEvent (0) and returning NSInteger.
-        unsafe {
+        // Always drain temporary Foundation/EventKit autoreleased objects (including
+        // weak NSHashTable enumeration inside EKDaemonConnection) so raw Rust
+        // threads never pin a disconnected connection with stale cached status.
+        autoreleasepool(|_| unsafe {
             msg_send![class!(EKEventStore), authorizationStatusForEntityType: EK_ENTITY_TYPE_EVENT]
-        }
+        })
     }
 
     fn nsstring_to_string(value: Option<Retained<NSString>>) -> Option<String> {
@@ -537,7 +569,7 @@ mod macos {
             if ticket.cancelled() {
                 return Err(ReadError::Cancelled);
             }
-            if current_raw_status() != 3 {
+            if self.authorization_status() != PermissionStatus::Connected {
                 return Err(ReadError::Unavailable);
             }
             self.changes.install();
@@ -550,20 +582,44 @@ mod macos {
             crate::calendar_agenda_macos::read(&handle.0, ticket)
         }
         fn authorization_status(&self) -> PermissionStatus {
-            map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
+            let status = {
+                let _auth_guard = self.auth_check.lock();
+                map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
+            };
+            if status != PermissionStatus::Connected {
+                self.clear_store_if_idle();
+            }
+            status
+        }
+
+        fn refresh_authorization_status(&self) -> PermissionStatus {
+            let (status, had_store) = {
+                let _auth_guard = self.auth_check.lock();
+                let had_store = self.clear_store_if_idle();
+                let status = map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off);
+                (status, had_store)
+            };
+            if status == PermissionStatus::Connected && had_store {
+                let _ = self.ensure_store();
+            }
+            status
         }
 
         fn request_access(&self) -> PermissionStatus {
-            if let Some(status) = map_auth_status(current_raw_status()) {
-                return status;
+            self.clear_store();
+            let current = self.authorization_status();
+            if current != PermissionStatus::Off {
+                return current;
             }
             // Create and prompt with a fresh EKEventStore outside `self.store`
-            // so waiting on macOS TCC never holds the store lock for up to 60 s.
-            let (store, granted) = autoreleasepool(|_| {
+            // so waiting on macOS TCC never holds a lock for up to 60 s. Drop
+            // the temporary store inside the autoreleasepool before re-querying
+            // OS status so an unauthorized EKDaemonConnection never stays live.
+            autoreleasepool(|_| {
                 let store: Option<Retained<AnyObject>> =
                     unsafe { msg_send![class!(EKEventStore), new] };
                 let Some(store) = store else {
-                    return (None, false);
+                    return;
                 };
                 let (tx, rx) = mpsc::channel::<bool>();
                 let block = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
@@ -585,23 +641,17 @@ mod macos {
                         ];
                     }
                 }
-                let granted = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
-                (Some(store), granted)
+                let _ = rx.recv_timeout(Duration::from_secs(60));
             });
-            if let Ok(mut guard) = self.store.lock() {
-                if granted {
-                    // Re-create store after grant so EventKit picks up newly authorized calendars.
-                    let refreshed: Option<Retained<AnyObject>> =
-                        unsafe { msg_send![class!(EKEventStore), new] };
-                    *guard = refreshed.map(StoreHandle);
-                } else if let Some(store) = store {
-                    *guard = Some(StoreHandle(store));
-                }
+            // Return the actual OS status instead of fabricating Connected or
+            // Denied when macOS leaves authorization NotDetermined (e.g.
+            // missing entitlement or prompt timeout); callers surface an
+            // explicit recovery error.
+            let status = self.authorization_status();
+            if status != PermissionStatus::Connected {
+                self.clear_store();
             }
-            // Return the actual OS status instead of fabricating Denied when
-            // macOS leaves authorization NotDetermined (e.g. missing entitlement
-            // or prompt timeout); callers surface an explicit recovery error.
-            map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
+            status
         }
 
         fn upcoming_events(
@@ -609,7 +659,7 @@ mod macos {
             window_start_epoch_s: i64,
             window_end_epoch_s: i64,
         ) -> Vec<CalendarEvent> {
-            if current_raw_status() != 3 {
+            if self.authorization_status() != PermissionStatus::Connected {
                 return Vec::new();
             }
             if self.ensure_store().is_err() {

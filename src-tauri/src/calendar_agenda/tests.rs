@@ -482,3 +482,58 @@ fn unresolved_permission_request_surfaces_error_and_clears_on_retry_or_grant() {
     assert_eq!(a.snapshot.permission, PermissionStatus::Connected);
     assert_eq!(a.snapshot.error, None);
 }
+
+#[test]
+fn grant_after_unresolved_or_revoked_status_schedules_immediate_refresh_without_restart() {
+    // 1) Unresolved Off + recovery error -> System Settings Full Access ON:
+    // clears error, stays paused while live, and dispatches immediately when idle.
+    let now = Instant::now();
+    let mut a = Agenda::default();
+    a.clock(Horizon::utc(1_800_000_000));
+    a.set_enabled(true);
+    a.request(true, now);
+    let initial = a.begin(now, false).unwrap();
+    a.finish(
+        &initial,
+        PermissionStatus::Off,
+        Err(ReadError::Unavailable),
+        now,
+        0,
+    );
+    assert_eq!(a.snapshot.error.as_deref(), Some(PERMISSION_PROMPT_ERROR));
+
+    a.permission(PermissionStatus::Connected);
+    assert_eq!(a.snapshot.permission, PermissionStatus::Connected);
+    assert_eq!(a.snapshot.error, None);
+    assert!(
+        a.begin(now, true).is_none(),
+        "background grant recognition must stay paused during a live session"
+    );
+    let granted_ticket = a
+        .begin(now, false)
+        .expect("grant recognition must schedule an immediate idle refresh");
+    assert!(!granted_ticket.request_permission);
+    a.finish(
+        &granted_ticket,
+        PermissionStatus::Connected,
+        Ok(batch(&granted_ticket.horizon)),
+        now,
+        1_800_000_000,
+    );
+    assert_eq!(a.snapshot.sync_state, SyncState::Ready);
+    assert_eq!(a.snapshot.events.len(), 1);
+
+    // 2) Connected (next_due = now + POLL) -> Revoked -> Re-granted 10s later:
+    // must clear cached events on revocation and refresh immediately on re-grant
+    // without waiting for the old 5-minute POLL deadline.
+    a.permission(PermissionStatus::Denied);
+    assert!(a.snapshot.events.is_empty());
+    assert!(a.snapshot.calendars.is_empty());
+    assert!(a.begin(now + Duration::from_secs(10), false).is_none());
+
+    a.permission(PermissionStatus::Connected);
+    let regranted = a
+        .begin(now + Duration::from_secs(10), false)
+        .expect("re-grant after revocation must not wait for prior POLL window");
+    assert!(!regranted.request_permission);
+}
