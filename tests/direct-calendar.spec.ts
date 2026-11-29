@@ -313,6 +313,46 @@ test('fail-closed mergeAgendaEvents excludes orphan/mismatched/removed/disconnec
   ).toHaveCount(0);
 });
 
+test('tracks per-account busy state independently across concurrent held syncs on two accounts', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=connected');
+  await openCaptureSettings(page);
+
+  const cardA = page.locator('article[data-account-id="acc-google-work"]');
+  const cardB = page.locator('article[data-account-id="acc-ms-work"]');
+  const syncA = cardA.getByRole('button', { name: 'Sync now' });
+  const syncB = cardB.getByRole('button', { name: 'Sync now' });
+
+  await page.evaluate(() => {
+    window.directCalendarTest!.holdSyncForAccount('acc-google-work');
+    window.directCalendarTest!.holdSyncForAccount('acc-ms-work');
+  });
+
+  // Start held sync on Account A -> A busy, B still enabled
+  await syncA.click();
+  await expect(syncA).toBeDisabled();
+  await expect(syncB).toBeEnabled();
+
+  // Start held sync on Account B -> BOTH A and B remain busy simultaneously
+  await syncB.click();
+  await expect(syncA).toBeDisabled();
+  await expect(syncB).toBeDisabled();
+
+  // Release Account A only -> A finishes and re-enables while B stays busy!
+  await page.evaluate(() =>
+    window.directCalendarTest!.releaseHeldSyncForAccount('acc-google-work'),
+  );
+  await expect(syncA).toBeEnabled();
+  await expect(syncB).toBeDisabled();
+
+  // Release Account B -> B finishes cleanly too
+  await page.evaluate(() =>
+    window.directCalendarTest!.releaseHeldSyncForAccount('acc-ms-work'),
+  );
+  await expect(syncB).toBeEnabled();
+});
+
 test('enforces 10-calendar per-account selection cap honestly', async ({
   page,
 }) => {

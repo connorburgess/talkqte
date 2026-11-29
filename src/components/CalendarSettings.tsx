@@ -80,7 +80,7 @@ export function CalendarSettings({
   onAgendaChange,
   directStatus = UNAVAILABLE_DIRECT_CALENDAR_STATUS,
   directBackendRegistered = false,
-  directBusyAccountId = null,
+  directBusyAccountIds = {},
   directActionError = '',
   directSelectionSavedAccountId = null,
   onConnectDirect,
@@ -94,7 +94,7 @@ export function CalendarSettings({
   onAgendaChange?: (next: CalendarAgendaSnapshot) => void;
   directStatus?: DirectCalendarStatus;
   directBackendRegistered?: boolean;
-  directBusyAccountId?: string | null;
+  directBusyAccountIds?: Readonly<Record<string, boolean>>;
   directActionError?: string;
   directSelectionSavedAccountId?: string | null;
   onConnectDirect?: (provider: DirectCalendarProvider) => void;
@@ -263,7 +263,7 @@ export function CalendarSettings({
     <DirectCalendarSettings
       status={directStatus}
       backendRegistered={directBackendRegistered}
-      busyAccountId={directBusyAccountId}
+      busyAccountIds={directBusyAccountIds}
       actionError={directActionError}
       selectionSavedAccountId={directSelectionSavedAccountId}
       onConnect={(provider) => onConnectDirect?.(provider)}

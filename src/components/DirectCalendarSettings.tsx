@@ -34,7 +34,7 @@ function ProviderMark({ provider }: { provider: DirectCalendarProvider }) {
 export function DirectCalendarSettings({
   status,
   backendRegistered,
-  busyAccountId,
+  busyAccountIds,
   actionError,
   selectionSavedAccountId,
   onConnect,
@@ -46,7 +46,7 @@ export function DirectCalendarSettings({
 }: {
   status: DirectCalendarStatus;
   backendRegistered: boolean;
-  busyAccountId: string | null;
+  busyAccountIds: Readonly<Record<string, boolean>>;
   actionError: string;
   selectionSavedAccountId: string | null;
   onConnect: (provider: DirectCalendarProvider) => void;
@@ -247,7 +247,7 @@ export function DirectCalendarSettings({
               const atSelectedCap =
                 selectedCount >= status.limits.maxSelectedCalendars;
               const accountBusy =
-                busyAccountId === account.id ||
+                !!busyAccountIds[account.id] ||
                 account.state === 'syncing' ||
                 status.connecting;
               const confirmingDisconnect = confirmDisconnectId === account.id;

@@ -23,6 +23,8 @@ declare global {
       setNextDisconnectFails: (fail: boolean) => void;
       holdNextSync: () => void;
       releaseHeldSync: () => void;
+      holdSyncForAccount: (accountId: string) => void;
+      releaseHeldSyncForAccount: (accountId: string) => void;
     };
   }
 }
@@ -453,6 +455,8 @@ let status: DirectCalendarStatus = makeInitialStatus();
 let disconnectShouldFail = false;
 let holdNextSyncFlag = false;
 let heldSyncRelease: (() => void) | null = null;
+const heldSyncAccounts = new Set<string>();
+const heldSyncResolvers = new Map<string, () => void>();
 let pendingConnectResolve: ((value: DirectCalendarStatus) => void) | null =
   null;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -622,6 +626,33 @@ tauriInternals.invoke = async (
 
     case 'direct_calendar_sync': {
       const accountId = String(args.accountId ?? '');
+      if (heldSyncAccounts.has(accountId)) {
+        heldSyncAccounts.delete(accountId);
+        return new Promise<DirectCalendarStatus>((resolve) => {
+          heldSyncResolvers.set(accountId, () => {
+            heldSyncResolvers.delete(accountId);
+            const nextAccounts = status.accounts.map((account) =>
+              account.id === accountId
+                ? {
+                    ...account,
+                    state: 'ready' as const,
+                    lastSyncedAt: Date.now(),
+                    lastIssue: null,
+                    resultsLimited: false,
+                    nextSyncAt: account.autoSyncEnabled
+                      ? Date.now() + 5 * 60 * 1000
+                      : null,
+                  }
+                : account,
+            );
+            void publishStatus({
+              ...status,
+              accounts: nextAccounts,
+              events: filterEventsForAccounts(nextAccounts),
+            }).then(resolve);
+          });
+        });
+      }
       if (holdNextSyncFlag) {
         holdNextSyncFlag = false;
         const staleCaptured = structuredClone(status);
@@ -738,5 +769,11 @@ window.directCalendarTest = {
   },
   releaseHeldSync: () => {
     heldSyncRelease?.();
+  },
+  holdSyncForAccount: (accountId) => {
+    heldSyncAccounts.add(accountId);
+  },
+  releaseHeldSyncForAccount: (accountId) => {
+    heldSyncResolvers.get(accountId)?.();
   },
 };

@@ -319,6 +319,14 @@ export function isDirectOccurrenceKey(occurrenceKey: string): boolean {
   return occurrenceKey.startsWith('direct:');
 }
 
+/** Collision-free JSON-tuple calendar identity scoped to an account. */
+export function directCalendarIdentity(
+  accountId: string,
+  calendarId: string,
+): string {
+  return JSON.stringify([accountId, calendarId]);
+}
+
 /** Collision-free JSON-tuple occurrence key for opaque provider/account/calendar/event IDs. */
 export function directOccurrenceKey(
   event: Pick<
@@ -364,7 +372,7 @@ export function directEventToAgendaEvent(
     return {
       occurrenceKey: directOccurrenceKey(event),
       title: event.title,
-      calendarId: JSON.stringify([event.accountId, event.calendarId]),
+      calendarId: directCalendarIdentity(event.accountId, event.calendarId),
       calendarTitle: calendarName,
       isAllDay: true,
       localDate: startDate,
@@ -402,7 +410,7 @@ export function directEventToAgendaEvent(
   return {
     occurrenceKey: directOccurrenceKey(event),
     title: event.title,
-    calendarId: `${event.accountId}:${event.calendarId}`,
+    calendarId: directCalendarIdentity(event.accountId, event.calendarId),
     calendarTitle: calendarName,
     isAllDay: false,
     localDate,
