@@ -337,8 +337,15 @@ impl Host {
         })
     }
     pub fn begin_connect(&self, p: Provider) -> Result<Connection, Error> {
+        self.begin_connect_at(p, now_ms())
+    }
+    pub fn begin_connect_at(&self, p: Provider, now: u64) -> Result<Connection, Error> {
         self.registration(p)?;
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let retry = s.rate_until[provider_index(p)];
+        if now < retry {
+            return Err(Error::RateLimited((retry - now).div_ceil(1000)));
+        }
         if s.pending.is_some() {
             return Err(Error::Busy);
         }
@@ -379,10 +386,22 @@ impl Host {
             self.finish_connect(&op, &subject, label, calendars, tokens)
         })();
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let quota_failed = if let Err(Error::RateLimited(seconds)) = result {
+            let index = provider_index(op.provider);
+            s.rate_until[index] =
+                s.rate_until[index].max(now().saturating_add(seconds.saturating_mul(1000)));
+            self.disk.save(&disk_of(&s)).is_err()
+        } else {
+            false
+        };
         if s.pending.as_ref().is_some_and(|(id, _, _)| *id == op.id) {
             s.pending = None;
         }
-        result
+        if quota_failed {
+            Err(Error::Storage)
+        } else {
+            result
+        }
     }
     pub(crate) fn finish_connect(
         &self,
@@ -512,13 +531,16 @@ impl Host {
         }
         Ok(())
     }
-    fn begin_sync(&self, id: &str, now: u64) -> Result<Operation, Error> {
+    fn begin_sync(&self, id: &str, now: u64, automatic: bool) -> Result<Operation, Error> {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         let a = s
             .accounts
             .iter()
             .find(|a| a.saved.id == id && !a.saved.disabled)
             .ok_or(Error::Missing)?;
+        if automatic && (!a.auto_sync || a.next_due > now) {
+            return Err(Error::Cancelled);
+        }
         self.registration(a.saved.provider)?;
         let retry = s.rate_until[provider_index(a.saved.provider)];
         if now < retry {
@@ -545,7 +567,13 @@ impl Host {
         Ok(op)
     }
     pub fn sync(&self, id: &str, now: u64) -> Result<(), Error> {
-        let op = self.begin_sync(id, now)?;
+        self.run_sync(id, now, false)
+    }
+    pub fn sync_auto(&self, id: &str, now: u64) -> Result<(), Error> {
+        self.run_sync(id, now, true)
+    }
+    fn run_sync(&self, id: &str, now: u64, automatic: bool) -> Result<(), Error> {
+        let op = self.begin_sync(id, now, automatic)?;
         let started = std::time::Instant::now();
         let result = self.perform_sync(&op, now);
         let observed =
@@ -729,7 +757,7 @@ impl Host {
                 let now = now_ms();
                 if let Ok(ids) = host.due(now) {
                     for id in ids {
-                        let _ = host.sync(&id, now_ms());
+                        let _ = host.sync_auto(&id, now_ms());
                         changed();
                     }
                 }

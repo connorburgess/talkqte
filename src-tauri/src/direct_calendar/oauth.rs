@@ -152,6 +152,8 @@ pub struct Bounded<'a> {
     cancel: &'a Cancel,
     deadline: Instant,
     calls: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    clock: Option<std::sync::Arc<dyn Fn() -> Instant + Send + Sync>>,
 }
 impl<'a> Bounded<'a> {
     pub fn new(inner: &'a dyn Transport, cancel: &'a Cancel) -> Self {
@@ -160,11 +162,31 @@ impl<'a> Bounded<'a> {
             cancel,
             deadline: Instant::now() + Duration::from_secs(120),
             calls: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            clock: None,
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn with_clock(
+        inner: &'a dyn Transport,
+        cancel: &'a Cancel,
+        clock: std::sync::Arc<dyn Fn() -> Instant + Send + Sync>,
+    ) -> Self {
+        let mut b = Self::new(inner, cancel);
+        b.deadline = clock() + Duration::from_secs(120);
+        b.clock = Some(clock);
+        b
+    }
+    fn instant(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(clock) = &self.clock {
+            return clock();
+        }
+        Instant::now()
     }
     fn begin(&self) -> Result<(), Error> {
         self.cancel.check()?;
-        if Instant::now() >= self.deadline
+        if self.instant() >= self.deadline
             || self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 100
         {
             return Err(Error::Limit);
@@ -177,7 +199,7 @@ impl<'a> Bounded<'a> {
             return r;
         }
         self.cancel.check()?;
-        if Instant::now() >= self.deadline {
+        if self.instant() >= self.deadline {
             return Err(Error::Limit);
         }
         r

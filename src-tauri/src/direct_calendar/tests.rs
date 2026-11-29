@@ -596,9 +596,11 @@ struct Held {
     release: Mutex<std::sync::mpsc::Receiver<()>>,
     refresh: bool,
     quota: bool,
+    calls: std::sync::atomic::AtomicUsize,
 }
 impl Transport for Arc<Held> {
     fn get(&self, _p: Provider, _url: &str, _key: &str) -> Result<Response, Error> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         if let Some(tx) = self.entered.lock().unwrap().take() {
             tx.send(()).unwrap();
             self.release.lock().unwrap().recv().unwrap();
@@ -623,8 +625,8 @@ impl Transport for Arc<Held> {
             self.release.lock().unwrap().recv().unwrap();
         }
         Ok(Response {
-            status: 200,
-            retry_after: None,
+            status: if self.quota { 429 } else { 200 },
+            retry_after: if self.quota { Some(120) } else { None },
             body: json!({"token_type":"Bearer","access_token":"late-access","refresh_token":"late-refresh","expires_in":3600}),
         })
     }
@@ -644,6 +646,7 @@ fn held_fixture(
         release: Mutex::new(wait),
         refresh,
         quota: false,
+        calls: Default::default(),
     });
     let store = Arc::new(Memory::default());
     let h = Host::new(
@@ -917,6 +920,7 @@ fn held_429_after_deselect_or_disconnect_preserves_quota_without_old_content() {
             release: Mutex::new(wait),
             refresh: false,
             quota: true,
+            calls: Default::default(),
         });
         let store = Arc::new(Memory::default());
         let disk = Arc::new(DiskMemory::default());
@@ -955,4 +959,182 @@ fn held_429_after_deselect_or_disconnect_preserves_quota_without_old_content() {
             matches!(restart.sync(&id, 1), Err(Error::RateLimited(n)) if (120..=121).contains(&n))
         );
     }
+}
+
+#[test]
+fn queued_auto_account_is_rechecked_after_other_account_finishes_and_toggle_off() {
+    let (tx, entered) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let held = Arc::new(Held {
+        entered: Mutex::new(Some(tx)),
+        release: Mutex::new(wait),
+        refresh: false,
+        quota: false,
+        calls: Default::default(),
+    });
+    let h = Host::new(
+        Box::new(Arc::new(Memory::default())),
+        Box::new(Arc::new(DiskMemory::default())),
+        Box::new(held.clone()),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    let a = connected(&h, Provider::Google, "a");
+    let b = connected(&h, Provider::Google, "b");
+    h.set_auto_sync(&a, true, 0).unwrap();
+    h.set_auto_sync(&b, true, 0).unwrap();
+    let due = h.due(0).unwrap();
+    assert_eq!(due, [a, b.clone()]);
+    let worker = h.clone();
+    let task = std::thread::spawn(move || {
+        due.into_iter()
+            .map(|id| worker.sync_auto(&id, 0))
+            .collect::<Vec<_>>()
+    });
+    entered.recv().unwrap();
+    h.set_auto_sync(&b, false, 0).unwrap();
+    release.send(()).unwrap();
+    assert_eq!(task.join().unwrap(), [Ok(()), Err(Error::Cancelled)]);
+    assert_eq!(held.calls.load(Ordering::SeqCst), 1);
+}
+#[test]
+fn request_completing_beyond_deadline_cannot_publish_without_waiting_real_minutes() {
+    struct Advancing(Arc<Mutex<std::time::Instant>>);
+    impl Transport for Advancing {
+        fn get(&self, _p: Provider, _u: &str, _k: &str) -> Result<Response, Error> {
+            let mut now = self.0.lock().unwrap();
+            *now += std::time::Duration::from_secs(121);
+            Ok(Response {
+                status: 200,
+                body: json!({"items":[]}),
+                retry_after: None,
+            })
+        }
+        fn post(&self, _p: Provider, _u: &str, _v: &[(&str, &str)]) -> Result<Response, Error> {
+            unreachable!()
+        }
+    }
+    let clock = Arc::new(Mutex::new(std::time::Instant::now()));
+    let transport = Advancing(clock.clone());
+    let read = clock.clone();
+    let c = Cancel::default();
+    let budget =
+        oauth::Bounded::with_clock(&transport, &c, Arc::new(move || *read.lock().unwrap()));
+    assert!(matches!(
+        budget.get(
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            "key"
+        ),
+        Err(Error::Limit)
+    ));
+    assert!(matches!(
+        budget.get(
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            "key"
+        ),
+        Err(Error::Limit)
+    ));
+}
+fn respond_to_fictional_browser(url: &str) -> Result<(), Error> {
+    use std::io::Write;
+    let u = tauri::Url::parse(url).unwrap();
+    let q = u.query_pairs().collect::<BTreeMap<_, _>>();
+    let redirect = tauri::Url::parse(&q["redirect_uri"]).unwrap();
+    let state = q["state"].to_string();
+    std::thread::spawn(move || {
+        let address = format!("127.0.0.1:{}", redirect.port().unwrap());
+        let mut stream = std::net::TcpStream::connect(&address).unwrap();
+        write!(stream,"GET /calendar/oauth?state={state}&code=fictional-code HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    });
+    Ok(())
+}
+#[test]
+fn late_signin_429_survives_cancel_or_disconnect_and_blocks_reconnect_and_restart() {
+    for disconnect in [false, true] {
+        let (tx, entered) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let held = Arc::new(Held {
+            entered: Mutex::new(Some(tx)),
+            release: Mutex::new(wait),
+            refresh: true,
+            quota: true,
+            calls: Default::default(),
+        });
+        let store = Arc::new(Memory::default());
+        let disk = Arc::new(DiskMemory::default());
+        let h = Host::new(
+            Box::new(store.clone()),
+            Box::new(disk.clone()),
+            Box::new(held),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        let id = connected(&h, Provider::Google, "one");
+        let pending = h.begin_connect_at(Provider::Google, 0).unwrap();
+        let worker = h.clone();
+        let task =
+            std::thread::spawn(move || worker.connect(pending, respond_to_fictional_browser, || 0));
+        entered.recv().unwrap();
+        if disconnect {
+            h.disconnect(&id).unwrap()
+        } else {
+            h.cancel_connect().unwrap()
+        }
+        release.send(()).unwrap();
+        assert_eq!(task.join().unwrap(), Err(Error::RateLimited(120)));
+        assert!(!h.status().unwrap().connecting);
+        assert!(matches!(
+            h.begin_connect_at(Provider::Google, 1),
+            Err(Error::RateLimited(120))
+        ));
+        if disconnect {
+            assert!(h.status().unwrap().accounts.is_empty());
+        }
+        let restarted = Host::new(
+            Box::new(store),
+            Box::new(disk),
+            Box::new(Script::with(vec![])),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        assert!(matches!(
+            restarted.begin_connect_at(Provider::Google, 1),
+            Err(Error::RateLimited(120))
+        ));
+    }
+}
+#[test]
+fn rotated_token_store_failure_never_accepts_new_access_or_starts_calendar_reads() {
+    let script = Script::with(vec![
+        json!({"token_type":"Bearer","access_token":"rotated-access","refresh_token":"rotated-refresh","expires_in":3600}),
+        json!({"sub":"one"}),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    h.set_auto_sync(&id, true, 4_000_000).unwrap();
+    store.fail.store(true, Ordering::SeqCst);
+    assert_eq!(h.sync_auto(&id, 4_000_000), Err(Error::CredentialStore));
+    let status = h.status().unwrap();
+    assert_eq!(
+        serde_json::to_value(status.accounts[0].state).unwrap(),
+        "reconnectRequired"
+    );
+    assert!(!status.accounts[0].auto_sync_enabled);
+    assert!(status.events.is_empty());
+    assert_eq!(script.urls.lock().unwrap().len(), 1);
+    assert!(script.urls.lock().unwrap()[0].contains("userinfo"));
+}
+#[test]
+fn refreshed_account_identity_must_match_before_rotation_or_calendar_reads() {
+    let script = Script::with(vec![
+        json!({"token_type":"Bearer","access_token":"other-access","refresh_token":"other-refresh","expires_in":3600}),
+        json!({"sub":"different-account"}),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    assert_eq!(h.sync(&id, 4_000_000), Err(Error::Authentication));
+    assert_eq!(store.values.lock().unwrap()[&id], "fictional-refresh");
+    assert_eq!(script.urls.lock().unwrap().len(), 1);
 }

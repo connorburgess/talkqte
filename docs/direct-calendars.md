@@ -148,3 +148,14 @@ midnight endpoints. The date-only result retains the exclusive end date. A moved
 deleted or changed response is removed or refused; unknown/custom/header-unsafe
 zones refuse the update. These rereads consume the same operation request/time
 budget. Real service recurrence/DST/zone acceptance remains open.
+
+Scheduling rechecks the account's current opt-in under the same lock that reserves
+an automatic request; a previously collected due ID cannot authorize work after
+the person disables it. The two-minute dispatch budget plus the single in-flight
+30-second request gives a maximum transport window of 150 seconds, not a hard
+120-second wall-clock promise. Deadline/cancel checks reject an over-budget reply
+before content acceptance; fictional clock tests exercise that boundary without
+waiting real minutes. Retry deadlines also gate sign-in/reconnect and retain a
+late sign-in429 even when that connection was cancelled. A monotonic sign-in
+retirement floor prevents an older browser response from recreating an account
+after completed disconnect; an explicit new sign-in is a new operation.
