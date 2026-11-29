@@ -273,14 +273,78 @@ test('hidden document with held frame reply and failed Stop halts pull/heartbeat
   const callsAfterHide = await page.evaluate(() =>
     window.cameraCheckTest!.calls(),
   );
-  const laterPulls = callsAfterHide.filter(
-    (c) => c.cmd === 'camera_check_frame',
+  expect(callsAfterHide.filter((c) => c.cmd === 'camera_check_frame')).toEqual(
+    [],
   );
-  const laterHeartbeats = callsAfterHide.filter(
-    (c) => c.cmd === 'camera_check_heartbeat',
+  expect(
+    callsAfterHide.filter((c) => c.cmd === 'camera_check_heartbeat'),
+  ).toEqual([]);
+
+  // Reopen the document (visibilityState = 'visible') before native's lease
+  // expires: the retired preview identity must NOT resume pulls, frames, or
+  // heartbeats without a new explicit Check camera, while honestly keeping
+  // native's unconfirmed `previewing` state (never `off`).
+  const retiredPreviewId = await page.evaluate(
+    () => window.cameraCheckTest!.snapshot().previewId,
   );
-  expect(laterPulls).toEqual([]);
-  expect(laterHeartbeats).toEqual([]);
+  await page.evaluate(() => {
+    window.cameraCheckTest!.clearCalls();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForTimeout(2700);
+
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(img).toHaveCount(0);
+  const callsAfterDocReopen = await page.evaluate(() =>
+    window.cameraCheckTest!.calls(),
+  );
+  expect(
+    callsAfterDocReopen.filter((c) => c.cmd === 'camera_check_frame'),
+  ).toEqual([]);
+  expect(
+    callsAfterDocReopen.filter((c) => c.cmd === 'camera_check_heartbeat'),
+  ).toEqual([]);
+
+  // Switching away from Capture & prompts (with Stop still failing) and back
+  // must likewise keep the retired identity halted without frames or renewals.
+  await page.evaluate(() => {
+    window.cameraCheckTest!.failNextStop('Still busy.');
+    window.cameraCheckTest!.clearCalls();
+  });
+  const nav = page.getByRole('navigation', { name: 'Settings sections' });
+  await nav.getByRole('link', { name: 'Privacy & setup', exact: true }).click();
+  await nav
+    .getByRole('link', { name: 'Capture & prompts', exact: true })
+    .click();
+
+  await page.waitForTimeout(2700);
+
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  await expect(img).toHaveCount(0);
+  const callsAfterTabReopen = await page.evaluate(() =>
+    window.cameraCheckTest!.calls(),
+  );
+  expect(
+    callsAfterTabReopen.filter((c) => c.cmd === 'camera_check_frame'),
+  ).toEqual([]);
+  expect(
+    callsAfterTabReopen.filter((c) => c.cmd === 'camera_check_heartbeat'),
+  ).toEqual([]);
+
+  // User can explicitly stop the retired preview and start a brand-new preview.
+  await card.getByRole('button', { name: 'Stop camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'off');
+  await card.getByRole('button', { name: 'Check camera', exact: true }).click();
+  await expect(card).toHaveAttribute('data-camera-state', 'previewing');
+  const nextPreviewId = await page.evaluate(
+    () => window.cameraCheckTest!.snapshot().previewId,
+  );
+  expect(nextPreviewId).not.toBe(retiredPreviewId);
+  await expect(img).toBeVisible();
 });
 
 test('held device-switch before and after reservation cancels cleanly on hide without resurrecting or stopping a later preview', async ({

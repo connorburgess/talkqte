@@ -4402,8 +4402,7 @@ function Notebook() {
                   Integrations
                 </h2>
                 <p className="settings-group-summary">
-                  Review optional continual context archive sync and explicit
-                  capability boundaries.
+                  Connect meeting services and manage imported context.
                 </p>
               </div>
               <IntegrationsSettingsSection
