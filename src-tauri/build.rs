@@ -73,6 +73,7 @@ fn main() {
             "open_kept_meeting",
             "rename_kept_meeting",
             "rename_kept_meeting_speaker",
+            "edit_kept_meeting_notes",
             "set_kept_meeting_archived",
             "set_auto_prior_context",
             "delete_kept_meeting",

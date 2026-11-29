@@ -1,6 +1,7 @@
 // Fictional kept meetings for browser tests: an in-memory stand-in for the
 // Rust history commands. It writes nothing; storage, permissions, versions
 // and bounds are tested in Rust.
+import { emit } from '@tauri-apps/api/event';
 import {
   clockTime,
   type ContextItem,
@@ -41,6 +42,7 @@ export const commands = [
   'open_kept_meeting',
   'rename_kept_meeting',
   'rename_kept_meeting_speaker',
+  'edit_kept_meeting_notes',
   'set_kept_meeting_archived',
   'delete_kept_meeting',
   'delete_all_kept_meetings',
@@ -267,6 +269,12 @@ export function removeAllHistoryContext(): number {
 let sessionKept: { id: string; notes: string; session: number } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let holdOpen = false;
+let releaseOpen: (() => void) | null = null;
+let openHeld = false;
+let holdEdit = false;
+let holdEditResponse = false;
+let releaseEdit: (() => void) | null = null;
 let unreadable = 0;
 let pendingExport: string | null = null;
 const exported: string[] = [];
@@ -274,7 +282,7 @@ let cancelNextExport = false;
 let pendingContext: ContextItem[] | null = null;
 
 function toContextItem(meeting: KeptMeeting): ContextItem | null {
-  const mn = meeting.meetingNotes?.trim() || '';
+  const mn = (meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim() || '';
   const n = meeting.notes.trim();
   const excerpt =
     mn && n ? `Meeting notes:\n${mn}\n\nYour notes:\n${n}` : mn || n;
@@ -359,7 +367,9 @@ const summary = (meeting: KeptMeeting): KeptSummary => ({
   durationMs: meeting.durationMs,
   sources: meeting.sources,
   hasMeetingNotes: meeting.meetingNotes !== undefined,
-  hasNotes: !!meeting.notes.trim() || !!meeting.meetingNotes?.trim(),
+  hasNotes:
+    !!meeting.notes.trim() ||
+    !!(meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim(),
   ...(meeting.folder ? { folder: meeting.folder } : {}),
   archived: !!meeting.archived,
 });
@@ -689,7 +699,7 @@ export function command(
             meeting.title,
             meeting.folder ?? '',
             meeting.notes,
-            meeting.meetingNotes ?? '',
+            meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '',
             ...Object.values(meeting.speakerNames ?? {}),
             ...meeting.transcript.map((line) => line.text),
             ...meeting.cues.flatMap((cue) => [cue.question, cue.evidence]),
@@ -711,7 +721,62 @@ export function command(
         (item) => item.id === (args as { id: string }).id,
       );
       if (!meeting) throw 'That meeting is no longer kept.';
-      return structuredClone(meeting);
+      const response = structuredClone(meeting);
+      if (holdOpen) {
+        holdOpen = false;
+        openHeld = true;
+        return new Promise((resolve) => {
+          releaseOpen = () => {
+            openHeld = false;
+            resolve(response);
+          };
+        });
+      }
+      return response;
+    }
+    case 'edit_kept_meeting_notes': {
+      if (holdEdit) {
+        holdEdit = false;
+        return new Promise((resolve, reject) => {
+          releaseEdit = () => {
+            try {
+              resolve(command(name, args, current, session));
+            } catch (error) {
+              reject(error);
+            }
+          };
+        });
+      }
+      const { id, revision, edit } = args as {
+        id: string;
+        revision: number;
+        edit: string | null;
+      };
+      const meeting = meetings.find((item) => item.id === id);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.revision !== revision)
+        throw 'This meeting changed. Reopen it before saving your edit.';
+      if (meeting.meetingNotes === undefined)
+        throw 'No kept meeting notes to edit.';
+      if (
+        edit !== null &&
+        (!edit.trim() ||
+          [...edit].length > 40_000 ||
+          /[\p{Cc}]/u.test(edit.replace(/[\r\n\t]/g, '')))
+      )
+        throw 'Use 1 to 40,000 characters of meeting notes.';
+      if (edit === null) delete meeting.meetingNotesEdit;
+      else meeting.meetingNotesEdit = edit;
+      meeting.revision += 1;
+      pendingExport = null;
+      const response = structuredClone(meeting);
+      if (holdEditResponse) {
+        holdEditResponse = false;
+        return new Promise((resolve) => {
+          releaseEdit = () => resolve(response);
+        });
+      }
+      return response;
     }
     case 'rename_kept_meeting': {
       const { id, title } = args as { id: string; title: string };
@@ -949,7 +1014,7 @@ export function command(
         meeting.notes.trim() ? meeting.notes : 'None.',
       ];
       if (meeting.meetingNotes !== undefined) {
-        lines.push('', meeting.meetingNotes);
+        lines.push('', meeting.meetingNotesEdit ?? meeting.meetingNotes);
       }
       lines.push('', '## Cues shown', '');
       if (meeting.cues.length === 0) {
@@ -1034,6 +1099,13 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      reopen: (id: string) => Promise<void>;
+      holdNextOpen: () => void;
+      openHeld: () => boolean;
+      releaseOpen: () => void;
+      holdNextEdit: () => void;
+      holdNextEditResponse: () => void;
+      releaseEdit: () => void;
       cancelNextExport: () => void;
     };
   }
@@ -1041,6 +1113,27 @@ declare global {
 
 window.historyTest = {
   calls,
+  reopen: (id) => emit('end-prompt:open-meeting', { id }),
+  holdNextOpen: () => {
+    holdOpen = true;
+  },
+  openHeld: () => openHeld,
+  releaseOpen: () => {
+    const release = releaseOpen;
+    releaseOpen = null;
+    release?.();
+  },
+  holdNextEditResponse: () => {
+    holdEditResponse = true;
+  },
+  holdNextEdit: () => {
+    holdEdit = true;
+  },
+  releaseEdit: () => {
+    const release = releaseEdit;
+    releaseEdit = null;
+    release?.();
+  },
   meetings: () => structuredClone(meetings),
   folders: () => [...folders],
   exports: () => [...exported],

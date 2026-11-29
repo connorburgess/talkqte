@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Saved meeting note edits · TalkQTE</title>
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link
+      rel="stylesheet"
+      href="../../src/components/saved-meeting-notes.css"
+    />
+    <style>
+      body {
+        padding: 24px;
+      }
+      .specimens {
+        max-width: 960px;
+        margin: auto;
+      }
+      .specimen {
+        margin-block: 32px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+      }
+      .specimen > h2 {
+        font-size: 16px;
+        color: var(--muted);
+      }
+      p {
+        max-width: 70ch;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="specimens">
+      <a href="index.html">Back to specimens</a>
+      <h1>Saved meeting note edits</h1>
+      <p>
+        Built React surface, fictional static states. Local editing only: no
+        provider request, transcript mutation or regeneration. Edited claims are
+        not validated as transcript evidence. Native and assistive-technology
+        acceptance remain separate.
+      </p>
+      <article class="specimen">
+        <h2>Original saved notes</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <pre class="history-text">
+## Decisions
+
+- Check the fictional seed order.</pre>
+          <button class="secondary-button">Edit meeting notes</button>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Editing / valid draft</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <label for="draft">Edit saved meeting notes</label
+          ><textarea id="draft">Local correction: check labels too.</textarea>
+          <p class="history-help">
+            39 / 40,000 characters. Tabs and line breaks are allowed.
+          </p>
+          <div class="saved-notes-actions">
+            <button class="primary-button">Save edit</button
+            ><button class="secondary-button">Cancel edit</button>
+          </div>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Empty or oversized draft</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <label for="invalid">Edit saved meeting notes</label
+          ><textarea id="invalid"></textarea>
+          <p class="history-help">
+            0 / 40,000 characters. Tabs and line breaks are allowed.
+          </p>
+          <button class="secondary-button" disabled>Save edit</button
+          ><button class="secondary-button">Cancel edit</button>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Saving</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <label for="saving">Edit saved meeting notes</label
+          ><textarea id="saving" disabled>
+Local correction: check labels too.</textarea
+          ><button class="secondary-button" disabled>Saving…</button
+          ><button class="secondary-button" disabled>Cancel edit</button>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Local edit / original disclosure</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <p class="history-help">Showing your local edit.</p>
+          <pre class="history-text">Local correction: check labels too.</pre>
+          <div class="saved-notes-actions">
+            <button class="secondary-button">Edit meeting notes</button
+            ><button class="secondary-button">Revert edit…</button>
+          </div>
+          <details open>
+            <summary>Original kept notes</summary>
+            <pre class="history-text">
+## Decisions
+
+- Check the fictional seed order.</pre>
+          </details>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Explicit revert review</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <div class="saved-notes-revert">
+            <p>
+              Replace your local edit with the original kept notes? This does
+              not change the transcript.
+            </p>
+            <div class="saved-notes-actions">
+              <button class="primary-button">Revert to original</button
+              ><button class="secondary-button">Keep edit</button>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Failed save / stale revision</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <p role="alert" class="saved-notes-error">
+            This meeting changed. Reopen it before saving your edit. Your draft
+            has not been discarded. Copy it before reopening the meeting.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>Partial disk commit / check before retry</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <p role="alert" class="saved-notes-error">
+            The notes file was saved, but its listing could not be updated.
+            Reopen this meeting to check before trying again. Your draft has not
+            been discarded. Copy it before reopening the meeting.
+          </p>
+        </section>
+      </article>
+      <article class="specimen">
+        <h2>No kept summary / deleted or unavailable source</h2>
+        <section class="saved-meeting-notes">
+          <h3>Meeting notes</h3>
+          <p class="history-help">
+            No editor is offered without kept meeting notes. Navigation or
+            deletion retires the editor; a late callback cannot replace another
+            meeting. Native stale-revision checks still apply.
+          </p>
+        </section>
+      </article>
+      <section class="history-section saved-meeting-notes">
+        <h2>Changed revision / retained draft</h2>
+        <label for="conflicted">Edit saved meeting notes</label>
+        <textarea id="conflicted">
+Draft: verify the fictional seed labels.</textarea>
+        <button class="primary-button" disabled>Save edit</button>
+        <div
+          class="saved-notes-revert"
+          role="group"
+          aria-label="Reconcile changed meeting"
+        >
+          <p role="status">
+            This meeting changed. Your draft is kept. Review the latest saved
+            notes before saving.
+          </p>
+          <pre class="history-text">
+Latest saved notes: check the fictional seed order.</pre>
+          <div class="saved-notes-actions">
+            <button class="secondary-button">
+              Use latest revision, keep draft</button
+            ><button class="secondary-button">
+              Use saved notes and close editor
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="history-section saved-meeting-notes">
+        <h2>Direct reopen / pending operation retired</h2>
+        <label for="reopened">Edit saved meeting notes</label>
+        <textarea id="reopened">Draft retained on direct reopen.</textarea>
+        <p role="alert" class="saved-notes-error">
+          This meeting was reopened. The earlier save may have completed; its
+          response will not replace your draft. Review the latest saved notes
+          before saving again.
+        </p>
+        <p class="history-help">
+          Controls recover; the draft keeps its original expected revision. A
+          newer revision requires explicit reconciliation.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

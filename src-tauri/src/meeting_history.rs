@@ -257,6 +257,12 @@ pub struct Content {
     /// Model-written meeting notes, as the person kept and edited them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_notes: Option<String>,
+    /// Local override; the original kept notes remain in meeting_notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_notes_edit: Option<String>,
+    /// Once locally edited, retain its original even after Revert and later notebook updates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub meeting_notes_original_retained: bool,
 }
 
 /// One kept meeting as stored.
@@ -314,8 +320,7 @@ impl Meeting {
             has_notes: !self.content.notes.trim().is_empty()
                 || self
                     .content
-                    .meeting_notes
-                    .as_deref()
+                    .effective_meeting_notes()
                     .is_some_and(|notes| !notes.trim().is_empty()),
             folder: self.folder.clone(),
             archived: self.archived,
@@ -327,7 +332,7 @@ impl Meeting {
         let haystack = std::iter::once(self.title.as_str())
             .chain(self.folder.as_deref())
             .chain(std::iter::once(self.content.notes.as_str()))
-            .chain(self.content.meeting_notes.as_deref())
+            .chain(self.content.effective_meeting_notes())
             .chain(self.content.speaker_names.values().map(String::as_str))
             .chain(
                 self.content
@@ -386,7 +391,10 @@ impl Meeting {
                 out.push('\n');
             }
         }
-        if let Some(kept) = self.content.meeting_notes.as_deref() {
+        if let Some(kept) = self.content.effective_meeting_notes() {
+            if self.content.meeting_notes_edit.is_some() {
+                out.push_str("\n_Local edit of kept meeting notes._\n");
+            }
             out.push('\n');
             out.push_str(kept);
             if !kept.ends_with('\n') {
@@ -481,8 +489,7 @@ impl Meeting {
             .filter(|date| crate::context::valid_date(date))?;
         let meeting_notes = self
             .content
-            .meeting_notes
-            .as_deref()
+            .effective_meeting_notes()
             .map(str::trim)
             .filter(|text| !text.is_empty());
         let notes = Some(self.content.notes.trim()).filter(|text| !text.is_empty());
@@ -688,6 +695,12 @@ fn new_id() -> Result<String, Error> {
 }
 
 impl Content {
+    pub fn effective_meeting_notes(&self) -> Option<&str> {
+        self.meeting_notes_edit
+            .as_deref()
+            .or(self.meeting_notes.as_deref())
+    }
+
     /// Whether everything is within bounds and well formed.
     fn valid(&self) -> bool {
         let line_ok =
@@ -735,6 +748,11 @@ impl Content {
                 .is_none_or(|notes| chars(notes) <= crate::meeting_notes::MAX_KEPT_CHARS)
             && application_ok
             && provider_ok
+            && self
+                .meeting_notes_edit
+                .as_ref()
+                .is_none_or(|notes| self.meeting_notes.is_some() && valid_summary_edit(notes))
+            && (!self.meeting_notes_original_retained || self.meeting_notes.is_some())
             && labels_ok
             && speakers_ok
     }
@@ -765,6 +783,9 @@ pub enum Error {
     Unreadable,
     Write,
     Invalid,
+    Revision,
+    SummaryEdit,
+    SummaryIndex,
 }
 
 impl Error {
@@ -782,9 +803,20 @@ impl Error {
             Error::Missing => "That meeting is no longer kept.",
             Error::Unreadable => "That meeting could not be read.",
             Error::Write => "The meeting could not be saved. Nothing was changed.",
+            Error::Revision => "This meeting changed. Reopen it before saving your edit.",
+            Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
+            Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
             Error::Invalid => "This meeting is too large to keep.",
         }
     }
+}
+
+fn valid_summary_edit(text: &str) -> bool {
+    !text.trim().is_empty()
+        && chars(text) <= crate::meeting_notes::MAX_KEPT_CHARS
+        && !text
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
 }
 
 /// Whether the history can be used in this launch, for the notebook to say.
@@ -1383,10 +1415,80 @@ impl Store {
         })
     }
 
+    /// Save a local override, or explicitly revert to the original kept notes.
+    /// Compare identity/revision and mutate under the same store lock. No provider work.
+    pub fn edit_meeting_notes(
+        &self,
+        id: &str,
+        revision: u64,
+        edit: Option<String>,
+    ) -> Result<Meeting, Error> {
+        if !valid_id(id) {
+            return Err(Error::Missing);
+        }
+        if edit.as_ref().is_some_and(|text| !valid_summary_edit(text)) {
+            return Err(Error::SummaryEdit);
+        }
+        let _guard = self.lock.lock();
+        let (root, mut entries, folders) = self.writable()?;
+        let position = entries
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or(Error::Missing)?;
+        let mut meeting = match read_meeting(&Self::meeting_path(&root, id), id) {
+            Found::Meeting(meeting) => *meeting,
+            Found::Newer => return Err(Error::Newer),
+            Found::Unreadable => return Err(Error::Unreadable),
+        };
+        if meeting.revision != revision {
+            return Err(Error::Revision);
+        }
+        if meeting.content.meeting_notes.is_none() {
+            return Err(Error::SummaryEdit);
+        }
+        meeting.folder = entries[position].folder.clone();
+        if meeting.content.meeting_notes_edit == edit {
+            return Ok(meeting);
+        }
+        meeting.content.meeting_notes_edit = edit;
+        meeting.content.meeting_notes_original_retained = true;
+        meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
+        if !meeting.content.valid() {
+            return Err(Error::Invalid);
+        }
+        let bytes = render(&MeetingFileOut {
+            version: VERSION,
+            meeting: &meeting,
+        });
+        if bytes.len() as u64 > MAX_MEETING_BYTES {
+            return Err(Error::Invalid);
+        }
+        // Prepare both writes before changing either file. A failed final index
+        // rename is reported distinctly: the canonical meeting already committed.
+        let file =
+            PreparedWrite::new(&Self::meeting_path(&root, id), &bytes).map_err(|_| Error::Write)?;
+        entries[position] = meeting.summary();
+        let index = Self::prepare_index(&root, &entries, &folders)?;
+        self.withdraw_question(Some(id));
+        file.commit().map_err(|_| Error::Write)?;
+        index.commit().map_err(|_| Error::SummaryIndex)?;
+        Ok(meeting)
+    }
+
     /// Replaces a kept meeting's content with a newer copy of the same
     /// session, keeping its title and folder.
     pub fn update(&self, id: &str, content: Content) -> Result<Summary, Error> {
         self.change(id, |meeting, _| {
+            let mut content = content;
+            // A later linked notebook update cannot erase a saved local edit
+            // or replace the original on which that edit was based.
+            if meeting.content.meeting_notes_original_retained
+                || meeting.content.meeting_notes_edit.is_some()
+            {
+                content.meeting_notes = meeting.content.meeting_notes.clone();
+                content.meeting_notes_edit = meeting.content.meeting_notes_edit.clone();
+                content.meeting_notes_original_retained = true;
+            }
             meeting.content = content;
             Ok(())
         })

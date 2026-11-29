@@ -56,6 +56,8 @@ fn content(started_at_ms: u64, line: &str) -> Content {
             evidence: line.into(),
         }],
         meeting_notes: Some("## Decisions\n\n- Review takes two days.".into()),
+        meeting_notes_edit: None,
+        meeting_notes_original_retained: false,
     }
 }
 
@@ -1462,4 +1464,238 @@ fn saved_mutations_withdraw_pending_ask_before_its_next_transport_check() {
             "{change} must suppress a pending send/result"
         );
     }
+}
+
+#[test]
+fn local_summary_edit_and_revert_preserve_original_and_transcript_across_reopen() {
+    let folder = Folder::new("summary-edit");
+    let store = folder.store();
+    let saved = store
+        .keep(
+            "Fictional seed review",
+            content(1_700_000_000_000, "The seed order is agreed."),
+        )
+        .unwrap();
+    let original = store.open_meeting(&saved.id).unwrap();
+    let edited = store
+        .edit_meeting_notes(
+            &saved.id,
+            saved.revision,
+            Some("Local correction: review takes three days.".into()),
+        )
+        .unwrap();
+    assert_eq!(edited.revision, original.revision + 1);
+    let mut expected = original.clone();
+    expected.revision += 1;
+    expected.content.meeting_notes_edit = edited.content.meeting_notes_edit.clone();
+    expected.content.meeting_notes_original_retained = true;
+    assert_eq!(edited, expected); // All transcript, original notes and metadata preserved.
+    assert_eq!(folder.store().open_meeting(&saved.id).unwrap(), edited);
+    assert!(edited
+        .markdown()
+        .contains("Local correction: review takes three days."));
+    assert!(!edited.markdown().contains("Review takes two days."));
+    assert!(edited
+        .context_item()
+        .unwrap()
+        .excerpt
+        .contains("three days"));
+    assert_eq!(store.list(Some("three days")).meetings.len(), 1);
+    let reverted = store
+        .edit_meeting_notes(&saved.id, edited.revision, None)
+        .unwrap();
+    expected.revision += 1;
+    expected.content.meeting_notes_edit = None;
+    assert_eq!(reverted, expected);
+    assert_eq!(
+        reverted.content.effective_meeting_notes(),
+        original.content.meeting_notes.as_deref()
+    );
+}
+
+#[test]
+fn stale_deleted_and_invalid_summary_edits_do_not_mutate_saved_content() {
+    let folder = Folder::new("summary-stale");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional seeds", content(1, "Keep indoors."))
+        .unwrap();
+    let renamed = store.rename(&saved.id, "Fictional garden seeds").unwrap();
+    let before = store.open_meeting(&saved.id).unwrap();
+    assert_eq!(
+        store.edit_meeting_notes(&saved.id, saved.revision, Some("Stale draft".into())),
+        Err(Error::Revision)
+    );
+    for invalid in [
+        "".to_string(),
+        "  \n".into(),
+        "control\0".into(),
+        "🌱".repeat(crate::meeting_notes::MAX_KEPT_CHARS + 1),
+    ] {
+        assert_eq!(
+            store.edit_meeting_notes(&saved.id, renamed.revision, Some(invalid)),
+            Err(Error::SummaryEdit)
+        );
+        assert_eq!(store.open_meeting(&saved.id).unwrap(), before);
+    }
+    store.delete(&saved.id).unwrap();
+    assert_eq!(
+        store.edit_meeting_notes(&saved.id, renamed.revision, Some("Deleted draft".into())),
+        Err(Error::Missing)
+    );
+}
+
+#[test]
+fn summary_edit_prepares_index_before_commit_and_preserves_draft_on_disk_failure() {
+    let folder = Folder::new("summary-failure");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional garden", content(1, "Bring seeds."))
+        .unwrap();
+    let before = store.open_meeting(&saved.id).unwrap();
+    let blocked = folder
+        .root()
+        .join(format!(".{INDEX}.{}.tmp", std::process::id()));
+    fs::create_dir(&blocked).unwrap();
+    assert_eq!(
+        store.edit_meeting_notes(&saved.id, saved.revision, Some("Local correction".into())),
+        Err(Error::Write)
+    );
+    assert_eq!(folder.store().open_meeting(&saved.id).unwrap(), before);
+}
+
+#[test]
+fn summary_edit_bounds_use_unicode_scalars_and_allow_only_normal_whitespace_controls() {
+    let folder = Folder::new("summary-unicode");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional garden", content(1, "Bring seeds."))
+        .unwrap();
+    let text = format!(
+        "\t\r\n{}",
+        "🌱".repeat(crate::meeting_notes::MAX_KEPT_CHARS - 3)
+    );
+    let edited = store
+        .edit_meeting_notes(&saved.id, saved.revision, Some(text.clone()))
+        .unwrap();
+    assert_eq!(
+        edited.content.effective_meeting_notes(),
+        Some(text.as_str())
+    );
+    assert_eq!(
+        store.edit_meeting_notes(&saved.id, edited.revision, Some(format!("{text}a"))),
+        Err(Error::SummaryEdit)
+    );
+}
+
+#[test]
+fn later_linked_notebook_update_cannot_erase_local_edit_or_its_original() {
+    let folder = Folder::new("summary-linked-update");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional garden", content(1, "Bring seeds."))
+        .unwrap();
+    let edited = store
+        .edit_meeting_notes(&saved.id, saved.revision, Some("Local correction".into()))
+        .unwrap();
+    let mut later = content(1, "Bring seeds and labels.");
+    later.notes = "New notebook note".into();
+    later.meeting_notes = Some("Different notebook summary".into());
+    store.update(&saved.id, later).unwrap();
+    let reopened = store.open_meeting(&saved.id).unwrap();
+    assert_eq!(reopened.content.meeting_notes, edited.content.meeting_notes);
+    assert_eq!(
+        reopened.content.meeting_notes_edit,
+        edited.content.meeting_notes_edit
+    );
+    assert_eq!(reopened.content.notes, "New notebook note");
+}
+
+#[test]
+fn summary_edit_withdraws_ask_and_rejects_old_citations_revision() {
+    let folder = Folder::new("summary-question-revision");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional garden", content(1, "Bring seeds."))
+        .unwrap();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    store
+        .with_question_snapshot(&saved.id, saved.revision, |_| {
+            store.track_question(&saved.id, cancelled.clone()).unwrap()
+        })
+        .unwrap();
+    store
+        .edit_meeting_notes(&saved.id, saved.revision, Some("Local correction".into()))
+        .unwrap();
+    assert!(cancelled.load(Ordering::SeqCst));
+    assert!(store
+        .with_question_snapshot(&saved.id, saved.revision, |_| ())
+        .is_err());
+}
+
+#[test]
+fn reverting_does_not_allow_a_linked_update_to_replace_original_kept_notes() {
+    let folder = Folder::new("summary-reverted-update");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional garden", content(1, "Bring seeds."))
+        .unwrap();
+    let original = store.open_meeting(&saved.id).unwrap();
+    let edited = store
+        .edit_meeting_notes(&saved.id, saved.revision, Some("Correction".into()))
+        .unwrap();
+    store
+        .edit_meeting_notes(&saved.id, edited.revision, None)
+        .unwrap();
+    let mut later = content(1, "Bring seeds and labels.");
+    later.meeting_notes = Some("Different notebook summary".into());
+    store.update(&saved.id, later).unwrap();
+    let reopened = store.open_meeting(&saved.id).unwrap();
+    assert_eq!(
+        reopened.content.meeting_notes,
+        original.content.meeting_notes
+    );
+    assert!(reopened.content.meeting_notes_edit.is_none());
+    assert!(reopened.content.meeting_notes_original_retained);
+}
+
+#[test]
+fn older_saved_notes_without_edit_fields_remain_readable_and_unchanged() {
+    let original = content(1, "Fictional seed order.");
+    let value = serde_json::to_value(&original).unwrap();
+    assert!(value.get("meetingNotesEdit").is_none());
+    assert!(value.get("meetingNotesOriginalRetained").is_none());
+    let restored: Content = serde_json::from_value(value).unwrap();
+    assert_eq!(restored, original);
+    assert!(restored.valid());
+}
+
+#[test]
+fn editing_blank_legacy_summary_updates_notes_availability_and_revert_restores_it() {
+    let folder = Folder::new("summary-availability");
+    let store = folder.store();
+    let mut legacy = content(1_700_000_000_000, "Fictional seed review.");
+    legacy.notes.clear();
+    legacy.meeting_notes = Some(String::new());
+    let saved = store.keep("Fictional legacy summary", legacy).unwrap();
+    assert!(!saved.has_notes);
+    let edited = store
+        .edit_meeting_notes(
+            &saved.id,
+            saved.revision,
+            Some("Check the seed labels.".into()),
+        )
+        .unwrap();
+    assert!(edited.summary().has_notes);
+    assert!(store.list(None).meetings[0].has_notes);
+    assert!(edited
+        .context_item()
+        .unwrap()
+        .excerpt
+        .contains("seed labels"));
+    let reverted = store
+        .edit_meeting_notes(&saved.id, edited.revision, None)
+        .unwrap();
+    assert!(!reverted.summary().has_notes);
+    assert!(reverted.context_item().is_none());
 }

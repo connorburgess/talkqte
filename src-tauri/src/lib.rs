@@ -2594,6 +2594,7 @@ pub fn run() {
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,
             meeting_history_commands::rename_kept_meeting_speaker,
+            meeting_history_commands::edit_kept_meeting_notes,
             meeting_history_commands::set_kept_meeting_archived,
             meeting_history_commands::set_auto_prior_context,
             meeting_history_commands::delete_kept_meeting,
