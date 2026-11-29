@@ -237,6 +237,7 @@ test('keyboard review works at 320px and a 200-percent equivalent content width'
   const summary = diagnostics.getByText('Review outcome counts', {
     exact: true,
   });
+  await expect(diagnostics.getByLabel('Diagnostics report')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(summary).toBeFocused();
   await page.keyboard.press('Enter');
