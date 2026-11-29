@@ -24,6 +24,7 @@ export function SavedMeetingNotes({
   const mounted = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
+  const revertButton = useRef<HTMLButtonElement>(null);
   const errorBox = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     mounted.current = true;
@@ -34,6 +35,9 @@ export function SavedMeetingNotes({
   useEffect(() => {
     if (editing) editor.current?.focus();
   }, [editing]);
+  useEffect(() => {
+    if (reverting) revertButton.current?.focus();
+  }, [reverting]);
   const count = [...draft].length;
   const invalid =
     !draft.trim() ||
@@ -93,13 +97,14 @@ export function SavedMeetingNotes({
           </p>
           <div className="saved-notes-actions">
             <button
-              className="primary"
+              className="primary-button"
               disabled={busy || invalid || draft === effective}
               onClick={() => void save(draft)}
             >
               {busy ? 'Saving…' : 'Save edit'}
             </button>
             <button
+              className="secondary-button"
               disabled={busy}
               onClick={() => {
                 setEditing(false);
@@ -120,6 +125,7 @@ export function SavedMeetingNotes({
           <pre className="history-text">{effective}</pre>
           <div className="saved-notes-actions">
             <button
+              className="secondary-button"
               ref={editButton}
               disabled={busy || reverting}
               onClick={() => setEditing(true)}
@@ -128,6 +134,7 @@ export function SavedMeetingNotes({
             </button>
             {meeting.meetingNotesEdit !== undefined && (
               <button
+                className="secondary-button"
                 disabled={busy || reverting}
                 onClick={() => setReverting(true)}
               >
@@ -145,13 +152,15 @@ export function SavedMeetingNotes({
           </p>
           <div className="saved-notes-actions">
             <button
-              className="primary"
+              className="primary-button"
+              ref={revertButton}
               disabled={busy}
               onClick={() => void save(null)}
             >
               {busy ? 'Reverting…' : 'Revert to original'}
             </button>
             <button
+              className="secondary-button"
               disabled={busy}
               onClick={() => {
                 setReverting(false);

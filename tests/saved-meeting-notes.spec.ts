@@ -57,6 +57,12 @@ test('save, reopen and revert preserve original notes and transcript with explic
     .click();
   await page.getByRole('button', { name: /^Garden review/ }).click();
   await section(page).getByRole('button', { name: 'Revert edit…' }).click();
+  await expect(
+    section(page).getByRole('button', {
+      name: 'Revert to original',
+      exact: true,
+    }),
+  ).toBeFocused();
   await section(page)
     .getByRole('button', { name: 'Keep edit', exact: true })
     .click();
