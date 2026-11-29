@@ -1,6 +1,6 @@
 # Fireflies integration
 
-Documentation checked 29 November 2026. This record separates two deliverables:
+Documentation checked 29 November 2026. The follow-up [app-owned host and IPC](fireflies-app-sync.md) wires explicit native setup and scans; frontend/account acceptance remains separate. This record separates two deliverables:
 importing available meeting context into TalkQTE, and allowing Fireflies itself
 to use or present selected TalkQTE cues in its knowledge base/workflow. Embedded
 presentation is one separately investigated surface. Neither direction implies
