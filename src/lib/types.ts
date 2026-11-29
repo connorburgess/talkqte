@@ -49,6 +49,27 @@ export interface Cue {
   /** The line uses words from a focus line: shown sooner, kept longer. */
   aboutFocus: boolean;
 }
+/** One eligible locally selected prior note projected into an explicitly opened
+ * dock peek. Preserves source identity, date, revision, and unconfirmed status;
+ * withheld or removed notes are never included. */
+export interface DockPriorNote {
+  provider: ContextItem['provider'];
+  sourceId: string;
+  title: string;
+  sourceDate: string;
+  excerpt: string;
+  revision: number;
+  unconfirmed?: boolean;
+}
+/** Narrow read-only prepared-notes projection for explicit dock peek.
+ * Local notebook content only: viewing in the dock never sends notes to any
+ * provider and never grants or widens cue processing. */
+export interface DockPreparedNotes {
+  notes: string;
+  focus?: string[];
+  priorNotes?: DockPriorNote[];
+  sessionMode?: SessionMode;
+}
 export interface CueSnapshot {
   revision: number;
   status: Status;
@@ -70,6 +91,15 @@ export interface CueSnapshot {
   callEndPrompt?: import('../components/CallEndPrompt').CallEndPromptOffer;
   /** An ended non-empty live session prompt: counts and keep status only. */
   endPrompt?: EndPrompt;
+  /** True while a live running session (not stopping) has locally prepared
+   * content eligible for explicit dock peek. Carries no note content itself. */
+  hasPreparedNotes?: boolean;
+  /** Native-owned validated dock peek state; cleared on close, new cue,
+   * hide, Stop, session replacement, or clearing all prepared content. */
+  notesPeekOpen?: boolean;
+  /** Narrow read-only prepared-notes projection, emitted only while
+   * `notesPeekOpen` is true during an active live session. */
+  preparedNotes?: DockPreparedNotes | null;
   cuesPaused: boolean;
   cue: Cue | null;
   overlayEnabled: boolean;
@@ -140,6 +170,7 @@ export type Commands = {
   set_focus: { lines: string[] };
   set_session_mode: { mode: SessionMode };
   set_overlay: { enabled: boolean };
+  set_companion_notes_peek: { open: boolean };
   /** Include this session's transcript and cues shown in the export. */
   set_keep_meeting: { keep: boolean };
   /** Keep a line marked as a likely echo as the person's own, or remove it. */

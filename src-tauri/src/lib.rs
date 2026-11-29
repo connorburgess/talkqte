@@ -704,6 +704,38 @@ fn set_overlay(
     )
 }
 
+/// Validated native toggle for the floating dock's read-only prepared-notes
+/// peek. Resizes the companion window cleanly and never grants or widens
+/// provider processing.
+#[tauri::command]
+fn set_companion_notes_peek(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    open: bool,
+) -> Result<(), String> {
+    let result = {
+        let mut runtime = state
+            .0
+            .lock()
+            .map_err(|_| "The session is unavailable. Please restart TalkQTE.")?;
+        runtime.sync();
+        if open && runtime.call_prompt.call_end_prompt().is_some() {
+            return Err("Answer the call-ended prompt before peeking prepared notes.".into());
+        }
+        let result = runtime.engine.set_companion_notes_peek(open);
+        let Runtime {
+            engine,
+            processing_reviews,
+            ..
+        } = &mut *runtime;
+        processing_reviews.reconcile(engine);
+        publish(&app, &mut runtime);
+        result
+    };
+    companion::refresh(&app);
+    result
+}
+
 #[tauri::command]
 fn export_preview(state: tauri::State<AppState>) -> Result<String, String> {
     state
@@ -1293,10 +1325,12 @@ pub(crate) async fn refresh_auto_prior_context(app: &tauri::AppHandle) {
     }
 }
 
-fn publish_context(app: &tauri::AppHandle, runtime: &mut Runtime) {
-    // The engine may quote an imported note as a context reminder.
+fn publish_context(app: &tauri::AppHandle, runtime: &mut Runtime) -> bool {
+    // The engine may quote an imported note as a context reminder or project it
+    // into an open dock prepared-notes peek.
     let cue_changed = runtime.sync_prior_notes();
     emit_context(app, runtime, cue_changed);
+    cue_changed
 }
 
 /// Tells the windows about prior notes the engine has already been given.
@@ -1495,6 +1529,10 @@ async fn import_context_notes(
     }
     let (outcome, cue_changed) = runtime.merge_imported_notes(provider, &ids, fetched);
     emit_context(&app, &mut runtime, cue_changed);
+    drop(runtime);
+    if cue_changed {
+        companion::refresh(&app);
+    }
     Ok(outcome)
 }
 
@@ -1533,6 +1571,10 @@ fn remove_context_item(
         runtime.dismissed_auto_context_ids.insert(trimmed);
     }
     emit_context(&app, &mut runtime, cue_changed);
+    drop(runtime);
+    if cue_changed {
+        companion::refresh(&app);
+    }
     Ok(())
 }
 
@@ -1560,7 +1602,11 @@ fn remove_context_from(
         + runtime.context.remove_all_from(context::Provider::History);
     runtime.pending_import = None;
     runtime.refresh.forget_all();
-    publish_context(&app, &mut runtime);
+    let cue_changed = publish_context(&app, &mut runtime);
+    drop(runtime);
+    if cue_changed {
+        companion::refresh(&app);
+    }
     Ok(removed)
 }
 
@@ -1820,11 +1866,17 @@ async fn check_granola_updates(
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64);
-    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
-    let runtime = &mut *runtime;
-    let (report, cue_changed) = runtime.finish_update_check(&ticket, result, now_ms);
-    if let Some(cue_changed) = cue_changed {
-        emit_context(&app, runtime, cue_changed);
+    let (report, refresh_companion) = {
+        let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+        let runtime = &mut *runtime;
+        let (report, cue_changed) = runtime.finish_update_check(&ticket, result, now_ms);
+        if let Some(cue_changed) = cue_changed {
+            emit_context(&app, runtime, cue_changed);
+        }
+        (report, cue_changed == Some(true))
+    };
+    if refresh_companion {
+        companion::refresh(&app);
     }
     Ok(report)
 }
@@ -1845,12 +1897,19 @@ fn disconnect_granola(
     app: tauri::AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<GranolaStatus, String> {
-    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
-    let before = runtime.engine.state.revision;
-    let status = runtime.disconnect_granola();
-    // A reminder's warning may lose its confirmation time.
-    if runtime.engine.state.revision != before {
-        publish(&app, &mut runtime);
+    let (status, refresh_companion) = {
+        let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+        let before = runtime.engine.state.revision;
+        let status = runtime.disconnect_granola();
+        // A reminder's warning or open dock peek may lose its confirmation time.
+        let changed = runtime.engine.state.revision != before;
+        if changed {
+            publish(&app, &mut runtime);
+        }
+        (status, changed)
+    };
+    if refresh_companion {
+        companion::refresh(&app);
     }
     Ok(status)
 }
@@ -2508,6 +2567,7 @@ pub fn run() {
             set_focus,
             set_session_mode,
             set_overlay,
+            set_companion_notes_peek,
             export_preview,
             export_markdown,
             set_keep_meeting,
