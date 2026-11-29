@@ -63,7 +63,7 @@ test('Settings groups persistent appearance controls and exposes section jump li
     page.getByRole('heading', { name: 'Settings', level: 1 }),
   ).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(nav.getByRole('link')).toHaveCount(5);
+  await expect(nav.getByRole('link')).toHaveCount(6);
   await nav.getByRole('link', { name: 'Cues & companion' }).press('Enter');
   const size = page.locator('#question-size');
   await expect(size).toBeInViewport();
