@@ -436,18 +436,29 @@ impl Host {
     /// One bounded page; only the dedicated worker calls this. All I/O is outside
     /// the state lock until the catalog's atomic commit. Stop remains responsive.
     pub fn tick(&self, now: u64, finished_at: impl FnOnce() -> u64) -> bool {
+        let mut stopped = false;
         let work = (|| {
             let mut s = self.state.lock().ok()?;
             if s.busy || !(s.auto_sync || s.once) || !s.verified || now < s.saved.retry_at_ms {
                 return None;
             }
-            let ticket = s.sync.as_mut()?.begin(now).ok()?;
+            let ticket = match s.sync.as_mut()?.begin(now) {
+                Ok(ticket) => ticket,
+                Err(catalog::Error::NotDue | catalog::Error::Busy) => return None,
+                Err(_) => {
+                    s.auto_sync = false;
+                    s.once = false;
+                    s.error = Some(Error::Unavailable);
+                    stopped = true;
+                    return None;
+                }
+            };
             let session = s.session.take()?;
             s.busy = true;
             Some((ticket, session, s.generation))
         })();
         let Some((ticket, mut session, generation)) = work else {
-            return false;
+            return stopped;
         };
         let result = session.fetch(&ticket, now);
         let finished = finished_at().max(now);

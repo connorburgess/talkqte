@@ -510,3 +510,22 @@ fn quota_wait_is_measured_conservatively_from_response_completion() {
     assert_eq!(host.status().unwrap().retry_not_before_ms, 91000);
     assert_eq!(host.start(false, 90999), Err(Error::NotDue));
 }
+
+#[test]
+fn terminal_catalog_refusal_turns_off_worker_scheduling() {
+    let f = Fixture::new(vec![plan("fictional-a", vec![])]);
+    let host = f.open();
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(true, 1000).unwrap();
+    host.state
+        .lock()
+        .unwrap()
+        .sync
+        .as_mut()
+        .unwrap()
+        .stop(false);
+    assert!(host.tick(1000, || 1000));
+    assert!(!host.status().unwrap().auto_sync_opt_in);
+    assert!(!host.tick(2000, || 2000));
+    assert_eq!(f.script.fetches.load(Ordering::SeqCst), 0);
+}
