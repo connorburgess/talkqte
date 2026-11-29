@@ -230,6 +230,9 @@ pub struct Cue {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {
+    /// Session-bound counts only; absent for meetings saved by older builds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue_outcomes: Option<crate::engine::CueOutcomes>,
     /// When the session started, milliseconds since 1970 (UTC).
     pub started_at_ms: u64,
     pub duration_ms: u64,

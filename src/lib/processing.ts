@@ -63,6 +63,22 @@ export interface StopTarget {
   operation: string | null;
   microphone: string;
 }
+/** Session-bound engine outcomes, not provider billing or cue usefulness proof. */
+export interface CueOutcomes {
+  registered: boolean;
+  dispatched: number;
+  pending: number;
+  quiet: number;
+  shown: number;
+  resolved: number;
+  withdrawn: number;
+  suppressed: number;
+  stale: number;
+  cancelled: number;
+  errors: number;
+  blocked: number;
+  lastIssue: ProcessingIssue;
+}
 export interface ProcessingSnapshot {
   /** Monotonic across sessions; late snapshots cannot restore an older state. */
   revision: number;
@@ -78,6 +94,8 @@ export interface ProcessingSnapshot {
   approved: ProcessingScope | null;
   issue: ProcessingIssue;
   lastDecision: 'quiet' | 'cue' | null;
+  /** Absent in older/browser fixture snapshots; absence means unknown. */
+  outcomes?: CueOutcomes;
   /** Conversation lines are being sent to the processor right now. */
   sending?: boolean;
   approvalBySetting?: boolean;

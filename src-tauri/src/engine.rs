@@ -6,10 +6,11 @@ mod evaluation;
 mod history;
 mod sources;
 pub use evaluation::{
-    CaptureState, ConversationScope, EvaluationIssue, EvaluationOutcome, EvaluationStatus,
-    NoteSelection, NoteSummary, ProcessingError, ProcessingLocation, ProcessingReview,
-    ProcessingSnapshot, ProcessingTracker, ProcessorConfiguration, ProcessorDisclosure,
-    ProcessorSummary, Scope, SourceCapture, SourcePhase, SourceProblem, StartupState, StopTarget,
+    CaptureState, ConversationScope, CueOutcomes, EvaluationIssue, EvaluationOutcome,
+    EvaluationStatus, NoteSelection, NoteSummary, ProcessingError, ProcessingLocation,
+    ProcessingReview, ProcessingSnapshot, ProcessingTracker, ProcessorConfiguration,
+    ProcessorDisclosure, ProcessorSummary, Scope, SourceCapture, SourcePhase, SourceProblem,
+    StartupState, StopTarget,
 };
 pub use history::{EndPrompt, EndPromptAction, EndPromptState};
 pub use sources::{Declared, SessionSources, SourcesStatus, SYSTEM_AUDIO, THEM, YOU};
@@ -667,6 +668,7 @@ pub struct Engine {
     generation: u64,
     evaluation_revision: u64,
     evaluation: Option<evaluation::State>,
+    cue_outcomes: CueOutcomes,
     /// Stop has begun; transcript ingestion may finish, but processing cannot
     /// be approved or resumed. This does not assert that capture is released.
     live_stopping: bool,
@@ -804,6 +806,7 @@ impl Engine {
             generation: 0,
             evaluation_revision: 0,
             evaluation: None,
+            cue_outcomes: CueOutcomes::default(),
             live_stopping: false,
             evaluated_cue: None,
             shown_cues: vec![],
@@ -959,6 +962,7 @@ impl Engine {
         self.state.meeting_notes = crate::meeting_notes::Phase::None;
         self.last_recorded_cue = None;
         self.generation += 1;
+        self.cue_outcomes = CueOutcomes::default();
         self.state.auto_started = false;
         self.state.cues_paused = false;
         self.cues_after_ms = None;
