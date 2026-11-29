@@ -2074,8 +2074,7 @@ pub(crate) async fn start_live_session_now(
                 let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
                 let camera_idle = app
                     .state::<camera_check::Controller>()
-                    .is_idle_for_live_admission()
-                    .map_err(|_| "Camera preview is unavailable.")?;
+                    .is_idle_for_live_admission()?;
                 if !camera_idle {
                     drop(runtime);
                     continue;

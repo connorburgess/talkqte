@@ -319,6 +319,8 @@ pub enum StopTarget {
     Lifecycle,
 }
 
+pub type StartOutcome = Result<(Vec<NativeDevice>, NativeDevice, Box<dyn ActiveStream>), OpenError>;
+
 pub struct StartWork {
     pub generation: u64,
     pub native_device_id: Option<String>,
@@ -566,9 +568,12 @@ impl Controller {
     }
 
     /// Checked under `AppState` -> `camera_check` lock order before live-session
-    /// admission. Fails closed (`Err(())`) if the controller mutex is poisoned.
-    pub fn is_idle_for_live_admission(&self) -> Result<bool, ()> {
-        let inner = self.inner.lock().map_err(|_| ())?;
+    /// admission. Fails closed if the controller mutex is poisoned.
+    pub fn is_idle_for_live_admission(&self) -> Result<bool, &'static str> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| "Camera preview is unavailable.")?;
         Ok(!inner.is_busy_hw())
     }
 
@@ -792,7 +797,7 @@ impl Controller {
     pub fn finish_start(
         &self,
         generation: u64,
-        outcome: Result<(Vec<NativeDevice>, NativeDevice, Box<dyn ActiveStream>), OpenError>,
+        outcome: StartOutcome,
         now: Instant,
     ) -> (Option<Snapshot>, Option<Box<dyn ActiveStream>>) {
         let Ok(mut inner) = self.inner.lock() else {

@@ -81,6 +81,12 @@ pub(crate) fn admit_camera_start(
     Ok((snap, None))
 }
 
+pub(crate) struct SelectRequest<'a> {
+    pub preview_id: &'a str,
+    pub device_id: &'a str,
+    pub request_id: Option<String>,
+}
+
 /// Atomic pre-call camera device-switch admission under `AppState` ->
 /// `camera_check` lock order, failing closed on poisoned `AppState`.
 pub(crate) fn admit_camera_select(
@@ -88,9 +94,7 @@ pub(crate) fn admit_camera_select(
     controller: &Controller,
     mic_busy: impl Fn() -> bool,
     dictation_busy: impl Fn() -> bool,
-    preview_id: &str,
-    device_id: &str,
-    request_id: Option<String>,
+    request: SelectRequest<'_>,
     now: Instant,
 ) -> Result<(Snapshot, Option<StartWork>), String> {
     let runtime = state
@@ -102,7 +106,13 @@ pub(crate) fn admit_camera_select(
     } else {
         mic_or_dictation_busy(&mic_busy, &dictation_busy)
     };
-    controller.begin_select_device(preview_id, device_id, request_id, pre_call_busy, now)
+    controller.begin_select_device(
+        request.preview_id,
+        request.device_id,
+        request.request_id,
+        pre_call_busy,
+        now,
+    )
 }
 
 struct TauriFrameSink {
@@ -216,9 +226,11 @@ pub(crate) fn camera_check_select_device(
         controller.inner(),
         || app.state::<crate::microphone::Controller>().is_busy(),
         || app.state::<crate::dictation::Controller>().is_active(),
-        &preview_id,
-        &device_id,
-        request_id,
+        SelectRequest {
+            preview_id: &preview_id,
+            device_id: &device_id,
+            request_id,
+        },
         Instant::now(),
     )?;
     emit_changed(&app, &snap);
@@ -445,9 +457,11 @@ mod tests {
             &ctrl,
             || false,
             || false,
-            "cam-1-1",
-            "cam-1",
-            None,
+            SelectRequest {
+                preview_id: "cam-1-1",
+                device_id: "cam-1",
+                request_id: None,
+            },
             Instant::now(),
         )
         .is_err());
