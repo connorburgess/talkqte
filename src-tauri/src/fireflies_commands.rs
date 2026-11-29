@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn only_main_can_reach_archive_or_credentials() {
         assert_eq!(allowed("main"), Ok(()));
-        for label in ["companion", "dock", "overlay", "", "main-other"] {
+        for label in ["cue", "companion", "dock", "overlay", "", "main-other"] {
             assert_eq!(allowed(label), Err(Error::Unavailable));
         }
     }
