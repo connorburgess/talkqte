@@ -10,6 +10,9 @@ import './speaker-name-suggestion.css';
 
 /** One request in flight. Tick revisions are deliberately not dependencies. */
 export function useSpeakerNameSuggestions(state: Snapshot | null) {
+  const snapshot = useRef(state);
+  snapshot.current = state;
+  const decision = useRef(0);
   const [result, setResult] = useState<SpeakerNameList | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -90,6 +93,51 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
     result.revision === (state?.speakerNameRevision ?? 0);
   return {
     proposals: current ? result.proposals : [],
+    respond: async (
+      proposal: SpeakerNameProposal,
+      session: string,
+      accept: boolean,
+    ) => {
+      const ticket = ++decision.current;
+      const owner = lifetime.current;
+      const expectedRevision = (snapshot.current?.speakerNameRevision ?? 0) + 1;
+      await bridge.command('respond_speaker_name', {
+        session,
+        candidateId: proposal.id,
+        accept,
+      });
+      // Successful publication normally removes the child before invoke resolves.
+      // Notebook owns this completion so normal focus return survives that
+      // removal, but a retired session/component can never focus a reused ID.
+      requestAnimationFrame(() => {
+        const current = snapshot.current;
+        const source = proposal.sources[0];
+        if (
+          !mounted.current ||
+          owner !== lifetime.current ||
+          ticket !== decision.current ||
+          !current?.live ||
+          current.status !== 'running' ||
+          current.session !== session ||
+          (current.speakerNameRevision ?? 0) !== expectedRevision ||
+          !source
+        )
+          return;
+        const line = current.transcript.find((line) => line.id === source.id);
+        if (
+          !line ||
+          line.speakerId !== proposal.speakerId ||
+          line.text !== source.text ||
+          line.atMs !== source.atMs
+        )
+          return;
+        const name = current.speakerNames?.[proposal.speakerId];
+        if (accept ? name !== proposal.name : !!name) return;
+        document
+          .getElementById(`transcript-line-${source.id}`)
+          ?.focus({ preventScroll: true });
+      });
+    },
     error,
     retry: () => setRetry((value) => value + 1),
   };
@@ -100,33 +148,46 @@ export function SpeakerNameSuggestion({
   session,
   onSource,
   onEdit,
-  onResolved,
+  onRespond,
 }: {
   proposal: SpeakerNameProposal;
   session: string;
   onSource: (id: string) => void;
   onEdit: () => void;
-  onResolved: () => void;
+  onRespond: (accept: boolean) => Promise<void>;
 }) {
+  const mounted = useRef(false);
+  const operation = useRef(0);
+  const identity = `${session}:${proposal.id}`;
+  const currentIdentity = useRef(identity);
+  currentIdentity.current = identity;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      operation.current++;
+    };
+  }, [identity]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const respond = async (accept: boolean) => {
     if (saving) return;
+    const ticket = ++operation.current;
+    const current = () =>
+      mounted.current &&
+      currentIdentity.current === identity &&
+      operation.current === ticket;
     setSaving(true);
     setError('');
     try {
-      await bridge.command('respond_speaker_name', {
-        session,
-        candidateId: proposal.id,
-        accept,
-      });
-      onResolved();
+      await onRespond(accept);
     } catch {
-      setError(
-        'This suggestion could not be applied. Review the transcript or rename manually.',
-      );
+      if (current())
+        setError(
+          'This suggestion could not be applied. Review the transcript or rename manually.',
+        );
     } finally {
-      setSaving(false);
+      if (current()) setSaving(false);
     }
   };
   return (

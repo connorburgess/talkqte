@@ -3565,12 +3565,12 @@ function Notebook() {
                                         key={`${state.session}:${proposal.id}`}
                                         proposal={proposal}
                                         session={state.session}
-                                        onResolved={() =>
-                                          document
-                                            .getElementById(
-                                              `transcript-line-${proposal.sources[0]?.id}`,
-                                            )
-                                            ?.focus({ preventScroll: true })
+                                        onRespond={(accept) =>
+                                          speakerSuggestions.respond(
+                                            proposal,
+                                            state.session,
+                                            accept,
+                                          )
                                         }
                                         onSource={(id) => {
                                           document

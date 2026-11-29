@@ -121,20 +121,24 @@ test('conflict has two sources, no accept action, and dismissal returns focus to
   page,
 }) => {
   await open(page);
-  await page.evaluate(
-    async (value) =>
-      window.speakerNamesTest.set([
-        {
-          ...value,
-          conflicted: true,
-          sources: [
-            ...value.sources,
-            { id: 'before', atMs: 10_000, text: 'My name is Avery.' },
-          ],
-        },
-      ]),
-    proposal,
-  );
+  await page.evaluate(async (value) => {
+    const state = window.liveTest.session();
+    await window.liveTest.publish({
+      transcript: state.transcript.map((line) =>
+        line.id === 'before' ? { ...line, text: 'My name is Avery.' } : line,
+      ),
+    });
+    await window.speakerNamesTest.set([
+      {
+        ...value,
+        conflicted: true,
+        sources: [
+          ...value.sources,
+          { id: 'before', atMs: 10_000, text: 'My name is Avery.' },
+        ],
+      },
+    ]);
+  }, proposal);
   await expect(page.locator('.speaker-name-suggestion')).toContainText(
     'Different names appear',
   );
@@ -259,4 +263,109 @@ test('narrow suggestion wraps, preserves manual IME, has no serious accessibilit
   await expect(
     page.getByRole('button', { name: 'Rename Speaker 1', exact: true }),
   ).toBeFocused();
+});
+
+test('new speech and a later proposal do not move a reader or steal source focus', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(async () => {
+    const state = window.liveTest.session();
+    const lines = Array.from({ length: 45 }, (_, i) => ({
+      id: `reading-${i}`,
+      speaker: `Speaker ${(i % 2) + 1}`,
+      speakerId: i % 2,
+      atMs: 20_000 + i * 5000,
+      text: `Fictional greenhouse checkpoint ${i}. The sample team is checking soil moisture and battery readings before the next test.`,
+    }));
+    await window.liveTest.publish({
+      transcript: [...state.transcript, ...lines],
+    });
+  });
+  const anchor = page.locator('#transcript-line-reading-15');
+  await anchor.scrollIntoViewIfNeeded();
+  await anchor.focus();
+  const top = (await anchor.boundingBox())!.y;
+  await page.evaluate(async (value) => {
+    const state = window.liveTest.session();
+    await window.liveTest.publish({
+      transcript: [
+        ...state.transcript,
+        {
+          id: 'new-intro',
+          speaker: 'Speaker 3',
+          speakerId: 2,
+          atMs: 300_000,
+          text: 'My name is Avery.',
+        },
+      ],
+    });
+    await window.speakerNamesTest.set([
+      value,
+      {
+        id: 'later',
+        speakerId: 2,
+        name: 'Avery',
+        conflicted: false,
+        sources: [
+          { id: 'new-intro', atMs: 300_000, text: 'My name is Avery.' },
+        ],
+      },
+    ]);
+  }, proposal);
+  await expect(page.locator('.speaker-name-suggestion')).toHaveCount(2);
+  expect(Math.abs((await anchor.boundingBox())!.y - top)).toBeLessThan(2);
+  await expect(anchor).toBeFocused();
+});
+
+test('a held old confirmation reply cannot focus a reused source or affect replacement suggestion', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.speakerNamesTest.holdResponse());
+  await page.getByRole('button', { name: 'Use name', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.speakerNamesTest.responsePending()))
+    .toBe(true);
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      session: 'replacement',
+      speakerNames: {},
+      speakerNameRevision: 0,
+      transcript: [
+        {
+          id: 'intro',
+          atMs: 12_000,
+          speaker: 'Speaker 1',
+          speakerId: 0,
+          text: 'My name is Kai.',
+        },
+      ],
+    });
+    await window.speakerNamesTest.set([
+      {
+        id: '2',
+        speakerId: 0,
+        name: 'Kai',
+        conflicted: false,
+        sources: [{ id: 'intro', atMs: 12_000, text: 'My name is Kai.' }],
+      },
+    ]);
+  });
+  const newOffer = page.locator('.speaker-name-suggestion');
+  await expect(newOffer).toContainText('Kai');
+  const newRename = page.getByRole('button', {
+    name: 'Rename Speaker 1',
+    exact: true,
+  });
+  await newRename.focus();
+  await page.evaluate(() => window.speakerNamesTest.releaseResponse());
+  await expect
+    .poll(() => page.evaluate(() => window.speakerNamesTest.responsePending()))
+    .toBe(false);
+  await expect(newRename).toBeFocused();
+  await expect(newOffer).toContainText('Kai');
+  await expect(
+    page.getByRole('button', { name: 'Rename River', exact: true }),
+  ).toHaveCount(0);
 });

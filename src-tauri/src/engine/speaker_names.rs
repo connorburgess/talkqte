@@ -3,7 +3,14 @@ use crate::speaker_name_suggestions::Proposal;
 
 impl Engine {
     pub fn speaker_name_proposals(&self, session: &str) -> Result<Vec<Proposal>, String> {
-        self.check_speaker_proposal_session(session)?;
+        if session != self.state.session {
+            return Err("This meeting has changed. Open its transcript and try again.".into());
+        }
+        // Stop may still be draining capture while the main snapshot says
+        // Running. Reads become empty; decisions still reject below.
+        if !self.state.live || self.state.status != Status::Running || self.live_stopping {
+            return Ok(Vec::new());
+        }
         Ok(self
             .speaker_suggestions
             .list()

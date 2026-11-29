@@ -10,6 +10,8 @@ let held = false;
 let release: (() => void) | undefined;
 let fail = false;
 let respondFail = false;
+let holdResponse = false;
+let releaseResponse: (() => void) | undefined;
 let current: () => Snapshot;
 let publish: (state: Partial<Snapshot>) => Promise<void>;
 const decisions: unknown[] = [];
@@ -65,6 +67,10 @@ export async function respond(args: {
         }
       : {}),
   });
+  if (holdResponse)
+    await new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
 }
 export function manual(speakerId: number) {
   proposals = proposals.filter((p) => p.speakerId !== speakerId);
@@ -79,6 +85,9 @@ declare global {
       release: () => void;
       failRead: () => void;
       failResponse: () => void;
+      holdResponse: () => void;
+      responsePending: () => boolean;
+      releaseResponse: () => void;
     };
   }
 }
@@ -98,6 +107,15 @@ window.speakerNamesTest = {
     held = false;
     release?.();
     release = undefined;
+  },
+  holdResponse: () => {
+    holdResponse = true;
+  },
+  responsePending: () => !!releaseResponse,
+  releaseResponse: () => {
+    holdResponse = false;
+    releaseResponse?.();
+    releaseResponse = undefined;
   },
   failRead: () => {
     fail = true;
