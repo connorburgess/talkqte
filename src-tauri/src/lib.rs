@@ -96,8 +96,6 @@ mod login_item;
 pub mod meeting_history;
 mod meeting_history_commands;
 pub mod meeting_notes;
-mod notes_allowance;
-mod saved_meeting_notes;
 mod meeting_notes_commands;
 mod meeting_qa;
 mod meeting_qa_commands;
@@ -109,6 +107,7 @@ mod microphone_macos_aec;
 mod native_session_clock;
 #[cfg(target_os = "macos")]
 mod native_source;
+mod notes_allowance;
 pub mod notes_file;
 pub mod openai_api;
 #[cfg(test)]
@@ -118,6 +117,7 @@ mod processing_commands;
 pub mod processing_reviews;
 mod provider_key_commands;
 pub mod provider_keys;
+mod saved_meeting_notes;
 #[cfg(any(
     test,
     all(

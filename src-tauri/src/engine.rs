@@ -2739,6 +2739,27 @@ impl Engine {
         }
     }
 
+    /// Called under the runtime lock after transport, never by the worker.
+    /// Cancellation/session replacement uses that same lock, so acceptance and
+    /// credential memo mutation have no check/use gap. Runtime -> key memo is
+    /// the only nested order; no secret read or network operation occurs here.
+    pub(crate) fn observe_meeting_notes_auth(
+        &self,
+        session: u64,
+        generation: u64,
+        apply: impl FnOnce(),
+    ) -> bool {
+        if self.session() != session
+            || self.meeting_notes.generation() != generation
+            || self.state.meeting_notes != crate::meeting_notes::Phase::Writing
+            || !self.meeting_notes.waiting()
+        {
+            return false;
+        }
+        apply();
+        true
+    }
+
     pub fn finish_meeting_notes_attempt(
         &mut self,
         session: u64,
@@ -2750,6 +2771,11 @@ impl Engine {
         if self.meeting_notes.generation() != generation {
             return false;
         }
+        let result = if self.meeting_notes.waiting() {
+            result
+        } else {
+            Err(crate::meeting_notes::Failure::Cancelled)
+        };
         self.finish_meeting_notes_for(session, provider, result, spent)
     }
 

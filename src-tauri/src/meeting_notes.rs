@@ -1465,6 +1465,12 @@ impl Record {
         }
     }
 
+    pub(crate) fn waiting(&self) -> bool {
+        self.in_flight
+            .as_ref()
+            .is_some_and(|flag| !flag.load(Ordering::Acquire))
+    }
+
     /// Stop waiting: the request in flight stops, or is never sent.
     pub fn cancel(&mut self) {
         if let Some(flag) = self.in_flight.take() {

@@ -1422,3 +1422,76 @@ fn provider_envelope_overflow_refuses_before_reservation_for_all_three_serialize
         assert!(!record.allowance().usage().unwrap().pending);
     }
 }
+
+#[test]
+fn observed_refusal_waits_for_runtime_acceptance_and_cannot_reject_after_cancel_or_replace() {
+    use crate::provider_keys::{KeyState, Keys, MemoryStore, Probe, ProbeResult, Provider};
+    struct Offline;
+    impl Probe for Offline {
+        fn check(&self, _: Provider, _: &Secret) -> ProbeResult {
+            panic!("the observation regression must never probe")
+        }
+    }
+    for action in ["cancel", "replace", "accept"] {
+        let keys = Keys::new(Box::new(MemoryStore::default()), Box::new(Offline));
+        keys.set(Provider::Anthropic, KEY).unwrap();
+        let (_, receipt) = keys.get_with_revision(Provider::Anthropic).unwrap();
+        let mut engine = Engine::live();
+        let session = ended_session(&mut engine);
+        engine.end();
+        let plan = engine.meeting_notes_plan(false).unwrap();
+        let prepared = engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap();
+        let generation = engine.meeting_notes().generation();
+        let allowance = engine.meeting_notes().allowance();
+        let lease = engine.meeting_notes().reservation().unwrap();
+        let mut observed = false;
+        let mut transport = Scripted::answer(Ok((401, String::new())));
+        let written = write(&mut transport, Secret::for_test(KEY), &prepared, || {
+            observed = true
+        });
+        assert!(observed && written.sent);
+        // Hold at the exact boundary after the transport callback, before the
+        // runtime lock can accept its observation. The old implementation had
+        // already changed the key memo at this point.
+        assert_ne!(keys.status().anthropic.state, KeyState::Rejected);
+        match action {
+            "cancel" => engine.cancel_meeting_notes(),
+            "replace" => {
+                engine.start().unwrap();
+            }
+            _ => {}
+        }
+        // Settlement belongs to the original operation even if its source is gone.
+        lease.settle(written.sent);
+        assert_eq!(allowance.usage().unwrap().sent_attempts, 1);
+        assert!(!allowance.usage().unwrap().pending);
+        let accepted =
+            engine.observe_meeting_notes_auth(session, generation, || keys.mark_rejected(&receipt));
+        assert_eq!(accepted, action == "accept");
+        assert_eq!(
+            keys.status().anthropic.state == KeyState::Rejected,
+            action == "accept"
+        );
+        let finished = engine.finish_meeting_notes_attempt(
+            session,
+            generation,
+            CueProvider::Anthropic,
+            written.result,
+            written.spent_micro_usd,
+        );
+        assert_eq!(finished, action != "replace");
+        assert!(engine.meeting_notes().draft().is_none());
+        if action == "cancel" {
+            assert_eq!(
+                engine.meeting_notes().failure(),
+                Some(
+                    Failure::Cancelled
+                        .message_for(CueProvider::Anthropic)
+                        .as_str()
+                )
+            );
+        }
+    }
+}
