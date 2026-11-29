@@ -42,7 +42,7 @@ pub enum Phase {
     Ended,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Issue {
     ScopeChanged,
@@ -179,6 +179,7 @@ pub struct ProcessingSnapshot {
     pub approved: Option<Scope>,
     pub issue: Option<Issue>,
     pub last_decision: Option<LastDecision>,
+    pub outcomes: CueOutcomes,
     /// Conversation lines are being sent to the processor right now.
     pub sending: bool,
     pub approval_by_setting: bool,
@@ -559,6 +560,7 @@ impl Engine {
             approved,
             issue,
             last_decision,
+            outcomes: self.cue_outcomes(),
             microphone: None,
             source: None,
         }

@@ -138,9 +138,22 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features native-audio-spike,timing-log,claude-cli,lab-evaluator -- -D warnings
       - name: Third-party notices match the linked crates and bundled packages
         run: npm run check:notices
-      - run: npm run tauri -- build --debug --bundles app
-      - name: Pre-flight the debug bundle (no signing, no release)
-        run: node scripts/release-preflight.mjs src-tauri/target/debug/bundle/macos/TalkQTE.app
+      # Test/Clippy steps above retain debug/default and development-feature coverage.
+      # Package only the existing release profile with no development features;
+      # release-build remaps build paths and rejects development-feature inputs.
+      - run: npm run build:release -- --bundles app
+      - name: Report release bundle composition (metadata only)
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          bundle = Path("src-tauri/target/release/bundle/macos/TalkQTE.app")
+          for path in sorted(bundle.rglob("*")):
+              if path.is_file():
+                  print(f"{path.relative_to(bundle).as_posix()}: {path.stat().st_size} bytes")
+          PYTHON
+          xcrun size -m src-tauri/target/release/bundle/macos/TalkQTE.app/Contents/MacOS/talkqte
+      - name: Pre-flight the unsigned release-profile bundle (no publication)
+        run: node scripts/release-preflight.mjs --strict-paths --max-size-mib 40 src-tauri/target/release/bundle/macos/TalkQTE.app
       # The lab's ScreenCaptureKit helper is otherwise compiled only on the
       # owner's Mac at the start of a recording. Build it the same way here;
       # it is not run, so nothing is captured.

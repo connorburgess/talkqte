@@ -22,6 +22,11 @@ on:
       - src-tauri/Entitlements.plist
       - src-tauri/Info.plist
       - src-tauri/tauri.conf.json
+      # Activating the archive host changes linked production code; measure the
+      # unsigned release artifact as well as the ordinary debug build.
+      - src-tauri/src/fireflies*.rs
+      - src-tauri/src/fireflies/**
+      - src-tauri/src/fireflies_host/**
 
 permissions:
   contents: read

@@ -298,6 +298,10 @@ impl Runtime {
         snapshot.call_prompt = self.call_prompt.prompt().cloned();
         snapshot.calendar_prompt = self.calendar.prompt().cloned();
         snapshot.call_end_prompt = self.call_prompt.call_end_prompt().cloned();
+        if snapshot.call_end_prompt.is_some() {
+            snapshot.notes_peek_open = false;
+            snapshot.prepared_notes = None;
+        }
         snapshot.end_prompt = self
             .end_prompt
             .as_ref()

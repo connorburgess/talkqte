@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { desktop } from './bridge';
+import type { CueOutcomes } from './processing';
 
 /** Whether kept meetings can be used in this launch. */
 export type HistoryAvailability = 'on' | 'labRun' | 'unavailable' | 'newer';
@@ -42,6 +43,8 @@ export interface KeptCue {
 }
 
 export interface KeptMeeting {
+  /** Absent for older saved meetings; never infer quiet from absence. */
+  cueOutcomes?: CueOutcomes;
   id: string;
   title: string;
   revision: number;

@@ -81,7 +81,49 @@ A plain bundle check notes how many home folders of the build machine appear in 
 
 Limits: the signature and notarization checks read the output of `codesign`, `stapler` and `spctl` on the Mac that runs them. Their tests use fictional tool output, and the signature fields and the Developer ID requirement were compared once against an installed third-party application. No TalkQTE artifact has ever passed `--expect signed` or `--expect notarized`. A Mac with developer tools is not a clean Mac, so a pass here does not replace step 5. In a restricted sandbox `codesign` reports the signing authority as unavailable and `--expect signed` fails; run it in an ordinary terminal.
 
-CI runs the script's tests in the frontend job and the default (`--expect bundle`) check on the debug bundle, which has no Developer ID signature, in the macOS job. CI holds no signing secret and makes no release.
+CI runs the script's tests in the frontend job. The macOS Checks job retains
+default and development-feature debug Rust tests and all Clippy checks, then uses
+`npm run build:release -- --bundles app` to package the existing optimized release
+profile with build paths remapped and development-feature inputs rejected. It
+preflights that unsigned bundle with `--strict-paths --max-size-mib 40`: all current
+privacy, resource, marker, architecture and configuration checks still apply.
+The job holds no signing secret, makes no Developer ID signature, and publishes
+no release. Windows coverage is unchanged.
+
+### CI packaging size policy (29 November 2026)
+
+This deliberately retires the **80 MiB debug packaging tripwire in the macOS
+Checks job**, rather than claiming debug size has improved. The constants in the
+preflight tool remain 80 MiB for default bundle inspection and 40 MiB for signed
+or notarized artifacts; manual/default inspection behavior is unchanged. CI now
+explicitly enforces the existing 40 MiB ceiling even for its unsigned
+release-profile artifact, preserving a hard production-growth and accidental
+debug/model-inclusion check.
+
+[Commit 60723ee](https://github.com/connorburgess/talkqte/commit/60723ee) introduced
+the original tripwires using a 46.0 MiB debug and 15.3 MiB release measurement and
+applied the 80 MiB default to debug CI. Fireflies activation later moved the debug
+bundle from 79.00 to 80.28 MiB without changing resources, dependencies, frontend
+assets or profile. The failing debug gate was real, not a mistaken expectation.
+[Diagnostic run 46208879229](https://github.com/connorburgess/talkqte/actions/runs/46208879229)
+measured an 83,552,056-byte executable, including 45,858,816 bytes in LINKEDIT;
+that observation alone cannot attribute the entire growth to symbols because
+historical section measurements are unavailable.
+
+[Unsigned release run 46209764215](https://github.com/connorburgess/talkqte/actions/runs/46209764215)
+passed packaging/preflight at **25.79 MiB**. Its PR merge commit
+`c66d3478ae406a4a5785c9944076bcb8856b97f6` and source head
+`e8a5a56f9035880fd17844c2ead98c817d93450c` have the identical tree
+`c92ba2e11ed7f40a7ba15d42c03ffa67d15638e5`. Signing/notary setup and release
+publication were skipped. This is hosted artifact evidence, not installed,
+Developer ID, notarization, account or clean-machine acceptance.
+
+The tradeoff is an additional optimized compilation after debug tests: that
+release measurement took about 4 minutes 18 seconds of Cargo build time, with
+runner/cache variation expected. No Cargo profile, stripping setting, signing
+rule, publication guard or release ceiling changes. Debug bundle total growth is
+no longer a blocking guarantee of this job; Rust debug tests remain, and the
+actual release bundle has a stricter measured size gate.
 
 ## Steps
 

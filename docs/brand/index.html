@@ -7217,6 +7217,11 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
                   <strong class="panel-h3">Diagnostics</strong>
+                  <p>
+                    <a href="session-cue-outcomes.html"
+                      >Session cue outcomes: all built states</a
+                    >
+                  </p>
                   <p class="panel-muted" style="margin-top: 4px">
                     For a problem report: the app version, your settings,
                     whether each key is set, and the fixed codes of what last
@@ -10144,6 +10149,29 @@ Date: 2026-11-23 · Length: 06:42
         </div>
       </section>
 
+      <section class="sheet" id="dock-notes-peek-states">
+        <div class="wrap">
+          <h2>Dock · prepared-notes peek</h2>
+          <p>
+            Read-only prepared-notes glance inside the floating companion dock
+            (resting toggle, dense 6-control bar, Interview standard/large peek,
+            live-cue-waiting return, and bottom-anchored layout with eligible
+            prior notes). Validated native
+            <code>set_companion_notes_peek</code> projects local working notes,
+            Focus lines, and eligible non-withheld prior notes only while open,
+            expanding <code>companion.rs</code> height and restoring 320 × 76 on
+            close, new cue, hide, Stop, or session replacement. Viewing notes is
+            strictly local and never grants provider processing; native macOS
+            focus, Spaces, and VoiceOver checks remain separate.
+          </p>
+          <iframe
+            title="Dock prepared-notes peek states"
+            src="dock-notes-peek.html"
+            style="width: 100%; height: 960px; border: 1px solid var(--g-line)"
+          ></iframe>
+        </div>
+      </section>
+
       <section class="sheet" id="transcript-turn-states">
         <div class="wrap">
           <h2>Transcript · grouped turns and citation highlight</h2>
@@ -11021,6 +11049,18 @@ Date: 2026-11-23 · Length: 06:42
         <a href="whole-meeting-ask.html"
           >Current, saved, follow-up, empty, pending and unavailable-source
           states</a
+        >
+      </p>
+    </section>
+    <section id="context-integrations-spec">
+      <h2>Granola &amp; Fireflies context integrations (Designed, not built)</h2>
+      <p>
+        <a href="context-integrations.html"
+          >Opt-in continual sync, account &amp; plan coverage limits, separated
+          meeting/created/updated/imported timestamps, dated searchable context
+          library, disconnect vs delete-local separation, rate-limit/offline/auth
+          recovery, and conceptual unverified embedded cues inside Granola and
+          Fireflies</a
         >
       </p>
     </section>

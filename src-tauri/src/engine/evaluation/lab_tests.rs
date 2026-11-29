@@ -143,6 +143,8 @@ fn an_edited_or_removed_line_makes_the_reply_stale() {
         );
         // A discarded show is logged as such.
         assert_eq!(h.engine.last_dropped, Some("stale_request"));
+        assert_eq!(h.engine.cue_outcomes().stale, 1);
+        assert_eq!(h.engine.cue_outcomes().quiet, 0);
         h.engine.revoke_processing();
         reply(&h, "quiet", None);
     }
