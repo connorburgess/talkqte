@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Settings Polish &amp; Local Camera Check · TalkQTE Direction C
+    </title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: var(--space-24);
+        display: grid;
+        gap: var(--space-24);
+      }
+
+      .spec-header {
+        display: grid;
+        gap: var(--space-8);
+        padding: var(--space-16) var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .spec-header-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-12);
+      }
+
+      .spec-header h1 {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.22;
+      }
+
+      .spec-header a {
+        color: var(--accent-ink);
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+      }
+
+      .spec-copy {
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 78ch;
+      }
+
+      .sheet {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .sheet-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+      }
+
+      .sheet h2 {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .sheet h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .nav-strip {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--band);
+        width: fit-content;
+        max-width: 100%;
+      }
+
+      .nav-pill {
+        padding: 5px 10px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-control);
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .nav-pill.is-active {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--paper);
+        font-weight: 600;
+      }
+
+      .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .chip.is-ink {
+        border-color: var(--border);
+        background: var(--paper);
+        color: var(--ink);
+      }
+
+      .chip.is-amber {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+        color: var(--accent-ink);
+      }
+
+      .chip.is-danger {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .card {
+        display: grid;
+        gap: var(--space-12);
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8) var(--space-12);
+      }
+
+      .title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .btn {
+        min-height: 34px;
+        padding: 5px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .btn:disabled {
+        opacity: 0.5;
+      }
+
+      .preview-stage {
+        position: relative;
+        width: 100%;
+        max-width: 440px;
+        aspect-ratio: 16 / 9;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-panel);
+        background: var(--companion-bg);
+        color: var(--companion-fg);
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+
+      .preview-badge {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        padding: 2px 7px;
+        border: 1px solid var(--companion-border);
+        border-radius: var(--radius-control);
+        background: rgba(13, 16, 20, 0.86);
+        color: var(--companion-fg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .preview-overlay {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        padding: var(--space-16);
+        text-align: center;
+        max-width: 34ch;
+        font-size: 13px;
+        color: var(--companion-muted);
+      }
+
+      .preview-overlay strong {
+        color: var(--companion-fg);
+      }
+
+      .banner {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        font-size: 13px;
+      }
+
+      .banner.is-amber {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+      }
+
+      .banner.is-danger {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: var(--space-12);
+      }
+
+      .cue-sample {
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--cue-surface);
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        max-width: 34ch;
+      }
+
+      @media (max-width: 600px) {
+        .wrap {
+          padding: var(--space-12);
+        }
+        .sheet {
+          padding: var(--space-16);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="spec-header">
+        <div class="spec-header-top">
+          <h1>Settings Polish &amp; Optional Local Camera Check</h1>
+          <a href="index.html">Back to Direction C specimen index</a>
+        </div>
+        <p class="spec-copy">
+          Direction C specimen for the refined Settings workbench navigation,
+          section descriptions, Capture &amp; prompts device grouping, and
+          optional local mirrored Camera check. Rust owns capture, permission
+          prompts, and hardware release; zero recording, saving, upload, or AI
+          model access. Preview is pre-call only and stops when switching
+          Settings tabs, leaving Settings, or closing the window.
+        </p>
+      </header>
+
+      <!-- 1. Workbench nav + Local device checks grouping -->
+      <section class="sheet" aria-labelledby="spec-nav">
+        <div class="sheet-head">
+          <h2 id="spec-nav">
+            1. Settings workbench nav &amp; Local device checks
+          </h2>
+          <span class="chip">Direction C</span>
+        </div>
+        <div class="nav-strip" aria-label="Settings sections preview">
+          <span class="nav-pill">Providers &amp; keys</span>
+          <span class="nav-pill">Cues &amp; companion</span>
+          <span class="nav-pill is-active">Capture &amp; prompts</span>
+          <span class="nav-pill">Meetings &amp; storage</span>
+          <span class="nav-pill">Integrations</span>
+          <span class="nav-pill">Privacy &amp; setup</span>
+        </div>
+        <p class="spec-copy">
+          Check your microphone and camera locally, manage call-start offers,
+          connect calendars, and set desktop preferences.
+        </p>
+        <p class="eyebrow">Local device checks</p>
+        <div class="grid-2">
+          <article class="card">
+            <div class="row">
+              <div class="title-row">
+                <h3>Microphone check</h3>
+                <span class="chip">Off</span>
+              </div>
+              <button type="button" class="btn">Start microphone</button>
+            </div>
+            <p class="spec-copy">
+              Shows whether your microphone picks up sound. Nothing is recorded
+              or transcribed, and no system audio is used.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="row">
+              <div class="title-row">
+                <h3>Camera check</h3>
+                <span class="chip">Off</span>
+              </div>
+              <button type="button" class="btn">Check camera</button>
+            </div>
+            <p class="spec-copy">
+              Optional mirrored local preview so you can check framing before a
+              call. No hardware enumeration or OS prompt happens on mount.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 2. Active mirrored preview & stopping distinction -->
+      <section class="sheet" aria-labelledby="spec-active">
+        <div class="sheet-head">
+          <h2 id="spec-active">
+            2. Active mirrored preview vs native-confirmed Stopping state
+          </h2>
+          <span class="chip is-ink">Pre-call only</span>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="row">
+              <div class="title-row">
+                <h3>Camera check</h3>
+                <span class="chip is-ink">Previewing locally</span>
+              </div>
+              <button type="button" class="btn">Stop camera</button>
+            </div>
+            <div class="preview-stage">
+              <span class="preview-badge">Mirrored · Local only</span>
+              <div class="preview-overlay">
+                <strong>Fictional local camera preview</strong>
+                <p>
+                  Bounded ≤ 640×480, ≤ 64 KiB JPEG (≤ 88 KiB data URL) pulled on
+                  demand from Rust; never saved or uploaded. Press Escape or
+                  Stop camera to stop.
+                </p>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="row">
+              <div class="title-row">
+                <h3>Camera check</h3>
+                <span class="chip is-amber">Stopping…</span>
+              </div>
+              <button type="button" class="btn" disabled>
+                Stopping camera…
+              </button>
+            </div>
+            <div class="preview-stage">
+              <div class="preview-overlay">
+                <strong>Stopping camera…</strong>
+                <p>
+                  Waiting for native camera cleanup to finish before showing
+                  Off.
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3. Boundary, refusal, and recovery states -->
+      <section class="sheet" aria-labelledby="spec-errors">
+        <div class="sheet-head">
+          <h2 id="spec-errors">
+            3. Denied, missing, busy, disconnected &amp; unavailable states
+          </h2>
+          <span class="chip is-danger">Recovery &amp; bounds</span>
+        </div>
+        <div class="grid-2">
+          <div class="banner is-danger">
+            <strong>Camera access was denied</strong>
+            <p>
+              Allow camera access for TalkQTE in System Settings → Privacy &amp;
+              Security → Camera, then press Try again.
+            </p>
+          </div>
+          <div class="banner is-danger">
+            <strong>No camera detected</strong>
+            <p>Connect a camera and press Try again to preview locally.</p>
+          </div>
+          <div class="banner is-amber">
+            <strong>Camera check is unavailable right now</strong>
+            <p>
+              The camera is currently busy or a live session, microphone check,
+              or dictation is active. Stop that activity or choose another
+              camera, then try again.
+            </p>
+          </div>
+          <div class="banner is-danger">
+            <strong>Camera disconnected</strong>
+            <p>
+              The active camera was unplugged or stopped responding. Reconnect
+              or choose another camera to try again.
+            </p>
+          </div>
+          <div class="banner">
+            <strong>Pre-call only — unavailable during active capture</strong>
+            <p>
+              Camera preview is refused while a live session, microphone check,
+              or voice dictation is active, and retires automatically on Start
+              live session.
+            </p>
+          </div>
+          <div class="banner">
+            <strong>Camera check is not available in this build yet</strong>
+            <p>
+              Shown honestly on unsupported platforms, lab runs, or builds
+              without native camera-check registration (zero getUserMedia
+              fallback).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Cues & companion Glance preview frame -->
+      <section class="sheet" aria-labelledby="spec-cues">
+        <div class="sheet-head">
+          <h2 id="spec-cues">
+            4. Framed Glance view sample in Cues &amp; companion
+          </h2>
+          <span class="chip">Hierarchy polish</span>
+        </div>
+        <p class="spec-copy">
+          One cue with its source. Hold keeps a cue until dismissed.
+        </p>
+        <p class="cue-sample">Who will take the first draft?</p>
+      </section>
+    </main>
+  </body>
+</html>
