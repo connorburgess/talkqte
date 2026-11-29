@@ -34,6 +34,7 @@ impl Drop for Folder {
 
 fn content(started_at_ms: u64, line: &str) -> Content {
     Content {
+        transcript_cut: None,
         cue_outcomes: None,
         started_at_ms,
         duration_ms: 1_800_000,
@@ -58,6 +59,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         meeting_notes: Some("## Decisions\n\n- Review takes two days.".into()),
         meeting_notes_edit: None,
         meeting_notes_original_retained: false,
+        meeting_notes_generation: None,
     }
 }
 
@@ -1698,4 +1700,343 @@ fn editing_blank_legacy_summary_updates_notes_availability_and_revert_restores_i
         .unwrap();
     assert!(!reverted.summary().has_notes);
     assert!(reverted.context_item().is_none());
+}
+
+#[test]
+fn keep_publication_shares_inflight_allowance_before_any_saved_reader_can_begin() {
+    use crate::{notes_allowance::Allowance, saved_meeting_notes::SavedNotes};
+    use std::sync::{mpsc, Arc};
+    let dir = Folder::new("notes-publication");
+    let store = Arc::new(dir.store());
+    let notes = Arc::new(SavedNotes::default());
+    let allowance = Allowance::default();
+    let current = allowance.reserve(Some(300_000)).unwrap();
+    let (published, observed) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let writer_store = store.clone();
+    let writer_notes = notes.clone();
+    let shared = allowance.clone();
+    let writer = std::thread::spawn(move || {
+        struct Held<P> {
+            inner: P,
+            published: mpsc::Sender<String>,
+            release: mpsc::Receiver<()>,
+            id: String,
+        }
+        impl<P: KeepPublication> KeepPublication for Held<P> {
+            fn committed(&mut self) {
+                // The index is on disk, but Store and alias guards still own publication.
+                self.published.send(self.id.clone()).unwrap();
+                self.release.recv().unwrap();
+                self.inner.committed();
+            }
+            fn proven_unpublished(&mut self) {
+                self.inner.proven_unpublished();
+            }
+        }
+        writer_store.keep_with_publication(
+            "Fictional seed review",
+            content(1, "Verify labels."),
+            |id| {
+                Ok(Held {
+                    inner: writer_notes.publication(id, shared)?,
+                    published,
+                    release: released,
+                    id: id.into(),
+                })
+            },
+        )
+    });
+    let id = observed.recv().unwrap();
+    let reader_store = store.clone();
+    let reader_notes = notes.clone();
+    let (started, starting) = mpsc::channel();
+    let (result, received) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        started.send(()).unwrap();
+        let value = reader_notes.with_snapshot(&reader_store, &id, 1, |_, _, saved| {
+            assert!(saved.same(&allowance));
+            assert_eq!(
+                saved.check(Some(1)),
+                Err(crate::meeting_notes::Refusal::Writing)
+            );
+            Ok(())
+        });
+        result.send(value).unwrap();
+    });
+    starting.recv().unwrap();
+    assert!(received
+        .recv_timeout(std::time::Duration::from_millis(20))
+        .is_err());
+    release.send(()).unwrap();
+    writer.join().unwrap().unwrap();
+    received.recv().unwrap().unwrap();
+    reader.join().unwrap();
+    current.settle(true);
+}
+
+#[test]
+fn failed_keep_rolls_back_only_provably_unpublished_alias_and_retains_ambiguous_tombstone() {
+    use crate::{notes_allowance::Allowance, saved_meeting_notes::SavedNotes};
+    let dir = Folder::new("notes-publication-failure");
+    let store = dir.store();
+    store
+        .keep("Existing fictional meeting", content(1, "Seed order."))
+        .unwrap();
+    let notes = SavedNotes::default();
+    let blocked = dir
+        .root()
+        .join(format!(".index.json.{}.tmp", std::process::id()));
+    fs::create_dir(&blocked).unwrap();
+    let mut unpublished = String::new();
+    assert_eq!(
+        store
+            .keep_with_publication("Unpublished", content(2, "Labels."), |id| {
+                unpublished = id.into();
+                notes.publication(id, Allowance::default())
+            })
+            .unwrap_err(),
+        Error::Write
+    );
+    fs::remove_dir(&blocked).unwrap();
+    // A different account is permitted because preparation never published any record.
+    let replacement = notes
+        .publication(&unpublished, Allowance::default())
+        .unwrap();
+    drop(replacement);
+    let old_index = dir.root().join("held-index.json");
+    let allowance = Allowance::default();
+    let mut uncertain = String::new();
+    assert_eq!(
+        store
+            .keep_with_publication("Commit refused", content(3, "No transcript loss."), |id| {
+                uncertain = id.into();
+                let permit = notes.publication(id, allowance.clone())?;
+                fs::rename(Store::index_path(&dir.root()), &old_index).unwrap();
+                fs::create_dir(Store::index_path(&dir.root())).unwrap();
+                Ok(permit)
+            })
+            .unwrap_err(),
+        Error::Write
+    );
+    fs::remove_dir(Store::index_path(&dir.root())).unwrap();
+    fs::rename(old_index, Store::index_path(&dir.root())).unwrap();
+    assert!(notes.publication(&uncertain, Allowance::default()).is_err());
+    assert!(notes.publication(&uncertain, allowance).is_ok());
+}
+
+#[test]
+fn panic_after_index_publication_keeps_account_and_poison_fails_closed() {
+    use crate::{notes_allowance::Allowance, saved_meeting_notes::SavedNotes};
+    let dir = Folder::new("notes-published-panic");
+    let store = dir.store();
+    let notes = SavedNotes::default();
+    let mut id = String::new();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        struct PanicAfter<P>(P);
+        impl<P: KeepPublication> KeepPublication for PanicAfter<P> {
+            fn committed(&mut self) {
+                panic!("fictional post-publication failure");
+            }
+            fn proven_unpublished(&mut self) {
+                self.0.proven_unpublished();
+            }
+        }
+        store.keep_with_publication(
+            "Published before panic",
+            content(1, "Keep the original."),
+            |new_id| {
+                id = new_id.into();
+                Ok(PanicAfter(notes.publication(new_id, Allowance::default())?))
+            },
+        )
+    }));
+    assert!(result.is_err());
+    // A newly opened store sees the committed record, but the poisoned registry
+    // refuses processing rather than allocating a fresh historical allowance.
+    let reopened = dir.store();
+    assert_eq!(
+        reopened.open_meeting(&id).unwrap().title,
+        "Published before panic"
+    );
+    assert!(notes
+        .with_snapshot(&reopened, &id, 1, |_, _, _| Ok(()))
+        .is_err());
+}
+
+#[test]
+fn reviewed_regeneration_replaces_only_override_preserves_original_and_records_edits() {
+    let folder = Folder::new("reviewed-regeneration");
+    let store = folder.store();
+    let original = content(
+        1_700_000_000_000,
+        "The amber fixture needs its seed checked.",
+    );
+    let saved = store
+        .keep("Fictional seed review", original.clone())
+        .unwrap();
+    let checked = "## Summary\n\n- Check the amber seed.";
+    let edited = "## Summary\n\n- Check the amber seed before review.";
+    let committed = std::cell::Cell::new(false);
+    let replaced = store
+        .edit_meeting_notes_reviewed(
+            &saved.id,
+            1,
+            Some(edited.into()),
+            |meeting| {
+                assert_eq!(meeting.content, original);
+                Ok((
+                    Some(SummaryGeneration {
+                        provider: "Anthropic".into(),
+                        model: "fictional-model".into(),
+                        source_revision: 1,
+                        checked_markdown: checked.into(),
+                        person_edited: true,
+                    }),
+                    (),
+                ))
+            },
+            |_| committed.set(true),
+        )
+        .unwrap();
+    assert!(committed.get());
+    assert_eq!(replaced.content.meeting_notes, original.meeting_notes);
+    assert_eq!(replaced.content.transcript, original.transcript);
+    assert_eq!(replaced.content.effective_meeting_notes(), Some(edited));
+    let provenance = replaced.content.meeting_notes_generation.as_ref().unwrap();
+    assert_eq!(provenance.checked_markdown, checked);
+    assert!(provenance.person_edited);
+    assert_eq!(folder.store().open_meeting(&saved.id).unwrap(), replaced);
+    assert!(matches!(
+        store.edit_meeting_notes_reviewed(
+            &saved.id,
+            1,
+            Some("stale overwrite".into()),
+            |_| panic!("stale CAS cannot authorize"),
+            |_: &mut ()| {}
+        ),
+        Err(Error::Revision)
+    ));
+    let mut linked = original.clone();
+    linked.meeting_notes = Some("Later notebook summary cannot erase reviewed replacement.".into());
+    store.update(&saved.id, linked).unwrap();
+    let linked = store.open_meeting(&saved.id).unwrap();
+    assert_eq!(
+        linked.content.meeting_notes_generation,
+        replaced.content.meeting_notes_generation
+    );
+    assert_eq!(linked.content.effective_meeting_notes(), Some(edited));
+    let reverted = store
+        .edit_meeting_notes(&saved.id, linked.revision, None)
+        .unwrap();
+    assert_eq!(
+        reverted.content.effective_meeting_notes(),
+        original.meeting_notes.as_deref()
+    );
+    assert!(reverted.content.meeting_notes_generation.is_none());
+}
+
+#[test]
+fn generation_without_prior_summary_and_failed_authorization_never_fabricate_original() {
+    let folder = Folder::new("reviewed-regeneration-no-original");
+    let store = folder.store();
+    let mut original = content(1_700_000_000_000, "The amber seed needs review.");
+    original.meeting_notes = None;
+    let saved = store
+        .keep("Fictional first summary", original.clone())
+        .unwrap();
+    let denied = store.edit_meeting_notes_reviewed(
+        &saved.id,
+        1,
+        Some("Must not save".into()),
+        |_| Err::<(Option<SummaryGeneration>, ()), _>(Error::Revision),
+        |_| panic!("failed approval cannot commit"),
+    );
+    assert!(matches!(denied, Err(Error::Revision)));
+    assert_eq!(store.open_meeting(&saved.id).unwrap().content, original);
+    let replaced = store
+        .edit_meeting_notes_reviewed(
+            &saved.id,
+            1,
+            Some("Check the amber seed.".into()),
+            |_| {
+                Ok((
+                    Some(SummaryGeneration {
+                        provider: "OpenAI".into(),
+                        model: "fictional-model".into(),
+                        source_revision: 1,
+                        checked_markdown: "Check the amber seed.".into(),
+                        person_edited: false,
+                    }),
+                    (),
+                ))
+            },
+            |_| {},
+        )
+        .unwrap();
+    assert!(replaced.content.meeting_notes.is_none());
+    assert!(replaced.summary().has_meeting_notes);
+    assert!(store
+        .list(None)
+        .meetings
+        .iter()
+        .any(|meeting| meeting.id == saved.id && meeting.has_meeting_notes));
+    assert_eq!(
+        replaced.content.effective_meeting_notes(),
+        Some("Check the amber seed.")
+    );
+    let local = store
+        .edit_meeting_notes(&saved.id, 2, Some("Person changed this wording.".into()))
+        .unwrap();
+    assert!(
+        local
+            .content
+            .meeting_notes_generation
+            .as_ref()
+            .unwrap()
+            .person_edited
+    );
+    let reverted = store.edit_meeting_notes(&saved.id, 3, None).unwrap();
+    assert!(reverted.content.effective_meeting_notes().is_none());
+    assert!(reverted.content.meeting_notes_generation.is_none());
+}
+
+#[test]
+fn saved_notes_withdraw_independently_of_ask_on_mutation_and_delete() {
+    let folder = Folder::new("saved-notes-withdrawal");
+    let store = folder.store();
+    let saved = store
+        .keep(
+            "Fictional seed",
+            content(1_700_000_000_000, "Check the amber seed."),
+        )
+        .unwrap();
+    let notes = Arc::new(AtomicBool::new(false));
+    let ask = Arc::new(AtomicBool::new(false));
+    store
+        .with_question_snapshot(&saved.id, 1, |_| {
+            store.track_notes(&saved.id, notes.clone()).unwrap();
+            store.track_question(&saved.id, ask.clone()).unwrap();
+        })
+        .unwrap();
+    assert!(
+        !notes.load(Ordering::Acquire) && !ask.load(Ordering::Acquire),
+        "registering either independent operation must not withdraw the other"
+    );
+    notes.store(true, Ordering::Release);
+    assert!(
+        !ask.load(Ordering::Acquire),
+        "notes-only cancellation must not affect Ask"
+    );
+    notes.store(false, Ordering::Release);
+    store.rename(&saved.id, "Fictional renamed seed").unwrap();
+    assert!(notes.load(Ordering::Acquire) && ask.load(Ordering::Acquire));
+    let next = Arc::new(AtomicBool::new(false));
+    store
+        .with_question_snapshot(&saved.id, 2, |_| {
+            store.track_notes(&saved.id, next.clone()).unwrap()
+        })
+        .unwrap();
+    store.delete(&saved.id).unwrap();
+    assert!(next.load(Ordering::Acquire));
 }

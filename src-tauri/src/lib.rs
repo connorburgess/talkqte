@@ -107,6 +107,7 @@ mod microphone_macos_aec;
 mod native_session_clock;
 #[cfg(target_os = "macos")]
 mod native_source;
+mod notes_allowance;
 pub mod notes_file;
 pub mod openai_api;
 #[cfg(test)]
@@ -116,6 +117,7 @@ mod processing_commands;
 pub mod processing_reviews;
 mod provider_key_commands;
 pub mod provider_keys;
+mod saved_meeting_notes;
 #[cfg(any(
     test,
     all(
@@ -2595,6 +2597,10 @@ pub fn run() {
             meeting_history_commands::rename_kept_meeting,
             meeting_history_commands::rename_kept_meeting_speaker,
             meeting_history_commands::edit_kept_meeting_notes,
+            saved_meeting_notes::commands::saved_notes_plan,
+            saved_meeting_notes::commands::write_saved_notes,
+            saved_meeting_notes::commands::cancel_saved_notes,
+            saved_meeting_notes::commands::replace_saved_notes,
             meeting_history_commands::set_kept_meeting_archived,
             meeting_history_commands::set_auto_prior_context,
             meeting_history_commands::delete_kept_meeting,

@@ -43,6 +43,10 @@ export const commands = [
   'rename_kept_meeting',
   'rename_kept_meeting_speaker',
   'edit_kept_meeting_notes',
+  'saved_notes_plan',
+  'write_saved_notes',
+  'cancel_saved_notes',
+  'replace_saved_notes',
   'set_kept_meeting_archived',
   'delete_kept_meeting',
   'delete_all_kept_meetings',
@@ -366,7 +370,8 @@ const summary = (meeting: KeptMeeting): KeptSummary => ({
   startedAtMs: meeting.startedAtMs,
   durationMs: meeting.durationMs,
   sources: meeting.sources,
-  hasMeetingNotes: meeting.meetingNotes !== undefined,
+  hasMeetingNotes:
+    (meeting.meetingNotesEdit ?? meeting.meetingNotes) !== undefined,
   hasNotes:
     !!meeting.notes.trim() ||
     !!(meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim(),
@@ -620,6 +625,28 @@ export function respondToEndPrompt(
   return { endPrompt: currentEndPrompt(activeSession), changed: false };
 }
 
+// Scripted rendering evidence only: native accounting, CAS and citation
+// validation are tested in Rust, not established by this browser stand-in.
+let savedNotesNonce = 0;
+const savedNotesPlans = new Map<string, { id: string; revision: number }>();
+let holdSavedNotes = false;
+let releaseSavedNotes: (() => void) | undefined;
+const savedNotesSends = new Map<string, number>();
+declare global {
+  interface Window {
+    savedNotesTest: { hold: () => void; release: () => void };
+  }
+}
+window.savedNotesTest = {
+  hold: () => {
+    holdSavedNotes = true;
+  },
+  release: () => {
+    releaseSavedNotes?.();
+    releaseSavedNotes = undefined;
+  },
+};
+
 export function command(
   name: string,
   args: unknown,
@@ -627,6 +654,7 @@ export function command(
   session: () => number,
 ) {
   calls.push({ command: name, args: structuredClone(args) });
+  if (name === 'replace_saved_notes') pendingExport = null;
   if (
     failNext &&
     name !== 'meeting_history_status' &&
@@ -734,6 +762,124 @@ export function command(
       }
       return response;
     }
+    case 'saved_notes_plan': {
+      const { source, includeNotes } = args as {
+        source: { id: string; revision: number };
+        includeNotes: boolean;
+      };
+      const meeting = meetings.find(
+        (item) => item.id === source.id && item.revision === source.revision,
+      );
+      if (!meeting) throw 'This saved meeting changed. Review again.';
+      if (meeting.transcriptCut)
+        throw 'The saved transcript omits earlier lines.';
+      const sentAttempts = savedNotesSends.get(meeting.id) ?? 0;
+      if (sentAttempts >= 2)
+        throw 'This app run has used both notes attempts. No summary was replaced.';
+      const ticket = `fictional-reviewed-${++savedNotesNonce}`;
+      savedNotesPlans.set(ticket, source);
+      return {
+        source,
+        title: meeting.title,
+        ticket,
+        transcriptCut: meeting.transcriptCut ?? null,
+        usage: {
+          sentAttempts,
+          reservedMicroUsd: sentAttempts * 100_000,
+          unpriced: false,
+          pending: false,
+        },
+        plan: {
+          transcriptLines: meeting.transcript.filter((line) => line.text.trim())
+            .length,
+          noteLines: includeNotes
+            ? meeting.notes.split('\n').length
+            : undefined,
+          minutes: 1,
+          kilobytes: 3,
+          providerName: 'Anthropic',
+          model: 'fictional-model',
+          destination: 'api.anthropic.com',
+          likelyMicroUsd: 50_000,
+          worstMicroUsd: 100_000,
+          fingerprint: ticket,
+        },
+      };
+    }
+    case 'cancel_saved_notes': {
+      savedNotesPlans.delete((args as { ticket: string }).ticket);
+      return;
+    }
+    case 'write_saved_notes': {
+      const { source, ticket } = args as {
+        source: { id: string; revision: number };
+        ticket: string;
+      };
+      if (!savedNotesPlans.has(ticket))
+        throw 'The reviewed request changed. Review again.';
+      const meeting = meetings.find(
+        (item) => item.id === source.id && item.revision === source.revision,
+      );
+      if (!meeting) throw 'The saved meeting changed.';
+      savedNotesSends.set(source.id, (savedNotesSends.get(source.id) ?? 0) + 1);
+      const response = {
+        source,
+        ticket,
+        providerName: 'Anthropic',
+        model: 'fictional-model',
+        draft: {
+          markdown: '## Summary\n\n- Check the fictional seed order.',
+          items: [
+            {
+              section: 'summary',
+              text: 'Check the fictional seed order.',
+              sources: [
+                {
+                  label: 'transcript 00:01',
+                  text: meeting.transcript[0].text,
+                  sourceIndex: 0,
+                },
+              ],
+            },
+          ],
+        },
+      };
+      if (holdSavedNotes) {
+        holdSavedNotes = false;
+        return new Promise((resolve, reject) => {
+          releaseSavedNotes = () =>
+            savedNotesPlans.has(ticket)
+              ? resolve(response)
+              : reject('Cancelled; no summary was replaced.');
+        });
+      }
+      return response;
+    }
+    case 'replace_saved_notes': {
+      const { source, ticket, markdown } = args as {
+        source: { id: string; revision: number };
+        ticket: string;
+        markdown: string;
+      };
+      const meeting = meetings.find(
+        (item) => item.id === source.id && item.revision === source.revision,
+      );
+      if (!meeting || !savedNotesPlans.has(ticket))
+        throw 'The saved meeting or reviewed draft changed.';
+      meeting.meetingNotesEdit = markdown;
+      meeting.meetingNotesGeneration = {
+        provider: 'Anthropic',
+        model: 'fictional-model',
+        sourceRevision: source.revision,
+        checkedMarkdown: '## Summary\n\n- Check the fictional seed order.',
+        personEdited:
+          markdown !== '## Summary\n\n- Check the fictional seed order.',
+      };
+      meeting.revision++;
+      savedNotesPlans.delete(ticket);
+      pendingExport = null;
+      return structuredClone(meeting);
+    }
     case 'edit_kept_meeting_notes': {
       if (holdEdit) {
         holdEdit = false;
@@ -756,7 +902,10 @@ export function command(
       if (!meeting) throw 'That meeting is no longer kept.';
       if (meeting.revision !== revision)
         throw 'This meeting changed. Reopen it before saving your edit.';
-      if (meeting.meetingNotes === undefined)
+      if (
+        meeting.meetingNotes === undefined &&
+        meeting.meetingNotesGeneration === undefined
+      )
         throw 'No kept meeting notes to edit.';
       if (
         edit !== null &&
@@ -765,8 +914,15 @@ export function command(
           /[\p{Cc}]/u.test(edit.replace(/[\r\n\t]/g, '')))
       )
         throw 'Use 1 to 40,000 characters of meeting notes.';
-      if (edit === null) delete meeting.meetingNotesEdit;
-      else meeting.meetingNotesEdit = edit;
+      if (edit === null) {
+        delete meeting.meetingNotesEdit;
+        delete meeting.meetingNotesGeneration;
+      } else {
+        meeting.meetingNotesEdit = edit;
+        if (meeting.meetingNotesGeneration)
+          meeting.meetingNotesGeneration.personEdited =
+            edit !== meeting.meetingNotesGeneration.checkedMarkdown;
+      }
       meeting.revision += 1;
       pendingExport = null;
       const response = structuredClone(meeting);

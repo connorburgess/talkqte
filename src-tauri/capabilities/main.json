@@ -138,6 +138,10 @@
     "allow-question-scope",
     "allow-ask-question",
     "allow-cancel-question",
-    "allow-question-history"
+    "allow-question-history",
+    "allow-saved-notes-plan",
+    "allow-write-saved-notes",
+    "allow-cancel-saved-notes",
+    "allow-replace-saved-notes"
   ]
 }

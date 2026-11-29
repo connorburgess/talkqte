@@ -1292,7 +1292,7 @@ fn unsent_retry_restores_failure_and_new_review_fences_late_worker_callbacks() {
 fn recovery_reserves_worst_case_not_reported_usage_and_blocks_unknown_pricing() {
     let mut prepared = prepare(opus(), &fragmented_transcript(), None).unwrap();
     let mut record = Record::default();
-    record.begin(&prepared);
+    record.begin(&prepared).unwrap();
     record.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(0));
     let reserved = record.reserved_micro_usd();
     assert!(reserved > 0);
@@ -1301,7 +1301,7 @@ fn recovery_reserves_worst_case_not_reported_usage_and_blocks_unknown_pricing() 
     prepared.target.price = None;
     assert_eq!(record.check_retry(&prepared), Err(Refusal::RetryUnpriced));
     let mut unpriced = Record::default();
-    unpriced.begin(&prepared);
+    unpriced.begin(&prepared).unwrap();
     unpriced.finish(Err(Failure::Invalid(Invalid::Uncited)), None);
     prepared.target.price = Some([0.1, 0.1, 0.1, 0.1]);
     assert_eq!(unpriced.check_retry(&prepared), Err(Refusal::RetryUnpriced));
@@ -1316,7 +1316,7 @@ fn recovery_reserves_worst_case_not_reported_usage_and_blocks_unknown_pricing() 
         Failure::Unavailable,
     ] {
         let mut record = Record::default();
-        record.begin(&prepared);
+        record.begin(&prepared).unwrap();
         record.finish(Err(failure), Some(0));
         assert!(!record.retry_available());
         assert_eq!(
@@ -1355,4 +1355,143 @@ fn successful_retry_clears_failure_and_cannot_be_repeated_after_discard() {
         engine.meeting_notes_retry_plan(false).unwrap_err(),
         Refusal::RetryUnavailable
     );
+}
+
+#[test]
+fn saved_regeneration_and_current_retry_share_mutable_attempts_without_copying() {
+    let prepared = prepare(opus(), &fragmented_transcript(), None).unwrap();
+    let mut current = Record::default();
+    current.begin(&prepared).unwrap();
+    let saved = current.allowance();
+    assert_eq!(saved.check(Some(1)), Err(Refusal::Writing));
+    current.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(0));
+    assert!(current.retry_available());
+    let remaining = SPEND_CAP_MICRO_USD - current.reserved_micro_usd();
+    saved.reserve(Some(remaining)).unwrap().settle(true);
+    assert!(!current.retry_available());
+    assert_eq!(
+        current.check_retry(&prepared),
+        Err(Refusal::RetryUnavailable)
+    );
+    assert_eq!(saved.usage().unwrap().sent_attempts, 2);
+}
+
+#[test]
+fn replacing_current_record_cannot_drop_or_reset_the_original_saved_reservation() {
+    let prepared = prepare(opus(), &fragmented_transcript(), None).unwrap();
+    let mut current = Record::default();
+    current.begin(&prepared).unwrap();
+    let saved = current.allowance();
+    let old_lease = current.reservation().unwrap();
+    current = Record::default();
+    assert!(!saved.same(&current.allowance()));
+    assert_eq!(saved.check(Some(1)), Err(Refusal::Writing));
+    old_lease.settle(true);
+    assert_eq!(saved.usage().unwrap().sent_attempts, 1);
+    assert!(saved.usage().unwrap().reserved_micro_usd > 0);
+}
+
+#[test]
+fn provider_envelope_overflow_refuses_before_reservation_for_all_three_serializers() {
+    for provider in [
+        CueProvider::Anthropic,
+        CueProvider::OpenAi,
+        CueProvider::Gemini,
+    ] {
+        let target = crate::llm_provider::ResolvedModel {
+            provider,
+            id: "fictional-priced-model".into(),
+            price: Some([0.001; 4]),
+            thinking: None,
+            custom: false,
+        };
+        // Input is below the raw transcript-byte bound, but each control byte
+        // requires six JSON bytes. This must refuse before acquiring any key.
+        let transcript = vec![crate::engine::Segment {
+            id: "fictional-line".into(),
+            at_ms: 1,
+            speaker: crate::engine::THEM.into(),
+            speaker_id: None,
+            text: "\u{0001}".repeat(100_000),
+        }];
+        let prepared = prepare_for(target, &transcript, None).unwrap();
+        assert!(prepared.body().to_string().len() > MAX_REQUEST_BYTES);
+        let mut record = Record::default();
+        assert_eq!(record.begin(&prepared), Err(Refusal::TooLong));
+        assert_eq!(record.allowance().usage().unwrap().sent_attempts, 0);
+        assert!(!record.allowance().usage().unwrap().pending);
+    }
+}
+
+#[test]
+fn observed_refusal_waits_for_runtime_acceptance_and_cannot_reject_after_cancel_or_replace() {
+    use crate::provider_keys::{KeyState, Keys, MemoryStore, Probe, ProbeResult, Provider};
+    struct Offline;
+    impl Probe for Offline {
+        fn check(&self, _: Provider, _: &Secret) -> ProbeResult {
+            panic!("the observation regression must never probe")
+        }
+    }
+    for action in ["cancel", "replace", "accept"] {
+        let keys = Keys::new(Box::new(MemoryStore::default()), Box::new(Offline));
+        keys.set(Provider::Anthropic, KEY).unwrap();
+        let (_, receipt) = keys.get_with_revision(Provider::Anthropic).unwrap();
+        let mut engine = Engine::live();
+        let session = ended_session(&mut engine);
+        engine.end();
+        let plan = engine.meeting_notes_plan(false).unwrap();
+        let prepared = engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap();
+        let generation = engine.meeting_notes().generation();
+        let allowance = engine.meeting_notes().allowance();
+        let lease = engine.meeting_notes().reservation().unwrap();
+        let mut observed = false;
+        let mut transport = Scripted::answer(Ok((401, String::new())));
+        let written = write(&mut transport, Secret::for_test(KEY), &prepared, || {
+            observed = true
+        });
+        assert!(observed && written.sent);
+        // Hold at the exact boundary after the transport callback, before the
+        // runtime lock can accept its observation. The old implementation had
+        // already changed the key memo at this point.
+        assert_ne!(keys.status().anthropic.state, KeyState::Rejected);
+        match action {
+            "cancel" => engine.cancel_meeting_notes(),
+            "replace" => {
+                engine.start().unwrap();
+            }
+            _ => {}
+        }
+        // Settlement belongs to the original operation even if its source is gone.
+        lease.settle(written.sent);
+        assert_eq!(allowance.usage().unwrap().sent_attempts, 1);
+        assert!(!allowance.usage().unwrap().pending);
+        let accepted =
+            engine.observe_meeting_notes_auth(session, generation, || keys.mark_rejected(&receipt));
+        assert_eq!(accepted, action == "accept");
+        assert_eq!(
+            keys.status().anthropic.state == KeyState::Rejected,
+            action == "accept"
+        );
+        let finished = engine.finish_meeting_notes_attempt(
+            session,
+            generation,
+            CueProvider::Anthropic,
+            written.result,
+            written.spent_micro_usd,
+        );
+        assert_eq!(finished, action != "replace");
+        assert!(engine.meeting_notes().draft().is_none());
+        if action == "cancel" {
+            assert_eq!(
+                engine.meeting_notes().failure(),
+                Some(
+                    Failure::Cancelled
+                        .message_for(CueProvider::Anthropic)
+                        .as_str()
+                )
+            );
+        }
+    }
 }

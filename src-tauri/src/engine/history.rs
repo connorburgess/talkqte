@@ -111,6 +111,7 @@ impl Engine {
             })
             .collect();
         Some(Content {
+            transcript_cut: Some(self.meeting_cut),
             cue_outcomes: Some(self.cue_outcomes()),
             started_at_ms: self.started_at_ms,
             duration_ms: self.state.elapsed_ms,
@@ -137,7 +138,18 @@ impl Engine {
             meeting_notes: self.meeting_notes.kept().map(str::to_string),
             meeting_notes_edit: None,
             meeting_notes_original_retained: false,
+            meeting_notes_generation: None,
         })
+    }
+
+    /// Capture source and its shared account from the same immutable runtime
+    /// snapshot. Every Keep host carries this pair through its disk worker.
+    pub(crate) fn keepable_with_allowance(
+        &self,
+        include_application: bool,
+    ) -> Option<(Content, crate::notes_allowance::Allowance)> {
+        self.keepable_meeting(include_application)
+            .map(|content| (content, self.meeting_notes.allowance()))
     }
 
     /// Identifies this session for the history, so a kept meeting is only

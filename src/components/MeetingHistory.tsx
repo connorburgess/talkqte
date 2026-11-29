@@ -41,6 +41,7 @@ import {
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
+import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SessionCueOutcomes } from './SessionCueOutcomes';
 import { SpeakerChip } from './SpeakerChip';
@@ -771,6 +772,29 @@ export function MeetingHistory({
           )}
         </section>
 
+        <SavedNotesRegeneration
+          key={`regenerate-${selected.id}-${selected.revision}-${openRequestRef.current}`}
+          meeting={selected}
+          onRevealTranscript={() => setShowEchoes(true)}
+          onUpdate={(updated) => {
+            setSelected((current) =>
+              current?.id === updated.id &&
+              current.revision === selected.revision
+                ? updated
+                : current,
+            );
+            setNotice('Reviewed regenerated notes saved locally.');
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>(
+                  '.saved-meeting-notes:not(.saved-notes-regeneration) h2',
+                )
+                ?.focus(),
+            );
+            void loadList(query);
+          }}
+        />
+
         <SavedMeetingNotes
           key={selected.id}
           meeting={selected}
@@ -796,7 +820,9 @@ export function MeetingHistory({
             if (saved)
               requestAnimationFrame(() =>
                 document
-                  .querySelector<HTMLElement>('.saved-meeting-notes h2')
+                  .querySelector<HTMLElement>(
+                    '.saved-meeting-notes:not(.saved-notes-regeneration) h2',
+                  )
                   ?.focus(),
               );
           }}

@@ -65,7 +65,8 @@ export function SavedMeetingNotes({
   }, [effective, meeting.revision, editing, reverting, busy]);
   const count = [...draft].length;
   const invalid =
-    meeting.meetingNotes === undefined ||
+    (meeting.meetingNotes === undefined &&
+      meeting.meetingNotesGeneration === undefined) ||
     !draft.trim() ||
     count > 40_000 ||
     /[\p{Cc}]/u.test(draft.replace(/[\r\n\t]/g, ''));
@@ -109,7 +110,13 @@ export function SavedMeetingNotes({
       if (current()) setBusy(false);
     }
   }
-  if (meeting.meetingNotes === undefined && !editing && !reverting) return null;
+  if (
+    meeting.meetingNotes === undefined &&
+    meeting.meetingNotesEdit === undefined &&
+    !editing &&
+    !reverting
+  )
+    return null;
   return (
     <section
       className="history-section saved-meeting-notes"
@@ -119,8 +126,10 @@ export function SavedMeetingNotes({
         Meeting notes
       </h2>
       <p className="history-help">
-        Local edits do not change the transcript or send anything to a provider.
-        The original kept notes stay available.
+        Local edits do not change the transcript or send anything to a provider.{' '}
+        {meeting.meetingNotes === undefined
+          ? 'No earlier kept summary exists for this meeting.'
+          : 'The original kept notes stay available.'}
       </p>
       {editing ? (
         <>
@@ -161,8 +170,19 @@ export function SavedMeetingNotes({
         </>
       ) : (
         <>
-          {meeting.meetingNotesEdit !== undefined && (
-            <p className="history-help">Showing your local edit.</p>
+          {meeting.meetingNotesGeneration ? (
+            <p className="history-help">
+              Reviewed regeneration · {meeting.meetingNotesGeneration.provider}{' '}
+              · {meeting.meetingNotesGeneration.model} · source revision{' '}
+              {meeting.meetingNotesGeneration.sourceRevision}.{' '}
+              {meeting.meetingNotesGeneration.personEdited
+                ? 'Edited after generation; edits are not citation-validated.'
+                : 'Showing the checked generated draft.'}
+            </p>
+          ) : (
+            meeting.meetingNotesEdit !== undefined && (
+              <p className="history-help">Showing your local edit.</p>
+            )
           )}
           <pre className="history-text">{effective}</pre>
           <div className="saved-notes-actions">
@@ -178,18 +198,19 @@ export function SavedMeetingNotes({
             >
               Edit meeting notes
             </button>
-            {meeting.meetingNotesEdit !== undefined && (
-              <button
-                className="secondary-button"
-                disabled={busy || reverting}
-                onClick={() => {
-                  setBaseRevision(meeting.revision);
-                  setReverting(true);
-                }}
-              >
-                Revert edit…
-              </button>
-            )}
+            {meeting.meetingNotesEdit !== undefined &&
+              meeting.meetingNotes !== undefined && (
+                <button
+                  className="secondary-button"
+                  disabled={busy || reverting}
+                  onClick={() => {
+                    setBaseRevision(meeting.revision);
+                    setReverting(true);
+                  }}
+                >
+                  Revert edit…
+                </button>
+              )}
           </div>
         </>
       )}
@@ -203,7 +224,12 @@ export function SavedMeetingNotes({
             <button
               className="primary-button"
               ref={revertButton}
-              disabled={busy || conflict || meeting.meetingNotes === undefined}
+              disabled={
+                busy ||
+                conflict ||
+                (meeting.meetingNotes === undefined &&
+                  meeting.meetingNotesGeneration === undefined)
+              }
               onClick={() => void save(null)}
             >
               {busy ? 'Reverting…' : 'Revert to original'}
@@ -239,7 +265,11 @@ export function SavedMeetingNotes({
           <div className="saved-notes-actions">
             <button
               className="secondary-button"
-              disabled={busy || meeting.meetingNotes === undefined}
+              disabled={
+                busy ||
+                (meeting.meetingNotes === undefined &&
+                  meeting.meetingNotesGeneration === undefined)
+              }
               onClick={() => {
                 setBaseRevision(meeting.revision);
                 setError('');
@@ -275,12 +305,13 @@ export function SavedMeetingNotes({
           the meeting.
         </p>
       )}
-      {(editing || meeting.meetingNotesEdit !== undefined) && (
-        <details>
-          <summary>Original kept notes</summary>
-          <pre className="history-text">{meeting.meetingNotes}</pre>
-        </details>
-      )}
+      {meeting.meetingNotes !== undefined &&
+        (editing || meeting.meetingNotesEdit !== undefined) && (
+          <details>
+            <summary>Original kept notes</summary>
+            <pre className="history-text">{meeting.meetingNotes}</pre>
+          </details>
+        )}
       <p className="history-help">
         Leaving this meeting discards unsaved typing. Saving an edit changes its
         revision and clears this meeting’s Ask conversation. Export and a later

@@ -92,7 +92,7 @@ pub async fn write_meeting_notes(
     fingerprint: String,
     retry: Option<bool>,
 ) -> Result<DraftReply, String> {
-    let (prepared, session, generation) = {
+    let (prepared, session, generation, reservation) = {
         let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
         let active_provider = llm_provider::cue_provider();
         let prepared = if retry.unwrap_or(false) {
@@ -111,6 +111,7 @@ pub async fn write_meeting_notes(
             prepared,
             session,
             runtime.engine.meeting_notes().generation(),
+            runtime.engine.meeting_notes().reservation(),
         )
     };
     let provider = prepared.target().provider;
@@ -124,13 +125,21 @@ pub async fn write_meeting_notes(
         let key_status = status.of(key_provider);
         let rejected = key_status.state == KeyState::Rejected;
         let key = meeting_notes::key(read.map(|(key, _)| key), rejected)?;
-        Ok::<_, meeting_notes::Refusal>(meeting_notes::write_network(key, &prepared, || {
-            if let Some(revision) = revision {
-                keys.mark_rejected(&revision)
-            }
-        }))
+        // Transport records an observation only. Applying it here would race
+        // cancellation between the transport's final flag check and callback.
+        let mut rejected = false;
+        let written = meeting_notes::write_network(key, &prepared, || rejected = true);
+        Ok::<_, meeting_notes::Refusal>((written, revision.filter(|_| rejected)))
     })
     .await;
+    if let Some(reservation) = reservation {
+        let sent = match &outcome {
+            Ok(Ok((written, _))) => written.sent,
+            Ok(Err(_)) => false,
+            Err(_) => true,
+        };
+        reservation.settle(sent);
+    }
     let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
     let result = match outcome {
         // Nothing was sent: the key could not be used.
@@ -142,7 +151,7 @@ pub async fn write_meeting_notes(
             return Err(refusal.message_for(provider).to_string());
         }
         // Stop waiting came before anything was sent.
-        Ok(Ok(written)) if !written.sent => {
+        Ok(Ok((written, _))) if !written.sent => {
             runtime
                 .engine
                 .abandon_meeting_notes_attempt(session, generation);
@@ -153,8 +162,19 @@ pub async fn write_meeting_notes(
                 _ => "The request could not be prepared. Nothing was sent.".into(),
             });
         }
-        Ok(Ok(written)) => {
-            let result = written.result;
+        Ok(Ok((written, rejected))) => {
+            let accepted = runtime
+                .engine
+                .observe_meeting_notes_auth(session, generation, || {
+                    if let Some(revision) = rejected {
+                        provider_keys::global().mark_rejected(&revision);
+                    }
+                });
+            let result = if accepted {
+                written.result
+            } else {
+                Err(Failure::Cancelled)
+            };
             let current = runtime.engine.finish_meeting_notes_attempt(
                 session,
                 generation,
