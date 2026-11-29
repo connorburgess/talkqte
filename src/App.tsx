@@ -118,9 +118,11 @@ import {
   readDirectCalendarStatus,
   selectDirectCalendars,
   setDirectCalendarAutoSync,
+  shouldAcceptDirectCalendarStatus,
   syncDirectCalendarAccount,
   UNAVAILABLE_DIRECT_CALENDAR_STATUS,
   watchDirectCalendar,
+  type DirectCalendarCursor,
   type DirectCalendarProvider,
   type DirectCalendarStatus,
   type MergedAgendaEvent,
@@ -887,7 +889,25 @@ function Notebook() {
   const [scheduleGlanceOpen, setScheduleGlanceOpen] = useState(false);
   const scheduleGlanceTrigger = useRef<HTMLButtonElement>(null);
   const calendarRevision = useRef(0);
-  const directCalendarRevision = useRef(0);
+  const directCalendarCursor = useRef<DirectCalendarCursor>({
+    lifetime: null,
+    revision: 0,
+  });
+  const directMountedRef = useRef(true);
+  const directAccountReqSeq = useRef<Record<string, number>>({});
+  const nextDirectAccountSeq = (accountId: string) => {
+    const next = (directAccountReqSeq.current[accountId] ?? 0) + 1;
+    directAccountReqSeq.current[accountId] = next;
+    return next;
+  };
+  const isCurrentDirectAccountSeq = (accountId: string, seq: number) =>
+    directMountedRef.current && directAccountReqSeq.current[accountId] === seq;
+  useEffect(() => {
+    directMountedRef.current = true;
+    return () => {
+      directMountedRef.current = false;
+    };
+  }, []);
   const [nowEpochS, setNowEpochS] = useState(() =>
     Math.floor(Date.now() / 1000),
   );
@@ -916,9 +936,17 @@ function Notebook() {
     [setPendingTitle, setPreparedCalendar],
   );
   const applyDirectCalendarStatus = useCallback(
-    (next: DirectCalendarStatus) => {
-      if (next.revision < directCalendarRevision.current) return;
-      directCalendarRevision.current = next.revision;
+    (next: DirectCalendarStatus): boolean => {
+      if (!directMountedRef.current) return false;
+      if (
+        !shouldAcceptDirectCalendarStatus(directCalendarCursor.current, next)
+      ) {
+        return false;
+      }
+      directCalendarCursor.current = {
+        lifetime: next.lifetime,
+        revision: next.revision,
+      };
       setDirectCalendarStatus(next);
       const currentPrepared = preparedCalendarEventRef.current;
       if (
@@ -935,6 +963,7 @@ function Notebook() {
           }
         }
       }
+      return true;
     },
     [setPendingTitle, setPreparedCalendar],
   );
@@ -961,7 +990,7 @@ function Notebook() {
       .then(({ status: next, backendRegistered }) => {
         if (disposed) return;
         setDirectBackendRegistered(backendRegistered);
-        applyDirectCalendarStatus(next);
+        if (backendRegistered) applyDirectCalendarStatus(next);
       })
       .catch(() => {});
     void watchDirectCalendar((next) => {
@@ -1094,10 +1123,12 @@ function Notebook() {
     setDirectSelectionSavedAccountId(null);
     void connectDirectCalendar(provider)
       .then((next) => {
+        if (!directMountedRef.current) return;
         setDirectBackendRegistered(true);
         applyDirectCalendarStatus(next);
       })
       .catch((err) => {
+        if (!directMountedRef.current) return;
         setDirectActionError(
           directErrorText(
             err,
@@ -1110,9 +1141,11 @@ function Notebook() {
     setDirectActionError('');
     void cancelDirectCalendarConnect()
       .then((next) => {
+        if (!directMountedRef.current) return;
         applyDirectCalendarStatus(next);
       })
       .catch((err) => {
+        if (!directMountedRef.current) return;
         setDirectActionError(directErrorText(err, 'Could not cancel sign-in.'));
       });
   };
@@ -1120,43 +1153,61 @@ function Notebook() {
     accountId: string,
     calendarIds: string[],
   ) => {
+    const seq = nextDirectAccountSeq(accountId);
     setDirectBusyAccountId(accountId);
     setDirectActionError('');
     void selectDirectCalendars(accountId, calendarIds)
       .then((next) => {
-        applyDirectCalendarStatus(next);
-        setDirectSelectionSavedAccountId(accountId);
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        if (applyDirectCalendarStatus(next)) {
+          setDirectSelectionSavedAccountId(accountId);
+        }
       })
       .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         setDirectActionError(
           directErrorText(err, 'Could not save selected calendars. Try again.'),
         );
       })
-      .finally(() => setDirectBusyAccountId(null));
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectBusyAccountId(null);
+        }
+      });
   };
   const handleSyncDirectAccount = (accountId: string) => {
+    const seq = nextDirectAccountSeq(accountId);
     setDirectBusyAccountId(accountId);
     setDirectActionError('');
     setDirectSelectionSavedAccountId(null);
     void syncDirectCalendarAccount(accountId)
       .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         applyDirectCalendarStatus(next);
       })
       .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         setDirectActionError(
           directErrorText(err, 'Could not sync calendar account. Try again.'),
         );
       })
-      .finally(() => setDirectBusyAccountId(null));
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectBusyAccountId(null);
+        }
+      });
   };
   const handleSetDirectAutoSync = (accountId: string, enabled: boolean) => {
+    const seq = nextDirectAccountSeq(accountId);
     setDirectBusyAccountId(accountId);
     setDirectActionError('');
     void setDirectCalendarAutoSync(accountId, enabled)
       .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         applyDirectCalendarStatus(next);
       })
       .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         setDirectActionError(
           directErrorText(
             err,
@@ -1164,7 +1215,11 @@ function Notebook() {
           ),
         );
       })
-      .finally(() => setDirectBusyAccountId(null));
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectBusyAccountId(null);
+        }
+      });
   };
   const handleSyncAllDirectAccounts = () => {
     const syncable = directCalendarStatus.accounts.filter(
@@ -1179,6 +1234,7 @@ function Notebook() {
       syncable.map((account) => syncDirectCalendarAccount(account.id)),
     )
       .then((results) => {
+        if (!directMountedRef.current) return;
         let hadFailure = false;
         for (const result of results) {
           if (result.status === 'fulfilled') {
@@ -1191,17 +1247,22 @@ function Notebook() {
           setCalendarError('One or more calendar accounts could not sync.');
         }
       })
-      .finally(() => setCalendarBusy(false));
+      .finally(() => {
+        if (directMountedRef.current) setCalendarBusy(false);
+      });
   };
   const handleDisconnectDirectAccount = (accountId: string) => {
+    const seq = nextDirectAccountSeq(accountId);
     setDirectBusyAccountId(accountId);
     setDirectActionError('');
     setDirectSelectionSavedAccountId(null);
     void disconnectDirectCalendarAccount(accountId)
       .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         applyDirectCalendarStatus(next);
       })
       .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         setDirectActionError(
           directErrorText(
             err,
@@ -1209,7 +1270,11 @@ function Notebook() {
           ),
         );
       })
-      .finally(() => setDirectBusyAccountId(null));
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectBusyAccountId(null);
+        }
+      });
   };
   useEffect(() => {
     let disposed = false;

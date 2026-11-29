@@ -78,6 +78,7 @@ export interface DirectCalendarLimits {
 }
 
 export interface DirectCalendarStatus {
+  lifetime: string;
   revision: number;
   providers: DirectCalendarProviderAvailability[];
   accounts: DirectCalendarAccount[];
@@ -85,6 +86,11 @@ export interface DirectCalendarStatus {
   connecting: boolean;
   connectingProvider: DirectCalendarProvider | null;
   limits: DirectCalendarLimits;
+}
+
+export interface DirectCalendarCursor {
+  lifetime: string | null;
+  revision: number;
 }
 
 export interface MergedAgendaEvent extends CalendarAgendaEvent {
@@ -103,6 +109,7 @@ export const DEFAULT_DIRECT_CALENDAR_LIMITS: DirectCalendarLimits = {
 };
 
 export const UNAVAILABLE_DIRECT_CALENDAR_STATUS: DirectCalendarStatus = {
+  lifetime: '',
   revision: 0,
   providers: [
     { provider: 'google', configured: false },
@@ -207,8 +214,11 @@ export function isDirectCalendarStatus(
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   return (
+    typeof v.lifetime === 'string' &&
+    v.lifetime.length > 0 &&
     typeof v.revision === 'number' &&
-    Number.isFinite(v.revision) &&
+    Number.isSafeInteger(v.revision) &&
+    v.revision >= 0 &&
     Array.isArray(v.providers) &&
     v.providers.every((entry) => {
       if (!entry || typeof entry !== 'object') return false;
@@ -292,12 +302,31 @@ export function directAccountHasVisibleEvents(
   return !!status && status.accounts.length > 0;
 }
 
+/** Binds one host controller lifetime and enforces strictly non-decreasing
+ * revisions so late replies or events captured before disconnect cannot restore
+ * retired accounts or events. */
+export function shouldAcceptDirectCalendarStatus(
+  current: DirectCalendarCursor,
+  next: DirectCalendarStatus,
+): boolean {
+  if (!next.lifetime) return false;
+  if (current.lifetime === null) return true;
+  if (next.lifetime !== current.lifetime) return false;
+  return next.revision >= current.revision;
+}
+
 export function isDirectOccurrenceKey(occurrenceKey: string): boolean {
   return occurrenceKey.startsWith('direct:');
 }
 
-export function directOccurrenceKey(event: DirectCalendarEvent): string {
-  return `direct:${event.provider}:${event.accountId}:${event.calendarId}:${event.id}`;
+/** Collision-free JSON-tuple occurrence key for opaque provider/account/calendar/event IDs. */
+export function directOccurrenceKey(
+  event: Pick<
+    DirectCalendarEvent,
+    'provider' | 'accountId' | 'calendarId' | 'id'
+  >,
+): string {
+  return `direct:${JSON.stringify([event.provider, event.accountId, event.calendarId, event.id])}`;
 }
 
 function localMidnightEpochS(isoDate: string): number {
@@ -335,7 +364,7 @@ export function directEventToAgendaEvent(
     return {
       occurrenceKey: directOccurrenceKey(event),
       title: event.title,
-      calendarId: `${event.accountId}:${event.calendarId}`,
+      calendarId: JSON.stringify([event.accountId, event.calendarId]),
       calendarTitle: calendarName,
       isAllDay: true,
       localDate: startDate,
@@ -406,12 +435,14 @@ export function mergeAgendaEvents(
   );
 
   for (const event of directStatus.events) {
+    // Fail-closed: require a matching active account (never disconnectFailed)
+    // and an existing explicitly selected calendar.
     const account = accountsById.get(event.accountId);
-    // Keep disconnected or removed-calendar rows out of the visible agenda.
-    if (account) {
-      const cal = account.calendars.find((c) => c.id === event.calendarId);
-      if (cal && !cal.selected) continue;
-    }
+    if (!account) continue;
+    if (account.provider !== event.provider) continue;
+    if (account.state === 'disconnectFailed') continue;
+    const cal = account.calendars.find((c) => c.id === event.calendarId);
+    if (!cal || !cal.selected) continue;
     const normalized = directEventToAgendaEvent(event, accountsById);
     if (normalized) merged.push(normalized);
   }

@@ -21,6 +21,8 @@ declare global {
       ) => Promise<void>;
       pushStatus: (next: DirectCalendarStatus) => Promise<void>;
       setNextDisconnectFails: (fail: boolean) => void;
+      holdNextSync: () => void;
+      releaseHeldSync: () => void;
     };
   }
 }
@@ -178,12 +180,15 @@ const FICTIONAL_EVENTS: DirectCalendarEvent[] = [
   },
 ];
 
+const HOST_LIFETIME = 'host-run-fictional-1';
+
 function makeInitialStatus(): DirectCalendarStatus {
   const params = new URLSearchParams(location.search);
   const mode = params.get('dcMode') ?? 'unconfigured';
 
   if (mode === 'unconfigured') {
     return {
+      lifetime: HOST_LIFETIME,
       revision: 1,
       providers: [
         { provider: 'google', configured: false },
@@ -199,6 +204,7 @@ function makeInitialStatus(): DirectCalendarStatus {
 
   if (mode === 'readyEmpty') {
     return {
+      lifetime: HOST_LIFETIME,
       revision: 1,
       providers: [
         { provider: 'google', configured: true },
@@ -219,6 +225,7 @@ function makeInitialStatus(): DirectCalendarStatus {
       selected: i < 10,
     }));
     return {
+      lifetime: HOST_LIFETIME,
       revision: 1,
       providers: [
         { provider: 'google', configured: true },
@@ -245,8 +252,135 @@ function makeInitialStatus(): DirectCalendarStatus {
     };
   }
 
+  if (mode === 'collision') {
+    // Exercises collision-free directOccurrenceKey (opaque IDs with colons) and
+    // fail-closed mergeAgendaEvents filtering (missing account, provider mismatch,
+    // removed calendar, unselected calendar, and disconnectFailed account).
+    return {
+      lifetime: HOST_LIFETIME,
+      revision: 1,
+      providers: [
+        { provider: 'google', configured: true },
+        { provider: 'microsoft', configured: true },
+      ],
+      accounts: [
+        {
+          id: 'acc-colon',
+          provider: 'google',
+          label: 'colon@northwind.example',
+          calendars: [
+            { id: 'cal:a', name: 'Colon Cal A', selected: true },
+            { id: 'cal', name: 'Colon Cal Base', selected: true },
+            { id: 'cal-off', name: 'Unselected Cal', selected: false },
+          ],
+          state: 'ready',
+          lastSyncedAt: Date.now() - 60_000,
+          lastIssue: null,
+          resultsLimited: false,
+          autoSyncEnabled: false,
+          nextSyncAt: null,
+        },
+        {
+          id: 'acc-failed-disc',
+          provider: 'microsoft',
+          label: 'failed@solstice-ops.example',
+          calendars: [
+            { id: 'ms-c1', name: 'Failed Disconnect Cal', selected: true },
+          ],
+          state: 'disconnectFailed',
+          lastSyncedAt: Date.now() - 60_000,
+          lastIssue: 'Could not remove stored credentials.',
+          resultsLimited: false,
+          autoSyncEnabled: false,
+          nextSyncAt: null,
+        },
+      ],
+      events: [
+        {
+          accountId: 'acc-colon',
+          provider: 'google',
+          calendarId: 'cal:a',
+          id: 'evt',
+          title: 'Colon collision event A',
+          start: { dateTime: isoDateTimeLocal(today, 9, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 9, 30) },
+          meetingUrl: null,
+        },
+        {
+          accountId: 'acc-colon',
+          provider: 'google',
+          calendarId: 'cal',
+          id: 'a:evt',
+          title: 'Colon collision event B',
+          start: { dateTime: isoDateTimeLocal(today, 10, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 10, 30) },
+          meetingUrl: null,
+        },
+        // Must be filtered out: absent account
+        {
+          accountId: 'acc-removed',
+          provider: 'google',
+          calendarId: 'cal:a',
+          id: 'evt-orphan-account',
+          title: 'Leaked absent-account event',
+          start: { dateTime: isoDateTimeLocal(today, 11, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 11, 30) },
+          meetingUrl: null,
+        },
+        // Must be filtered out: provider mismatch on existing account
+        {
+          accountId: 'acc-colon',
+          provider: 'microsoft',
+          calendarId: 'cal:a',
+          id: 'evt-wrong-provider',
+          title: 'Leaked mismatched-provider event',
+          start: { dateTime: isoDateTimeLocal(today, 12, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 12, 30) },
+          meetingUrl: null,
+        },
+        // Must be filtered out: removed calendar not in account.calendars
+        {
+          accountId: 'acc-colon',
+          provider: 'google',
+          calendarId: 'cal-deleted',
+          id: 'evt-removed-cal',
+          title: 'Leaked removed-calendar event',
+          start: { dateTime: isoDateTimeLocal(today, 13, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 13, 30) },
+          meetingUrl: null,
+        },
+        // Must be filtered out: unselected calendar
+        {
+          accountId: 'acc-colon',
+          provider: 'google',
+          calendarId: 'cal-off',
+          id: 'evt-unselected-cal',
+          title: 'Leaked unselected-calendar event',
+          start: { dateTime: isoDateTimeLocal(today, 14, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 14, 30) },
+          meetingUrl: null,
+        },
+        // Must be filtered out: disconnectFailed account
+        {
+          accountId: 'acc-failed-disc',
+          provider: 'microsoft',
+          calendarId: 'ms-c1',
+          id: 'evt-disconnect-failed',
+          title: 'Leaked disconnect-failed event',
+          start: { dateTime: isoDateTimeLocal(today, 15, 0) },
+          end: { dateTime: isoDateTimeLocal(today, 15, 30) },
+          meetingUrl: null,
+        },
+      ],
+      connecting: false,
+      connectingProvider: null,
+      limits: { ...LIMITS },
+    };
+  }
+
   if (mode === 'issues') {
     return {
+      lifetime: HOST_LIFETIME,
       revision: 1,
       providers: [
         { provider: 'google', configured: true },
@@ -287,6 +421,7 @@ function makeInitialStatus(): DirectCalendarStatus {
     structuredClone(FICTIONAL_MICROSOFT_ACCOUNT),
   ];
   return {
+    lifetime: HOST_LIFETIME,
     revision: 1,
     providers: [
       { provider: 'google', configured: true },
@@ -316,16 +451,22 @@ function filterEventsForAccounts(
 
 let status: DirectCalendarStatus = makeInitialStatus();
 let disconnectShouldFail = false;
+let holdNextSyncFlag = false;
+let heldSyncRelease: (() => void) | null = null;
 let pendingConnectResolve: ((value: DirectCalendarStatus) => void) | null =
   null;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
 async function publishStatus(
-  next: Omit<DirectCalendarStatus, 'revision'> & { revision?: number },
+  next: Omit<DirectCalendarStatus, 'revision' | 'lifetime'> & {
+    revision?: number;
+    lifetime?: string;
+  },
 ): Promise<DirectCalendarStatus> {
   const nextRevision = status.revision + 1;
   status = structuredClone({
     ...next,
+    lifetime: next.lifetime ?? status.lifetime,
     revision: nextRevision,
   });
   const copy = structuredClone(status);
@@ -481,6 +622,16 @@ tauriInternals.invoke = async (
 
     case 'direct_calendar_sync': {
       const accountId = String(args.accountId ?? '');
+      if (holdNextSyncFlag) {
+        holdNextSyncFlag = false;
+        const staleCaptured = structuredClone(status);
+        return new Promise<DirectCalendarStatus>((resolve) => {
+          heldSyncRelease = () => {
+            heldSyncRelease = null;
+            resolve(staleCaptured);
+          };
+        });
+      }
       const nextAccounts = status.accounts.map((account) =>
         account.id === accountId
           ? {
@@ -581,5 +732,11 @@ window.directCalendarTest = {
   },
   setNextDisconnectFails: (fail) => {
     disconnectShouldFail = fail;
+  },
+  holdNextSync: () => {
+    holdNextSyncFlag = true;
+  },
+  releaseHeldSync: () => {
+    heldSyncRelease?.();
   },
 };

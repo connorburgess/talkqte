@@ -218,25 +218,34 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
   );
   expect(await page.evaluate(() => window.captureTest.liveStarts)).toEqual([]);
 
-  // Capture pre-disconnect snapshot so we can verify stale lower-revision events
-  // emitted after disconnect cannot restore disconnected accounts or events.
+  // Capture pre-disconnect snapshot AND start a held Sync now that captures
+  // the pre-disconnect lower-revision reply before disconnect finishes.
   const preDisconnectSnapshot = await page.evaluate(() =>
     window.directCalendarTest!.status(),
   );
 
-  // Disconnect alex@northwind.example -> retires its prepared title and removes its cached events
   await openCaptureSettings(page);
+  await page.evaluate(() => window.directCalendarTest!.holdNextSync());
+  await googleWorkCard.getByRole('button', { name: 'Sync now' }).click();
+
+  // Disconnect alex@northwind.example while sync is held -> retires prepared title & removes events
   await googleWorkCard.getByRole('button', { name: 'Disconnect…' }).click();
   await googleWorkCard
     .getByRole('button', { name: 'Disconnect account' })
     .click();
   await expect(googleWorkCard).toHaveCount(0);
 
-  // Emit stale pre-disconnect snapshot with older revision -> UI ignores it completely
-  await page.evaluate(
-    (stale) => window.directCalendarTest!.pushStatus(stale),
-    preDisconnectSnapshot,
-  );
+  // Release the held pre-disconnect sync reply, emit stale lower-revision event,
+  // and emit foreign-lifetime higher-revision event -> ALL THREE must be ignored!
+  await page.evaluate(async (stale) => {
+    window.directCalendarTest!.releaseHeldSync();
+    await window.directCalendarTest!.pushStatus(stale);
+    await window.directCalendarTest!.pushStatus({
+      ...stale,
+      lifetime: 'foreign-host-lifetime',
+      revision: 999,
+    });
+  }, preDisconnectSnapshot);
   await expect(googleWorkCard).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
@@ -245,6 +254,63 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
   ).toHaveCount(0);
   await expect(agenda).not.toContainText('Northwind Q4 launch readiness');
   await expect(agenda).toContainText('Solstice partner architecture review');
+});
+
+test('fail-closed mergeAgendaEvents excludes orphan/mismatched/removed/disconnectFailed events and avoids delimiter collisions in directOccurrenceKey', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=collision');
+
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(agenda).toBeVisible();
+
+  // Both opaque colon-delimited events render independently without colliding
+  const eventABtn = agenda.getByRole('button', {
+    name: /Colon collision event A/,
+  });
+  const eventBBtn = agenda.getByRole('button', {
+    name: /Colon collision event B/,
+  });
+  await expect(eventABtn).toBeVisible();
+  await expect(eventBBtn).toBeVisible();
+
+  // Fail-closed filtering excludes absent account, mismatched provider,
+  // removed calendar, unselected calendar, and disconnectFailed account
+  await expect(agenda).not.toContainText('Leaked absent-account event');
+  await expect(agenda).not.toContainText('Leaked mismatched-provider event');
+  await expect(agenda).not.toContainText('Leaked removed-calendar event');
+  await expect(agenda).not.toContainText('Leaked unselected-calendar event');
+  await expect(agenda).not.toContainText('Leaked disconnect-failed event');
+
+  // Preparing (calendarId: "cal:a", id: "evt") marks ONLY Event A prepared, NOT Event B ("cal", "a:evt")
+  await eventABtn.click();
+  await expect(eventABtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(eventBBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(
+    page.getByRole('textbox', { name: 'Meeting title' }),
+  ).toHaveValue('Colon collision event A');
+
+  // Removing calendar "cal:a" from account.calendars excludes Event A and retires its prepared title
+  await page.evaluate(async () => {
+    const current = window.directCalendarTest!.status();
+    await window.directCalendarTest!.pushStatus({
+      ...current,
+      revision: current.revision + 1,
+      accounts: current.accounts.map((acc) =>
+        acc.id === 'acc-colon'
+          ? {
+              ...acc,
+              calendars: acc.calendars.filter((c) => c.id !== 'cal:a'),
+            }
+          : acc,
+      ),
+    });
+  });
+  await expect(eventABtn).toHaveCount(0);
+  await expect(eventBBtn).toBeVisible();
+  await expect(
+    page.getByRole('textbox', { name: 'Meeting title' }),
+  ).toHaveCount(0);
 });
 
 test('enforces 10-calendar per-account selection cap honestly', async ({

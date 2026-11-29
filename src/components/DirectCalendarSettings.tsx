@@ -335,7 +335,7 @@ export function DirectCalendarSettings({
                           <button
                             type="button"
                             className="text-button"
-                            disabled={accountBusy}
+                            disabled={status.connecting}
                             onClick={() => setConfirmDisconnectId(account.id)}
                           >
                             Disconnect…
@@ -410,7 +410,7 @@ export function DirectCalendarSettings({
                         <button
                           type="button"
                           className="secondary-button dc-danger-btn"
-                          disabled={accountBusy}
+                          disabled={status.connecting}
                           onClick={() => {
                             setConfirmDisconnectId(null);
                             onDisconnectAccount(account.id);
