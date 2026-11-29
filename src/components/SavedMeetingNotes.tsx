@@ -2,23 +2,30 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   editKeptMeetingNotes,
   failure,
+  openKeptMeeting,
   type KeptMeeting,
 } from '../lib/meetingHistory';
 import './saved-meeting-notes.css';
 
-/** Keyed by saved ID + revision by the parent; late work cannot update another source. */
+/** Keyed only by saved ID: metadata revisions must never discard an editor draft. */
 export function SavedMeetingNotes({
   meeting,
-  onSaved,
+  onUpdate,
+  sourceGeneration,
+  isCurrentSource,
 }: {
   meeting: KeptMeeting;
-  onSaved: (meeting: KeptMeeting) => void;
+  sourceGeneration: number;
+  isCurrentSource: (generation: number) => boolean;
+  onUpdate: (meeting: KeptMeeting, saved: boolean, generation: number) => void;
 }) {
   const id = useId();
   const effective = meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '';
   const [editing, setEditing] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [draft, setDraft] = useState(effective);
+  const [baseRevision, setBaseRevision] = useState(meeting.revision);
+  const conflict = (editing || reverting) && baseRevision !== meeting.revision;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(false);
@@ -38,36 +45,59 @@ export function SavedMeetingNotes({
   useEffect(() => {
     if (reverting) revertButton.current?.focus();
   }, [reverting]);
+  useEffect(() => {
+    if (!editing && !reverting && !busy) {
+      setDraft(effective);
+      setBaseRevision(meeting.revision);
+    }
+  }, [effective, meeting.revision, editing, reverting, busy]);
   const count = [...draft].length;
   const invalid =
+    meeting.meetingNotes === undefined ||
     !draft.trim() ||
     count > 40_000 ||
     /[\p{Cc}]/u.test(draft.replace(/[\r\n\t]/g, ''));
   async function save(edit: string | null) {
-    if (busy) return;
+    if (busy || conflict) return;
+    const generation = sourceGeneration;
+    const current = () => mounted.current && isCurrentSource(generation);
     setBusy(true);
     setError('');
     try {
-      const updated = await editKeptMeetingNotes(
-        meeting.id,
-        meeting.revision,
-        edit,
-      );
-      if (!mounted.current) return;
-      onSaved(updated);
+      await editKeptMeetingNotes(meeting.id, baseRevision, edit);
+      if (!current()) return;
+      // A metadata command may have committed after our write and returned
+      // first. Refetch full content rather than attach its revision to old notes.
+      const updated = await openKeptMeeting(meeting.id);
+      if (!current()) return;
+      setDraft(updated.meetingNotesEdit ?? updated.meetingNotes ?? '');
+      setBaseRevision(updated.revision);
+      setEditing(false);
+      setReverting(false);
+      onUpdate(updated, true, generation);
     } catch (problem) {
-      if (!mounted.current) return;
+      if (!current()) return;
       setError(
         failure(
           problem,
           'The edit could not be saved. Reopen this meeting to check; your draft is still here.',
         ),
       );
+      // Read-only reconciliation after a refused/ambiguous write. Never
+      // resend automatically or advance the draft's expected revision.
+      try {
+        const latest = await openKeptMeeting(meeting.id);
+        if (!current()) return;
+        onUpdate(latest, false, generation);
+      } catch {
+        /* Keep the original error and draft when the source is gone/offline. */
+      }
       requestAnimationFrame(() => errorBox.current?.focus());
     } finally {
-      if (mounted.current) setBusy(false);
+      if (current()) setBusy(false);
     }
   }
+  if (meeting.meetingNotes === undefined && !editing && !reverting) return null;
   return (
     <section
       className="history-section saved-meeting-notes"
@@ -98,7 +128,7 @@ export function SavedMeetingNotes({
           <div className="saved-notes-actions">
             <button
               className="primary-button"
-              disabled={busy || invalid || draft === effective}
+              disabled={busy || conflict || invalid || draft === effective}
               onClick={() => void save(draft)}
             >
               {busy ? 'Saving…' : 'Save edit'}
@@ -128,7 +158,11 @@ export function SavedMeetingNotes({
               className="secondary-button"
               ref={editButton}
               disabled={busy || reverting}
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                setBaseRevision(meeting.revision);
+                setDraft(effective);
+                setEditing(true);
+              }}
             >
               Edit meeting notes
             </button>
@@ -136,7 +170,10 @@ export function SavedMeetingNotes({
               <button
                 className="secondary-button"
                 disabled={busy || reverting}
-                onClick={() => setReverting(true)}
+                onClick={() => {
+                  setBaseRevision(meeting.revision);
+                  setReverting(true);
+                }}
               >
                 Revert edit…
               </button>
@@ -154,7 +191,7 @@ export function SavedMeetingNotes({
             <button
               className="primary-button"
               ref={revertButton}
-              disabled={busy}
+              disabled={busy || conflict || meeting.meetingNotes === undefined}
               onClick={() => void save(null)}
             >
               {busy ? 'Reverting…' : 'Revert to original'}
@@ -169,6 +206,48 @@ export function SavedMeetingNotes({
               }}
             >
               Keep edit
+            </button>
+          </div>
+        </div>
+      )}
+      {conflict && (
+        <div
+          className="saved-notes-revert"
+          role="group"
+          aria-label="Reconcile changed meeting"
+        >
+          <p role="status">
+            This meeting changed. Your draft is kept. Review the latest saved
+            notes before saving.
+          </p>
+          <pre className="history-text">
+            {effective ||
+              'No kept meeting notes are available in this revision.'}
+          </pre>
+          <div className="saved-notes-actions">
+            <button
+              className="secondary-button"
+              disabled={busy || meeting.meetingNotes === undefined}
+              onClick={() => {
+                setBaseRevision(meeting.revision);
+                setError('');
+              }}
+            >
+              Use latest revision, keep draft
+            </button>
+            <button
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => {
+                setDraft(effective);
+                setBaseRevision(meeting.revision);
+                setEditing(false);
+                setReverting(false);
+                setError('');
+                requestAnimationFrame(() => editButton.current?.focus());
+              }}
+            >
+              Use saved notes and close editor
             </button>
           </div>
         </div>

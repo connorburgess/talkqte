@@ -152,6 +152,16 @@ export function MeetingHistory({
   const listRequest = useRef(0);
   const openRequestRef = useRef(0);
   const handledOpenSeq = useRef(0);
+  const clearSelected = () => {
+    ++openRequestRef.current;
+    setSelected(null);
+  };
+  useEffect(
+    () => () => {
+      ++openRequestRef.current;
+    },
+    [],
+  );
   const backButton = useRef<HTMLButtonElement>(null);
 
   const loadList = async (search: string) => {
@@ -166,7 +176,7 @@ export function MeetingHistory({
       setListing(next);
       if (status) setAfterKeep(status.afterSessionKeep);
       if (next.availability !== 'on') {
-        setSelected(null);
+        clearSelected();
       }
     } catch (problem) {
       if (request !== listRequest.current) return;
@@ -189,7 +199,7 @@ export function MeetingHistory({
       (!query.trim() &&
         !listing.meetings.some((item) => item.id === selected.id))
     ) {
-      setSelected(null);
+      clearSelected();
     }
   }, [listing, selected, query]);
 
@@ -244,30 +254,49 @@ export function MeetingHistory({
     void openMeeting(openRequest.id);
   }, [openRequest]);
 
+  // Summary responses cannot safely supply a revision for cached full content:
+  // a notes edit may have committed between the two commands.
+  const refreshSelectedContent = async (
+    meetingId: string,
+    generation: number,
+  ) => {
+    if (generation !== openRequestRef.current) return;
+    const updated = await openKeptMeeting(meetingId);
+    if (generation !== openRequestRef.current) return;
+    setSelected((current) =>
+      generation === openRequestRef.current &&
+      current?.id === meetingId &&
+      current.id === updated.id &&
+      updated.revision >= current.revision
+        ? updated
+        : current,
+    );
+  };
+
   const submitRename = async () => {
     if (!selected) return;
+    const generation = openRequestRef.current;
     setBusy(true);
     setError('');
     try {
       const updated = await renameKeptMeeting(selected.id, draftTitle);
-      setSelected((current) =>
-        current && current.id === updated.id
-          ? { ...current, title: updated.title, revision: updated.revision }
-          : current,
-      );
+      await refreshSelectedContent(updated.id, generation);
+      if (generation !== openRequestRef.current) return;
       setDraftTitle(updated.title);
       setRenaming(false);
       setNotice(`Renamed to “${updated.title}”.`);
       await loadList(query);
     } catch (problem) {
+      if (generation !== openRequestRef.current) return;
       setError(failure(problem, 'The meeting could not be renamed.'));
     } finally {
-      setBusy(false);
+      if (generation === openRequestRef.current) setBusy(false);
     }
   };
 
   const submitSpeakerRename = async (speakerId: number, name: string) => {
     if (!selected) return;
+    const generation = openRequestRef.current;
     setBusy(true);
     setError('');
     try {
@@ -276,33 +305,35 @@ export function MeetingHistory({
         speakerId,
         name,
       );
-      setSelected(updated);
+      if (generation !== openRequestRef.current) return;
+      setSelected((current) =>
+        generation === openRequestRef.current &&
+        current?.id === updated.id &&
+        updated.revision >= current.revision
+          ? updated
+          : current,
+      );
       setEditingSpeaker(null);
       const resolved =
         updated.speakerNames?.[speakerId] ?? `Speaker ${speakerId + 1}`;
       setNotice(`Speaker updated to “${resolved}”.`);
       await loadList(query);
     } catch (problem) {
+      if (generation !== openRequestRef.current) return;
       throw new Error(failure(problem, 'The speaker could not be renamed.'));
     } finally {
-      setBusy(false);
+      if (generation === openRequestRef.current) setBusy(false);
     }
   };
 
   const toggleArchived = async (meetingId: string, archived: boolean) => {
+    const generation = openRequestRef.current;
     setBusy(true);
     setError('');
     try {
       const updated = await setKeptMeetingArchived(meetingId, archived);
-      setSelected((current) =>
-        current && current.id === updated.id
-          ? {
-              ...current,
-              archived: updated.archived,
-              revision: updated.revision,
-            }
-          : current,
-      );
+      await refreshSelectedContent(updated.id, generation);
+      if (generation !== openRequestRef.current) return;
       setNotice(
         archived
           ? `Archived “${updated.title}”.`
@@ -310,6 +341,7 @@ export function MeetingHistory({
       );
       await loadList(query);
     } catch (problem) {
+      if (generation !== openRequestRef.current) return;
       setError(
         failure(
           problem,
@@ -319,7 +351,7 @@ export function MeetingHistory({
         ),
       );
     } finally {
-      setBusy(false);
+      if (generation === openRequestRef.current) setBusy(false);
     }
   };
 
@@ -377,20 +409,24 @@ export function MeetingHistory({
 
   const confirmDeleteMeeting = async () => {
     if (!selected) return;
+    const generation = openRequestRef.current;
     const title = selected.title;
     setBusy(true);
     setError('');
     try {
       await deleteKeptMeeting(selected.id);
-      setSelected(null);
+      if (generation !== openRequestRef.current) return;
+      clearSelected();
+      setBusy(false);
       setConfirmDelete(false);
       setRenaming(false);
       setNotice(`Deleted “${title}”.`);
       await loadList(query);
     } catch (problem) {
+      if (generation !== openRequestRef.current) return;
       setError(failure(problem, 'The meeting could not be deleted.'));
     } finally {
-      setBusy(false);
+      if (generation === openRequestRef.current) setBusy(false);
     }
   };
 
@@ -500,19 +536,13 @@ export function MeetingHistory({
   };
 
   const moveMeeting = async (meetingId: string, folder: string | null) => {
+    const generation = openRequestRef.current;
     setBusy(true);
     setError('');
     try {
       const updated = await setKeptMeetingFolder(meetingId, folder);
-      setSelected((current) =>
-        current && current.id === updated.id
-          ? {
-              ...current,
-              folder: updated.folder,
-              revision: updated.revision,
-            }
-          : current,
-      );
+      await refreshSelectedContent(updated.id, generation);
+      if (generation !== openRequestRef.current) return;
       setNotice(
         updated.folder
           ? `Moved to “${updated.folder}”.`
@@ -520,9 +550,10 @@ export function MeetingHistory({
       );
       await loadList(query);
     } catch (problem) {
+      if (generation !== openRequestRef.current) return;
       setError(failure(problem, 'The meeting could not be moved.'));
     } finally {
-      setBusy(false);
+      if (generation === openRequestRef.current) setBusy(false);
       requestAnimationFrame(() =>
         folderSelectors.current.get(meetingId)?.focus(),
       );
@@ -542,7 +573,7 @@ export function MeetingHistory({
             className="secondary-button"
             disabled={busy}
             onClick={() => {
-              setSelected(null);
+              clearSelected();
               setRenaming(false);
               setEditingSpeaker(null);
               setConfirmDelete(false);
@@ -737,27 +768,36 @@ export function MeetingHistory({
           )}
         </section>
 
-        {selected.meetingNotes !== undefined && (
-          <SavedMeetingNotes
-            key={`${selected.id}:${selected.revision}`}
-            meeting={selected}
-            onSaved={(updated) => {
-              setSelected((current) =>
-                current?.id === updated.id &&
-                current.revision + 1 === updated.revision
-                  ? updated
-                  : current,
-              );
-              setNotice('Meeting notes saved locally.');
-              void loadList(query);
+        <SavedMeetingNotes
+          key={selected.id}
+          meeting={selected}
+          sourceGeneration={openRequestRef.current}
+          isCurrentSource={(generation) =>
+            generation === openRequestRef.current
+          }
+          onUpdate={(updated, saved, generation) => {
+            if (generation !== openRequestRef.current) return;
+            setSelected((current) =>
+              generation === openRequestRef.current &&
+              current?.id === updated.id &&
+              updated.revision >= current.revision
+                ? updated
+                : current,
+            );
+            setNotice(
+              saved
+                ? 'Meeting notes saved locally.'
+                : 'Latest saved content loaded; your draft is kept.',
+            );
+            void loadList(query);
+            if (saved)
               requestAnimationFrame(() =>
                 document
                   .querySelector<HTMLElement>('.saved-meeting-notes h2')
                   ?.focus(),
               );
-            }}
-          />
-        )}
+          }}
+        />
 
         <section
           className="history-section"

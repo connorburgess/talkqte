@@ -284,3 +284,22 @@ power-loss behavior on supported devices. No roadmap item is completed here.
 ## Cue outcome metadata
 
 Newly kept meetings retain fixed-size, content-free [cue outcome counts](cue-outcome-diagnostics.md) from their ended engine session. Older meetings without this field remain unknown; no cues does not imply model quiet. This adds no transcript logging or provider transmission. Saved meeting details shows a readable Session cue outcomes summary with expandable counts. Old or malformed metadata is shown as unavailable, never quiet.
+
+### Saved notes draft reconciliation
+
+Renaming, archiving or moving the same meeting keeps an unsaved or failed-save
+draft. The editor retains the exact revision on which typing began. When the
+saved revision changes, saving is disabled until the person reviews the latest
+full saved notes and explicitly chooses **Use latest revision, keep draft**, or
+discards the draft with **Use saved notes and close editor**. Nothing rebases or
+resends automatically. Leaving the meeting still discards an unsaved draft.
+
+Metadata changes refetch full content rather than attaching a new revision to
+cached notes. Every refresh is bound to its saved ID and selection generation;
+navigation, deletion, unavailable history and unmount retire that generation.
+A delayed response cannot reopen a cleared meeting or update a later visit,
+even when IDs or revision numbers happen to match. The native exact-revision
+write check remains authoritative. Fictional browser regressions cover dirty
+and failed drafts, edit/rename response ordering, and held full-record reads
+across navigation and deletion. Native filesystem recovery and webview focus
+remain manual acceptance gaps.

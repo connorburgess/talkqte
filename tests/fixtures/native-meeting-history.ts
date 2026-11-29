@@ -268,7 +268,11 @@ export function removeAllHistoryContext(): number {
 let sessionKept: { id: string; notes: string; session: number } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let holdOpen = false;
+let releaseOpen: (() => void) | null = null;
+let openHeld = false;
 let holdEdit = false;
+let holdEditResponse = false;
 let releaseEdit: (() => void) | null = null;
 let unreadable = 0;
 let pendingExport: string | null = null;
@@ -716,7 +720,18 @@ export function command(
         (item) => item.id === (args as { id: string }).id,
       );
       if (!meeting) throw 'That meeting is no longer kept.';
-      return structuredClone(meeting);
+      const response = structuredClone(meeting);
+      if (holdOpen) {
+        holdOpen = false;
+        openHeld = true;
+        return new Promise((resolve) => {
+          releaseOpen = () => {
+            openHeld = false;
+            resolve(response);
+          };
+        });
+      }
+      return response;
     }
     case 'edit_kept_meeting_notes': {
       if (holdEdit) {
@@ -753,7 +768,14 @@ export function command(
       else meeting.meetingNotesEdit = edit;
       meeting.revision += 1;
       pendingExport = null;
-      return structuredClone(meeting);
+      const response = structuredClone(meeting);
+      if (holdEditResponse) {
+        holdEditResponse = false;
+        return new Promise((resolve) => {
+          releaseEdit = () => resolve(response);
+        });
+      }
+      return response;
     }
     case 'rename_kept_meeting': {
       const { id, title } = args as { id: string; title: string };
@@ -1076,7 +1098,11 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      holdNextOpen: () => void;
+      openHeld: () => boolean;
+      releaseOpen: () => void;
       holdNextEdit: () => void;
+      holdNextEditResponse: () => void;
       releaseEdit: () => void;
       cancelNextExport: () => void;
     };
@@ -1085,6 +1111,18 @@ declare global {
 
 window.historyTest = {
   calls,
+  holdNextOpen: () => {
+    holdOpen = true;
+  },
+  openHeld: () => openHeld,
+  releaseOpen: () => {
+    const release = releaseOpen;
+    releaseOpen = null;
+    release?.();
+  },
+  holdNextEditResponse: () => {
+    holdEditResponse = true;
+  },
   holdNextEdit: () => {
     holdEdit = true;
   },

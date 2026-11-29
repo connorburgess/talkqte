@@ -160,6 +160,32 @@ Local correction: check labels too.</textarea
           </p>
         </section>
       </article>
+      <section class="history-section saved-meeting-notes">
+        <h2>Changed revision / retained draft</h2>
+        <label for="conflicted">Edit saved meeting notes</label>
+        <textarea id="conflicted">
+Draft: verify the fictional seed labels.</textarea>
+        <button class="primary-button" disabled>Save edit</button>
+        <div
+          class="saved-notes-revert"
+          role="group"
+          aria-label="Reconcile changed meeting"
+        >
+          <p role="status">
+            This meeting changed. Your draft is kept. Review the latest saved
+            notes before saving.
+          </p>
+          <pre class="history-text">
+Latest saved notes: check the fictional seed order.</pre>
+          <div class="saved-notes-actions">
+            <button class="secondary-button">
+              Use latest revision, keep draft</button
+            ><button class="secondary-button">
+              Use saved notes and close editor
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
   </body>
 </html>

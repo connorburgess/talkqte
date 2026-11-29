@@ -268,3 +268,254 @@ test('narrow editor, cancel and original disclosure remain accessible without ov
   ).toBeFocused();
   await expect(section(page).locator(':scope > pre')).toHaveText(original);
 });
+
+async function renameOpenMeeting(page: Page, title: string) {
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Meeting title', exact: true })
+    .fill(title);
+  await page.getByRole('button', { name: 'Save title', exact: true }).click();
+}
+
+test('rename preserves a dirty draft and requires explicit latest-revision reconciliation', async ({
+  page,
+}) => {
+  await setup(page);
+  await edit(page, 'Keep this unsaved correction.');
+  await renameOpenMeeting(page, 'Garden renamed while editing');
+  await expect(
+    page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
+  ).toHaveValue('Keep this unsaved correction.');
+  const reconcile = page.getByRole('group', {
+    name: 'Reconcile changed meeting',
+  });
+  await expect(reconcile).toContainText('Your draft is kept');
+  await expect(
+    section(page).getByRole('button', { name: 'Save edit', exact: true }),
+  ).toBeDisabled();
+  await reconcile
+    .getByRole('button', { name: 'Use latest revision, keep draft' })
+    .click();
+  await section(page)
+    .getByRole('button', { name: 'Save edit', exact: true })
+    .click();
+  await expect(section(page).locator(':scope > pre')).toHaveText(
+    'Keep this unsaved correction.',
+  );
+  const saved = (await page.evaluate(() => window.historyTest.meetings())).find(
+    (m) => m.title === 'Garden renamed while editing',
+  )!;
+  expect(saved.meetingNotesEdit).toBe('Keep this unsaved correction.');
+  expect(saved.meetingNotes).toBe(original);
+});
+
+test('archive after failed save preserves draft and error until explicit reconciliation', async ({
+  page,
+}) => {
+  await setup(page);
+  await edit(page, 'Keep this failed-save draft.');
+  await page.evaluate(() =>
+    window.historyTest.failNext('Fictional disk failure.'),
+  );
+  await section(page)
+    .getByRole('button', { name: 'Save edit', exact: true })
+    .click();
+  await expect(section(page).getByRole('alert')).toContainText(
+    'Fictional disk failure',
+  );
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(
+    page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
+  ).toHaveValue('Keep this failed-save draft.');
+  await expect(section(page).getByRole('alert')).toContainText(
+    'Fictional disk failure',
+  );
+  await expect(
+    page.getByRole('group', { name: 'Reconcile changed meeting' }),
+  ).toBeVisible();
+  await expect(
+    section(page).getByRole('button', { name: 'Save edit', exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole('button', { name: 'Use saved notes and close editor' })
+    .click();
+  await expect(section(page).locator(':scope > pre')).toHaveText(original);
+  await expect(
+    page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
+  ).toHaveCount(0);
+});
+
+test('committed edit with held response and faster rename refetches full notes without revision stamping', async ({
+  page,
+}) => {
+  await setup(page);
+  await edit(page, 'This correction committed before rename.');
+  await page.evaluate(() => window.historyTest.holdNextEditResponse());
+  await section(page)
+    .getByRole('button', { name: 'Save edit', exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.historyTest.meetings()[0].meetingNotesEdit),
+    )
+    .toBe('This correction committed before rename.');
+  await renameOpenMeeting(page, 'Garden metadata wins latest revision');
+  await expect(
+    page.getByRole('heading', {
+      name: 'Garden metadata wins latest revision',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Reconcile changed meeting' })
+      .locator('pre'),
+  ).toHaveText('This correction committed before rename.');
+  await page.evaluate(() => window.historyTest.releaseEdit());
+  await expect(section(page).locator(':scope > pre')).toHaveText(
+    'This correction committed before rename.',
+  );
+  await expect(
+    page.getByRole('group', { name: 'Reconcile changed meeting' }),
+  ).toHaveCount(0);
+  await section(page)
+    .getByRole('button', { name: 'Edit meeting notes', exact: true })
+    .click();
+  await expect(
+    page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
+  ).toHaveValue('This correction committed before rename.');
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0])).revision,
+  ).toBe(3);
+});
+
+for (const action of ['rename-after-error', 'archive-while-dirty'] as const) {
+  test(`${action} keeps draft until the person reconciles the new revision`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await edit(page, 'Draft survives metadata changes.');
+    if (action === 'rename-after-error') {
+      await page.evaluate(() =>
+        window.historyTest.failNext('Fictional write refused.'),
+      );
+      await section(page)
+        .getByRole('button', { name: 'Save edit', exact: true })
+        .click();
+      await expect(section(page).getByRole('alert')).toContainText(
+        'write refused',
+      );
+      await renameOpenMeeting(page, 'Garden renamed after error');
+      await expect(section(page).getByRole('alert')).toContainText(
+        'write refused',
+      );
+    } else {
+      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    }
+    await expect(
+      page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
+    ).toHaveValue('Draft survives metadata changes.');
+    await expect(
+      section(page).getByRole('button', { name: 'Save edit', exact: true }),
+    ).toBeDisabled();
+    await page
+      .getByRole('button', { name: 'Use latest revision, keep draft' })
+      .click();
+    await expect(section(page).getByRole('alert')).toHaveCount(0);
+    await section(page)
+      .getByRole('button', { name: 'Save edit', exact: true })
+      .click();
+    await expect(section(page).locator(':scope > pre')).toHaveText(
+      'Draft survives metadata changes.',
+    );
+  });
+}
+
+for (const destination of ['other', 'same', 'deleted'] as const) {
+  test(`held full save refresh cannot replace selection after ${destination} navigation`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await edit(page, 'Committed correction before delayed full read.');
+    await page.evaluate(() => window.historyTest.holdNextOpen());
+    await section(page)
+      .getByRole('button', { name: 'Save edit', exact: true })
+      .click();
+    await expect
+      .poll(() => page.evaluate(() => window.historyTest.openHeld()))
+      .toBe(true);
+    await page
+      .getByRole('button', { name: 'Back to meetings', exact: true })
+      .click();
+    if (destination === 'deleted') {
+      await page.evaluate(async () => {
+        const id = window.historyTest
+          .meetings()
+          .find((m) => m.title === 'Garden review')!.id;
+        await (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (name: string, args: object) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__.invoke('delete_kept_meeting', { id });
+      });
+    } else {
+      await page
+        .getByRole('button', {
+          name: destination === 'same' ? /^Garden review/ : /^Orchard review/,
+        })
+        .click();
+    }
+    await page.evaluate(() => window.historyTest.releaseOpen());
+    if (destination === 'deleted') {
+      await expect(section(page)).toHaveCount(0);
+    } else {
+      await expect(
+        page.getByRole('heading', {
+          name: destination === 'same' ? 'Garden review' : 'Orchard review',
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(section(page).locator(':scope > pre')).toHaveText(
+        destination === 'same'
+          ? 'Committed correction before delayed full read.'
+          : original,
+      );
+    }
+    await expect(
+      page.getByText('Meeting notes saved locally.', { exact: true }),
+    ).toHaveCount(0);
+  });
+}
+
+for (const action of ['rename', 'archive'] as const) {
+  test(`held ${action} full refresh cannot reopen source after leaving Meetings`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.evaluate(() => window.historyTest.holdNextOpen());
+    if (action === 'rename') {
+      await page.getByRole('button', { name: 'Rename', exact: true }).click();
+      await page
+        .getByRole('textbox', { name: 'Meeting title', exact: true })
+        .fill('Renamed delayed source');
+      await page
+        .getByRole('button', { name: 'Save title', exact: true })
+        .click();
+    } else {
+      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    }
+    await expect
+      .poll(() => page.evaluate(() => window.historyTest.openHeld()))
+      .toBe(true);
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+    await page.getByRole('button', { name: /^Orchard review/ }).click();
+    await page.evaluate(() => window.historyTest.releaseOpen());
+    await expect(
+      page.getByRole('heading', { name: 'Orchard review', exact: true }),
+    ).toBeVisible();
+    await expect(section(page).locator(':scope > pre')).toHaveText(original);
+  });
+}
