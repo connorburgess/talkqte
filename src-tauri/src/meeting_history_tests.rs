@@ -1975,6 +1975,12 @@ fn generation_without_prior_summary_and_failed_authorization_never_fabricate_ori
         )
         .unwrap();
     assert!(replaced.content.meeting_notes.is_none());
+    assert!(replaced.summary().has_meeting_notes);
+    assert!(store
+        .list(None)
+        .meetings
+        .iter()
+        .any(|meeting| meeting.id == saved.id && meeting.has_meeting_notes));
     assert_eq!(
         replaced.content.effective_meeting_notes(),
         Some("Check the amber seed.")

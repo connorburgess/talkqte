@@ -518,12 +518,15 @@ mod tests {
             .begin(&meeting, &allowance, &model, &next.ticket)
             .unwrap();
         lease.settle(true);
-        state.finish(
-            &meeting,
-            &model,
-            &next.ticket,
-            written(Err(Failure::Cancelled), true),
-        );
+        assert!(state
+            .finish(
+                &meeting,
+                &model,
+                &next.ticket,
+                written(Err(Failure::Cancelled), true),
+            )
+            .1
+            .is_err());
         assert!(state.plan(&meeting, &allowance, false, model).is_err());
     }
     #[test]

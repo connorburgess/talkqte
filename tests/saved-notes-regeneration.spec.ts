@@ -320,3 +320,122 @@ test('repeated Replace activates one CAS and does not resend or overwrite origin
     (await page.evaluate(() => window.historyTest.meetings()[0])).meetingNotes,
   ).toBe(original);
 });
+
+for (const failed of [false, true])
+  test(`Replace retires old export preview even when failed=${failed}`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await draft(page);
+    await page.evaluate(async () => {
+      const bridge = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (command: string, args?: unknown) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      await bridge.invoke('kept_meeting_export_preview', {
+        id: window.historyTest.meetings()[0].id,
+      });
+    });
+    if (failed)
+      await page.evaluate(() =>
+        window.historyTest.failNext('Fictional unchanged disk failure.'),
+      );
+    await region(page)
+      .getByRole('button', { name: 'Replace saved notes' })
+      .click();
+    if (failed) await expect(region(page).getByRole('alert')).toBeVisible();
+    else
+      await expect(
+        page.getByText(/Reviewed regeneration · Anthropic/),
+      ).toBeVisible();
+    const refusal = await page.evaluate(async () => {
+      const bridge = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (command: string, args?: unknown) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      try {
+        await bridge.invoke('export_kept_meeting');
+        return '';
+      } catch (error) {
+        return String(error);
+      }
+    });
+    expect(refusal).toContain('Review the export');
+    expect(await page.evaluate(() => window.historyTest.exports())).toEqual([]);
+  });
+
+test('unchanged failed replacement retries same reviewed draft without another provider send', async ({
+  page,
+}) => {
+  await setup(page);
+  await draft(page);
+  await page.evaluate(() =>
+    window.historyTest.failNext('Fictional unchanged disk failure.'),
+  );
+  await region(page)
+    .getByRole('button', { name: 'Replace saved notes' })
+    .click();
+  await expect(region(page).getByRole('alert')).toContainText(
+    'retry Replace if the saved revision is unchanged',
+  );
+  await region(page)
+    .getByRole('button', { name: 'Replace saved notes' })
+    .click();
+  await expect(
+    page.getByText(/Reviewed regeneration · Anthropic/),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (call) => call.command === 'write_saved_notes',
+        ).length,
+    ),
+  ).toBe(1);
+  expect(
+    await page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (call) => call.command === 'replace_saved_notes',
+        ).length,
+    ),
+  ).toBe(2);
+});
+
+test('failure explains copy-before-reopen because explicit reopening retires the local draft', async ({
+  page,
+}) => {
+  await setup(page);
+  await draft(page);
+  await region(page)
+    .getByRole('textbox')
+    .fill('Copy this reviewed wording before reopening.');
+  await page.evaluate(() =>
+    window.historyTest.failNext('Fictional save failure.'),
+  );
+  await region(page)
+    .getByRole('button', { name: 'Replace saved notes' })
+    .click();
+  await expect(region(page).getByRole('alert')).toContainText(
+    'Copy your draft before reopening; reopening discards it.',
+  );
+  await expect(region(page).getByRole('textbox')).toHaveValue(
+    'Copy this reviewed wording before reopening.',
+  );
+  await page.evaluate(() =>
+    window.historyTest.reopen(window.historyTest.meetings()[0].id),
+  );
+  await expect(region(page).getByRole('textbox')).toHaveCount(0);
+  await expect(
+    region(page).getByRole('button', { name: 'Review regeneration' }),
+  ).toBeVisible();
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()[0])).meetingNotes,
+  ).toBe(original);
+});

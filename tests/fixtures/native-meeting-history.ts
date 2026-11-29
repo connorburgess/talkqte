@@ -653,6 +653,7 @@ export function command(
   session: () => number,
 ) {
   calls.push({ command: name, args: structuredClone(args) });
+  if (name === 'replace_saved_notes') pendingExport = null;
   if (
     failNext &&
     name !== 'meeting_history_status' &&

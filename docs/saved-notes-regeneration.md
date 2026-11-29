@@ -47,8 +47,10 @@ transcript**, refuse known truncation and oversized sources, and never silently
 send a tail. Prior summaries, imported notes, Q&A, other meetings and Calendar
 content are not transcript evidence.
 
-Navigation, source mutation/deletion, cancellation or a changed provider/model
-retires the frozen ticket/draft. A late response settles only its original
+Navigation (including opening Settings), source mutation/deletion or cancellation
+retires the frozen ticket/draft. Requests and replacement also require the current
+provider/model to match the reviewed target; this is target matching, not a claim
+of permanently detecting an external A → B → A settings change. A late response settles only its original
 reservation; credential rejection applies only behind the matching source and
 operation guards, with an immutable app-managed credential revision. External
 Keychain changes are outside that receipt guarantee. No key read or transport
@@ -61,7 +63,12 @@ provider original. Regeneration provenance records provider/model, source
 revision and the checked generated Markdown separately from the person-reviewed
 replacement. Later edits are explicitly not citation-validated. A failed final
 index write can mean the notes file committed: reopen to check the saved revision
-instead of assuming rollback. A failed replacement retains the local draft.
+instead of assuming rollback. A failed replacement retains the local draft. If the saved revision is unchanged,
+Replace can be retried without another provider request. Copy the draft before
+reopening: navigation/reopening discards that local draft. After an ambiguous
+index failure, a changed source revision refuses the old replacement ticket.
+Replacement invalidates a previously reviewed export even on a failed/ambiguous
+mutation; review fresh Markdown before choosing a destination.
 
 Next acceptance: exact hosted native transport/accounting/persistence checks and
 fictional browser/rendered review, then separately authorized native keyboard,

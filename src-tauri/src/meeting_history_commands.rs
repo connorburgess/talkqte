@@ -37,6 +37,32 @@ struct KeepingState {
     export: Option<String>,
 }
 
+/// Replacement and local editing both retire a previously reviewed export,
+/// including ambiguous disk/worker outcomes. A new destination needs review.
+pub(crate) fn invalidate_export(app: &tauri::AppHandle) {
+    app.state::<Keeping>().invalidate_export();
+}
+impl Keeping {
+    pub(crate) fn set_export(&self, markdown: String) {
+        if let Ok(mut keeping) = self.0.lock() {
+            keeping.export = Some(markdown);
+        }
+    }
+    pub(crate) fn reviewed_export(&self) -> Result<String, &'static str> {
+        self.0
+            .lock()
+            .map_err(|_| "Kept meetings are unavailable.")?
+            .export
+            .clone()
+            .ok_or("Review the export before choosing a destination.")
+    }
+    pub(crate) fn invalidate_export(&self) {
+        if let Ok(mut keeping) = self.0.lock() {
+            keeping.export = None;
+        }
+    }
+}
+
 struct Kept {
     session: u64,
     id: String,
@@ -309,9 +335,7 @@ pub(crate) async fn edit_kept_meeting_notes(
     })
     .await?;
     // Any prepared export is stale even after an ambiguous index-commit failure.
-    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-        keeping.export = None;
-    }
+    invalidate_export(&app);
     result.map_err(message)
 }
 
@@ -593,9 +617,7 @@ pub(crate) async fn kept_meeting_export_preview(
         .await?
         .map_err(message)?;
     let markdown = meeting.markdown();
-    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-        keeping.export = Some(markdown.clone());
-    }
+    app.state::<Keeping>().set_export(markdown.clone());
     Ok(markdown)
 }
 
@@ -605,14 +627,7 @@ pub(crate) async fn export_kept_meeting(
     app: tauri::AppHandle,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    let markdown = app
-        .state::<Keeping>()
-        .0
-        .lock()
-        .map_err(|_| "Kept meetings are unavailable.")?
-        .export
-        .clone()
-        .ok_or("Review the export before choosing a destination.")?;
+    let markdown = app.state::<Keeping>().reviewed_export()?;
     let handle = app.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || -> Result<bool, String> {
         use tauri_plugin_dialog::DialogExt;

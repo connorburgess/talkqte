@@ -130,6 +130,7 @@ pub(crate) async fn write_saved_notes(
         },
     )
     .await?;
+    let cancel = prepared.cancel_flag();
     let provider = prepared.target().provider;
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let keys = provider_keys::global();
@@ -173,6 +174,7 @@ pub(crate) async fn write_saved_notes(
     // Original operation accounting is independent of source acceptance and
     // survives navigation, deletion, replacement, worker failure and poison.
     lease.settle(written.sent);
+    app.state::<Store>().untrack_notes(&cancel);
     let finish_ticket = ticket.clone();
     let result = access(&app, source, move |state, meeting, _, _| {
         finish_saved(
@@ -197,8 +199,48 @@ pub(crate) async fn write_saved_notes(
     result
 }
 
-/// Validate the still-frozen draft and CAS under Store -> registry, keeping
-/// both guards through disk commit. No fetch/key/transport is involved.
+/// Keep Store -> registry through authorization and the bounded commit. This
+/// core is exercised without an app, secret store or provider in offline tests.
+fn replace_saved(
+    store: &Store,
+    notes: &SavedNotes,
+    source: &Source,
+    ticket: &str,
+    markdown: String,
+    target: impl FnOnce() -> llm_provider::ResolvedModel,
+    keeping: &crate::meeting_history_commands::Keeping,
+) -> Result<crate::meeting_history::Meeting, String> {
+    let result = store
+        .edit_meeting_notes_reviewed(
+            &source.id,
+            source.revision,
+            Some(markdown.clone()),
+            |meeting| {
+                let state = notes
+                    .0
+                    .lock()
+                    .map_err(|_| crate::meeting_history::Error::Unreadable)?;
+                let target = target();
+                let draft = state
+                    .lifecycle
+                    .replacement(meeting, &target, ticket)
+                    .map_err(|_| crate::meeting_history::Error::Revision)?;
+                let provenance = crate::meeting_history::SummaryGeneration {
+                    provider: target.provider.name().into(),
+                    model: target.id,
+                    source_revision: source.revision,
+                    checked_markdown: draft.markdown.clone(),
+                    person_edited: markdown != draft.markdown,
+                };
+                Ok((Some(provenance), state))
+            },
+            |state| state.lifecycle.replaced(ticket),
+        )
+        .map_err(|error| error.message().to_string());
+    keeping.invalidate_export();
+    result
+}
+
 #[tauri::command]
 pub(crate) async fn replace_saved_notes(
     window: tauri::WebviewWindow,
@@ -208,22 +250,22 @@ pub(crate) async fn replace_saved_notes(
     markdown: String,
 ) -> Result<crate::meeting_history::Meeting, String> {
     main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let notes = app.state::<SavedNotes>();
-        let store = app.state::<Store>();
-        store.edit_meeting_notes_reviewed(&source.id, source.revision, Some(markdown.clone()), |meeting| {
-            let state = notes.0.lock().map_err(|_| crate::meeting_history::Error::Unreadable)?;
-            let target = llm_provider::resolved_notes_model();
-            let draft = state.lifecycle.replacement(meeting, &target, &ticket).map_err(|_| crate::meeting_history::Error::Revision)?;
-            let provenance = crate::meeting_history::SummaryGeneration {
-                provider: target.provider.name().into(), model: target.id,
-                source_revision: source.revision,
-                checked_markdown: draft.markdown.clone(),
-                person_edited: markdown != draft.markdown,
-            };
-            Ok((Some(provenance), state))
-        }, |state| state.lifecycle.replaced(&ticket)).map_err(|error| error.message().to_string())
-    }).await.map_err(|_| "The saved-notes worker stopped. Reopen the meeting to check its saved text before retrying.".to_string())?
+    let worker_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        replace_saved(
+            &worker_app.state::<Store>(),
+            &worker_app.state::<SavedNotes>(),
+            &source,
+            &ticket,
+            markdown,
+            llm_provider::resolved_notes_model,
+            &worker_app.state::<crate::meeting_history_commands::Keeping>(),
+        )
+    })
+    .await;
+    // Clear even on a worker failure: a canonical write could have committed.
+    crate::meeting_history_commands::invalidate_export(&app);
+    result.map_err(|_| "The saved-notes worker stopped. Reopen the meeting to check its saved text before retrying.".to_string())?
 }
 
 #[cfg(test)]
@@ -349,6 +391,168 @@ mod tests {
                     meeting.content.meeting_notes_edit.is_some(),
                     action == "edit"
                 );
+            }
+        }
+    }
+    #[test]
+    fn unchanged_content_commit_failure_keeps_same_draft_ticket_retryable_without_resend() {
+        for failure in ["content", "index"] {
+            let root = std::env::temp_dir().join(format!(
+                "talkqte-saved-replace-{}-{failure}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            struct Cleanup(std::path::PathBuf);
+            impl Drop for Cleanup {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_dir_all(&self.0);
+                }
+            }
+            let _cleanup = Cleanup(root.clone());
+            let store = Store::open(Some(root), false);
+            let content = serde_json::from_value(serde_json::json!({"startedAtMs":1,"durationMs":10,"sources":"microphone","notes":"","meetingNotes":"Original kept summary.","cues":[],"transcript":[{"atMs":0,"text":"Check the amber seed."}]})).unwrap();
+            let saved = store.keep("Fictional seed review", content).unwrap();
+            let before = store.open_meeting(&saved.id).unwrap();
+            let notes = SavedNotes::default();
+            let model = llm_provider::ResolvedModel {
+                provider: llm_provider::CueProvider::Anthropic,
+                id: "fictional-priced-model".into(),
+                price: Some([0.001; 4]),
+                thinking: None,
+                custom: false,
+            };
+            let (review, prepared, lease) = notes
+                .with_snapshot(&store, &saved.id, 1, |state, meeting, allowance| {
+                    let review = state
+                        .lifecycle
+                        .plan(meeting, &allowance, false, model.clone())?;
+                    let (prepared, lease) =
+                        state
+                            .lifecycle
+                            .begin(meeting, &allowance, &model, &review.ticket)?;
+                    store
+                        .track_notes(&meeting.id, prepared.cancel_flag())
+                        .unwrap();
+                    Ok((review, prepared, lease))
+                })
+                .unwrap();
+            let (markdown, items) = meeting_notes::validate(r#"{"summary":[{"text":"Check the amber seed.","lines":["L1"]}],"decisions":[],"actions":[],"openQuestions":[]}"#, &prepared).unwrap();
+            lease.settle(true);
+            // Same production completion boundary: exact detach occurs before
+            // acceptance. Replacing cannot cancel the completed request flag.
+            store.untrack_notes(&prepared.cancel_flag());
+            notes
+                .with_snapshot(&store, &saved.id, 1, |state, meeting, _| {
+                    let result = state.lifecycle.finish(
+                        meeting,
+                        &model,
+                        &review.ticket,
+                        Written {
+                            sent: true,
+                            spent_micro_usd: None,
+                            result: Ok(crate::meeting_notes::Draft {
+                                markdown: markdown.clone(),
+                                items,
+                                spent_micro_usd: None,
+                            }),
+                        },
+                    );
+                    assert!(result.0);
+                    result.1.map(|_| ())
+                })
+                .unwrap();
+            let source = Source {
+                id: saved.id.clone(),
+                revision: 1,
+            };
+            let keeping = crate::meeting_history_commands::Keeping::default();
+            keeping.set_export(before.markdown());
+            assert!(keeping.reviewed_export().is_ok());
+            if failure == "content" {
+                store.fail_next_summary_commit_for_test(&saved.id);
+            } else {
+                store.fail_next_index_commit_for_test();
+            }
+            assert!(replace_saved(
+                &store,
+                &notes,
+                &source,
+                &review.ticket,
+                markdown.clone(),
+                || model.clone(),
+                &keeping
+            )
+            .is_err());
+            assert!(
+                keeping.reviewed_export().is_err(),
+                "the old preview cannot be exported after a failed or ambiguous Replace"
+            );
+            assert_eq!(
+                notes.0.lock().unwrap().allowances[&saved.id]
+                    .usage()
+                    .unwrap()
+                    .sent_attempts,
+                1
+            );
+            if failure == "content" {
+                assert_eq!(store.open_meeting(&saved.id).unwrap(), before);
+                let replaced = replace_saved(
+                    &store,
+                    &notes,
+                    &source,
+                    &review.ticket,
+                    markdown.clone(),
+                    || model.clone(),
+                    &keeping,
+                )
+                .unwrap();
+                assert_eq!(replaced.content.meeting_notes, before.content.meeting_notes);
+                assert_eq!(
+                    replaced.content.meeting_notes_edit.as_deref(),
+                    Some(markdown.as_str())
+                );
+                assert!(
+                    replace_saved(
+                        &store,
+                        &notes,
+                        &source,
+                        &review.ticket,
+                        markdown.clone(),
+                        || model.clone(),
+                        &keeping,
+                    )
+                    .is_err(),
+                    "a consumed replacement ticket cannot replay"
+                );
+            } else {
+                assert_eq!(store.open_meeting(&saved.id).unwrap().revision, 2);
+                assert!(
+                    replace_saved(
+                        &store,
+                        &notes,
+                        &source,
+                        &review.ticket,
+                        markdown.clone(),
+                        || model.clone(),
+                        &keeping,
+                    )
+                    .is_err(),
+                    "ambiguous committed revision cannot silently rebase"
+                );
+                let refreshed = Source {
+                    id: saved.id.clone(),
+                    revision: 2,
+                };
+                assert!(replace_saved(
+                    &store,
+                    &notes,
+                    &refreshed,
+                    &review.ticket,
+                    markdown.clone(),
+                    || model.clone(),
+                    &keeping
+                )
+                .is_err());
             }
         }
     }

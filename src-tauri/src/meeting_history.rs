@@ -333,7 +333,7 @@ impl Meeting {
             started_at_ms: self.content.started_at_ms,
             duration_ms: self.content.duration_ms,
             sources: self.content.sources,
-            has_meeting_notes: self.content.meeting_notes.is_some(),
+            has_meeting_notes: self.content.effective_meeting_notes().is_some(),
             has_notes: !self.content.notes.trim().is_empty()
                 || self
                     .content
@@ -981,6 +981,9 @@ fn owner_only_dir(path: &Path) -> std::io::Result<()> {
 
 /// An owner-only replacement, fully written and synced but not published.
 /// Dropping it after any failure leaves the destination untouched.
+#[cfg(test)]
+thread_local! { static FAIL_COMMIT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
 struct PreparedWrite {
     destination: PathBuf,
     temporary: PathBuf,
@@ -1028,6 +1031,18 @@ impl PreparedWrite {
     }
 
     fn commit(self) -> std::io::Result<()> {
+        #[cfg(test)]
+        if FAIL_COMMIT.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.as_ref() == Some(&self.destination) {
+                slot.take();
+                true
+            } else {
+                false
+            }
+        }) {
+            return Err(std::io::Error::other("fictional canonical rename failure"));
+        }
         fs::rename(&self.temporary, &self.destination)
     }
 }
@@ -1122,6 +1137,32 @@ impl Store {
             old.store(true, Ordering::Release);
         }
         Ok(())
+    }
+
+    /// Transport has settled. Detach only its exact flag, so subsequent
+    /// source writes cannot invalidate an already accepted review draft merely
+    /// because a canonical write was attempted and failed unchanged.
+    pub(crate) fn untrack_notes(&self, flag: &Arc<AtomicBool>) {
+        if let Ok(mut active) = self.notes_withdrawal.lock() {
+            if active
+                .as_ref()
+                .is_some_and(|(_, tracked)| Arc::ptr_eq(tracked, flag))
+            {
+                active.take();
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fail_next_summary_commit_for_test(&self, id: &str) {
+        FAIL_COMMIT.with(|slot| {
+            *slot.borrow_mut() = Some(Self::meeting_path(self.root.as_ref().unwrap(), id))
+        });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fail_next_index_commit_for_test(&self) {
+        FAIL_COMMIT.with(|slot| *slot.borrow_mut() = Some(self.root.as_ref().unwrap().join(INDEX)));
     }
 
     fn withdraw_question(&self, id: Option<&str>) {

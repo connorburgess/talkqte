@@ -124,7 +124,7 @@ export function SavedNotesRegeneration({
     } catch (cause) {
       if (current(operation)) {
         setError(
-          `${failure(cause, 'The saved notes operation could not finish.')} Your draft is kept here. Reopen the saved meeting to check its current revision before another replacement.`,
+          `${failure(cause, 'The saved notes operation could not finish.')} Your draft is kept here. You can retry Replace if the saved revision is unchanged, without another provider send. Copy your draft before reopening; reopening discards it.`,
         );
         requestAnimationFrame(() => heading.current?.focus());
       }
@@ -208,7 +208,7 @@ export function SavedNotesRegeneration({
             {plan.plan.destination}
           </p>
           <p>
-            Serialized request: {plan.plan.kilobytes} KiB. Likely estimate{' '}
+            Serialized request: {plan.plan.kilobytes} kB. Likely estimate{' '}
             {money(plan.plan.likelyMicroUsd)}; worst case{' '}
             {money(plan.plan.worstMicroUsd)}.
           </p>
