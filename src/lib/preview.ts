@@ -64,6 +64,8 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
     case 'turn_off_processing':
     case 'set_companion_notes_peek':
       throw new Error('Live sessions are available in the desktop app.');
+    case 'respond_speaker_name':
+      throw new Error('That name suggestion is no longer available.');
     case 'rename_speaker': {
       const { session, speakerId, name } = args as Commands['rename_speaker'];
       if (session !== state.session)

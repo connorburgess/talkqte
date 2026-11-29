@@ -54,6 +54,8 @@ fn main() {
             "set_keep_meeting",
             "resolve_echo_line",
             "rename_speaker",
+            "speaker_name_suggestions",
+            "respond_speaker_name",
             "question_scope",
             "ask_question",
             "cancel_question",

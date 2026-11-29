@@ -1,0 +1,31 @@
+.speaker-name-suggestion {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.speaker-name-suggestion p {
+  margin: 0 0 8px;
+}
+.speaker-name-disclosure {
+  color: var(--muted);
+  max-width: 68ch;
+}
+.speaker-name-source {
+  color: var(--muted);
+}
+.speaker-name-source .text-button {
+  font-variant-numeric: tabular-nums;
+}
+.speaker-name-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.speaker-name-actions button {
+  min-height: 36px;
+}

@@ -124,7 +124,21 @@ export interface CueSnapshot {
   sources?: import('./transcription').SessionSources;
 }
 export type SessionMode = 'meeting' | 'interview';
+export interface SpeakerNameProposal {
+  id: string;
+  speakerId: number;
+  name: string;
+  conflicted: boolean;
+  sources: { id: string; atMs: number; text: string }[];
+}
+export interface SpeakerNameList {
+  session: string;
+  revision: number;
+  proposals: SpeakerNameProposal[];
+}
 export interface Snapshot extends CueSnapshot {
+  /** Main-only invalidation; proposal bodies are queried separately. */
+  speakerNameRevision?: number;
   session: string;
   title: string;
   description: string;
@@ -177,6 +191,11 @@ export type Commands = {
   resolve_echo_line: { id: string; keep: boolean };
   /** Rename a diarized remote speaker across this session's transcript. */
   rename_speaker: { session: string; speakerId: number; name: string };
+  respond_speaker_name: {
+    session: string;
+    candidateId: string;
+    accept: boolean;
+  };
   /** `application`: the review of an application to hear beside the
    * microphone; the session declares it, and its review names both. */
   start_live_session: { application?: string; title?: string } | undefined;

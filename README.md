@@ -10,6 +10,14 @@ A quiet meeting companion on your Mac. TalkQTE brings one source-backed cue besi
 
 **Build-from-source alpha.** macOS is the first target. There is no supported signed macOS release or public installer yet. The implementation includes live transcription and model cues with your own API keys; dependable real-call behavior and useful timing still need validation.
 
+## Confirm speaker names
+
+In the live transcript, a remote speaker's explicit **My name is …** introduction
+can offer a name with its original quote and timestamp. **Use name** requires your
+confirmation; transcription and speaker attribution may be wrong. Manual rename
+and reset always take precedence. Suggestions are local, live-only and introduce
+no provider calls or calendar/voice identity inference. See [scope and limits](docs/speaker-name-suggestions.md).
+
 ## One cue, with its source
 
 A context reminder, a question you could ask, a key line just said, or a question asked of you: one cue at a time, quoting where it came from. Hold it, dismiss it, or let it pass. **Pause cues** keeps the conversation transcribing without new cues; **Stop live session** ends capture.

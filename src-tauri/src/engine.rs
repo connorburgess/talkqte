@@ -1,3 +1,4 @@
+mod speaker_names;
 use crate::context::ContextItem;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -535,6 +536,9 @@ pub struct Snapshot {
     /// speakers (keyed by 0-based `speaker_id`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_names: BTreeMap<u32, String>,
+    /// Main-window invalidation only; proposal bodies never enter companion state.
+    #[serde(default)]
+    pub speaker_name_revision: u64,
 }
 
 /// A cue that appeared in this session, for the export when the person
@@ -708,6 +712,7 @@ pub enum ModelLink {
 }
 
 pub struct Engine {
+    speaker_suggestions: crate::speaker_name_suggestions::Suggestions,
     identity: std::sync::Arc<()>,
     script: Script,
     pub state: Snapshot,
@@ -827,6 +832,7 @@ impl Engine {
     fn from_script(script: Script) -> Self {
         Self {
             identity: std::sync::Arc::new(()),
+            speaker_suggestions: Default::default(),
             state: Snapshot {
                 revision: 0,
                 session: "0".into(),
@@ -854,6 +860,7 @@ impl Engine {
                 meeting_notes: crate::meeting_notes::Phase::None,
                 meeting_title: None,
                 speaker_names: BTreeMap::new(),
+                speaker_name_revision: 0,
             },
             script,
             generation: 0,
@@ -1043,6 +1050,7 @@ impl Engine {
                 self.notes_peek_cue_id = None;
             }
         }
+        self.state.speaker_name_revision = self.speaker_suggestions.revision;
         self.state.session = self.generation.to_string();
         // Publishing the state shows any cue created since the last change.
         self.unshown = None;
@@ -1132,6 +1140,7 @@ impl Engine {
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.state.speaker_names.clear();
+        self.speaker_suggestions = Default::default();
         self.state.cue = None;
         self.state.transcription = (self.state.live && crate::transcription::cloud::selected())
             .then(|| CloudTranscription {
@@ -1176,6 +1185,7 @@ impl Engine {
     }
 
     pub fn end(&mut self) {
+        self.speaker_suggestions.retire_all();
         self.revoke_processing();
         self.live_stopping = false;
         self.invalidate_evaluation();
@@ -1238,6 +1248,7 @@ impl Engine {
     pub fn begin_live_stop(&mut self) {
         if self.state.live && self.state.status == Status::Running && !self.live_stopping {
             self.live_stopping = true;
+            self.speaker_suggestions.retire_all();
             self.revoke_processing();
             self.changed();
         }
@@ -1549,6 +1560,7 @@ impl Engine {
             }
             self.state.speaker_names.insert(speaker_id, normalized);
         }
+        self.speaker_suggestions.decide(speaker_id);
         let resolved = self.resolved_remote_speaker(speaker_id);
         for segment in &mut self.state.transcript {
             if segment.speaker_id == Some(speaker_id) {
@@ -1665,6 +1677,9 @@ impl Engine {
             speaker_id,
             ..segment
         };
+        if self.state.live && !self.live_stopping && origin == LineOrigin::Application {
+            self.speaker_suggestions.observe(&segment);
+        }
         self.consume(segment, now);
         self.changed();
         Ok(())
@@ -1695,6 +1710,7 @@ impl Engine {
         }
         removed.reverse();
         for line in removed {
+            self.speaker_suggestions.retire_source(&line.id);
             self.meeting.retain(|m| m.id != line.id);
             if self
                 .state
@@ -1718,6 +1734,7 @@ impl Engine {
         if self.state.transcript.len() > MAX_TRANSCRIPT_SEGMENTS {
             let excess = self.state.transcript.len() - MAX_TRANSCRIPT_SEGMENTS;
             for old in self.state.transcript.drain(..excess) {
+                self.speaker_suggestions.retire_source(&old.id);
                 self.seen_ids.remove(&old.id);
             }
         }

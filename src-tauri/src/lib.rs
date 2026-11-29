@@ -136,6 +136,8 @@ mod saved_meeting_notes;
 mod selected_attestation;
 pub mod settings;
 mod settings_commands;
+mod speaker_name_commands;
+mod speaker_name_suggestions;
 pub mod system_audio_tap;
 pub mod timing_log;
 pub mod transcription;
@@ -2598,6 +2600,8 @@ pub fn run() {
             set_keep_meeting,
             resolve_echo_line,
             rename_speaker,
+            speaker_name_commands::speaker_name_suggestions,
+            speaker_name_commands::respond_speaker_name,
             meeting_qa_commands::question_scope,
             meeting_qa_commands::ask_question,
             meeting_qa_commands::cancel_question,

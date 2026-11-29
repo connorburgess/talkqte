@@ -8,6 +8,7 @@ import * as meetingNotesFixture from './native-meeting-notes';
 import * as meetingQaFixture from './native-meeting-qa';
 import * as calendarAgendaFixture from './native-calendar-agenda';
 import * as historyFixture from './native-meeting-history';
+import * as speakerNamesFixture from './native-speaker-names';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import * as preview from '../../src/lib/preview';
@@ -627,6 +628,7 @@ const edgeReply = (
 ).standInEdgeReply;
 let releaseEdge: ((edge: 'top' | 'bottom') => void) | null = null;
 let edgeAsked = false;
+speakerNamesFixture.configure(() => session, publish);
 mockIPC(
   async (command, args) => {
     calls.push(command);
@@ -1361,6 +1363,12 @@ mockIPC(
       case 'resolve_echo_line':
         echoAnswers.push(structuredClone(args));
         return;
+      case 'speaker_name_suggestions':
+        return speakerNamesFixture.list((args as { session: string }).session);
+      case 'respond_speaker_name':
+        return speakerNamesFixture.respond(
+          args as Commands['respond_speaker_name'],
+        );
       case 'rename_speaker': {
         if (rejectSpeakerRename) {
           rejectSpeakerRename = false;
@@ -1379,6 +1387,7 @@ mockIPC(
         if ([...normalized].length > 80 || /[\p{Cc}]/u.test(name)) {
           throw new Error('Give the speaker a name of up to 80 characters.');
         }
+        speakerNamesFixture.manual(speakerId);
         const fallback = `Speaker ${speakerId + 1}`;
         const nextNames = { ...(session.speakerNames ?? {}) };
         if (!normalized || normalized === fallback) {
@@ -1389,6 +1398,7 @@ mockIPC(
         const resolved = nextNames[speakerId] ?? fallback;
         await publish({
           speakerNames: nextNames,
+          speakerNameRevision: (session.speakerNameRevision ?? 0) + 1,
           transcript: session.transcript.map((segment) =>
             segment.speakerId === speakerId
               ? { ...segment, speaker: resolved }
