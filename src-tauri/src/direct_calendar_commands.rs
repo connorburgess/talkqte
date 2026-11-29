@@ -33,6 +33,15 @@ pub(crate) fn manage(app: &tauri::App) {
             .map_err(|_| Error::Storage)
             .and_then(|root| Host::system(&root.join("integrations").join("direct-calendars")))
     };
+    if let Ok(host) = &result {
+        let handle = app.handle().clone();
+        let weak = Arc::downgrade(host);
+        Host::spawn(host, move || {
+            if let Some(host) = weak.upgrade() {
+                let _ = changed(&handle, &host);
+            }
+        });
+    }
     app.manage(Controller(result));
 }
 #[tauri::command]
@@ -115,7 +124,9 @@ pub(crate) async fn direct_calendar_disconnect(
     main_only(&window)?;
     let h = host(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let r = h.disconnect(&account_id);
+        let r = h.disconnect_notifying(&account_id, || {
+            let _ = changed(&app, &h);
+        });
         let status = changed(&app, &h)?;
         r.map_err(message)?;
         Ok(status)
@@ -128,4 +139,19 @@ fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis().try_into().unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+#[tauri::command]
+pub(crate) fn direct_calendar_set_auto_sync(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<Controller>,
+    account_id: String,
+    enabled: bool,
+) -> Result<Status, String> {
+    main_only(&window)?;
+    let h = host(&state)?;
+    h.set_auto_sync(&account_id, enabled, now())
+        .map_err(message)?;
+    changed(&app, &h)
 }

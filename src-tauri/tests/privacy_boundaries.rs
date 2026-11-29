@@ -108,6 +108,7 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-direct-calendar-cancel-connect",
         "allow-direct-calendar-select",
         "allow-direct-calendar-sync",
+        "allow-direct-calendar-set-auto-sync",
         "allow-direct-calendar-disconnect",
         "allow-fireflies-status",
         "allow-fireflies-connect",

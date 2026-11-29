@@ -35,7 +35,22 @@ impl Transport for Arc<Script> {
             .unwrap()
             .pop_front()
             .ok_or(Error::Network)?;
-        Ok(Response { status, body })
+        Ok(Response {
+            status,
+            body,
+            retry_after: None,
+        })
+    }
+    fn get_in_timezone(
+        &self,
+        p: Provider,
+        url: &str,
+        key: &str,
+        zone: &str,
+    ) -> Result<Response, Error> {
+        assert!(oauth::valid_zone(zone));
+        assert!(url.contains("/events/"));
+        self.get(p, url, key)
     }
     fn post(&self, _p: Provider, url: &str, pairs: &[(&str, &str)]) -> Result<Response, Error> {
         self.forms.lock().unwrap().push(
@@ -48,6 +63,7 @@ impl Transport for Arc<Script> {
             return Ok(Response {
                 status: 200,
                 body: Value::Null,
+                retry_after: None,
             });
         }
         let (status, body) = self
@@ -56,7 +72,11 @@ impl Transport for Arc<Script> {
             .unwrap()
             .pop_front()
             .ok_or(Error::Network)?;
-        Ok(Response { status, body })
+        Ok(Response {
+            status,
+            body,
+            retry_after: None,
+        })
     }
 }
 #[derive(Default)]
@@ -575,6 +595,7 @@ struct Held {
     entered: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     release: Mutex<std::sync::mpsc::Receiver<()>>,
     refresh: bool,
+    quota: bool,
 }
 impl Transport for Arc<Held> {
     fn get(&self, _p: Provider, _url: &str, _key: &str) -> Result<Response, Error> {
@@ -583,8 +604,9 @@ impl Transport for Arc<Held> {
             self.release.lock().unwrap().recv().unwrap();
         }
         Ok(Response {
-            status: 200,
+            status: if self.quota { 429 } else { 200 },
             body: google_calendars(),
+            retry_after: if self.quota { Some(120) } else { None },
         })
     }
     fn post(&self, _p: Provider, url: &str, _pairs: &[(&str, &str)]) -> Result<Response, Error> {
@@ -592,6 +614,7 @@ impl Transport for Arc<Held> {
             return Ok(Response {
                 status: 200,
                 body: Value::Null,
+                retry_after: None,
             });
         }
         assert!(self.refresh);
@@ -601,6 +624,7 @@ impl Transport for Arc<Held> {
         }
         Ok(Response {
             status: 200,
+            retry_after: None,
             body: json!({"token_type":"Bearer","access_token":"late-access","refresh_token":"late-refresh","expires_in":3600}),
         })
     }
@@ -619,6 +643,7 @@ fn held_fixture(
         entered: Mutex::new(Some(tx)),
         release: Mutex::new(wait),
         refresh,
+        quota: false,
     });
     let store = Arc::new(Memory::default());
     let h = Host::new(
@@ -661,4 +686,273 @@ fn held_refresh_then_disconnect_cannot_restore_rotated_tokens() {
     assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
     assert!(store.values.lock().unwrap().is_empty());
     assert!(h.status().unwrap().accounts.is_empty());
+}
+
+#[test]
+fn pending_old_signin_cannot_recreate_identity_after_completed_disconnect() {
+    let (h, store, _) = fixture(Script::with(vec![]));
+    let id = connected(&h, Provider::Google, "one");
+    let pending = h.begin_connect(Provider::Google).unwrap();
+    h.disconnect(&id).unwrap();
+    assert_eq!(
+        h.finish_connect(
+            &pending,
+            "one",
+            "Late account".into(),
+            vec![calendar()],
+            tokens(0)
+        ),
+        Err(Error::Cancelled)
+    );
+    assert!(h.status().unwrap().accounts.is_empty());
+    assert!(store.values.lock().unwrap().is_empty());
+    let fresh = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &fresh,
+        "one",
+        "New explicit consent".into(),
+        vec![calendar()],
+        tokens(0),
+    )
+    .unwrap();
+    assert_eq!(h.status().unwrap().accounts.len(), 1);
+}
+#[test]
+fn confirmed_calendar_removal_retires_old_events_even_when_remaining_fetch_fails() {
+    let listing = json!({"items":[{"id":"one","summary":"First"},{"id":"two","summary":"Second"}]});
+    let script = Script::with(vec![
+        listing.clone(),
+        json!({"items":[google_event("event-one","First")],"nextSyncToken":"a"}),
+        json!({"items":[google_event("event-two","Second")],"nextSyncToken":"b"}),
+        json!({"items":[{"id":"one","summary":"First"}]}),
+    ]);
+    let (h, _, _) = fixture(script);
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &op,
+        "one",
+        "Fictional".into(),
+        vec![
+            Calendar {
+                id: "one".into(),
+                name: "First".into(),
+                selected: false,
+            },
+            Calendar {
+                id: "two".into(),
+                name: "Second".into(),
+                selected: false,
+            },
+        ],
+        tokens(1_796_000_000_000),
+    )
+    .unwrap();
+    h.cancel_connect().unwrap();
+    let id = h.status().unwrap().accounts[0].id.clone();
+    h.select(&id, &["one".into(), "two".into()]).unwrap();
+    // Pin to the fictional event day, with an access token valid for this window.
+    let now = chrono::DateTime::parse_from_rfc3339("2026-11-29T00:00:00Z")
+        .unwrap()
+        .timestamp_millis() as u64;
+    // Refresh first if the fictional token has expired: use a fresh explicit connection.
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &op,
+        "one",
+        "Fictional".into(),
+        vec![
+            Calendar {
+                id: "one".into(),
+                name: "First".into(),
+                selected: false,
+            },
+            Calendar {
+                id: "two".into(),
+                name: "Second".into(),
+                selected: false,
+            },
+        ],
+        tokens(now),
+    )
+    .unwrap();
+    h.cancel_connect().unwrap();
+    h.sync(&id, now).unwrap();
+    assert_eq!(h.status().unwrap().events.len(), 2);
+    assert_eq!(h.sync(&id, now + 1), Err(Error::Network));
+    let status = h.status().unwrap();
+    assert_eq!(status.events.len(), 1);
+    assert_eq!(status.events[0].calendar_id, "one");
+    assert_eq!(status.accounts[0].calendars.len(), 1);
+}
+#[test]
+fn original_zone_reread_preserves_non_utc_all_day_dates_across_dst() {
+    for (zone, start, end) in [
+        ("Pacific Standard Time", "2026-03-08", "2026-03-09"),
+        ("Europe/Berlin", "2026-03-29", "2026-03-30"),
+    ] {
+        let view = json!({"id":"day","subject":"Fictional day","isAllDay":true,"originalStartTimeZone":zone,"originalEndTimeZone":zone,"start":{"dateTime":format!("{start}T08:00:00"),"timeZone":"UTC"},"end":{"dateTime":format!("{end}T07:00:00"),"timeZone":"UTC"}});
+        let original = json!({"id":"day","isAllDay":true,"originalStartTimeZone":zone,"originalEndTimeZone":zone,"start":{"dateTime":format!("{start}T00:00:00"),"timeZone":zone},"end":{"dateTime":format!("{end}T00:00:00"),"timeZone":zone}});
+        let s = Script::with(vec![json!({"value":[view]}), original]);
+        let w = sync::Window {
+            start: "2026-03-01T00:00:00+00:00".into(),
+            end: "2026-04-01T00:00:00+00:00".into(),
+        };
+        let c = Cancel::default();
+        let budget = oauth::Bounded::new(&s, &c);
+        let copy = sync::events(
+            &budget,
+            Provider::Microsoft,
+            "a",
+            "calendar/one",
+            "key",
+            &w,
+            None,
+            &c,
+        )
+        .unwrap();
+        assert_eq!(
+            copy.events["day"].start,
+            EventTime::Date { date: start.into() }
+        );
+        assert_eq!(copy.events["day"].end, EventTime::Date { date: end.into() });
+        assert!(s.urls.lock().unwrap()[1].contains("calendar%2Fone/events/day"));
+    }
+    for zone in [
+        "x\r\nAuthorization: bad",
+        "tzone://Microsoft/Custom",
+        &"x".repeat(129),
+    ] {
+        assert!(!oauth::valid_zone(zone));
+    }
+}
+#[test]
+fn cancelled_during_original_zone_reread_is_removed_and_moved_identity_refuses() {
+    let base = json!({"id":"day","isAllDay":true,"originalStartTimeZone":"UTC","originalEndTimeZone":"UTC","start":{"dateTime":"2026-11-29T00:00:00","timeZone":"UTC"},"end":{"dateTime":"2026-11-30T00:00:00","timeZone":"UTC"}});
+    let s = Script::with(vec![
+        json!({"value":[base.clone()]}),
+        json!({"id":"day","isCancelled":true}),
+    ]);
+    let copy = sync::events(
+        &s,
+        Provider::Microsoft,
+        "a",
+        "c",
+        "key",
+        &window(),
+        None,
+        &Cancel::default(),
+    )
+    .unwrap();
+    assert!(copy.events.is_empty());
+    let mut moved = base.clone();
+    moved["id"] = json!("different");
+    let s = Script::with(vec![json!({"value":[base]}), moved]);
+    assert_eq!(
+        sync::events(
+            &s,
+            Provider::Microsoft,
+            "a",
+            "c",
+            "key",
+            &window(),
+            None,
+            &Cancel::default()
+        )
+        .err(),
+        Some(Error::Invalid)
+    );
+}
+#[test]
+fn whole_operation_budget_caps_original_zone_and_page_requests_together() {
+    let s = Script::with(vec![json!({"items":[]}); 101]);
+    let c = Cancel::default();
+    let budget = oauth::Bounded::new(&s, &c);
+    for _ in 0..100 {
+        budget
+            .get(
+                Provider::Google,
+                "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+                "key",
+            )
+            .unwrap();
+    }
+    assert!(matches!(
+        budget.get(
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            "key"
+        ),
+        Err(Error::Limit)
+    ));
+    assert_eq!(s.urls.lock().unwrap().len(), 100);
+}
+#[test]
+fn auto_sync_requires_explicit_optin_and_restart_pauses_without_key_or_network_reads() {
+    let script = Script::with(vec![]);
+    let (h, store, disk) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    assert!(h.due(0).unwrap().is_empty());
+    h.set_auto_sync(&id, true, 10).unwrap();
+    assert_eq!(h.due(10).unwrap(), [id.clone()]);
+    h.set_auto_sync(&id, false, 10).unwrap();
+    assert!(h.due(10).unwrap().is_empty());
+    let restart = Host::new(
+        Box::new(store),
+        Box::new(disk),
+        Box::new(script.clone()),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    assert!(restart.due(u64::MAX).unwrap().is_empty());
+    assert!(!restart.status().unwrap().accounts[0].auto_sync_enabled);
+    assert!(script.urls.lock().unwrap().is_empty());
+}
+#[test]
+fn held_429_after_deselect_or_disconnect_preserves_quota_without_old_content() {
+    for disconnect in [false, true] {
+        let (tx, entered) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let transport = Arc::new(Held {
+            entered: Mutex::new(Some(tx)),
+            release: Mutex::new(wait),
+            refresh: false,
+            quota: true,
+        });
+        let store = Arc::new(Memory::default());
+        let disk = Arc::new(DiskMemory::default());
+        let h = Host::new(
+            Box::new(store.clone()),
+            Box::new(disk.clone()),
+            Box::new(transport),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        let id = connected(&h, Provider::Google, "one");
+        let worker = h.clone();
+        let target = id.clone();
+        let task = std::thread::spawn(move || worker.sync(&target, 0));
+        entered.recv().unwrap();
+        if disconnect {
+            h.disconnect(&id).unwrap()
+        } else {
+            h.select(&id, &[]).unwrap()
+        }
+        release.send(()).unwrap();
+        assert_eq!(task.join().unwrap(), Err(Error::RateLimited(120)));
+        assert!(h.status().unwrap().events.is_empty());
+        if disconnect {
+            connected(&h, Provider::Google, "one");
+        }
+        assert!(matches!(h.sync(&id, 1), Err(Error::RateLimited(n)) if (120..=121).contains(&n)));
+        let restart = Host::new(
+            Box::new(store),
+            Box::new(disk),
+            Box::new(Script::with(vec![])),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        assert!(
+            matches!(restart.sync(&id, 1), Err(Error::RateLimited(n)) if (120..=121).contains(&n))
+        );
+    }
 }

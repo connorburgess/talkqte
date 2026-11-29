@@ -136,6 +136,7 @@ fn main() {
             "direct_calendar_cancel_connect",
             "direct_calendar_select",
             "direct_calendar_sync",
+            "direct_calendar_set_auto_sync",
             "direct_calendar_disconnect",
             "fireflies_status",
             "fireflies_connect",

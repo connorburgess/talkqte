@@ -113,3 +113,38 @@ Concrete acceptance: connect two fictional accounts, select different calendars,
 verify unselected exclusion, recurrence/DST/all-day/deletion, limit refusal, token
 rotation across restart, denial/cancel/disconnect races and removal of consent.
 Microsoft non-primary updates use complete-window reconciliation, not delta.
+
+## Ongoing sync and quota behavior
+
+The person can enable automatic sync separately for each account with
+`direct_calendar_set_auto_sync(accountId, enabled)`. It is off after sign-in and
+paused on every app restart; calendar selection survives. While explicitly on,
+a Rust worker refreshes due accounts about every five minutes while the app is
+running, including during a live session without touching capture or model scope.
+A suspended machine resumes due work when the worker next runs; no background
+OS service or closed-app sync is installed. Turning it off retires pending results.
+Manual sync remains available and does not silently enable the schedule.
+
+`autoSyncEnabled` and `nextSyncAt` expose that policy to Settings. HTTP429 captures
+Retry-After (seconds or HTTP date; absent header means 60 seconds). A conservative
+provider-wide deadline is saved with account settings, survives disconnect and
+restart, and blocks both manual clicks and scheduled requests until due. Content
+from a retired operation is still rejected; its provider quota observation alone
+can extend the wait. A failed quota persistence is a storage error, with the
+in-memory deadline retained. Storage recovery remains a native acceptance gate.
+
+One operation has a shared maximum of 100 HTTP calls and a two-minute dispatch
+window across token refresh, profile verification, calendar pages, event pages,
+410 reset and original-zone rereads. An already in-flight request remains bounded
+at 30 seconds; a reply after the operation deadline cannot publish new content.
+The 5,000 retained-event ceiling also applies across all selected calendars in
+one account, not 5,000 multiplied by the selection count. Overflow refuses the
+new copy and explicitly marks the previous copy stale.
+
+Microsoft all-day dates are not taken from converted UTC timestamps. The view
+selects original start/end timezones; a bounded read of that exact event requests
+the original zone and verifies identity, unchanged all-day/zone metadata and
+midnight endpoints. The date-only result retains the exclusive end date. A moved,
+deleted or changed response is removed or refused; unknown/custom/header-unsafe
+zones refuse the update. These rereads consume the same operation request/time
+budget. Real service recurrence/DST/zone acceptance remains open.

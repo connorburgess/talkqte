@@ -21,6 +21,8 @@ use std::{
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Disk {
     accounts: Vec<Saved>,
+    #[serde(default)]
+    rate_until: [u64; 2],
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -105,6 +107,8 @@ pub struct AccountStatus {
     pub last_synced_at: Option<u64>,
     pub last_issue: Option<String>,
     pub results_limited: bool,
+    pub auto_sync_enabled: bool,
+    pub next_sync_at: Option<u64>,
 }
 #[derive(Serialize)]
 pub struct ProviderStatus {
@@ -139,11 +143,15 @@ struct Account {
     operation: Option<(u64, Cancel)>,
     access: Option<Tokens>,
     copies: BTreeMap<String, Copy>,
+    auto_sync: bool,
+    next_due: u64,
 }
 struct State {
     accounts: Vec<Account>,
     pending: Option<(u64, Provider, Cancel)>,
     next: u64,
+    connection_floor: u64,
+    rate_until: [u64; 2],
 }
 pub struct Host {
     state: Mutex<State>,
@@ -164,11 +172,13 @@ struct Operation {
     id: u64,
     account: String,
     generation: u64,
+    provider: Provider,
     cancel: Cancel,
 }
 fn disk_of(s: &State) -> Disk {
     Disk {
         accounts: s.accounts.iter().map(|a| a.saved.clone()).collect(),
+        rate_until: s.rate_until,
     }
 }
 fn account_id(p: Provider, subject: &str) -> String {
@@ -237,6 +247,8 @@ impl Host {
                 operation: None,
                 access: None,
                 copies: BTreeMap::new(),
+                auto_sync: false,
+                next_due: 0,
             })
             .collect();
         Ok(Arc::new(Self {
@@ -244,6 +256,8 @@ impl Host {
                 accounts,
                 pending: None,
                 next: 0,
+                connection_floor: 0,
+                rate_until: d.rate_until,
             }),
             credential_gate: Mutex::new(()),
             store,
@@ -292,6 +306,17 @@ impl Host {
                     last_synced_at: a.last_synced,
                     last_issue: a.issue.map(|e| e.message().into()),
                     results_limited: a.issue == Some(Error::Limit),
+                    auto_sync_enabled: a.auto_sync,
+                    next_sync_at: if a.auto_sync
+                        || s.rate_until[provider_index(a.saved.provider)] > 0
+                    {
+                        Some(
+                            a.next_due
+                                .max(s.rate_until[provider_index(a.saved.provider)]),
+                        )
+                    } else {
+                        None
+                    },
                 })
                 .collect(),
             events: s
@@ -344,21 +369,13 @@ impl Host {
             let flow = BrowserFlow::bind(self.registration(op.provider)?)?;
             open(&flow.authorize_url())?;
             let code = flow.wait(&op.cancel)?;
-            let value = flow.exchange(self.transport.as_ref(), &code)?;
+            let transport = oauth::Bounded::new(self.transport.as_ref(), &op.cancel);
+            let value = flow.exchange(&transport, &code)?;
             op.cancel.check()?;
             let tokens = Tokens::parse(value, None, now())?;
-            let (subject, label) = sync::identity(
-                self.transport.as_ref(),
-                op.provider,
-                &tokens.access,
-                &op.cancel,
-            )?;
-            let calendars = sync::calendars(
-                self.transport.as_ref(),
-                op.provider,
-                &tokens.access,
-                &op.cancel,
-            )?;
+            let (subject, label) =
+                sync::identity(&transport, op.provider, &tokens.access, &op.cancel)?;
+            let calendars = sync::calendars(&transport, op.provider, &tokens.access, &op.cancel)?;
             self.finish_connect(&op, &subject, label, calendars, tokens)
         })();
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
@@ -386,6 +403,9 @@ impl Host {
             .as_ref()
             .is_some_and(|(id, p, _)| *id == op.id && *p == op.provider)
         {
+            return Err(Error::Cancelled);
+        }
+        if op.id <= s.connection_floor {
             return Err(Error::Cancelled);
         }
         let id = account_id(op.provider, subject);
@@ -425,6 +445,8 @@ impl Host {
             operation: None,
             access: Some(tokens),
             copies: BTreeMap::new(),
+            auto_sync: false,
+            next_due: 0,
         };
         if let Some(i) = existing {
             s.accounts[i] = account;
@@ -490,7 +512,7 @@ impl Host {
         }
         Ok(())
     }
-    fn begin_sync(&self, id: &str) -> Result<Operation, Error> {
+    fn begin_sync(&self, id: &str, now: u64) -> Result<Operation, Error> {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         let a = s
             .accounts
@@ -498,15 +520,22 @@ impl Host {
             .find(|a| a.saved.id == id && !a.saved.disabled)
             .ok_or(Error::Missing)?;
         self.registration(a.saved.provider)?;
+        let retry = s.rate_until[provider_index(a.saved.provider)];
+        if now < retry {
+            return Err(Error::RateLimited((retry - now).div_ceil(1000)));
+        }
+
         if a.operation.is_some() {
             return Err(Error::Busy);
         }
         let generation = a.generation;
+        let provider = a.saved.provider;
         s.next = s.next.checked_add(1).ok_or(Error::Limit)?;
         let op = Operation {
             id: s.next,
             account: id.into(),
             generation,
+            provider,
             cancel: Cancel::default(),
         };
         let a = current_without_operation(&mut s, id)?;
@@ -516,20 +545,33 @@ impl Host {
         Ok(op)
     }
     pub fn sync(&self, id: &str, now: u64) -> Result<(), Error> {
-        let op = self.begin_sync(id)?;
+        let op = self.begin_sync(id, now)?;
+        let started = std::time::Instant::now();
         let result = self.perform_sync(&op, now);
+        let observed =
+            now.saturating_add(started.elapsed().as_millis().try_into().unwrap_or(u64::MAX));
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let mut quota_storage_failed = false;
+        if let Err(Error::RateLimited(seconds)) = result {
+            let index = provider_index(op.provider);
+            s.rate_until[index] =
+                s.rate_until[index].max(observed.saturating_add(seconds.saturating_mul(1000)));
+            // Quota survives selection retirement and disconnect, without accepting old data.
+            quota_storage_failed = self.disk.save(&disk_of(&s)).is_err();
+        }
         if let Some(a) = s
             .accounts
             .iter_mut()
             .find(|a| a.saved.id == id && a.operation.as_ref().is_some_and(|(n, _)| *n == op.id))
         {
             a.operation = None;
+            a.next_due = now.saturating_add(300_000);
             if a.generation == op.generation {
                 if let Err(error) = result {
                     a.issue = Some(error);
                     a.status = if matches!(error, Error::Authentication | Error::CredentialStore) {
                         a.access = None;
+                        a.auto_sync = false;
                         AccountState::ReconnectRequired
                     } else {
                         AccountState::Stale
@@ -537,9 +579,14 @@ impl Host {
                 }
             }
         }
-        result
+        if quota_storage_failed {
+            Err(Error::Storage)
+        } else {
+            result
+        }
     }
     fn perform_sync(&self, op: &Operation, now: u64) -> Result<(), Error> {
+        let transport = oauth::Bounded::new(self.transport.as_ref(), &op.cancel);
         let (p, mut access, old_calendars, prior) = {
             let mut s = self.state.lock().map_err(|_| Error::Storage)?;
             let a = current(&mut s, op)?;
@@ -564,12 +611,16 @@ impl Host {
                 self.store.get(&op.account)?.ok_or(Error::Authentication)?
             };
             let fresh = super::tokens::refresh(
-                self.transport.as_ref(),
+                &transport,
                 p,
                 &self.registration(p)?.client_id,
                 &refresh,
                 now,
             )?;
+            let (subject, _) = sync::identity(&transport, p, &fresh.access, &op.cancel)?;
+            if account_id(p, &subject) != op.account {
+                return Err(Error::Authentication);
+            }
             let _gate = self
                 .credential_gate
                 .lock()
@@ -583,18 +634,27 @@ impl Host {
             access = Some(fresh);
         }
         let access = access.ok_or(Error::Authentication)?;
-        let mut calendars =
-            sync::calendars(self.transport.as_ref(), p, &access.access, &op.cancel)?;
+        let mut calendars = sync::calendars(&transport, p, &access.access, &op.cancel)?;
         for c in &mut calendars {
             c.selected = old_calendars
                 .iter()
                 .any(|old| old.id == c.id && old.selected)
         }
+        // A complete calendar listing is authoritative access metadata. Retire
+        // removed/unselected copies immediately, even if a later event page fails.
+        {
+            let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+            let a = current(&mut s, op)?;
+            a.copies
+                .retain(|id, _| calendars.iter().any(|c| c.selected && &c.id == id));
+            a.saved.calendars = calendars.clone();
+            self.disk.save(&disk_of(&s))?;
+        }
         let window = sync::Window::at(now)?;
         let mut copies = BTreeMap::new();
         for c in calendars.iter().filter(|c| c.selected) {
             let copy = match sync::events(
-                self.transport.as_ref(),
+                &transport,
                 p,
                 &op.account,
                 &c.id,
@@ -604,7 +664,7 @@ impl Host {
                 &op.cancel,
             ) {
                 Err(Error::ExpiredCursor) => sync::events(
-                    self.transport.as_ref(),
+                    &transport,
                     p,
                     &op.account,
                     &c.id,
@@ -616,6 +676,9 @@ impl Host {
                 r => r,
             }?;
             copies.insert(c.id.clone(), copy);
+            if copies.values().map(|c| c.events.len()).sum::<usize>() > super::MAX_EVENTS {
+                return Err(Error::Limit);
+            }
         }
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         let a = current(&mut s, op)?;
@@ -628,7 +691,54 @@ impl Host {
         a.issue = None;
         Ok(())
     }
+    pub fn set_auto_sync(&self, id: &str, enabled: bool, now: u64) -> Result<(), Error> {
+        let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let a = current_without_operation(&mut s, id)?;
+        a.auto_sync = enabled;
+        a.next_due = now;
+        if !enabled {
+            if let Some((_, cancel)) = &a.operation {
+                cancel.retire();
+            }
+            a.generation = a.generation.checked_add(1).ok_or(Error::Limit)?;
+            a.status = AccountState::Stale;
+        }
+        Ok(())
+    }
+    pub fn due(&self, now: u64) -> Result<Vec<String>, Error> {
+        let s = self.state.lock().map_err(|_| Error::Storage)?;
+        Ok(s.accounts
+            .iter()
+            .filter(|a| {
+                a.auto_sync
+                    && !a.saved.disabled
+                    && a.operation.is_none()
+                    && a.next_due <= now
+                    && s.rate_until[provider_index(a.saved.provider)] <= now
+            })
+            .map(|a| a.saved.id.clone())
+            .collect())
+    }
+    pub fn spawn(host: &Arc<Self>, changed: impl Fn() + Send + 'static) {
+        let weak = Arc::downgrade(host);
+        let _ = std::thread::Builder::new()
+            .name("direct-calendar-sync".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                let Some(host) = weak.upgrade() else { break };
+                let now = now_ms();
+                if let Ok(ids) = host.due(now) {
+                    for id in ids {
+                        let _ = host.sync(&id, now_ms());
+                        changed();
+                    }
+                }
+            });
+    }
     pub fn disconnect(&self, id: &str) -> Result<(), Error> {
+        self.disconnect_notifying(id, || {})
+    }
+    pub fn disconnect_notifying(&self, id: &str, notify: impl FnOnce()) -> Result<(), Error> {
         let (provider, refresh, operation) = {
             let _gate = self
                 .credential_gate
@@ -637,6 +747,11 @@ impl Host {
             let mut s = self.state.lock().map_err(|_| Error::Storage)?;
             s.next = s.next.checked_add(1).ok_or(Error::Limit)?;
             let operation = s.next;
+            s.connection_floor = operation;
+            if let Some((_, _, cancel)) = s.pending.take() {
+                cancel.retire();
+            }
+
             let a = s
                 .accounts
                 .iter_mut()
@@ -670,6 +785,7 @@ impl Host {
             }
             (provider, refresh.ok().flatten(), operation)
         };
+        notify();
         // No credential/state guard through transport. Microsoft has no equivalent
         // narrowly scoped revoke endpoint; broad sign-out permissions are not requested.
         let revoked = if provider == Provider::Google {
@@ -710,4 +826,17 @@ fn current_without_operation<'a>(s: &'a mut State, id: &str) -> Result<&'a mut A
         .iter_mut()
         .find(|a| a.saved.id == id && !a.saved.disabled)
         .ok_or(Error::Missing)
+}
+
+fn provider_index(p: Provider) -> usize {
+    match p {
+        Provider::Google => 0,
+        Provider::Microsoft => 1,
+    }
+}
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis().try_into().unwrap_or(u64::MAX))
+        .unwrap_or(0)
 }

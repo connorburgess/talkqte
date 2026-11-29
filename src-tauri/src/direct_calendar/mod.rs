@@ -58,10 +58,13 @@ pub enum Error {
     Missing,
     ExpiredCursor,
     Revocation,
+    RateLimited(u64),
 }
 impl Error {
     pub fn message(self) -> &'static str {
         match self {
+        Self::Revocation => "The local connection was removed, but Google grant revocation could not be confirmed. Remove TalkQTE access in your Google account if needed.",
+        Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait. Sync is paused until the displayed retry time.",
         Self::Setup => "This build is not configured for this calendar provider yet.",
         Self::Busy => "A calendar operation is still finishing. Try again shortly.",
         Self::Cancelled => "The calendar operation was cancelled or its selection changed.",

@@ -133,6 +133,9 @@ pub fn refresh(
     prior: &str,
     now: u64,
 ) -> Result<Tokens, Error> {
+    if prior.is_empty() || prior.len() > 16_384 || prior.chars().any(char::is_control) {
+        return Err(Error::CredentialStore);
+    }
     let response = t.post(
         p,
         p.token_url(),

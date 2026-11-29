@@ -234,7 +234,7 @@ pub fn events(
                 ("$top", "250"),
                 (
                     "$select",
-                    "id,subject,start,end,isAllDay,isCancelled,onlineMeeting",
+                    "id,subject,start,end,isAllDay,isCancelled,onlineMeeting,originalStartTimeZone,originalEndTimeZone",
                 ),
                 ("startDateTime", window.start.as_str()),
                 ("endDateTime", window.end.as_str()),
@@ -275,16 +275,53 @@ pub fn events(
                 events.remove(&id);
                 continue;
             }
-            let start = time(
-                p,
-                row.get("start").ok_or(Error::Invalid)?,
-                row.get("isAllDay") == Some(&Value::Bool(true)),
-            )?;
-            let end = time(
-                p,
-                row.get("end").ok_or(Error::Invalid)?,
-                row.get("isAllDay") == Some(&Value::Bool(true)),
-            )?;
+            let (start, end) = if p == Provider::Microsoft
+                && row.get("isAllDay") == Some(&Value::Bool(true))
+            {
+                let zone = string(row, "originalStartTimeZone")?;
+                if !super::oauth::valid_zone(zone) || string(row, "originalEndTimeZone")? != zone {
+                    return Err(Error::Invalid);
+                }
+                let mut url = Url::parse("https://graph.microsoft.com/v1.0/me/calendars/")
+                    .map_err(|_| Error::Invalid)?;
+                url.path_segments_mut()
+                    .map_err(|_| Error::Invalid)?
+                    .pop_if_empty()
+                    .push(calendar)
+                    .push("events")
+                    .push(&id);
+                url.query_pairs_mut().append_pair(
+                    "$select",
+                    "id,start,end,isAllDay,isCancelled,originalStartTimeZone,originalEndTimeZone",
+                );
+                cancel.check()?;
+                let original = success(t.get_in_timezone(p, url.as_str(), key, zone)?)?;
+                cancel.check()?;
+                if string(&original, "id")? != id {
+                    return Err(Error::Invalid);
+                }
+                if original.get("isCancelled") == Some(&Value::Bool(true)) {
+                    events.remove(&id);
+                    continue;
+                }
+                if original.get("isAllDay") != Some(&Value::Bool(true))
+                    || string(&original, "originalStartTimeZone")? != zone
+                    || string(&original, "originalEndTimeZone")? != zone
+                {
+                    return Err(Error::Invalid);
+                }
+                let start = original.get("start").ok_or(Error::Invalid)?;
+                let end = original.get("end").ok_or(Error::Invalid)?;
+                if string(start, "timeZone")? != zone || string(end, "timeZone")? != zone {
+                    return Err(Error::Invalid);
+                }
+                (time(p, start, true)?, time(p, end, true)?)
+            } else {
+                (
+                    time(p, row.get("start").ok_or(Error::Invalid)?, false)?,
+                    time(p, row.get("end").ok_or(Error::Invalid)?, false)?,
+                )
+            };
             if !ordered(&start, &end) {
                 return Err(Error::Invalid);
             }
@@ -369,7 +406,7 @@ fn time(p: Provider, v: &Value, all_day: bool) -> Result<EventTime, Error> {
         return Err(Error::Invalid);
     }
     if p == Provider::Microsoft {
-        if v.get("timeZone").and_then(Value::as_str) != Some("UTC") {
+        if !all_day && v.get("timeZone").and_then(Value::as_str) != Some("UTC") {
             return Err(Error::Invalid);
         }
         let d =

@@ -13,10 +13,20 @@ use zeroize::Zeroizing;
 pub struct Response {
     pub status: u16,
     pub body: Value,
+    pub retry_after: Option<u64>,
 }
 /// Test seam receives fictional secrets only. Production endpoints are fixed in Rust.
 pub trait Transport: Send + Sync {
     fn get(&self, provider: Provider, url: &str, bearer: &str) -> Result<Response, Error>;
+    fn get_in_timezone(
+        &self,
+        _provider: Provider,
+        _url: &str,
+        _bearer: &str,
+        _zone: &str,
+    ) -> Result<Response, Error> {
+        Err(Error::Invalid)
+    }
     fn post(
         &self,
         provider: Provider,
@@ -65,6 +75,19 @@ pub fn allowed_api(provider: Provider, value: &str) -> Result<Url, Error> {
 }
 fn response(mut r: ureq::http::Response<ureq::Body>) -> Result<Response, Error> {
     let status = r.status().as_u16();
+    let retry_after = r
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(retry_seconds);
+    if !(200..=299).contains(&status) {
+        return Ok(Response {
+            status,
+            body: Value::Null,
+            retry_after,
+        });
+    }
+
     let s = Zeroizing::new(
         r.body_mut()
             .with_config()
@@ -77,18 +100,118 @@ fn response(mut r: ureq::http::Response<ureq::Body>) -> Result<Response, Error> 
     } else {
         serde_json::from_str(&s).map_err(|_| Error::Invalid)?
     };
-    Ok(Response { status, body })
+    Ok(Response {
+        status,
+        body,
+        retry_after,
+    })
+}
+pub fn retry_seconds(value: &str) -> Option<u64> {
+    if let Ok(n) = value.parse::<u64>() {
+        return Some(n.clamp(1, 31_536_000));
+    }
+    let date = chrono::DateTime::parse_from_rfc2822(value)
+        .ok()?
+        .timestamp();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(
+        u64::try_from(date)
+            .ok()?
+            .saturating_sub(now)
+            .clamp(1, 31_536_000),
+    )
+}
+pub fn valid_zone(zone: &str) -> bool {
+    !zone.is_empty()
+        && zone.len() <= 128
+        && zone.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b' ' | b'/' | b'_' | b'-' | b'+' | b':')
+        })
+        && !zone.starts_with("tzone:")
+}
+fn get_with_zone(p: Provider, url: &str, bearer: &str, zone: &str) -> Result<Response, Error> {
+    allowed_api(p, url)?;
+    if !valid_zone(zone) {
+        return Err(Error::Invalid);
+    }
+    let agent = agent();
+    let mut request = agent
+        .get(url)
+        .header("Authorization", format!("Bearer {bearer}"));
+    if p == Provider::Microsoft {
+        request = request.header("Prefer", format!("outlook.timezone=\"{zone}\""));
+    }
+    response(request.call().map_err(|_| Error::Network)?)
+}
+/// One budget includes refresh, metadata, pagination, reset and original-zone rereads.
+pub struct Bounded<'a> {
+    inner: &'a dyn Transport,
+    cancel: &'a Cancel,
+    deadline: Instant,
+    calls: std::sync::atomic::AtomicUsize,
+}
+impl<'a> Bounded<'a> {
+    pub fn new(inner: &'a dyn Transport, cancel: &'a Cancel) -> Self {
+        Self {
+            inner,
+            cancel,
+            deadline: Instant::now() + Duration::from_secs(120),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+    fn begin(&self) -> Result<(), Error> {
+        self.cancel.check()?;
+        if Instant::now() >= self.deadline
+            || self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 100
+        {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+    fn end(&self, r: Result<Response, Error>) -> Result<Response, Error> {
+        // Quota observations belong to the provider account even if content retired.
+        if r.as_ref().is_ok_and(|r| r.status == 429) {
+            return r;
+        }
+        self.cancel.check()?;
+        if Instant::now() >= self.deadline {
+            return Err(Error::Limit);
+        }
+        r
+    }
+}
+impl Transport for Bounded<'_> {
+    fn get(&self, p: Provider, u: &str, k: &str) -> Result<Response, Error> {
+        self.begin()?;
+        self.end(self.inner.get(p, u, k))
+    }
+    fn get_in_timezone(&self, p: Provider, u: &str, k: &str, z: &str) -> Result<Response, Error> {
+        self.begin()?;
+        self.end(self.inner.get_in_timezone(p, u, k, z))
+    }
+    fn post(&self, p: Provider, u: &str, v: &[(&str, &str)]) -> Result<Response, Error> {
+        self.begin()?;
+        self.end(self.inner.post(p, u, v))
+    }
 }
 impl Transport for Network {
     fn get(&self, p: Provider, url: &str, bearer: &str) -> Result<Response, Error> {
-        allowed_api(p, url)?;
-        let mut request = agent()
-            .get(url)
-            .header("Authorization", format!("Bearer {bearer}"));
-        if p == Provider::Microsoft {
-            request = request.header("Prefer", "outlook.timezone=\"UTC\"");
+        get_with_zone(p, url, bearer, "UTC")
+    }
+    fn get_in_timezone(
+        &self,
+        p: Provider,
+        url: &str,
+        bearer: &str,
+        zone: &str,
+    ) -> Result<Response, Error> {
+        if p != Provider::Microsoft {
+            return Err(Error::Invalid);
         }
-        response(request.call().map_err(|_| Error::Network)?)
+        get_with_zone(p, url, bearer, zone)
     }
     fn post(&self, p: Provider, url: &str, pairs: &[(&str, &str)]) -> Result<Response, Error> {
         if url != p.token_url()
@@ -99,7 +222,7 @@ impl Transport for Network {
         response(
             agent()
                 .post(url)
-                .send_form(pairs)
+                .send_form(pairs.iter().copied())
                 .map_err(|_| Error::Network)?,
         )
     }
@@ -109,7 +232,8 @@ pub fn success(r: Response) -> Result<Value, Error> {
         200..=299 => Ok(r.body),
         401 | 403 => Err(Error::Authentication),
         410 => Err(Error::ExpiredCursor),
-        429 | 500..=599 => Err(Error::Network),
+        429 => Err(Error::RateLimited(r.retry_after.unwrap_or(60))),
+        500..=599 => Err(Error::Network),
         _ => Err(Error::Invalid),
     }
 }
