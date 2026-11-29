@@ -177,6 +177,7 @@ test('Off mode, lab runs, and empty sessions neither auto-save nor show a dock c
 test('Notebook opens the kept meeting on Open and opens confirmation before sending on Write notes', async ({
   page,
 }) => {
+  await page.clock.install({ time: new Date('2026-11-28T10:00:00Z') });
   await openNotebook(page);
   await endLiveSession(page, {
     notes: 'Confirm gate key pickup.',
@@ -214,10 +215,17 @@ test('Notebook opens the kept meeting on Open and opens confirmation before send
   ).toBeUndefined();
 
   // End a second live session so endPrompt is active again, then test Open.
+  await page.clock.setSystemTime(new Date('2026-11-28T10:02:00Z'));
   await endLiveSession(page, {
     notes: 'Confirm gate key pickup.',
   });
-  const second = (await page.evaluate(() => window.historyTest.meetings()))[1];
+  // Saved history is newest-first, so array position does not identify the
+  // session just ended. Distinct fixed-clock titles expose the old false match.
+  const second = (
+    await page.evaluate(() => window.historyTest.meetings())
+  ).find((meeting) => meeting.id !== saved.id)!;
+  expect(second).toBeTruthy();
+  expect(second.title).not.toBe(saved.title);
   await page.evaluate(async () => {
     const session = window.liveTest.session().endPrompt!.session;
     const tauri = (
