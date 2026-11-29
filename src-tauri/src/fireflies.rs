@@ -1,4 +1,4 @@
-//! Read-only Fireflies archive adapter. No app command enables this module yet.
+//! Read-only Fireflies archive adapter, driven by the opt-in fireflies_host.
 //! All requests use the documented GraphQL endpoint, on a worker owned by the
 //! caller. Archive acquisition never grants permission to send context to a model.
 

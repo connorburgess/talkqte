@@ -9,9 +9,10 @@ the other.
 ## Implemented adapter slice
 
 [The Rust adapter](../src-tauri/src/fireflies.rs) implements read-only GraphQL
-account identification, bounded archive pages and individual rechecks. No app
-command or background worker currently enables it. It does not access a keychain,
-configure an account, write to Fireflies, or send anything to a cue provider.
+account identification, bounded archive pages and individual rechecks. The follow-up
+[app-owned host](fireflies-app-sync.md) provides explicit setup, macOS Keychain
+storage and a scoped worker through main-window commands. The adapter itself
+neither writes to Fireflies nor sends anything to a cue provider.
 Its fictional transport tests are in [the adapter suite](../src-tauri/src/fireflies/tests.rs).
 Their execution belongs to the reviewed commit's hosted checks; no account or
 native acceptance is claimed by the source inventory.
@@ -248,9 +249,9 @@ The first acceptance is hosted Rust execution of fictional transport tests for
 scope-bound pagination, full text, unknown dates, quota deadlines, revoked access,
 partial errors, oversize responses, edits and late disconnect, plus the catalog
 bridge's page-overlap deduplication, atomic stop rejection, restart and preservation
-of local summary edits, plus aged-out archive retention without false freshness. Next: exact-snapshot cue selection and a host worker
-that drives the opt-in sync contract. Then finish approved component coverage and the
-designer-owned opt-in/disconnect/retention flow with credential storage.
+of local summary edits, plus aged-out archive retention without false freshness. Next: validate the app-owned worker and finish the designer-owned
+opt-in/disconnect/retention flow, local deletion controls, component coverage and
+separately approved exact-snapshot cue selection.
 
 Before claiming supported continual import: independently authorize and verify
 one account's entitlement/history, source dates and limitations, edited and
@@ -258,6 +259,6 @@ inaccessible records, interrupted backfill, restart/reconnect, quotas, retention
 and removal, without exporting content to a model. Useful cues and native
 accessibility require separate acceptance. No roadmap item closes here.
 
-Documentation review: README and existing import/processing guidance remain
-unchanged because this isolated backend has no ordinary app entry point or new
-runtime data flow. This page records the new source capability and its limits.
+Documentation review: README now identifies the development native integration
+and its missing UI/account acceptance. This guide and the host guide distinguish
+archive acquisition from processing approval and outbound capabilities.
