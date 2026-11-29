@@ -57,6 +57,8 @@ export interface KeptMeeting {
   notes: string;
   cues: KeptCue[];
   meetingNotes?: string;
+  /** Local override; meetingNotes retains the original kept text. */
+  meetingNotesEdit?: string;
   archived?: boolean;
 }
 
@@ -130,6 +132,15 @@ export function keptMeetings(query?: string): Promise<KeptListing> {
 export function openKeptMeeting(id: string) {
   if (!desktop) return browserOnly();
   return invoke<KeptMeeting>('open_kept_meeting', { id });
+}
+
+export function editKeptMeetingNotes(
+  id: string,
+  revision: number,
+  edit: string | null,
+) {
+  if (!desktop) return browserOnly();
+  return invoke<KeptMeeting>('edit_kept_meeting_notes', { id, revision, edit });
 }
 
 export function renameKeptMeeting(id: string, title: string) {

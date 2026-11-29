@@ -41,6 +41,7 @@ export const commands = [
   'open_kept_meeting',
   'rename_kept_meeting',
   'rename_kept_meeting_speaker',
+  'edit_kept_meeting_notes',
   'set_kept_meeting_archived',
   'delete_kept_meeting',
   'delete_all_kept_meetings',
@@ -267,6 +268,8 @@ export function removeAllHistoryContext(): number {
 let sessionKept: { id: string; notes: string; session: number } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let holdEdit = false;
+let releaseEdit: (() => void) | null = null;
 let unreadable = 0;
 let pendingExport: string | null = null;
 const exported: string[] = [];
@@ -274,7 +277,7 @@ let cancelNextExport = false;
 let pendingContext: ContextItem[] | null = null;
 
 function toContextItem(meeting: KeptMeeting): ContextItem | null {
-  const mn = meeting.meetingNotes?.trim() || '';
+  const mn = (meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim() || '';
   const n = meeting.notes.trim();
   const excerpt =
     mn && n ? `Meeting notes:\n${mn}\n\nYour notes:\n${n}` : mn || n;
@@ -689,7 +692,7 @@ export function command(
             meeting.title,
             meeting.folder ?? '',
             meeting.notes,
-            meeting.meetingNotes ?? '',
+            meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '',
             ...Object.values(meeting.speakerNames ?? {}),
             ...meeting.transcript.map((line) => line.text),
             ...meeting.cues.flatMap((cue) => [cue.question, cue.evidence]),
@@ -711,6 +714,43 @@ export function command(
         (item) => item.id === (args as { id: string }).id,
       );
       if (!meeting) throw 'That meeting is no longer kept.';
+      return structuredClone(meeting);
+    }
+    case 'edit_kept_meeting_notes': {
+      if (holdEdit) {
+        holdEdit = false;
+        return new Promise((resolve, reject) => {
+          releaseEdit = () => {
+            try {
+              resolve(command(name, args, current, session));
+            } catch (error) {
+              reject(error);
+            }
+          };
+        });
+      }
+      const { id, revision, edit } = args as {
+        id: string;
+        revision: number;
+        edit: string | null;
+      };
+      const meeting = meetings.find((item) => item.id === id);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.revision !== revision)
+        throw 'This meeting changed. Reopen it before saving your edit.';
+      if (meeting.meetingNotes === undefined)
+        throw 'No kept meeting notes to edit.';
+      if (
+        edit !== null &&
+        (!edit.trim() ||
+          [...edit].length > 40_000 ||
+          /[\p{Cc}]/u.test(edit.replace(/[\r\n\t]/g, '')))
+      )
+        throw 'Use 1 to 40,000 characters of meeting notes.';
+      if (edit === null) delete meeting.meetingNotesEdit;
+      else meeting.meetingNotesEdit = edit;
+      meeting.revision += 1;
+      pendingExport = null;
       return structuredClone(meeting);
     }
     case 'rename_kept_meeting': {
@@ -949,7 +989,7 @@ export function command(
         meeting.notes.trim() ? meeting.notes : 'None.',
       ];
       if (meeting.meetingNotes !== undefined) {
-        lines.push('', meeting.meetingNotes);
+        lines.push('', meeting.meetingNotesEdit ?? meeting.meetingNotes);
       }
       lines.push('', '## Cues shown', '');
       if (meeting.cues.length === 0) {
@@ -1034,6 +1074,8 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      holdNextEdit: () => void;
+      releaseEdit: () => void;
       cancelNextExport: () => void;
     };
   }
@@ -1041,6 +1083,14 @@ declare global {
 
 window.historyTest = {
   calls,
+  holdNextEdit: () => {
+    holdEdit = true;
+  },
+  releaseEdit: () => {
+    const release = releaseEdit;
+    releaseEdit = null;
+    release?.();
+  },
   meetings: () => structuredClone(meetings),
   folders: () => [...folders],
   exports: () => [...exported],

@@ -8,6 +8,37 @@ The live capture panel explains transcript saving independently of whether a cue
 
 This is about the meeting transcript, not questions sent to Ask or model answers. The separate [live Ask change](https://github.com/connorburgess/talkqte/pull/476) keeps its Q&A in session memory and excludes it from saved meetings. That feature is not introduced by this disclosure correction.
 
+### Local saved-summary edits
+
+In a saved meeting with kept meeting notes, **Edit meeting notes** opens a local editor.
+**Save edit** stores a separate override; **Cancel edit** discards typing. The original
+kept text remains in **Original kept notes**. That text may already include edits made
+before Keep; it is not claimed to be the unedited provider response. **Revert edit…**
+asks inline before restoring it. Nothing in this workflow calls a provider, regenerates
+notes, changes transcript lines or validates edited claims as transcript evidence.
+
+Each Save/Revert compares the exact saved ID and revision under the Rust store lock.
+A concurrent change or deletion refuses the write. Successful changes advance revision,
+withdraw pending saved Ask work and clear its displayed chat/citations. Export, search
+and a later Prior context import use the effective edited notes; existing import bounds
+and explicit sharing approvals still apply. Once edited, the original kept notes remain
+protected even after Revert and a later linked notebook update; other notebook content
+can still update. Regeneration/replacement is a separate, unimplemented workflow.
+
+Edits allow 1–40,000 Unicode scalar values, including tabs, carriage returns and newlines;
+other control characters are refused. Full serialized meeting files retain the 16 MiB cap.
+Both replacement files are prepared/flushed before either commits. These file renames
+are not a crash-atomic transaction: if the meeting file commits but the index rename
+fails, the error explicitly asks you to reopen and check before retrying. Ordinary save
+failures preserve the editor draft; copy it before reopening. Navigation discards unsaved
+typing, and late callbacks cannot replace the newly opened meeting. Local storage remains
+unencrypted. Optional edit metadata is backward readable here; downgrading to an older
+app that does not understand edits is not a preservation guarantee.
+
+Acceptance: fictional revision/deletion/write-failure/revert/Unicode/pending-Ask regressions
+and Chromium/WebKit editing journeys. Native filesystem failure/recovery and assistive
+technology checks remain release gates; no model usefulness or billing claim follows.
+
 ## Keeping a meeting
 
 By default, non-empty live sessions save automatically into local **Meetings** history when they stop, with a floating dock card to review, write cited notes, open, or delete right away. Lab runs never read, write, or auto-save to kept meetings.
@@ -16,7 +47,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 - **Ask each time (`ask`).** Under **Settings → Meetings → After a live session ends**, choosing **Ask each time** holds writes until chosen: the floating companion shows **`Meeting ended`** with **Keep meeting** (briefly confirming **`Kept`**), **Write notes**, and **Dismiss**, while Notebook shows **Save this meeting?** below meeting notes with an editable **Title** and optional **Include application name (…)** checkbox. **Not this one**, **Dismiss**, quitting, or starting another session stores nothing.
 - **Don’t save (`off`).** Neither auto-saves nor shows a post-session dock card or notebook offer. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - Once saved (whether auto-saved or manually saved), notes typed afterwards, meeting notes kept afterwards, or echo answers change nothing on disk until the person chooses **Update saved meeting**, which appears only when the session differs from what was saved. A new session ends that link: a saved meeting is only ever updated from the session it came from.
-- **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting read-only (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them` and echo labels), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog.
+- **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them` and echo labels), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog.
 - **Prior context (`Auto` selection & `Choose kept meetings`).** When **Settings → Meetings → Auto-select relevant past meetings as prior context** is on (default; never enabled or read/written in lab runs), TalkQTE pre-selects up to 3 non-archived kept meetings that hold kept meeting notes or user notes (`suggest_prior_context` in `src-tauri/src/meeting_history.rs`), ranking by keyword overlap with Focus and session title first and falling back to most recent. Auto-selected items appear in **Prior context** labelled `Auto` with **Remove** (stays removed for that session) and **Archive** (permanently excluded from auto-selection until unarchived). **Choose kept meetings** still lets the person manually pick any kept meeting's notes (`HistorySource`). In both cases, only kept meeting notes and user notes (bounded to 2,000 characters, never transcripts, cues, or application names) enter memory and appear in the session's processing review only if explicitly ticked (`prior:history:<id>`).
 - The export review's **Include transcript and shown cues** is unchanged: it only decides whether that one Markdown export includes the transcript and cues.
 

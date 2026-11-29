@@ -152,6 +152,7 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-open-kept-meeting",
         "allow-rename-kept-meeting",
         "allow-rename-kept-meeting-speaker",
+        "allow-edit-kept-meeting-notes",
         "allow-set-kept-meeting-archived",
         "allow-set-auto-prior-context",
         "allow-delete-kept-meeting",

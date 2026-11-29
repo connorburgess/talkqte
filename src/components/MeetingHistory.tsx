@@ -40,6 +40,7 @@ import {
   type KeptSummary,
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
+import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SpeakerChip } from './SpeakerChip';
 import {
@@ -736,13 +737,25 @@ export function MeetingHistory({
         </section>
 
         {selected.meetingNotes !== undefined && (
-          <section
-            className="history-section"
-            aria-labelledby={`${id}-meeting-notes-heading`}
-          >
-            <h2 id={`${id}-meeting-notes-heading`}>Meeting notes</h2>
-            <pre className="history-text">{selected.meetingNotes}</pre>
-          </section>
+          <SavedMeetingNotes
+            key={`${selected.id}:${selected.revision}`}
+            meeting={selected}
+            onSaved={(updated) => {
+              setSelected((current) =>
+                current?.id === updated.id &&
+                current.revision + 1 === updated.revision
+                  ? updated
+                  : current,
+              );
+              setNotice('Meeting notes saved locally.');
+              void loadList(query);
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLElement>('.saved-meeting-notes h2')
+                  ?.focus(),
+              );
+            }}
+          />
         )}
 
         <section

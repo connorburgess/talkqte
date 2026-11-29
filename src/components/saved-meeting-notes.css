@@ -1,0 +1,41 @@
+.saved-meeting-notes {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.saved-meeting-notes textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 240px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.6;
+}
+.saved-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.saved-notes-actions button {
+  min-height: 44px;
+}
+.saved-notes-error,
+.saved-notes-revert {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  overflow-wrap: anywhere;
+}
+.saved-notes-error {
+  color: var(--danger);
+}
+.saved-meeting-notes summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}

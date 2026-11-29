@@ -289,6 +289,27 @@ pub(crate) async fn open_kept_meeting(
         .map_err(message)
 }
 
+/// Explicit local-only edit, scoped to the revision the person reviewed.
+#[tauri::command]
+pub(crate) async fn edit_kept_meeting_notes(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    revision: u64,
+    edit: Option<String>,
+) -> Result<Meeting, String> {
+    main_only(&window)?;
+    let result = blocking(&app, move |store| {
+        store.edit_meeting_notes(&id, revision, edit)
+    })
+    .await?;
+    // Any prepared export is stale even after an ambiguous index-commit failure.
+    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+        keeping.export = None;
+    }
+    result.map_err(message)
+}
+
 #[tauri::command]
 pub(crate) async fn rename_kept_meeting(
     window: tauri::WebviewWindow,
