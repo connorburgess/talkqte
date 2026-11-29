@@ -56,6 +56,8 @@ import {
   type GroupableLine,
 } from './lib/transcriptTurns';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
+import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
+import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { BuildVersion } from './components/BuildVersion';
@@ -1023,15 +1025,25 @@ function Notebook() {
   const [view, setView] = useState<'notebook' | 'meetings' | 'settings'>(
     'notebook',
   );
+  const [meetingsTab, setMeetingsTab] = useState<'saved' | 'imported'>('saved');
   const [settingsSection, setSettingsSection] = useState<
-    'providers' | 'cues' | 'capture' | 'meetings' | 'privacy'
+    'providers' | 'cues' | 'capture' | 'meetings' | 'integrations' | 'privacy'
   >('providers');
   const openSettingsSection = (
     section:
-      'providers' | 'cues' | 'capture' | 'meetings' | 'privacy' = 'providers',
+      | 'providers'
+      | 'cues'
+      | 'capture'
+      | 'meetings'
+      | 'integrations'
+      | 'privacy' = 'providers',
   ) => {
     setSettingsSection(section);
     setView('settings');
+  };
+  const openImportedContext = () => {
+    setMeetingsTab('imported');
+    setView('meetings');
   };
   const openCalendarSettingsSection = () => {
     openSettingsSection('capture');
@@ -1060,6 +1072,8 @@ function Notebook() {
           setView('settings');
         }
       } else if (hash === '#settings-meetings') setSettingsSection('meetings');
+      else if (hash === '#settings-integrations')
+        setSettingsSection('integrations');
       else if (hash === '#settings-privacy') setSettingsSection('privacy');
     };
     applyHash();
@@ -3567,7 +3581,11 @@ function Notebook() {
                   onError={setError}
                   onNotice={setNotice}
                   onGranola={granolaChanged}
-                  onOpenMeetings={() => setView('meetings')}
+                  onOpenMeetings={() => {
+                    setMeetingsTab('saved');
+                    setView('meetings');
+                  }}
+                  onOpenImportedContext={openImportedContext}
                   onOpenSettings={() => openSettingsSection('meetings')}
                 />
               </div>
@@ -3589,10 +3607,35 @@ function Notebook() {
 
         {view === 'meetings' && (
           <div className="secondary-page history-page">
-            <MeetingHistory
-              refreshKey={historyRevision}
-              openRequest={openMeetingRequest}
-            />
+            <nav className="ci-subtabs" aria-label="Meetings views">
+              <button
+                type="button"
+                className={`ci-subtab${meetingsTab === 'saved' ? ' is-active' : ''}`}
+                aria-current={meetingsTab === 'saved' ? 'page' : undefined}
+                onClick={() => setMeetingsTab('saved')}
+              >
+                Saved meetings
+              </button>
+              <button
+                type="button"
+                className={`ci-subtab${meetingsTab === 'imported' ? ' is-active' : ''}`}
+                aria-current={meetingsTab === 'imported' ? 'page' : undefined}
+                onClick={() => setMeetingsTab('imported')}
+              >
+                Imported context
+              </button>
+            </nav>
+            <hr className="ci-rule" />
+            {meetingsTab === 'saved' ? (
+              <MeetingHistory
+                refreshKey={historyRevision}
+                openRequest={openMeetingRequest}
+              />
+            ) : (
+              <ImportedContextView
+                onOpenIntegrations={() => openSettingsSection('integrations')}
+              />
+            )}
           </div>
         )}
 
@@ -3607,6 +3650,7 @@ function Notebook() {
                     ['cues', 'Cues & companion'],
                     ['capture', 'Capture & prompts'],
                     ['meetings', 'Meetings & storage'],
+                    ['integrations', 'Integrations'],
                     ['privacy', 'Privacy & setup'],
                   ] as const
                 ).map(([sectionId, label]) => (
@@ -3944,6 +3988,23 @@ function Notebook() {
                   }
                   setSettingsEpoch((epoch) => epoch + 1);
                 }}
+              />
+            </div>
+
+            <div
+              className="settings-group"
+              id="settings-integrations"
+              hidden={settingsSection !== 'integrations'}
+            >
+              <h2
+                id="settings-group-integrations"
+                className="settings-group-heading"
+              >
+                Integrations
+              </h2>
+              <IntegrationsSettingsSection
+                key={`integrations-${settingsEpoch}`}
+                onOpenImportedContext={openImportedContext}
               />
             </div>
 

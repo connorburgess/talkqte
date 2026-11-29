@@ -1,0 +1,2052 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Granola &amp; Fireflies Context Integrations · TalkQTE Direction C Specimens</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: var(--space-24) var(--space-16) var(--space-48);
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .spec-page {
+        max-width: 1060px;
+        margin: 0 auto;
+        display: grid;
+        gap: var(--space-48);
+      }
+
+      .spec-header {
+        display: grid;
+        gap: var(--space-12);
+      }
+
+      .spec-title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-8) var(--space-16);
+      }
+
+      .spec-header h1 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: -0.025em;
+        color: var(--ink);
+      }
+
+      .spec-lead {
+        margin: 0;
+        max-width: 74ch;
+        font-size: 15px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+
+      .spec-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-8);
+        padding-top: var(--space-4);
+      }
+
+      .spec-nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 36px;
+        padding: 4px 10px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+      }
+
+      .spec-nav a:hover {
+        background: var(--hover);
+        border-color: var(--border);
+      }
+
+      .spec-nav a:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .spec-rule {
+        border: 0;
+        height: 1px;
+        background: var(--line);
+        margin: 0;
+      }
+
+      .spec-section {
+        display: grid;
+        gap: var(--space-24);
+        min-width: 0;
+      }
+
+      .spec-section-head {
+        display: grid;
+        gap: var(--space-8);
+      }
+
+      .spec-heading-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-8) var(--space-12);
+      }
+
+      .spec-section h2 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.28;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+      }
+
+      .spec-section h3 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.3;
+        letter-spacing: -0.015em;
+        color: var(--ink);
+      }
+
+      .spec-copy {
+        margin: 0;
+        max-width: 74ch;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+
+      /* Maturity & semantic status chips (all-round uniform borders only) */
+      .ci-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        line-height: 1.35;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+
+      .ci-chip-amber {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+        color: var(--accent-ink);
+      }
+
+      .ci-chip-band {
+        border-color: var(--line);
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      .ci-chip-danger {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .ci-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 1px;
+        background: currentColor;
+        flex: none;
+      }
+
+      /* Three-tier architecture strip */
+      .tier-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--space-12);
+      }
+
+      @media (max-width: 820px) {
+        .tier-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .tier-box {
+        display: grid;
+        gap: var(--space-8);
+        align-content: start;
+        padding: var(--space-16);
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        min-width: 0;
+      }
+
+      .tier-box.is-boundary {
+        background: var(--cue-asked-surface);
+        border-color: var(--accent-ink);
+      }
+
+      .tier-box p {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      .tier-box strong {
+        color: var(--ink);
+      }
+
+      /* Framed specimen container (uniform 1px neutral border) */
+      .spec-frame {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        min-width: 0;
+      }
+
+      @media (max-width: 520px) {
+        .spec-frame {
+          padding: var(--space-16);
+        }
+      }
+
+      .spec-frame-caption {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+      }
+
+      .spec-frame-caption h3 {
+        font-size: 15px;
+      }
+
+      /* Provider integration row */
+      .ci-provider {
+        display: grid;
+        gap: var(--space-12);
+        padding: var(--space-16);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        min-width: 0;
+      }
+
+      .ci-provider-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8) var(--space-12);
+      }
+
+      .ci-provider-title {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-8);
+        min-width: 0;
+      }
+
+      .ci-provider-title h3,
+      .ci-provider-title h4 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--ink);
+      }
+
+      .ci-meta-line {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+      }
+
+      .ci-meta-line strong {
+        color: var(--ink);
+        font-weight: 500;
+      }
+
+      .ci-note {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: var(--muted);
+        max-width: 74ch;
+      }
+
+      .ci-banner {
+        display: grid;
+        gap: 6px;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--ink);
+      }
+
+      .ci-banner.is-amber {
+        background: var(--cue-asked-surface);
+        border-color: var(--accent-ink);
+      }
+
+      .ci-banner.is-danger {
+        background: var(--danger-surface);
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+
+      .ci-banner p {
+        margin: 0;
+      }
+
+      .ci-banner-title {
+        font-weight: 600;
+        color: inherit;
+      }
+
+      .ci-coverage-list {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 4px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      .ci-banner.is-danger .ci-coverage-list {
+        color: var(--danger);
+      }
+
+      .ci-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-8);
+      }
+
+      .ci-field-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-12);
+      }
+
+      @media (max-width: 680px) {
+        .ci-field-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .ci-field {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .ci-field label {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .ci-field input,
+      .ci-field select,
+      .ci-field textarea {
+        min-height: 44px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 14px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+
+      .ci-field textarea {
+        min-height: 96px;
+        line-height: 1.55;
+        resize: vertical;
+      }
+
+      .ci-field input.is-mono {
+        font-family: var(--font-mono);
+        font-size: 13px;
+      }
+
+      .ci-field .ci-help {
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .ci-toggle-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-12);
+        padding: 12px 14px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+      }
+
+      .ci-toggle-copy {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+        flex: 1 1 260px;
+      }
+
+      .ci-toggle-copy strong {
+        font-size: 14px;
+        color: var(--ink);
+      }
+
+      .ci-toggle-copy span {
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+
+      .ci-progress-track {
+        height: 4px;
+        background: var(--line);
+        border-radius: 1px;
+        overflow: hidden;
+      }
+
+      .ci-progress-fill {
+        height: 100%;
+        background: var(--accent-ink);
+      }
+
+      .ci-danger-btn {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+
+      /* Context Library specimen */
+      .lib-shell {
+        display: grid;
+        gap: var(--space-16);
+      }
+
+      .lib-controls {
+        display: grid;
+        gap: var(--space-12);
+        padding: var(--space-16);
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+      }
+
+      .lib-search-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-8);
+        align-items: center;
+      }
+
+      .lib-search-input {
+        flex: 1 1 240px;
+        min-height: 44px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 14px;
+      }
+
+      .lib-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-8) var(--space-12);
+        align-items: center;
+      }
+
+      .lib-filter-row select,
+      .lib-filter-row input[type='date'] {
+        min-height: 40px;
+        padding: 6px 10px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 13px;
+      }
+
+      .lib-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--ink);
+      }
+
+      .lib-check input {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--ink);
+      }
+
+      .lib-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: var(--space-12);
+      }
+
+      .lib-item {
+        display: grid;
+        gap: var(--space-8);
+        padding: var(--space-16);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        min-width: 0;
+      }
+
+      .lib-item.is-selected {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+      }
+
+      .lib-item.is-unavailable {
+        background: var(--band);
+      }
+
+      .lib-item-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-8);
+      }
+
+      .lib-item-title {
+        font-size: 15.5px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .lib-dates {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+      }
+
+      .lib-dates .is-primary-date {
+        color: var(--ink);
+        font-weight: 500;
+      }
+
+      .lib-dates .is-unknown-date {
+        color: var(--accent-ink);
+        font-weight: 500;
+      }
+
+      .lib-components {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .lib-snippet {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      /* Detail inspector & summary diff */
+      .lib-detail {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        background: var(--paper);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-panel);
+        min-width: 0;
+      }
+
+      .ci-dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: minmax(170px, 220px) minmax(0, 1fr);
+        gap: 8px 16px;
+        padding: 12px 14px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+      }
+
+      @media (max-width: 620px) {
+        .ci-dl {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 4px;
+        }
+      }
+
+      .ci-dl dt {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .ci-dl dd {
+        margin: 0;
+        font-size: 13.5px;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink);
+      }
+
+      .ci-component-block {
+        display: grid;
+        gap: 8px;
+        padding: 14px 16px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        min-width: 0;
+      }
+
+      .ci-component-block.is-draft {
+        background: var(--cue-asked-surface);
+        border-color: var(--accent-ink);
+      }
+
+      .ci-component-block p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--ink);
+      }
+
+      .ci-citation {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--accent-ink);
+      }
+
+      .ci-payload-preview {
+        margin: 0;
+        padding: 12px 14px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        line-height: 1.55;
+        color: var(--ink);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      /* Embedded vendor cues concept */
+      .embed-grid,
+      .spec-two-col {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-16);
+      }
+
+      @media (max-width: 820px) {
+        .embed-grid,
+        .spec-two-col {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .host-mock {
+        display: grid;
+        gap: var(--space-12);
+        padding: var(--space-16);
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        align-content: start;
+      }
+
+      .host-chrome {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+        padding: 8px 12px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        font-size: 13px;
+      }
+
+      .host-canvas {
+        display: grid;
+        gap: var(--space-12);
+        padding: var(--space-16);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+      }
+
+      .host-note-lines {
+        display: grid;
+        gap: 6px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      .host-note-lines strong {
+        color: var(--ink);
+      }
+
+      /* Direction C Cue inside conceptual host slot */
+      .embed-cue {
+        display: grid;
+        gap: 10px;
+        padding: 14px 16px;
+        background: var(--cue-surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-question);
+      }
+
+      .embed-cue.is-asked {
+        background: var(--cue-asked-surface);
+        border: 1.5px solid var(--accent-ink);
+      }
+
+      .embed-cue-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+      }
+
+      .embed-cue-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--accent-ink);
+      }
+
+      .embed-cue-text {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1.32;
+        letter-spacing: -0.015em;
+        color: var(--ink);
+      }
+
+      .embed-cue-timeline {
+        height: 3px;
+        background: var(--line);
+        border-radius: 1px;
+        overflow: hidden;
+      }
+
+      .embed-cue-timeline > span {
+        display: block;
+        height: 100%;
+        width: 62%;
+        background: var(--cue-fill);
+      }
+
+      .embed-cue-source {
+        display: grid;
+        gap: 4px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .embed-cue-prov {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .embed-ephemeral-note {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--muted);
+        padding: 6px 10px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+      }
+
+      .gate-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+      }
+
+      .gate-table th,
+      .gate-table td {
+        text-align: left;
+        vertical-align: top;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        line-height: 1.45;
+      }
+
+      .gate-table th {
+        background: var(--band);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      button.primary-button,
+      button.secondary-button {
+        min-height: 44px;
+      }
+
+      .table-scroll {
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="spec-page">
+      <header class="spec-header">
+        <div class="spec-title-row">
+          <h1>Granola &amp; Fireflies Context Integrations</h1>
+          <span class="ci-chip ci-chip-amber">
+            <span class="ci-dot" aria-hidden="true"></span>
+            Designed, not built · Direction C
+          </span>
+        </div>
+        <p class="spec-lead">
+          Rendered fictional specimens covering two distinct integration
+          directions: (1) continual deduplicated inbound context importing from
+          Granola and Fireflies with full-transcript priority, separated
+          timestamps, and editable/regenerated summaries, and (2) outbound
+          selected-cue sharing into vendor knowledge bases plus separate
+          unverified embedded live display. All names, meetings, and counts are
+          fictional; first backend catalog slice has no production command or
+          scheduler activation yet.
+        </p>
+        <nav class="spec-nav" aria-label="Specimen sections">
+          <a href="#boundaries">Data boundaries</a>
+          <a href="#connect-scope">Connect &amp; scope</a>
+          <a href="#sync-coverage">Sync, 30-day window &amp; transcripts</a>
+          <a href="#recovery">Errors &amp; rate limits</a>
+          <a href="#disconnect-delete">Disconnect vs delete</a>
+          <a href="#context-library">Canonical library &amp; dates</a>
+          <a href="#summary-editor">Editable &amp; regenerated summaries</a>
+          <a href="#outbound-kb">Outbound cues to knowledge base</a>
+          <a href="#embedded-cues">Embedded live cues (unverified)</a>
+        </nav>
+      </header>
+
+      <hr class="spec-rule" />
+
+      <!-- 1. THREE-TIER BOUNDARY -->
+      <section id="boundaries" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Separation of Local Archive, Session Context, Model Processing, and Outbound</h2>
+            <span class="ci-chip ci-chip-band">Contract invariant</span>
+          </div>
+          <p class="spec-copy">
+            Continual syncing builds a deduplicated local archive on this Mac so
+            full transcripts and summaries are dated and searchable. Inbound
+            import never claims complete history beyond provider limits, never
+            approves sending the archive to a cue model, and never implies
+            two-way writeback.
+          </p>
+        </div>
+
+        <div class="tier-grid">
+          <article class="tier-box">
+            <h3>1. Local context archive</h3>
+            <p>
+              <strong>One canonical record per (provider, accountId, workspaceId, accessScope, sourceId)</strong>
+              holding separate <em>Full transcript</em>, <em>Summary</em>, and
+              <em>Private notes</em> components. Local edits and regenerated
+              summaries stay on this Mac only.
+            </p>
+            <p>
+              <strong>Never sent to any cue model automatically.</strong>
+            </p>
+          </article>
+
+          <article class="tier-box">
+            <h3>2. Session Prior context</h3>
+            <p>
+              Small bounded selection attached to the active meeting. Items
+              reported unavailable by the provider stay in the archive for
+              reference but are ineligible for Prior context or cues.
+            </p>
+            <p>
+              <strong>Bounded session memory; excludes raw archive bulk.</strong>
+            </p>
+          </article>
+
+          <article class="tier-box is-boundary">
+            <h3>3. External model &amp; outbound gates</h3>
+            <p>
+              Sending prior notes to Anthropic, OpenAI, or Gemini requires the
+              existing separate <strong>Cue processing → Review processing</strong>
+              exact-snapshot approval. Sending selected cues to Granola or
+              Fireflies is a separate explicitly reviewed outbound action.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 2. CONNECT, AUTH & SCOPE -->
+      <section id="connect-scope" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Connect, Auth, Window, and Scope</h2>
+            <span class="ci-chip ci-chip-amber">Designed, not built · Backend activation pending</span>
+          </div>
+          <p class="spec-copy">
+            Each provider discloses its auth mechanism, binding identity, access
+            scope, history window, and transcript entitlement separately before
+            connecting.
+          </p>
+        </div>
+
+        <div class="spec-frame">
+          <div class="spec-frame-caption">
+            <h3>Not connected · Granola OAuth MCP &amp; Fireflies GraphQL API key</h3>
+            <span class="ci-chip">backendActivated: false</span>
+          </div>
+
+          <!-- Granola -->
+          <article class="ci-provider" aria-label="Granola not connected">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h4>Granola</h4>
+                <span class="ci-chip">Not connected</span>
+                <span class="ci-chip ci-chip-band">OAuth 2.0 · MCP</span>
+              </div>
+              <button class="secondary-button" type="button" disabled>
+                Connect Granola (pending activation)
+              </button>
+            </div>
+            <p class="ci-note">
+              Browser OAuth 2.0 PKCE sign-in to <code>mcp.granola.ai</code>,
+              bound to your verified active workspace. Time window and
+              transcript entitlement are tracked separately: Basic covers the
+              <strong>last 30 days</strong> of personal and public notes and
+              summaries, with <strong>transcripts excluded</strong>. Paid plans
+              may expose longer history and full transcripts. TalkQTE never
+              initiates a plan upgrade.
+            </p>
+            <div class="ci-banner is-amber" role="note">
+              <p class="ci-banner-title">
+                Official Granola CSV export (manual route · importer not built)
+              </p>
+              <p>
+                Granola’s own account export emails a CSV of your summarized,
+                non-deleted notes and transcripts across full history (even on
+                Basic &gt;30 days; once per 24h; link valid 24h; Enterprise
+                admin-controlled). Because no stable CSV ID/column schema is
+                verified yet, a TalkQTE CSV importer is
+                <strong>Designed, not built</strong> and cannot yet claim
+                deduplication against MCP sync.
+              </p>
+            </div>
+          </article>
+
+          <!-- Fireflies -->
+          <article class="ci-provider" aria-label="Fireflies API key setup">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h4>Fireflies</h4>
+                <span class="ci-chip">Not connected</span>
+                <span class="ci-chip ci-chip-band">GraphQL API key</span>
+              </div>
+            </div>
+            <p class="ci-note">
+              Uses your personal Fireflies API key (Bearer token), bound to key
+              owner <code>user_id</code>. No stable team/workspace ID is
+              verified in the reviewed schema, so scope is explicitly your
+              <strong>account API view</strong>—never implicitly team-wide.
+            </p>
+            <div class="ci-field-grid">
+              <div class="ci-field">
+                <label for="spec-ff-key">Fireflies API key</label>
+                <input
+                  id="spec-ff-key"
+                  class="is-mono"
+                  type="password"
+                  value="ff_fictional_key_not_real_0000"
+                  readonly
+                />
+                <span class="ci-help">
+                  First backend slice retains keys in zeroized process memory
+                  only; OS Keychain persistence is designed, not built.
+                </span>
+              </div>
+              <div class="ci-field">
+                <label for="spec-ff-scope">Account API view &amp; creation window</label>
+                <select id="spec-ff-scope" disabled>
+                  <option selected>Owned meetings · Records created in last 30 days</option>
+                  <option>All accessible meetings · Records created in last 30 days</option>
+                  <option>Owned meetings · All available creation dates</option>
+                  <option>All accessible meetings · All available creation dates</option>
+                </select>
+                <span class="ci-help">
+                  Access scope and window (e.g.
+                  <code>ownedMeetings:last30CreationDays</code>) are part of
+                  entry identity so scopes never widen silently.
+                </span>
+              </div>
+            </div>
+            <div class="ci-banner">
+              <p class="ci-banner-title">Fireflies coverage, dating, and window caveats</p>
+              <ul class="ci-coverage-list">
+                <li>
+                  <strong>Reads structured components:</strong>
+                  <code>transcriptJson</code> (full sentences with timing &amp;
+                  speaker), <code>summaryJson</code> (overview, notes, action
+                  items, keywords), <code>speakersJson</code>,
+                  <code>meetingInfoJson</code>, and
+                  <code>providerDateString</code>—explicitly decoded and
+                  validated before display.
+                </li>
+                <li>
+                  <strong>Omitted in first slice:</strong> no
+                  <code>privateNotes</code> field exists; AI App outputs, custom
+                  summary sections, media, and live recordings are excluded.
+                </li>
+                <li>
+                  <strong>Window &amp; dating honesty:</strong> Fireflies’
+                  <code>date</code> is transcript creation time, not meeting
+                  start (meeting date/timezone stay <em>Unknown</em>). The
+                  30-day window is labeled
+                  <strong>“Records created in last 30 days”</strong>—never
+                  “Meetings in last 30 days”—because old uploaded recordings can
+                  qualify while previously retained older rows are never deleted
+                  as the window moves.
+                </li>
+              </ul>
+            </div>
+            <div class="ci-actions">
+              <button class="primary-button" type="button" disabled>
+                Verify &amp; connect Fireflies (pending activation)
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 3. OPT-IN SYNC, WINDOW, TRANSCRIPT PRIORITY & DEDUP -->
+      <section id="sync-coverage" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Opt-In Continual Sync, Backfill Progress, and Deduplicated Updates</h2>
+            <span class="ci-chip ci-chip-amber">Designed, not built · Opt-in &amp; stoppable</span>
+          </div>
+          <p class="spec-copy">
+            Automatic syncing is off by default, visible while running, and
+            pausable or stoppable immediately. Repeated or overlapping scans
+            never create duplicate meetings, and distinguish newly imported vs
+            updated vs unchanged entries alongside explicit time-window and
+            transcript entitlement disclosures.
+          </p>
+        </div>
+
+        <div class="spec-frame">
+          <div class="spec-frame-caption">
+            <h3>Active backfill (`fetching`), ready partial coverage (`ready`), and paused (`paused`)</h3>
+            <span class="ci-chip ci-chip-band">Never duplicates · Preserves transcripts</span>
+          </div>
+
+          <!-- Granola Basic ready -->
+          <article class="ci-provider" aria-label="Granola ready with Basic window and transcript split">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h4>Granola</h4>
+                <span class="ci-chip ci-chip-amber">
+                  <span class="ci-dot" aria-hidden="true"></span>
+                  Ready · Sync on
+                </span>
+                <span class="ci-chip ci-chip-band">Window: Last 30 days</span>
+                <span class="ci-chip ci-chip-danger">Transcripts: Plan-limited</span>
+              </div>
+              <div class="ci-actions">
+                <button class="secondary-button" type="button">Check now</button>
+                <button class="secondary-button" type="button">Pause sync</button>
+                <button class="text-button" type="button">Disconnect…</button>
+              </div>
+            </div>
+
+            <div class="ci-meta-line">
+              <span>Workspace: <strong>Harbor Studio (verified)</strong></span>
+              <span>Retained: <strong>18 canonical meetings</strong></span>
+              <span>Last scan: <strong>+2 new · 1 updated · 15 unchanged</strong></span>
+              <span>Unavailable: <strong>1</strong></span>
+            </div>
+
+            <div class="ci-toggle-row">
+              <div class="ci-toggle-copy">
+                <strong>Continual local archive sync</strong>
+                <span>
+                  Checks Granola periodically for updates within the last 30
+                  days (wider window available on paid plans). Builds the local
+                  archive only; never approves items for cue models.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                checked
+                aria-label="Continual local archive sync for Granola"
+              />
+            </div>
+
+            <div class="ci-banner">
+              <p class="ci-banner-title">
+                Time window vs transcript entitlement (Partial coverage)
+              </p>
+              <ul class="ci-coverage-list">
+                <li>
+                  <strong>Window:</strong> Last 30 days (default initial
+                  window). Paid Granola plans may support wider history.
+                </li>
+                <li>
+                  <strong>Transcript entitlement:</strong> Granola Basic MCP
+                  excludes transcript tools. Only written notes and summaries
+                  were imported; summaries are never labeled as transcripts.
+                </li>
+                <li>
+                  <strong>Component protection:</strong> If a later scan omits a
+                  previously stored transcript or returns an empty/placeholder
+                  value (<code>""</code>, <code>[]</code>, <code>{}</code>,
+                  <code>null</code>), TalkQTE keeps the stored transcript bytes
+                  and marks <code>retainedComponentsNotConfirmed</code>.
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Fireflies active resumable backfill -->
+          <article class="ci-provider" aria-label="Fireflies resumable backfill">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h4>Fireflies</h4>
+                <span class="ci-chip ci-chip-amber">
+                  <span class="ci-dot" aria-hidden="true"></span>
+                  Fetching · Page 3
+                </span>
+                <span class="ci-chip ci-chip-band">Transcripts: Available</span>
+              </div>
+              <div class="ci-actions">
+                <button class="secondary-button" type="button">Pause sync</button>
+                <button class="secondary-button" type="button">Stop scan</button>
+              </div>
+            </div>
+
+            <div class="ci-meta-line">
+              <span>Scope: <strong>user_harbor_04 · OwnedMeetings</strong></span>
+              <span>Retained: <strong>28 canonical meetings</strong></span>
+              <span>Scan progress: <strong>+6 new · 2 updated · 20 unchanged</strong></span>
+              <span>Pages in scan: <strong>3 (10/page)</strong></span>
+            </div>
+
+            <div
+              class="ci-progress-track"
+              role="progressbar"
+              aria-label="Fireflies scan in progress, page 3"
+              aria-valuetext="Page 3 in scan, 28 canonical meetings retained locally"
+            >
+              <div class="ci-progress-fill" style="width: 52%"></div>
+            </div>
+
+            <p class="ci-note">
+              Resumable paginated scan (10 items/page, 50 max API skip/limit).
+              Stopping keeps all 28 canonical meetings already stored and
+              discards any in-flight page. No complete-history guarantee; AI App
+              outputs, custom summaries, and media are excluded.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 4. ERROR, OFFLINE & RATE-LIMIT RECOVERY -->
+      <section id="recovery" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Rate-Limit Backoff, Offline, and Auth Recovery</h2>
+            <span class="ci-chip ci-chip-band">Recoverable states</span>
+          </div>
+          <p class="spec-copy">
+            Rate limits, offline faults, expired/revoked credentials, and
+            workspace mismatches remain distinct recoverable states without
+            blocking live sessions or deleting local copies.
+          </p>
+        </div>
+
+        <div class="spec-two-col">
+          <article class="ci-provider" aria-label="Fireflies daily rate limit backoff">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h3>Fireflies</h3>
+                <span class="ci-chip ci-chip-amber">Backoff · Retry-After</span>
+              </div>
+              <button class="secondary-button" type="button">Pause sync</button>
+            </div>
+            <div class="ci-banner is-amber" role="status">
+              <p class="ci-banner-title">Honoring Fireflies daily wait</p>
+              <p>
+                Free plan allows 30 req/min and 500/day (Pro: 60/min,
+                5,000/day; Business/Enterprise pooled). Next attempt:
+                <strong>2026-11-30 00:00 UTC</strong> (14h 12m). TalkQTE honors
+                <code>Retry-After</code> unchanged and persists the deadline
+                across Stop, Disconnect, and restart.
+              </p>
+            </div>
+            <div class="ci-meta-line">
+              <span>Retained: <strong>42 canonical meetings</strong></span>
+              <span>Last scan: <strong>2026-11-29 09:40</strong></span>
+            </div>
+          </article>
+
+          <article class="ci-provider" aria-label="Granola offline failure">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h3>Granola</h3>
+                <span class="ci-chip ci-chip-danger">Failed · Offline</span>
+              </div>
+              <div class="ci-actions">
+                <button class="secondary-button" type="button">Retry scan</button>
+                <button class="text-button" type="button">Pause sync</button>
+              </div>
+            </div>
+            <div class="ci-banner is-danger" role="alert">
+              <p class="ci-banner-title">Could not reach Granola</p>
+              <p>
+                Network unavailable or timeout. Local archive (18 meetings)
+                stays searchable; live sessions and cues remain unaffected.
+              </p>
+            </div>
+          </article>
+
+          <article class="ci-provider" aria-label="Fireflies revoked API key">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h3>Fireflies</h3>
+                <span class="ci-chip ci-chip-danger">Reconnect required</span>
+              </div>
+              <button class="primary-button" type="button">
+                Replace API key
+              </button>
+            </div>
+            <div class="ci-banner is-danger" role="alert">
+              <p class="ci-banner-title">Fireflies API key revoked or expired</p>
+              <p>
+                Adapter retired immediately. Your 42 local meetings stay on this
+                Mac until you explicitly delete them.
+              </p>
+            </div>
+          </article>
+
+          <article class="ci-provider" aria-label="Granola workspace mismatch">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h3>Granola</h3>
+                <span class="ci-chip ci-chip-danger">Reconnect required</span>
+              </div>
+              <button class="primary-button" type="button">
+                Disconnect &amp; reconnect
+              </button>
+            </div>
+            <div class="ci-banner is-danger" role="alert">
+              <p class="ci-banner-title">Active Granola workspace changed</p>
+              <p>
+                Expected <strong>Harbor Studio</strong>, but Granola reported a
+                different workspace. Halted closed without mixing archives.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 5. DISCONNECT VS DELETE -->
+      <section id="disconnect-delete" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Disconnect vs Delete Local Archive</h2>
+            <span class="ci-chip ci-chip-band">Strictly separate · No combined default delete</span>
+          </div>
+          <p class="spec-copy">
+            Disconnecting stops future sync and clears credentials while keeping
+            all local copies intact. Deleting local copies is always a separate,
+            explicitly confirmed action.
+          </p>
+        </div>
+
+        <div class="spec-two-col">
+          <article class="ci-provider" aria-label="Disconnect confirmation">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h3>Disconnect Granola</h3>
+                <span class="ci-chip ci-chip-amber">Keeps local copies</span>
+              </div>
+            </div>
+            <div class="ci-banner is-amber">
+              <p class="ci-banner-title">Disconnect from Granola?</p>
+              <p>
+                Stops syncing and clears session credentials. Your
+                <strong>18 local Granola meetings</strong> (including any local
+                summary edits) stay on this Mac until you separately delete
+                them.
+              </p>
+            </div>
+            <div class="ci-actions">
+              <button class="primary-button" type="button">
+                Disconnect Granola
+              </button>
+              <button class="secondary-button" type="button">Cancel</button>
+            </div>
+          </article>
+
+          <article class="ci-provider" aria-label="Separate delete local archive confirmation">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h3>Disconnected · Separate local delete</h3>
+                <span class="ci-chip">Disconnected</span>
+              </div>
+            </div>
+            <div class="ci-banner is-danger" role="group" aria-label="Confirm deleting local Granola archive">
+              <p class="ci-banner-title">
+                Delete all 18 local Granola meetings from this Mac?
+              </p>
+              <p>
+                Removes every archived transcript, note, provider summary, and
+                local summary edit for Granola from TalkQTE. Cannot be undone.
+                Does not change Granola.
+              </p>
+              <div class="ci-actions" style="margin-top: 6px">
+                <button class="secondary-button ci-danger-btn" type="button">
+                  Delete 18 local meetings
+                </button>
+                <button class="secondary-button" type="button">
+                  Keep local meetings
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 6. CANONICAL DATED SEARCHABLE CONTEXT LIBRARY -->
+      <section id="context-library" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Dated Searchable Context Library (One Canonical Meeting per Source ID)</h2>
+            <span class="ci-chip ci-chip-amber">Designed, not built · Full transcript priority</span>
+          </div>
+          <p class="spec-copy">
+            Summary and Full transcript live as separate components on one
+            canonical meeting record—never as duplicate meetings. Source meeting
+            dates (retaining offset and basis) remain separate from provider
+            creation, provider update, local import, and last-checked times.
+          </p>
+        </div>
+
+        <div class="spec-frame">
+          <div class="spec-frame-caption">
+            <h3>Library list · Canonical meetings with transcript availability states</h3>
+            <span class="ci-chip ci-chip-band">4 canonical meetings shown</span>
+          </div>
+
+          <div class="lib-shell">
+            <div class="lib-controls" role="search" aria-label="Search imported context library">
+              <div class="lib-search-row">
+                <input
+                  class="lib-search-input"
+                  type="search"
+                  aria-label="Search titles, transcripts, summaries, and notes"
+                  value="harbor permit"
+                  placeholder="Search imported context…"
+                />
+                <button class="secondary-button" type="button">Clear filters</button>
+              </div>
+              <div class="lib-filter-row">
+                <select aria-label="Filter by provider">
+                  <option selected>All providers (60)</option>
+                  <option>Granola (18)</option>
+                  <option>Fireflies (42)</option>
+                </select>
+                <select aria-label="Filter by transcript availability">
+                  <option selected>All transcript states</option>
+                  <option>Has full transcript</option>
+                  <option>Transcript missing / plan-limited</option>
+                  <option>Retained transcript not confirmed</option>
+                </select>
+                <input
+                  type="date"
+                  aria-label="Meeting date from"
+                  value="2026-10-15"
+                />
+                <input
+                  type="date"
+                  aria-label="Meeting date to"
+                  value="2026-11-29"
+                />
+                <label class="lib-check">
+                  <input type="checkbox" checked />
+                  <span>Include unknown meeting dates (42)</span>
+                </label>
+              </div>
+            </div>
+
+            <ul class="lib-list">
+              <!-- Row 1: Granola paid / full transcript + summary on ONE canonical entry -->
+              <li class="lib-item is-selected">
+                <div class="lib-item-head">
+                  <span class="lib-item-title">Northwind Harbor Q4 launch sync</span>
+                  <div class="ci-actions">
+                    <span class="ci-chip ci-chip-band">Granola</span>
+                    <span class="ci-chip ci-chip-amber">Full transcript + Summary</span>
+                    <span class="ci-chip ci-chip-band">Local edit (rev 2)</span>
+                  </div>
+                </div>
+                <div class="lib-dates">
+                  <span class="is-primary-date">
+                    Meeting: 2026-11-18 · 14:00 -08:00 (meeting_at)
+                  </span>
+                  <span>Provider updated: 2026-11-18 15:19 UTC</span>
+                  <span>Fetched: 2026-11-28 18:10</span>
+                </div>
+                <div class="lib-components">
+                  <span class="ci-chip ci-chip-amber">Full transcript · 96 lines</span>
+                  <span class="ci-chip ci-chip-band">Summary · locally edited</span>
+                  <span class="ci-chip ci-chip-band">Private notes</span>
+                </div>
+                <p class="lib-snippet">
+                  Single canonical entry holding full transcript, private notes,
+                  original Granola summary, and your local edited summary.
+                </p>
+              </li>
+
+              <!-- Row 2: Fireflies full transcript + unknown meeting date + separate transcript-created -->
+              <li class="lib-item">
+                <div class="lib-item-head">
+                  <span class="lib-item-title">Solstice Observatory hardware review</span>
+                  <div class="ci-actions">
+                    <span class="ci-chip ci-chip-band">Fireflies · OwnedMeetings</span>
+                    <span class="ci-chip ci-chip-amber">Full transcript + Summary</span>
+                  </div>
+                </div>
+                <div class="lib-dates">
+                  <span class="is-unknown-date">
+                    Meeting date: Unknown (timezone unknown)
+                  </span>
+                  <span>Transcript created: 2026-11-21 09:42 UTC</span>
+                  <span>Imported: 2026-11-28 18:14</span>
+                </div>
+                <div class="lib-components">
+                  <span class="ci-chip ci-chip-amber">Full transcript · 142 lines</span>
+                  <span class="ci-chip ci-chip-band">Summary &amp; action items</span>
+                  <span class="ci-chip ci-chip-band">Speakers (4)</span>
+                  <span class="ci-chip">AI Apps &amp; media omitted</span>
+                </div>
+                <p class="lib-snippet">
+                  Jordan noted the dome sensor harness ships from Portland on
+                  Tuesday; Priya owns the calibration checklist…
+                </p>
+              </li>
+
+              <!-- Row 3: Granola Basic — transcript plan-limited (never summary-as-transcript!) -->
+              <li class="lib-item">
+                <div class="lib-item-head">
+                  <span class="lib-item-title">Cedar Mill vendor onboarding</span>
+                  <div class="ci-actions">
+                    <span class="ci-chip ci-chip-band">Granola</span>
+                    <span class="ci-chip ci-chip-danger">Transcript plan-limited</span>
+                  </div>
+                </div>
+                <div class="lib-dates">
+                  <span class="is-primary-date">
+                    Meeting: 2026-11-12 · 10:30 -08:00 (meeting_at)
+                  </span>
+                  <span>Imported: 2026-11-12 11:45</span>
+                </div>
+                <div class="lib-components">
+                  <span class="ci-chip ci-chip-band">Summary</span>
+                  <span class="ci-chip ci-chip-band">Private notes</span>
+                  <span class="ci-chip ci-chip-danger">No transcript · Basic plan</span>
+                </div>
+                <p class="lib-snippet">
+                  Granola Basic excludes MCP transcript tools. Summary and notes
+                  are stored locally; TalkQTE never treats the summary as a
+                  transcript.
+                </p>
+              </li>
+
+              <!-- Row 4: Retained transcript not confirmed on later summary-only scan + Withdrawn item -->
+              <li class="lib-item is-unavailable">
+                <div class="lib-item-head">
+                  <span class="lib-item-title">Linden Creek contract scope</span>
+                  <div class="ci-actions">
+                    <span class="ci-chip ci-chip-band">Fireflies</span>
+                    <span class="ci-chip ci-chip-danger">Unavailable at provider · Ineligible</span>
+                    <span class="ci-chip">retainedComponentsNotConfirmed</span>
+                  </div>
+                </div>
+                <div class="lib-dates">
+                  <span class="is-unknown-date">Meeting date: Unknown</span>
+                  <span>Transcript created: 2026-11-11 16:00 UTC</span>
+                  <span>Marked unavailable: 2026-11-28 18:14</span>
+                </div>
+                <p class="lib-snippet">
+                  Previously imported transcript bytes were preserved (never
+                  overwritten by summary-only responses or deleted on omission).
+                  Marked unavailable at provider: kept locally for reference,
+                  ineligible for Prior context or cues.
+                </p>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 7. EDITABLE & TRANSCRIPT-GROUNDED REGENERATED SUMMARIES -->
+      <section id="summary-editor" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Editable Summaries &amp; Transcript-Grounded Regeneration</h2>
+            <span class="ci-chip ci-chip-amber">Local overlay: v1 contract · Regeneration: Designed, not built</span>
+          </div>
+          <p class="spec-copy">
+            Every canonical meeting preserves the original provider summary
+            verbatim, supports a distinct local editable summary revision that
+            sync never clobbers, and supports optional transcript-grounded
+            summary regeneration with explicit model/cost review, line
+            citations, revision-bound cancellation, and review-before-replace.
+            Local edits and regeneration never write back to Granola or
+            Fireflies automatically.
+          </p>
+        </div>
+
+        <div class="spec-frame">
+          <div class="spec-frame-caption">
+            <h3>Canonical Record Inspector · Provider original, local edit &amp; sync conflict protection</h3>
+            <span class="ci-chip ci-chip-band">source rev 3 · local rev 2</span>
+          </div>
+
+          <article class="lib-detail" aria-label="Northwind Harbor summary editor">
+            <div class="ci-provider-head">
+              <div class="ci-provider-title">
+                <h4>Northwind Harbor Q4 launch sync</h4>
+                <span class="ci-chip ci-chip-band">Granola · Harbor Studio</span>
+                <span class="ci-chip ci-chip-amber">Active: Locally edited (rev 2)</span>
+              </div>
+              <div class="ci-actions">
+                <button class="secondary-button" type="button">
+                  Revert to provider original
+                </button>
+                <button class="primary-button" type="button" disabled>
+                  Add to session Prior context
+                </button>
+              </div>
+            </div>
+
+            <dl class="ci-dl" aria-label="Separated timestamps and revision provenance">
+              <dt>Meeting date &amp; offset</dt>
+              <dd>
+                <strong>2026-11-18T14:00:00-08:00</strong> · Basis:
+                <code>meeting_at</code>
+              </dd>
+              <dt>Provider created / updated</dt>
+              <dd>Created 2026-11-18 14:02 UTC · Updated 2026-11-18 15:19 UTC (source rev 3)</dd>
+              <dt>Local archive times</dt>
+              <dd>Imported 2026-11-18 15:25 · Last fetched 2026-11-28 18:10</dd>
+              <dt>Summary provenance</dt>
+              <dd>
+                <strong>Local edited revision 2</strong> (saved locally only;
+                provider original rev 3 preserved untouched; zero provider
+                writeback)
+              </dd>
+            </dl>
+
+            <div class="ci-banner is-amber" role="status">
+              <p class="ci-banner-title">
+                Newer provider summary arrived on sync (source rev 3) — your
+                local edit was kept
+              </p>
+              <p>
+                Provider sync never overwrites <code>localSummary</code>.
+                Compare the updated Granola original below or keep your local
+                revision.
+              </p>
+            </div>
+
+            <div class="spec-two-col">
+              <div class="ci-component-block">
+                <div class="ci-provider-head">
+                  <h3>Provider original summary (immutable)</h3>
+                  <span class="ci-chip ci-chip-band">Granola · source rev 3</span>
+                </div>
+                <p>
+                  Team aligned on Q4 launch milestones for Northwind Harbor.
+                  Legal requires two business days for signage copy review. Maya
+                  will share draft copy by Wednesday morning; Jordan will verify
+                  printer cutoff times.
+                </p>
+              </div>
+
+              <div class="ci-component-block">
+                <div class="ci-provider-head">
+                  <h3>Local edited summary (active in TalkQTE)</h3>
+                  <span class="ci-chip ci-chip-amber">Local rev 2 · Editable</span>
+                </div>
+                <div class="ci-field">
+                  <label for="spec-local-summary">Summary text (stored on this Mac only)</label>
+                  <textarea id="spec-local-summary">Northwind Harbor Q4 launch: Legal needs 2 full business days for permit &amp; signage review. Maya delivers draft Wednesday 9am so Friday lock holds. Confirm backup ferry courier with Jordan.</textarea>
+                  <span class="ci-help">
+                    Save compares expected source rev (3) and local rev (2).
+                    Reverting clears the local overlay and increments local rev
+                    to 3 so late drafts cannot overwrite it.
+                  </span>
+                </div>
+                <div class="ci-actions">
+                  <button class="primary-button" type="button">
+                    Save local summary
+                  </button>
+                  <button class="secondary-button" type="button">
+                    Revert to Granola original
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Regeneration review + comparison + missing-transcript refusal -->
+        <div class="spec-frame">
+          <div class="spec-frame-caption">
+            <h3>Transcript-grounded regeneration · Pre-send review, draft comparison &amp; missing-transcript gate</h3>
+            <span class="ci-chip ci-chip-amber">Designed, not built</span>
+          </div>
+
+          <div class="spec-two-col">
+            <!-- Pre-send cost & scope review -->
+            <article class="ci-provider" aria-label="Pre-generation model and cost review">
+              <div class="ci-provider-head">
+                <div class="ci-provider-title">
+                  <h4>Step 1 · Review before regenerating</h4>
+                  <span class="ci-chip ci-chip-amber">Explicit approval</span>
+                </div>
+              </div>
+              <dl class="ci-dl">
+                <dt>Model &amp; provider</dt>
+                <dd>Anthropic (your API key)</dd>
+                <dt>Data sent</dt>
+                <dd>
+                  <strong>Full transcript only</strong> of Northwind Harbor Q4
+                  launch sync (96 lines · source rev 3). Other archived meetings
+                  are not sent.
+                </dd>
+                <dt>Worst-case cost</dt>
+                <dd>$0.08 USD estimated ceiling</dd>
+                <dt>Revision guard</dt>
+                <dd>
+                  Bound to source rev 3 &amp; local rev 2. Any edit, delete, or
+                  transcript change cancels and retires this draft.
+                </dd>
+              </dl>
+              <div class="ci-actions">
+                <button class="primary-button" type="button" disabled>
+                  Generate draft from full transcript
+                </button>
+                <button class="secondary-button" type="button">Cancel</button>
+              </div>
+            </article>
+
+            <!-- Generated draft comparison (review before replace) -->
+            <article class="ci-component-block is-draft" aria-label="Generated draft comparison">
+              <div class="ci-provider-head">
+                <h3>Step 2 · Generated draft (review before replacing)</h3>
+                <span class="ci-chip ci-chip-amber">Anthropic · Bound rev 3/2</span>
+              </div>
+              <p>
+                <strong>Decisions &amp; dates:</strong> Legal requires two
+                business days for harbor permit copy review
+                <span class="ci-citation">[Transcript 03:14 · Maya]</span>.
+                Final draft must land Wednesday morning to hold Friday vendor
+                lock <span class="ci-citation">[Transcript 04:02 · Jordan]</span>.
+              </p>
+              <p>
+                <strong>Open item:</strong> Confirm backup ferry courier cutoff
+                <span class="ci-citation">[Transcript 11:28 · Jordan]</span>.
+              </p>
+              <p class="ci-note">
+                Replacing updates your local TalkQTE summary only; Granola is
+                not modified.
+              </p>
+              <div class="ci-actions">
+                <button class="primary-button" type="button">
+                  Replace local summary
+                </button>
+                <button class="secondary-button" type="button">
+                  Keep current summary
+                </button>
+                <button class="text-button" type="button">Discard draft</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="spec-two-col">
+            <!-- Missing transcript explicit gate -->
+            <div class="ci-banner is-danger" role="status">
+              <p class="ci-banner-title">
+                Missing transcript · Regeneration unavailable (Cedar Mill vendor
+                onboarding)
+              </p>
+              <p>
+                This Granola Basic record has no Full transcript stored.
+                TalkQTE refuses to regenerate a summary from a summary alone and
+                will never pretend a summary-only rewrite used a full
+                transcript. You can still edit the local summary manually.
+              </p>
+            </div>
+
+            <!-- Retired draft notice on concurrent edit -->
+            <div class="ci-banner is-amber" role="status">
+              <p class="ci-banner-title">
+                In-flight draft retired · Local summary changed
+              </p>
+              <p>
+                You edited this summary (local rev 2 → 3) while generation was
+                running. The late draft was discarded automatically so your
+                local edit was never overwritten.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 8. DIRECTION 2A: OUTBOUND CUES INTO VENDOR KNOWLEDGE BASE / WORKFLOW -->
+      <section id="outbound-kb" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Direction 2A · Outbound Selected Cues to Vendor Knowledge Base</h2>
+            <span class="ci-chip ci-chip-danger">
+              <span class="ci-dot" aria-hidden="true"></span>
+              Designed, not built · Separate reviewed action
+            </span>
+          </div>
+          <p class="spec-copy">
+            Sending selected TalkQTE cues into Granola or Fireflies is strictly
+            separate from inbound importing and from embedded live display.
+            Outbound cues always carry explicit <strong>TalkQTE suggestion</strong>
+            labeling, provenance, and status—they never silently become meeting
+            facts, commitments, or decisions.
+          </p>
+        </div>
+
+        <div class="spec-frame">
+          <div class="spec-frame-caption">
+            <h3>Explicit scope, destination, payload review, and deduplication</h3>
+            <span class="ci-chip ci-chip-band">Zero automatic writeback</span>
+          </div>
+
+          <div class="spec-two-col">
+            <!-- Granola private notes append review -->
+            <article class="ci-provider" aria-label="Outbound selected cue review for Granola">
+              <div class="ci-provider-head">
+                <div class="ci-provider-title">
+                  <h4>Granola · Append selected cue to private notes</h4>
+                  <span class="ci-chip ci-chip-amber">Paid tool · Schema unverified</span>
+                </div>
+              </div>
+              <dl class="ci-dl">
+                <dt>Destination</dt>
+                <dd>Granola private notes · Northwind Harbor Q4 check-in (Harbor Studio)</dd>
+                <dt>Selected cue (1)</dt>
+                <dd>“Will the draft be ready Wednesday?” · Status: <strong>Shown · Held</strong></dd>
+                <dt>Dedup &amp; edit/delete</dt>
+                <dd>
+                  Carries stable ID <code>tqte_cue_9042</code>. Target is
+                  append-only until structured schema/idempotency is verified;
+                  editing or removing after send happens in Granola.
+                </dd>
+              </dl>
+              <pre class="ci-payload-preview">[TalkQTE suggestion · Shown (Held) · Not a confirmed decision]
+Cue: Will the draft be ready Wednesday?
+Provenance: Prior note (Granola · 2026-11-18 · Northwind Harbor Q4 launch sync)
+Cited line: "Earlier, legal said permit review takes two days."
+TalkQTE Ref: tqte_cue_9042</pre>
+              <div class="ci-actions">
+                <button class="primary-button" type="button" disabled>
+                  Send reviewed suggestion (not built)
+                </button>
+                <button class="secondary-button" type="button">Cancel</button>
+              </div>
+            </article>
+
+            <!-- Fireflies AskFred Custom MCP Connector / Knowledge Base -->
+            <article class="ci-provider" aria-label="Outbound selected cues to Fireflies AskFred MCP">
+              <div class="ci-provider-head">
+                <div class="ci-provider-title">
+                  <h4>Fireflies · AskFred Custom MCP Connector &amp; Knowledge Base</h4>
+                  <span class="ci-chip ci-chip-amber">Unimplemented · Opt-in connector</span>
+                </div>
+              </div>
+              <p class="ci-note">
+                Fireflies documents official <strong>AskFred Custom MCP Connectors</strong>
+                (OAuth 2.0 or API key, explicit user permission toggle, and
+                disconnect). A future TalkQTE MCP source could expose only
+                explicitly selected suggestions on demand inside AskFred, while
+                keeping status and provenance intact. This is pull/tool-based
+                with no live push renderer guarantee and no silent writes into
+                Fireflies transcripts or summaries.
+              </p>
+              <dl class="ci-dl">
+                <dt>Exposure scope</dt>
+                <dd>User-selected cues only (0 auto-exported; unused cues excluded)</dd>
+                <dt>Auth &amp; control</dt>
+                <dd>Explicit OAuth 2.0 or API key · Per-connector enable toggle &amp; instant disconnect</dd>
+                <dt>Edit / delete</dt>
+                <dd>Revoking selection or deleting a local cue removes it from future MCP tool replies immediately.</dd>
+              </dl>
+              <div class="ci-actions">
+                <button class="secondary-button" type="button" disabled>
+                  Configure AskFred connector (not built)
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <hr class="spec-rule" />
+
+      <!-- 9. DIRECTION 2B: EMBEDDED LIVE CUES INSIDE VENDOR APPS -->
+      <section id="embedded-cues" class="spec-section">
+        <div class="spec-section-head">
+          <div class="spec-heading-row">
+            <h2>Direction 2B · Embedded Live Cues Inside Granola &amp; Fireflies</h2>
+            <span class="ci-chip ci-chip-danger">
+              <span class="ci-dot" aria-hidden="true"></span>
+              Designed, not built · Unverified surface
+            </span>
+          </div>
+          <p class="spec-copy">
+            Embedded live display inside Granola or Fireflies is a separate,
+            unverified capability—distinct from both TalkQTE’s standalone
+            floating dock and knowledge-base export. Neither vendor currently
+            establishes a live third-party cue renderer. Embedded cues must stay
+            ephemeral and never write unused suggestions into the host record.
+          </p>
+        </div>
+
+        <div class="embed-grid">
+          <article class="host-mock" aria-label="Conceptual embedded cue inside Granola">
+            <div class="host-chrome">
+              <strong>Conceptual · Inside Granola note window</strong>
+              <span class="ci-chip ci-chip-amber">Unverified surface</span>
+            </div>
+            <div class="host-canvas">
+              <div class="host-note-lines">
+                <strong>Northwind Harbor Q4 check-in (Live note)</strong>
+                <span>• Signage vendor needs final copy by Friday 5pm</span>
+                <span>• Waiting on legal turnaround confirmation</span>
+              </div>
+
+              <div class="embed-cue" aria-label="Conceptual TalkQTE cue embedded in Granola">
+                <div class="embed-cue-head">
+                  <span class="embed-cue-label">
+                    <span class="ci-dot" aria-hidden="true"></span>
+                    From your notes · TalkQTE
+                  </span>
+                  <span class="ci-chip ci-chip-band">Hold · Dismiss</span>
+                </div>
+                <p class="embed-cue-text">
+                  Earlier, legal said permit review takes two days — will the
+                  draft be ready Wednesday?
+                </p>
+                <div class="embed-cue-timeline" aria-hidden="true">
+                  <span></span>
+                </div>
+                <div class="embed-cue-source">
+                  <span class="embed-cue-prov">
+                    PRIOR NOTE · GRANOLA · 2026-11-18 · NORTHWIND HARBOR Q4 LAUNCH SYNC
+                  </span>
+                  <span>
+                    “Legal confirmed harbor permit review needs two business
+                    days before signage vendors can lock Friday installation.”
+                  </span>
+                </div>
+                <div class="embed-ephemeral-note">
+                  Ephemeral TalkQTE cue · clears automatically · never written
+                  into your Granola note
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="host-mock" aria-label="Conceptual embedded cue inside Fireflies">
+            <div class="host-chrome">
+              <strong>Conceptual · Inside Fireflies live view</strong>
+              <span class="ci-chip ci-chip-amber">Unverified surface</span>
+            </div>
+            <div class="host-canvas">
+              <div class="host-note-lines">
+                <strong>Live transcript stream (Host app)</strong>
+                <span>Jordan: “Alex, can we commit to Friday for the harness?”</span>
+                <span>Priya: “Supplier cutoff is Thursday noon.”</span>
+              </div>
+
+              <div class="embed-cue is-asked" aria-label="Conceptual Asked you cue embedded in Fireflies">
+                <div class="embed-cue-head">
+                  <span class="embed-cue-label">
+                    @ Asked you · TalkQTE
+                  </span>
+                  <span class="ci-chip ci-chip-amber">Stays longer</span>
+                </div>
+                <p class="embed-cue-text">
+                  Jordan asked if you can commit to Friday for the harness.
+                </p>
+                <div class="embed-cue-source">
+                  <span class="embed-cue-prov">
+                    THIS CONVERSATION · 06:14 · JORDAN + PRIOR CONTEXT · FIREFLIES (UNKNOWN MEETING DATE · TRANSCRIPT CREATED 2026-11-21)
+                  </span>
+                  <span>
+                    “Dome sensor harness ships from Portland on Tuesday;
+                    calibration checklist owned by Priya.”
+                  </span>
+                </div>
+                <div class="embed-ephemeral-note">
+                  Ephemeral TalkQTE cue · never added to Fireflies transcript,
+                  summary, or action items
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div
+          class="table-scroll"
+          tabindex="0"
+          role="region"
+          aria-label="Two-direction capability matrix and verification gates"
+        >
+          <table class="gate-table">
+            <thead>
+              <tr>
+                <th>Capability track</th>
+                <th>Granola status</th>
+                <th>Fireflies status</th>
+                <th>Required gate before building / activating</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Inbound continual archive</strong></td>
+                <td>Shared catalog schema in progress; unactivated pending verified workspace binding. Basic = 30d notes only; paid adds transcripts.</td>
+                <td>GraphQL API key adapter in memory; Owned/AllAccessible scope; full transcript + summary; creation-date scan only.</td>
+                <td>Verified workspace/account binding, native coordinator commands, real-account recovery &amp; rate-limit acceptance.</td>
+              </tr>
+              <tr>
+                <td><strong>1b. Local summary edits &amp; regeneration</strong></td>
+                <td>Local overlay fields (<code>localSummary</code>, <code>localSummaryRevision</code>) in v1 catalog; regeneration designed, not built.</td>
+                <td>Same shared local overlay; regeneration requires full transcript &amp; explicit model/cost review.</td>
+                <td>Revision-guarded edit/revert IPC + explicit pre-generation cost/citation review flow.</td>
+              </tr>
+              <tr>
+                <td><strong>2A. Outbound cues to knowledge base</strong></td>
+                <td>Paid private-notes append tool exists; structured schema &amp; idempotency unverified.</td>
+                <td>AskFred Custom MCP Connector documented (pull/tool-based); KB import/export under investigation.</td>
+                <td>Verified payload schema, dedup/edit/delete semantics, explicit per-cue user review, suggestion-not-fact labeling.</td>
+              </tr>
+              <tr>
+                <td><strong>2B. Embedded live cues inside vendor app</strong></td>
+                <td>Unverified — no documented live UI extension surface.</td>
+                <td>Unverified — partner program exists, no arbitrary live push renderer established.</td>
+                <td>Documented non-focus-stealing vendor UI surface with guaranteed ephemeral lifecycle and zero silent writeback.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
