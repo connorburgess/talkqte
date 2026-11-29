@@ -389,8 +389,12 @@ impl Agenda {
         if self.horizon == horizon {
             return;
         }
+        let preserved_error = (self.snapshot.permission == PermissionStatus::Off)
+            .then(|| self.snapshot.error.clone())
+            .flatten();
         self.retire();
         self.clear();
+        self.snapshot.error = preserved_error;
         self.horizon = horizon;
         self.snapshot.today_local_date = self.horizon.today.clone();
         self.snapshot.timezone_label = self.horizon.timezone.clone();
