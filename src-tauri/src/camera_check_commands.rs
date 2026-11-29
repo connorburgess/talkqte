@@ -377,22 +377,42 @@ pub(crate) fn install(app: &tauri::AppHandle) {
 mod tests {
     use super::*;
     use crate::camera_check::{
-        ActiveStream, CameraBackend, NativeDevice, OpenError, Permission, State,
+        ActiveStream, CameraBackend, CleanupOutcome, NativeDevice, OpenError, Permission, State,
     };
     use std::sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Mutex,
     };
 
-    struct CountingStream(Arc<AtomicUsize>);
+    struct CountingStream {
+        stops: Arc<AtomicUsize>,
+        drain_gate: Option<(mpsc::Sender<()>, Mutex<mpsc::Receiver<bool>>)>,
+    }
     impl ActiveStream for CountingStream {
-        fn stop(self: Box<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+        fn stop(self: Box<Self>) -> CleanupOutcome {
+            if let Some((entered, release)) = &self.drain_gate {
+                let _ = entered.send(());
+                let confirmed = release.lock().unwrap().recv().unwrap_or(false);
+                if !confirmed {
+                    return CleanupOutcome::Unconfirmed(self);
+                }
+            }
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            CleanupOutcome::Released
         }
     }
 
     struct TestCameraBackend {
         stops: Arc<AtomicUsize>,
+        drain_gate: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<bool>)>>,
+    }
+    impl TestCameraBackend {
+        fn new(stops: Arc<AtomicUsize>) -> Arc<Self> {
+            Arc::new(Self {
+                stops,
+                drain_gate: Mutex::new(None),
+            })
+        }
     }
     impl CameraBackend for TestCameraBackend {
         fn supported(&self) -> bool {
@@ -413,13 +433,22 @@ mod tests {
             _: Option<&str>,
             _: Arc<dyn FrameSink>,
         ) -> Result<(NativeDevice, Box<dyn ActiveStream>), OpenError> {
+            let drain_gate = self
+                .drain_gate
+                .lock()
+                .unwrap()
+                .take()
+                .map(|(tx, rx)| (tx, Mutex::new(rx)));
             Ok((
                 NativeDevice {
                     native_id: "uid-1".into(),
                     label: "Fictional Camera".into(),
                     is_default: true,
                 },
-                Box::new(CountingStream(Arc::clone(&self.stops))),
+                Box::new(CountingStream {
+                    stops: Arc::clone(&self.stops),
+                    drain_gate,
+                }),
             ))
         }
     }
@@ -439,9 +468,7 @@ mod tests {
             let _guard = state.0.lock().unwrap();
             panic!("simulated runtime poison");
         }));
-        let ctrl = Controller::new(Arc::new(TestCameraBackend {
-            stops: Arc::new(AtomicUsize::new(0)),
-        }));
+        let ctrl = Controller::new(TestCameraBackend::new(Arc::new(AtomicUsize::new(0))));
         assert!(admit_camera_start(
             &state,
             &ctrl,
@@ -471,9 +498,7 @@ mod tests {
     #[test]
     fn concurrent_camera_start_and_live_start_never_both_admit_in_either_order() {
         let stops = Arc::new(AtomicUsize::new(0));
-        let ctrl = Controller::new(Arc::new(TestCameraBackend {
-            stops: Arc::clone(&stops),
-        }));
+        let ctrl = Controller::new(TestCameraBackend::new(Arc::clone(&stops)));
         let state = Arc::new(AppState(Mutex::new(crate::Runtime::default())));
 
         // Order 1: live start holds `AppState` and reserves `begin_live_start()`
@@ -521,9 +546,7 @@ mod tests {
         // sees `is_idle_for_live_admission() == Ok(false)`, drops `AppState`,
         // retires/releases camera off-lock, and ONLY THEN acquires live start.
         let state2 = Arc::new(AppState(Mutex::new(crate::Runtime::default())));
-        let ctrl2 = Controller::new(Arc::new(TestCameraBackend {
-            stops: Arc::clone(&stops),
-        }));
+        let ctrl2 = Controller::new(TestCameraBackend::new(Arc::clone(&stops)));
         let (snap_cam, work_cam) = admit_camera_start(
             &state2,
             &ctrl2,
@@ -574,9 +597,7 @@ mod tests {
     #[test]
     fn post_reserve_recheck_refuses_camera_when_mic_starts_concurrently() {
         let state = AppState(Mutex::new(crate::Runtime::default()));
-        let ctrl = Controller::new(Arc::new(TestCameraBackend {
-            stops: Arc::new(AtomicUsize::new(0)),
-        }));
+        let ctrl = Controller::new(TestCameraBackend::new(Arc::new(AtomicUsize::new(0))));
         let mic_flipped = AtomicBool::new(false);
         let calls = AtomicUsize::new(0);
         let (snap, work) = admit_camera_start(
@@ -601,5 +622,87 @@ mod tests {
         assert_eq!(snap.state, State::Busy);
         assert!(work.is_none());
         assert_eq!(ctrl.try_not_capturing(), Some(true));
+    }
+
+    #[test]
+    fn live_admission_and_new_camera_start_wait_on_held_drain_then_complete_after_ack() {
+        let stops = Arc::new(AtomicUsize::new(0));
+        let backend = TestCameraBackend::new(Arc::clone(&stops));
+        let (drain_entered_tx, drain_entered_rx) = mpsc::channel();
+        let (drain_ack_tx, drain_ack_rx) = mpsc::channel();
+        *backend.drain_gate.lock().unwrap() = Some((drain_entered_tx, drain_ack_rx));
+
+        let state = Arc::new(AppState(Mutex::new(crate::Runtime::default())));
+        let ctrl = Controller::new(backend);
+
+        let (_, work) = admit_camera_start(
+            &state,
+            &ctrl,
+            || false,
+            || false,
+            None,
+            Some("req-drain-live".into()),
+            Instant::now(),
+        )
+        .unwrap();
+        camera_check::execute_start_work(&ctrl, work.unwrap(), |_| Arc::new(NoopSink));
+        assert_eq!(ctrl.snapshot().state, State::Previewing);
+
+        let (stopping, cleanup) = ctrl.request_stop(StopTarget::Lifecycle).unwrap();
+        assert_eq!(stopping.state, State::Stopping);
+
+        let cleanup_ctrl = ctrl.clone();
+        let cleanup_thread = std::thread::spawn(move || {
+            camera_check::execute_cleanup_work(&cleanup_ctrl, cleanup.unwrap())
+        });
+        drain_entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+
+        // While drain is held: live admission under AppState sees camera busy,
+        // and a new camera start is refused.
+        {
+            let _runtime = state.0.lock().unwrap();
+            assert_eq!(ctrl.is_idle_for_live_admission(), Ok(false));
+        }
+        assert!(admit_camera_start(
+            &state,
+            &ctrl,
+            || false,
+            || false,
+            None,
+            Some("req-during-held-drain".into()),
+            Instant::now(),
+        )
+        .is_err());
+
+        // Spawn live waiter that blocks on `wait_released` and then admits under
+        // `AppState -> camera_check` lock order once released.
+        let (live_admitted_tx, live_admitted_rx) = mpsc::channel();
+        let wait_ctrl = ctrl.clone();
+        let wait_state = Arc::clone(&state);
+        let live_waiter = std::thread::spawn(move || {
+            assert!(wait_ctrl.wait_released(Duration::from_secs(2)));
+            let mut runtime = wait_state.0.lock().unwrap();
+            assert_eq!(wait_ctrl.is_idle_for_live_admission(), Ok(true));
+            let ticket = runtime.begin_live_start().unwrap();
+            let _ = live_admitted_tx.send(());
+            ticket
+        });
+
+        // Live waiter must still be waiting while drain is held.
+        assert!(live_admitted_rx
+            .recv_timeout(Duration::from_millis(50))
+            .is_err());
+
+        // Acknowledge drain -> cleanup emits Off and live admission unblocks.
+        drain_ack_tx.send(true).unwrap();
+        let done = cleanup_thread.join().unwrap().unwrap();
+        assert_eq!(done.state, State::Off);
+        live_admitted_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        let _ticket = live_waiter.join().unwrap();
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
     }
 }

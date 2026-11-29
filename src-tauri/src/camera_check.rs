@@ -118,17 +118,28 @@ pub enum Permission {
     Unavailable,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CleanupOutcome {
+    /// Hardware teardown and serial callback-queue drain completed.
+    Released,
+    /// Callback-queue drain was not acknowledged; caller MUST retain ownership
+    /// of the stream (do not drop it) and keep the `Stopping`/admission fence
+    /// closed.
+    Unconfirmed(Box<dyn ActiveStream>),
+}
+
 pub enum OpenError {
     Denied,
     Missing,
     Busy,
     Unavailable(String),
     Failed(String),
+    /// A post-attach open failure could not confirm callback-queue drain; the
+    /// controller must quarantine the stream and hold `Stopping`.
+    UnconfirmedCleanup(Box<dyn ActiveStream>),
 }
 
 pub trait ActiveStream: Send {
-    fn stop(self: Box<Self>);
+    fn stop(self: Box<Self>) -> CleanupOutcome;
 }
 
 pub trait FrameSink: Send + Sync {
@@ -341,6 +352,10 @@ struct Inner {
     active_preview_id: Option<String>,
     active_request_id: Option<String>,
     active_stream: Option<Box<dyn ActiveStream>>,
+    /// Streams whose callback-queue drain could not be confirmed. Kept owned
+    /// here so native delegate/CI resources are never dropped un-drained and
+    /// `is_busy_hw()` stays fenced.
+    quarantined_streams: Vec<Box<dyn ActiveStream>>,
     in_flight_start: Option<u64>,
     cleanup_in_flight: bool,
     device_map: Vec<(DeviceInfo, String)>,
@@ -370,6 +385,7 @@ impl Inner {
             active_preview_id: None,
             active_request_id: None,
             active_stream: None,
+            quarantined_streams: Vec::new(),
             in_flight_start: None,
             cleanup_in_flight: false,
             device_map: Vec::new(),
@@ -392,6 +408,7 @@ impl Inner {
 
     fn is_busy_hw(&self) -> bool {
         self.cleanup_in_flight
+            || !self.quarantined_streams.is_empty()
             || self.in_flight_start.is_some()
             || self.active_stream.is_some()
             || matches!(
@@ -809,30 +826,44 @@ impl Controller {
         }
         let still_current = inner.active_generation == generation && inner.state == State::Starting;
         if !still_current {
-            let orphaned_stream = outcome.ok().map(|(_, _, stream)| stream);
-            // If Stop was waiting for this in-flight start and no separate
-            // stream cleanup is running, finalize Stopping -> Off once the
-            // caller finishes stopping any orphaned stream (or immediately if
-            // none was opened).
-            if orphaned_stream.is_none()
-                && inner.state == State::Stopping
-                && !inner.cleanup_in_flight
-                && inner.active_stream.is_none()
-                && inner.in_flight_start.is_none()
-            {
-                inner.state = State::Off;
-                inner.clear_active_session_fields(true);
-                inner.error = None;
-                inner.bump_revision();
-                self.sync_active_flag(&inner);
-                self.released_cv.notify_all();
-                return (Some(inner.snapshot(self.controller_id, supported)), None);
+            match outcome {
+                Ok((_, _, stream)) => {
+                    inner.cleanup_in_flight = true;
+                    self.sync_active_flag(&inner);
+                    return (None, Some(stream));
+                }
+                Err(OpenError::UnconfirmedCleanup(stream)) => {
+                    inner.quarantined_streams.push(stream);
+                    inner.cleanup_in_flight = true;
+                    inner.state = State::Stopping;
+                    inner.error = Some(
+                        "Camera teardown is still waiting for macOS to release the camera.".into(),
+                    );
+                    inner.clear_active_session_fields(false);
+                    inner.bump_revision();
+                    self.sync_active_flag(&inner);
+                    return (Some(inner.snapshot(self.controller_id, supported)), None);
+                }
+                Err(_) => {
+                    // If Stop was waiting for this in-flight start and no separate
+                    // stream cleanup is running, finalize Stopping -> Off now.
+                    if inner.state == State::Stopping
+                        && !inner.cleanup_in_flight
+                        && inner.quarantined_streams.is_empty()
+                        && inner.active_stream.is_none()
+                        && inner.in_flight_start.is_none()
+                    {
+                        inner.state = State::Off;
+                        inner.clear_active_session_fields(true);
+                        inner.error = None;
+                        inner.bump_revision();
+                        self.sync_active_flag(&inner);
+                        self.released_cv.notify_all();
+                        return (Some(inner.snapshot(self.controller_id, supported)), None);
+                    }
+                    return (None, None);
+                }
             }
-            if orphaned_stream.is_some() {
-                inner.cleanup_in_flight = true;
-                self.sync_active_flag(&inner);
-            }
-            return (None, orphaned_stream);
         }
 
         match outcome {
@@ -854,6 +885,18 @@ impl Controller {
                 self.sync_active_flag(&inner);
                 (Some(inner.snapshot(self.controller_id, supported)), None)
             }
+            Err(OpenError::UnconfirmedCleanup(stream)) => {
+                inner.quarantined_streams.push(stream);
+                inner.cleanup_in_flight = true;
+                inner.state = State::Stopping;
+                inner.error = Some(
+                    "Camera teardown is still waiting for macOS to release the camera.".into(),
+                );
+                inner.clear_active_session_fields(false);
+                inner.bump_revision();
+                self.sync_active_flag(&inner);
+                (Some(inner.snapshot(self.controller_id, supported)), None)
+            }
             Err(err) => {
                 let (state, message, clear_devices) = match err {
                     OpenError::Denied => (State::Denied, Some(DENIED_MESSAGE.into()), true),
@@ -861,6 +904,7 @@ impl Controller {
                     OpenError::Busy => (State::Busy, Some(BUSY_HARDWARE_MESSAGE.into()), false),
                     OpenError::Unavailable(msg) => (State::Unavailable, Some(msg), true),
                     OpenError::Failed(msg) => (State::Error, Some(msg), false),
+                    OpenError::UnconfirmedCleanup(_) => unreachable!(),
                 };
                 inner.state = state;
                 inner.error = message;
@@ -961,12 +1005,19 @@ impl Controller {
         }
     }
 
-    /// Marks hardware teardown complete after `stream.stop()` returns off-lock.
+    /// Marks hardware teardown complete after `stream.stop()` confirms drain
+    /// acknowledgement off-lock.
     pub fn finish_cleanup(&self, final_state: State, error: Option<String>) -> Option<Snapshot> {
         let Ok(mut inner) = self.inner.lock() else {
             return None;
         };
         let supported = self.backend.supported();
+        if !inner.quarantined_streams.is_empty() {
+            inner.cleanup_in_flight = true;
+            inner.state = State::Stopping;
+            self.sync_active_flag(&inner);
+            return None;
+        }
         inner.cleanup_in_flight = false;
         if inner.active_stream.is_none() && inner.in_flight_start.is_none() {
             inner.state = final_state;
@@ -982,6 +1033,34 @@ impl Controller {
         }
         self.sync_active_flag(&inner);
         None
+    }
+
+    /// Retains ownership of a stream whose callback-queue drain was not
+    /// acknowledged, keeping `Stopping` (`canStart = false`) and the
+    /// live-admission fence closed instead of publishing `Off` or dropping
+    /// native delegate/CoreImage resources un-drained.
+    pub fn quarantine_unreleased(
+        &self,
+        stream: Box<dyn ActiveStream>,
+        error: Option<String>,
+    ) -> Option<Snapshot> {
+        let Ok(mut inner) = self.inner.lock() else {
+            // Do not drop an un-drained stream if the mutex is poisoned.
+            std::mem::forget(stream);
+            return None;
+        };
+        let supported = self.backend.supported();
+        inner.quarantined_streams.push(stream);
+        inner.cleanup_in_flight = true;
+        inner.in_flight_start = None;
+        inner.state = State::Stopping;
+        inner.error = error.or_else(|| {
+            Some("Camera teardown is still waiting for macOS to release the camera.".into())
+        });
+        inner.clear_active_session_fields(false);
+        inner.bump_revision();
+        self.sync_active_flag(&inner);
+        Some(inner.snapshot(self.controller_id, supported))
     }
 
     /// Handles a runtime camera disconnect or session error from generation
@@ -1214,9 +1293,23 @@ pub fn execute_start_work(
     sink_factory: impl FnOnce(u64) -> Arc<dyn FrameSink>,
 ) -> Vec<Snapshot> {
     let mut emitted = Vec::new();
-    // Always stop the previous stream BEFORE opening the next device on switch.
+    // Always stop and drain the previous stream BEFORE opening the next device on switch.
     if let Some(old_stream) = work.old_stream {
-        old_stream.stop();
+        match old_stream.stop() {
+            CleanupOutcome::Released => {}
+            CleanupOutcome::Unconfirmed(retained) => {
+                if let Some(snap) = controller.quarantine_unreleased(
+                    retained,
+                    Some(
+                        "Camera teardown is still waiting for macOS to release the previous camera."
+                            .into(),
+                    ),
+                ) {
+                    emitted.push(snap);
+                }
+                return emitted;
+            }
+        }
     }
     if !controller.is_generation_current(work.generation) {
         let (snap, _) = controller.finish_start(
@@ -1300,11 +1393,19 @@ pub fn execute_start_work(
         emitted.push(snap);
     }
     if let Some(orphaned_stream) = orphaned {
-        // Cancelled while `open()` was in flight: stop hardware off-lock and
-        // finish Stopping -> Off cleanly so no camera leaks.
-        orphaned_stream.stop();
-        if let Some(done) = controller.finish_cleanup(State::Off, None) {
-            emitted.push(done);
+        // Cancelled while `open()` was in flight: stop and drain hardware
+        // off-lock before finishing Stopping -> Off so no camera leaks.
+        match orphaned_stream.stop() {
+            CleanupOutcome::Released => {
+                if let Some(done) = controller.finish_cleanup(State::Off, None) {
+                    emitted.push(done);
+                }
+            }
+            CleanupOutcome::Unconfirmed(retained) => {
+                if let Some(snap) = controller.quarantine_unreleased(retained, None) {
+                    emitted.push(snap);
+                }
+            }
         }
     }
     emitted
@@ -1312,9 +1413,15 @@ pub fn execute_start_work(
 
 pub fn execute_cleanup_work(controller: &Controller, work: CleanupWork) -> Option<Snapshot> {
     if let Some(stream) = work.stream {
-        stream.stop();
+        match stream.stop() {
+            CleanupOutcome::Released => controller.finish_cleanup(work.final_state, work.error),
+            CleanupOutcome::Unconfirmed(retained) => {
+                controller.quarantine_unreleased(retained, work.error)
+            }
+        }
+    } else {
+        controller.finish_cleanup(work.final_state, work.error)
     }
-    controller.finish_cleanup(work.final_state, work.error)
 }
 
 #[cfg(test)]
@@ -1325,18 +1432,31 @@ mod tests {
         mpsc,
     };
 
+    struct ResourceDropCounter(Arc<AtomicUsize>);
+    impl Drop for ResourceDropCounter {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, AtomicOrdering::SeqCst);
+        }
+    }
+
     struct TestStream {
         stops: Arc<AtomicUsize>,
         block_stop: Option<(mpsc::Sender<()>, Mutex<mpsc::Receiver<()>>)>,
+        confirm_drain: bool,
+        _resource: ResourceDropCounter,
     }
 
     impl ActiveStream for TestStream {
-        fn stop(self: Box<Self>) {
+        fn stop(self: Box<Self>) -> CleanupOutcome {
             if let Some((entered, release)) = &self.block_stop {
                 let _ = entered.send(());
                 let _ = release.lock().unwrap().recv();
             }
+            if !self.confirm_drain {
+                return CleanupOutcome::Unconfirmed(self);
+            }
             self.stops.fetch_add(1, AtomicOrdering::SeqCst);
+            CleanupOutcome::Released
         }
     }
 
@@ -1347,6 +1467,8 @@ mod tests {
         list_calls: AtomicUsize,
         open_calls: AtomicUsize,
         stop_calls: Arc<AtomicUsize>,
+        resource_drops: Arc<AtomicUsize>,
+        confirm_drain: AtomicBool,
         opened_native_ids: Mutex<Vec<Option<String>>>,
         open_gate: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
         permission_gate: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
@@ -1374,6 +1496,8 @@ mod tests {
                 list_calls: AtomicUsize::new(0),
                 open_calls: AtomicUsize::new(0),
                 stop_calls: Arc::new(AtomicUsize::new(0)),
+                resource_drops: Arc::new(AtomicUsize::new(0)),
+                confirm_drain: AtomicBool::new(true),
                 opened_native_ids: Mutex::new(Vec::new()),
                 open_gate: Mutex::new(None),
                 permission_gate: Mutex::new(None),
@@ -1434,6 +1558,8 @@ mod tests {
                 Box::new(TestStream {
                     stops: Arc::clone(&self.stop_calls),
                     block_stop,
+                    confirm_drain: self.confirm_drain.load(AtomicOrdering::SeqCst),
+                    _resource: ResourceDropCounter(Arc::clone(&self.resource_drops)),
                 }),
             ))
         }
@@ -1987,5 +2113,107 @@ mod tests {
         let done_b = execute_cleanup_work(&ctrl, cleanup_b.unwrap()).unwrap();
         assert_eq!(done_b.state, State::Off);
         assert_eq!(backend.stop_calls.load(AtomicOrdering::SeqCst), 2);
+    }
+
+    #[test]
+    fn held_drain_blocks_off_new_preview_and_live_admission_until_acknowledged() {
+        let backend = FakeBackend::new();
+        let (drain_entered_tx, drain_entered_rx) = mpsc::channel();
+        let (drain_ack_tx, drain_ack_rx) = mpsc::channel();
+        *backend.stop_gate.lock().unwrap() = Some((drain_entered_tx, drain_ack_rx));
+
+        let ctrl = Controller::new(backend.clone());
+        let (s1, w1) = ctrl
+            .begin_start(None, Some("req-drain-1".into()), None, Instant::now())
+            .unwrap();
+        let pid1 = s1.preview_id.unwrap();
+        run_start(&ctrl, w1.unwrap());
+
+        let (stopping, cleanup) = ctrl
+            .request_stop(StopTarget::Exact {
+                preview_id: Some(pid1),
+                request_id: None,
+            })
+            .unwrap();
+        assert_eq!(stopping.state, State::Stopping);
+        assert!(!stopping.can_start);
+
+        let worker_ctrl = ctrl.clone();
+        let cleanup_thread =
+            std::thread::spawn(move || execute_cleanup_work(&worker_ctrl, cleanup.unwrap()));
+        drain_entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+
+        // While callback-queue drain is held:
+        // - State remains Stopping (NOT Off), canStart is false
+        // - Stream resources have NOT been dropped
+        // - Live admission fence is closed and wait_released does NOT return true
+        // - New camera preview start is refused
+        assert_eq!(ctrl.snapshot().state, State::Stopping);
+        assert!(!ctrl.snapshot().can_start);
+        assert_eq!(backend.resource_drops.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(ctrl.try_not_capturing(), Some(false));
+        assert_eq!(ctrl.is_idle_for_live_admission(), Ok(false));
+        assert!(!ctrl.wait_released(Duration::from_millis(40)));
+        assert!(ctrl
+            .begin_start(None, Some("req-during-drain".into()), None, Instant::now())
+            .is_err());
+
+        // Deliver drain acknowledgement -> cleanup finishes, resources drop,
+        // Off publishes, live admission opens, and a new preview can start.
+        drain_ack_tx.send(()).unwrap();
+        let done = cleanup_thread.join().unwrap().unwrap();
+        assert_eq!(done.state, State::Off);
+        assert!(done.can_start);
+        assert_eq!(backend.stop_calls.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(backend.resource_drops.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(ctrl.try_not_capturing(), Some(true));
+        assert_eq!(ctrl.is_idle_for_live_admission(), Ok(true));
+        assert!(ctrl.wait_released(Duration::from_millis(50)));
+
+        let (s2, w2) = ctrl
+            .begin_start(None, Some("req-after-drain".into()), None, Instant::now())
+            .unwrap();
+        assert_eq!(s2.state, State::Starting);
+        assert!(w2.is_some());
+    }
+
+    #[test]
+    fn unconfirmed_drain_retains_stream_and_keeps_stopping_and_admission_fence_closed() {
+        let backend = FakeBackend::new();
+        backend.confirm_drain.store(false, AtomicOrdering::SeqCst);
+
+        let ctrl = Controller::new(backend.clone());
+        let (s1, w1) = ctrl
+            .begin_start(None, Some("req-unconfirmed".into()), None, Instant::now())
+            .unwrap();
+        let pid1 = s1.preview_id.unwrap();
+        run_start(&ctrl, w1.unwrap());
+
+        let (_, cleanup) = ctrl
+            .request_stop(StopTarget::Exact {
+                preview_id: Some(pid1),
+                request_id: None,
+            })
+            .unwrap();
+        let outcome = execute_cleanup_work(&ctrl, cleanup.unwrap()).unwrap();
+        // Never publishes Off, never drops the un-drained stream, and keeps
+        // both new previews and live-session admission fenced closed.
+        assert_eq!(outcome.state, State::Stopping);
+        assert!(!outcome.can_start);
+        assert_eq!(backend.resource_drops.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(ctrl.snapshot().state, State::Stopping);
+        assert_eq!(ctrl.try_not_capturing(), Some(false));
+        assert_eq!(ctrl.is_idle_for_live_admission(), Ok(false));
+        assert!(!ctrl.wait_released(Duration::from_millis(30)));
+        assert!(ctrl
+            .begin_start(
+                None,
+                Some("req-after-unconfirmed".into()),
+                None,
+                Instant::now()
+            )
+            .is_err());
     }
 }

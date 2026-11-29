@@ -5,8 +5,8 @@
 //! party crates, no audio inputs, no file outputs, and no disk writes.
 
 use crate::camera_check::{
-    ActiveStream, CameraBackend, FrameSink, NativeDevice, OpenError, Permission, MAX_FRAME_HEIGHT,
-    MAX_FRAME_WIDTH, MAX_JPEG_BYTES, MIN_FRAME_INTERVAL,
+    ActiveStream, CameraBackend, CleanupOutcome, FrameSink, NativeDevice, OpenError, Permission,
+    MAX_FRAME_HEIGHT, MAX_FRAME_WIDTH, MAX_JPEG_BYTES, MIN_FRAME_INTERVAL,
 };
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
@@ -326,8 +326,20 @@ struct MacActiveStream {
 // tears them down once on the blocking cleanup worker.
 unsafe impl Send for MacActiveStream {}
 
+/// Enqueues a drain barrier on the dedicated serial sample-buffer queue and
+/// waits until that barrier actually runs. Never treats a timeout as confirmed
+/// cleanup: returns `true` only on actual drain acknowledgement and `false`
+/// only if the closure was dropped without executing.
+fn drain_serial_queue(queue: &DispatchQueue) -> bool {
+    let (tx, rx) = mpsc::channel();
+    queue.exec_async(move || {
+        let _ = tx.send(());
+    });
+    rx.recv().is_ok()
+}
+
 impl ActiveStream for MacActiveStream {
-    fn stop(mut self: Box<Self>) {
+    fn stop(mut self: Box<Self>) -> CleanupOutcome {
         self.stopped.store(true, Ordering::Release);
         self.observers.clear();
         autoreleasepool(|_| unsafe {
@@ -342,13 +354,13 @@ impl ActiveStream for MacActiveStream {
             let _: () = msg_send![&*self.session, removeInput: &*self.input];
             let _: () = msg_send![&*self.session, commitConfiguration];
         });
-        // Drain the serial callback queue so no sample-buffer callback can
-        // remain in flight once teardown returns.
-        let (tx, rx) = mpsc::channel();
-        self.queue.exec_async(move || {
-            let _ = tx.send(());
-        });
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        // Keep `self` (delegate, CoreImage context, color space, session,
+        // output, queue) alive until the serial callback queue actually drains.
+        if drain_serial_queue(&self.queue) {
+            CleanupOutcome::Released
+        } else {
+            CleanupOutcome::Unconfirmed(self)
+        }
     }
 }
 
@@ -540,6 +552,15 @@ impl CameraBackend for MacCameraBackend {
                     "Could not initialize frame encoder.".into(),
                 ));
             };
+            // Confirm the delegate responds to the AVFoundation selector BEFORE
+            // attaching it to the capture output or starting the session.
+            let responds: Bool = msg_send![
+                &*delegate,
+                respondsToSelector: sel!(captureOutput:didOutputSampleBuffer:fromConnection:)
+            ];
+            if !responds.as_bool() {
+                return Err(OpenError::Failed("Camera delegate unavailable.".into()));
+            }
             let queue = DispatchQueue::new("talkqte.camera-check", None);
 
             let _: () = msg_send![&*session, beginConfiguration];
@@ -613,37 +634,10 @@ impl CameraBackend for MacCameraBackend {
                 observers.push(token);
             }
 
-            let _: () = msg_send![&*session, startRunning];
-            let is_running: Bool = msg_send![&*session, isRunning];
-            if !is_running.as_bool() {
-                stopped.store(true, Ordering::Release);
-                observers.clear();
-                let _: () = msg_send![
-                    &*output,
-                    setSampleBufferDelegate: std::ptr::null::<AnyObject>(),
-                    queue: std::ptr::null::<AnyObject>()
-                ];
-                let _: () = msg_send![&*session, beginConfiguration];
-                let _: () = msg_send![&*session, removeOutput: &*output];
-                let _: () = msg_send![&*session, removeInput: &*input];
-                let _: () = msg_send![&*session, commitConfiguration];
-                return Err(OpenError::Busy);
-            }
-
-            // Confirm the delegate responds to the AVFoundation selector so
-            // any runtime wiring issue fails explicitly instead of silently.
-            let responds: Bool = msg_send![
-                &*delegate,
-                respondsToSelector: sel!(captureOutput:didOutputSampleBuffer:fromConnection:)
-            ];
-            if !responds.as_bool() {
-                stopped.store(true, Ordering::Release);
-                observers.clear();
-                let _: () = msg_send![&*session, stopRunning];
-                return Err(OpenError::Failed("Camera delegate unavailable.".into()));
-            }
-
-            let stream: Box<dyn ActiveStream> = Box::new(MacActiveStream {
+            // Wrap ownership in `MacActiveStream` immediately after attaching
+            // delegate/output/observers so every post-attach failure uses the
+            // exact same confirmed-drain cleanup path.
+            let stream = Box::new(MacActiveStream {
                 session,
                 input,
                 output,
@@ -652,7 +646,59 @@ impl CameraBackend for MacCameraBackend {
                 stopped,
                 observers,
             });
+
+            let _: () = msg_send![&*stream.session, startRunning];
+            let is_running: Bool = msg_send![&*stream.session, isRunning];
+            if !is_running.as_bool() {
+                return match stream.stop() {
+                    CleanupOutcome::Released => Err(OpenError::Busy),
+                    CleanupOutcome::Unconfirmed(retained) => {
+                        Err(OpenError::UnconfirmedCleanup(retained))
+                    }
+                };
+            }
+
+            let stream: Box<dyn ActiveStream> = stream;
             Ok((device_info, stream))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serial_queue_drain_waits_for_held_callback_before_returning() {
+        let queue = DispatchQueue::new("talkqte.camera-check.test-drain", None);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let cb_finished = Arc::new(AtomicBool::new(false));
+        let cb_finished_in_cb = Arc::clone(&cb_finished);
+
+        queue.exec_async(move || {
+            let _ = entered_tx.send(());
+            let _ = release_rx.recv();
+            cb_finished_in_cb.store(true, Ordering::Release);
+        });
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        let drain_returned = Arc::new(AtomicBool::new(false));
+        let drain_returned_check = Arc::clone(&drain_returned);
+        let cb_finished_check = Arc::clone(&cb_finished);
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            // While the serial callback is still running, drain MUST NOT have returned.
+            assert!(!drain_returned_check.load(Ordering::Acquire));
+            assert!(!cb_finished_check.load(Ordering::Acquire));
+            release_tx.send(()).unwrap();
+        });
+
+        let drained = drain_serial_queue(&queue);
+        drain_returned.store(true, Ordering::Release);
+        releaser.join().unwrap();
+
+        assert!(drained);
+        assert!(cb_finished.load(Ordering::Acquire));
     }
 }
