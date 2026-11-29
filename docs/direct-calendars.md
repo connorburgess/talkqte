@@ -28,7 +28,7 @@ retire pending results. Disconnect clears local metadata and tokens and retires
 pending refresh/sync; failed token deletion stays fail-closed and is reported.
 
 Bounds: eight accounts; 100 calendars/account; ten selected calendars/account;
-31-day window; 20 pages and 5,000 events/calendar; 1 MiB/page; 30-second network
+31-day window; 20 pages/calendar and 5,000 retained events/account; 1 MiB/page; 30-second network
 requests; one in-flight operation/account. Only complete pagination commits a
 new cache/cursor. Overflow/error retains the prior copy marked stale; no partial
 result is described as complete. Dates preserve all-day exclusive end dates and
@@ -159,3 +159,10 @@ waiting real minutes. Retry deadlines also gate sign-in/reconnect and retain a
 late sign-in429 even when that connection was cancelled. A monotonic sign-in
 retirement floor prevents an older browser response from recreating an account
 after completed disconnect; an explicit new sign-in is a new operation.
+
+Status snapshots include `lifetime` (opaque controller-run ID) and a monotonically
+increasing `revision`. UI consumers must bind one controller lifetime and reject
+older event/command replies, including replies captured before disconnect. Account
+selection/navigation request guards remain necessary; status ordering does not
+authorize any capture or provider send. No capture provenance is relabeled by this
+metadata-only addition.

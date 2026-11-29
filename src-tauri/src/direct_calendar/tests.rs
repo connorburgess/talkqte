@@ -1138,3 +1138,41 @@ fn refreshed_account_identity_must_match_before_rotation_or_calendar_reads() {
     assert_eq!(store.values.lock().unwrap()[&id], "fictional-refresh");
     assert_eq!(script.urls.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn retired_snapshot_orders_before_disconnect_notification_and_final_status() {
+    let mut row = google_event("one", "Fictional old event");
+    row["start"]["dateTime"] = json!("1970-01-01T10:00:00Z");
+    row["end"]["dateTime"] = json!("1970-01-01T11:00:00Z");
+    let script = Script::with(vec![
+        google_calendars(),
+        json!({"items":[row],"nextSyncToken":"first"}),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    h.select(&id, &["fictional-calendar".into()]).unwrap();
+    h.sync(&id, 0).unwrap();
+    let old_command = h.status().unwrap();
+    assert_eq!(old_command.events.len(), 1);
+    let mut interim = None;
+    h.disconnect_notifying(&id, || {
+        let retired = h.status().unwrap();
+        assert!(retired.events.is_empty());
+        assert_eq!(retired.lifetime, old_command.lifetime);
+        assert!(retired.revision > old_command.revision);
+        assert!(script.forms.lock().unwrap().is_empty());
+        assert!(store.values.lock().unwrap().is_empty());
+        interim = Some(retired);
+    })
+    .unwrap();
+    let interim = interim.unwrap();
+    let final_status = h.status().unwrap();
+    assert!(final_status.revision > interim.revision);
+    assert!(final_status.accounts.is_empty());
+    // A client already holding final_status can reject this delayed event/command
+    // snapshot by exact lifetime+revision without examining private event text.
+    assert!(old_command.revision < final_status.revision);
+    assert_eq!(script.forms.lock().unwrap().len(), 1);
+    let other = fixture(Script::with(vec![])).0;
+    assert_ne!(other.status().unwrap().lifetime, final_status.lifetime);
+}

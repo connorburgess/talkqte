@@ -127,6 +127,8 @@ pub struct Limits {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    pub lifetime: String,
+    pub revision: u64,
     pub providers: Vec<ProviderStatus>,
     pub accounts: Vec<AccountStatus>,
     pub events: Vec<Event>,
@@ -147,13 +149,25 @@ struct Account {
     next_due: u64,
 }
 struct State {
+    revision: u64,
     accounts: Vec<Account>,
     pending: Option<(u64, Provider, Cancel)>,
     next: u64,
     connection_floor: u64,
     rate_until: [u64; 2],
 }
+impl State {
+    fn touch(&mut self) -> Result<(), Error> {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .filter(|n| *n <= 9_007_199_254_740_991)
+            .ok_or(Error::Limit)?;
+        Ok(())
+    }
+}
 pub struct Host {
+    lifetime: String,
     state: Mutex<State>,
     credential_gate: Mutex<()>,
     store: Box<dyn Store>,
@@ -252,7 +266,9 @@ impl Host {
             })
             .collect();
         Ok(Arc::new(Self {
+            lifetime: oauth::random()?,
             state: Mutex::new(State {
+                revision: 0,
                 accounts,
                 pending: None,
                 next: 0,
@@ -287,6 +303,8 @@ impl Host {
     pub fn status(&self) -> Result<Status, Error> {
         let s = self.state.lock().map_err(|_| Error::Storage)?;
         Ok(Status {
+            lifetime: self.lifetime.clone(),
+            revision: s.revision,
             providers: [Provider::Google, Provider::Microsoft]
                 .into_iter()
                 .map(|provider| ProviderStatus {
@@ -356,6 +374,7 @@ impl Host {
             cancel: Cancel::default(),
         };
         s.pending = Some((op.id, p, op.cancel.clone()));
+        s.touch()?;
         Ok(op)
     }
     pub fn cancel_connect(&self) -> Result<(), Error> {
@@ -363,6 +382,7 @@ impl Host {
         if let Some((_, _, c)) = s.pending.take() {
             c.retire()
         }
+        s.touch()?;
         Ok(())
     }
     pub fn connect(
@@ -397,6 +417,7 @@ impl Host {
         if s.pending.as_ref().is_some_and(|(id, _, _)| *id == op.id) {
             s.pending = None;
         }
+        s.touch()?;
         if quota_failed {
             Err(Error::Storage)
         } else {
@@ -472,6 +493,7 @@ impl Host {
         } else {
             s.accounts.push(account);
         }
+        s.touch()?;
         if self.disk.save(&disk_of(&s)).is_err() {
             if let Some(a) = s.accounts.iter_mut().find(|a| a.saved.id == id) {
                 a.saved.disabled = true;
@@ -515,6 +537,7 @@ impl Host {
         a.status = AccountState::Stale;
         a.issue = None;
         // A failed selection write is fail-closed for this launch; no access is widened.
+        s.touch()?;
         if self.disk.save(&disk_of(&s)).is_err() {
             let a = s
                 .accounts
@@ -564,6 +587,7 @@ impl Host {
         a.operation = Some((op.id, op.cancel.clone()));
         a.status = AccountState::Syncing;
         a.issue = None;
+        s.touch()?;
         Ok(op)
     }
     pub fn sync(&self, id: &str, now: u64) -> Result<(), Error> {
@@ -607,6 +631,7 @@ impl Host {
                 }
             }
         }
+        s.touch()?;
         if quota_storage_failed {
             Err(Error::Storage)
         } else {
@@ -676,6 +701,7 @@ impl Host {
             a.copies
                 .retain(|id, _| calendars.iter().any(|c| c.selected && &c.id == id));
             a.saved.calendars = calendars.clone();
+            s.touch()?;
             self.disk.save(&disk_of(&s))?;
         }
         let window = sync::Window::at(now)?;
@@ -717,6 +743,7 @@ impl Host {
         a.last_synced = Some(now);
         a.status = AccountState::Ready;
         a.issue = None;
+        s.touch()?;
         Ok(())
     }
     pub fn set_auto_sync(&self, id: &str, enabled: bool, now: u64) -> Result<(), Error> {
@@ -731,6 +758,7 @@ impl Host {
             a.generation = a.generation.checked_add(1).ok_or(Error::Limit)?;
             a.status = AccountState::Stale;
         }
+        s.touch()?;
         Ok(())
     }
     pub fn due(&self, now: u64) -> Result<Vec<String>, Error> {
@@ -794,6 +822,7 @@ impl Host {
             a.status = AccountState::DisconnectFailed;
             a.operation = Some((operation, Cancel::default()));
             let provider = a.saved.provider;
+            s.touch()?;
             // Retire before fallible disk/key operations. Keep a disabled operation fence
             // through remote revoke so same-identity reconnect cannot race grant deletion.
             let persisted = self.disk.save(&disk_of(&s));
@@ -841,6 +870,7 @@ impl Host {
             return Err(Error::Cancelled);
         }
         s.accounts.retain(|a| a.saved.id != id);
+        s.touch()?;
         self.disk.save(&disk_of(&s))?;
         if revoked {
             Ok(())
