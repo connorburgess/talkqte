@@ -97,7 +97,10 @@ TalkQTE is built in public. Read [CONTRIBUTING.md](CONTRIBUTING.md) for focused 
 manual sync, optional five-minute sync, and disconnect. Selected events appear
 in the Notebook calendar and Schedule glance; preparing a meeting stays local
 and does not start capture or approve calendar data for model processing.
-**Calendars on this Mac** remains an optional separate connection.
+**Calendars on this Mac** remains an optional separate connection. In the calendar
+date controls or week strip, Left/Right move by one day and Home/End select the
+first/last visible day. Tab enters the week strip once; shortcuts leave text
+editing and controls outside the calendar unchanged.
 
 Direct sign-in requires shipped OAuth client registrations. Until those are
 configured, the provider controls explain that setup is unavailable; normal
