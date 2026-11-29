@@ -89,3 +89,22 @@ TalkQTE is built in public. Read [CONTRIBUTING.md](CONTRIBUTING.md) for focused 
 ### Importing reference notes
 
 **Prior context → Add notes from files** supports a reviewed batch of up to 20 Markdown, text or TalkQTE JSON files (1 MB each, 4 MB total). Readable notes remain reviewable when another file fails. Undated file references can stay **Unknown date**; source dates are optional and never replaced by import time. Nothing is selected, imported or approved for provider processing automatically. See [file formats and limits](docs/note-file-formats.md#multiple-files-and-review). Native multi-file picker/accessibility acceptance remains separate from browser fixtures.
+
+### Connecting calendars
+
+**Settings → Capture & prompts** includes direct **Google Calendar** and
+**Microsoft Outlook** connections, explicit per-account calendar selection,
+manual sync, optional five-minute sync, and disconnect. Selected events appear
+in the Notebook calendar and Schedule glance; preparing a meeting stays local
+and does not start capture or approve calendar data for model processing.
+**Calendars on this Mac** remains an optional separate connection. In the calendar
+date controls or week strip, Left/Right move by one day and Home/End select the
+first/last visible day. Tab enters the week strip once; shortcuts leave text
+editing and controls outside the calendar unchanged.
+
+Direct sign-in requires shipped OAuth client registrations. Until those are
+configured, the provider controls explain that setup is unavailable; normal
+users will sign in rather than create a Cloud project. Automatic sync starts
+off and pauses after restarting TalkQTE. See [direct calendars](docs/direct-calendars.md)
+for scope, limits and outstanding real-account/native acceptance. Full guided
+onboarding remains planned.

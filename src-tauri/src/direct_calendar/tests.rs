@@ -1,0 +1,1166 @@
+use super::host::{Disk, Host, Persistence};
+use super::oauth::{BrowserFlow, Registration, Response, Transport};
+use super::*;
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+struct Script {
+    responses: Mutex<VecDeque<(u16, Value)>>,
+    urls: Mutex<Vec<String>>,
+    forms: Mutex<Vec<Vec<(String, String)>>>,
+}
+impl Script {
+    fn with(values: Vec<Value>) -> Arc<Self> {
+        Arc::new(Self {
+            responses: Mutex::new(values.into_iter().map(|v| (200, v)).collect()),
+            ..Self::default()
+        })
+    }
+}
+impl Transport for Arc<Script> {
+    fn get(&self, p: Provider, url: &str, _key: &str) -> Result<Response, Error> {
+        oauth::allowed_api(p, url)?;
+        self.urls.lock().unwrap().push(url.into());
+        let (status, body) = self
+            .responses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or(Error::Network)?;
+        Ok(Response {
+            status,
+            body,
+            retry_after: None,
+        })
+    }
+    fn get_in_timezone(
+        &self,
+        p: Provider,
+        url: &str,
+        key: &str,
+        zone: &str,
+    ) -> Result<Response, Error> {
+        assert!(oauth::valid_zone(zone));
+        assert!(url.contains("/events/"));
+        self.get(p, url, key)
+    }
+    fn post(&self, _p: Provider, url: &str, pairs: &[(&str, &str)]) -> Result<Response, Error> {
+        self.forms.lock().unwrap().push(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
+        );
+        if url.ends_with("/revoke") {
+            return Ok(Response {
+                status: 200,
+                body: Value::Null,
+                retry_after: None,
+            });
+        }
+        let (status, body) = self
+            .responses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or(Error::Network)?;
+        Ok(Response {
+            status,
+            body,
+            retry_after: None,
+        })
+    }
+}
+#[derive(Default)]
+struct Memory {
+    values: Mutex<BTreeMap<String, String>>,
+    fail: AtomicBool,
+}
+impl tokens::Store for Arc<Memory> {
+    fn get(&self, id: &str) -> Result<Option<Zeroizing<String>>, Error> {
+        Ok(self
+            .values
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .map(Zeroizing::new))
+    }
+    fn set(&self, id: &str, value: &str) -> Result<(), Error> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(Error::CredentialStore);
+        }
+        self.values.lock().unwrap().insert(id.into(), value.into());
+        Ok(())
+    }
+    fn delete(&self, id: &str) -> Result<(), Error> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(Error::CredentialStore);
+        }
+        self.values.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+#[derive(Default)]
+struct DiskMemory {
+    data: Mutex<Disk>,
+    fail: AtomicBool,
+}
+impl Persistence for Arc<DiskMemory> {
+    fn load(&self) -> Result<Disk, Error> {
+        Ok(self.data.lock().unwrap().clone())
+    }
+    fn save(&self, d: &Disk) -> Result<(), Error> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(Error::Storage);
+        }
+        *self.data.lock().unwrap() = d.clone();
+        Ok(())
+    }
+}
+fn registration(p: Provider) -> Registration {
+    Registration {
+        provider: p,
+        client_id: "fictional-public-client".into(),
+    }
+}
+fn tokens(now: u64) -> tokens::Tokens {
+    tokens::Tokens::parse(json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600}),None,now).unwrap()
+}
+fn calendar() -> Calendar {
+    Calendar {
+        id: "fictional-calendar".into(),
+        name: "Fictional planning".into(),
+        selected: false,
+    }
+}
+fn fixture(script: Arc<Script>) -> (Arc<Host>, Arc<Memory>, Arc<DiskMemory>) {
+    let store = Arc::new(Memory::default());
+    let disk = Arc::new(DiskMemory::default());
+    let host = Host::new(
+        Box::new(store.clone()),
+        Box::new(disk.clone()),
+        Box::new(script),
+        vec![
+            registration(Provider::Google),
+            registration(Provider::Microsoft),
+        ],
+    )
+    .unwrap();
+    (host, store, disk)
+}
+fn connected(host: &Host, p: Provider, subject: &str) -> String {
+    let op = host.begin_connect(p).unwrap();
+    host.finish_connect(
+        &op,
+        subject,
+        "Fictional account".into(),
+        vec![calendar()],
+        tokens(0),
+    )
+    .unwrap();
+    host.cancel_connect().unwrap();
+    host.status().unwrap().accounts.last().unwrap().id.clone()
+}
+fn google_event(id: &str, title: &str) -> Value {
+    json!({"id":id,"summary":title,"start":{"dateTime":"2026-11-29T10:00:00Z"},"end":{"dateTime":"2026-11-29T11:00:00Z"},"description":"never projected","attendees":[{"email":"fictional@example.invalid"}]})
+}
+fn google_calendars() -> Value {
+    json!({"items":[{"id":"fictional-calendar","summary":"Fictional planning","accessRole":"reader"}]})
+}
+fn window() -> sync::Window {
+    sync::Window {
+        start: "2026-11-29T00:00:00+00:00".into(),
+        end: "2026-12-30T00:00:00+00:00".into(),
+    }
+}
+#[test]
+fn pkce_matches_rfc_and_authorization_has_only_public_native_fields() {
+    assert_eq!(
+        oauth::challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+        "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    );
+    for p in [Provider::Google, Provider::Microsoft] {
+        let flow = BrowserFlow::bind(registration(p)).unwrap();
+        let url = tauri::Url::parse(&flow.authorize_url()).unwrap();
+        let q = url.query_pairs().collect::<BTreeMap<_, _>>();
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["response_type"], "code");
+        assert!(!q.contains_key("client_secret"));
+        assert!(q["scope"].contains(if p == Provider::Google {
+            "calendar.events.readonly"
+        } else {
+            "Calendars.Read"
+        }));
+        assert!(!q["scope"].contains("ReadWrite"));
+    }
+}
+#[test]
+fn callback_rejects_wrong_state_host_path_duplicate_and_denial_is_bound() {
+    let flow = BrowserFlow::bind(registration(Provider::Google)).unwrap();
+    let u = tauri::Url::parse(&flow.authorize_url()).unwrap();
+    let state = u
+        .query_pairs()
+        .find(|(k, _)| k == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let redirect = tauri::Url::parse(&flow.redirect).unwrap();
+    let host = format!("127.0.0.1:{}", redirect.port().unwrap());
+    let request =
+        |query: &str| format!("GET /calendar/oauth?{query} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+    assert_eq!(
+        &*flow
+            .parse_callback(&request(&format!("state={state}&code=fictional-code")))
+            .unwrap(),
+        "fictional-code"
+    );
+    for q in [
+        "state=wrong&code=x".to_string(),
+        format!("state={state}&state={state}&code=x"),
+        format!("state={state}&code=x&code=y"),
+    ] {
+        assert_eq!(
+            flow.parse_callback(&request(&q)).unwrap_err(),
+            Error::Invalid
+        )
+    }
+    assert_eq!(
+        flow.parse_callback(&request(&format!("state={state}&error=access_denied")))
+            .unwrap_err(),
+        Error::Denied
+    );
+    assert_eq!(
+        flow.parse_callback(&request("state=wrong&error=access_denied"))
+            .unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        flow.parse_callback(
+            &request(&format!("state={state}&code=x"))
+                .replace(&format!("Host: {host}"), "Host: attacker.invalid")
+        )
+        .unwrap_err(),
+        Error::Invalid
+    );
+}
+#[test]
+fn api_allowlist_rejects_arbitrary_next_links_before_bearer_send() {
+    for url in [
+        "http://graph.microsoft.com/v1.0/me/calendars",
+        "https://graph.microsoft.com.attacker.invalid/v1.0/me/calendars",
+        "https://user@graph.microsoft.com/v1.0/me/calendars",
+        "https://graph.microsoft.com:444/v1.0/me/calendars",
+        "https://graph.microsoft.com/v1.0/me/calendars#secret",
+        "https://attacker.invalid/",
+    ] {
+        assert!(oauth::allowed_api(Provider::Microsoft, url).is_err());
+    }
+    let script = Script::with(vec![
+        json!({"value":[],"@odata.nextLink":"https://attacker.invalid/steal"}),
+    ]);
+    assert_eq!(
+        sync::calendars(
+            &script,
+            Provider::Microsoft,
+            "fictional-token",
+            &Cancel::default()
+        )
+        .unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(script.urls.lock().unwrap().len(), 1);
+}
+#[test]
+fn trusted_profile_response_not_decoded_token_claims_binds_identity() {
+    let s = Script::with(vec![
+        json!({"sub":"fictional-subject","email":"fictional@example.invalid","email_verified":false}),
+        json!({"id":"fictional-ms-id","displayName":"Fictional person"}),
+    ]);
+    assert_eq!(
+        sync::identity(&s, Provider::Google, "key", &Cancel::default()).unwrap(),
+        ("fictional-subject".into(), "Google account".into())
+    );
+    assert_eq!(
+        sync::identity(&s, Provider::Microsoft, "key", &Cancel::default())
+            .unwrap()
+            .0,
+        "fictional-ms-id"
+    );
+}
+#[test]
+fn google_incremental_cancellation_and_update_keep_scoped_identity_and_cursor() {
+    let s = Script::with(vec![
+        json!({"items":[google_event("one","Earlier")],"nextSyncToken":"first"}),
+        json!({"items":[{"id":"one","status":"cancelled"},google_event("two","Changed")],"nextSyncToken":"second"}),
+    ]);
+    let c = Cancel::default();
+    let prior = sync::events(
+        &s,
+        Provider::Google,
+        ("account-a", "cal/a"),
+        "key",
+        &window(),
+        None,
+        &c,
+    )
+    .unwrap();
+    let next = sync::events(
+        &s,
+        Provider::Google,
+        ("account-a", "cal/a"),
+        "key",
+        &window(),
+        Some(&prior),
+        &c,
+    )
+    .unwrap();
+    assert_eq!(next.events.len(), 1);
+    assert!(next.events.contains_key("two"));
+    assert_eq!(next.cursor.as_deref(), Some("second"));
+    let urls = s.urls.lock().unwrap();
+    assert!(urls[0].contains("cal%2Fa"));
+    let url = tauri::Url::parse(&urls[1]).unwrap();
+    let q = url.query_pairs().collect::<BTreeMap<_, _>>();
+    assert_eq!(q["syncToken"], "first");
+    assert!(!q.contains_key("timeMin"));
+    assert!(!q.contains_key("timeMax"));
+    let output = serde_json::to_string(next.events.get("two").unwrap()).unwrap();
+    assert!(!output.contains("never projected"));
+    assert!(!output.contains("attendees"));
+}
+#[test]
+fn microsoft_full_selected_window_reconciles_missing_and_cancelled_without_fake_delta() {
+    let row = |id: &str| json!({"id":id,"subject":"Fictional review","start":{"dateTime":"2026-11-29T10:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-29T11:00:00.0000000","timeZone":"UTC"}});
+    let s = Script::with(vec![
+        json!({"value":[row("one"),row("two")]}),
+        json!({"value":[{"id":"two","isCancelled":true},row("three")]}),
+    ]);
+    let prior = sync::events(
+        &s,
+        Provider::Microsoft,
+        ("a", "secondary"),
+        "key",
+        &window(),
+        None,
+        &Cancel::default(),
+    )
+    .unwrap();
+    let next = sync::events(
+        &s,
+        Provider::Microsoft,
+        ("a", "secondary"),
+        "key",
+        &window(),
+        Some(&prior),
+        &Cancel::default(),
+    )
+    .unwrap();
+    assert_eq!(next.events.keys().cloned().collect::<Vec<_>>(), ["three"]);
+    assert!(next.cursor.is_none());
+    assert!(s
+        .urls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|u| u.contains("secondary/calendarView") && !u.contains("delta")));
+}
+#[test]
+fn pagination_cycles_and_partial_failure_never_return_committable_copy() {
+    let s = Script::with(vec![
+        json!({"items":[google_event("one","Fictional")],"nextPageToken":"same"}),
+        json!({"items":[],"nextPageToken":"same"}),
+    ]);
+    assert_eq!(
+        sync::events(
+            &s,
+            Provider::Google,
+            ("a", "c"),
+            "key",
+            &window(),
+            None,
+            &Cancel::default()
+        )
+        .err(),
+        Some(Error::Invalid)
+    );
+    let s = Script::with(vec![
+        json!({"items":[google_event("one","Fictional")],"nextPageToken":"next"}),
+    ]);
+    assert_eq!(
+        sync::events(
+            &s,
+            Provider::Google,
+            ("a", "c"),
+            "key",
+            &window(),
+            None,
+            &Cancel::default()
+        )
+        .err(),
+        Some(Error::Network)
+    );
+}
+#[test]
+fn all_day_exclusive_dates_are_kept_and_unknown_time_zone_refuses() {
+    let s = Script::with(vec![
+        json!({"items":[{"id":"day","start":{"date":"2026-11-29"},"end":{"date":"2026-11-30"}}],"nextSyncToken":"ok"}),
+    ]);
+    let copy = sync::events(
+        &s,
+        Provider::Google,
+        ("a", "c"),
+        "key",
+        &window(),
+        None,
+        &Cancel::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        copy.events["day"].end,
+        EventTime::Date {
+            date: "2026-11-30".into()
+        }
+    );
+    let s = Script::with(vec![
+        json!({"value":[{"id":"tz","start":{"dateTime":"2026-11-29T10:00:00","timeZone":"Mystery"},"end":{"dateTime":"2026-11-29T11:00:00","timeZone":"Mystery"}}]}),
+    ]);
+    assert_eq!(
+        sync::events(
+            &s,
+            Provider::Microsoft,
+            ("a", "c"),
+            "key",
+            &window(),
+            None,
+            &Cancel::default()
+        )
+        .err(),
+        Some(Error::Invalid)
+    );
+}
+#[test]
+fn calendar_and_event_caps_refuse_without_partial_success() {
+    let calendars = (0..101)
+        .map(|i| json!({"id":format!("c{i}"),"summary":"Fictional"}))
+        .collect::<Vec<_>>();
+    let s = Script::with(vec![json!({"items":calendars})]);
+    assert_eq!(
+        sync::calendars(&s, Provider::Google, "key", &Cancel::default()).unwrap_err(),
+        Error::Limit
+    );
+    let s = Script::with(vec![
+        json!({"items":vec![google_event("one","Fictional");5001],"nextSyncToken":"never"}),
+    ]);
+    assert_eq!(
+        sync::events(
+            &s,
+            Provider::Google,
+            ("a", "c"),
+            "key",
+            &window(),
+            None,
+            &Cancel::default()
+        )
+        .err(),
+        Some(Error::Limit)
+    );
+}
+#[test]
+fn tokens_require_bearer_expiry_refresh_and_rotation_reuses_old_only_when_omitted() {
+    assert!(tokens::Tokens::parse(json!({"access_token":"x"}), None, 0).is_err());
+    let s = Script::with(vec![
+        json!({"token_type":"Bearer","access_token":"fresh","refresh_token":"rotated","expires_in":60}),
+    ]);
+    let t = tokens::refresh(&s, Provider::Microsoft, "public-client", "old", 0).unwrap();
+    assert_eq!(&*t.refresh, "rotated");
+    let forms = s.forms.lock().unwrap();
+    assert!(forms[0].iter().all(|(k, _)| k != "client_secret"));
+}
+#[test]
+fn multiple_accounts_and_explicit_selection_never_read_an_unselected_event() {
+    let s = Script::with(vec![google_calendars()]);
+    let (h, _, _) = fixture(s.clone());
+    let one = connected(&h, Provider::Google, "one");
+    let two = connected(&h, Provider::Google, "two");
+    let ms = connected(&h, Provider::Microsoft, "one");
+    assert_ne!(one, two);
+    assert_ne!(one, ms);
+    assert!(h
+        .status()
+        .unwrap()
+        .accounts
+        .iter()
+        .all(|a| !a.calendars[0].selected));
+    h.sync(&one, 0).unwrap();
+    assert_eq!(s.urls.lock().unwrap().len(), 1);
+    assert!(h.status().unwrap().events.is_empty());
+}
+#[test]
+fn reconnect_matches_verified_identity_and_retains_only_still_available_selection() {
+    let (h, _, _) = fixture(Script::with(vec![]));
+    let id = connected(&h, Provider::Google, "one");
+    h.select(&id, &["fictional-calendar".into()]).unwrap();
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(&op, "one", "New label".into(), vec![calendar()], tokens(0))
+        .unwrap();
+    let st = h.status().unwrap();
+    assert_eq!(st.accounts.len(), 1);
+    assert_eq!(st.accounts[0].id, id);
+    assert!(st.accounts[0].calendars[0].selected);
+}
+#[test]
+fn cancel_connect_retirement_prevents_token_or_account_publication() {
+    let (h, store, _) = fixture(Script::with(vec![]));
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.cancel_connect().unwrap();
+    assert_eq!(
+        h.finish_connect(&op, "late", "Fictional".into(), vec![calendar()], tokens(0)),
+        Err(Error::Cancelled)
+    );
+    assert!(store.values.lock().unwrap().is_empty());
+    assert!(h.status().unwrap().accounts.is_empty());
+}
+#[test]
+fn disconnected_refresh_tokens_never_reach_status_or_disk_and_failed_delete_is_fail_closed() {
+    let (h, store, disk) = fixture(Script::with(vec![]));
+    let id = connected(&h, Provider::Google, "one");
+    let st = serde_json::to_string(&h.status().unwrap()).unwrap();
+    let saved = serde_json::to_string(&*disk.data.lock().unwrap()).unwrap();
+    for value in [st, saved] {
+        assert!(!value.contains("fictional-refresh"));
+        assert!(!value.contains("fictional-access"));
+    }
+    store.fail.store(true, Ordering::SeqCst);
+    assert_eq!(h.disconnect(&id), Err(Error::CredentialStore));
+    let st = h.status().unwrap();
+    assert!(st.events.is_empty());
+    assert_eq!(
+        serde_json::to_value(st.accounts[0].state).unwrap(),
+        "disconnectFailed"
+    );
+    assert_eq!(h.sync(&id, 0), Err(Error::Missing));
+    store.fail.store(false, Ordering::SeqCst);
+    h.disconnect(&id).unwrap();
+    assert!(h.status().unwrap().accounts.is_empty());
+    assert!(store.values.lock().unwrap().is_empty());
+}
+#[test]
+fn selection_rejects_unknown_duplicate_and_capacity_without_widening() {
+    let (h, _, _) = fixture(Script::with(vec![]));
+    let id = connected(&h, Provider::Google, "one");
+    for ids in [
+        vec!["unknown".into()],
+        vec!["fictional-calendar".into(); 2],
+        vec!["x".into(); 11],
+    ] {
+        assert!(h.select(&id, &ids).is_err())
+    }
+    assert!(!h.status().unwrap().accounts[0].calendars[0].selected);
+}
+#[test]
+fn missing_registration_does_not_start_browser_or_credential_read() {
+    let h = Host::new(
+        Box::new(Arc::new(Memory::default())),
+        Box::new(Arc::new(DiskMemory::default())),
+        Box::new(Script::with(vec![])),
+        vec![],
+    )
+    .unwrap();
+    assert!(matches!(
+        h.begin_connect(Provider::Google),
+        Err(Error::Setup)
+    ));
+    assert!(!h.status().unwrap().connecting);
+}
+
+struct Held {
+    entered: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+    refresh: bool,
+    quota: bool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+impl Transport for Arc<Held> {
+    fn get(&self, _p: Provider, _url: &str, _key: &str) -> Result<Response, Error> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(tx) = self.entered.lock().unwrap().take() {
+            tx.send(()).unwrap();
+            self.release.lock().unwrap().recv().unwrap();
+        }
+        Ok(Response {
+            status: if self.quota { 429 } else { 200 },
+            body: google_calendars(),
+            retry_after: if self.quota { Some(120) } else { None },
+        })
+    }
+    fn post(&self, _p: Provider, url: &str, _pairs: &[(&str, &str)]) -> Result<Response, Error> {
+        if url.ends_with("/revoke") {
+            return Ok(Response {
+                status: 200,
+                body: Value::Null,
+                retry_after: None,
+            });
+        }
+        assert!(self.refresh);
+        if let Some(tx) = self.entered.lock().unwrap().take() {
+            tx.send(()).unwrap();
+            self.release.lock().unwrap().recv().unwrap();
+        }
+        Ok(Response {
+            status: if self.quota { 429 } else { 200 },
+            retry_after: if self.quota { Some(120) } else { None },
+            body: json!({"token_type":"Bearer","access_token":"late-access","refresh_token":"late-refresh","expires_in":3600}),
+        })
+    }
+}
+fn held_fixture(
+    refresh: bool,
+) -> (
+    Arc<Host>,
+    Arc<Memory>,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let held = Arc::new(Held {
+        entered: Mutex::new(Some(tx)),
+        release: Mutex::new(wait),
+        refresh,
+        quota: false,
+        calls: Default::default(),
+    });
+    let store = Arc::new(Memory::default());
+    let h = Host::new(
+        Box::new(store.clone()),
+        Box::new(Arc::new(DiskMemory::default())),
+        Box::new(held),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    (h, store, rx, release)
+}
+#[test]
+fn held_sync_then_deselect_cannot_publish_or_clear_new_intent() {
+    let (h, _, entered, release) = held_fixture(false);
+    let id = connected(&h, Provider::Google, "one");
+    h.select(&id, &["fictional-calendar".into()]).unwrap();
+    let worker = h.clone();
+    let target = id.clone();
+    let task = std::thread::spawn(move || worker.sync(&target, 0));
+    entered.recv().unwrap();
+    h.select(&id, &[]).unwrap();
+    assert_eq!(h.sync(&id, 0), Err(Error::Busy));
+    release.send(()).unwrap();
+    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+    let st = h.status().unwrap();
+    assert!(!st.accounts[0].calendars[0].selected);
+    assert!(st.events.is_empty());
+    assert!(st.accounts[0].last_issue.is_none());
+}
+#[test]
+fn held_refresh_then_disconnect_cannot_restore_rotated_tokens() {
+    let (h, store, entered, release) = held_fixture(true);
+    let id = connected(&h, Provider::Google, "one");
+    let worker = h.clone();
+    let target = id.clone();
+    let task = std::thread::spawn(move || worker.sync(&target, 4_000_000));
+    entered.recv().unwrap();
+    h.disconnect(&id).unwrap();
+    release.send(()).unwrap();
+    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+    assert!(store.values.lock().unwrap().is_empty());
+    assert!(h.status().unwrap().accounts.is_empty());
+}
+
+#[test]
+fn pending_old_signin_cannot_recreate_identity_after_completed_disconnect() {
+    let (h, store, _) = fixture(Script::with(vec![]));
+    let id = connected(&h, Provider::Google, "one");
+    let pending = h.begin_connect(Provider::Google).unwrap();
+    h.disconnect(&id).unwrap();
+    assert_eq!(
+        h.finish_connect(
+            &pending,
+            "one",
+            "Late account".into(),
+            vec![calendar()],
+            tokens(0)
+        ),
+        Err(Error::Cancelled)
+    );
+    assert!(h.status().unwrap().accounts.is_empty());
+    assert!(store.values.lock().unwrap().is_empty());
+    let fresh = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &fresh,
+        "one",
+        "New explicit consent".into(),
+        vec![calendar()],
+        tokens(0),
+    )
+    .unwrap();
+    assert_eq!(h.status().unwrap().accounts.len(), 1);
+}
+#[test]
+fn confirmed_calendar_removal_retires_old_events_even_when_remaining_fetch_fails() {
+    let listing = json!({"items":[{"id":"one","summary":"First"},{"id":"two","summary":"Second"}]});
+    let script = Script::with(vec![
+        listing.clone(),
+        json!({"items":[google_event("event-one","First")],"nextSyncToken":"a"}),
+        json!({"items":[google_event("event-two","Second")],"nextSyncToken":"b"}),
+        json!({"items":[{"id":"one","summary":"First"}]}),
+    ]);
+    let (h, _, _) = fixture(script);
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &op,
+        "one",
+        "Fictional".into(),
+        vec![
+            Calendar {
+                id: "one".into(),
+                name: "First".into(),
+                selected: false,
+            },
+            Calendar {
+                id: "two".into(),
+                name: "Second".into(),
+                selected: false,
+            },
+        ],
+        tokens(1_796_000_000_000),
+    )
+    .unwrap();
+    h.cancel_connect().unwrap();
+    let id = h.status().unwrap().accounts[0].id.clone();
+    h.select(&id, &["one".into(), "two".into()]).unwrap();
+    // Pin to the fictional event day, with an access token valid for this window.
+    let now = chrono::DateTime::parse_from_rfc3339("2026-11-29T00:00:00Z")
+        .unwrap()
+        .timestamp_millis() as u64;
+    // Refresh first if the fictional token has expired: use a fresh explicit connection.
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &op,
+        "one",
+        "Fictional".into(),
+        vec![
+            Calendar {
+                id: "one".into(),
+                name: "First".into(),
+                selected: false,
+            },
+            Calendar {
+                id: "two".into(),
+                name: "Second".into(),
+                selected: false,
+            },
+        ],
+        tokens(now),
+    )
+    .unwrap();
+    h.cancel_connect().unwrap();
+    h.sync(&id, now).unwrap();
+    assert_eq!(h.status().unwrap().events.len(), 2);
+    assert_eq!(h.sync(&id, now + 1), Err(Error::Network));
+    let status = h.status().unwrap();
+    assert_eq!(status.events.len(), 1);
+    assert_eq!(status.events[0].calendar_id, "one");
+    assert_eq!(status.accounts[0].calendars.len(), 1);
+}
+#[test]
+fn original_zone_reread_preserves_non_utc_all_day_dates_across_dst() {
+    for (zone, start, end) in [
+        ("Pacific Standard Time", "2026-03-08", "2026-03-09"),
+        ("Europe/Berlin", "2026-03-29", "2026-03-30"),
+    ] {
+        let view = json!({"id":"day","subject":"Fictional day","isAllDay":true,"originalStartTimeZone":zone,"originalEndTimeZone":zone,"start":{"dateTime":format!("{start}T08:00:00"),"timeZone":"UTC"},"end":{"dateTime":format!("{end}T07:00:00"),"timeZone":"UTC"}});
+        let original = json!({"id":"day","isAllDay":true,"originalStartTimeZone":zone,"originalEndTimeZone":zone,"start":{"dateTime":format!("{start}T00:00:00"),"timeZone":zone},"end":{"dateTime":format!("{end}T00:00:00"),"timeZone":zone}});
+        let s = Script::with(vec![json!({"value":[view]}), original]);
+        let w = sync::Window {
+            start: "2026-03-01T00:00:00+00:00".into(),
+            end: "2026-04-01T00:00:00+00:00".into(),
+        };
+        let c = Cancel::default();
+        let budget = oauth::Bounded::new(&s, &c);
+        let copy = sync::events(
+            &budget,
+            Provider::Microsoft,
+            ("a", "calendar/one"),
+            "key",
+            &w,
+            None,
+            &c,
+        )
+        .unwrap();
+        assert_eq!(
+            copy.events["day"].start,
+            EventTime::Date { date: start.into() }
+        );
+        assert_eq!(copy.events["day"].end, EventTime::Date { date: end.into() });
+        assert!(s.urls.lock().unwrap()[1].contains("calendar%2Fone/events/day"));
+    }
+    for zone in [
+        "x\r\nAuthorization: bad",
+        "tzone://Microsoft/Custom",
+        &"x".repeat(129),
+    ] {
+        assert!(!oauth::valid_zone(zone));
+    }
+}
+#[test]
+fn cancelled_during_original_zone_reread_is_removed_and_moved_identity_refuses() {
+    let base = json!({"id":"day","isAllDay":true,"originalStartTimeZone":"UTC","originalEndTimeZone":"UTC","start":{"dateTime":"2026-11-29T00:00:00","timeZone":"UTC"},"end":{"dateTime":"2026-11-30T00:00:00","timeZone":"UTC"}});
+    let s = Script::with(vec![
+        json!({"value":[base.clone()]}),
+        json!({"id":"day","isCancelled":true}),
+    ]);
+    let copy = sync::events(
+        &s,
+        Provider::Microsoft,
+        ("a", "c"),
+        "key",
+        &window(),
+        None,
+        &Cancel::default(),
+    )
+    .unwrap();
+    assert!(copy.events.is_empty());
+    let mut moved = base.clone();
+    moved["id"] = json!("different");
+    let s = Script::with(vec![json!({"value":[base]}), moved]);
+    assert_eq!(
+        sync::events(
+            &s,
+            Provider::Microsoft,
+            ("a", "c"),
+            "key",
+            &window(),
+            None,
+            &Cancel::default()
+        )
+        .err(),
+        Some(Error::Invalid)
+    );
+}
+#[test]
+fn whole_operation_budget_caps_original_zone_and_page_requests_together() {
+    let s = Script::with(vec![json!({"items":[]}); 101]);
+    let c = Cancel::default();
+    let budget = oauth::Bounded::new(&s, &c);
+    for _ in 0..100 {
+        budget
+            .get(
+                Provider::Google,
+                "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+                "key",
+            )
+            .unwrap();
+    }
+    assert!(matches!(
+        budget.get(
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            "key"
+        ),
+        Err(Error::Limit)
+    ));
+    assert_eq!(s.urls.lock().unwrap().len(), 100);
+}
+#[test]
+fn auto_sync_requires_explicit_optin_and_restart_pauses_without_key_or_network_reads() {
+    let script = Script::with(vec![]);
+    let (h, store, disk) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    assert!(h.due(0).unwrap().is_empty());
+    h.set_auto_sync(&id, true, 10).unwrap();
+    assert_eq!(h.due(10).unwrap().as_slice(), std::slice::from_ref(&id));
+    h.set_auto_sync(&id, false, 10).unwrap();
+    assert!(h.due(10).unwrap().is_empty());
+    let restart = Host::new(
+        Box::new(store),
+        Box::new(disk),
+        Box::new(script.clone()),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    assert!(restart.due(u64::MAX).unwrap().is_empty());
+    assert!(!restart.status().unwrap().accounts[0].auto_sync_enabled);
+    assert!(script.urls.lock().unwrap().is_empty());
+}
+#[test]
+fn held_429_after_deselect_or_disconnect_preserves_quota_without_old_content() {
+    for disconnect in [false, true] {
+        let (tx, entered) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let transport = Arc::new(Held {
+            entered: Mutex::new(Some(tx)),
+            release: Mutex::new(wait),
+            refresh: false,
+            quota: true,
+            calls: Default::default(),
+        });
+        let store = Arc::new(Memory::default());
+        let disk = Arc::new(DiskMemory::default());
+        let h = Host::new(
+            Box::new(store.clone()),
+            Box::new(disk.clone()),
+            Box::new(transport),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        let id = connected(&h, Provider::Google, "one");
+        let worker = h.clone();
+        let target = id.clone();
+        let task = std::thread::spawn(move || worker.sync(&target, 0));
+        entered.recv().unwrap();
+        if disconnect {
+            h.disconnect(&id).unwrap()
+        } else {
+            h.select(&id, &[]).unwrap()
+        }
+        release.send(()).unwrap();
+        assert_eq!(task.join().unwrap(), Err(Error::RateLimited(120)));
+        assert!(h.status().unwrap().events.is_empty());
+        if disconnect {
+            connected(&h, Provider::Google, "one");
+        }
+        assert!(matches!(h.sync(&id, 1), Err(Error::RateLimited(n)) if (120..=121).contains(&n)));
+        let restart = Host::new(
+            Box::new(store),
+            Box::new(disk),
+            Box::new(Script::with(vec![])),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        assert!(
+            matches!(restart.sync(&id, 1), Err(Error::RateLimited(n)) if (120..=121).contains(&n))
+        );
+    }
+}
+
+#[test]
+fn queued_auto_account_is_rechecked_after_other_account_finishes_and_toggle_off() {
+    let (tx, entered) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let held = Arc::new(Held {
+        entered: Mutex::new(Some(tx)),
+        release: Mutex::new(wait),
+        refresh: false,
+        quota: false,
+        calls: Default::default(),
+    });
+    let h = Host::new(
+        Box::new(Arc::new(Memory::default())),
+        Box::new(Arc::new(DiskMemory::default())),
+        Box::new(held.clone()),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    let a = connected(&h, Provider::Google, "a");
+    let b = connected(&h, Provider::Google, "b");
+    h.set_auto_sync(&a, true, 0).unwrap();
+    h.set_auto_sync(&b, true, 0).unwrap();
+    let due = h.due(0).unwrap();
+    assert_eq!(due, [a, b.clone()]);
+    let worker = h.clone();
+    let task = std::thread::spawn(move || {
+        due.into_iter()
+            .map(|id| worker.sync_auto(&id, 0))
+            .collect::<Vec<_>>()
+    });
+    entered.recv().unwrap();
+    h.set_auto_sync(&b, false, 0).unwrap();
+    release.send(()).unwrap();
+    assert_eq!(task.join().unwrap(), [Ok(()), Err(Error::Cancelled)]);
+    assert_eq!(held.calls.load(Ordering::SeqCst), 1);
+}
+#[test]
+fn request_completing_beyond_deadline_cannot_publish_without_waiting_real_minutes() {
+    struct Advancing(Arc<Mutex<std::time::Instant>>);
+    impl Transport for Advancing {
+        fn get(&self, _p: Provider, _u: &str, _k: &str) -> Result<Response, Error> {
+            let mut now = self.0.lock().unwrap();
+            *now += std::time::Duration::from_secs(121);
+            Ok(Response {
+                status: 200,
+                body: json!({"items":[]}),
+                retry_after: None,
+            })
+        }
+        fn post(&self, _p: Provider, _u: &str, _v: &[(&str, &str)]) -> Result<Response, Error> {
+            unreachable!()
+        }
+    }
+    let clock = Arc::new(Mutex::new(std::time::Instant::now()));
+    let transport = Advancing(clock.clone());
+    let read = clock.clone();
+    let c = Cancel::default();
+    let budget =
+        oauth::Bounded::with_clock(&transport, &c, Arc::new(move || *read.lock().unwrap()));
+    assert!(matches!(
+        budget.get(
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            "key"
+        ),
+        Err(Error::Limit)
+    ));
+    assert!(matches!(
+        budget.get(
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            "key"
+        ),
+        Err(Error::Limit)
+    ));
+}
+fn respond_to_fictional_browser(url: &str) -> Result<(), Error> {
+    use std::io::Write;
+    let u = tauri::Url::parse(url).unwrap();
+    let q = u.query_pairs().collect::<BTreeMap<_, _>>();
+    let redirect = tauri::Url::parse(&q["redirect_uri"]).unwrap();
+    let state = q["state"].to_string();
+    std::thread::spawn(move || {
+        let address = format!("127.0.0.1:{}", redirect.port().unwrap());
+        let mut stream = std::net::TcpStream::connect(&address).unwrap();
+        write!(stream,"GET /calendar/oauth?state={state}&code=fictional-code HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    });
+    Ok(())
+}
+#[test]
+fn late_signin_429_survives_cancel_or_disconnect_and_blocks_reconnect_and_restart() {
+    for disconnect in [false, true] {
+        let (tx, entered) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let held = Arc::new(Held {
+            entered: Mutex::new(Some(tx)),
+            release: Mutex::new(wait),
+            refresh: true,
+            quota: true,
+            calls: Default::default(),
+        });
+        let store = Arc::new(Memory::default());
+        let disk = Arc::new(DiskMemory::default());
+        let h = Host::new(
+            Box::new(store.clone()),
+            Box::new(disk.clone()),
+            Box::new(held),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        let id = connected(&h, Provider::Google, "one");
+        let pending = h.begin_connect_at(Provider::Google, 0).unwrap();
+        let worker = h.clone();
+        let task =
+            std::thread::spawn(move || worker.connect(pending, respond_to_fictional_browser, || 0));
+        entered.recv().unwrap();
+        if disconnect {
+            h.disconnect(&id).unwrap()
+        } else {
+            h.cancel_connect().unwrap()
+        }
+        release.send(()).unwrap();
+        assert_eq!(task.join().unwrap(), Err(Error::RateLimited(120)));
+        assert!(!h.status().unwrap().connecting);
+        assert!(matches!(
+            h.begin_connect_at(Provider::Google, 1),
+            Err(Error::RateLimited(120))
+        ));
+        if disconnect {
+            assert!(h.status().unwrap().accounts.is_empty());
+        }
+        let restarted = Host::new(
+            Box::new(store),
+            Box::new(disk),
+            Box::new(Script::with(vec![])),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap();
+        assert!(matches!(
+            restarted.begin_connect_at(Provider::Google, 1),
+            Err(Error::RateLimited(120))
+        ));
+    }
+}
+#[test]
+fn rotated_token_store_failure_never_accepts_new_access_or_starts_calendar_reads() {
+    let script = Script::with(vec![
+        json!({"token_type":"Bearer","access_token":"rotated-access","refresh_token":"rotated-refresh","expires_in":3600}),
+        json!({"sub":"one"}),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    h.set_auto_sync(&id, true, 4_000_000).unwrap();
+    store.fail.store(true, Ordering::SeqCst);
+    assert_eq!(h.sync_auto(&id, 4_000_000), Err(Error::CredentialStore));
+    let status = h.status().unwrap();
+    assert_eq!(
+        serde_json::to_value(status.accounts[0].state).unwrap(),
+        "reconnectRequired"
+    );
+    assert!(!status.accounts[0].auto_sync_enabled);
+    assert!(status.events.is_empty());
+    assert_eq!(script.urls.lock().unwrap().len(), 1);
+    assert!(script.urls.lock().unwrap()[0].contains("userinfo"));
+}
+#[test]
+fn refreshed_account_identity_must_match_before_rotation_or_calendar_reads() {
+    let script = Script::with(vec![
+        json!({"token_type":"Bearer","access_token":"other-access","refresh_token":"other-refresh","expires_in":3600}),
+        json!({"sub":"different-account"}),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    assert_eq!(h.sync(&id, 4_000_000), Err(Error::Authentication));
+    assert_eq!(store.values.lock().unwrap()[&id], "fictional-refresh");
+    assert_eq!(script.urls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn retired_snapshot_orders_before_disconnect_notification_and_final_status() {
+    let mut row = google_event("one", "Fictional old event");
+    row["start"]["dateTime"] = json!("1970-01-01T10:00:00Z");
+    row["end"]["dateTime"] = json!("1970-01-01T11:00:00Z");
+    let script = Script::with(vec![
+        google_calendars(),
+        json!({"items":[row],"nextSyncToken":"first"}),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = connected(&h, Provider::Google, "one");
+    h.select(&id, &["fictional-calendar".into()]).unwrap();
+    h.sync(&id, 0).unwrap();
+    let old_command = h.status().unwrap();
+    assert_eq!(old_command.events.len(), 1);
+    let mut interim = None;
+    h.disconnect_notifying(&id, || {
+        let retired = h.status().unwrap();
+        assert!(retired.events.is_empty());
+        assert_eq!(retired.lifetime, old_command.lifetime);
+        assert!(retired.revision > old_command.revision);
+        assert!(script.forms.lock().unwrap().is_empty());
+        assert!(store.values.lock().unwrap().is_empty());
+        interim = Some(retired);
+    })
+    .unwrap();
+    let interim = interim.unwrap();
+    let final_status = h.status().unwrap();
+    assert!(final_status.revision > interim.revision);
+    assert!(final_status.accounts.is_empty());
+    // A client already holding final_status can reject this delayed event/command
+    // snapshot by exact lifetime+revision without examining private event text.
+    assert!(old_command.revision < final_status.revision);
+    assert_eq!(script.forms.lock().unwrap().len(), 1);
+    let other = fixture(Script::with(vec![])).0;
+    assert_ne!(other.status().unwrap().lifetime, final_status.lifetime);
+}

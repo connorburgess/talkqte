@@ -238,3 +238,17 @@ normalizes documented REST payloads offline only. Local summary overlays are
 separate from provider components; generated drafts remain unimplemented. See
 [catalog scope, bounds and acceptance](integration-catalog.md) and the
 [Granola capability review](granola-integration-capabilities.md).
+
+
+## Direct calendar connections
+
+`direct_calendar` owns Google/Microsoft OAuth, OS refresh-token storage, selected
+calendar synchronization, persisted quota deadlines and the opt-in native scheduler.
+The main window uses seven validated commands and `direct-calendar:changed`;
+credentials and raw responses never cross IPC. React merges selected direct events
+with the optional macOS agenda using provider/account/calendar/event identities,
+rejects old status revisions within the controller lifetime, and renders account
+operations independently. Calendar preparation changes the local title only;
+it grants no capture or model-processing permission. Events and cursors remain in
+memory; account/selection metadata persists locally and sync pauses after restart.
+See [direct calendars](direct-calendars.md) for registration and live acceptance gates.

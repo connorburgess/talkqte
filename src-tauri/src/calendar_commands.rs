@@ -33,7 +33,7 @@ fn current_settings(enabled: bool, backend: &dyn CalendarSource) -> Settings {
             error: None,
         };
     }
-    let os_status = backend.authorization_status();
+    let os_status = backend.refresh_authorization_status();
     let status = match (os_status, enabled) {
         (PermissionStatus::Unavailable, _) => PermissionStatus::Unavailable,
         (_, false) => PermissionStatus::Off,
@@ -103,10 +103,14 @@ fn read_events_for_request(
     if !may_read {
         return Vec::new();
     }
-    backend.upcoming_events(
+    let events = backend.upcoming_events(
         now - calendar::IN_PROGRESS_WINDOW_SECS,
         now + calendar::UPCOMING_WINDOW_SECS,
-    )
+    );
+    if backend.verify_authorization_after_read() != PermissionStatus::Connected {
+        return Vec::new();
+    }
+    events
 }
 
 /// Turns calendar pre-call prompts on or off and saves the choice. Turning on
@@ -140,7 +144,7 @@ pub(crate) async fn set_calendar_prompts(
         .map_err(|_| "The session is unavailable.")?
         .calendar
         .begin_settings_change();
-    let before = backend.0.authorization_status();
+    let before = backend.0.refresh_authorization_status();
     if before == PermissionStatus::Unavailable {
         return Ok(Settings {
             enabled: false,
@@ -272,7 +276,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 continue;
             }
             let backend = app.state::<CalendarBackend>();
-            if backend.0.authorization_status() != PermissionStatus::Connected {
+            if backend.0.refresh_authorization_status() != PermissionStatus::Connected {
                 if let Ok(mut runtime) = state.0.lock() {
                     if runtime.calendar.clear_active() {
                         crate::publish(&app, &mut runtime);
@@ -287,6 +291,16 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 now - calendar::IN_PROGRESS_WINDOW_SECS,
                 now + calendar::UPCOMING_WINDOW_SECS,
             );
+            if backend.0.verify_authorization_after_read() != PermissionStatus::Connected {
+                if let Ok(mut runtime) = state.0.lock() {
+                    if runtime.calendar.clear_active() {
+                        crate::publish(&app, &mut runtime);
+                        drop(runtime);
+                        crate::companion::refresh(&app);
+                    }
+                }
+                continue;
+            }
             let Ok(mut runtime) = state.0.lock() else {
                 continue;
             };
@@ -451,5 +465,38 @@ mod tests {
         );
         assert_eq!(denied.status, PermissionStatus::Denied);
         assert_eq!(denied.error, None);
+    }
+
+    #[test]
+    fn revocation_during_prompt_read_discards_events_using_fresh_verification() {
+        use std::sync::Mutex;
+        struct StaleAfterPromptRead;
+        impl CalendarSource for StaleAfterPromptRead {
+            fn authorization_status(&self) -> PermissionStatus {
+                PermissionStatus::Connected
+            }
+            fn verify_authorization_after_read(&self) -> PermissionStatus {
+                PermissionStatus::Denied
+            }
+            fn request_access(&self) -> PermissionStatus {
+                PermissionStatus::Denied
+            }
+            fn upcoming_events(&self, _: i64, _: i64) -> Vec<calendar::CalendarEvent> {
+                vec![calendar::CalendarEvent {
+                    id: "fictional-revoked".into(),
+                    title: "Fictional Revoked Meeting".into(),
+                    start_epoch_s: 1_700_000_120,
+                    end_epoch_s: 1_700_001_800,
+                    has_meeting_link: true,
+                    is_all_day: false,
+                }]
+            }
+        }
+
+        let state = AppState(Mutex::new(crate::Runtime::default()));
+        let revision = state.0.lock().unwrap().calendar.begin_settings_change();
+        let events =
+            read_events_for_request(&state, &StaleAfterPromptRead, revision, 1_700_000_000);
+        assert!(events.is_empty());
     }
 }

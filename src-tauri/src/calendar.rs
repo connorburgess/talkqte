@@ -194,6 +194,19 @@ pub struct CalendarEvent {
 /// unit tests use a scripted fake; lab runs and other OSes use `UnavailableSource`.
 pub trait CalendarSource: Send + Sync {
     fn authorization_status(&self) -> PermissionStatus;
+    /// Explicitly re-checks OS authorization without blocking on an active read.
+    /// Clears any idle cached handle first, or defers handle disposal until an
+    /// in-flight read releases it, so already-granted, newly-granted, or
+    /// revoked permissions are seen without restarting the app.
+    fn refresh_authorization_status(&self) -> PermissionStatus {
+        self.authorization_status()
+    }
+    /// Worker-only post-read authorization verification. Drops any live cached
+    /// handle before querying OS status so revocation during enumeration cannot
+    /// hide behind a cached connection.
+    fn verify_authorization_after_read(&self) -> PermissionStatus {
+        self.refresh_authorization_status()
+    }
     fn request_access(&self) -> PermissionStatus;
     /// Separate wider agenda query. Existing prompt fakes remain unavailable.
     fn agenda(
@@ -452,9 +465,244 @@ pub fn for_app() -> Box<dyn CalendarSource> {
     Box::new(UnavailableSource)
 }
 
+#[cfg(any(target_os = "macos", test))]
+mod store_state {
+    use super::PermissionStatus;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, TryLockError,
+    };
+
+    /// Coordinates an optional cached calendar store handle with OS authorization
+    /// queries.
+    ///
+    /// Lock ordering invariant: `store` is always acquired before `auth_check`
+    /// whenever both are held (`store` -> `auth_check`), and `auth_check` is
+    /// never held while acquiring `store`. Enumeration (`with_store`) holds only
+    /// `store`, so nonblocking UI refreshes (`refresh_authorization_status`)
+    /// never wait on an in-flight read; they record `pending_refresh` on
+    /// `WouldBlock` and let `with_store` dispose of the handle on release.
+    /// Fresh verification (`verify_authorization_after_read`,
+    /// `clear_and_query_blocking`, and idle `refresh_authorization_status`)
+    /// holds `store` across clear and `query_raw` so no concurrent `with_store`
+    /// can create or query a cached handle between store disposal and the OS
+    /// status query. If either mutex is poisoned, all operations fail closed
+    /// (`PermissionStatus::Off` / `Err(())`).
+    pub(super) struct AuthStoreState<S> {
+        store: Mutex<Option<S>>,
+        auth_check: Mutex<()>,
+        pending_refresh: AtomicBool,
+    }
+
+    impl<S> AuthStoreState<S> {
+        pub(super) fn new() -> Self {
+            Self {
+                store: Mutex::new(None),
+                auth_check: Mutex::new(()),
+                pending_refresh: AtomicBool::new(false),
+            }
+        }
+
+        fn is_poisoned(&self) -> bool {
+            self.store.is_poisoned() || self.auth_check.is_poisoned()
+        }
+
+        fn query_status_locked(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+        ) -> PermissionStatus {
+            if self.is_poisoned() {
+                return PermissionStatus::Off;
+            }
+            let Ok(_auth_guard) = self.auth_check.lock() else {
+                return PermissionStatus::Off;
+            };
+            query_raw()
+        }
+
+        pub(super) fn authorization_status(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+            drop_store: impl Fn(S),
+        ) -> PermissionStatus {
+            if self.is_poisoned() {
+                return PermissionStatus::Off;
+            }
+            if self.pending_refresh.load(Ordering::Acquire) {
+                match self.store.try_lock() {
+                    Ok(mut guard) => {
+                        self.pending_refresh.store(false, Ordering::Release);
+                        if let Some(old) = guard.take() {
+                            drop_store(old);
+                        }
+                        let status = self.query_status_locked(query_raw);
+                        drop(guard);
+                        return status;
+                    }
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Poisoned(_)) => return PermissionStatus::Off,
+                }
+            }
+            let status = self.query_status_locked(query_raw);
+            if status != PermissionStatus::Connected {
+                match self.store.try_lock() {
+                    Ok(mut guard) => {
+                        self.pending_refresh.store(false, Ordering::Release);
+                        if let Some(old) = guard.take() {
+                            drop_store(old);
+                        }
+                    }
+                    Err(TryLockError::WouldBlock) => {
+                        self.pending_refresh.store(true, Ordering::Release);
+                    }
+                    Err(TryLockError::Poisoned(_)) => return PermissionStatus::Off,
+                }
+            }
+            status
+        }
+
+        /// Nonblocking refresh safe for UI commands and background polls.
+        /// When `store` is idle, holds `store` across clear and `query_raw` so
+        /// no concurrent `with_store` can inject a cached handle in between.
+        /// When a worker holds `store`, records `pending_refresh` without
+        /// blocking so `with_store` disposes of the handle on release.
+        pub(super) fn refresh_authorization_status(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+            make_store: impl FnOnce() -> Option<S>,
+            drop_store: impl Fn(S),
+        ) -> PermissionStatus {
+            if self.is_poisoned() {
+                return PermissionStatus::Off;
+            }
+            match self.store.try_lock() {
+                Ok(mut guard) => {
+                    self.pending_refresh.store(false, Ordering::Release);
+                    let old = guard.take();
+                    let had_store = old.is_some();
+                    if let Some(old) = old {
+                        drop_store(old);
+                    }
+                    let status = self.query_status_locked(query_raw);
+                    if status == PermissionStatus::Connected
+                        && had_store
+                        && !self.pending_refresh.load(Ordering::Acquire)
+                    {
+                        if let Some(store) = make_store() {
+                            *guard = Some(store);
+                        }
+                    }
+                    drop(guard);
+                    status
+                }
+                Err(TryLockError::WouldBlock) => {
+                    self.pending_refresh.store(true, Ordering::Release);
+                    self.query_status_locked(query_raw)
+                }
+                Err(TryLockError::Poisoned(_)) => PermissionStatus::Off,
+            }
+        }
+
+        /// Blocking store clear + OS status query for background workers
+        /// (`request_access`), holding `store` across clear and `query_raw`.
+        pub(super) fn clear_and_query_blocking(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+            drop_store: impl Fn(S),
+        ) -> PermissionStatus {
+            if self.is_poisoned() {
+                return PermissionStatus::Off;
+            }
+            let Ok(mut guard) = self.store.lock() else {
+                return PermissionStatus::Off;
+            };
+            self.pending_refresh.store(false, Ordering::Release);
+            if let Some(old) = guard.take() {
+                drop_store(old);
+            }
+            let status = self.query_status_locked(query_raw);
+            drop(guard);
+            status
+        }
+
+        /// Blocking post-read verification for background workers: holds
+        /// `store` across handle disposal and `query_raw` so no concurrent
+        /// `with_store` can create or query a cached handle before the OS
+        /// status check completes.
+        pub(super) fn verify_authorization_after_read(
+            &self,
+            query_raw: impl FnOnce() -> PermissionStatus,
+            make_store: impl FnOnce() -> Option<S>,
+            drop_store: impl Fn(S),
+        ) -> PermissionStatus {
+            if self.is_poisoned() {
+                return PermissionStatus::Off;
+            }
+            let Ok(mut guard) = self.store.lock() else {
+                return PermissionStatus::Off;
+            };
+            self.pending_refresh.store(false, Ordering::Release);
+            if let Some(old) = guard.take() {
+                drop_store(old);
+            }
+            let status = self.query_status_locked(query_raw);
+            if status == PermissionStatus::Connected
+                && !self.pending_refresh.load(Ordering::Acquire)
+            {
+                if let Some(store) = make_store() {
+                    *guard = Some(store);
+                }
+            }
+            drop(guard);
+            status
+        }
+
+        /// Runs a read closure while holding `store`. Honors any refresh
+        /// deferred before or during the read by disposing of the store before
+        /// releasing `store`.
+        pub(super) fn with_store<R>(
+            &self,
+            make_store: impl FnOnce() -> Option<S>,
+            drop_store: impl Fn(S),
+            read: impl FnOnce(&S) -> R,
+        ) -> Result<R, ()> {
+            if self.is_poisoned() {
+                return Err(());
+            }
+            let mut guard = self.store.lock().map_err(|_| ())?;
+            if self.pending_refresh.swap(false, Ordering::AcqRel) {
+                if let Some(stale) = guard.take() {
+                    drop_store(stale);
+                }
+            }
+            if guard.is_none() {
+                let Some(store) = make_store() else {
+                    return Err(());
+                };
+                *guard = Some(store);
+            }
+            let result = {
+                let Some(store) = guard.as_ref() else {
+                    return Err(());
+                };
+                read(store)
+            };
+            if self.pending_refresh.swap(false, Ordering::AcqRel) {
+                if let Some(stale) = guard.take() {
+                    drop_store(stale);
+                }
+            }
+            Ok(result)
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{event_has_meeting_link, CalendarEvent, CalendarSource, PermissionStatus};
+    use super::{
+        event_has_meeting_link, store_state::AuthStoreState, CalendarEvent, CalendarSource,
+        PermissionStatus,
+    };
     use block2::RcBlock;
     use objc2::{
         class, msg_send,
@@ -463,7 +711,7 @@ mod macos {
         sel,
     };
     use objc2_foundation::{NSArray, NSString};
-    use std::sync::{mpsc, Mutex};
+    use std::sync::mpsc;
     use std::time::Duration;
 
     #[link(name = "EventKit", kind = "framework")]
@@ -472,36 +720,33 @@ mod macos {
     const EK_ENTITY_TYPE_EVENT: usize = 0;
 
     // SAFETY: EKEventStore is thread-safe for read queries and access requests,
-    // and all access in EventKitSource is serialized through its Mutex.
+    // and all access in EventKitSource is serialized through AuthStoreState.
     struct StoreHandle(Retained<AnyObject>);
     unsafe impl Send for StoreHandle {}
     unsafe impl Sync for StoreHandle {}
 
+    fn make_store() -> Option<StoreHandle> {
+        // SAFETY: `EKEventStore` responds to `new` and returns a retained instance.
+        let store: Option<Retained<AnyObject>> =
+            autoreleasepool(|_| unsafe { msg_send![class!(EKEventStore), new] });
+        store.map(StoreHandle)
+    }
+
+    fn drop_store(handle: StoreHandle) {
+        autoreleasepool(|_| drop(handle));
+    }
+
     pub struct EventKitSource {
-        store: Mutex<Option<StoreHandle>>,
+        state: AuthStoreState<StoreHandle>,
         changes: crate::calendar_agenda_macos::Changes,
     }
 
     impl EventKitSource {
         pub fn new() -> Self {
             Self {
-                store: Mutex::new(None),
+                state: AuthStoreState::new(),
                 changes: crate::calendar_agenda_macos::Changes::default(),
             }
-        }
-
-        fn ensure_store(&self) -> Result<(), ()> {
-            let mut guard = self.store.lock().map_err(|_| ())?;
-            if guard.is_none() {
-                // SAFETY: `EKEventStore` responds to `new` and returns a retained instance.
-                let store: Option<Retained<AnyObject>> =
-                    unsafe { msg_send![class!(EKEventStore), new] };
-                let Some(store) = store else {
-                    return Err(());
-                };
-                *guard = Some(StoreHandle(store));
-            }
-            Ok(())
         }
     }
 
@@ -516,9 +761,16 @@ mod macos {
 
     fn current_raw_status() -> isize {
         // SAFETY: class method taking EKEntityTypeEvent (0) and returning NSInteger.
-        unsafe {
+        // Always drain temporary Foundation/EventKit autoreleased objects (including
+        // weak NSHashTable enumeration inside EKDaemonConnection) so raw Rust
+        // threads never pin a disconnected connection with stale cached status.
+        autoreleasepool(|_| unsafe {
             msg_send![class!(EKEventStore), authorizationStatusForEntityType: EK_ENTITY_TYPE_EVENT]
-        }
+        })
+    }
+
+    fn query_os_status() -> PermissionStatus {
+        map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
     }
 
     fn nsstring_to_string(value: Option<Retained<NSString>>) -> Option<String> {
@@ -537,33 +789,49 @@ mod macos {
             if ticket.cancelled() {
                 return Err(ReadError::Cancelled);
             }
-            if current_raw_status() != 3 {
+            if self.authorization_status() != PermissionStatus::Connected {
                 return Err(ReadError::Unavailable);
             }
             self.changes.install();
-            self.ensure_store().map_err(|_| ReadError::Failed)?;
-            let guard = self.store.lock().map_err(|_| ReadError::Failed)?;
-            if ticket.cancelled() {
-                return Err(ReadError::Cancelled);
-            }
-            let handle = guard.as_ref().ok_or(ReadError::Failed)?;
-            crate::calendar_agenda_macos::read(&handle.0, ticket)
+            self.state
+                .with_store(make_store, drop_store, |handle| {
+                    if ticket.cancelled() {
+                        return Err(ReadError::Cancelled);
+                    }
+                    crate::calendar_agenda_macos::read(&handle.0, ticket)
+                })
+                .unwrap_or(Err(ReadError::Failed))
         }
         fn authorization_status(&self) -> PermissionStatus {
-            map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
+            self.state.authorization_status(query_os_status, drop_store)
+        }
+
+        fn refresh_authorization_status(&self) -> PermissionStatus {
+            self.state
+                .refresh_authorization_status(query_os_status, make_store, drop_store)
+        }
+
+        fn verify_authorization_after_read(&self) -> PermissionStatus {
+            self.state
+                .verify_authorization_after_read(query_os_status, make_store, drop_store)
         }
 
         fn request_access(&self) -> PermissionStatus {
-            if let Some(status) = map_auth_status(current_raw_status()) {
-                return status;
+            let current = self
+                .state
+                .clear_and_query_blocking(query_os_status, drop_store);
+            if current != PermissionStatus::Off {
+                return current;
             }
-            // Create and prompt with a fresh EKEventStore outside `self.store`
-            // so waiting on macOS TCC never holds the store lock for up to 60 s.
-            let (store, granted) = autoreleasepool(|_| {
+            // Create and prompt with a fresh EKEventStore outside `self.state`
+            // so waiting on macOS TCC never holds a lock for up to 60 s. Drop
+            // the temporary store inside the autoreleasepool before re-querying
+            // OS status so an unauthorized EKDaemonConnection never stays live.
+            autoreleasepool(|_| {
                 let store: Option<Retained<AnyObject>> =
                     unsafe { msg_send![class!(EKEventStore), new] };
                 let Some(store) = store else {
-                    return (None, false);
+                    return;
                 };
                 let (tx, rx) = mpsc::channel::<bool>();
                 let block = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
@@ -585,23 +853,14 @@ mod macos {
                         ];
                     }
                 }
-                let granted = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
-                (Some(store), granted)
+                let _ = rx.recv_timeout(Duration::from_secs(60));
             });
-            if let Ok(mut guard) = self.store.lock() {
-                if granted {
-                    // Re-create store after grant so EventKit picks up newly authorized calendars.
-                    let refreshed: Option<Retained<AnyObject>> =
-                        unsafe { msg_send![class!(EKEventStore), new] };
-                    *guard = refreshed.map(StoreHandle);
-                } else if let Some(store) = store {
-                    *guard = Some(StoreHandle(store));
-                }
-            }
-            // Return the actual OS status instead of fabricating Denied when
-            // macOS leaves authorization NotDetermined (e.g. missing entitlement
-            // or prompt timeout); callers surface an explicit recovery error.
-            map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
+            // Return the actual OS status instead of fabricating Connected or
+            // Denied when macOS leaves authorization NotDetermined (e.g.
+            // missing entitlement or prompt timeout); callers surface an
+            // explicit recovery error.
+            self.state
+                .clear_and_query_blocking(query_os_status, drop_store)
         }
 
         fn upcoming_events(
@@ -609,109 +868,110 @@ mod macos {
             window_start_epoch_s: i64,
             window_end_epoch_s: i64,
         ) -> Vec<CalendarEvent> {
-            if current_raw_status() != 3 {
+            if self.authorization_status() != PermissionStatus::Connected {
                 return Vec::new();
             }
-            if self.ensure_store().is_err() {
-                return Vec::new();
-            }
-            let Ok(guard) = self.store.lock() else {
-                return Vec::new();
-            };
-            let Some(handle) = guard.as_ref() else {
-                return Vec::new();
-            };
-            let store = &handle.0;
-            autoreleasepool(|_| {
-                let start_date: Option<Retained<AnyObject>> = unsafe {
-                    msg_send![
-                        class!(NSDate),
-                        dateWithTimeIntervalSince1970: window_start_epoch_s as f64
-                    ]
-                };
-                let end_date: Option<Retained<AnyObject>> = unsafe {
-                    msg_send![
-                        class!(NSDate),
-                        dateWithTimeIntervalSince1970: window_end_epoch_s as f64
-                    ]
-                };
-                let (Some(start_date), Some(end_date)) = (start_date, end_date) else {
-                    return Vec::new();
-                };
-                let predicate: Option<Retained<AnyObject>> = unsafe {
-                    msg_send![
-                        &**store,
-                        predicateForEventsWithStartDate: &*start_date,
-                        endDate: &*end_date,
-                        calendars: std::ptr::null::<AnyObject>()
-                    ]
-                };
-                let Some(predicate) = predicate else {
-                    return Vec::new();
-                };
-                let events: Option<Retained<NSArray<AnyObject>>> =
-                    unsafe { msg_send![&**store, eventsMatchingPredicate: &*predicate] };
-                let Some(events) = events else {
-                    return Vec::new();
-                };
-                let count: usize = unsafe { msg_send![&*events, count] };
-                let mut out = Vec::with_capacity(count);
-                for index in 0..count {
-                    let event: *mut AnyObject =
-                        unsafe { msg_send![&*events, objectAtIndex: index] };
-                    if event.is_null() {
-                        continue;
-                    }
-                    let is_all_day: Bool = unsafe { msg_send![event, isAllDay] };
-                    if is_all_day.as_bool() {
-                        continue;
-                    }
-                    let start_obj: Option<Retained<AnyObject>> =
-                        unsafe { msg_send![event, startDate] };
-                    let end_obj: Option<Retained<AnyObject>> = unsafe { msg_send![event, endDate] };
-                    let (Some(start_obj), Some(end_obj)) = (start_obj, end_obj) else {
-                        continue;
-                    };
-                    let start_secs: f64 = unsafe { msg_send![&*start_obj, timeIntervalSince1970] };
-                    let end_secs: f64 = unsafe { msg_send![&*end_obj, timeIntervalSince1970] };
-                    if !super::query_candidate(
-                        start_secs,
-                        end_secs,
-                        window_start_epoch_s,
-                        window_end_epoch_s,
-                        super::now_epoch_secs(),
-                    ) {
-                        continue;
-                    }
-                    let id = nsstring_to_string(unsafe { msg_send![event, eventIdentifier] });
-                    let title = nsstring_to_string(unsafe { msg_send![event, title] });
-                    let (Some(id), Some(title)) = (id, title) else {
-                        continue;
-                    };
-                    let url_obj: Option<Retained<AnyObject>> = unsafe { msg_send![event, URL] };
-                    let url_str = url_obj.and_then(|u| {
-                        nsstring_to_string(unsafe { msg_send![&*u, absoluteString] })
-                    });
-                    let location = nsstring_to_string(unsafe { msg_send![event, location] });
-                    let notes = nsstring_to_string(unsafe { msg_send![event, notes] });
-                    // Extract only whether a known meeting link is present; never retain raw
-                    // URL, location, notes, or ever read attendees/organizer.
-                    let has_meeting_link = event_has_meeting_link(
-                        url_str.as_deref(),
-                        location.as_deref(),
-                        notes.as_deref(),
-                    );
-                    out.push(CalendarEvent {
-                        id,
-                        title: super::sanitize_title(&title),
-                        start_epoch_s: start_secs.round() as i64,
-                        end_epoch_s: end_secs.round() as i64,
-                        has_meeting_link,
-                        is_all_day: false,
-                    });
-                }
-                out
-            })
+            self.state
+                .with_store(make_store, drop_store, |handle| {
+                    let store = &handle.0;
+                    autoreleasepool(|_| {
+                        let start_date: Option<Retained<AnyObject>> = unsafe {
+                            msg_send![
+                                class!(NSDate),
+                                dateWithTimeIntervalSince1970: window_start_epoch_s as f64
+                            ]
+                        };
+                        let end_date: Option<Retained<AnyObject>> = unsafe {
+                            msg_send![
+                                class!(NSDate),
+                                dateWithTimeIntervalSince1970: window_end_epoch_s as f64
+                            ]
+                        };
+                        let (Some(start_date), Some(end_date)) = (start_date, end_date) else {
+                            return Vec::new();
+                        };
+                        let predicate: Option<Retained<AnyObject>> = unsafe {
+                            msg_send![
+                                &**store,
+                                predicateForEventsWithStartDate: &*start_date,
+                                endDate: &*end_date,
+                                calendars: std::ptr::null::<AnyObject>()
+                            ]
+                        };
+                        let Some(predicate) = predicate else {
+                            return Vec::new();
+                        };
+                        let events: Option<Retained<NSArray<AnyObject>>> =
+                            unsafe { msg_send![&**store, eventsMatchingPredicate: &*predicate] };
+                        let Some(events) = events else {
+                            return Vec::new();
+                        };
+                        let count: usize = unsafe { msg_send![&*events, count] };
+                        let mut out = Vec::with_capacity(count);
+                        for index in 0..count {
+                            let event: *mut AnyObject =
+                                unsafe { msg_send![&*events, objectAtIndex: index] };
+                            if event.is_null() {
+                                continue;
+                            }
+                            let is_all_day: Bool = unsafe { msg_send![event, isAllDay] };
+                            if is_all_day.as_bool() {
+                                continue;
+                            }
+                            let start_obj: Option<Retained<AnyObject>> =
+                                unsafe { msg_send![event, startDate] };
+                            let end_obj: Option<Retained<AnyObject>> =
+                                unsafe { msg_send![event, endDate] };
+                            let (Some(start_obj), Some(end_obj)) = (start_obj, end_obj) else {
+                                continue;
+                            };
+                            let start_secs: f64 =
+                                unsafe { msg_send![&*start_obj, timeIntervalSince1970] };
+                            let end_secs: f64 =
+                                unsafe { msg_send![&*end_obj, timeIntervalSince1970] };
+                            if !super::query_candidate(
+                                start_secs,
+                                end_secs,
+                                window_start_epoch_s,
+                                window_end_epoch_s,
+                                super::now_epoch_secs(),
+                            ) {
+                                continue;
+                            }
+                            let id =
+                                nsstring_to_string(unsafe { msg_send![event, eventIdentifier] });
+                            let title = nsstring_to_string(unsafe { msg_send![event, title] });
+                            let (Some(id), Some(title)) = (id, title) else {
+                                continue;
+                            };
+                            let url_obj: Option<Retained<AnyObject>> =
+                                unsafe { msg_send![event, URL] };
+                            let url_str = url_obj.and_then(|u| {
+                                nsstring_to_string(unsafe { msg_send![&*u, absoluteString] })
+                            });
+                            let location =
+                                nsstring_to_string(unsafe { msg_send![event, location] });
+                            let notes = nsstring_to_string(unsafe { msg_send![event, notes] });
+                            // Extract only whether a known meeting link is present; never retain raw
+                            // URL, location, notes, or ever read attendees/organizer.
+                            let has_meeting_link = event_has_meeting_link(
+                                url_str.as_deref(),
+                                location.as_deref(),
+                                notes.as_deref(),
+                            );
+                            out.push(CalendarEvent {
+                                id,
+                                title: super::sanitize_title(&title),
+                                start_epoch_s: start_secs.round() as i64,
+                                end_epoch_s: end_secs.round() as i64,
+                                has_meeting_link,
+                                is_all_day: false,
+                            });
+                        }
+                        out
+                    })
+                })
+                .unwrap_or_default()
         }
     }
 }
@@ -1038,5 +1298,417 @@ mod tests {
     fn sanitizes_control_and_bidi_characters_from_event_titles() {
         let clean = sanitize_title("  Weekly\u{202E} Design\n\tSync  ");
         assert_eq!(clean, "Weekly Design Sync");
+    }
+
+    struct CachedEventKitModel {
+        os_status: std::sync::Mutex<PermissionStatus>,
+        live_handles: std::sync::Mutex<Vec<(usize, Option<PermissionStatus>)>>,
+        next_id: std::sync::atomic::AtomicUsize,
+    }
+
+    struct ModelHandle {
+        id: usize,
+        model: std::sync::Arc<CachedEventKitModel>,
+    }
+
+    impl CachedEventKitModel {
+        fn new(initial: PermissionStatus) -> std::sync::Arc<Self> {
+            std::sync::Arc::new(Self {
+                os_status: std::sync::Mutex::new(initial),
+                live_handles: std::sync::Mutex::new(Vec::new()),
+                next_id: std::sync::atomic::AtomicUsize::new(1),
+            })
+        }
+
+        fn set_os_status(&self, status: PermissionStatus) {
+            *self.os_status.lock().unwrap() = status;
+        }
+
+        fn make_handle(self: &std::sync::Arc<Self>) -> Option<ModelHandle> {
+            let id = self
+                .next_id
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.live_handles.lock().unwrap().push((id, None));
+            Some(ModelHandle {
+                id,
+                model: std::sync::Arc::clone(self),
+            })
+        }
+
+        fn record_query(&self, handle: &ModelHandle) {
+            let current = *self.os_status.lock().unwrap();
+            let mut handles = self.live_handles.lock().unwrap();
+            if let Some((_, cached)) = handles.iter_mut().find(|(id, _)| *id == handle.id) {
+                *cached = Some(current);
+            }
+        }
+
+        fn drop_handle(handle: ModelHandle) {
+            handle
+                .model
+                .live_handles
+                .lock()
+                .unwrap()
+                .retain(|(id, _)| *id != handle.id);
+        }
+
+        fn live_handle_count(&self) -> usize {
+            self.live_handles.lock().unwrap().len()
+        }
+
+        /// Mirrors macOS EventKit `authorizationStatusForEntityType:`: while
+        /// any queried store handle remains alive in `livingConnections`, its
+        /// cached status wins over a newer OS revocation until the handle drops.
+        fn query_raw(&self) -> PermissionStatus {
+            let handles = self.live_handles.lock().unwrap();
+            if let Some(cached) = handles.iter().find_map(|(_, cached)| *cached) {
+                return cached;
+            }
+            drop(handles);
+            *self.os_status.lock().unwrap()
+        }
+    }
+
+    #[test]
+    fn held_store_refresh_defers_without_blocking_and_catches_revocation_on_release() {
+        use std::sync::{mpsc, Arc};
+        let model = CachedEventKitModel::new(PermissionStatus::Connected);
+        let state = Arc::new(store_state::AuthStoreState::<ModelHandle>::new());
+
+        state
+            .with_store(
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+                |handle| model.record_query(handle),
+            )
+            .unwrap();
+        assert_eq!(model.live_handle_count(), 1);
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let worker_model = Arc::clone(&model);
+        let worker_state = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            worker_state
+                .with_store(
+                    || worker_model.make_handle(),
+                    CachedEventKitModel::drop_handle,
+                    |handle| {
+                        worker_model.record_query(handle);
+                        entered_tx.send(()).unwrap();
+                        release_rx.recv().unwrap();
+                    },
+                )
+                .unwrap();
+        });
+
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        model.set_os_status(PermissionStatus::Denied);
+
+        // Must return immediately without waiting for `release_tx` while
+        // recording a deferred disposal for the in-flight worker.
+        let during_read = state.refresh_authorization_status(
+            || model.query_raw(),
+            || model.make_handle(),
+            CachedEventKitModel::drop_handle,
+        );
+        assert_eq!(during_read, PermissionStatus::Connected);
+
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+
+        // Worker release honored the deferred refresh and dropped the stale handle.
+        assert_eq!(model.live_handle_count(), 0);
+        assert_eq!(
+            state.authorization_status(|| model.query_raw(), CachedEventKitModel::drop_handle),
+            PermissionStatus::Denied
+        );
+    }
+
+    #[test]
+    fn post_read_verification_drops_live_store_and_detects_revocation_during_enumeration() {
+        let model = CachedEventKitModel::new(PermissionStatus::Connected);
+        let state = store_state::AuthStoreState::<ModelHandle>::new();
+
+        state
+            .with_store(
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+                |handle| model.record_query(handle),
+            )
+            .unwrap();
+        assert_eq!(model.live_handle_count(), 1);
+
+        // Revocation during enumeration hides behind the live handle on a plain query.
+        model.set_os_status(PermissionStatus::Denied);
+        assert_eq!(
+            state.authorization_status(|| model.query_raw(), CachedEventKitModel::drop_handle),
+            PermissionStatus::Connected
+        );
+
+        // Post-read verification drops the live handle first and catches revocation.
+        assert_eq!(
+            state.verify_authorization_after_read(
+                || model.query_raw(),
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            ),
+            PermissionStatus::Denied
+        );
+        assert_eq!(model.live_handle_count(), 0);
+
+        // Re-granting Full Access in System Settings is recognized without restart.
+        model.set_os_status(PermissionStatus::Connected);
+        assert_eq!(
+            state.refresh_authorization_status(
+                || model.query_raw(),
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            ),
+            PermissionStatus::Connected
+        );
+    }
+
+    #[test]
+    fn refresh_recreates_fresh_store_when_connected_and_drops_when_revoked() {
+        let model = CachedEventKitModel::new(PermissionStatus::Connected);
+        let state = store_state::AuthStoreState::<ModelHandle>::new();
+
+        state
+            .with_store(
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+                |handle| model.record_query(handle),
+            )
+            .unwrap();
+        assert_eq!(model.live_handle_count(), 1);
+
+        // Refreshing while still connected replaces the queried store with a fresh idle handle.
+        assert_eq!(
+            state.refresh_authorization_status(
+                || model.query_raw(),
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            ),
+            PermissionStatus::Connected
+        );
+        assert_eq!(model.live_handle_count(), 1);
+
+        // Revoking after refresh is detected on the very next refresh and leaves no live store.
+        model.set_os_status(PermissionStatus::Denied);
+        assert_eq!(
+            state.refresh_authorization_status(
+                || model.query_raw(),
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            ),
+            PermissionStatus::Denied
+        );
+        assert_eq!(model.live_handle_count(), 0);
+    }
+
+    #[test]
+    fn poisoned_auth_check_or_store_mutex_fails_closed() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        let poisoned_auth = store_state::AuthStoreState::<()>::new();
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _ = poisoned_auth.authorization_status(|| panic!("simulated auth panic"), |_| {});
+        }));
+        assert_eq!(
+            poisoned_auth.authorization_status(|| PermissionStatus::Connected, |_| {}),
+            PermissionStatus::Off
+        );
+        assert_eq!(
+            poisoned_auth.refresh_authorization_status(
+                || PermissionStatus::Connected,
+                || Some(()),
+                |_| {},
+            ),
+            PermissionStatus::Off
+        );
+        assert_eq!(
+            poisoned_auth.verify_authorization_after_read(
+                || PermissionStatus::Connected,
+                || Some(()),
+                |_| {},
+            ),
+            PermissionStatus::Off
+        );
+        assert_eq!(
+            poisoned_auth.clear_and_query_blocking(|| PermissionStatus::Connected, |_| {}),
+            PermissionStatus::Off
+        );
+        assert!(poisoned_auth
+            .with_store(|| Some(()), |_| {}, |_| 1_u8)
+            .is_err());
+
+        let poisoned_store = store_state::AuthStoreState::<()>::new();
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _ =
+                poisoned_store.with_store(|| Some(()), |_| {}, |_| panic!("simulated read panic"));
+        }));
+        assert_eq!(
+            poisoned_store.authorization_status(|| PermissionStatus::Connected, |_| {}),
+            PermissionStatus::Off
+        );
+        assert_eq!(
+            poisoned_store.refresh_authorization_status(
+                || PermissionStatus::Connected,
+                || Some(()),
+                |_| {},
+            ),
+            PermissionStatus::Off
+        );
+        assert_eq!(
+            poisoned_store.verify_authorization_after_read(
+                || PermissionStatus::Connected,
+                || Some(()),
+                |_| {},
+            ),
+            PermissionStatus::Off
+        );
+        assert_eq!(
+            poisoned_store.clear_and_query_blocking(|| PermissionStatus::Connected, |_| {}),
+            PermissionStatus::Off
+        );
+        assert!(poisoned_store
+            .with_store(|| Some(()), |_| {}, |_| 1_u8)
+            .is_err());
+    }
+
+    #[test]
+    fn overlapping_second_read_cannot_inject_stale_connected_into_post_read_verification() {
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+
+        // Interleaving 1: A enters verify_authorization_after_read, clears the
+        // existing store, and pauses inside query_raw. B attempts with_store
+        // concurrently while OS status is still Connected, then OS revokes to
+        // Denied before A reads status. Because A holds `store` across clear
+        // and query_raw, B cannot create or query a cached Connected handle
+        // before A observes Denied.
+        let model = CachedEventKitModel::new(PermissionStatus::Connected);
+        let state = Arc::new(store_state::AuthStoreState::<ModelHandle>::new());
+        state
+            .with_store(
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+                |handle| model.record_query(handle),
+            )
+            .unwrap();
+        assert_eq!(model.live_handle_count(), 1);
+
+        let (a_in_query_tx, a_in_query_rx) = mpsc::channel();
+        let (a_resume_tx, a_resume_rx) = mpsc::channel();
+        let a_model = Arc::clone(&model);
+        let a_state = Arc::clone(&state);
+        let thread_a = std::thread::spawn(move || {
+            a_state.verify_authorization_after_read(
+                || {
+                    assert_eq!(a_model.live_handle_count(), 0);
+                    a_in_query_tx.send(()).unwrap();
+                    a_resume_rx.recv().unwrap();
+                    a_model.query_raw()
+                },
+                || a_model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            )
+        });
+
+        a_in_query_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        let (b_entered_tx, b_entered_rx) = mpsc::channel();
+        let b_model = Arc::clone(&model);
+        let b_state = Arc::clone(&state);
+        let thread_b = std::thread::spawn(move || {
+            b_state
+                .with_store(
+                    || {
+                        b_entered_tx.send(()).unwrap();
+                        b_model.make_handle()
+                    },
+                    CachedEventKitModel::drop_handle,
+                    |handle| b_model.record_query(handle),
+                )
+                .unwrap();
+        });
+
+        // B must remain blocked on `store` while A is between clear and query.
+        assert!(matches!(
+            b_entered_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        model.set_os_status(PermissionStatus::Denied);
+        a_resume_tx.send(()).unwrap();
+        assert_eq!(thread_a.join().unwrap(), PermissionStatus::Denied);
+
+        // Once A finishes, B unblocks and its own post-read check also sees Denied.
+        b_entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        thread_b.join().unwrap();
+        assert_eq!(
+            state.verify_authorization_after_read(
+                || model.query_raw(),
+                || model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            ),
+            PermissionStatus::Denied
+        );
+        assert_eq!(model.live_handle_count(), 0);
+
+        // Interleaving 2: B already holds `with_store` with a cached Connected
+        // handle, OS revokes to Denied, and A calls verify_authorization_after_read.
+        // A must wait for B to release `store`, drop B's live handle, and observe
+        // Denied instead of reading B's cached Connected status.
+        model.set_os_status(PermissionStatus::Connected);
+        let (b_holding_tx, b_holding_rx) = mpsc::channel();
+        let (b_release_tx, b_release_rx) = mpsc::channel();
+        let b2_model = Arc::clone(&model);
+        let b2_state = Arc::clone(&state);
+        let thread_b2 = std::thread::spawn(move || {
+            b2_state
+                .with_store(
+                    || b2_model.make_handle(),
+                    CachedEventKitModel::drop_handle,
+                    |handle| {
+                        b2_model.record_query(handle);
+                        b_holding_tx.send(()).unwrap();
+                        b_release_rx.recv().unwrap();
+                    },
+                )
+                .unwrap();
+        });
+
+        b_holding_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        model.set_os_status(PermissionStatus::Denied);
+
+        let (a2_done_tx, a2_done_rx) = mpsc::channel();
+        let a2_model = Arc::clone(&model);
+        let a2_state = Arc::clone(&state);
+        let thread_a2 = std::thread::spawn(move || {
+            let status = a2_state.verify_authorization_after_read(
+                || a2_model.query_raw(),
+                || a2_model.make_handle(),
+                CachedEventKitModel::drop_handle,
+            );
+            a2_done_tx.send(status).unwrap();
+        });
+
+        assert!(matches!(
+            a2_done_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        b_release_tx.send(()).unwrap();
+        thread_b2.join().unwrap();
+        assert_eq!(
+            a2_done_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            PermissionStatus::Denied
+        );
+        thread_a2.join().unwrap();
+        assert_eq!(model.live_handle_count(), 0);
     }
 }

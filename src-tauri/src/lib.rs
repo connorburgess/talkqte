@@ -73,6 +73,8 @@ mod dev_stop;
 #[cfg(debug_assertions)]
 mod dev_user_name;
 pub mod dictation;
+pub mod direct_calendar;
+mod direct_calendar_commands;
 pub mod engine;
 mod export_file;
 pub mod fireflies;
@@ -2615,6 +2617,13 @@ pub fn run() {
             meeting_history_commands::list_kept_meetings_for_context,
             meeting_history_commands::respond_to_end_prompt,
             live_status,
+            direct_calendar_commands::direct_calendar_status,
+            direct_calendar_commands::direct_calendar_connect,
+            direct_calendar_commands::direct_calendar_cancel_connect,
+            direct_calendar_commands::direct_calendar_select,
+            direct_calendar_commands::direct_calendar_sync,
+            direct_calendar_commands::direct_calendar_set_auto_sync,
+            direct_calendar_commands::direct_calendar_disconnect,
             fireflies_commands::fireflies_status,
             fireflies_commands::fireflies_connect,
             fireflies_commands::fireflies_set_auto_sync,
@@ -2681,6 +2690,7 @@ pub fn run() {
             // Kept meetings: off in a lab run, read only when asked.
             meeting_history_commands::manage(app);
             app.manage(meeting_qa::SavedQuestions::default());
+            direct_calendar_commands::manage(app);
             fireflies_commands::manage(app);
             // Pre-select relevant recent kept meetings (notes only) when
             // enabled; lab runs skip this completely.

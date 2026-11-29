@@ -108,6 +108,25 @@ import {
   type CalendarAgendaEvent,
   type CalendarAgendaSnapshot,
 } from './lib/calendarAgenda';
+import {
+  cancelDirectCalendarConnect,
+  connectDirectCalendar,
+  disconnectDirectCalendarAccount,
+  formatDirectProviderName,
+  isDirectOccurrenceKey,
+  mergeAgendaEvents,
+  readDirectCalendarStatus,
+  selectDirectCalendars,
+  setDirectCalendarAutoSync,
+  shouldAcceptDirectCalendarStatus,
+  syncDirectCalendarAccount,
+  UNAVAILABLE_DIRECT_CALENDAR_STATUS,
+  watchDirectCalendar,
+  type DirectCalendarCursor,
+  type DirectCalendarProvider,
+  type DirectCalendarStatus,
+  type MergedAgendaEvent,
+} from './lib/directCalendar';
 import { SavedSettings } from './components/SavedSettings';
 import { MenuBarSettings } from './components/MenuBarSettings';
 import { UpdateSettings } from './components/UpdateSettings';
@@ -834,14 +853,76 @@ function Notebook() {
   const [preparedCalendarEvent, setPreparedCalendarEvent] = useState<{
     occurrenceKey: string;
     title: string;
+    sourceLabel?: string;
   } | null>(null);
+  const preparedCalendarEventRef = useRef<{
+    occurrenceKey: string;
+    title: string;
+    sourceLabel?: string;
+  } | null>(null);
+  const setPreparedCalendar = useCallback(
+    (
+      next: {
+        occurrenceKey: string;
+        title: string;
+        sourceLabel?: string;
+      } | null,
+    ) => {
+      preparedCalendarEventRef.current = next;
+      setPreparedCalendarEvent(next);
+    },
+    [],
+  );
   const [calendarSnap, setCalendarSnap] =
     useState<CalendarAgendaSnapshot | null>(null);
+  const [directCalendarStatus, setDirectCalendarStatus] =
+    useState<DirectCalendarStatus>(UNAVAILABLE_DIRECT_CALENDAR_STATUS);
+  const [directBackendRegistered, setDirectBackendRegistered] = useState(false);
+  const [directBusyAccountIds, setDirectBusyAccountIds] = useState<
+    Record<string, boolean>
+  >({});
+  const setDirectAccountBusy = useCallback(
+    (accountId: string, isBusy: boolean) => {
+      setDirectBusyAccountIds((prev) => {
+        if (isBusy) {
+          if (prev[accountId]) return prev;
+          return { ...prev, [accountId]: true };
+        }
+        if (!prev[accountId]) return prev;
+        const next = { ...prev };
+        delete next[accountId];
+        return next;
+      });
+    },
+    [],
+  );
+  const [directActionError, setDirectActionError] = useState('');
+  const [directSelectionSavedAccountId, setDirectSelectionSavedAccountId] =
+    useState<string | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [calendarError, setCalendarError] = useState('');
   const [scheduleGlanceOpen, setScheduleGlanceOpen] = useState(false);
   const scheduleGlanceTrigger = useRef<HTMLButtonElement>(null);
   const calendarRevision = useRef(0);
+  const directCalendarCursor = useRef<DirectCalendarCursor>({
+    lifetime: null,
+    revision: 0,
+  });
+  const directMountedRef = useRef(true);
+  const directAccountReqSeq = useRef<Record<string, number>>({});
+  const nextDirectAccountSeq = (accountId: string) => {
+    const next = (directAccountReqSeq.current[accountId] ?? 0) + 1;
+    directAccountReqSeq.current[accountId] = next;
+    return next;
+  };
+  const isCurrentDirectAccountSeq = (accountId: string, seq: number) =>
+    directMountedRef.current && directAccountReqSeq.current[accountId] === seq;
+  useEffect(() => {
+    directMountedRef.current = true;
+    return () => {
+      directMountedRef.current = false;
+    };
+  }, []);
   const [nowEpochS, setNowEpochS] = useState(() =>
     Math.floor(Date.now() / 1000),
   );
@@ -855,17 +936,56 @@ function Notebook() {
         next.permission === 'denied' ||
         next.permission === 'off'
       ) {
-        setPreparedCalendarEvent(null);
-        if (pendingTitleOriginRef.current === 'agenda') {
-          setPendingTitle(null, null);
+        const currentPrepared = preparedCalendarEventRef.current;
+        if (
+          !currentPrepared ||
+          !isDirectOccurrenceKey(currentPrepared.occurrenceKey)
+        ) {
+          setPreparedCalendar(null);
+          if (pendingTitleOriginRef.current === 'agenda') {
+            setPendingTitle(null, null);
+          }
         }
       }
     },
-    [setPendingTitle],
+    [setPendingTitle, setPreparedCalendar],
+  );
+  const applyDirectCalendarStatus = useCallback(
+    (next: DirectCalendarStatus): boolean => {
+      if (!directMountedRef.current) return false;
+      if (
+        !shouldAcceptDirectCalendarStatus(directCalendarCursor.current, next)
+      ) {
+        return false;
+      }
+      directCalendarCursor.current = {
+        lifetime: next.lifetime,
+        revision: next.revision,
+      };
+      setDirectCalendarStatus(next);
+      const currentPrepared = preparedCalendarEventRef.current;
+      if (
+        currentPrepared &&
+        isDirectOccurrenceKey(currentPrepared.occurrenceKey)
+      ) {
+        const stillPresent = mergeAgendaEvents([], next).some(
+          (event) => event.occurrenceKey === currentPrepared.occurrenceKey,
+        );
+        if (!stillPresent) {
+          setPreparedCalendar(null);
+          if (pendingTitleOriginRef.current === 'agenda') {
+            setPendingTitle(null, null);
+          }
+        }
+      }
+      return true;
+    },
+    [setPendingTitle, setPreparedCalendar],
   );
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
+    let stopDirect: (() => void) | undefined;
     void calendarAgenda()
       .then((next) => {
         if (!disposed && isCalendarAgendaSnapshot(next)) {
@@ -881,20 +1001,44 @@ function Notebook() {
         else stop = unlisten;
       })
       .catch(() => {});
+    void readDirectCalendarStatus()
+      .then(({ status: next, backendRegistered }) => {
+        if (disposed) return;
+        setDirectBackendRegistered(backendRegistered);
+        if (backendRegistered) applyDirectCalendarStatus(next);
+      })
+      .catch(() => {});
+    void watchDirectCalendar((next) => {
+      if (!disposed) {
+        setDirectBackendRegistered(true);
+        applyDirectCalendarStatus(next);
+      }
+    })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else stopDirect = unlisten;
+      })
+      .catch(() => {});
     return () => {
       disposed = true;
       stop?.();
+      stopDirect?.();
     };
-  }, [applyCalendarSnapshot, settingsEpoch]);
+  }, [applyCalendarSnapshot, applyDirectCalendarStatus, settingsEpoch]);
   useEffect(() => {
-    if (!calendarSnap?.agendaEnabled) return;
+    if (
+      !calendarSnap?.agendaEnabled &&
+      directCalendarStatus.accounts.length === 0
+    ) {
+      return;
+    }
     setNowEpochS(Math.floor(Date.now() / 1000));
     const timer = window.setInterval(
       () => setNowEpochS(Math.floor(Date.now() / 1000)),
       30_000,
     );
     return () => window.clearInterval(timer);
-  }, [calendarSnap?.agendaEnabled]);
+  }, [calendarSnap?.agendaEnabled, directCalendarStatus.accounts.length]);
   const liveSessionRunning = !!state?.live && state.status !== 'ended';
   const prevLiveRunning = useRef(false);
   useEffect(() => {
@@ -902,7 +1046,7 @@ function Notebook() {
     prevLiveRunning.current = liveSessionRunning;
     if (liveSessionRunning && !wasLive) {
       setScheduleGlanceOpen(false);
-      setPreparedCalendarEvent(null);
+      setPreparedCalendar(null);
     } else if (!liveSessionRunning && wasLive) {
       setScheduleGlanceOpen(false);
       void calendarAgenda()
@@ -960,10 +1104,19 @@ function Notebook() {
     setScheduleGlanceOpen(false);
     requestAnimationFrame(() => scheduleGlanceTrigger.current?.focus());
   }, []);
-  const prepareCalendarMeeting = (event: CalendarAgendaEvent) => {
-    setPreparedCalendarEvent({
+  const prepareCalendarMeeting = (
+    event: CalendarAgendaEvent | MergedAgendaEvent,
+  ) => {
+    const merged = event as Partial<MergedAgendaEvent>;
+    const sourceLabel =
+      merged.sourceProvider === 'google' ||
+      merged.sourceProvider === 'microsoft'
+        ? formatDirectProviderName(merged.sourceProvider)
+        : 'Apple Calendar';
+    setPreparedCalendar({
       occurrenceKey: event.occurrenceKey,
       title: event.title,
+      sourceLabel,
     });
     setPendingTitle(event.title, 'agenda');
     setNotice(
@@ -971,15 +1124,179 @@ function Notebook() {
     );
   };
   const clearPreparedMeeting = () => {
-    setPreparedCalendarEvent(null);
+    setPreparedCalendar(null);
     setPendingTitle(null, null);
+  };
+  const directErrorText = (err: unknown, fallback: string) =>
+    typeof err === 'string' && err.trim()
+      ? err
+      : err instanceof Error && err.message.trim()
+        ? err.message
+        : fallback;
+  const handleConnectDirectCalendar = (provider: DirectCalendarProvider) => {
+    setDirectActionError('');
+    setDirectSelectionSavedAccountId(null);
+    void connectDirectCalendar(provider)
+      .then((next) => {
+        if (!directMountedRef.current) return;
+        setDirectBackendRegistered(true);
+        applyDirectCalendarStatus(next);
+      })
+      .catch((err) => {
+        if (!directMountedRef.current) return;
+        setDirectActionError(
+          directErrorText(
+            err,
+            `Could not connect ${formatDirectProviderName(provider)}.`,
+          ),
+        );
+      });
+  };
+  const handleCancelDirectConnect = () => {
+    setDirectActionError('');
+    void cancelDirectCalendarConnect()
+      .then((next) => {
+        if (!directMountedRef.current) return;
+        applyDirectCalendarStatus(next);
+      })
+      .catch((err) => {
+        if (!directMountedRef.current) return;
+        setDirectActionError(directErrorText(err, 'Could not cancel sign-in.'));
+      });
+  };
+  const handleSelectDirectCalendars = (
+    accountId: string,
+    calendarIds: string[],
+  ) => {
+    const seq = nextDirectAccountSeq(accountId);
+    setDirectAccountBusy(accountId, true);
+    setDirectActionError('');
+    void selectDirectCalendars(accountId, calendarIds)
+      .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        if (applyDirectCalendarStatus(next)) {
+          setDirectSelectionSavedAccountId(accountId);
+        }
+      })
+      .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        setDirectActionError(
+          directErrorText(err, 'Could not save selected calendars. Try again.'),
+        );
+      })
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectAccountBusy(accountId, false);
+        }
+      });
+  };
+  const handleSyncDirectAccount = (accountId: string) => {
+    const seq = nextDirectAccountSeq(accountId);
+    setDirectAccountBusy(accountId, true);
+    setDirectActionError('');
+    setDirectSelectionSavedAccountId(null);
+    void syncDirectCalendarAccount(accountId)
+      .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        applyDirectCalendarStatus(next);
+      })
+      .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        setDirectActionError(
+          directErrorText(err, 'Could not sync calendar account. Try again.'),
+        );
+      })
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectAccountBusy(accountId, false);
+        }
+      });
+  };
+  const handleSetDirectAutoSync = (accountId: string, enabled: boolean) => {
+    const seq = nextDirectAccountSeq(accountId);
+    setDirectAccountBusy(accountId, true);
+    setDirectActionError('');
+    void setDirectCalendarAutoSync(accountId, enabled)
+      .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        applyDirectCalendarStatus(next);
+      })
+      .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        setDirectActionError(
+          directErrorText(
+            err,
+            'Could not update automatic calendar sync. Try again.',
+          ),
+        );
+      })
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectAccountBusy(accountId, false);
+        }
+      });
+  };
+  const handleSyncAllDirectAccounts = () => {
+    const syncable = directCalendarStatus.accounts.filter(
+      (a) =>
+        (a.state === 'ready' || a.state === 'stale') &&
+        a.calendars.some((c) => c.selected),
+    );
+    if (syncable.length === 0) return;
+    setCalendarBusy(true);
+    setCalendarError('');
+    void Promise.allSettled(
+      syncable.map((account) => syncDirectCalendarAccount(account.id)),
+    )
+      .then((results) => {
+        if (!directMountedRef.current) return;
+        let hadFailure = false;
+        for (const result of results) {
+          if (result.status === 'fulfilled') {
+            applyDirectCalendarStatus(result.value);
+          } else {
+            hadFailure = true;
+          }
+        }
+        if (hadFailure) {
+          setCalendarError('One or more calendar accounts could not sync.');
+        }
+      })
+      .finally(() => {
+        if (directMountedRef.current) setCalendarBusy(false);
+      });
+  };
+  const handleDisconnectDirectAccount = (accountId: string) => {
+    const seq = nextDirectAccountSeq(accountId);
+    setDirectAccountBusy(accountId, true);
+    setDirectActionError('');
+    setDirectSelectionSavedAccountId(null);
+    void disconnectDirectCalendarAccount(accountId)
+      .then((next) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        applyDirectCalendarStatus(next);
+      })
+      .catch((err) => {
+        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+        setDirectActionError(
+          directErrorText(
+            err,
+            'Could not disconnect this account. Retry disconnect.',
+          ),
+        );
+      })
+      .finally(() => {
+        if (isCurrentDirectAccountSeq(accountId, seq)) {
+          setDirectAccountBusy(accountId, false);
+        }
+      });
   };
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
     void listen<{ title?: string }>('calendar-prompt:start', ({ payload }) => {
       setView('notebook');
-      setPreparedCalendarEvent(null);
+      setPreparedCalendar(null);
       if (payload?.title) setPendingTitle(payload.title, 'precall');
     })
       .then((unlisten) => {
@@ -1008,7 +1325,7 @@ function Notebook() {
           'start_live_session',
           explicitTitle !== undefined ? { title: explicitTitle } : undefined,
         );
-        setPreparedCalendarEvent(null);
+        setPreparedCalendar(null);
         setPendingTitle(null, null);
       } catch (e) {
         // Native cancellation is an expected result, not a startup failure.
@@ -1053,6 +1370,14 @@ function Notebook() {
       heading?.focus({ preventScroll: true });
     });
   };
+  const openDirectCalendarsSection = () => {
+    openSettingsSection('capture');
+    requestAnimationFrame(() => {
+      const heading = document.getElementById('direct-calendars-heading');
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
     const applyHash = () => {
       const hash = window.location.hash;
@@ -1061,11 +1386,13 @@ function Notebook() {
       else if (hash === '#settings-cues') setSettingsSection('cues');
       else if (
         hash === '#settings-capture' ||
+        hash === '#direct-calendars-heading' ||
         hash === '#calendar-agenda-setting' ||
         hash === '#calendar-prompts-setting'
       ) {
         setSettingsSection('capture');
         if (
+          hash === '#direct-calendars-heading' ||
           hash === '#calendar-agenda-setting' ||
           hash === '#calendar-prompts-setting'
         ) {
@@ -2221,20 +2548,21 @@ function Notebook() {
                     </div>
                     {!preparing && !finishing && live && (
                       <div className="session-actions">
-                        {calendarSnap?.agendaEnabled &&
-                          calendarSnap.permission !== 'unavailable' && (
-                            <button
-                              ref={scheduleGlanceTrigger}
-                              type="button"
-                              className="secondary-button live-glance-btn"
-                              aria-expanded={scheduleGlanceOpen}
-                              aria-controls="live-schedule-glance"
-                              onClick={toggleScheduleGlance}
-                            >
-                              <Calendar size={14} aria-hidden="true" />
-                              Schedule glance
-                            </button>
-                          )}
+                        {((calendarSnap?.agendaEnabled &&
+                          calendarSnap.permission !== 'unavailable') ||
+                          directCalendarStatus.accounts.length > 0) && (
+                          <button
+                            ref={scheduleGlanceTrigger}
+                            type="button"
+                            className="secondary-button live-glance-btn"
+                            aria-expanded={scheduleGlanceOpen}
+                            aria-controls="live-schedule-glance"
+                            onClick={toggleScheduleGlance}
+                          >
+                            <Calendar size={14} aria-hidden="true" />
+                            Schedule glance
+                          </button>
+                        )}
                         {!capture.state?.processor && (
                           <button
                             className="secondary-button"
@@ -2496,7 +2824,9 @@ function Notebook() {
                             {pendingTitleOrigin === 'agenda' && (
                               <span className="muted">
                                 {' '}
-                                · Prepared from Apple Calendar
+                                · Prepared from{' '}
+                                {preparedCalendarEvent?.sourceLabel ??
+                                  'Apple Calendar'}
                               </span>
                             )}
                             {pendingTitleOrigin === 'manual' && (
@@ -2511,7 +2841,7 @@ function Notebook() {
                               value={meetingTitle}
                               disabled={busy}
                               onChange={(e) => {
-                                setPreparedCalendarEvent(null);
+                                setPreparedCalendar(null);
                                 setPendingTitle(e.target.value, 'manual');
                               }}
                             />
@@ -2520,7 +2850,7 @@ function Notebook() {
                               className="secondary-button"
                               disabled={busy}
                               onClick={() => {
-                                setPreparedCalendarEvent(null);
+                                setPreparedCalendar(null);
                                 setPendingTitle('', 'manual');
                               }}
                             >
@@ -2674,12 +3004,14 @@ function Notebook() {
               <LiveScheduleGlance
                 id="live-schedule-glance"
                 snapshot={calendarSnap}
+                directStatus={directCalendarStatus}
                 open={scheduleGlanceOpen}
                 busy={calendarBusy}
                 error={calendarError}
                 nowEpochS={nowEpochS}
                 onClose={closeScheduleGlance}
                 onRefresh={refreshAgendaNow}
+                onSyncDirectAccounts={handleSyncAllDirectAccounts}
                 onOpenSettings={openCalendarSettingsSection}
                 onOpenSystemSettings={openSystemCalendarSettings}
               />
@@ -2688,13 +3020,17 @@ function Notebook() {
             {isReady && !simulated && !micCheckActive && (
               <CalendarAgenda
                 snapshot={calendarSnap}
+                directStatus={directCalendarStatus}
+                directBackendRegistered={directBackendRegistered}
                 busy={calendarBusy}
                 error={calendarError}
                 preparedKey={preparedCalendarEvent?.occurrenceKey ?? null}
                 nowEpochS={nowEpochS}
                 onEnable={enableCalendarAgenda}
                 onRefresh={refreshAgendaNow}
+                onSyncDirectAccounts={handleSyncAllDirectAccounts}
                 onOpenSettings={openCalendarSettingsSection}
+                onOpenDirectCalendars={openDirectCalendarsSection}
                 onOpenSystemSettings={openSystemCalendarSettings}
                 onPrepare={prepareCalendarMeeting}
                 onClearPrepared={clearPreparedMeeting}
@@ -3934,6 +4270,17 @@ function Notebook() {
                 key={`calendar-${settingsEpoch}`}
                 agendaSnapshot={calendarSnap}
                 onAgendaChange={applyCalendarSnapshot}
+                directStatus={directCalendarStatus}
+                directBackendRegistered={directBackendRegistered}
+                directBusyAccountIds={directBusyAccountIds}
+                directActionError={directActionError}
+                directSelectionSavedAccountId={directSelectionSavedAccountId}
+                onConnectDirect={handleConnectDirectCalendar}
+                onCancelDirectConnect={handleCancelDirectConnect}
+                onSelectDirectCalendars={handleSelectDirectCalendars}
+                onSyncDirectAccount={handleSyncDirectAccount}
+                onSetDirectAutoSync={handleSetDirectAutoSync}
+                onDisconnectDirectAccount={handleDisconnectDirectAccount}
               />
               <MenuBarSettings key={`menu-bar-${settingsEpoch}`} />
             </div>
@@ -3981,7 +4328,7 @@ function Notebook() {
                   setUserName('');
                   confirmedName.current = '';
                   setNameError('');
-                  setPreparedCalendarEvent(null);
+                  setPreparedCalendar(null);
                   setScheduleGlanceOpen(false);
                   if (pendingTitleOriginRef.current === 'agenda') {
                     setPendingTitle(null, null);

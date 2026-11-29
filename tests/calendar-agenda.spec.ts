@@ -728,3 +728,197 @@ for (const width of [320, 390, 1320]) {
     expect(liveAxe.violations).toEqual([]);
   });
 }
+
+test('Calendar week strip uses roving tabindex, scoped Left/Right/Home/End, boundary focus retention, and never intercepts global or text-input arrows', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(agenda).toBeVisible();
+
+  const weekStrip = agenda.locator('.calendar-week-strip');
+  const dayPills = weekStrip.locator('.calendar-day-pill');
+  await expect(dayPills).toHaveCount(7);
+
+  // Roving tabindex: only the active day pill is in the Tab order; ordinary button semantics preserved.
+  const tabIndexes = await dayPills.evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      tabIndex: (node as HTMLButtonElement).tabIndex,
+      pressed: node.getAttribute('aria-pressed'),
+      tag: node.tagName,
+    })),
+  );
+  expect(tabIndexes.filter((d) => d.tabIndex === 0)).toHaveLength(1);
+  expect(tabIndexes.filter((d) => d.tabIndex === -1)).toHaveLength(6);
+  expect(tabIndexes.every((d) => d.tag === 'BUTTON')).toBe(true);
+  expect(tabIndexes.find((d) => d.tabIndex === 0)?.pressed).toBe('true');
+
+  // Focus the roving day pill via keyboard Tab from Calendar settings -> single Tab stop enters strip, next Tab exits strip.
+  const settingsBtn = agenda.getByRole('button', {
+    name: 'Calendar settings',
+    exact: true,
+  });
+  await settingsBtn.focus();
+  await page.keyboard.press('Tab');
+  const activeDay = weekStrip.locator('.calendar-day-pill.is-selected');
+  await expect(activeDay).toBeFocused();
+
+  // Visible Direction C focus-visible ring on the focused day pill (2px amber-ink #875500, 1px offset).
+  const focusRing = await activeDay.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      matchesFocusVisible: el.matches(':focus-visible'),
+      outlineColor: style.outlineColor,
+      outlineStyle: style.outlineStyle,
+      outlineWidth: style.outlineWidth,
+      outlineOffset: style.outlineOffset,
+    };
+  });
+  expect(focusRing.matchesFocusVisible).toBe(true);
+  expect(focusRing.outlineStyle).toBe('solid');
+  expect(focusRing.outlineColor).toBe('rgb(135, 85, 0)');
+  expect(focusRing.outlineWidth).toBe('2px');
+  expect(focusRing.outlineOffset).toBe('1px');
+
+  // Single Tab exits the 7-day strip cleanly to the first agenda item instead of stepping through all 7 days.
+  await page.keyboard.press('Tab');
+  const afterStripClass = await page.evaluate(
+    () => document.activeElement?.className ?? '',
+  );
+  expect(afterStripClass).not.toContain('calendar-day-pill');
+  await page.keyboard.press('Shift+Tab');
+  await expect(activeDay).toBeFocused();
+
+  // ArrowRight moves to Tomorrow and retains focus on the new active pill; Enter/Space keep native button behavior.
+  await page.keyboard.press('ArrowRight');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Tomorrow',
+  );
+  await expect(
+    weekStrip.locator('.calendar-day-pill.is-selected'),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Tomorrow',
+  );
+  await page.keyboard.press('Space');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Tomorrow',
+  );
+
+  // Modifier keys (Meta/Alt/Ctrl/Shift + Arrow) must NOT be intercepted.
+  const headingBeforeModifiers = await agenda
+    .getByRole('heading', { level: 2 })
+    .textContent();
+  for (const combo of [
+    'Alt+ArrowRight',
+    'Control+ArrowRight',
+    'Shift+ArrowRight',
+    'Meta+ArrowLeft',
+  ]) {
+    await page.keyboard.press(combo);
+    await expect(agenda.getByRole('heading', { level: 2 })).toHaveText(
+      headingBeforeModifiers ?? '',
+    );
+  }
+
+  // End jumps to the 7th visible pill (Today+6), then ArrowRight shifts the 7-day window to Today+7 and retains focus!
+  await page.keyboard.press('End');
+  const sixthDayLabel = await weekStrip
+    .locator('.calendar-day-pill.is-selected')
+    .getAttribute('aria-label');
+  await expect(
+    weekStrip.locator('.calendar-day-pill.is-selected'),
+  ).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  const seventhDayLabel = await weekStrip
+    .locator('.calendar-day-pill.is-selected')
+    .getAttribute('aria-label');
+  expect(seventhDayLabel).not.toBe(sixthDayLabel);
+  await expect(
+    weekStrip.locator('.calendar-day-pill.is-selected'),
+  ).toBeFocused();
+
+  // Home jumps to the first visible day in the shifted week window (Today+5) with focus retained even when buildWeekWindow re-anchors on Today..Today+6.
+  const firstVisibleLabel = await dayPills.first().getAttribute('aria-label');
+  await page.keyboard.press('Home');
+  const afterHomeSelected = weekStrip.locator('.calendar-day-pill.is-selected');
+  await expect(afterHomeSelected).toHaveAttribute('aria-pressed', 'true');
+  await expect(afterHomeSelected).toBeFocused();
+  expect(await afterHomeSelected.getAttribute('aria-label')).toBe(
+    firstVisibleLabel,
+  );
+
+  // Activating Today button disables it and moves focus to Today's day pill instead of dropping to document.body.
+  const todayBtn = agenda.getByRole('button', { name: 'Today', exact: true });
+  await todayBtn.focus();
+  await page.keyboard.press('Enter');
+  await expect(todayBtn).toBeDisabled();
+  await expect(
+    weekStrip.locator('.calendar-day-pill.is-today.is-selected'),
+  ).toBeFocused();
+
+  // Scoped Left/Right from date controls: focus Previous day and press ArrowLeft -> reaches Yesterday, disables Previous day, and retains focus on Yesterday's pill.
+  const prevBtn = agenda.getByRole('button', { name: 'Previous day' });
+  await prevBtn.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Yesterday',
+  );
+  await expect(prevBtn).toBeDisabled();
+  await expect(
+    weekStrip.locator('.calendar-day-pill.is-selected'),
+  ).toBeFocused();
+
+  // Extra ArrowLeft at horizonStart clamps cleanly and keeps focus on Yesterday's pill.
+  await page.keyboard.press('ArrowLeft');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Yesterday',
+  );
+  await expect(
+    weekStrip.locator('.calendar-day-pill.is-selected'),
+  ).toBeFocused();
+
+  // Return to Today, prepare a meeting, and verify ArrowLeft/ArrowRight in Meeting title input and Notes textarea NEVER change the selected calendar day!
+  await todayBtn.focus();
+  await page.keyboard.press('Enter');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Today',
+  );
+  await agenda.getByRole('button', { name: /Garden supply planning/ }).click();
+  const titleInput = page.getByRole('textbox', { name: 'Meeting title' });
+  await titleInput.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Today',
+  );
+  await expect(titleInput).toBeFocused();
+
+  const notesArea = page.locator('textarea.note-editor');
+  await notesArea.fill('Fictional notes line');
+  await notesArea.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Today',
+  );
+  await expect(notesArea).toBeFocused();
+
+  // Outside the calendar controls (e.g. Start live session button), ArrowRight/ArrowLeft must NOT navigate calendar days.
+  const startBtn = page.getByRole('button', {
+    name: 'Start live session',
+    exact: true,
+  });
+  await startBtn.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect(agenda.getByRole('heading', { level: 2 })).toContainText(
+    'Today',
+  );
+  await expect(startBtn).toBeFocused();
+});
