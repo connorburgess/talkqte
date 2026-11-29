@@ -25,6 +25,10 @@ mod calendar_agenda_macos;
 mod calendar_commands;
 pub mod call_prompt;
 mod call_prompt_commands;
+pub mod camera_check;
+mod camera_check_commands;
+#[cfg(target_os = "macos")]
+mod camera_check_macos;
 mod capture_control;
 #[cfg(feature = "claude-cli")]
 pub mod claude_cli;
@@ -2050,8 +2054,8 @@ pub(crate) async fn start_live_session_now(
         if let Some(reason) = live_unavailable() {
             return Err(reason.into());
         }
-        // Release any active note dictation before starting a live session so
-        // they never compete for the microphone.
+        // Release any active note dictation or pre-call camera preview before
+        // starting a live session so capture stays cleanly isolated.
         dictation::stop_for_live_session(&app).await;
         // The application under review, if the person chose one beside the
         // microphone. The session declares it, so its review names both.
@@ -2064,22 +2068,39 @@ pub(crate) async fn start_live_session_now(
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         });
         let (start, use_system_audio) = {
-            let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
-            let has_joining = joining.is_some() || runtime.dev_join_application.is_some();
-            let use_system_audio =
-                cfg!(target_os = "macos") && !has_joining && !crate::settings::lab_run();
-            let sources = if use_system_audio {
-                engine::SessionSources::system_audio()
-            } else {
-                runtime.next_microphone_sources(joining.as_ref().map(|(app, _)| app))
-            };
-            (
-                runtime
-                    .begin_live_start()?
-                    .with_sources(sources)
-                    .with_meeting_title(explicit_title),
-                use_system_audio,
-            )
+            let mut admitted = None;
+            for _ in 0..4 {
+                camera_check_commands::stop_for_live_session(&app).await?;
+                let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+                let camera_idle = app
+                    .state::<camera_check::Controller>()
+                    .is_idle_for_live_admission()
+                    .map_err(|_| "Camera preview is unavailable.")?;
+                if !camera_idle {
+                    drop(runtime);
+                    continue;
+                }
+                let has_joining = joining.is_some() || runtime.dev_join_application.is_some();
+                let use_system_audio =
+                    cfg!(target_os = "macos") && !has_joining && !crate::settings::lab_run();
+                let sources = if use_system_audio {
+                    engine::SessionSources::system_audio()
+                } else {
+                    runtime.next_microphone_sources(joining.as_ref().map(|(app, _)| app))
+                };
+                admitted = Some((
+                    runtime
+                        .begin_live_start()?
+                        .with_sources(sources)
+                        .with_meeting_title(explicit_title.clone()),
+                    use_system_audio,
+                ));
+                break;
+            }
+            admitted.ok_or_else(|| {
+                "Camera preview is still stopping. Wait a moment and try starting again."
+                    .to_string()
+            })?
         };
         // Made only once this start holds the gate, so a refused second
         // start can never replace or reuse this session's minute budget.
@@ -2529,6 +2550,7 @@ pub fn run() {
         .manage(AppState(Mutex::new(Runtime::default())))
         .manage(companion::WindowState::default())
         .manage(microphone::Controller::default())
+        .manage(camera_check::Controller::for_app())
         .manage(dictation::Controller::default())
         .manage(menu_bar::Shown::default())
         .manage(login_item::LoginItems(login_item::for_app()))
@@ -2665,6 +2687,13 @@ pub fn run() {
             microphone::microphone_snapshot,
             microphone::start_microphone,
             stop_microphone,
+            camera_check_commands::camera_check_snapshot,
+            camera_check_commands::camera_check_start,
+            camera_check_commands::camera_check_select_device,
+            camera_check_commands::camera_check_stop,
+            camera_check_commands::camera_check_frame,
+            camera_check_commands::camera_check_heartbeat,
+            camera_check_commands::open_camera_settings,
             dictation::note_dictation_snapshot,
             dictation::start_note_dictation,
             dictation::stop_note_dictation,
@@ -2730,6 +2759,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             application_audio_host::install(app.handle())?;
             call_prompt_commands::install(app.handle());
+            camera_check_commands::install(app.handle());
             calendar_commands::install(app.handle());
             calendar_agenda_commands::install(app.handle());
             // The menu bar item, from the first state.
@@ -2826,6 +2856,7 @@ pub fn run() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
+                    camera_check_commands::stop_on_lifecycle(app);
                     let keep = app
                         .try_state::<settings::Store>()
                         .is_some_and(|store| store.saved().keep_running_in_menu_bar);
@@ -2836,6 +2867,8 @@ pub fn run() {
                         }
                         menu_bar::Close::Quit => app.exit(0),
                     }
+                } else if matches!(event, tauri::WindowEvent::Destroyed) {
+                    camera_check_commands::stop_on_lifecycle(window.app_handle());
                 }
             }
         })
@@ -2858,6 +2891,7 @@ pub fn run() {
                     feature = "lab-evaluator"
                 ))]
                 lab_evaluator::cancel_active(lab_evaluator::ControlReason::Exit);
+                camera_check_commands::stop_on_lifecycle(app);
                 microphone::stop_on_exit(app);
                 dictation::stop_on_exit(app);
                 // End any model call still in flight, and its helpers.

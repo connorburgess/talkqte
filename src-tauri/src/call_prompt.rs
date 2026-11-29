@@ -696,11 +696,35 @@ impl Watcher {
         can_auto_start: bool,
         now: Instant,
     ) -> Observation {
+        self.observe_session_with_camera_preview(
+            signals,
+            live_session,
+            busy,
+            false,
+            can_auto_start,
+            now,
+        )
+    }
+
+    /// Same as `observe_session`, additionally accepting `own_camera_preview`
+    /// so TalkQTE's own pre-call Settings camera preview cannot trigger offers,
+    /// auto-start, or false `spent` marking when a browser/meeting app is
+    /// frontmost, while leaving `live_tracker` untouched so existing calls
+    /// never receive a false call-ended signal.
+    pub fn observe_session_with_camera_preview(
+        &mut self,
+        signals: &Signals,
+        live_session: Option<u64>,
+        busy: bool,
+        own_camera_preview: bool,
+        can_auto_start: bool,
+        now: Instant,
+    ) -> Observation {
         let call_end_changed = match live_session {
             Some(session_id) => self.live_tracker.observe(session_id, signals, now),
             None => self.live_tracker.clear(),
         };
-        let effective_busy = busy || live_session.is_some();
+        let effective_busy = busy || own_camera_preview || live_session.is_some();
         if !self.watching() {
             return Observation {
                 prompt_changed: self.clear(),
@@ -710,8 +734,9 @@ impl Watcher {
         }
         let current_candidate = resolve_candidate(signals);
         let other_mic = other_mic_active(signals);
+        let external_camera = signals.camera_in_use && !own_camera_preview;
         let call_active = other_mic
-            || (signals.camera_in_use
+            || (external_camera
                 && (current_candidate.is_some()
                     || self.pending_candidate.is_some()
                     || self.prompt.is_some()));
@@ -2348,6 +2373,148 @@ mod tests {
         let stopped =
             watcher.observe_session(&idle, None, false, true, t_s4 + Duration::from_secs(30));
         assert!(stopped.call_end_changed);
+        assert_eq!(watcher.call_end_prompt(), None);
+    }
+
+    #[test]
+    fn own_camera_preview_with_known_browser_foreground_never_offers_auto_starts_or_spends_spell() {
+        let mut watcher = Watcher::default();
+        watcher.set_enabled(true);
+        watcher.set_auto_start(true);
+        let t0 = Instant::now();
+        let browser_with_own_cam = Signals {
+            microphone_in_use: false,
+            other_mic_in_use: Some(false),
+            active_mic_apps: Vec::new(),
+            camera_in_use: true,
+            frontmost: Some(Frontmost {
+                bundle_id: "com.google.Chrome".into(),
+                name: "Google Chrome".into(),
+            }),
+        };
+
+        // While TalkQTE's own Settings camera preview is active with Chrome
+        // frontmost, neither offer nor auto-start triggers.
+        for offset in [0, 1, 2, 5] {
+            let obs = watcher.observe_session_with_camera_preview(
+                &browser_with_own_cam,
+                None,
+                false,
+                true,
+                true,
+                t0 + Duration::from_secs(offset),
+            );
+            assert!(obs.auto_start.is_none());
+            assert_eq!(watcher.prompt(), None);
+        }
+
+        // After Settings preview stops, a real browser call with active mic
+        // still triggers normally (the preview did NOT spend the spell!).
+        let real_call = Signals {
+            microphone_in_use: true,
+            other_mic_in_use: Some(true),
+            active_mic_apps: vec![Frontmost {
+                bundle_id: "com.google.Chrome".into(),
+                name: "Google Chrome".into(),
+            }],
+            camera_in_use: true,
+            frontmost: Some(Frontmost {
+                bundle_id: "com.google.Chrome".into(),
+                name: "Google Chrome".into(),
+            }),
+        };
+        let t_call = t0 + Duration::from_secs(10);
+        let first = watcher
+            .observe_session_with_camera_preview(&real_call, None, false, false, true, t_call);
+        assert!(first.auto_start.is_none());
+        let settled = watcher.observe_session_with_camera_preview(
+            &real_call,
+            None,
+            false,
+            false,
+            true,
+            t_call + PREVIEW_SETTLE,
+        );
+        assert!(settled.auto_start.is_some());
+    }
+
+    #[test]
+    fn own_camera_preview_with_concurrent_external_mic_never_auto_starts_or_triggers_false_call_end(
+    ) {
+        let mut watcher = Watcher::default();
+        watcher.set_enabled(true);
+        watcher.set_auto_start(true);
+        let t0 = Instant::now();
+        let zoom_call = Signals {
+            microphone_in_use: true,
+            other_mic_in_use: Some(true),
+            active_mic_apps: vec![Frontmost {
+                bundle_id: "us.zoom.xos".into(),
+                name: "Zoom".into(),
+            }],
+            camera_in_use: true,
+            frontmost: Some(Frontmost {
+                bundle_id: "us.zoom.xos".into(),
+                name: "Zoom".into(),
+            }),
+        };
+
+        // Pre-call: even with concurrent external mic active, TalkQTE's own
+        // camera preview suppresses auto-start and offer cards.
+        for offset in [0, 2, 5] {
+            let obs = watcher.observe_session_with_camera_preview(
+                &zoom_call,
+                None,
+                false,
+                true,
+                true,
+                t0 + Duration::from_secs(offset),
+            );
+            assert!(obs.auto_start.is_none());
+            assert_eq!(watcher.prompt(), None);
+        }
+
+        // During an existing live session with camera-only external activity,
+        // `live_tracker` still receives unmodified `signals.camera_in_use` so
+        // no false call-ended prompt fires.
+        let zoom_cam_only = Signals {
+            microphone_in_use: false,
+            other_mic_in_use: Some(false),
+            active_mic_apps: Vec::new(),
+            camera_in_use: true,
+            frontmost: Some(Frontmost {
+                bundle_id: "us.zoom.xos".into(),
+                name: "Zoom".into(),
+            }),
+        };
+        let t_live = t0 + Duration::from_secs(20);
+        watcher.observe_session_with_camera_preview(&zoom_call, Some(1), true, false, true, t_live);
+        watcher.observe_session_with_camera_preview(
+            &zoom_call,
+            Some(1),
+            true,
+            false,
+            true,
+            t_live + PREVIEW_SETTLE,
+        );
+        // Even if `own_camera_preview` were transiently true during teardown,
+        // `live_tracker` does NOT mask `camera_in_use` into a false call-end.
+        watcher.observe_session_with_camera_preview(
+            &zoom_cam_only,
+            Some(1),
+            true,
+            true,
+            true,
+            t_live + Duration::from_secs(5),
+        );
+        watcher.observe_session_with_camera_preview(
+            &zoom_cam_only,
+            Some(1),
+            true,
+            true,
+            true,
+            t_live + Duration::from_secs(5) + CALL_END_GRACE + Duration::from_secs(1),
+        );
         assert_eq!(watcher.call_end_prompt(), None);
     }
 }

@@ -287,6 +287,7 @@ mod native {
     /// The notebook goes away and TalkQTE leaves the Dock, staying in the
     /// menu bar.
     pub fn hide_notebook(app: &AppHandle) {
+        crate::camera_check_commands::stop_on_lifecycle(app);
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.hide();
         }

@@ -27,6 +27,27 @@ snapshots. Selected calendar IDs persist as preferences; event metadata remains
 in memory. Pre-call prompts retain their independent opt-in and original window.
 See [scope, refresh behavior and native acceptance gaps](calendar-agenda.md).
 
+## Optional local camera preview boundary (Settings)
+
+`camera_check.rs`, `camera_check_macos.rs` (macOS 14+), and `camera_check_commands.rs`
+own the pre-call, video-only camera preview in Settings. `camera_check_snapshot`
+reads in-memory state only and never enumerates cameras or triggers macOS TCC on
+mount. Explicit start/switch commands require a validated caller `requestId` nonce
+and/or immutable `previewId` (`cam-<controllerId>-<generation>`), refuse start
+while live capture, microphone check, or note dictation is active, and serialize
+old-stream teardown before opening a new device. Preview frames are delivered via
+pull-based `camera_check_frame({ previewId, afterSeq })` from a single latest-frame
+slot (zero accumulating push event queue), bounded at `<= 640x480`, `<= 64 KiB`
+JPEG (`<= 88 KiB` data URL), and `<= 15 fps`. No audio is captured, no files are
+written, nothing is persisted, and no frame leaves the local main window. Native
+lifecycle hooks (`CloseRequested`, `Destroyed`, `hide_notebook`, `ExitRequested`,
+`Exit`, live-session start) plus a 500 ms watchdog checking main-window visibility,
+a 10 s heartbeat/pull lease, and a 15-minute hard cap release the camera through
+`stopping` until actual teardown completes without relying solely on React unmount.
+`call_prompt` tracks `own_camera_preview` separately so Settings preview never
+triggers call offers, auto-start, or false call-end signals. Windows, Linux, and
+lab runs report explicit `unavailable`.
+
 ## Explicit question boundary
 
 `meeting_qa.rs` owns frozen whole-transcript tickets, bounded conversational Q&A, request budgets and validated source IDs. The engine owns the current-session record and withdraws it on Stop/revoke/replacement. A separately managed saved-Ask record retains its cumulative ledger for the app process lifetime, independently of navigation and engine replacement. `meeting_qa_commands.rs` checks saved ID/revision and exact transcript content under the history mutation lock before begin/acceptance, nesting only store → saved record; it never holds these locks across key access, network or an async wait. Current results/auth effects are accepted under the engine lock; saved results/auth effects require the still-current saved snapshot. Provider-compatible serialized envelopes are bounded before credential access. The companion can only open/focus the notebook transcript/Ask panel, never prepare/send/read Ask. React supplies only a selected saved ID/revision, never transcript text, request destination or conversational evidence. See [live questions](live-questions.md) for explicit Send, omissions, retention and remaining acceptance.

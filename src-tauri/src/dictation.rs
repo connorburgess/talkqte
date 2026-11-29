@@ -986,6 +986,12 @@ fn check_may_start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), S
     if app.state::<microphone::Controller>().is_busy() {
         return Err("Stop the microphone check before dictating.".into());
     }
+    if app
+        .try_state::<crate::camera_check::Controller>()
+        .is_some_and(|camera| camera.try_not_capturing() != Some(true))
+    {
+        return Err("Stop camera preview before dictating.".into());
+    }
     Ok(())
 }
 
