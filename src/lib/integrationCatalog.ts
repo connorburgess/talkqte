@@ -119,8 +119,20 @@ export type FirefliesHostError =
   | 'stalePage'
   | 'unavailable';
 
-/** Exact camelCase mirror of `fireflies_host::Status` (PR #503 e8a5a56). */
+/** Exact camelCase mirror of `fireflies_commands::CatalogChanged` / host version receipt. */
+export interface FirefliesVersionReceipt {
+  /** Fresh 32-byte OS-random hex per native Host::open (never persisted or account-derived). */
+  lifetime: string;
+  /** Monotonic JS-safe revision captured atomically under the host state lock. */
+  revision: number;
+}
+
+/** Exact camelCase mirror of `fireflies_host::Status`. */
 export interface FirefliesHostStatus {
+  /** Fresh per-controller lifetime for monotonic status ordering (absent only on older builds). */
+  lifetime?: string;
+  /** Monotonic JS-safe state revision captured atomically with payload (absent only on older builds). */
+  revision?: number;
   /** Registered native wiring exists only; never implies accepted UI or auto-activation. */
   backendActivated: boolean;
   keyState: FirefliesKeyState;
@@ -155,8 +167,10 @@ export interface FirefliesCatalogMetadata {
   coverage: string[];
 }
 
-/** Exact camelCase mirror of `fireflies_host::Listing` (PR #503 e8a5a56). */
+/** Exact camelCase mirror of `fireflies_host::Listing`. */
 export interface FirefliesCatalogListing {
+  lifetime?: string;
+  revision?: number;
   scope: CatalogScope;
   /** Pagination snapshot required on subsequent pages; stale pages are rejected. */
   snapshot: number;

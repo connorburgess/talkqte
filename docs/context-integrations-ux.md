@@ -101,6 +101,17 @@ a same-scope disconnect retains the archive. A retired success or failure cannot
 replace newer rows, erase a reload notice, or unlock a newer read. Reload remains
 explicit and uses only the existing metadata commands.
 
-This is a frontend receipt guard, not native event ordering: the Fireflies host
-still needs an immutable lifetime and monotonic revision contract before imported
-body reads are enabled. Real-account and native webview acceptance remain open.
+### Host lifetime and monotonic revision ordering
+
+Both **Settings → Integrations** and **Meetings → Imported context** subscribe
+to `fireflies:status_changed` (and `fireflies:catalog_changed` in Imported
+context) before reading their initial baseline `fireflies_status()`. When the
+host includes `lifetime` and a monotonic JS-safe `revision` on `Status`,
+`Listing`, and `fireflies:catalog_changed` receipts, both views discard strictly
+older revisions in the same lifetime so out-of-order events or late command/read
+replies cannot roll back newer state, clear listings, or cancel newer reads. An
+unexpected `lifetime` is treated as a reload boundary rather than silent
+adoption (Settings reloads an authoritative baseline; Imported context clears
+stale rows and prompts explicit **Reload from page 1**). Action sequences and
+mount ownership isolate late command failures from newer operations. Real-account,
+native webview, and imported body-read acceptance remain separate open gates.

@@ -438,3 +438,240 @@ test('leaving Imported context retires a held status before another listing can 
     ),
   ).toBe(listingCalls + 1);
 });
+
+test('Settings -> Integrations ignores out-of-order older status events and held startup/command replies', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved');
+
+  // Hold initial fireflies_status when entering Settings -> Integrations.
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_status'),
+  );
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+
+  // Capture old startup revision (1) and publish a newer disconnected status (revision 2).
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    const current = host.status();
+    await host.setStatus({
+      ...current,
+      keyState: 'notSet',
+      credentialVerified: false,
+      autoSyncOptIn: false,
+      status: current.status
+        ? { ...current.status, state: 'disconnected' }
+        : null,
+    });
+  });
+
+  const firefliesCard = page.locator('article[data-provider="fireflies"]');
+  await expect(firefliesCard).toHaveAttribute(
+    'data-sync-state',
+    'disconnected',
+  );
+
+  // Release the held older startup status reply (revision 1, paused): must not regress disconnected state!
+  await page.evaluate(() => window.firefliesHostTest!.releaseHeld());
+  await expect(firefliesCard).toHaveAttribute(
+    'data-sync-state',
+    'disconnected',
+  );
+
+  // Deliver an explicit out-of-order older status_changed event (revision 1, fetching): must be ignored!
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    const current = host.status();
+    await host.emitRawStatus({
+      ...current,
+      revision: 1,
+      credentialVerified: true,
+      status: current.status ? { ...current.status, state: 'fetching' } : null,
+    });
+  });
+  await expect(firefliesCard).toHaveAttribute(
+    'data-sync-state',
+    'disconnected',
+  );
+
+  // Reconnect (revision 3), hold a sync_now reply (revision 4), deliver newer pause (revision 5),
+  // then release the held older sync_now reply: paused must remain visible!
+  await firefliesCard
+    .getByLabel('Fireflies API key')
+    .fill('ff_fictional_key_ordering');
+  await firefliesCard
+    .getByRole('button', { name: 'Connect Fireflies' })
+    .click();
+  await expect(firefliesCard).toHaveAttribute('data-sync-state', 'paused');
+
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_sync_now'),
+  );
+  await firefliesCard.getByRole('button', { name: 'Check now' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    const current = host.status();
+    await host.setStatus({
+      ...current,
+      keyState: 'notSet',
+      credentialVerified: false,
+      autoSyncOptIn: false,
+      status: current.status
+        ? { ...current.status, state: 'disconnected' }
+        : null,
+    });
+    host.releaseHeld();
+  });
+
+  await expect(firefliesCard).toHaveAttribute(
+    'data-sync-state',
+    'disconnected',
+  );
+});
+
+test('Settings -> Integrations reloads authoritative baseline on unexpected host lifetime', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+
+  const firefliesCard = page.locator('article[data-provider="fireflies"]');
+  await expect(firefliesCard).toHaveAttribute('data-sync-state', 'paused');
+
+  // Rotate the authoritative host lifetime to disconnected, then emit a foreign-lifetime
+  // event claiming fetching: the view must NOT adopt the foreign event and must reload baseline.
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    const newLifetime = host.rotateLifetime();
+    const authoritative = {
+      ...host.status(),
+      lifetime: newLifetime,
+      revision: 2,
+      keyState: 'notSet' as const,
+      credentialVerified: false,
+      status: host.status().status
+        ? { ...host.status().status!, state: 'disconnected' as const }
+        : null,
+    };
+    await host.setStatus(authoritative);
+    // Emit a third, unrecognized lifetime event claiming fetching; reloadBaseline reads authoritative disconnected.
+    await host.emitRawStatus({
+      ...authoritative,
+      lifetime: '9'.repeat(64),
+      revision: 99,
+      credentialVerified: true,
+      status: { ...authoritative.status!, state: 'fetching' },
+    });
+  });
+
+  await expect(firefliesCard).toHaveAttribute(
+    'data-sync-state',
+    'disconnected',
+  );
+});
+
+test('Imported context ignores stale out-of-order status and catalog events', async ({
+  page,
+}) => {
+  await openMountedApp(page);
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+
+  // Advance host to revision 3 via setStatus (same scope), then hold page 2 listing.
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    await host.setStatus(host.status());
+    await host.setStatus(host.status());
+  });
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_catalog_list'),
+  );
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+
+  // Deliver stale out-of-order status (revision 1, scope: null) and stale catalog_changed (revision 1):
+  // neither may clear the listing, show a stale banner, or retire the active page 2 read!
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    const current = host.status();
+    await host.emitRawStatus({ ...current, revision: 1, scope: null });
+    await host.emitRawCatalogChanged({
+      lifetime: current.lifetime!,
+      revision: 1,
+    });
+    host.releaseHeld();
+  });
+
+  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+  await expect(page.getByText('Archive snapshot updated')).toHaveCount(0);
+});
+
+test('Imported context treats an unexpected host lifetime as a reload boundary', async ({
+  page,
+}) => {
+  await openMountedApp(page);
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+
+  // Rotate controller lifetime and emit a status event carrying the new lifetime:
+  // view must clear the stale listing and require explicit Reload from page 1.
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    const newLifetime = host.rotateLifetime();
+    await host.emitRawStatus({
+      ...host.status(),
+      lifetime: newLifetime,
+      revision: 1,
+    });
+  });
+
+  await expect(
+    page.getByText(/host restarted or changed\. Reload from page 1/i),
+  ).toBeVisible();
+  await expect(page.getByText('Page 1 of 2')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Reload from page 1' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await expect(page.getByText('Archive snapshot updated')).toHaveCount(0);
+});
+
+test('leaving and returning to Settings -> Integrations isolates held older command failure from newer state', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+
+  const firefliesCard = page.locator('article[data-provider="fireflies"]');
+  await firefliesCard
+    .getByRole('button', { name: 'Reconnect using saved Keychain key' })
+    .click();
+  await expect(firefliesCard).toHaveAttribute('data-sync-state', 'paused');
+
+  // Hold a Check now command, navigate away to Notebook, then return to Settings -> Integrations.
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_sync_now'),
+  );
+  await firefliesCard.getByRole('button', { name: 'Check now' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+
+  // Fail the retired older command from the previous mount: must not show an alert or regress state.
+  await page.evaluate(() =>
+    window.firefliesHostTest!.releaseHeld('Fictional retired sync error'),
+  );
+  await expect(page.getByText('Fictional retired sync error')).toHaveCount(0);
+  await expect(firefliesCard).toHaveAttribute('data-sync-state', 'fetching');
+});

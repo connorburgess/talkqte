@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   GRANOLA_UNACTIVATED_SNAPSHOT,
   UNAVAILABLE_FIREFLIES_HOST_STATUS,
+  compareFirefliesVersion,
+  extractFirefliesVersion,
   firefliesConnect,
   firefliesDisconnect,
   firefliesPauseSync,
@@ -15,6 +17,7 @@ import {
   type FirefliesDateWindow,
   type FirefliesHostStatus,
   type FirefliesSelection,
+  type FirefliesVersionReceipt,
   type ProviderId,
 } from '../lib/integrationCatalog';
 import { ContextIntegrations } from './ContextIntegrations';
@@ -27,8 +30,12 @@ function errorMessage(error: unknown, fallback: string): string {
 
 /**
  * Production Settings → Integrations mount.
- * - Reads metadata-only `fireflies_status()` on mount (zero credential reads, zero network).
- * - Wires only the 6 implemented PR #503 Fireflies setup/sync commands;
+ * - Subscribes to host events before reading initial metadata-only `fireflies_status()`
+ *   (zero credential reads, zero network).
+ * - Enforces per-controller lifetime and monotonic revision ordering across startup reads,
+ *   command replies, and events, with independent action ownership so older completions
+ *   cannot clear a newer operation's busy state or overwrite a newer error/status.
+ * - Wires only the 6 implemented Fireflies setup/sync commands;
  *   Granola continual sync stays explicitly disabled (workspace binding unverified).
  * - Keeps unbuilt detail/edit/delete/regeneration controls visibly unavailable.
  */
@@ -42,50 +49,117 @@ export function IntegrationsSettingsSection({
   );
   const [busyProvider, setBusyProvider] = useState<ProviderId | null>(null);
   const [actionError, setActionError] = useState('');
+  const aliveRef = useRef(true);
+  const versionRef = useRef<FirefliesVersionReceipt | null>(null);
+  const actionSeqRef = useRef(0);
+  const baselineSeqRef = useRef(0);
 
-  useEffect(() => {
-    let alive = true;
-    let stopWatch: (() => void) | undefined;
+  const applyStatus = useCallback(
+    (
+      next: FirefliesHostStatus,
+      options: { allowNewLifetime: boolean; onLifetimeChanged?: () => void },
+    ) => {
+      if (!aliveRef.current) return false;
+      const incoming = extractFirefliesVersion(next);
+      const order = compareFirefliesVersion(versionRef.current, incoming);
+      if (order === 'stale') return false;
+      if (order === 'lifetime-changed' && !options.allowNewLifetime) {
+        options.onLifetimeChanged?.();
+        return false;
+      }
+      if (incoming) versionRef.current = incoming;
+      setFfStatus(next);
+      return true;
+    },
+    [],
+  );
 
+  const reloadBaseline = useCallback(() => {
+    const seq = ++baselineSeqRef.current;
     firefliesStatus()
       .then((next) => {
-        if (alive) setFfStatus(next);
+        if (!aliveRef.current || seq !== baselineSeqRef.current) return;
+        applyStatus(next, { allowNewLifetime: true });
       })
       .catch(() => {
-        if (alive) setFfStatus(UNAVAILABLE_FIREFLIES_HOST_STATUS);
+        if (!aliveRef.current || seq !== baselineSeqRef.current) return;
+        if (!versionRef.current) setFfStatus(UNAVAILABLE_FIREFLIES_HOST_STATUS);
+      });
+  }, [applyStatus]);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    let stopWatch: (() => void) | undefined;
+
+    // Subscribe before reading initial status so events during startup are never missed
+    // and out-of-order deliveries are ordered by host lifetime + revision.
+    void watchFirefliesHost((next) => {
+      if (!aliveRef.current) return;
+      const applied = applyStatus(next, {
+        allowNewLifetime: false,
+        onLifetimeChanged: reloadBaseline,
+      });
+      if (applied) {
+        // Retire any in-flight baseline read older than this accepted event.
+        ++baselineSeqRef.current;
+      }
+    })
+      .then((unlisten) => {
+        if (aliveRef.current) {
+          stopWatch = unlisten;
+          reloadBaseline();
+        } else {
+          unlisten();
+        }
+      })
+      .catch(() => {
+        if (!aliveRef.current) return;
+        reloadBaseline();
       });
 
-    void watchFirefliesHost((next) => {
-      if (alive) setFfStatus(next);
-    }).then((unlisten) => {
-      if (alive) stopWatch = unlisten;
-      else unlisten();
-    });
-
     return () => {
-      alive = false;
+      aliveRef.current = false;
+      ++baselineSeqRef.current;
+      ++actionSeqRef.current;
       stopWatch?.();
     };
-  }, []);
+  }, [applyStatus, reloadBaseline]);
 
   const runFireflies = useCallback(
     async (work: () => Promise<FirefliesHostStatus>, fallbackError: string) => {
+      const seq = ++actionSeqRef.current;
       setBusyProvider('fireflies');
       setActionError('');
       try {
         const next = await work();
-        setFfStatus(next);
+        if (!aliveRef.current) return;
+        applyStatus(next, {
+          allowNewLifetime: false,
+          onLifetimeChanged: reloadBaseline,
+        });
       } catch (error) {
-        setActionError(errorMessage(error, fallbackError));
-        // Re-read metadata-only status so UI reflects host truth after refusal.
+        if (!aliveRef.current) return;
+        if (seq === actionSeqRef.current) {
+          setActionError(errorMessage(error, fallbackError));
+        }
+        // Re-read metadata-only status so UI reflects host truth after refusal
+        // without allowing a stale reply to roll back a newer revision.
         firefliesStatus()
-          .then(setFfStatus)
+          .then((next) => {
+            if (!aliveRef.current) return;
+            applyStatus(next, {
+              allowNewLifetime: false,
+              onLifetimeChanged: reloadBaseline,
+            });
+          })
           .catch(() => {});
       } finally {
-        setBusyProvider(null);
+        if (aliveRef.current && seq === actionSeqRef.current) {
+          setBusyProvider(null);
+        }
       }
     },
-    [],
+    [applyStatus, reloadBaseline],
   );
 
   const providers = [
