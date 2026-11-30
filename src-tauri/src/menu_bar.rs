@@ -230,8 +230,7 @@ mod native {
     pub fn install(app: &AppHandle, state: State) -> bool {
         let built = menu(app, state).and_then(|menu| {
             TrayIconBuilder::with_id(ID)
-                .icon(image(state))
-                .icon_as_template(true)
+                .icon_templated(image(state))
                 .tooltip(tooltip(state))
                 .menu(&menu)
                 .show_menu_on_left_click(true)
@@ -265,8 +264,7 @@ mod native {
         if let Ok(menu) = menu(app, state) {
             let _ = tray.set_menu(Some(menu));
         }
-        let _ = tray.set_icon(Some(image(state)));
-        let _ = tray.set_icon_as_template(true);
+        let _ = tray.set_icon_templated(Some(image(state)));
         let _ = tray.set_tooltip(Some(tooltip(state)));
     }
 
