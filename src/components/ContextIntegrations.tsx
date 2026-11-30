@@ -79,19 +79,13 @@ export function ContextIntegrations({
         <div className="ci-section-head">
           <div className="ci-heading-row">
             <h2 id={headingId}>Granola &amp; Fireflies Context Integrations</h2>
-            {!anyActivated && (
-              <span className="ci-chip ci-chip-amber">
-                <span className="ci-dot" aria-hidden="true" />
-                Designed, not built · Activation pending
-              </span>
-            )}
           </div>
           <p className="ci-copy">
-            Continual syncing builds a local, dated, deduplicated archive on
-            this computer. Syncing never implies complete provider history,
-            never sends your archive to a cloud cue model without separate{' '}
+            Sync keeps a dated copy of your Granola or Fireflies meetings on
+            this computer. It may not include every meeting. Imported meetings
+            are never sent to a cloud cue model without separate{' '}
             <strong>Cue processing → Review processing</strong> approval, and
-            never writes back to Granola or Fireflies automatically.
+            TalkQTE never writes back to Granola or Fireflies.
           </p>
         </div>
 
@@ -147,7 +141,11 @@ export function ContextIntegrations({
               item.capabilities?.supportsDetailAndEdit ?? true;
             const savedUnverifiedRestart =
               item.keyState === 'saved' && item.credentialVerified === false;
+            // A build without the connector reports an `unavailable` store too;
+            // the not-available banner covers that case, so only an active
+            // connector that cannot reach a supported key store says this.
             const platformKeystoreUnsupported =
+              providerActive &&
               item.keyStoreKind != null &&
               item.keyStoreKind !== 'keychain' &&
               item.authKind === 'api_key';
@@ -184,20 +182,11 @@ export function ContextIntegrations({
                       {stateMeta.label}
                     </span>
                     <span className="ci-chip ci-chip-band">
-                      {item.authLabel}
-                    </span>
-                    <span
-                      className={
-                        item.transcriptEntitlement === 'planLimited'
-                          ? 'ci-chip ci-chip-danger'
-                          : 'ci-chip ci-chip-band'
-                      }
-                    >
                       {item.transcriptEntitlement === 'available'
-                        ? 'Transcripts: Available'
+                        ? 'Transcripts available'
                         : item.transcriptEntitlement === 'planLimited'
-                          ? 'Transcripts: Plan-limited'
-                          : 'Transcripts: Unverified'}
+                          ? 'Transcripts depend on plan'
+                          : 'Transcripts unverified'}
                     </span>
                   </div>
 
@@ -328,6 +317,20 @@ export function ContextIntegrations({
                   </div>
                 )}
 
+                {savedUnverifiedRestart && (
+                  <div className="ci-banner is-amber" role="status">
+                    <p className="ci-banner-title">
+                      Paused after restart. Reconnect to resume.
+                    </p>
+                    <p>
+                      Your imported meetings are still here. TalkQTE has not
+                      read your saved key or contacted {item.displayName} since
+                      the restart; reconnect with the saved key or a new one,
+                      then turn sync back on when you want it.
+                    </p>
+                  </div>
+                )}
+
                 {showFirefliesConnectForm && (
                   <form
                     className="ci-provider"
@@ -347,23 +350,22 @@ export function ContextIntegrations({
                     <div className="ci-provider-title">
                       <h4>
                         {savedUnverifiedRestart
-                          ? 'Reconnect Fireflies (saved Keychain key available)'
-                          : 'Connect Fireflies (API key)'}
+                          ? 'Reconnect Fireflies'
+                          : 'Connect Fireflies'}
                       </h4>
                       <span className="ci-chip ci-chip-band">
-                        Starts paused after verify
+                        Starts paused
                       </span>
                     </div>
                     <p className="ci-copy">
-                      Verifies your Fireflies account identity (
-                      <code>user_id</code>) only; connecting stays paused and
-                      starts no archive scan until you press Check now or opt in
-                      to continual sync.
+                      Connecting only checks which Fireflies account the key
+                      belongs to. Nothing is imported until you press Check now
+                      or turn on continual sync.
                     </p>
                     <div className="ci-field-grid">
                       <div className="ci-field">
                         <label htmlFor={`${headingId}-ff-selection`}>
-                          Account API view scope
+                          Which meetings
                         </label>
                         <select
                           id={`${headingId}-ff-selection`}
@@ -376,21 +378,21 @@ export function ContextIntegrations({
                           }
                         >
                           <option value="OwnedMeetings">
-                            Owned meetings (OwnedMeetings)
+                            Meetings you own
                           </option>
                           <option value="AllAccessibleMeetings">
-                            All accessible meetings (AllAccessibleMeetings)
+                            All meetings you can access
                           </option>
                         </select>
                         <span className="ci-help">
-                          Explicitly scoped to your account API view—never
-                          implicitly team-wide.
+                          Only what your own account can see, never your whole
+                          team.
                         </span>
                       </div>
 
                       <div className="ci-field">
                         <label htmlFor={`${headingId}-ff-window`}>
-                          Acquisition window (by transcript creation date)
+                          How far back
                         </label>
                         <select
                           id={`${headingId}-ff-window`}
@@ -410,9 +412,9 @@ export function ContextIntegrations({
                           </option>
                         </select>
                         <span className="ci-help">
-                          Filters by Fireflies transcript creation date, never
-                          actual meeting date; older retained entries stay
-                          intact as the window moves.
+                          Counted from when Fireflies created the transcript,
+                          not the meeting date. Meetings already stored stay
+                          when the window moves.
                         </span>
                       </div>
                     </div>
@@ -456,8 +458,8 @@ export function ContextIntegrations({
                         }
                       />
                       <span className="ci-help">
-                        Stored in macOS login Keychain on verify; cleared from
-                        the interface immediately after submission.
+                        Saved in your macOS login Keychain once verified, and
+                        cleared from this field right away.
                       </span>
                     </div>
 
@@ -483,18 +485,14 @@ export function ContextIntegrations({
 
                 <div className="ci-meta-line">
                   <span>
-                    Binding:{' '}
-                    <strong>
-                      {item.bindingLabel ?? 'Not bound to an account'}
-                    </strong>
+                    Account:{' '}
+                    <strong>{item.bindingLabel ?? 'Not connected'}</strong>
                   </span>
                   <span>
-                    Retained locally:{' '}
+                    Stored on this computer:{' '}
                     <strong>
                       {item.status.retainedCount}{' '}
-                      {item.status.retainedCount === 1
-                        ? 'canonical meeting'
-                        : 'canonical meetings'}
+                      {item.status.retainedCount === 1 ? 'meeting' : 'meetings'}
                     </strong>
                   </span>
                   {item.status.unavailableCount > 0 && (
@@ -504,7 +502,7 @@ export function ContextIntegrations({
                     </span>
                   )}
                   <span>
-                    Last scan:{' '}
+                    Last checked:{' '}
                     <strong>
                       {formatUtcTimestamp(item.status.lastScanAtMs)}
                     </strong>
@@ -530,7 +528,7 @@ export function ContextIntegrations({
                       className="ci-progress-track"
                       role="progressbar"
                       aria-label={`${item.displayName} scan progress`}
-                      aria-valuetext={`Page ${Math.max(1, item.status.pagesInScan)} in scan, ${item.status.retainedCount} canonical meetings retained locally`}
+                      aria-valuetext={`Page ${Math.max(1, item.status.pagesInScan)} in scan, ${item.status.retainedCount} meetings stored on this computer`}
                     >
                       <div
                         className="ci-progress-fill"
@@ -665,16 +663,14 @@ export function ContextIntegrations({
                         ))}
                       </select>
                       <span className="ci-help">
-                        Access scope is part of catalog identity so owned and
-                        all-accessible scopes never widen silently.
+                        Each scope keeps its own archive, so changing it never
+                        adds meetings from a wider scope without asking.
                       </span>
                     </div>
                   )}
 
                 <div className="ci-banner">
-                  <p className="ci-banner-title">
-                    Window, transcript entitlement &amp; partial coverage
-                  </p>
+                  <p className="ci-banner-title">What sync covers</p>
                   <ul className="ci-list-bullets">
                     <li>
                       <strong>Window:</strong> {item.timeWindowLabel}.
@@ -686,12 +682,20 @@ export function ContextIntegrations({
                     <li>
                       <strong>Rate limits:</strong> {item.rateLimitNote}
                     </li>
-                    {item.status.coverage.map((code) => (
-                      <li key={code}>
-                        <code>{code}</code> — {describeCoverageCode(code)}
-                      </li>
-                    ))}
                   </ul>
+                  <details className="settings-more">
+                    <summary>Technical details</summary>
+                    <ul className="ci-list-bullets">
+                      <li>
+                        <strong>Connection:</strong> {item.authLabel}
+                      </li>
+                      {item.status.coverage.map((code) => (
+                        <li key={code}>
+                          {describeCoverageCode(code)} <code>{code}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 </div>
 
                 {item.manualExportNote && (
@@ -745,30 +749,14 @@ export function ContextIntegrations({
                   </div>
                 )}
 
-                {savedUnverifiedRestart && (
-                  <div className="ci-banner is-amber" role="status">
-                    <p className="ci-banner-title">
-                      Saved key present — paused after restart (zero credential
-                      reads)
-                    </p>
-                    <p>
-                      Restart restores local metadata paused without reading
-                      your saved key or making network calls. Reconnect
-                      explicitly (reusing the saved key or entering a new one)
-                      and re-enable sync when ready.
-                    </p>
-                  </div>
-                )}
-
                 {platformKeystoreUnsupported && (
                   <div className="ci-banner is-danger" role="status">
                     <p className="ci-banner-title">
                       Key storage is not available on this platform yet
                     </p>
                     <p>
-                      TalkQTE can keep this key only in the macOS Keychain for
-                      now. Windows and Linux key storage is not built yet, so
-                      nothing is sent.
+                      TalkQTE can keep this key only in the macOS Keychain, and
+                      it is not available here. Nothing is saved or sent.
                     </p>
                   </div>
                 )}
@@ -879,58 +867,65 @@ export function ContextIntegrations({
 
       <hr className="ci-rule" />
 
-      {/* Distinct Outbound & Embedded Disclosures (Designed, not built) */}
-      <div
-        className="ci-section"
+      {/* Planned, not built: kept one click away so it never reads as a
+          setting. */}
+      <details
+        className="settings-more ci-planned"
         aria-label="Outbound cues and embedded display status"
       >
-        <div className="ci-section-head">
-          <div className="ci-heading-row">
-            <h3>Outbound Cues &amp; Embedded Vendor Display</h3>
-            <span className="ci-chip ci-chip-danger">
-              <span className="ci-dot" aria-hidden="true" />
-              Designed, not built · Unverified
-            </span>
+        <summary>
+          Planned, not built: sharing cues with Granola and Fireflies
+        </summary>
+        <div className="ci-section">
+          <div className="ci-section-head">
+            <div className="ci-heading-row">
+              <h3>Outbound Cues &amp; Embedded Vendor Display</h3>
+              <span className="ci-chip ci-chip-band">
+                Designed, not built · Unverified
+              </span>
+            </div>
+            <p className="ci-copy">
+              Importing meetings does not send anything back to Granola or
+              Fireflies or show TalkQTE inside them. Both are tracked
+              separately, each with its own checks.
+            </p>
           </div>
-          <p className="ci-copy">
-            Inbound context importing does not enable two-way writeback or
-            in-app rendering. Outbound cue sharing and embedded display are
-            tracked separately with their own verification gates.
-          </p>
-        </div>
 
-        <div className="ci-two-col">
-          <article className="ci-provider">
-            <div className="ci-provider-title">
-              <h4>Outbound selected cues to vendor knowledge base</h4>
-              <span className="ci-chip ci-chip-amber">Designed, not built</span>
-            </div>
-            <p className="ci-copy">
-              Planned explicit review for sending selected TalkQTE cues into
-              Granola private notes (paid append tool; schema and idempotency
-              unverified) or exposing selected suggestions on demand through
-              Fireflies’ official AskFred Custom MCP Connector (explicit OAuth
-              2.0/API key toggle and disconnect). Outbound cues stay labeled as{' '}
-              <strong>TalkQTE suggestions</strong> with provenance and status,
-              never silently becoming meeting facts or decisions.
-            </p>
-          </article>
+          <div className="ci-two-col">
+            <article className="ci-provider">
+              <div className="ci-provider-title">
+                <h4>Outbound selected cues to vendor knowledge base</h4>
+                <span className="ci-chip ci-chip-band">
+                  Designed, not built
+                </span>
+              </div>
+              <p className="ci-copy">
+                Planned explicit review for sending selected TalkQTE cues into
+                Granola private notes (paid append tool; schema and idempotency
+                unverified) or exposing selected suggestions on demand through
+                Fireflies’ official AskFred Custom MCP Connector (explicit OAuth
+                2.0/API key toggle and disconnect). Outbound cues stay labeled
+                as <strong>TalkQTE suggestions</strong> with provenance and
+                status, never silently becoming meeting facts or decisions.
+              </p>
+            </article>
 
-          <article className="ci-provider">
-            <div className="ci-provider-title">
-              <h4>Embedded live cues inside Granola &amp; Fireflies</h4>
-              <span className="ci-chip ci-chip-danger">Unverified surface</span>
-            </div>
-            <p className="ci-copy">
-              Distinct from TalkQTE’s standalone floating dock and from
-              knowledge-base writeback. Neither Granola nor Fireflies currently
-              establishes a third-party live cue renderer. If built later,
-              embedded cues must stay ephemeral and never write unused
-              suggestions into the host meeting record.
-            </p>
-          </article>
+            <article className="ci-provider">
+              <div className="ci-provider-title">
+                <h4>Embedded live cues inside Granola &amp; Fireflies</h4>
+                <span className="ci-chip ci-chip-band">Unverified surface</span>
+              </div>
+              <p className="ci-copy">
+                Distinct from TalkQTE’s standalone floating dock and from
+                knowledge-base writeback. Neither Granola nor Fireflies
+                currently establishes a third-party live cue renderer. If built
+                later, embedded cues must stay ephemeral and never write unused
+                suggestions into the host meeting record.
+              </p>
+            </article>
+          </div>
         </div>
-      </div>
+      </details>
     </section>
   );
 }

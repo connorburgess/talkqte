@@ -298,7 +298,7 @@ export function ProviderKeys({
 
       <div className="provider-active-grid">
         <div className="provider-active-card">
-          <p className="provider-active-kicker">Transcription</p>
+          <h3 className="provider-active-heading">Transcription</h3>
           <ProviderChoice
             onChanged={(next) => {
               setSelectedSttProvider(next);
@@ -308,7 +308,7 @@ export function ProviderKeys({
           <LanguageChoice provider={selectedSttProvider} />
         </div>
         <div className="provider-active-card">
-          <p className="provider-active-kicker">Cues &amp; meeting notes</p>
+          <h3 className="provider-active-heading">Cues &amp; meeting notes</h3>
           <CueProviderAndModelChoice
             prefs={prefs}
             onChange={applyPrefs}
