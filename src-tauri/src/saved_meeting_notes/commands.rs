@@ -454,6 +454,7 @@ mod tests {
                                 markdown: markdown.clone(),
                                 items,
                                 spent_micro_usd: None,
+                                notice: None,
                             }),
                         },
                     );

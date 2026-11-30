@@ -119,12 +119,12 @@ test('a validation failure hides unchecked output and offers a separate retry re
   await session(page, 'ended');
   await page.evaluate(() =>
     window.meetingNotesTest.failNext(
-      'The notes that came back failed a check (an action item named an owner that its lines do not mention), so none are shown. No notes were written. Nothing will be sent automatically.',
+      'None of the notes that came back passed the checks (the action items named owners that their lines do not mention), so none are shown. No notes were written. Nothing will be sent automatically.',
     ),
   );
   await writeButton(page).click();
   await expect(notesSection(page).getByRole('alert')).toContainText(
-    'an action item named an owner that its lines do not mention',
+    'the action items named owners that their lines do not mention',
   );
   await expect(
     page.getByRole('textbox', { name: 'Notes to keep, editable' }),
@@ -133,6 +133,69 @@ test('a validation failure hides unchecked output and offers a separate retry re
   await expect(
     page.getByRole('button', { name: 'Review one retry' }),
   ).toBeVisible();
+});
+
+test('notes with items left out or shortened are shown with what the checks did', async ({
+  page,
+}) => {
+  await openNative(page);
+  await session(page, 'ended');
+  const notice =
+    'Left out 2 items that failed a check: 1 cited a line that is not in the transcript, 1 only said there was nothing to note. Shortened 1 item at a sentence end to fit 400 characters, marked “shortened”; the cited lines have the rest.';
+  await page.evaluate(
+    (text) => window.meetingNotesTest.partialNext(text),
+    notice,
+  );
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await expect(notes.getByText(notice)).toBeVisible();
+  const editor = page.getByRole('textbox', { name: 'Notes to keep, editable' });
+  await expect(editor).toHaveValue(
+    /Return the keys to the blue tin\. \(shortened\)/,
+  );
+  await notes.getByText('Where each item came from').click();
+  await expect(
+    notes
+      .locator('.meeting-notes-sources')
+      .getByText(/blue tin\. \(shortened\)/),
+  ).toBeVisible();
+  // Not a failure: no alert, no retry, and the notes can be kept.
+  await expect(notes.getByRole('alert')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Review one retry' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Keep with this meeting' }).click();
+  await expect(notes).toContainText('Notes kept.');
+});
+
+test('a reply with nothing usable says why, keeps the transcript and states the retry cost once', async ({
+  page,
+}) => {
+  await openNative(page);
+  await session(page, 'ended');
+  await page.evaluate(() =>
+    window.meetingNotesTest.failNext(
+      'None of the notes that came back passed the checks (the items cited lines that are not in the transcript), so none are shown. No notes were written. Nothing will be sent automatically.',
+    ),
+  );
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await expect(notes.getByRole('alert')).toContainText(
+    'the items cited lines that are not in the transcript',
+  );
+  await expect(notes).toContainText(
+    'Your transcript is kept. You can review one retry: it sends the transcript again, which can cost another charge (shown before you send).',
+  );
+  // The cost is stated once, and "nothing is sent automatically" once.
+  const text = (await notes.innerText()).replace(/\s+/g, ' ');
+  expect(text.match(/another charge/g)).toHaveLength(1);
+  expect(text.match(/automatically/g)).toHaveLength(1);
+  await expect(
+    page.getByRole('button', { name: 'Review one retry' }),
+  ).toBeVisible();
+  // The transcript is kept.
+  await page.getByRole('tab', { name: 'Transcript' }).click();
+  await expect(page.getByText(LINE).first()).toBeVisible();
 });
 
 test('a key problem sends nothing and leaves the request available', async ({
@@ -269,7 +332,7 @@ test('uses the selected provider and omits cost estimates for custom notes model
 });
 
 const INVALID =
-  'The notes that came back failed a check (an item cited no line, or too many), so none are shown. No notes were written. Nothing will be sent automatically.';
+  'None of the notes that came back passed the checks (the items cited no line, or more than eight), so none are shown. No notes were written. Nothing will be sent automatically.';
 async function failFragmentedMeeting(page: Page) {
   await openNative(page);
   await page.evaluate(() =>
