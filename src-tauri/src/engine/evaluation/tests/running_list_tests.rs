@@ -269,7 +269,7 @@ fn the_short_trigger_skip_and_the_running_list_work_together() {
     drain_without_another_request(&mut h);
     // ...and goes with the next one, beside the running-list line.
     h.said(
-        243_000,
+        241_500,
         243_000,
         "We have signed for $6,000 on the stage hire.",
     );
@@ -289,4 +289,7 @@ fn the_short_trigger_skip_and_the_running_list_work_together() {
         &["transcript:line-1", "transcript:line-3"],
     );
     assert_eq!(h.engine.state.cue.as_ref().unwrap().sources.len(), 2);
+    // Its 18 s run from when the fresh line reached the engine; the
+    // running-list line it also cites cannot lengthen or shorten that.
+    assert_eq!(h.engine.cue_deadline, 261_000);
 }

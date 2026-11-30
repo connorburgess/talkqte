@@ -27,7 +27,7 @@ The engine already owns these, and keeps them:
 - when to ask;
 - what goes in a request;
 - checking the reply;
-- applying it under the lifecycle rules: one cue at a time, the 18-second unread lifetime from the newest cited line, cooldown, hold, dismissal, pause and Stop;
+- applying it under the lifecycle rules: one cue at a time, the 18-second unread lifetime, counted since 30 November 2026 from when the newest cited line reached the app rather than from when it began, cooldown, hold, dismissal, pause and Stop;
 - the permission that allows sending at all.
 
 The evaluator worker in `src-tauri/src/cue_evaluator.rs` runs the backend on its own thread, never in an audio callback or a UI command.

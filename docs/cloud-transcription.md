@@ -327,7 +327,9 @@ the app sends `Finalize`, 6 seconds after the first interim result, plus the
 round trip. That puts the line about 7 to 8 seconds behind its start. A model
 request at its 8 second deadline then lands 15 to 16 seconds after the line
 began, leaving 2 to 3 seconds of the 18 second window. Anything slower than
-that misses the window, and the cue is not shown. A benchmark of fictional
+that misses the window, and the cue is not shown. A model cue that is shown
+stays until 18 seconds after its line reached the app (since 30 November
+2026), so a late line no longer leaves it only a few seconds on screen. A benchmark of fictional
 audio through the same Deepgram settings measured a median final delay of
 0.65 to 0.8 seconds and a maximum of about 10 seconds. That maximum, with the
 full 8 second deadline, would miss the window. Latency on real hardware with
