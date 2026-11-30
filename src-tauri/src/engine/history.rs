@@ -381,6 +381,7 @@ impl Engine {
 mod tests {
     use super::super::sources::{Declared, EchoLine};
     use super::super::*;
+    use super::merge;
     use crate::meeting_history::{Label, Sources};
 
     fn ended(sources: Option<SessionSources>, lines: &[(&str, &str)]) -> Engine {
