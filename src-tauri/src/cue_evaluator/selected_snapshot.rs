@@ -245,6 +245,7 @@ mod tests {
                                 vec![EarlierCue {
                                     text: text.into(),
                                     state: CueEnd::Expired,
+                                    source_ids: vec![],
                                 }]
                             } else {
                                 vec![]

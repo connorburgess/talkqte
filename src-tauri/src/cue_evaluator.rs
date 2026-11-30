@@ -117,6 +117,26 @@ pub enum CueEnd {
 pub struct EarlierCue {
     pub text: String,
     pub state: CueEnd,
+    /// The lines that cue cited, so a later show citing only these is known
+    /// as a repeat. Omitted from the wire when empty; they may have left
+    /// the window.
+    #[serde(rename = "sourceIds", skip_serializing_if = "Vec::is_empty")]
+    pub source_ids: Vec<String>,
+}
+
+impl EarlierCue {
+    fn bytes(&self) -> usize {
+        self.text.len() + self.source_ids.iter().map(String::len).sum::<usize>()
+    }
+    fn is_valid(&self) -> bool {
+        bounded_text(&self.text, 240)
+            && self.source_ids.len() <= 4
+            && self
+                .source_ids
+                .iter()
+                .enumerate()
+                .all(|(i, id)| bounded_text(id, 160) && !self.source_ids[..i].contains(id))
+    }
 }
 
 /// At most this many earlier cues are sent, oldest first.
@@ -212,13 +232,13 @@ impl Request {
         earlier_cues: Vec<EarlierCue>,
     ) -> Result<Self, Failure> {
         let added = user_name.as_ref().map_or(0, String::len)
-            + earlier_cues.iter().map(|cue| cue.text.len()).sum::<usize>();
+            + earlier_cues.iter().map(EarlierCue::bytes).sum::<usize>();
         if self.bytes + added > MAX_CONTEXT_BYTES
             || user_name
                 .as_deref()
                 .is_some_and(|name| !bounded_text(name, 128))
             || earlier_cues.len() > MAX_EARLIER_CUES
-            || earlier_cues.iter().any(|cue| !bounded_text(&cue.text, 240))
+            || earlier_cues.iter().any(|cue| !cue.is_valid())
         {
             return Err(Failure::InvalidInput);
         }
@@ -234,7 +254,7 @@ impl Request {
             + self
                 .earlier_cues
                 .iter()
-                .map(|cue| cue.text.len())
+                .map(EarlierCue::bytes)
                 .sum::<usize>();
         if bytes + listener_bytes > MAX_CONTEXT_BYTES {
             return Err(Failure::InvalidInput);

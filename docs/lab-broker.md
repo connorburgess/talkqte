@@ -86,7 +86,8 @@ are finite safe JSON numbers.
 
 The evaluator input is the JSON **object** parsed from Rust's
 `Request::prompt_input()`: bounded transcript `events`, `existingCue`, optional
-`userName` and `earlierCues`. It cannot contain generic instructions, schemas,
+`userName` and `earlierCues` (each with text, how it ended and, optionally, the
+one to four `sourceIds` it cited, which need not still be in `events`). It cannot contain generic instructions, schemas,
 tools or executable names. The broker constructs the shared compact/glance prompt
 and source-ID response schema. It validates action/cue/source membership and the
 10-word cue bound. Rust independently validates its immutable request, source

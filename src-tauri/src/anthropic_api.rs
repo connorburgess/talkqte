@@ -26,7 +26,7 @@ use std::{
     io::{BufRead, BufReader, Read},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -92,30 +92,12 @@ pub fn model(id: &str) -> Option<Model> {
     MODELS.into_iter().find(|model| model.id == id)
 }
 
-const CONTRACT: &str = include_str!("../../scripts/fixtures/cue-decision.json");
-
-/// The lab's live API system prompt: the live evaluator prompt with the
-/// glance rule and the field notes always included. Never changes, so the
-/// API can cache it.
+/// The lab's live API system prompt for meeting mode: the live evaluator
+/// prompt with the glance rule and the field notes always included. Never
+/// changes, so the API can cache it. Interview mode has its own stable
+/// variant (`crate::llm_provider::cue_interview_system_prompt`).
 pub fn system_prompt() -> &'static str {
-    static PROMPT: OnceLock<String> = OnceLock::new();
-    PROMPT.get_or_init(|| {
-        let contract: Value = serde_json::from_str(CONTRACT).expect("the cue contract is JSON");
-        [
-            "liveCompact",
-            "glanceRule",
-            "nameNote",
-            "historyNote",
-            "askedNote",
-        ]
-        .iter()
-        .map(|name| {
-            contract["prompts"][name]
-                .as_str()
-                .expect("the cue contract has every prompt")
-        })
-        .collect()
-    })
+    crate::llm_provider::cue_system_prompt()
 }
 
 /// Which cue is on screen, which chooses the reply schema.

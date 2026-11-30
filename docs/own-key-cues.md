@@ -71,7 +71,7 @@ only, redirects disabled, and one overall 8-second timeout. Each request sends:
   - It contains up to six recent transcript lines, all labelled `Speaker`, and
     any lines the cue on screen cites.
   - It contains the cue on screen, up to four earlier cues with how each
-    ended, and the session name if one is set.
+    ended and the line IDs each cited, and the session name if one is set.
   - It never contains audio, the full transcript, manual meeting notes, unapproved
     imported notes or focus lines. Explicitly approved prior snapshots use the
     `selected-prior-context-v2` projection plus the shared untrusted-snapshot
@@ -79,10 +79,16 @@ only, redirects disabled, and one overall 8-second timeout. Each request sends:
 - `output_config.format`: one of the lab's three JSON schemas, chosen by
   whether a cue is on screen and whether it is an "Asked you" cue.
 
-`scripts/fixtures/anthropic-request.json` holds three fictional requests.
-The lab's Node test and the app's Rust test both build them and must match
-the fixture exactly: model, system text, user message string, schema,
-thinking setting and the spend estimate.
+`scripts/fixtures/anthropic-request.json` holds four fictional requests, one
+of them in Interview mode. The lab's Node test and the app's Rust test both
+build them and must match the fixture exactly: model, system text, user
+message string, schema, thinking setting and the spend estimate.
+
+The system prompt has two fixed variants, chosen only by the request's
+`sessionMode`: Meeting mode (the field absent) never includes the interview
+paragraph or its `"Earlier:"` framing; Interview mode adds that paragraph.
+Each variant is byte-stable, so the provider caches each separately; the
+approved selected-notes projection appends its rule to either.
 
 ## Usefulness policy and limits
 
@@ -94,7 +100,16 @@ questions, brainstorming and hypothetical options should stay quiet. A tentative
 timeline alone is no evidence for a skeptical challenge. Ownership prompts need
 an actual task being committed to, not merely a possible idea. Later speech can
 give a consequential reason to revisit an older question; the reminder must cite
-that new evidence. The existing Asked you priority and resolution rules remain.
+that new evidence. A reminder must join two separate moments, something said
+earlier and current speech it bears on; restating what the last few lines said
+is never a cue. A conflict needs two statements that cannot both hold: a date
+just inside a stated deadline, or a narrower or partial restatement of the same
+plan, is not one. A cue citing only lines an earlier cue cited is a repeat. The
+existing Asked you priority and resolution rules remain.
+
+The default request carries only lines under 18 seconds old, so "something
+said earlier" is at most that old here; only the lab's bounded 90-second
+history can show a pair said a minute apart.
 
 The default request still labels all speech `Speaker`. It does not tell the
 model which line came from the microphone or who spoke it. The optional session
@@ -115,10 +130,18 @@ actually justifies it. Paraphrases, answers, brainstorming and risk still depend
 on model judgment and can be wrong. Only the bounded approved request is checked;
 speech outside it is not searched.
 
+Rust also drops a model `show` whose cited lines were all cited by one earlier
+cue listed in the request, however it is worded (`repeat_sources`, counted as
+`suppressed` in the outcome diagnostics). Citing a new line the cue rests on is
+not a repeat; whether that line actually justifies it is still model judgment.
+
 The fictional `scripts/fixtures/cue-usefulness.json` cases document expected
 quiet behavior for already-asked/answered questions, brainstorming, unsupported
-facts and unsupported skepticism, plus opportunities for a consequential gap,
-source-backed reminder, concrete contradiction and response help. Scripted Rust
+facts and unsupported skepticism, an echo of the last lines, a date one day
+inside a deadline and a repeat after expiry with only filler since, plus
+opportunities for a consequential gap, source-backed reminder, concrete
+contradiction, response help, a budget cap against a commitment a minute later
+(lab history window) and a meeting-mode reminder without `"Earlier:"`. Scripted Rust
 replies exercise display, source and permission boundaries; Node checks the
 actual request contract. Neither calls a provider or measures model quality.
 Next acceptance: a separately authorized comparison on held-out fictional

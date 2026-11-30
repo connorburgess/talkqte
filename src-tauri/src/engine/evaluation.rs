@@ -113,9 +113,10 @@ pub(super) struct State {
     call_limit: Option<u64>,
     approval_by_setting: bool,
     misconfigured: bool,
-    // The evaluated cue on screen: its id, words, and whether a held cue was
-    // marked answered. Recorded as an earlier cue when it leaves.
-    shown: Option<(String, String, bool)>,
+    // The evaluated cue on screen: its id, words, whether a held cue was
+    // marked answered, and the lines it cited when shown. Recorded as an
+    // earlier cue when it leaves.
+    shown: Option<(String, String, bool, Vec<String>)>,
     earlier: Vec<crate::cue_evaluator::EarlierCue>,
     lab: Option<std::sync::Arc<dyn crate::cue_evaluator::EvaluationLifecycle>>,
     lab_terminal: bool,
@@ -131,6 +132,18 @@ struct Pending {
     /// The session time it was sent: which lines were fresh is judged as of
     /// then when its reply comes back, so a line ageing out is no change.
     sent_at_ms: u64,
+}
+
+/// A show whose cited lines were all cited by one earlier cue repeats it,
+/// however it is worded: nothing new has been said that it rests on. The
+/// earlier cues are the ones this request listed to the model.
+fn cites_only_an_earlier_cues_lines(request: &Request, cited: &[Source]) -> bool {
+    !cited.is_empty()
+        && request.earlier_cues().iter().any(|earlier| {
+            cited
+                .iter()
+                .all(|source| earlier.source_ids.contains(&source.id))
+        })
 }
 
 impl Engine {
@@ -319,7 +332,7 @@ impl Engine {
         let Some(state) = &mut self.evaluation else {
             return;
         };
-        let Some((id, text, resolved)) = state.shown.clone() else {
+        let Some((id, text, resolved, source_ids)) = state.shown.clone() else {
             return;
         };
         if end.is_none() && on_screen.as_deref() == Some(id.as_str()) {
@@ -334,6 +347,7 @@ impl Engine {
         state.earlier.push(EarlierCue {
             text,
             state: state_end,
+            source_ids,
         });
         if state.earlier.len() > MAX_EARLIER_CUES {
             state.earlier.remove(0);
@@ -1103,6 +1117,8 @@ impl Engine {
                     Some("repeat")
                 } else if question_repeat::without_new_evidence(request, &cited, &question) {
                     Some("spoken_question")
+                } else if cites_only_an_earlier_cues_lines(request, &cited) {
+                    Some("repeat_sources")
                 } else {
                     None
                 };
@@ -1149,8 +1165,9 @@ impl Engine {
                 self.evaluated_cue = Some((id.clone(), cited));
                 self.note_ended_cue(None);
                 if let Some(state) = &mut self.evaluation {
-                    state.shown =
-                        Some((id, self.state.cue.as_ref().unwrap().question.clone(), false));
+                    let cue = self.state.cue.as_ref().unwrap();
+                    let cited_ids = cue.sources.iter().map(|s| s.id.clone()).collect();
+                    state.shown = Some((id, cue.question.clone(), false, cited_ids));
                 }
                 self.last_shown
                     .retain(|(_, at)| now.saturating_sub(*at) < REPEAT_MS);
@@ -1224,6 +1241,7 @@ impl Engine {
     /// A model's `show` that is not displayed, with a fixed reason and no
     /// cue text: `slot`, `asked` (it cites a line that raised "Asked you"),
     /// `spoken_question` (a copied question without new cited speech),
+    /// `repeat_sources` (every cited line was cited by one earlier cue),
     /// `expired_source`, `cooldown`, `focus`, `repeat`, `stale` when no
     /// cited line was fresh speech, or `stale_request` when the context
     /// changed while the model answered (new speech, the cue on screen,

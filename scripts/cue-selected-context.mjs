@@ -19,7 +19,7 @@ export const SELECTED_POLICY = 'fictional-lab-selected-prior-v2';
 export const SELECTED_FRAME = 'talkqte.lab.selected.v2';
 export const SELECTED_DESCRIPTOR = 'talkqte.lab.selected.descriptor.v2';
 export const SELECTED_PROMPT =
-  '59a6415ab3183976d99985c560313ff8d5d682f9327c1559d30e1067cb0161d1';
+  '1bddf847e3bef3d94e4265ca4a84d19fb0b7cf4f04d20c5328bac321de04ecf5';
 export const selectedIdentity = () => ({
   contextPolicy: SELECTED_CONTEXT,
   inputContract: SELECTED_INPUT,
@@ -28,10 +28,20 @@ export const selectedIdentity = () => ({
 });
 export const UNKNOWN_FILE_DATE_RULE =
   '\nA file priorNote with date:null has an unknown source date. Never substitute import time, claim recency, or treat it as current meeting evidence. Known source dates retain their original meaning; approval and current-speech citation requirements still apply.';
-export function selectedSystemPrompt() {
+// The interview variant, pinned like the meeting one; promptSha256 in the
+// session identity names the meeting variant, the only one the lab sends.
+export const SELECTED_INTERVIEW_PROMPT =
+  'ad083f4f1aa4dae46e588c65b8db77564d42d247d9e138594c3ebf61ed95109b';
+export function selectedSystemPrompt(input) {
+  const interview = input?.sessionMode === 'interview';
   const text =
-    anthropicSystemPrompt() + SELECTED_SNAPSHOT_RULE + UNKNOWN_FILE_DATE_RULE;
-  if (createHash('sha256').update(text).digest('hex') !== SELECTED_PROMPT)
+    anthropicSystemPrompt(input) +
+    SELECTED_SNAPSHOT_RULE +
+    UNKNOWN_FILE_DATE_RULE;
+  if (
+    createHash('sha256').update(text).digest('hex') !==
+    (interview ? SELECTED_INTERVIEW_PROMPT : SELECTED_PROMPT)
+  )
     throw new Error('selected_prompt_drift');
   return text;
 }
@@ -42,7 +52,7 @@ export function buildSelectedContextParams(model, input) {
     ...params,
     system: params.system.map((block) => ({
       ...block,
-      text: selectedSystemPrompt(),
+      text: selectedSystemPrompt(input),
     })),
     messages: [{ role: 'user', content }],
   };
@@ -58,7 +68,7 @@ export function selectedContextRequest(input) {
   };
   return {
     role: 'cue-evaluator',
-    instructions: selectedSystemPrompt(),
+    instructions: selectedSystemPrompt(input),
     input: structuredClone(input),
     schema,
   };

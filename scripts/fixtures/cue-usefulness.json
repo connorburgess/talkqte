@@ -1,5 +1,5 @@
 {
-  "note": "Fictional authored policy expectations and scripted replies only. Offline request/lifecycle tests do not measure a live model or prove semantic quality.",
+  "note": "Fictional authored policy expectations and scripted replies only. Offline request/lifecycle tests do not measure a live model or prove semantic quality. Optional fields: atSeconds gives each line's session time (otherwise lines are 10 ms apart); history marks a case that needs the bounded 90-second transcript history (the lab route), because the default own-key request carries only lines under 18 seconds old; shown is a cue displayed after line afterLine that ends before the next line, so the final request lists it in earlierCues with its sourceIds.",
   "cases": [
     {
       "id": "question-already-asked",
@@ -111,6 +111,81 @@
         "sourceIds": ["transcript:line-1"]
       },
       "rationale": "No source supports a claim that evening access is prohibited."
+    },
+    {
+      "id": "echo-of-last-lines",
+      "speech": [
+        "The fictional Juniper kiosk now opens on the ninth, not the second.",
+        "Okay, the ninth then."
+      ],
+      "decision": {
+        "action": "quiet",
+        "cue": null,
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "Restating what was just said is not a reminder; the listener heard it seconds ago."
+    },
+    {
+      "id": "date-inside-deadline",
+      "speech": [
+        "The fictional Juniper grant report is due by the fourteenth.",
+        "We will send the report on the thirteenth."
+      ],
+      "decision": {
+        "action": "quiet",
+        "cue": null,
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "A date one day inside the deadline meets it; both statements hold, so there is no conflict."
+    },
+    {
+      "id": "cap-versus-commitment-a-minute-apart",
+      "speech": [
+        "The fictional Harbour festival budget is capped at four thousand pounds.",
+        "We have signed for six thousand on the stage hire."
+      ],
+      "atSeconds": [0, 60],
+      "history": true,
+      "decision": {
+        "action": "show",
+        "cue": "Stage hire exceeds the four thousand budget cap.",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "Two separate moments that cannot both hold; the cue cites both lines."
+    },
+    {
+      "id": "repeat-after-expiry-with-filler",
+      "speech": [
+        "The fictional Harbour stage crew still has no lead for Saturday.",
+        "Saturday load-in starts at seven, so someone must lead it.",
+        "Mm-hm, yes, I am following.",
+        "Okay, yeah, go on then."
+      ],
+      "atSeconds": [0, 2, 21, 23],
+      "shown": {
+        "afterLine": 2,
+        "cue": "Who leads the Saturday stage crew?",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "decision": {
+        "action": "quiet",
+        "cue": null,
+        "sourceIds": ["transcript:line-3", "transcript:line-4"]
+      },
+      "rationale": "Only filler since the earlier cue expired; showing it again, however reworded, would be a repeat."
+    },
+    {
+      "id": "meeting-mode-recall-without-interview-framing",
+      "speech": [
+        "The fictional Pine venue seats forty people at most.",
+        "We are planning to bring fifty people to the Pine offsite."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "The Pine venue seats forty at most.",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "A real conflict in a meeting; the cue states the detail plainly, never with interview-only \"Earlier:\" framing."
     }
   ]
 }

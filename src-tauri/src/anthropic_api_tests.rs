@@ -347,7 +347,7 @@ fn the_app_builds_exactly_the_requests_the_lab_builds() {
     ))
     .unwrap();
     let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 3);
+    assert_eq!(cases.len(), 4);
     for case in cases {
         let model = model(case["model"].as_str().unwrap()).unwrap();
         let expected_input = case["input"].as_str().unwrap();
@@ -384,12 +384,21 @@ fn the_app_builds_exactly_the_requests_the_lab_builds() {
                 .map(|cue| crate::cue_evaluator::EarlierCue {
                     text: cue["text"].as_str().unwrap().into(),
                     state: crate::cue_evaluator::CueEnd::Expired,
+                    source_ids: cue["sourceIds"].as_array().map_or(vec![], |ids| {
+                        ids.iter().map(|id| id.as_str().unwrap().into()).collect()
+                    }),
                 })
                 .collect()
         });
         let request = Request::new(1, 1, sources, cue)
             .unwrap()
             .with_listener(input["userName"].as_str().map(str::to_string), earlier)
+            .unwrap()
+            .with_session_mode(if input["sessionMode"] == "interview" {
+                crate::cue_evaluator::SessionMode::Interview
+            } else {
+                crate::cue_evaluator::SessionMode::Meeting
+            })
             .unwrap();
         let built = request.prompt_input().unwrap();
         assert_eq!(built, expected_input);

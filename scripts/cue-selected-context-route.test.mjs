@@ -289,7 +289,7 @@ test('selected interview native-wire fixture traverses real broker/provider/work
       const sent = JSON.parse(params.messages[0].content);
       assert.deepEqual(sent, current);
       assert.equal(sent.sessionMode, 'interview');
-      assert.equal(params.system[0].text, selectedSystemPrompt());
+      assert.equal(params.system[0].text, selectedSystemPrompt(current));
     }
     assert.equal(peer.provider.calls, 2);
     assert.equal(peer.broker.evaluationSummary.resultsSent, 2);

@@ -144,15 +144,45 @@ fn authored_quality_cases_flow_through_the_current_request_and_lifecycle() {
     ))
     .unwrap();
     for case in cases["cases"].as_array().unwrap() {
-        let mut h = Harness::new();
+        let mut h = if case["history"] == true {
+            let mut h = Harness::unapproved(
+                fictional_processor()
+                    .with_bounded_transcript_history()
+                    .unwrap(),
+                Duration::from_secs(5),
+            );
+            let review = h
+                .engine
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            h.engine.approve_processing(review).unwrap();
+            h
+        } else {
+            Harness::new()
+        };
         let speech = case["speech"].as_array().unwrap();
+        let shown = &case["shown"];
+        let shown_ids: Vec<&str> = shown["sourceIds"].as_array().map_or(vec![], |ids| {
+            ids.iter().map(|id| id.as_str().unwrap()).collect()
+        });
+        let mut last = None;
         for (index, line) in speech.iter().enumerate() {
-            h.line(line.as_str().unwrap());
-            h.request();
-            if index + 1 < speech.len() {
-                h.reply("quiet", None, &[&format!("transcript:line-{}", index + 1)]);
+            if let Some(at) = case["atSeconds"][index].as_u64() {
+                h.until(at * 1000);
             }
+            h.line(line.as_str().unwrap());
+            let request = h.request();
+            if index + 1 < speech.len() {
+                if shown["afterLine"].as_u64() == Some(index as u64 + 1) {
+                    h.reply("show", shown["cue"].as_str(), &shown_ids);
+                    assert!(h.engine.state.cue.is_some(), "{}", case["id"]);
+                } else {
+                    h.reply("quiet", None, &[&format!("transcript:line-{}", index + 1)]);
+                }
+            }
+            last = Some(request);
         }
+        let request = last.unwrap();
         let decision = &case["decision"];
         let ids: Vec<&str> = decision["sourceIds"]
             .as_array()
@@ -160,6 +190,24 @@ fn authored_quality_cases_flow_through_the_current_request_and_lifecycle() {
             .iter()
             .map(|id| id.as_str().unwrap())
             .collect();
+        // Every authored citation is in the request the model would see.
+        for id in &ids {
+            assert!(
+                request.sources().iter().any(|source| source.id == *id),
+                "{} cites {id} outside its request",
+                case["id"]
+            );
+        }
+        if !shown.is_null() {
+            // The shown cue ended and is listed with what it cited.
+            assert!(request.existing_cue().is_none(), "{}", case["id"]);
+            let earlier = request.earlier_cues().last().unwrap();
+            assert_eq!(earlier.text, shown["cue"].as_str().unwrap());
+            assert_eq!(earlier.source_ids, shown_ids);
+            let input: serde_json::Value =
+                serde_json::from_str(&request.prompt_input().unwrap()).unwrap();
+            assert_eq!(input["earlierCues"][0]["sourceIds"], shown["sourceIds"]);
+        }
         h.reply(
             decision["action"].as_str().unwrap(),
             decision["cue"].as_str(),
@@ -171,7 +219,76 @@ fn authored_quality_cases_flow_through_the_current_request_and_lifecycle() {
             "{}",
             case["id"]
         );
+        if let Some(cue) = &h.engine.state.cue {
+            // Meeting cases never use the interview-only framing.
+            assert!(!cue.question.starts_with("Earlier:"), "{}", case["id"]);
+            assert_eq!(cue.sources.len(), ids.len(), "{}", case["id"]);
+        }
     }
+}
+
+#[test]
+fn a_show_citing_only_an_earlier_cues_lines_is_dropped_however_worded() {
+    let mut h = Harness::new();
+    h.line("The fictional Harbour stage crew still has no lead for Saturday.");
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    h.line("Saturday load-in starts at seven, so someone must lead it.");
+    h.request();
+    h.reply(
+        "show",
+        Some("Who leads the Saturday stage crew?"),
+        &["transcript:line-1", "transcript:line-2"],
+    );
+    assert!(h.engine.state.cue.is_some());
+    h.line("Let us come back to the crew later.");
+    h.request();
+    h.reply("withdraw", None, &["transcript:line-3"]);
+    assert!(h.engine.state.cue.is_none());
+    // Past the short pause after an unrejected cue, both lines still fresh.
+    h.until(5_000);
+    h.line("Mm-hm, yes, I am following.");
+    let request = h.request();
+    let earlier = &request.earlier_cues()[0];
+    assert_eq!(earlier.state, crate::cue_evaluator::CueEnd::Withdrawn);
+    assert_eq!(
+        earlier.source_ids,
+        ["transcript:line-1", "transcript:line-2"]
+    );
+    assert!(request
+        .prompt_input()
+        .unwrap()
+        .contains(r#""state":"withdrawn","sourceIds":["transcript:line-1","transcript:line-2"]"#));
+    let before = h.engine.cue_outcomes();
+    // Reworded, so the exact-text repeat gate does not catch it; a subset
+    // of the earlier lines is a repeat too.
+    for ids in [
+        &["transcript:line-2", "transcript:line-1"][..],
+        &["transcript:line-2"][..],
+    ] {
+        h.reply("show", Some("Saturday crew still needs a lead."), ids);
+        assert!(h.engine.state.cue.is_none());
+        assert_eq!(h.engine.last_dropped, Some("repeat_sources"));
+        h.line("Right, yes, carry on then.");
+        h.request();
+    }
+    let after = h.engine.cue_outcomes();
+    assert_eq!(after.suppressed, before.suppressed + 2);
+    assert_eq!(after.shown, before.shown);
+    assert!(h.engine.has_processing_permission());
+    // A new line the cue rests on is new evidence, not a repeat.
+    h.reply("quiet", None, &["transcript:line-6"]);
+    h.line("The crew lead must also sign the venue form by Friday.");
+    h.request();
+    h.reply(
+        "show",
+        Some("Saturday crew lead must sign by Friday."),
+        &["transcript:line-2", "transcript:line-7"],
+    );
+    assert_eq!(
+        h.engine.state.cue.as_ref().unwrap().question,
+        "Saturday crew lead must sign by Friday."
+    );
 }
 
 #[test]

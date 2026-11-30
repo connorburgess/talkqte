@@ -206,6 +206,7 @@ fn existing_source_limits_and_listener_envelope_are_counted() {
         .map(|_| crate::cue_evaluator::EarlierCue {
             text: "界".repeat(240),
             state: crate::cue_evaluator::CueEnd::Expired,
+            source_ids: vec![],
         })
         .collect();
     assert!(
