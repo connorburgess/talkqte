@@ -2469,6 +2469,13 @@ async fn stop_live_session(
     if window.label() != "main" {
         return Err("End the live session from the notebook.".into());
     }
+    end_live_session(app, state).await
+}
+
+async fn end_live_session(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
     let live = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         let live = runtime.take_live_for_stop();
@@ -2505,6 +2512,7 @@ pub(crate) async fn stop_and_save_live_session(app: tauri::AppHandle) -> Result<
 /// notebook never shows a live session with nothing listening.
 #[tauri::command]
 async fn stop_microphone(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     microphone: tauri::State<'_, microphone::Controller>,
@@ -2516,7 +2524,11 @@ async fn stop_microphone(
         .live_start
         .cancel();
     if state.0.lock().is_ok_and(|runtime| runtime.live.is_some()) {
-        stop_live_session(app, state).await
+        // The dock may stop a microphone check, never a live session.
+        if window.label() != "main" {
+            return Err("End the live session from the notebook.".into());
+        }
+        end_live_session(app, state).await
     } else {
         microphone::stop_microphone(app, microphone.inner().clone()).await
     }
