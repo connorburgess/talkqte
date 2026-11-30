@@ -147,7 +147,10 @@ the local copy with unavailable/not-verified state and exclude it from newly
 approved context until reconciled. Owned-only and 30-day direct-ID refresh is
 refused because the detail query does not carry these filters; those scopes use
 filtered repeat scans. User removal and stop/disconnect must retire outstanding
-tickets so a late page cannot recreate a removed copy.
+tickets so a late page cannot recreate a removed copy. The host's
+[local archive deletion](fireflies-app-sync.md#deleting-the-local-archive)
+removes every stored meeting at once and is refused while a page is in flight;
+removing one record is not built.
 
 [Webhooks V2](https://docs.fireflies.ai/graphql-api/webhooks-v2) supports
 transcribed, summarized and bot-joined events. Optional resend-on-change delivers
@@ -253,7 +256,7 @@ scope-bound pagination, full text, unknown dates, quota deadlines, revoked acces
 partial errors, oversize responses, edits and late disconnect, plus the catalog
 bridge's page-overlap deduplication, atomic stop rejection, restart and preservation
 of local summary edits, plus aged-out archive retention without false freshness. Next: validate the app-owned worker and finish the designer-owned
-opt-in/disconnect/retention flow, local deletion controls, component coverage and
+opt-in/disconnect/retention flow, single-record deletion, component coverage and
 separately approved exact-snapshot cue selection.
 
 Before claiming supported continual import: independently authorize and verify

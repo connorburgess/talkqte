@@ -28,7 +28,8 @@ type HoldableFirefliesCommand =
   | 'fireflies_sync_now'
   | 'fireflies_pause_sync'
   | 'fireflies_disconnect'
-  | 'fireflies_body_read';
+  | 'fireflies_body_read'
+  | 'fireflies_delete_local_archive';
 
 declare global {
   interface Window {
@@ -49,6 +50,11 @@ declare global {
       stop: () => Promise<void>;
       disconnect: () => Promise<void>;
       failNextBodyRead: (message: string) => void;
+      /** Next delete leaves these file kinds behind (partial failure). */
+      failNextDelete: (kinds: string[]) => void;
+      /** Next delete is refused as a page still finishing. */
+      busyNextDelete: () => void;
+      retainedCount: () => number;
     };
   }
 }
@@ -130,6 +136,7 @@ let status: FirefliesHostStatus =
         error: 'credentialStore',
         retryNotBeforeMs: 0,
         bodyReadFence: 0,
+        deleteFailures: [],
       }
     : mode === 'fresh'
       ? {
@@ -146,6 +153,7 @@ let status: FirefliesHostStatus =
           error: null,
           retryNotBeforeMs: 0,
           bodyReadFence: 0,
+          deleteFailures: [],
         }
       : {
           lifetime,
@@ -174,6 +182,7 @@ let status: FirefliesHostStatus =
           error: null,
           retryNotBeforeMs: 0,
           bodyReadFence: 0,
+          deleteFailures: [],
         };
 
 function scopeString(
@@ -192,6 +201,8 @@ function scopeString(
 }
 
 let nextBodyReadFailure: string | null = null;
+let nextDeleteFailure: string[] | null = null;
+let nextDeleteBusy = false;
 
 function stopStatus() {
   revision += 1;
@@ -377,6 +388,48 @@ if (tauri) {
         };
         return deliver(cmd, listing);
       }
+      case 'fireflies_delete_local_archive': {
+        if (nextDeleteBusy) {
+          nextDeleteBusy = false;
+          throw new Error('A Fireflies operation is still finishing.');
+        }
+        const failed = nextDeleteFailure;
+        nextDeleteFailure = null;
+        // Mirrors the native host: Stop first, fence reads, then remove files.
+        if (!failed || !failed.includes('meetingContent')) entries.splice(0);
+        snapshot += 1;
+        revision += 2;
+        status = {
+          ...status,
+          lifetime,
+          revision,
+          bodyReadFence: revision,
+          autoSyncOptIn: false,
+          error: failed ? 'deleteIncomplete' : null,
+          deleteFailures: failed ?? [],
+          status: status.status
+            ? {
+                ...status.status,
+                state:
+                  status.status.state === 'disconnected'
+                    ? 'disconnected'
+                    : 'paused',
+                retainedCount: entries.length,
+                unavailableCount: 0,
+                pagesInScan: 0,
+              }
+            : null,
+        };
+        const captured = await deliver(cmd, status);
+        await emit('fireflies:status_changed', captured);
+        await emit('fireflies:catalog_changed', { lifetime, revision });
+        if (failed) {
+          throw new Error(
+            'Some local Fireflies files could not be deleted. Try again.',
+          );
+        }
+        return captured;
+      }
       case 'fireflies_body_read': {
         const request = args.request as FirefliesBodyReadRequest;
         const failure = nextBodyReadFailure;
@@ -491,4 +544,11 @@ window.firefliesHostTest = {
   failNextBodyRead: (message: string) => {
     nextBodyReadFailure = message;
   },
+  failNextDelete: (kinds: string[]) => {
+    nextDeleteFailure = kinds;
+  },
+  busyNextDelete: () => {
+    nextDeleteBusy = true;
+  },
+  retainedCount: () => entries.length,
 };

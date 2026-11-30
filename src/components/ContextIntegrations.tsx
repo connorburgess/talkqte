@@ -28,9 +28,28 @@ export interface ContextIntegrationsProps {
   onStopScan?: (provider: ProviderId) => void;
   onRetry?: (provider: ProviderId) => void;
   onDisconnect?: (provider: ProviderId) => void;
-  onDeleteLocalArchive?: (provider: ProviderId) => void;
+  /** Resolves false when the host refused or left files behind. */
+  onDeleteLocalArchive?: (
+    provider: ProviderId,
+  ) => void | boolean | Promise<void | boolean>;
   onChangeAccessScope?: (provider: ProviderId, accessScope: string) => void;
   onOpenImportedContext?: () => void;
+}
+
+const DELETE_FAILURE_LABELS: Record<string, string> = {
+  meetingContent:
+    'meeting transcripts and summaries are still on this computer',
+  unfinishedWrite:
+    'an unfinished save holding meeting text is still on this computer',
+  lockFile: 'an archive lock file is still there',
+  otherFile: 'another archive file is still there',
+  archiveFolder: 'an archive folder could not be removed',
+  durability: 'the removal may not survive a sudden power loss',
+  catalogReopen: 'the emptied archive could not be reopened',
+};
+
+function describeDeleteFailure(kind: string): string {
+  return DELETE_FAILURE_LABELS[kind] ?? 'other archive files are still there';
 }
 
 /**
@@ -59,6 +78,19 @@ export function ContextIntegrations({
     null,
   );
   const [confirmDelete, setConfirmDelete] = useState<ProviderId | null>(null);
+  const [deleting, setDeleting] = useState<ProviderId | null>(null);
+
+  async function deleteLocalArchive(provider: ProviderId, label: string) {
+    setDeleting(provider);
+    setStatusNotice('');
+    try {
+      const ok = await onDeleteLocalArchive?.(provider);
+      setConfirmDelete(null);
+      if (ok !== false) setStatusNotice(label);
+    } finally {
+      setDeleting(null);
+    }
+  }
   const [statusNotice, setStatusNotice] = useState('');
   const [ffSelection, setFfSelection] =
     useState<FirefliesSelection>('OwnedMeetings');
@@ -713,7 +745,9 @@ export function ContextIntegrations({
                       Disconnect {item.displayName}? (Keeps local archive)
                     </p>
                     <p>
-                      Stops future sync and clears credentials. Your{' '}
+                      {item.provider === 'fireflies'
+                        ? 'Stops sync and removes the saved API key from this Mac’s Keychain. The key is not revoked at Fireflies; revoke it there if you want. Your '
+                        : 'Stops future sync and clears credentials. Your '}
                       <strong>
                         {item.status.retainedCount} locally archived{' '}
                         {item.displayName}{' '}
@@ -722,7 +756,8 @@ export function ContextIntegrations({
                           : 'meetings'}
                       </strong>{' '}
                       (and any local summary edits) stay on this computer until
-                      you separately delete them.
+                      you delete them with Delete local {item.displayName}{' '}
+                      archive.
                     </p>
                     <div className="ci-actions">
                       <button
@@ -769,8 +804,10 @@ export function ContextIntegrations({
                     <p>
                       Pause stops a scan and drops pages not yet saved. In
                       Meetings → Imported context you can read a meeting’s
-                      stored summary. Reading transcripts, editing summaries and
-                      deleting the local copy are not available yet.
+                      stored summary.{' '}
+                      {supportsLocalDelete
+                        ? 'Below, you can delete every meeting stored on this computer. Reading transcripts, editing summaries and deleting one meeting at a time are not available yet.'
+                        : 'Reading transcripts, editing summaries and deleting the local copy are not available yet.'}
                     </p>
                   </div>
                 )}
@@ -794,8 +831,51 @@ export function ContextIntegrations({
                   </div>
                 )}
 
+                {supportsLocalDelete &&
+                  (item.localDeleteFailures ?? []).length > 0 &&
+                  confirmDelete !== item.provider && (
+                    <div
+                      className="ci-banner is-danger"
+                      role="alert"
+                      aria-label={`Local ${item.displayName} archive not fully deleted`}
+                    >
+                      <p className="ci-banner-title">
+                        Some local {item.displayName} files were not deleted
+                      </p>
+                      <p>
+                        Not finished:{' '}
+                        {(item.localDeleteFailures ?? [])
+                          .map(describeDeleteFailure)
+                          .join('; ')}
+                        . {item.status.retainedCount}{' '}
+                        {item.status.retainedCount === 1
+                          ? 'meeting is'
+                          : 'meetings are'}{' '}
+                        still listed.
+                      </p>
+                      <div className="ci-actions">
+                        <button
+                          type="button"
+                          className="secondary-button ci-danger-button"
+                          disabled={controlsDisabled || deleting !== null}
+                          onClick={() =>
+                            void deleteLocalArchive(
+                              item.provider,
+                              `Deleted the local ${item.displayName} archive from this computer.`,
+                            )
+                          }
+                        >
+                          {deleting === item.provider
+                            ? 'Deleting…'
+                            : 'Try deleting again'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                 {item.status.retainedCount > 0 &&
                   supportsLocalDelete &&
+                  (item.localDeleteFailures ?? []).length === 0 &&
                   confirmDelete !== item.provider && (
                     <div className="ci-actions">
                       <button
@@ -810,8 +890,8 @@ export function ContextIntegrations({
                         Delete local {item.displayName} archive…
                       </button>
                       <span className="ci-help">
-                        Separate from disconnecting; removes local copies only
-                        and does not modify {item.displayName}.
+                        Separate from disconnecting: removes the copies on this
+                        computer and deletes nothing at {item.displayName}.
                       </span>
                     </div>
                   )}
@@ -824,34 +904,63 @@ export function ContextIntegrations({
                   >
                     <p className="ci-banner-title">
                       Delete all {item.status.retainedCount} local{' '}
-                      {item.displayName} meetings from this computer?
+                      {item.displayName}{' '}
+                      {item.status.retainedCount === 1 ? 'meeting' : 'meetings'}{' '}
+                      from this computer?
                     </p>
-                    <p>
-                      Removes every locally archived transcript, summary, note,
-                      and local summary edit for {item.displayName}. This cannot
-                      be undone. Your records inside {item.displayName} are
-                      unaffected.
-                    </p>
+                    {item.provider === 'fireflies' ? (
+                      <ul className="ci-list-bullets">
+                        <li>
+                          Removes their transcripts, summaries, speakers and
+                          meeting details, and your local summary edits, from
+                          this computer, including meetings kept from an earlier
+                          account or scope. This cannot be undone.
+                        </li>
+                        <li>
+                          Nothing is deleted at Fireflies. A running scan is
+                          stopped first.
+                        </li>
+                        <li>
+                          Your Fireflies connection and saved API key stay, so a
+                          later scan can bring meetings back. Disconnect removes
+                          the key.
+                        </li>
+                        <li>
+                          TalkQTE has not copied these meetings into Prior
+                          context or kept meetings, so nothing else needs
+                          deleting. Backups, such as Time Machine, may still
+                          hold copies, and files are deleted, not securely
+                          erased.
+                        </li>
+                      </ul>
+                    ) : (
+                      <p>
+                        Removes every locally archived transcript, summary,
+                        note, and local summary edit for {item.displayName}.
+                        This cannot be undone. Your records inside{' '}
+                        {item.displayName} are unaffected.
+                      </p>
+                    )}
                     <div className="ci-actions">
                       <button
                         type="button"
                         className="secondary-button ci-danger-button"
-                        onClick={() => {
-                          onDeleteLocalArchive?.(item.provider);
-                          setConfirmDelete(null);
-                          setStatusNotice(
-                            `Deleted local ${item.displayName} archive from this computer.`,
-                          );
-                        }}
+                        disabled={controlsDisabled || deleting !== null}
+                        onClick={() =>
+                          void deleteLocalArchive(
+                            item.provider,
+                            `Deleted ${item.status.retainedCount} local ${item.displayName} ${item.status.retainedCount === 1 ? 'meeting' : 'meetings'} from this computer. Nothing was deleted at ${item.displayName}.`,
+                          )
+                        }
                       >
-                        Delete {item.status.retainedCount} local{' '}
-                        {item.status.retainedCount === 1
-                          ? 'meeting'
-                          : 'meetings'}
+                        {deleting === item.provider
+                          ? 'Deleting…'
+                          : `Delete ${item.status.retainedCount} local ${item.status.retainedCount === 1 ? 'meeting' : 'meetings'}`}
                       </button>
                       <button
                         type="button"
                         className="secondary-button"
+                        disabled={deleting === item.provider}
                         onClick={() => setConfirmDelete(null)}
                       >
                         Keep local meetings
