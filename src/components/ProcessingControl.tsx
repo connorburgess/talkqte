@@ -627,7 +627,7 @@ export function ProcessingControl({
         </p>
       )}
       {snapshot?.issue && (
-        <p className="processing-message" role="status">
+        <p className="processing-message is-issue" role="status">
           {processingIssueText(
             snapshot.issue,
             snapshot.processor?.name,

@@ -716,3 +716,9 @@
   outline-offset: 2px;
   border-radius: 2px;
 }
+.ci-key-replace[open] > .ci-field {
+  margin-top: var(--space-8);
+}
+.ci-key-replace[open] > .ci-actions {
+  margin-top: var(--space-8);
+}

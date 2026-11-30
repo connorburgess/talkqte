@@ -219,3 +219,53 @@
     gap: 2px;
   }
 }
+
+/* Kept meeting notes read as notes, not Markdown source. The stored text
+ * is unchanged; editing and Copy still use it as written. */
+.notes-markdown.history-text {
+  white-space: normal;
+}
+.notes-markdown > h3 {
+  margin: 0 0 var(--space-8);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.notes-markdown > h4 {
+  margin: var(--space-16) 0 var(--space-4, 4px);
+  font-size: 14px;
+  font-weight: 600;
+}
+.notes-markdown > p {
+  margin: 0 0 var(--space-8);
+  max-width: 68ch;
+}
+.notes-markdown > ul {
+  margin: 0;
+  padding-left: 1.25em;
+  max-width: 68ch;
+}
+.notes-markdown > ul > li + li {
+  margin-top: 4px;
+}
+.notes-cite {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.notes-cite:hover {
+  color: var(--ink);
+}
+.notes-cite:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
