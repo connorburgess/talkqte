@@ -47,8 +47,10 @@ test('the scope is shown before an explicit read of one selected summary, and no
   await expect(disclosure).toContainText(
     'Read the stored summary of “Fictional Fireflies meeting 1”?',
   );
-  await expect(disclosure).toContainText('This meeting only (source rev 1)');
-  await expect(disclosure).toContainText('Fireflies · OwnedMeetings');
+  await expect(disclosure).toContainText(
+    'Only this meeting, from what sync already saved on this computer',
+  );
+  await expect(disclosure).toContainText('Fireflies · meetings you own');
   await expect(disclosure).toContainText('Not the transcript.');
   await expect(disclosure).toContainText('At most 20,000 characters');
   await expect(disclosure).toContainText(

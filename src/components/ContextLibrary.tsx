@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   catalogEntryKey,
   decodeEntryComponents,
@@ -85,6 +92,8 @@ export function ContextLibrary({
   const [notice, setNotice] = useState('');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [regenReviewOpen, setRegenReviewOpen] = useState(false);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const revealDetail = useRef(false);
 
   const filtered = useMemo(
     () => filterCatalogEntries(entries, filter),
@@ -106,6 +115,25 @@ export function ContextLibrary({
   }, [filtered, selectedKey]);
 
   const currentSelectedKey = selected ? entryKey(selected) : null;
+
+  // When the list and detail stack (narrow windows), the detail sits under
+  // every row, so a chosen meeting is brought into view and focused.
+  useEffect(() => {
+    if (!revealDetail.current) return;
+    revealDetail.current = false;
+    const heading = detailHeadingRef.current;
+    if (!heading) return;
+    const list = heading
+      .closest('.ci-lib-grid')
+      ?.querySelector('.ci-entry-list');
+    const stacked =
+      !!list &&
+      list.getBoundingClientRect().bottom <=
+        heading.getBoundingClientRect().top;
+    if (!stacked) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
+  }, [currentSelectedKey]);
 
   // Reset inline draft state only when switching to a different canonical record.
   useEffect(() => {
@@ -129,6 +157,15 @@ export function ContextLibrary({
     ? describeMeetingDate(selected.entry.source)
     : null;
   const selectedSummary = selected ? resolveSummaryState(selected.entry) : null;
+  const addBlockedReason = !selected
+    ? ''
+    : !selected.entry.available
+      ? 'This meeting is no longer available at the provider, so it cannot be added.'
+      : selected.metadataOnly
+        ? 'Imported meetings cannot be added to a session yet; only their stored summary can be read here.'
+        : !onSelectForSession
+          ? 'Adding imported meetings to a session is not available yet.'
+          : '';
   const selectedRegen = selected
     ? evaluateRegenerationEligibility(selected.entry)
     : null;
@@ -190,11 +227,10 @@ export function ContextLibrary({
             )}
           </div>
           <p className="ci-copy">
-            One canonical record per imported meeting holding separate Full
-            transcript, Summary, and Private notes components. Date-range
-            filters match known source meeting dates only and never substitute
-            record-creation or import times. Local records are never sent to a
-            cue model automatically.
+            Meetings imported from Granola or Fireflies, stored on this
+            computer. Date filters use the meeting date only, never when a
+            record was created or imported. Nothing here is sent to a cue model
+            unless you add it to a session and approve it.
           </p>
         </div>
 
@@ -208,8 +244,8 @@ export function ContextLibrary({
             <>
               <label htmlFor={`${id}-search`}>Search titles on this page</label>
               <p id={`${id}-search-scope`} className="ci-copy">
-                Search and filters apply to this page only. Transcript, summary,
-                and note text are not searched. Use Previous page or Next page
+                Search and filters apply to this page only and match titles, not
+                transcript, summary or note text. Use Previous page or Next page
                 to browse more records.
               </p>
             </>
@@ -355,7 +391,7 @@ export function ContextLibrary({
         </div>
 
         <p className="ci-copy" role="status">
-          Showing {filtered.length} of {entries.length} canonical{' '}
+          Showing {filtered.length} of {entries.length}{' '}
           {entries.length === 1 ? 'meeting' : 'meetings'}
           {metadataPage ? ' on this page.' : '.'}
         </p>
@@ -414,7 +450,11 @@ export function ContextLibrary({
                       type="button"
                       className={`ci-row-button${isSelected ? ' is-selected' : ''}${!item.entry.available ? ' is-unavailable' : ''}`}
                       aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => setSelectedKey(key)}
+                      onClick={() => {
+                        if (key !== currentSelectedKey)
+                          revealDetail.current = true;
+                        setSelectedKey(key);
+                      }}
                     >
                       <span className="ci-row-title">
                         {item.entry.source.title}
@@ -456,12 +496,12 @@ export function ContextLibrary({
                               : ''}
                           </span>
                         ) : hasMetadataTranscript ? (
-                          <span className="ci-chip ci-chip-amber">
-                            Full transcript (metadata only)
+                          <span className="ci-chip ci-chip-band">
+                            Transcript stored · not readable here
                           </span>
                         ) : planLimited ? (
-                          <span className="ci-chip ci-chip-danger">
-                            No transcript · Plan-limited
+                          <span className="ci-chip ci-chip-band">
+                            No transcript on this plan
                           </span>
                         ) : (
                           <span className="ci-chip">No transcript</span>
@@ -469,7 +509,7 @@ export function ContextLibrary({
                         {(item.entry.localSummary ||
                           item.metadataHasLocalSummary) && (
                           <span className="ci-chip ci-chip-amber">
-                            Local summary rev {item.entry.localSummaryRevision}
+                            Your summary edit
                           </span>
                         )}
                         {unconfirmedRetained && (
@@ -504,7 +544,9 @@ export function ContextLibrary({
                 >
                   <div className="ci-provider-head">
                     <div className="ci-provider-title">
-                      <h3>{selected.entry.source.title}</h3>
+                      <h3 ref={detailHeadingRef} tabIndex={-1}>
+                        {selected.entry.source.title}
+                      </h3>
                       <span className="ci-chip ci-chip-band">
                         {selected.scopeDisplayLabel}
                       </span>
@@ -516,7 +558,7 @@ export function ContextLibrary({
                         }
                       >
                         {selected.entry.available
-                          ? `Available · Source rev ${selected.entry.revision}`
+                          ? 'Available'
                           : 'Unavailable at provider · Ineligible'}
                       </span>
                     </div>
@@ -529,6 +571,9 @@ export function ContextLibrary({
                           !selected.entry.available ||
                           selected.metadataOnly ||
                           !onSelectForSession
+                        }
+                        aria-describedby={
+                          addBlockedReason ? `${id}-add-reason` : undefined
                         }
                         onClick={() => {
                           onSelectForSession?.(selected);
@@ -558,6 +603,12 @@ export function ContextLibrary({
                     </div>
                   </div>
 
+                  {addBlockedReason && (
+                    <p id={`${id}-add-reason`} className="ci-help">
+                      {addBlockedReason}
+                    </p>
+                  )}
+
                   {selected.metadataOnly && (
                     <div className="ci-banner is-amber" role="status">
                       <p className="ci-banner-title">
@@ -567,10 +618,7 @@ export function ContextLibrary({
                       </p>
                       <p>
                         TalkQTE keeps where this meeting came from, its times,
-                        and which parts were imported (
-                        {(selected.metadataComponentKinds ?? []).join(', ') ||
-                          'none'}
-                        ).{' '}
+                        and which parts were imported.{' '}
                         {renderMetadataSummaryRead
                           ? 'You can read the stored summary below. Reading the transcript, editing the summary, deleting this meeting and using it in a session are not available yet.'
                           : 'Reading the full text, editing the summary, deleting this meeting and using it in a session are not available yet.'}
@@ -657,35 +705,6 @@ export function ContextLibrary({
                       )}{' '}
                       (separate from meeting date)
                     </dd>
-                    <dt>Provider updated</dt>
-                    <dd>
-                      {formatUtcTimestamp(
-                        selected.entry.source.providerUpdatedAtMs,
-                      )}
-                    </dd>
-                    <dt>Local archive times</dt>
-                    <dd>
-                      Imported {formatUtcTimestamp(selected.entry.importedAtMs)}{' '}
-                      · Last observed (this record){' '}
-                      <strong>
-                        {formatUtcTimestamp(selected.entry.fetchedAtMs)}
-                      </strong>
-                      {selected.providerLastScanAtMs != null &&
-                        selected.entry.fetchedAtMs <
-                          selected.providerLastScanAtMs && (
-                          <>
-                            {' '}
-                            — not refreshed or confirmed by latest provider scan
-                            ({formatUtcTimestamp(selected.providerLastScanAtMs)}
-                            )
-                          </>
-                        )}
-                    </dd>
-                    <dt>Revisions</dt>
-                    <dd>
-                      Source rev {selected.entry.revision} · Local summary rev{' '}
-                      {selected.entry.localSummaryRevision}
-                    </dd>
                     <dt>Cue processing boundary</dt>
                     <dd>
                       <strong>Not approved for cloud cue models.</strong> Adding
@@ -694,18 +713,66 @@ export function ContextLibrary({
                     </dd>
                   </dl>
 
-                  {selected.entry.source.coverage.length > 0 && (
-                    <div className="ci-banner">
-                      <p className="ci-banner-title">Record coverage notes</p>
-                      <ul className="ci-list-bullets">
-                        {selected.entry.source.coverage.map((code) => (
-                          <li key={code}>
-                            <code>{code}</code> — {describeCoverageCode(code)}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  <details className="settings-more ci-record-details">
+                    <summary>Record details</summary>
+                    <dl className="ci-dl" aria-label="Record details">
+                      <dt>Provider updated</dt>
+                      <dd>
+                        {formatUtcTimestamp(
+                          selected.entry.source.providerUpdatedAtMs,
+                        )}
+                      </dd>
+                      <dt>Local archive times</dt>
+                      <dd>
+                        Imported{' '}
+                        {formatUtcTimestamp(selected.entry.importedAtMs)} · Last
+                        observed (this record){' '}
+                        <strong>
+                          {formatUtcTimestamp(selected.entry.fetchedAtMs)}
+                        </strong>
+                        {selected.providerLastScanAtMs != null &&
+                          selected.entry.fetchedAtMs <
+                            selected.providerLastScanAtMs && (
+                            <>
+                              {' '}
+                              — not refreshed or confirmed by latest provider
+                              scan (
+                              {formatUtcTimestamp(
+                                selected.providerLastScanAtMs,
+                              )}
+                              )
+                            </>
+                          )}
+                      </dd>
+                      <dt>Revisions</dt>
+                      <dd>
+                        Source rev {selected.entry.revision} · Local summary rev{' '}
+                        {selected.entry.localSummaryRevision}
+                      </dd>
+                      {selected.metadataOnly && (
+                        <>
+                          <dt>Imported parts</dt>
+                          <dd>
+                            {(selected.metadataComponentKinds ?? []).join(
+                              ', ',
+                            ) || 'none'}
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                    {selected.entry.source.coverage.length > 0 && (
+                      <>
+                        <p className="ci-banner-title">Coverage notes</p>
+                        <ul className="ci-list-bullets">
+                          {selected.entry.source.coverage.map((code) => (
+                            <li key={code}>
+                              {describeCoverageCode(code)} <code>{code}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                  </details>
 
                   {/* Editable Summary & Provider Original section */}
                   <div className="ci-component-box">
@@ -714,8 +781,8 @@ export function ContextLibrary({
                         Summary{' '}
                         {selected.metadataOnly
                           ? selected.metadataHasLocalSummary
-                            ? '(Local edit stored · metadata only)'
-                            : '(Metadata only)'
+                            ? '(with your edit)'
+                            : '(stored on this computer)'
                           : selectedSummary.activeKind === 'localEdited'
                             ? '(Locally edited)'
                             : '(Provider original)'}
@@ -734,8 +801,8 @@ export function ContextLibrary({
                         >
                           {selected.metadataOnly
                             ? selected.metadataHasLocalSummary
-                              ? `Local rev ${selected.entry.localSummaryRevision}`
-                              : `Source rev ${selected.entry.revision}`
+                              ? 'Your edit saved'
+                              : `From ${selected.provider === 'fireflies' ? 'Fireflies' : 'Granola'}`
                             : selectedSummary.activeKind === 'localEdited'
                               ? `Local rev ${selectedSummary.localSummaryRevision}`
                               : `Provider rev ${selectedSummary.sourceRevision}`}

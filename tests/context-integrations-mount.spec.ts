@@ -65,7 +65,7 @@ test('Settings -> Integrations preserves Granola disabled, distinguishes saved k
 
   const firefliesCard = page.locator('article[data-provider="fireflies"]');
   await expect(firefliesCard).toContainText(
-    'Saved key present — paused after restart (zero credential reads)',
+    'Paused after restart. Reconnect to resume.',
   );
   // Sync controls remain disabled until explicit reconnect verifies identity
   await expect(
@@ -119,7 +119,7 @@ test('Settings -> Integrations preserves Granola disabled, distinguishes saved k
     'data-sync-state',
     'disconnected',
   );
-  await expect(firefliesCard).toContainText('30 canonical meetings');
+  await expect(firefliesCard).toContainText('30 meetings');
 });
 
 test('non-macOS platform shows credential store unavailable before network without connect form', async ({
@@ -260,7 +260,7 @@ test('imported search is explicitly page-local and a title on the next page rema
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Page 2 of 2')).toBeVisible();
   await expect(
-    page.getByText('Showing 1 of 5 canonical meetings on this page.'),
+    page.getByText('Showing 1 of 5 meetings on this page.'),
   ).toBeVisible();
   await expect(
     page.getByRole('list', { name: 'Canonical imported meetings' }),

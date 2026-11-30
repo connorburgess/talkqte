@@ -301,6 +301,7 @@
 .ci-field {
   display: grid;
   gap: 6px;
+  align-content: start;
   min-width: 0;
 }
 
@@ -524,8 +525,9 @@
 }
 
 .ci-date-unknown {
-  color: var(--accent-ink);
-  font-weight: 500;
+  /* Repeated on most Fireflies rows, so it stays quiet; the detail and the
+   * filter label explain it once. */
+  color: var(--muted);
 }
 
 .ci-chip-row {
@@ -691,4 +693,26 @@
   margin: 0 0 4px;
   font-size: 13px;
   color: var(--ink);
+}
+
+/* Secondary detail folded into the shared Settings disclosure. */
+.ci-planned {
+  margin-top: var(--space-16);
+}
+.ci-planned > .ci-section {
+  margin-top: var(--space-12);
+}
+.ci-record-details > .ci-dl {
+  margin-top: var(--space-8);
+}
+.ci-record-details > .ci-banner-title {
+  margin-top: var(--space-12);
+}
+.ci-detail h3:focus {
+  outline: none;
+}
+.ci-detail h3:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
 }

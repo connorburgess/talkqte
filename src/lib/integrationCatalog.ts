@@ -1010,9 +1010,7 @@ export function firefliesHostStatusToProviderSnapshot(
       host.keyStoreKind === 'keychain'
         ? 'GraphQL API key · macOS Keychain'
         : `GraphQL API key · ${host.keyStoreKind}`,
-    bindingLabel: host.scope
-      ? `Account ${host.scope.accountId} (account API view; no workspace binding)`
-      : null,
+    bindingLabel: host.scope ? host.scope.accountId : null,
     bindingVerified: host.credentialVerified,
     providerActivated: host.backendActivated,
     keyState: host.keyState,
@@ -1023,25 +1021,25 @@ export function firefliesHostStatusToProviderSnapshot(
     accessScopeOptions: [
       {
         value: 'ownedMeetings:last30CreationDays',
-        label: 'Owned meetings · Records created in last 30 days',
+        label: 'Meetings you own · last 30 days',
         detail:
           'Scans your owned Fireflies records created in the last 30 days (not meeting dates; old uploads can qualify).',
       },
       {
         value: 'allAccessibleMeetings:last30CreationDays',
-        label: 'All accessible meetings · Records created in last 30 days',
+        label: 'All you can access · last 30 days',
         detail:
           'Scans all account-visible records created in the last 30 days; never implies team-wide access.',
       },
       {
         value: 'ownedMeetings:allAvailableCreationDates',
-        label: 'Owned meetings · All available creation dates',
+        label: 'Meetings you own · all dates',
         detail:
           'Scans all accessible owned Fireflies records without a 30-day creation cutoff.',
       },
       {
         value: 'allAccessibleMeetings:allAvailableCreationDates',
-        label: 'All accessible meetings · All available creation dates',
+        label: 'All you can access · all dates',
         detail:
           'Scans all meetings visible to this account API view; never implies team-wide access.',
       },
@@ -1051,7 +1049,7 @@ export function firefliesHostStatusToProviderSnapshot(
       : 'All available creation dates (creation dates, not meeting dates)',
     transcriptEntitlement: 'available',
     transcriptEntitlementDetail:
-      'Full structured transcript sentences, speakers, summary fields, and meeting info stored locally; listing IPC returns metadata only in this bounded slice (no privateNotes, AI Apps, custom summaries, or media).',
+      'Transcripts, speakers, summaries and meeting details are stored on this computer. The list shows meeting details only; private notes, AI App outputs, custom summaries and media are not imported.',
     autoSyncOptIn: host.autoSyncOptIn,
     status: {
       ...catalogStatus,
@@ -1063,7 +1061,7 @@ export function firefliesHostStatusToProviderSnapshot(
       supportsDetailAndEdit: false,
     },
     rateLimitNote:
-      'Fireflies limits: Free 30/min & 500/day; Pro 60/min & 5,000/day; Business/Enterprise pooled. Retry-After persists across Stop, Disconnect, scope change, and restart.',
+      'Fireflies allows 30 requests a minute and 500 a day on Free, 60 and 5,000 on Pro, and pooled limits on Business and Enterprise. When Fireflies asks TalkQTE to wait, it waits, even across a restart.',
   };
 }
 
@@ -1077,8 +1075,8 @@ export function firefliesListingToEntryViews(
   const scopeLabel = listing.scope.accessScope.startsWith(
     'allAccessibleMeetings',
   )
-    ? 'Fireflies · AllAccessibleMeetings'
-    : 'Fireflies · OwnedMeetings';
+    ? 'Fireflies · all meetings you can access'
+    : 'Fireflies · meetings you own';
   return listing.entries.map((meta) => ({
     provider: 'fireflies',
     scope: listing.scope,
@@ -1169,25 +1167,25 @@ export function createFictionalIntegrationFixtures(): {
       accessScopeOptions: [
         {
           value: 'ownedMeetings:last30CreationDays',
-          label: 'Owned meetings · Records created in last 30 days',
+          label: 'Meetings you own · last 30 days',
           detail:
             'Scans your owned Fireflies records created in the last 30 days (not meeting dates; old uploads can qualify).',
         },
         {
           value: 'allAccessibleMeetings:last30CreationDays',
-          label: 'All accessible meetings · Records created in last 30 days',
+          label: 'All you can access · last 30 days',
           detail:
             'Scans all account-visible records created in the last 30 days; never implies team-wide access.',
         },
         {
           value: 'ownedMeetings:allAvailableCreationDates',
-          label: 'Owned meetings · All available creation dates',
+          label: 'Meetings you own · all dates',
           detail:
             'Scans all accessible owned Fireflies records without a 30-day creation cutoff.',
         },
         {
           value: 'allAccessibleMeetings:allAvailableCreationDates',
-          label: 'All accessible meetings · All available creation dates',
+          label: 'All you can access · all dates',
           detail:
             'Scans all meetings visible to this account API view; never implies team-wide access.',
         },

@@ -58,7 +58,7 @@ export const GRANOLA_UNACTIVATED_SNAPSHOT: IntegrationProviderSnapshot = {
     'Last 30 days (default initial window; paid plans may offer wider history)',
   transcriptEntitlement: 'planLimited',
   transcriptEntitlementDetail:
-    'Granola Basic MCP excludes transcript tools (personal & public notes and summaries only); paid plans may expose full transcripts. Manual per-session Granola note import remains available in Notebook → Prior context.',
+    'Granola’s free plan shares notes and summaries only; paid plans may include full transcripts. You can still import Granola notes for a session in Notebook → Prior context.',
   autoSyncOptIn: false,
   status: {
     state: 'disconnected',
@@ -79,9 +79,9 @@ export const GRANOLA_UNACTIVATED_SNAPSHOT: IntegrationProviderSnapshot = {
     supportsDetailAndEdit: false,
   },
   rateLimitNote:
-    'Granola MCP averages ~100 requests/min across tools, shared with other connected clients.',
+    'Granola allows about 100 requests a minute, shared with your other connected apps.',
   manualExportNote:
-    'Official Granola manual CSV export covers your own summarized non-deleted notes and transcripts across full history even on Basic (>30 days; emailed within hours, 24h link, 1 export/24h). TalkQTE CSV importer is Designed, not built and cannot yet claim deduplication against MCP sync.',
+    'Granola’s own CSV export covers your full history, even on the free plan (emailed within hours; one export a day). TalkQTE cannot import that file yet.',
 };
 
 export function extractFirefliesVersion(

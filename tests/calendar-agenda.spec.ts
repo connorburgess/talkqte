@@ -809,6 +809,10 @@ test('Calendar week strip uses roving tabindex, scoped Left/Right/Home/End, boun
   );
 
   // Modifier keys (Meta/Alt/Ctrl/Shift + Arrow) must NOT be intercepted.
+  // In macOS WebKit, Meta+ArrowLeft is the browser's own Back shortcut. A
+  // same-URL history entry keeps that Back on this page, so the check stays
+  // about the strip on every platform instead of leaving the app.
+  await page.evaluate(() => history.pushState(null, '', location.href));
   const headingBeforeModifiers = await agenda
     .getByRole('heading', { level: 2 })
     .textContent();

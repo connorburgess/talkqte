@@ -114,9 +114,8 @@ export function FirefliesSummaryRead({
           </p>
           <ul className="ci-list-bullets">
             <li>
-              This meeting only (source rev {view.entry.revision}), from the{' '}
-              {view.scopeDisplayLabel} archive that sync already saved on this
-              computer.
+              Only this meeting, from what sync already saved on this computer (
+              {view.scopeDisplayLabel}).
             </li>
             <li>
               The summary and your local summary edit, if there is one. Not the

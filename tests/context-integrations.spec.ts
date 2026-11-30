@@ -55,7 +55,13 @@ test('unactivated backend clearly labels Designed, not built and disables live c
     page.getByRole('button', { name: 'Delete local Granola archive…' }),
   ).toBeDisabled();
 
-  // Outbound and embedded vendor cues stay explicitly labeled Designed, not built / Unverified
+  // Outbound and embedded vendor cues stay explicitly labeled Designed, not built / Unverified,
+  // folded into one closed disclosure so they never read as settings.
+  const planned = page.locator('details.ci-planned');
+  await expect(planned).not.toHaveAttribute('open', '');
+  await planned
+    .getByText('Planned, not built: sharing cues with Granola and Fireflies')
+    .click();
   await expect(
     page.getByRole('heading', {
       name: 'Outbound Cues & Embedded Vendor Display',
@@ -75,7 +81,7 @@ test('separates Disconnect from Delete local archive and preserves local records
   await openHarness(page, '?activated=true');
 
   const granolaCard = page.locator('article[data-provider="granola"]');
-  await expect(granolaCard).toContainText('2 canonical meetings');
+  await expect(granolaCard).toContainText('2 meetings');
 
   // Disconnect opens inline confirmation explaining local archive is preserved
   await granolaCard.getByRole('button', { name: 'Disconnect…' }).click();
@@ -89,9 +95,9 @@ test('separates Disconnect from Delete local archive and preserves local records
     .getByRole('button', { name: 'Disconnect Granola' })
     .click();
 
-  // Disconnected state STILL retains the 2 local canonical meetings
+  // Disconnected state STILL retains the 2 local meetings
   await expect(granolaCard).toHaveAttribute('data-sync-state', 'disconnected');
-  await expect(granolaCard).toContainText('2 canonical meetings');
+  await expect(granolaCard).toContainText('2 meetings');
 
   // Separate explicit Delete local archive flow removes local records only
   await granolaCard
@@ -107,11 +113,9 @@ test('separates Disconnect from Delete local archive and preserves local records
     .getByRole('button', { name: 'Delete 2 local meetings' })
     .click();
 
-  await expect(granolaCard).toContainText('0 canonical meetings');
+  await expect(granolaCard).toContainText('0 meetings');
   // Library now lists only the 2 Fireflies records
-  await expect(
-    page.getByText('Showing 2 of 2 canonical meetings.'),
-  ).toBeVisible();
+  await expect(page.getByText('Showing 2 of 2 meetings.')).toBeVisible();
 });
 
 test('displays rate-limit backoff, fetching stoppable progress, failed offline, and reconnectRequired states', async ({
@@ -159,9 +163,7 @@ test('dated searchable library deduplicates components, keeps Fireflies creation
     .getByRole('checkbox', { name: /Include unknown meeting dates/i })
     .uncheck();
   await expect(list.getByRole('listitem')).toHaveCount(2);
-  await expect(
-    page.getByText('Showing 2 of 4 canonical meetings.'),
-  ).toBeVisible();
+  await expect(page.getByText('Showing 2 of 4 meetings.')).toBeVisible();
 
   // Re-check unknown dates and inspect Fireflies structured JSON decoding
   await page
@@ -382,7 +384,7 @@ test('maps PR503 Fireflies 7-command host DTO honestly with restart-paused key s
 
   const firefliesCard = page.locator('article[data-provider="fireflies"]');
   await expect(firefliesCard).toContainText(
-    'Saved key present — paused after restart (zero credential reads)',
+    'Paused after restart. Reconnect to resume.',
   );
   await expect(firefliesCard).toContainText(
     'Persisted provider retry deadline retained',
