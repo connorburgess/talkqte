@@ -72,10 +72,18 @@ test('the environment wins over the local file and values are never reported', (
       ['local file', true],
     ],
   );
-  const lines = describeReport(report).join('\n');
-  assert.ok(!lines.includes(GOOGLE));
-  assert.ok(!lines.includes(MICROSOFT));
-  assert.match(lines, /Google Calendar sign-in: configured/);
+  // The log lines are exactly these: they name the variable and its source,
+  // never the value.
+  assert.deepEqual(describeReport(report), [
+    `Google Calendar sign-in: configured (${G} from environment)`,
+    `Microsoft Outlook sign-in: configured (${M} from local file)`,
+  ]);
+  assert.deepEqual(Object.keys(report[0]).sort(), [
+    'configured',
+    'name',
+    'provider',
+    'source',
+  ]);
 });
 
 test('a malformed local value is not passed to the build', () => {
