@@ -6,6 +6,7 @@ use crate::cue_evaluator::{Action, Decision, Failure, Provenance, Request, Sourc
 mod outcomes;
 pub use outcomes::CueOutcomes;
 mod conflict_wording;
+mod echo_overlap;
 mod permission;
 mod projection;
 mod question_repeat;
