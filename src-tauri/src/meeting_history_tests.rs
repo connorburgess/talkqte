@@ -60,6 +60,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         meeting_notes_edit: None,
         meeting_notes_original_retained: false,
         meeting_notes_generation: None,
+        ended_automatically: None,
     }
 }
 

@@ -176,15 +176,41 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 can_auto_start,
                 std::time::Instant::now(),
             );
-            if observation.prompt_changed || observation.call_end_changed {
+            // The backstop: speech, counted in lines from either source,
+            // withdraws the prompt; long quiet raises it; an unanswered
+            // prompt in a still-quiet session stops and saves.
+            let speech = match live_session {
+                Some(session) => {
+                    let lines = runtime.engine.lines_heard();
+                    runtime
+                        .call_prompt
+                        .observe_speech(session, lines, std::time::Instant::now())
+                }
+                None => Default::default(),
+            };
+            if speech.auto_save {
+                runtime.engine.note_ended_automatically(&format!(
+                    "TalkQTE stopped and saved this meeting by itself: no one was heard for at least {} minutes and the Call ended prompt was not answered.",
+                    crate::call_prompt::NO_SPEECH_PROMPT.as_secs() / 60
+                ));
+            }
+            if observation.prompt_changed || observation.call_end_changed || speech.changed {
                 changed(&app, &mut runtime);
             }
             let auto_start = observation.auto_start;
-            let should_refresh =
-                observation.prompt_changed || observation.call_end_changed || auto_start.is_some();
+            let should_refresh = observation.prompt_changed
+                || observation.call_end_changed
+                || speech.changed
+                || auto_start.is_some();
             drop(runtime);
             if should_refresh {
                 crate::companion::refresh(&app);
+            }
+            if speech.auto_save {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::stop_and_save_live_session(app).await;
+                });
             }
             if auto_start.is_some() {
                 let app = app.clone();

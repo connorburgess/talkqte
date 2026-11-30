@@ -36,11 +36,11 @@ async function liveWithProcessor(page: Page) {
   return {
     panel,
     review,
-    disable: panel.getByRole('button', { name: 'Turn off processing' }),
+    disable: panel.getByRole('button', { name: 'Turn off cues' }),
   };
 }
 
-test('keyboard Turn off processing moves focus to Review processing and leaves capture on', async ({
+test('keyboard Turn off cues moves focus to Review processing and leaves capture on', async ({
   page,
 }) => {
   const { review, disable } = await liveWithProcessor(page);
@@ -57,7 +57,7 @@ test('keyboard Turn off processing moves focus to Review processing and leaves c
   ).toBeVisible();
 });
 
-test('a delayed Turn off processing does not take focus back from another control', async ({
+test('a delayed Turn off cues does not take focus back from another control', async ({
   page,
 }) => {
   const { review, disable } = await liveWithProcessor(page);

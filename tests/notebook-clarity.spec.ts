@@ -105,7 +105,7 @@ for (const width of [390, 1320]) {
       panel.getByRole('button', { name: 'Pause cues', exact: true }),
     ).toBeEnabled();
     await expect(
-      panel.getByRole('button', { name: 'Turn off processing', exact: true }),
+      panel.getByRole('button', { name: 'Turn off cues', exact: true }),
     ).toBeEnabled();
     await expect(
       page.getByRole('button', { name: 'Stop live session', exact: true }),
@@ -121,9 +121,11 @@ for (const width of [390, 1320]) {
     await expect(approved).toContainText(
       'Anthropic (your API key) · Hosted by Anthropic (api.anthropic.com)',
     );
-    await expect(approved).toContainText('Pause cues stops cue requests only');
     await expect(approved).toContainText(
-      'Pause and Turn off processing leave the microphone on until Stop.',
+      "Pause cues and Turn off cues stop cue requests only: the session's audio still goes to Deepgram and is billed to your account until you stop the live session.",
+    );
+    await expect(approved).toContainText(
+      'Pause and Turn off cues leave the microphone and transcript on until Stop.',
     );
 
     // Paused state hides duplicate cue footnote while keeping Resume/Stop clear.

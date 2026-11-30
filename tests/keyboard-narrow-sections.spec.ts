@@ -160,10 +160,10 @@ test('processing is reviewed, enabled, paused, resumed and disabled from the key
 
   const pause = panel.getByRole('button', { name: 'Pause cues', exact: true });
   const resume = panel.getByRole('button', { name: 'Resume cues' });
-  const disable = panel.getByRole('button', { name: 'Turn off processing' });
+  const disable = panel.getByRole('button', { name: 'Turn off cues' });
   for (const [control, name] of [
     [pause, 'Pause cues'],
-    [disable, 'Turn off processing'],
+    [disable, 'Turn off cues'],
   ] as const)
     await expectToFit(control, name);
   await expectNoSidewaysScroll(page);

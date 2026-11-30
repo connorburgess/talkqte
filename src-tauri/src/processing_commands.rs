@@ -248,7 +248,9 @@ pub(crate) fn turn_off_processing(
     app: tauri::AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<(), Error> {
-    if !matches!(window.label(), "main" | "cue") {
+    // Turning cues off is a notebook control; the dock offers Pause only.
+    // It ends the cue grant, never the session's transcription.
+    if window.label() != "main" {
         return Err(Error::Unavailable);
     }
     let mut runtime = state.0.lock().map_err(|_| Error::Unavailable)?;

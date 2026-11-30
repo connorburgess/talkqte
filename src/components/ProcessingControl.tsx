@@ -686,14 +686,15 @@ export function ProcessingControl({
           {compactOwnKeyDetails &&
             isOwnKeyProcessor(snapshot?.processor?.id) && (
               <p className="processing-muted" id="own-key-pause-help">
-                Pause cues stops cue requests only: the session&apos;s audio
-                still goes to {transcriptionServiceName} and is billed to your
-                account. Turn off processing or Stop ends that.
+                Pause cues and Turn off cues stop cue requests only: the
+                session&apos;s audio still goes to {transcriptionServiceName}{' '}
+                and is billed to your account until you stop the live session.
               </p>
             )}
           {compactOwnKeyDetails && (
             <p className="processing-muted">
-              Pause and Turn off processing leave the microphone on until Stop.
+              Pause and Turn off cues leave the microphone and transcript on
+              until Stop.
               {status &&
                 ' Use Stop live session above to release the microphone.'}
             </p>
@@ -747,7 +748,7 @@ export function ProcessingControl({
               void act('disable', () => processingApi.disable(snapshot!));
             }}
           >
-            Turn off processing
+            Turn off cues
           </button>
         )}
         {!status && (microphone !== 'off' || startup !== 'idle') && (
@@ -780,14 +781,15 @@ export function ProcessingControl({
         !compactOwnKeyDetails &&
         isOwnKeyProcessor(snapshot?.processor?.id) && (
           <p className="processing-muted" id="own-key-pause-help">
-            Pause cues stops cue requests only: the session&apos;s audio still
-            goes to {transcriptionServiceName} and is billed to your account.
-            Turn off processing or Stop ends that.
+            Pause cues and Turn off cues stop cue requests only: the
+            session&apos;s audio still goes to {transcriptionServiceName} and is
+            billed to your account until you stop the live session.
           </p>
         )}
       {approved && !compactOwnKeyDetails && (
         <p className="processing-muted">
-          Pause and Turn off processing leave the microphone on until Stop.
+          Pause and Turn off cues leave the microphone and transcript on until
+          Stop.
           {status && ' Use Stop live session above to release the microphone.'}
         </p>
       )}

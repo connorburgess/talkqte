@@ -10,7 +10,7 @@ The task is to understand what would process the conversation, choose its source
 
 With a registered evaluator, the existing permission surface can review new speech alone or explicitly selected recent speech and prior notes. Confirmation names the processor/model, location, policy, and each selected note's source and date. Approval sends only the opaque native review ID; Pause/Resume and Disable use the originating session and scope revision. A changed source or session invalidates the review. A failed approval returns to source review because native IDs are single-use; retrying does not reuse a possibly consumed ID.
 
-The notebook keeps one capture panel and one native status subscription. **Stop live session** remains callable while review, approval or Pause is pending, including in Settings. Pause and Disable leave capture on; Stop ends capture and revokes processing through its separate native authority. An acknowledgement alone never means the microphone is off. Source changes do not move keyboard focus out of another Settings field. Status failure blocks permission changes and provides one shared refresh control; mutations are never retried automatically.
+The notebook keeps one capture panel and one native status subscription. **Stop live session** remains callable while review, approval or Pause is pending, including in Settings. Pause and **Turn off cues** leave capture and transcription on (turning cues off ends the cue grant, never the session's transcription consent); **Stop live session** asks first, in place (**End this meeting?** with **Keep the meeting going**, which has focus, and **End and save**, which keeps the meeting whatever the after-session setting says), then ends capture and revokes processing through its separate native authority (`stop_capture` with `save`). Only the notebook may call it; the dock's capability has no Stop and no Turn off. An acknowledgement alone never means the microphone is off. Source changes do not move keyboard focus out of another Settings field. Status failure blocks permission changes and provides one shared refresh control; mutations are never retried automatically.
 
 A configured evaluator uses its native-supplied processing disclosure rather than the phrase-only transcript privacy copy. A concrete hosted adapter still requires review of its complete data path and retention policy before activation. No adapter, network/model request or account access was used for this acceptance.
 
@@ -32,10 +32,10 @@ The nine existing notebook capture scenarios also pass both browsers. The full l
 
 Rendered comparison uses only fictional content, with reduced motion:
 
-| Surface | Before at `a5c3aa6` | Current |
-| --- | --- | --- |
+| Surface             | Before at `a5c3aa6`                                         | Current                                                             |
+| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
 | Desktop, 1320 × 880 | [Live notebook](assets/notebook-processing-before-1320.png) | [Unavailable processing](assets/notebook-processing-after-1320.png) |
-| Narrow, 390 × 844 | [Live notebook](assets/notebook-processing-before-390.png) | [Unavailable processing](assets/notebook-processing-after-390.png) |
+| Narrow, 390 × 844   | [Live notebook](assets/notebook-processing-before-390.png)  | [Unavailable processing](assets/notebook-processing-after-390.png)  |
 
 [Desktop review](assets/notebook-processing-review-1320.png) and [narrow review](assets/notebook-processing-review-390.png) show a **fictional** hosted evaluator in the actual notebook. It is not available in the app. Body text is 16px, review actions are 48px, source and policy text wrap without horizontal overflow, and the source design scan reports no findings. Capture and permission panels use separate spacing and one capture action. The live breadcrumb now identifies the live session rather than the demo.
 

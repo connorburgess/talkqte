@@ -788,7 +788,11 @@ mod tests {
             Mode::for_snapshot(&snapshot, MicrophoneStatus::Listening),
             Mode::Compact
         );
-        snapshot.call_end_prompt = Some(crate::call_prompt::CallEndPrompt { id: 1 });
+        snapshot.call_end_prompt = Some(crate::call_prompt::CallEndPrompt {
+            id: 1,
+            reason: crate::call_prompt::CallEndReason::CallEnded,
+            auto_save_minutes: 10,
+        });
         assert_eq!(
             Mode::for_snapshot(&snapshot, MicrophoneStatus::Listening),
             Mode::Question

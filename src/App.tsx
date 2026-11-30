@@ -7,7 +7,6 @@ import {
   Calendar,
   ChevronRight,
   Cloud,
-  CloudOff,
   CloudUpload,
   CornerUpLeft,
   EyeOff,
@@ -82,6 +81,7 @@ import {
   type DictationTarget,
 } from './lib/dictation';
 import { useCaptureControl } from './lib/useCaptureControl';
+import { EndSessionControl } from './components/EndSessionControl';
 import {
   keysStatus,
   transcriptionProvider,
@@ -248,7 +248,9 @@ function FloatingQuestion() {
   const audioSent =
     !!cloud &&
     !cloud.stopped &&
-    (state?.model === 'on' || state?.model === 'sending');
+    (!!cloud.audioApproved ||
+      state?.model === 'on' ||
+      state?.model === 'sending');
   const cloudNote = !cloud
     ? null
     : cloud.stopped
@@ -268,9 +270,11 @@ function FloatingQuestion() {
             ? audioSent
               ? `Mic on · to ${cloud.provider} and ${modelProvider}`
               : `Mic on · lines go to ${modelProvider}`
-            : cloudNote
-              ? `Mic on · ${cloudNote}`
-              : 'Mic on'
+            : audioSent
+              ? `Mic on · audio to ${cloud.provider}`
+              : cloudNote
+                ? `Mic on · ${cloudNote}`
+                : 'Mic on'
         : state.sourceSession
           ? state.cuesPaused
             ? audioSent
@@ -280,9 +284,11 @@ function FloatingQuestion() {
               ? audioSent
                 ? `App audio · to ${cloud.provider} and ${modelProvider}`
                 : `App audio · lines go to ${modelProvider}`
-              : cloudNote
-                ? `App audio · ${cloudNote}`
-                : 'App audio'
+              : audioSent
+                ? `App audio · audio to ${cloud.provider}`
+                : cloudNote
+                  ? `App audio · ${cloudNote}`
+                  : 'App audio'
           : microphoneLabel(mic)
       : microphoneControl
         ? microphone.stopPending && mic?.status !== 'stopping'
@@ -354,6 +360,10 @@ function FloatingQuestion() {
     <main className="floating-surface" aria-label="Meeting companion">
       {/* The window's title for heading navigation; the bar shows none. */}
       <h1 className="visually-hidden">TalkQTE companion</h1>
+      {/* Pause's description, outside the bar so the bar reads as before. */}
+      <p id="companion-session-help" hidden>
+        Transcription continues until you stop the live session in the notebook.
+      </p>
       <div
         className={`companion-shell${edge === 'bottom' ? ' is-bottom' : ''}`}
       >
@@ -413,7 +423,9 @@ function FloatingQuestion() {
                             modelProvider,
                             state.modelLab,
                           )
-                        : 'Cues off: sending stopped.'
+                        : audioSent
+                          ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
+                          : `Cues off: no lines go to ${modelProvider}.`
                     }
                     data-tauri-drag-region
                   >
@@ -426,7 +438,9 @@ function FloatingQuestion() {
                             modelProvider,
                             state.modelLab,
                           )
-                        : 'sending stopped.'}
+                        : audioSent
+                          ? `no lines go to ${modelProvider}; transcription continues.`
+                          : `no lines go to ${modelProvider}.`}
                     </span>
                   </strong>
                 )}
@@ -493,6 +507,7 @@ function FloatingQuestion() {
                           ? 'Pause cues; application audio and transcript continue'
                           : 'Pause cues; microphone and transcript continue'
                     }
+                    aria-describedby="companion-session-help"
                     disabled={busy}
                     onClick={() =>
                       void run(() =>
@@ -508,41 +523,10 @@ function FloatingQuestion() {
                       <Pause size={16} aria-hidden="true" />
                     )}
                   </button>
-                  {(state.model === 'on' || state.model === 'sending') && (
-                    <button
-                      className="companion-control"
-                      aria-label="Turn off processing"
-                      title="Turn off processing; stops sending audio and lines"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() => bridge.command('turn_off_processing'))
-                      }
-                    >
-                      <CloudOff size={16} aria-hidden="true" />
-                    </button>
-                  )}
-                  {state.autoStarted && (
-                    <span className="companion-auto-sep" aria-hidden="true">
-                      ·
-                    </span>
-                  )}
-                  <button
-                    className={`companion-control${
-                      state.autoStarted ? ' companion-stop-label' : ''
-                    }`}
-                    aria-label="Stop live session"
-                    title="Stop live session"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(() => bridge.command('stop_live_session'))
-                    }
-                  >
-                    {state.autoStarted ? (
-                      <span>Stop</span>
-                    ) : (
-                      <Square size={14} aria-hidden="true" />
-                    )}
-                  </button>
+                  {/* Nothing in the dock ends the session or its
+                      transcription: Stop and Turn off cues live in the
+                      notebook, behind a confirmation for Stop. The one
+                      exception is the Call ended prompt below. */}
                 </>
               ) : microphoneControl ? (
                 <button
@@ -585,7 +569,7 @@ function FloatingQuestion() {
                   type="button"
                   className="companion-control"
                   aria-label="Transcript and Ask"
-                  title="Open transcript and Ask in notebook"
+                  title="Open the notebook: transcript, Ask, and Stop live session"
                   disabled={busy}
                   onClick={() => void run(() => openMeetingPanel('transcript'))}
                 >
@@ -834,6 +818,16 @@ function Notebook() {
   const rememberStop = useCallback((node: HTMLButtonElement | null) => {
     if (!node && stopButton.current === document.activeElement)
       restoreStartFocus.current = true;
+    // Cancel start had focus when the session went live: Stop takes it over,
+    // so the keyboard stays where it was.
+    if (
+      node &&
+      restoreStartFocus.current &&
+      document.activeElement === document.body
+    ) {
+      restoreStartFocus.current = false;
+      node.focus();
+    }
     stopButton.current = node;
   }, []);
   const preparing =
@@ -1426,6 +1420,7 @@ function Notebook() {
   // The menu bar's Start session…: the notebook with its ordinary start in
   // reach. Nothing is chosen, listed or started.
   const [startRequested, setStartRequested] = useState(0);
+  const [stopRequested, setStopRequested] = useState(0);
   useEffect(() => {
     if (!bridge.desktop) return;
     let disposed = false;
@@ -1441,6 +1436,11 @@ function Notebook() {
     sub('menu-bar:start-session', () => {
       setView('notebook');
       setStartRequested((count) => count + 1);
+    });
+    // The menu bar's Stop session… asks here; it never ends in one click.
+    sub('menu-bar:stop-session', () => {
+      setView('notebook');
+      setStopRequested((count) => count + 1);
     });
     sub('meeting-history:changed', () => {
       setHistoryRevision((count) => count + 1);
@@ -2431,15 +2431,13 @@ function Notebook() {
               {cancelling ? 'Cancelling…' : 'Cancel start'}
             </button>
           ) : live || finishing ? (
-            <button
-              ref={rememberStop}
-              className="secondary-button"
+            <EndSessionControl
+              stopRef={rememberStop}
               disabled={capture.busy || !capture.state}
-              onClick={() => void capture.stop()}
-            >
-              <Square size={14} />
-              Stop live session
-            </button>
+              history={sessionHistory?.availability ?? null}
+              confirmRequest={stopRequested}
+              onEnd={() => void capture.stop({ save: true })}
+            />
           ) : undefined;
           const showProcessingPanel =
             bridge.desktop &&
