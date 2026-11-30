@@ -2669,6 +2669,7 @@ pub fn run() {
             provider_key_commands::provider_preferences,
             provider_key_commands::set_cue_provider,
             provider_key_commands::set_cue_model_override,
+            provider_key_commands::set_cue_running_list,
             provider_key_commands::set_notes_model_override,
             provider_key_commands::transcription_language,
             provider_key_commands::set_transcription_language,

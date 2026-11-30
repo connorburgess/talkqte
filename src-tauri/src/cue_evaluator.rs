@@ -95,6 +95,11 @@ pub struct Request {
     user_name: Option<String>,
     #[serde(skip_serializing_if = "SessionMode::is_meeting")]
     session_mode: SessionMode,
+    /// Set only when the reviewed configuration has the optional running
+    /// list on; sent as `"runningList":true`, which chooses the stricter
+    /// reminder rule. Off sends nothing and changes nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    running_list: bool,
     earlier_cues: Vec<EarlierCue>,
     // Bytes of source text, ids and metadata, so the listener's name and
     // earlier cues are counted within the same aggregate limit.
@@ -210,6 +215,7 @@ impl Request {
             existing_cue,
             user_name: None,
             session_mode: SessionMode::Meeting,
+            running_list: false,
             earlier_cues: Vec::new(),
             bytes,
         };
@@ -245,6 +251,16 @@ impl Request {
         self.user_name = user_name;
         self.earlier_cues = earlier_cues;
         Ok(self)
+    }
+
+    /// Marks a request built with the optional running list on.
+    pub fn with_running_list(mut self, on: bool) -> Self {
+        self.running_list = on;
+        self
+    }
+
+    pub fn running_list(&self) -> bool {
+        self.running_list
     }
 
     pub fn with_session_mode(mut self, mode: SessionMode) -> Result<Self, Failure> {
@@ -329,6 +345,9 @@ impl Request {
         }
         if self.session_mode == SessionMode::Interview {
             text += ",\"sessionMode\":\"interview\"";
+        }
+        if self.running_list {
+            text += ",\"runningList\":true";
         }
         text.push('}');
         Ok(text)

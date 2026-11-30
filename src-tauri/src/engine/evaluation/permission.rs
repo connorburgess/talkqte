@@ -27,6 +27,9 @@ impl ProcessorDisclosure {
     }
 }
 
+/// What the review adds when the running list is on.
+pub(crate) const RUNNING_LIST_DISCLOSURE: &str = " Running list on: each request also sends up to 8 earlier lines of this session that state a date, commitment, decision or number, picked in the app by fixed word rules.";
+
 fn valid_label(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.len() <= limit && !value.chars().any(char::is_control)
 }
@@ -53,6 +56,9 @@ pub struct ProcessorConfiguration {
     pub(super) audio_destination: Option<String>,
     /// Opt-in transcript-only projection, bound to this reviewed configuration.
     pub(super) bounded_history: bool,
+    /// Opt-in running list of older qualifying session lines, bound to this
+    /// reviewed configuration and named in its disclosure.
+    pub(super) running_list: bool,
 }
 
 impl ProcessorConfiguration {
@@ -84,6 +90,7 @@ impl ProcessorConfiguration {
             required_note_count: None,
             audio_destination: None,
             bounded_history: false,
+            running_list: false,
         })
     }
 
@@ -114,6 +121,9 @@ impl ProcessorConfiguration {
     /// existing grants/reviews cannot authorize it. Default-off explicit API lab
     /// selection requires expanded session review.
     pub fn with_bounded_transcript_history(mut self) -> Result<Self, ProcessingError> {
+        if self.running_list {
+            return Err(ProcessingError::InvalidScope);
+        }
         const DISCLOSURE: &str = " Transcript context: up to 24 segments from the last 90 seconds, subject to a 16384-byte serialized input limit and the approved speech scope. Visible cue evidence may be older. No prior notes.";
         if !self.bounded_history {
             self.disclosure.data_policy.push_str(DISCLOSURE);
@@ -123,6 +133,28 @@ impl ProcessorConfiguration {
         }
         self.bounded_history = true;
         self.accepts_notes = false;
+        Ok(self)
+    }
+
+    /// Opt into the running list: each request may also carry up to eight
+    /// older lines from this session that state a date, a commitment, a
+    /// decision or a numeric constraint, chosen by fixed phrase rules with no
+    /// model call. This changes the complete reviewed configuration and its
+    /// disclosure, so no existing grant or review can authorize it. Not
+    /// combined with bounded history.
+    pub fn with_running_list(mut self) -> Result<Self, ProcessingError> {
+        if self.bounded_history {
+            return Err(ProcessingError::InvalidScope);
+        }
+        if !self.running_list {
+            self.disclosure
+                .data_policy
+                .push_str(RUNNING_LIST_DISCLOSURE);
+        }
+        if !valid_label(&self.disclosure.data_policy, 2_048) {
+            return Err(ProcessingError::InvalidScope);
+        }
+        self.running_list = true;
         Ok(self)
     }
 
@@ -380,7 +412,7 @@ impl Engine {
     ) -> Result<(), ProcessingError> {
         // Existing launch settings acknowledge only the current fresh slice.
         // History requires an explicit review; no old setting can widen it.
-        if by_setting && review.processor.bounded_history {
+        if by_setting && (review.processor.bounded_history || review.processor.running_list) {
             return Err(ProcessingError::InvalidScope);
         }
         if self.model_calls_exhausted() {

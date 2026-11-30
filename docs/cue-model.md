@@ -51,7 +51,7 @@ It has the same shape as the lab's app-style request (`buildPrompt` in `scripts/
 }
 ```
 
-- **`events`:** the newest six fresh transcript lines, plus any older lines the cue on screen cites. Every line carries the one label "Speaker", as live transcripts do today.
+- **`events`:** the newest six fresh transcript lines, plus any older lines the cue on screen cites. Every line carries the one label "Speaker", as live transcripts do today. With the optional running list on (off by default; part of the reviewed configuration), `events` also holds up to 8 older lines of the session that state a date, a commitment, a decision or a numeric constraint, picked by fixed word rules, within 16,384 serialized bytes and in time order. Such a request also carries `"runningList": true`, which chooses a fixed prompt variant with the stricter reminder rule. A cue still needs one cited line under 18 seconds old. See [the running list](own-key-cues.md#optional-running-list-off-by-default) for what it sends, the review wording and the lab evidence.
 - **`existingCue`:** the cue on screen, or `null`.
 - **`userName`:** the listener's session name, only when Settings has one.
 - **`earlierCues`:** up to four cues this session has shown, oldest first, each with how it ended (`resolved`, `withdrawn` or `expired`). A cue the person dismissed is listed as `expired`. Each also lists the lines it cited when shown (`sourceIds`, one to four), which may have left the window. The field is present only when there is something to list. A cue decided but never shown is not listed.
@@ -139,7 +139,7 @@ The wording above is what the notebook shows. The companion shows "Cues off", wi
 **Nothing is sent until the person turns the connection on.** It is off at every start and lasts only for the session, except for the explicit [development launch consent](real-app-lab.md#model-connection-without-clicks) in debug builds with both development features. That setting approves conversation only, with no notes, and these builds enforce a session-wide call cap (default 100). Turning it on shows a review screen stating where lines go, what is sent and when:
 
 - **Where:** to Anthropic, through the Claude Code CLI on this Mac, using the person's own signed-in Claude subscription and its usage allowance.
-- **What:** the request above. That is up to six recent transcript lines and the lines the cue on screen cites, the cue on screen, up to four earlier cue texts with how each ended, and the session name if one is set.
+- **What:** the request above. That is up to six recent transcript lines and the lines the cue on screen cites (plus, only with the optional running list on, up to 8 older lines of the session), the cue on screen, up to four earlier cue texts with how each ended, and the session name if one is set.
 - **When:** after a new transcript line, at most once every two seconds, one request at a time, until the session stops, the person turns the connection off, or a failure stops it.
 
 **Never sent:**

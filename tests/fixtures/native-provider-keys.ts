@@ -70,6 +70,7 @@ export const commands = [
   'provider_preferences',
   'set_cue_provider',
   'set_cue_model_override',
+  'set_cue_running_list',
   'set_notes_model_override',
 ];
 let sttProvider: 'deepgram' | 'elevenlabs' = 'deepgram';
@@ -81,6 +82,7 @@ let cueProvider: CueProvider = 'anthropic';
 let cueModelOverride: string | null = null;
 let anthropicNotesModel = 'claude-opus-5-5';
 let notesModelOverride: string | null = null;
+let cueRunningList = false;
 
 export function currentPreferences(): ProviderPreferences {
   const effectiveCueModel = cueModelOverride ?? defaultCueModel(cueProvider);
@@ -102,6 +104,7 @@ export function currentPreferences(): ProviderPreferences {
     effectiveCueCustom: !isCuratedCue,
     effectiveNotesModel,
     effectiveNotesCustom: !isCuratedNotes,
+    cueRunningList,
   };
 }
 
@@ -381,6 +384,14 @@ async function answer(name: string, args?: Record<string, string>) {
           'Change the cue model when no live session is running.',
         );
       cueModelOverride = validateModelId(args?.model ?? '');
+      return currentPreferences();
+    }
+    case 'set_cue_running_list': {
+      if (sessionRunning)
+        throw new Error(
+          'Change the running list when no live session is running.',
+        );
+      cueRunningList = (args?.on as unknown) === true;
       return currentPreferences();
     }
     case 'set_notes_model_override': {

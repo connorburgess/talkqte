@@ -144,7 +144,18 @@ fn authored_quality_cases_flow_through_the_current_request_and_lifecycle() {
     ))
     .unwrap();
     for case in cases["cases"].as_array().unwrap() {
-        let mut h = if case["history"] == true {
+        let mut h = if case["runningList"] == true {
+            let mut h = Harness::unapproved(
+                fictional_processor().with_running_list().unwrap(),
+                Duration::from_secs(5),
+            );
+            let review = h
+                .engine
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            h.engine.approve_processing(review).unwrap();
+            h
+        } else if case["history"] == true {
             let mut h = Harness::unapproved(
                 fictional_processor()
                     .with_bounded_transcript_history()
