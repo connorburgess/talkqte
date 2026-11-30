@@ -108,6 +108,25 @@ pub struct Settings {
     /// (confirmation still required). Off until turned on. No reader exists
     /// yet, so in this build it has no effect and no control.
     pub meet_speaker_names: bool,
+    /// Where the person last dragged the companion, as the window's top-left
+    /// corner in physical pixels; `None` follows `companion_position`. The
+    /// window is pulled back onto the display when it is restored.
+    pub companion_dragged: Option<(i32, i32)>,
+}
+
+/// The largest coordinate a saved companion position may hold; anything
+/// beyond it is ignored as damaged.
+const MAX_COMPANION_COORDINATE: i64 = 100_000;
+
+fn companion_dragged(value: Option<&Value>) -> Option<(i32, i32)> {
+    let pair = value?.as_array()?;
+    if pair.len() != 2 {
+        return None;
+    }
+    let x = pair[0].as_i64()?;
+    let y = pair[1].as_i64()?;
+    let valid = |n: i64| (-MAX_COMPANION_COORDINATE..=MAX_COMPANION_COORDINATE).contains(&n);
+    (valid(x) && valid(y)).then(|| (x as i32, y as i32))
 }
 
 /// Notebook panel sizes. `None` follows the window's width.
@@ -145,6 +164,7 @@ impl Default for Settings {
             check_for_updates_at_launch: true,
             auto_prior_context: true,
             meet_speaker_names: false,
+            companion_dragged: None,
         }
     }
 }
@@ -282,6 +302,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         ),
         auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
         meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
+        companion_dragged: companion_dragged(object.get("companionDragged")),
     }
 }
 
@@ -298,6 +319,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "cueRunningList": settings.cue_running_list,
         "questionSize": settings.question_size,
         "companionPosition": settings.companion_position,
+        "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
         "sensitivity": settings.sensitivity,
         "floatingWindow": settings.overlay_enabled,
         "panels": settings.panels,
@@ -625,6 +647,7 @@ mod tests {
             check_for_updates_at_launch: false,
             auto_prior_context: false,
             meet_speaker_names: true,
+            companion_dragged: Some((1_180, 640)),
         }
     }
 
@@ -703,6 +726,7 @@ mod tests {
                 "calendarSelectedIds",
                 "callPrompt",
                 "checkForUpdatesAtLaunch",
+                "companionDragged",
                 "companionPosition",
                 "cueModelOverride",
                 "cueProvider",
@@ -975,5 +999,28 @@ mod tests {
         };
         assert!(parse(&render(&on)).meet_speaker_names);
         assert!(!parse(br#"{"version": 1, "meetSpeakerNames": "yes"}"#).meet_speaker_names);
+    }
+
+    #[test]
+    fn a_dragged_companion_position_round_trips_and_damage_is_ignored() {
+        assert_eq!(Settings::default().companion_dragged, None);
+        let dragged = Settings {
+            companion_dragged: Some((-1_440, 320)),
+            ..Default::default()
+        };
+        assert_eq!(
+            parse(&render(&dragged)).companion_dragged,
+            Some((-1_440, 320))
+        );
+        for bad in [
+            &br#"{"version": 1, "companionDragged": [1]}"#[..],
+            br#"{"version": 1, "companionDragged": [1, 2, 3]}"#,
+            br#"{"version": 1, "companionDragged": ["1", 2]}"#,
+            br#"{"version": 1, "companionDragged": [1.5, 2]}"#,
+            br#"{"version": 1, "companionDragged": [100001, 2]}"#,
+            br#"{"version": 1, "companionDragged": {"x": 1, "y": 2}}"#,
+        ] {
+            assert_eq!(parse(bad).companion_dragged, None, "{:?}", bad);
+        }
     }
 }

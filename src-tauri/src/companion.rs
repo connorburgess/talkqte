@@ -201,8 +201,11 @@ pub struct Placement {
     /// The mode and frame last applied to the window.
     applied: Option<(Mode, Option<Frame>)>,
     /// The top-left corner the person dragged the window to, in physical
-    /// pixels, until a Settings preset replaces it. Session only.
+    /// pixels, until a Settings preset replaces it. Saved in the settings
+    /// file shortly after the drag ends, and restored at launch.
     dragged: Option<(i32, i32)>,
+    /// Counts drags, so only the last of a burst of moves is saved.
+    drag_saves: u64,
     /// The position our own move will end at, and when it was requested.
     /// Moved events until then are the window settling (a resize moves the
     /// top-left corner first, then the move lands), not a drag; after
@@ -276,19 +279,59 @@ impl Placement {
     }
 }
 
+/// How long the window must stay put after a drag before its position is
+/// saved, so a drag writes the settings file once, not on every move.
+const DRAG_SAVE_MS: u64 = 600;
+
 /// The companion window reported a new position. One the app did not ask
-/// for is a drag by the person, and is kept from then on.
+/// for is a drag by the person, and is kept from then on, and saved once the
+/// window has stayed put for `DRAG_SAVE_MS`.
 pub fn moved(app: &tauri::AppHandle, position: (i32, i32)) {
+    let save = {
+        let Ok(mut placement) = app.state::<WindowState>().0.lock() else {
+            return;
+        };
+        if !placement.note_move(position, Instant::now()) {
+            return;
+        }
+        placement.drag_saves = placement.drag_saves.wrapping_add(1);
+        placement.drag_saves
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(DRAG_SAVE_MS));
+        let latest = app
+            .state::<WindowState>()
+            .0
+            .lock()
+            .ok()
+            .filter(|placement| placement.drag_saves == save)
+            .and_then(|placement| placement.dragged);
+        if let Some(position) = latest {
+            crate::settings_commands::record(&app, |settings| {
+                settings.companion_dragged = Some(position);
+            });
+        }
+    });
+}
+
+/// The saved dragged position, at launch. The frame pulls it back onto the
+/// display if that display is gone or smaller.
+pub fn restore_drag(app: &tauri::AppHandle, position: Option<(i32, i32)>) {
     if let Ok(mut placement) = app.state::<WindowState>().0.lock() {
-        placement.note_move(position, Instant::now());
+        placement.dragged = position;
+        placement.applied = None;
     }
 }
 
-/// A Settings preset was chosen: forget the dragged position.
+/// Forget the dragged position for this launch. The settings file is left
+/// to the caller: a reset deletes it, a preset choice saves over it.
 pub fn reset_drag(app: &tauri::AppHandle) {
     if let Ok(mut placement) = app.state::<WindowState>().0.lock() {
         placement.dragged = None;
         placement.applied = None;
+        // A save still waiting from a drag must not bring it back.
+        placement.drag_saves = placement.drag_saves.wrapping_add(1);
     }
 }
 
@@ -998,6 +1041,7 @@ mod tests {
         let mut placement = Placement {
             applied: Some((Mode::Question, Some(frame))),
             dragged: None,
+            drag_saves: 0,
             expected: Some(((1160, 640), start)),
             leaving: None,
         };

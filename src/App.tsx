@@ -4479,8 +4479,10 @@ function Notebook() {
                   <h2>Companion position</h2>
                   <p>
                     Where the floating companion sits on the notebook’s display.
-                    Dragging moves it for this session; your selection here is
-                    saved. No camera access or video changes.
+                    Drag it by its bar to move it anywhere; TalkQTE remembers
+                    where you put it, also after a restart, and keeps it on
+                    screen. Move back here returns it to this position. No
+                    camera access or video changes.
                     {!bridge.desktop && ' Applies in the desktop app.'}
                   </p>
                 </div>
