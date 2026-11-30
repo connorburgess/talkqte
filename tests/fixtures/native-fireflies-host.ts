@@ -21,6 +21,12 @@ declare global {
   interface Window {
     firefliesHostTest?: {
       calls: () => FirefliesRecordedCall[];
+      status: () => FirefliesHostStatus;
+      holdNext: (
+        command: 'fireflies_status' | 'fireflies_catalog_list',
+      ) => void;
+      heldCount: () => number;
+      releaseHeld: (error?: string) => void;
       bumpSnapshot: () => Promise<void>;
       setStatus: (next: FirefliesHostStatus) => Promise<void>;
     };
@@ -68,6 +74,21 @@ function makeMetadataEntries(count: number): FirefliesCatalogMetadata[] {
 let snapshot = 1;
 const entries = makeMetadataEntries(totalEntries);
 const calls: FirefliesRecordedCall[] = [];
+let holdCommand: string | null = null;
+const heldReplies: Array<(error?: string) => void> = [];
+async function deliver<T>(cmd: string, value: T): Promise<T> {
+  const captured = structuredClone(value);
+  if (holdCommand === cmd) {
+    holdCommand = null;
+    await new Promise<void>((resolve, reject) =>
+      heldReplies.push((error) => {
+        if (error) reject(new Error(error));
+        else resolve();
+      }),
+    );
+  }
+  return captured;
+}
 
 let status: FirefliesHostStatus =
   mode === 'unsupportedPlatform'
@@ -155,7 +176,7 @@ if (tauri) {
 
     switch (cmd) {
       case 'fireflies_status':
-        return structuredClone(status);
+        return deliver(cmd, status);
       case 'fireflies_connect': {
         const apiKey = (args.apiKey as string | null) ?? null;
         const selection = args.selection as FirefliesSelection;
@@ -288,7 +309,7 @@ if (tauri) {
           lastScanAtMs: status.status?.lastScanAtMs ?? null,
           entries: entries.slice(offset, offset + limit),
         };
-        return listing;
+        return deliver(cmd, listing);
       }
       default:
         throw new Error(`Unsupported command: ${cmd}`);
@@ -298,6 +319,14 @@ if (tauri) {
 
 window.firefliesHostTest = {
   calls: () => structuredClone(calls),
+  status: () => structuredClone(status),
+  holdNext: (command) => {
+    holdCommand = command;
+  },
+  heldCount: () => heldReplies.length,
+  releaseHeld: (error) => {
+    heldReplies.shift()?.(error);
+  },
   bumpSnapshot: async () => {
     snapshot += 1;
     await emit('fireflies:catalog_changed', null);
