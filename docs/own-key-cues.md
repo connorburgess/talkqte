@@ -180,6 +180,18 @@ The lab adapter's and broker's rules, without a broker:
   reply to a transcript that has only grown since is still applied, as in the
   lab.
 
+- **What starts a request**: a new transcript line, at least two seconds after
+  the previous request, once none is in flight. Since 30 November 2026 a line
+  of two words or fewer ("Exactly.", "Friday morning.") does not start one on
+  its own, and neither, as before, does a filler acknowledgement ("Yeah.",
+  "Sounds good."). A short line still starts one when it has a question mark,
+  names the listener, raises "Asked you", arrives while a cue is on screen (it
+  may answer it) or follows a line with a question mark (it may answer that).
+  A skipped line stays in the transcript and goes with the next request; a
+  request already waiting still goes, carrying it, so a burst of short
+  fragments after a longer line costs no second request
+  (`cue_budget_tests`). The development and lab routes keep their own rules.
+
 - **Cues stop for the session**, with a fixed reason:
   - a refused key (401 or 403; issue `keyRejected`)
   - a key removed from the Keychain mid-session, or a Keychain that cannot be
@@ -207,11 +219,17 @@ These defaults are an owner decision that is still open:
 - **Per session only**: there is no per-launch or per-day cap; each new
   session starts again from zero.
 - **Requests**: at most 400 per session, at least two seconds apart, one at a
-  time. In a scripted hour with both sources and a line about every three
-  seconds (`anthropic_api::sustained_tests`), requests went out about every
-  three seconds and the cap ended cues after about 22 minutes, at an estimated
-  $0.07 with that test's token counts; the spend estimate was nowhere near its
-  cap. A real meeting's rate and request size have not been measured.
+  time. In a scripted hour with both sources and a longer line about every
+  three seconds (`anthropic_api::sustained_tests`), requests went out about
+  every three seconds and the cap ended cues after about 22 minutes, at an
+  estimated $0.07 with that test's token counts; the spend estimate was
+  nowhere near its cap. In a fictional busy meeting of 18 turns a minute, half
+  of them two words or fewer, with a model answering in 1.9 seconds
+  (`cue_budget_tests`), the cap ended cues at about 28.7 minutes when every
+  turn not on the filler list started a request (14 a minute) and at about
+  44.5 minutes with short turns skipped (9 a minute). The lab's replays of
+  real meetings reached the cap at about minute 32 to 35 before this change.
+  A real meeting's rate and request size have not otherwise been measured.
 - **Spend**: for built-in curated models, at most an estimated $0.50 per session
   computed from TalkQTE's pinned table before each request. Custom model IDs
   outside the built-in price table still enforce the 400-request session cap

@@ -117,6 +117,8 @@ mod notes_allowance;
 pub mod notes_file;
 pub mod openai_api;
 #[cfg(test)]
+mod cue_budget_tests;
+#[cfg(test)]
 mod own_key_selected_tests;
 pub mod platform;
 mod processing_commands;
