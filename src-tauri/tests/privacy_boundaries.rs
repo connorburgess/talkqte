@@ -127,6 +127,7 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-fireflies-disconnect",
         "allow-fireflies-catalog-list",
         "allow-fireflies-body-read",
+        "allow-fireflies-delete-local-archive",
         "allow-download-model",
         "allow-remove-model",
         "allow-review-processing-scope",

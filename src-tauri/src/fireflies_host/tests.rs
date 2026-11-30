@@ -1541,3 +1541,269 @@ fn summary_read_errors_are_fixed_messages_without_record_text() {
     let pending = host.begin_body_read(body_request(&host)).unwrap();
     assert_eq!(format!("{pending:?}"), "PendingBodyRead(redacted)");
 }
+
+// ---- Explicit deletion of the local archive ----
+
+fn files_named(dir: &Path, name: &str, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
+            files_named(&entry.path(), name, found);
+        } else if entry.file_name() == name {
+            found.push(entry.path());
+        }
+    }
+}
+fn catalogs_on_disk(f: &Fixture) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    files_named(&f.root, "catalog.json", &mut found);
+    found
+}
+
+#[test]
+fn delete_removes_every_scope_archive_and_keeps_connection_key_and_unrelated_files() {
+    let f = Fixture::new(vec![
+        plan(
+            "fictional-a",
+            vec![Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional overview.")),
+            ))],
+        ),
+        plan("fictional-a", vec![]),
+    ]);
+    let host = imported(&f);
+    // A second, explicitly chosen scope keeps the first scope's catalog on disk.
+    host.connect(
+        host.generation().unwrap(),
+        Some(Zeroizing::new("fictional-key-a".into())),
+        ff::Selection::AllAccessibleMeetings,
+        ff::DateWindow::AllAvailableCreationDates,
+        1000,
+    )
+    .unwrap();
+    assert_eq!(catalogs_on_disk(&f).len(), 1);
+    // Things deletion must not touch: unrelated names in the archive root, a
+    // look-alike folder name that is not a catalog, and a sibling outside it.
+    fs::write(f.root.join("unrelated.txt"), "fictional keep").unwrap();
+    fs::create_dir_all(f.root.join("not-a-catalog")).unwrap();
+    fs::write(f.root.join("not-a-catalog/catalog.json"), "{}").unwrap();
+    let outside = f.root.with_file_name(format!(
+        "{}-outside",
+        f.root.file_name().unwrap().to_str().unwrap()
+    ));
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("catalog.json"), "fictional outside").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, f.root.join("f".repeat(64))).unwrap();
+    }
+    let before = host.status().unwrap();
+
+    let (result, status) = host.delete_archive_status().unwrap();
+    result.unwrap();
+    assert!(status.delete_failures.is_empty());
+    assert_eq!(status.error, None);
+    assert_eq!(status.revision, before.revision + 2);
+    assert_eq!(status.body_read_fence, status.revision);
+    assert_eq!(status.status.as_ref().unwrap().retained_count, 0);
+    assert!(!status.auto_sync_opt_in);
+    // The connection, verified session and saved key are untouched.
+    assert!(status.credential_verified);
+    assert_eq!(status.key_state, KeyState::Saved);
+    assert!(f.store.key.lock().unwrap().is_some());
+    assert!(f.root.join("connection.json").exists());
+    let current = host.status().unwrap().scope.unwrap();
+    assert_eq!(host.list(&current, 0, 10, None).unwrap().total, 0);
+    // Every Fireflies catalog is gone; unrelated files and the outside folder stay.
+    assert_eq!(
+        catalogs_on_disk(&f),
+        [f.root.join("not-a-catalog/catalog.json")]
+    );
+    assert!(f.root.join("unrelated.txt").exists());
+    assert_eq!(
+        fs::read_to_string(outside.join("catalog.json")).unwrap(),
+        "fictional outside"
+    );
+    // Restart reopens nothing that was deleted.
+    drop(host);
+    let host = f.open();
+    let reopened = host.status().unwrap();
+    assert_eq!(reopened.status.unwrap().retained_count, 0);
+    assert_eq!(reopened.key_state, KeyState::Saved);
+    let _ = fs::remove_dir_all(&outside);
+}
+
+#[test]
+fn delete_is_refused_while_a_page_or_setup_is_in_flight_and_stops_further_scans() {
+    let gate = Arc::new(Gate::default());
+    let mut p = plan(
+        "fictional-a",
+        vec![
+            Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional.")),
+            )),
+            Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional.")),
+            )),
+        ],
+    );
+    p.page_gate = Some(gate.clone());
+    let f = Fixture::new(vec![p]);
+    let host = f.open();
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(true, 1000).unwrap();
+    let worker = host.clone();
+    let task = std::thread::spawn(move || worker.tick(1000, || 1000));
+    gate.entered();
+    let (refused, during) = host.delete_archive_status().unwrap();
+    assert_eq!(refused, Err(Error::Busy));
+    assert!(during.auto_sync_opt_in, "a refused delete changes nothing");
+    gate.release();
+    assert!(task.join().unwrap());
+    assert_eq!(catalogs_on_disk(&f).len(), 1);
+
+    // Between pages, deletion stops the opted-in scan first.
+    let (result, status) = host.delete_archive_status().unwrap();
+    result.unwrap();
+    assert!(!status.auto_sync_opt_in);
+    let fetches = f.script.fetches.load(Ordering::SeqCst);
+    assert!(!host.tick(400_000, || 400_000));
+    assert_eq!(f.script.fetches.load(Ordering::SeqCst), fetches);
+    assert!(catalogs_on_disk(&f).is_empty());
+    assert_eq!(
+        host.list(&owned("fictional-a"), 0, 10, None).unwrap().total,
+        0
+    );
+
+    // A setup still verifying its key refuses deletion too.
+    let connect_gate = Arc::new(Gate::default());
+    let mut setup = plan("fictional-a", vec![]);
+    setup.connect_gate = Some(connect_gate.clone());
+    f.script.plans.lock().unwrap().push_back(setup);
+    let worker = host.clone();
+    let task = std::thread::spawn(move || connect(&worker, Some("fictional-key-a")));
+    connect_gate.entered();
+    assert_eq!(host.delete_archive_status().unwrap().0, Err(Error::Busy));
+    connect_gate.release();
+    task.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_scan_or_summary_read_admitted_before_delete_cannot_bring_content_back() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![
+            Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional.")),
+            )),
+            Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional again.")),
+            )),
+        ],
+    )]);
+    let host = imported(&f);
+    let late_read = host.begin_body_read(body_request(&host)).unwrap();
+    let stale_request = body_request(&host);
+    host.start(true, 2000).unwrap();
+    host.delete_archive_status().unwrap().0.unwrap();
+    assert_eq!(
+        host.finish_body_read(late_read).unwrap_err(),
+        Error::Cancelled
+    );
+    assert_eq!(host.read_body(stale_request), Err(Error::Cancelled));
+    // The opt-in admitted before deletion is gone; nothing is fetched or written.
+    assert!(!host.tick(2000, || 2000));
+    assert!(catalogs_on_disk(&f).is_empty());
+    // Only a new explicit scan can import again.
+    host.start(false, 3000).unwrap();
+    assert!(host.tick(3000, || 3000));
+    assert_eq!(
+        host.list(&owned("fictional-a"), 0, 10, None).unwrap().total,
+        1
+    );
+}
+
+static FAIL_CATALOG_REMOVAL: AtomicBool = AtomicBool::new(false);
+fn failing_remove(path: &Path) -> std::io::Result<()> {
+    if FAIL_CATALOG_REMOVAL.load(Ordering::SeqCst)
+        && path.file_name().is_some_and(|name| name == "catalog.json")
+    {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    fs::remove_file(path)
+}
+
+#[test]
+fn partial_delete_is_reported_with_what_remains_and_a_retry_completes_it() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page(
+            "fictional-a",
+            Some(summary_json("Fictional private overview.")),
+        ))],
+    )]);
+    let mut host = Host::open(
+        f.root.clone(),
+        Box::new(f.store.clone()),
+        Box::new(f.script.clone()),
+    )
+    .unwrap();
+    host.remove_file = failing_remove;
+    let host = Arc::new(host);
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(false, 1000).unwrap();
+    assert!(host.tick(1000, || 1000));
+
+    FAIL_CATALOG_REMOVAL.store(true, Ordering::SeqCst);
+    let (result, status) = host.delete_archive_status().unwrap();
+    FAIL_CATALOG_REMOVAL.store(false, Ordering::SeqCst);
+    assert_eq!(result, Err(Error::DeleteIncomplete));
+    assert_eq!(status.error, Some(Error::DeleteIncomplete));
+    assert_eq!(status.delete_failures, ["meetingContent", "archiveFolder"]);
+    // The status is truthful: the meeting that could not be removed is still listed.
+    assert_eq!(status.status.as_ref().unwrap().retained_count, 1);
+    assert_eq!(catalogs_on_disk(&f).len(), 1);
+    let json = serde_json::to_string(&status).unwrap();
+    assert!(json.contains(r#""deleteFailures":["meetingContent","archiveFolder"]"#));
+    assert!(!json.contains("private overview"));
+    assert!(!json.contains(f.root.to_str().unwrap()));
+    assert!(!Error::DeleteIncomplete.message().contains("catalog"));
+
+    let (retry, status) = host.delete_archive_status().unwrap();
+    retry.unwrap();
+    assert!(status.delete_failures.is_empty());
+    assert_eq!(status.error, None);
+    assert_eq!(status.status.unwrap().retained_count, 0);
+    assert!(catalogs_on_disk(&f).is_empty());
+}
+
+#[test]
+fn delete_without_any_archive_succeeds_and_keeps_a_disconnected_state() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page("fictional-a", None))],
+    )]);
+    let fresh = f.open();
+    let (result, status) = fresh.delete_archive_status().unwrap();
+    result.unwrap();
+    assert!(status.scope.is_none() && status.status.is_none());
+    drop(fresh);
+
+    let host = imported(&f);
+    let generation = host.retire_connection().unwrap();
+    host.forget_key(generation).unwrap();
+    let (result, status) = host.delete_archive_status().unwrap();
+    result.unwrap();
+    let sync_status = status.status.unwrap();
+    assert_eq!(sync_status.state, catalog::SyncState::Disconnected);
+    assert_eq!(sync_status.retained_count, 0);
+    assert!(catalogs_on_disk(&f).is_empty());
+}

@@ -122,6 +122,7 @@
     "allow-fireflies-disconnect",
     "allow-fireflies-catalog-list",
     "allow-fireflies-body-read",
+    "allow-fireflies-delete-local-archive",
     "allow-download-model",
     "allow-cancel-model-download",
     "allow-remove-model",

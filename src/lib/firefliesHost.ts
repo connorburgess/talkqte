@@ -25,6 +25,7 @@ import type {
  * 6. fireflies_disconnect
  * 7. fireflies_catalog_list
  * 8. fireflies_body_read (one selected record's stored summary, on explicit request)
+ * 9. fireflies_delete_local_archive (every locally stored meeting, after confirmation)
  *
  * No automatic credential reads, no background sync on launch, no transcript
  * reads, no local summary edit/delete IPC, no cue projection, and no outbound writes.
@@ -203,6 +204,19 @@ export async function firefliesDisconnect(): Promise<FirefliesHostStatus> {
     );
   }
   return invoke<FirefliesHostStatus>('fireflies_disconnect');
+}
+
+/** Deletes every locally stored Fireflies meeting after the person confirmed.
+ * Stops scanning first; keeps the connection and the saved Keychain key; deletes
+ * nothing at Fireflies. Rejects with the host's fixed message when refused or
+ * when files were left behind (their kinds arrive in `deleteFailures`). */
+export async function firefliesDeleteLocalArchive(): Promise<FirefliesHostStatus> {
+  if (!isTauri()) {
+    throw new Error(
+      'Deleting the local Fireflies archive is available in the desktop app only.',
+    );
+  }
+  return invoke<FirefliesHostStatus>('fireflies_delete_local_archive');
 }
 
 /** Metadata-only paginated listing for the exact host-owned retained scope.

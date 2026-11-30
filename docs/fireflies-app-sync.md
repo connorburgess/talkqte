@@ -93,10 +93,47 @@ receives neither credentials nor archive data.
 Aging outside Last30 does not delete a retained record or change its last-observed
 time. Last30 filters transcript creation, not meeting dates. Scan success must
 not make an omitted/aged-out record look refreshed. Archive retention does not
-approve any provider context. Transcript reads, editing/deleting entries, removing
-archives and reviewed cue projection remain separate work. Until deletion
-controls exist, this wiring must not be presented as a finished end-user
-integration.
+approve any provider context. Transcript reads, editing or deleting single
+entries, and reviewed cue projection remain separate work.
+
+## Deleting the local archive
+
+`fireflies_delete_local_archive` (main window only) deletes every locally stored
+Fireflies meeting after the person confirms in Settings → Integrations. The
+confirmation names the count; says that transcripts, summaries, speakers,
+meeting details and local summary edits on this computer go, including meetings
+kept from an earlier account or scope; that nothing is deleted at Fireflies;
+that a running scan is stopped first; that the connection and saved key stay
+(Disconnect removes the key); that TalkQTE made no Prior-context, kept-meeting
+or export copies; and that backups may still hold copies.
+
+- **What is removed.** Every catalog folder under `integrations/fireflies/`
+  (each named by the SHA-256 digest of a scope, so earlier scopes go too): the
+  catalog with all meeting content, any unfinished catalog write, and the
+  catalog lock. Only names of that exact form are touched, and symlinks are not
+  followed. On Unix the parent folder is flushed afterwards so the removal
+  survives a crash.
+- **What stays.** `connection.json` (retained scope with the account ID,
+  whether a key is saved, and the conservative provider retry deadline, which
+  stays binding) and the Keychain key. The retained scope's catalog is reopened
+  empty, so the listing shows no meetings and a later explicit scan can import
+  again.
+- **Fencing.** Deletion is refused (`busy`) while a page, a setup or another
+  deletion is in flight; the page releases within the adapter's 30-second
+  timeout. Otherwise it acts as Stop in the same lock transaction: the
+  generation advances, opt-in clears, the open catalog is dropped (releasing its
+  lock), `busy` is held so no page, setup or scan can start, and summary reads
+  are fenced (`bodyReadFence`). It then advances the revision once more when it
+  settles.
+- **Failure.** If any file cannot be removed, the command fails with
+  `deleteIncomplete` and `Status.deleteFailures` names the kinds left behind
+  (`meetingContent`, `unfinishedWrite`, `lockFile`, `otherFile`,
+  `archiveFolder`, `durability`, `catalogReopen`), never paths or content. The
+  reopened catalog lists whatever truly remains, and Settings shows the failure
+  with **Try deleting again** until a deletion completes.
+- **Limits.** Files are unlinked, not securely erased; Time Machine and other
+  backups, and the file system's own free-space reuse, are outside the app's
+  reach. Deleting one meeting from Meetings → Imported context is not built.
 
 ## Explicit summary reads
 
@@ -156,8 +193,17 @@ disclosure, reading, read, failed, cancelled and retired states.
 The command guard rejects companion/overlay/dock windows. Native validation uses
 hosted PR checks; no local Cargo or real account calls were used during development.
 
-Next acceptance: read a stored summary in the installed app with one separately
-authorized account, provide explicit local deletion controls, validate native Keychain refusal/recovery and one
+Deletion tests cover removal of every scope's catalog with the connection, key
+and unrelated files (including a look-alike folder, a symlink and a sibling
+folder) left alone; refusal during a page or setup in flight; a stopped scan and
+a summary read admitted before deletion that cannot bring content back; a
+partial failure reported with its kinds and a retry that completes it; and a
+deletion while disconnected. Browser tests cover the confirmation, cancel, a
+refused deletion, partial failure and retry, the empty library afterwards and a
+pending summary read retired by deletion.
+
+Next acceptance: read a stored summary and delete the local archive in the
+installed app with one separately authorized account, validate native Keychain refusal/recovery and one
 separately authorized account's entitlement/history. Test installed Stop/restart
 behavior and privacy before claiming continual import is supported. Outbound
 Knowledge Base/MCP options and embedded presentation remain separate, unbuilt

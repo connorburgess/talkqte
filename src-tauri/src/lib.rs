@@ -2659,6 +2659,7 @@ pub fn run() {
             fireflies_commands::fireflies_disconnect,
             fireflies_commands::fireflies_catalog_list,
             fireflies_commands::fireflies_body_read,
+            fireflies_commands::fireflies_delete_local_archive,
             provider_key_commands::provider_keys_status,
             provider_key_commands::set_provider_key,
             provider_key_commands::test_provider_key,

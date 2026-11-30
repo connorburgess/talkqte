@@ -31,6 +31,8 @@ pub const MAX_SAFE_REVISION: u64 = 9_007_199_254_740_991;
 ///      (including partial mutation if `open_catalog`/`persist` fails),
 ///      (b) post-failure credential cleanup (`result.is_err() && key_written`),
 ///      (c) terminal `busy = false` / error / `key_state` settlement.
+///    - In-flight local archive deletion (also holds `busy`): exactly 1
+///      settlement lock transaction (reopen the empty catalog and report).
 ///    - In-flight `tick`: at most 1 settlement lock transaction (page/quota/auth
 ///      settlement, which also disables continuing `auto_sync`/`once` opt-in in
 ///      the same lock once `revision >= ADMISSION_MAX_REVISION`).
@@ -75,6 +77,7 @@ pub enum Error {
     Unavailable,
     NotFound,
     Withheld,
+    DeleteIncomplete,
 }
 impl Error {
     pub fn message(self) -> &'static str {
@@ -89,6 +92,7 @@ impl Error {
     Self::Unavailable => "Fireflies is unavailable. Try again later.",
     Self::NotFound => "This meeting is no longer in the local Fireflies archive. Refresh the list.",
     Self::Withheld => "Fireflies reports this meeting as unavailable, so its stored summary is withheld.",
+    Self::DeleteIncomplete => "Some local Fireflies files could not be deleted. Try again.",
 }
     }
 }
@@ -185,6 +189,9 @@ struct State {
     /// retirement. A body read requested before it, or still finishing when it
     /// moved, is retired instead of returned.
     read_fence: u64,
+    /// Kinds of local archive file the last deletion could not remove; empty
+    /// after a complete deletion. Never paths or record content.
+    delete_failures: Vec<&'static str>,
 }
 impl State {
     fn fence_reads(&mut self) {
@@ -234,6 +241,8 @@ pub struct Status {
     pub retry_not_before_ms: u64,
     /// Body reads requested at an older revision are retired by the host.
     pub body_read_fence: u64,
+    /// Kinds of local archive file the last deletion left behind.
+    pub delete_failures: Vec<&'static str>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -272,6 +281,8 @@ pub struct Host {
     credential_gate: Mutex<()>,
     store: Box<dyn KeyStore>,
     factory: Box<dyn Factory>,
+    /// File removal used by archive deletion; tests substitute failures.
+    remove_file: fn(&Path) -> std::io::Result<()>,
 }
 impl Host {
     /// Opens only local metadata. Never reads a credential or starts a connection.
@@ -327,10 +338,12 @@ impl Host {
                 pause_retired: true,
                 disconnect_retired,
                 read_fence: 0,
+                delete_failures: Vec::new(),
             }),
             credential_gate: Mutex::new(()),
             store,
             factory,
+            remove_file: archive::unlink,
         })
     }
     pub fn generation(&self) -> Result<u64, Error> {
@@ -351,6 +364,7 @@ impl Host {
             error: s.error,
             retry_not_before_ms: s.saved.retry_at_ms,
             body_read_fence: s.read_fence,
+            delete_failures: s.delete_failures.clone(),
         }
     }
     pub fn status(&self) -> Result<Status, Error> {
@@ -962,6 +976,7 @@ impl KeyStore for SystemKeyStore {
         }
     }
 }
+mod archive;
 mod body;
 pub use body::{BodyPart, BodyRead, BodyReadRequest, SummarySection, MAX_BODY_READ_CHARS};
 #[cfg(test)]
