@@ -221,26 +221,37 @@ With the running list on, in meeting mode, Rust drops a model `show` that
 echoes the lines it cites (`echo_overlap`, counted as `suppressed`):
 - **Words.** Each text is lowercased and split into runs of letters `a-z`, digits,
   `$`, `%`, `'` and `.`. Each run is trimmed of a leading or trailing `.` or
-  `'`, and kept as a word only if it is longer than two characters, not one of
-  114 fixed stop words, and not a word of the session name or of a speaker
-  label.
+  `'`, and kept as a word only if it is longer than two characters and not one
+  of 114 fixed stop words.
 - **Lines.** Every cited transcript line counts: running-list lines and the lines
   of a cue on screen included, prior notes not.
 - **Drop.** The cue is dropped when 70% or more of its distinct words appear in
   those lines. A cue with no such words is never dropped.
 - **Order.** The check runs after the copied-question check and before the
   conflict-wording and repeated-sources checks.
-- **Names.** Live speech carries the one label `Speaker`, so other participants'
-  names count as ordinary words. A cue such as "By when will Priya update the
-  runbook?" against the line "Priya will update the runbook" is therefore
-  dropped as an echo, where the lab, which had speaker names, kept it.
+- **Owner-or-date questions are exempt.** A cue is never checked when, once
+  trimmed, it ends with `?` and contains, ignoring case and as whole words,
+  "who", "when", "owner", "owns", "own", "by when", "date", "deadline" or
+  "due".
+- **Names.** The lab ignored the speaker names it knew from labels. Live speech
+  carries the one label `Speaker`, so names count as ordinary words, and the
+  exemption keeps the cue shape that mattered instead. "By when will Priya
+  update the runbook?" against the line "Priya will update the runbook." is
+  kept as an owner-or-date question. Its statement twin, "Priya will update
+  the runbook.", is dropped as an echo.
+- **Evidence for the exemption** (blind judges, anonymized):
+  - On 102 blind-judged round-12 candidate cues it reproduces the measured
+    candidate exactly, with 0 differences. The guard without the exemption had
+    dropped 1 cue that both judges rated partly useful.
+  - On 89 promise-and-close cues it drops 10, all rejected by the blind judge,
+    against 23 (7 of them partly useful) without the exemption.
 - **Not checked.** Interview cues, rules-based cues and "Asked you" never are.
 
 Applying the echo guard to every meeting session, with the option off too, is
 an owner decision. On 99 blind-judged cues from mixed setups, the echo guard
 alone at 70% would have dropped 22: 20 rejected, 2 partly useful and none
-useful. Together with the conflict-wording guard, the two would have removed 31
-rejected cues, 2 partly useful ones and no useful one.
+useful. Together with the conflict-wording guard, the two would have dropped 33
+in total: 31 rejected, 2 partly useful and none useful.
 
 In meeting mode, Rust also drops a model `show` whose words match, ignoring
 case and as whole words, "conflict", "conflicts", "versus", "vs", "which is

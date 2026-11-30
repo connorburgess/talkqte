@@ -18,7 +18,8 @@ remains separate and unchanged.
   actually accepted. Rule-based Asked you cues do not increment model outcomes.
 - `suppressed`: a validated current decision the engine did not apply, including
   copied-question, repeat (same words, or citing only an earlier cue's lines),
-  echo overlap (meeting mode with the running list on), conflict wording
+  echo overlap (meeting mode with the running list on; owner-or-date
+  questions exempt), conflict wording
   (meeting mode),
   slot and fresh-anchor gates. It is not quiet or error.
 

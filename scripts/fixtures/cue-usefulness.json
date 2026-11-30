@@ -285,6 +285,20 @@
       },
       "dropped": "echo_overlap",
       "rationale": "Every content word of the cue is in the cited lines: an echo of what was just said, dropped by the echo-overlap guard."
+    },
+    {
+      "id": "owner-date-question-exempt-running-list",
+      "runningList": true,
+      "speech": [
+        "Priya will update the runbook.",
+        "Okay, next up is the fictional newsletter layout."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "By when will Priya update the runbook?",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "It repeats the promise line's words, but an owner-or-date question is exempt from the echo guard: this is the cue shape the measured gain came from."
     }
   ]
 }

@@ -7,6 +7,15 @@
 //! overlap is the share of the cue's words found among all cited lines'
 //! words; at 70% or more the cue is an echo. A cue with no content words is
 //! never one.
+//!
+//! In the app (amendment 1): every line is labelled "Speaker", so there are
+//! no name words and names count as ordinary words. Instead, an owner-or-date
+//! question is never an echo: after trimming it ends with `?` and contains,
+//! ignoring case and as whole words, `who`, `when`, `owner`, `owns`, `own`,
+//! `by when`, `date`, `deadline` or `due`. That keeps "By when will Priya
+//! update the runbook?" against "Priya will update the runbook.", the cue
+//! shape the measured gain came from. `drops` is the app's rule; `is_echo`
+//! with name words is the lab's, kept to pin the worked examples.
 
 use std::collections::BTreeSet;
 
@@ -27,7 +36,9 @@ pub(super) const STOP_WORDS: &[&str] = &[
 /// At this share of the cue's words or more, the cue is an echo.
 const THRESHOLD_PERCENT: usize = 70;
 
-/// The lowercased whitespace words of a name or speaker label.
+/// The lowercased whitespace words of a name or speaker label: the lab's
+/// name words, used only to pin the spec's worked examples.
+#[cfg(test)]
 pub(super) fn name_words<'a>(labels: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
     labels
         .into_iter()
@@ -62,9 +73,91 @@ pub(super) fn is_echo(cue: &str, cited: &[&str], names: &BTreeSet<String>) -> bo
     total > 0 && found * 100 >= total * THRESHOLD_PERCENT
 }
 
+/// The owner-or-date question words (amendment 1).
+const OWNER_OR_DATE: &[&str] = &[
+    "who", "when", "owner", "owns", "own", "by when", "date", "deadline", "due",
+];
+
+/// An owner-or-date question: ends with `?` once trimmed and contains one of
+/// the words, ignoring case, as whole words.
+pub(super) fn owner_or_date_question(cue: &str) -> bool {
+    cue.trim().ends_with('?')
+        && super::running_list::any_whole_word(cue.to_ascii_lowercase().as_bytes(), OWNER_OR_DATE)
+}
+
+/// The app's rule: an echo of the cited lines, with no name words, unless
+/// the cue is an owner-or-date question.
+pub(super) fn drops(cue: &str, cited: &[&str]) -> bool {
+    !owner_or_date_question(cue) && is_echo(cue, cited, &BTreeSet::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn amendment_one_worked_examples() {
+        let line = "Priya will update the runbook.";
+        let none = BTreeSet::new();
+        // Names are ordinary words in the app: both cues overlap 3/3.
+        for cue in [
+            "By when will Priya update the runbook?",
+            "Priya will update the runbook.",
+        ] {
+            assert_eq!(
+                words(cue, &none),
+                ["priya", "runbook", "update"].map(String::from).into()
+            );
+            assert_eq!(overlap(cue, &[line], &none), (3, 3));
+        }
+        // The question asks for a date: exempt, kept.
+        assert!(owner_or_date_question(
+            "By when will Priya update the runbook?"
+        ));
+        assert!(!drops("By when will Priya update the runbook?", &[line]));
+        // Its statement twin is not a question: dropped as an echo.
+        assert!(!owner_or_date_question("Priya will update the runbook."));
+        assert!(drops("Priya will update the runbook.", &[line]));
+    }
+
+    #[test]
+    fn an_owner_or_date_question_needs_both_the_mark_and_a_word() {
+        for cue in [
+            "Who updates the runbook?",
+            "When is the runbook update?",
+            "Runbook owner?",
+            "Who owns the runbook?",
+            "Do we own the runbook update?",
+            "Runbook update by when?",
+            "Runbook update date?",
+            "Runbook update DEADLINE?",
+            "Is the runbook update due?",
+            "  Who updates the runbook?  ",
+        ] {
+            assert!(owner_or_date_question(cue), "{cue}");
+        }
+        for cue in [
+            // No question mark.
+            "Runbook update date still open.",
+            "When Priya updates the runbook.",
+            // A question, but none of the words, or only inside other words.
+            "Priya will update the runbook?",
+            "Whoever updates the runbook?",
+            "Runbook update owned already?",
+            "Is the runbook update dated?",
+            "An undue runbook update?",
+            "Runbook update whenever?",
+            // A question mark not at the end.
+            "Who? Priya updates the runbook.",
+        ] {
+            assert!(!owner_or_date_question(cue), "{cue}");
+        }
+        // Exempt questions are kept however much they overlap; other
+        // questions are still checked.
+        let line = "Priya will update the runbook.";
+        assert!(!drops("Who will update the runbook, Priya?", &[line]));
+        assert!(drops("Priya will update the runbook?", &[line]));
+    }
 
     fn names() -> BTreeSet<String> {
         name_words(["Priya", "Alex", "Sam", "Lena", "Robin"])
@@ -196,7 +289,5 @@ mod tests {
             words("won’t re-plan", &BTreeSet::new()),
             ["plan", "won"].map(String::from).into()
         );
-        // The engine's one label is a name word.
-        assert!(name_words(["Speaker"]).contains("speaker"));
     }
 }

@@ -519,3 +519,34 @@ fn asked_you_is_not_affected_by_the_echo_guard() {
     h.reply("quiet", None, &["transcript:line-1"]);
     assert_eq!(h.engine.state.cue.as_ref().unwrap().kind, ASKED);
 }
+
+/// A promise without a date, then a model cue about it.
+fn runbook(h: &mut Harness, cue: &str) {
+    h.line("Priya will update the runbook.");
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    h.line("Okay, next up is the fictional newsletter layout.");
+    h.request();
+    h.reply(
+        "show",
+        Some(cue),
+        &["transcript:line-1", "transcript:line-2"],
+    );
+}
+
+#[test]
+fn an_owner_or_date_question_is_exempt_from_the_echo_guard() {
+    // Names are ordinary words in the app, so this overlaps 3/3, but it asks
+    // for the missing date: kept.
+    let mut h = with_running_list();
+    runbook(&mut h, "By when will Priya update the runbook?");
+    assert_eq!(
+        h.engine.state.cue.as_ref().unwrap().question,
+        "By when will Priya update the runbook?"
+    );
+    // Its statement twin only repeats the line: dropped.
+    let mut h = with_running_list();
+    runbook(&mut h, "Priya will update the runbook.");
+    assert!(h.engine.state.cue.is_none());
+    assert_eq!(h.engine.last_dropped, Some("echo_overlap"));
+}

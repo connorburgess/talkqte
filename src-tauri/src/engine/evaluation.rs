@@ -140,6 +140,19 @@ struct Pending {
     sent_at_ms: u64,
 }
 
+/// Whether a model cue restates the transcript lines it cites (the
+/// echo-overlap guard, `echo_overlap::drops`). Every cited transcript line
+/// counts, running-list lines and a cue on screen's lines included; prior
+/// notes do not. Owner-or-date questions are exempt.
+fn echoes_cited(cited: &[Source], cue: &str) -> bool {
+    let lines: Vec<&str> = cited
+        .iter()
+        .filter(|source| matches!(source.provenance, Provenance::Transcript { .. }))
+        .map(|source| source.text.as_str())
+        .collect();
+    echo_overlap::drops(cue, &lines)
+}
+
 /// A show whose cited lines were all cited by one earlier cue repeats it,
 /// however it is worded: nothing new has been said that it rests on. The
 /// earlier cues are the ones this request listed to the model.
@@ -655,27 +668,6 @@ impl Engine {
             request = make_request(ordered)?;
         }
         Ok(Some(request))
-    }
-
-    /// Whether a model cue restates the transcript lines it cites (the
-    /// echo-overlap guard). Every cited transcript line counts, running-list
-    /// lines and a cue on screen's lines included; prior notes do not. The
-    /// name words are the listener's name and every speaker label in the
-    /// session transcript, which live is the one label "Speaker".
-    fn echoes_cited(&self, request: &Request, cited: &[Source], cue: &str) -> bool {
-        let lines: Vec<&str> = cited
-            .iter()
-            .filter(|source| matches!(source.provenance, Provenance::Transcript { .. }))
-            .map(|source| source.text.as_str())
-            .collect();
-        let labels: std::collections::BTreeSet<&str> = self
-            .state
-            .transcript
-            .iter()
-            .map(|line| line.speaker.as_str())
-            .collect();
-        let names = echo_overlap::name_words(request.user_name().into_iter().chain(labels));
-        echo_overlap::is_echo(cue, &lines, &names)
     }
 
     /// Adds the running list to an already valid request: up to eight older
@@ -1250,10 +1242,7 @@ impl Engine {
                     Some("repeat")
                 } else if question_repeat::without_new_evidence(request, &cited, &question) {
                     Some("spoken_question")
-                } else if meeting
-                    && request.running_list()
-                    && self.echoes_cited(request, &cited, &question)
-                {
+                } else if meeting && request.running_list() && echoes_cited(&cited, &question) {
                     // With the running list on only, pending the owner's
                     // decision on every meeting session.
                     Some("echo_overlap")
