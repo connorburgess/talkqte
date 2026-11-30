@@ -65,6 +65,8 @@ export interface KeptMeeting {
   /** Local override; meetingNotes retains the original kept text. */
   meetingNotesEdit?: string;
   transcriptCut?: boolean;
+  /** Where a resumed meeting was not transcribed, oldest first. */
+  gaps?: KeptGap[];
   meetingNotesGeneration?: {
     provider: string;
     model: string;
@@ -73,6 +75,23 @@ export interface KeptMeeting {
     personEdited: boolean;
   };
   archived?: boolean;
+}
+
+/** A stretch of a resumed meeting that was not transcribed. */
+export interface KeptGap {
+  atMs: number;
+  untilMs: number;
+  reason?: string;
+}
+
+/** The marker's words, as the history view shows them. */
+export function gapText(gap: KeptGap) {
+  const missed = Math.max(0, gap.untilMs - gap.atMs);
+  const seconds = Math.floor(missed / 1000);
+  const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return gap.reason
+    ? `Not transcribed for ${length}: ${gap.reason} The meeting was resumed.`
+    : `Not transcribed for ${length}. The meeting was resumed.`;
 }
 
 export interface KeptListing {
@@ -92,6 +111,14 @@ export interface HistoryStatus {
   /** The ended session's kept meeting, once the person kept it or it was
    * auto-saved. */
   kept?: { id: string; title: string; changed: boolean };
+  /** An unsaved transcript from a session that did not end normally (a
+   * crash, or a quit mid-meeting), found at launch. Counts only. */
+  recovery?: {
+    startedAtMs: number;
+    durationMs: number;
+    lines: number;
+    continuesKept: boolean;
+  };
 }
 
 const browserOnly = () =>
@@ -124,6 +151,12 @@ export function keepMeeting(title: string, includeApplication: boolean) {
     title,
     includeApplication,
   });
+}
+
+/** Keep the unsaved transcript found at launch, or discard it. */
+export function answerRecovery(keep: boolean) {
+  if (!desktop) return browserOnly();
+  return invoke<KeptSummary | null>('answer_recovery', { keep });
 }
 
 export function updateKeptSessionMeeting() {

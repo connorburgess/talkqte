@@ -190,7 +190,7 @@ test('Meeting Notes retry review supports Escape, structured metadata, and kept 
       meetingNotes: 'none',
     });
     window.meetingNotesTest.failNext(
-      'The notes that came back failed a check (an item cited no line), so none are shown. No notes were written. Nothing will be sent automatically.',
+      'None of the notes that came back passed the checks (the items cited no line, or more than eight), so none are shown. No notes were written. Nothing will be sent automatically.',
     );
   });
 
@@ -286,7 +286,7 @@ for (const viewport of [
         meetingNotes: 'none',
       });
       window.meetingNotesTest.failNext(
-        'The notes that came back failed a check (an item cited no line), so none are shown. No notes were written. Nothing will be sent automatically.',
+        'None of the notes that came back passed the checks (the items cited no line, or more than eight), so none are shown. No notes were written. Nothing will be sent automatically.',
       );
     });
     const notesRegion = page.getByRole('region', {

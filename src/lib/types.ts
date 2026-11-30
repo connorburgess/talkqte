@@ -206,6 +206,8 @@ export type Commands = {
    * microphone; the session declares it, and its review names both. */
   start_live_session: { application?: string; title?: string } | undefined;
   stop_live_session: undefined;
+  /** Continue the meeting that just ended, into the same saved meeting. */
+  resume_live_session: undefined;
   turn_off_processing: undefined;
   respond_to_call_prompt: {
     id: number;

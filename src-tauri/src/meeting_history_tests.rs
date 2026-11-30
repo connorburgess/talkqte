@@ -61,6 +61,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         meeting_notes_original_retained: false,
         meeting_notes_generation: None,
         ended_automatically: None,
+        gaps: vec![],
     }
 }
 
@@ -2040,4 +2041,120 @@ fn saved_notes_withdraw_independently_of_ask_on_mutation_and_delete() {
         .unwrap();
     store.delete(&saved.id).unwrap();
     assert!(next.load(Ordering::Acquire));
+}
+
+#[test]
+fn the_recovery_file_round_trips_owner_only_and_is_removed() {
+    let folder = Folder::new("recovery");
+    let store = folder.store();
+    assert_eq!(store.read_recovery(), None);
+    let recovery = Recovery {
+        title: Some("Fictional orchard planning".into()),
+        kept_id: None,
+        content: content(5_000, "The fictional gate needs a latch."),
+    };
+    store.write_recovery(&recovery).unwrap();
+    let path = folder.root().join(RECOVERY);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert_eq!(store.read_recovery(), Some(recovery.clone()));
+    // Not a kept meeting: the list is untouched.
+    assert!(store.list(None).meetings.is_empty());
+    // A later write replaces it.
+    let later = Recovery {
+        content: content(5_000, "Someone can order it by Friday."),
+        ..recovery
+    };
+    store.write_recovery(&later).unwrap();
+    assert_eq!(store.read_recovery(), Some(later));
+    store.clear_recovery();
+    assert!(!path.exists());
+    assert_eq!(store.read_recovery(), None);
+}
+
+#[test]
+fn a_damaged_foreign_or_invalid_recovery_file_is_not_offered_and_a_lab_run_writes_none() {
+    let folder = Folder::new("recovery-bad");
+    let store = folder.store();
+    fs::create_dir_all(folder.root()).unwrap();
+    let path = folder.root().join(RECOVERY);
+    fs::write(&path, b"not json").unwrap();
+    assert_eq!(store.read_recovery(), None);
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({"version": VERSION + 1, "content": {}})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(store.read_recovery(), None);
+    let mut bad = content(1, "fine");
+    bad.transcript[0].text = "\u{7}".into();
+    assert!(matches!(
+        store.write_recovery(&Recovery {
+            title: None,
+            kept_id: None,
+            content: bad
+        }),
+        Err(Error::Invalid)
+    ));
+    let lab = Store::open(Some(folder.root()), true);
+    assert!(matches!(
+        lab.write_recovery(&Recovery {
+            title: None,
+            kept_id: None,
+            content: content(1, "fine")
+        }),
+        Err(Error::Off)
+    ));
+    assert_eq!(lab.read_recovery(), None);
+}
+
+#[test]
+fn gap_markers_are_kept_exported_between_the_lines_and_bounded() {
+    let folder = Folder::new("gaps");
+    let store = folder.store();
+    let mut kept = content(1_000, "Before the break.");
+    kept.transcript.push(Line {
+        at_ms: 900_000,
+        label: None,
+        echo: false,
+        speaker_id: None,
+        text: "After the meeting was resumed.".into(),
+    });
+    kept.gaps = vec![Gap {
+        at_ms: 600_000,
+        until_ms: 730_000,
+        reason: Some("the connection to the transcription service failed.".into()),
+    }];
+    let summary = store
+        .keep("Fictional allotment sync", kept.clone())
+        .unwrap();
+    let meeting = store.open_meeting(&summary.id).unwrap();
+    assert_eq!(meeting.content.gaps, kept.gaps);
+    let markdown = meeting.markdown();
+    let before = markdown.find("Before the break.").unwrap();
+    let gap = markdown
+        .find("- 10:00 — Not transcribed for 02:10: the connection to the transcription service failed. The meeting was resumed.")
+        .unwrap();
+    let after = markdown.find("After the meeting was resumed.").unwrap();
+    assert!(before < gap && gap < after);
+    // A gap that ends before it starts, or a reason with control
+    // characters, is refused.
+    let mut backwards = kept.clone();
+    backwards.gaps[0].until_ms = 1;
+    assert!(matches!(
+        store.keep("Backwards", backwards),
+        Err(Error::Invalid)
+    ));
+    let mut controls = kept;
+    controls.gaps[0].reason = Some("bad\u{7}".into());
+    assert!(matches!(
+        store.keep("Controls", controls),
+        Err(Error::Invalid)
+    ));
 }

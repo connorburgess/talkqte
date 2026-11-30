@@ -341,6 +341,7 @@ mod tests {
             markdown: "## Summary\n- Check the seed.".into(),
             items: vec![],
             spent_micro_usd: None,
+            notice: None,
         }
     }
     fn written(result: Result<Draft, Failure>, sent: bool) -> Written {

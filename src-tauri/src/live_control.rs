@@ -8,6 +8,7 @@ use std::sync::{
 };
 
 const CANCELLED: &str = "Live session start was cancelled.";
+const NOTHING_TO_RESUME: &str = "There is no ended meeting to resume.";
 
 #[derive(Clone, Default)]
 pub(crate) struct StartGate(Arc<Mutex<StartState>>);
@@ -34,6 +35,16 @@ pub(crate) struct StartTicket {
     /// `None` falls back to any pending/active calendar match;
     /// `Some(title)` uses that exact value (clearing pending/active matches).
     meeting_title: Option<Option<String>>,
+    /// Continue the ended meeting instead of starting a new one.
+    resume: Option<ResumeRequest>,
+}
+
+/// What a Resume this meeting start carries: the kept meeting as saved, if
+/// the ended session was kept, and whether it keeps the application's name.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResumeRequest {
+    pub kept: Option<(String, crate::meeting_history::Content)>,
+    pub include_application: bool,
 }
 
 impl StartGate {
@@ -61,6 +72,7 @@ impl StartGate {
             operation,
             sources: engine::SessionSources::microphone(),
             meeting_title: None,
+            resume: None,
         })
     }
 
@@ -143,6 +155,12 @@ impl StartTicket {
 
     pub(crate) fn with_meeting_title(mut self, title: Option<Option<String>>) -> Self {
         self.meeting_title = title;
+        self
+    }
+
+    /// This start continues the ended meeting (Resume this meeting).
+    pub(crate) fn with_resume(mut self, resume: Option<ResumeRequest>) -> Self {
+        self.resume = resume;
         self
     }
 
@@ -268,6 +286,16 @@ impl Runtime {
             feature = "lab-evaluator"
         ))]
         crate::lab_evaluator::cancel_active(crate::lab_evaluator::ControlReason::Replace);
+        // A resumed start continues exactly the ended meeting it was asked
+        // for, or does not start at all.
+        let resumed = match &ticket.resume {
+            Some(request) => Some(
+                self.engine
+                    .resume_point(request.kept.clone(), request.include_application)
+                    .ok_or(NOTHING_TO_RESUME)?,
+            ),
+            None => None,
+        };
         let mut engine = carry_over(&self.engine, next);
         let pending_title = self.pending_calendar_title.take();
         let active_title = self.calendar.take_active_title();
@@ -277,6 +305,9 @@ impl Runtime {
         };
         engine.set_meeting_title(resolved_title);
         engine.start()?;
+        if let Some(resumed) = resumed {
+            engine.continue_meeting(resumed);
+        }
         engine.set_sources(ticket.sources.clone());
         engine.state.auto_started = auto_started;
         // The last session's meeting notes, if still being written, stop:
@@ -682,5 +713,51 @@ mod tests {
         assert_eq!(runtime.engine.session(), session);
         assert!(!runtime.engine.has_processing_permission());
         assert!(!runtime.engine.state.auto_started);
+    }
+
+    #[test]
+    fn a_resumed_start_continues_the_ended_meeting_or_refuses_to_start() {
+        let mut runtime = Runtime::default();
+        // Nothing has ended: a resume start installs nothing.
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(ResumeRequest::default()));
+        assert_eq!(
+            runtime.install_live_start(&ticket),
+            Err(NOTHING_TO_RESUME.to_string())
+        );
+        drop(ticket);
+
+        let mut ended = engine::Engine::live();
+        ended.start().unwrap();
+        ended.state.transcript.push(engine::Segment {
+            id: "t-1".into(),
+            at_ms: 1_000,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: "The fictional gate needs a latch.".into(),
+        });
+        ended.set_meeting_title(Some("Fictional orchard planning".into()));
+        ended.end();
+        runtime.engine = ended;
+        let before = runtime.engine.session();
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(ResumeRequest::default()));
+        let session = runtime.install_live_start(&ticket).unwrap();
+        assert_ne!(session, before, "a new session, with its own review");
+        assert_eq!(
+            runtime.engine.meeting_title(),
+            Some("Fictional orchard planning")
+        );
+        assert!(runtime.engine.state.transcript.is_empty());
+        let so_far = runtime.engine.meeting_so_far(false).unwrap();
+        assert_eq!(
+            so_far.transcript[0].text,
+            "The fictional gate needs a latch."
+        );
+        assert_eq!(so_far.gaps.len(), 1);
     }
 }
