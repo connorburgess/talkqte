@@ -120,9 +120,18 @@ rules in the app pick them, the same rules the lab measured
   something said earlier and current speech it bears on." It replaces "A
   reminder of something said earlier must cite that earlier line and the
   current line it bears on." It works the way `sessionMode: "interview"`
-  chooses the interview paragraph. Each variant is byte-stable and cached on its
-  own: meeting or interview, with or without the running list, each optionally
-  with the selected-notes rule, so eight in all, enumerated in a test.
+  chooses the interview paragraph. The same variant also adds the
+  promise-and-close rule straight after the sentence that sends small talk to
+  quiet: "Exception: a promise or task stated without a date or without an
+  owner may get one short cue asking for the missing date or owner, once per
+  task. When the meeting is wrapping up (recap, next steps, goodbyes), one cue
+  may name the most consequential open item that still has no owner or date."
+  Each variant is byte-stable and cached on its own: meeting or interview, with
+  or without the running list, each optionally with the selected-notes rule, so
+  eight in all, enumerated in a test. With the option off neither rule is sent.
+- With the option on, in meeting mode, the app also drops a model `show` that
+  restates the lines it cites (the echo-overlap guard, `echo_overlap`; see
+  [usefulness policy](#usefulness-policy-and-limits)).
 - The app knows each line's time, so a cue (or a resolve or withdraw) still
   needs at least one cited line under 18 seconds old. A cue citing only
   running-list lines is dropped as `stale`.
@@ -134,9 +143,21 @@ rules in the app pick them, the same rules the lab measured
   2,048 characters), that session runs without the running list, so what is
   sent always matches what was reviewed.
 
-**Lab evidence: the benefit is unproven.** This is replay evidence on Haiku
-5.5 with anonymized counts and no meeting content, not a measurement of live
-sessions. The option stays off by default; turning it on is an owner decision.
+**Lab evidence.** This is replay evidence on Haiku 5.5 with anonymized counts
+and no meeting content, not a measurement of live sessions. The option stays
+off by default pending the owner's decision.
+
+- **Packet 03: the whole bundle, two blind independent judges.** Six meetings
+  never used before were replayed with the bundle: the running list with the
+  stricter reminder rule and the promise-and-close rule, the short-line skip,
+  the conflict-wording guard and the echo-overlap guard. Each judge scored the
+  cues without knowing which setup produced them or what the other judge said.
+  The two agreed on 77% of three-class judgements (Cohen's kappa 0.56).
+  - Shown cues that were useful or partly useful: 40% and 55% (one figure per
+    judge), and 36% where both agreed.
+  - The app as it was: 8%, 22% and 8%.
+  - Clearly useful cues remain rare: 1 to 4 of 47 shown cues, depending on the
+    judge.
 
 - **Blind judgement (the figures to use).** An independent judge scored 99
   replayed cues without knowing which setup produced them. With the running
@@ -145,7 +166,8 @@ sessions. The option stays off by default; turning it on is an owner decision.
     useful, against 25% for the app without the running list;
   - on six held-out meetings, 27% of 11 shown cues were, against 31% without it.
 
-  Under this judge the running list is no better than the app without it.
+  Under this judge the running list alone was no better than the app
+  without it.
 - **Earlier, unblinded judgement (superseded).** The lane that ran the
   replays (six meetings three times each, plus six fictional scenarios) had
   reported 17% for today's request and 49% with the running list, with no cues
@@ -194,6 +216,29 @@ reminder; this structural allowance does not establish that the new line
 actually justifies it. Paraphrases, answers, brainstorming and risk still depend
 on model judgment and can be wrong. Only the bounded approved request is checked;
 speech outside it is not searched.
+
+With the running list on, in meeting mode, Rust drops a model `show` that
+echoes the lines it cites (`echo_overlap`, counted as `suppressed`):
+- **Words.** Each text is lowercased and split into runs of letters `a-z`, digits,
+  `$`, `%`, `'` and `.`. Each run is trimmed of a leading or trailing `.` or
+  `'`, and kept as a word only if it is longer than two characters, not one of
+  114 fixed stop words, and not a word of the session name or of a speaker
+  label.
+- **Lines.** Every cited transcript line counts: running-list lines and the lines
+  of a cue on screen included, prior notes not.
+- **Drop.** The cue is dropped when 70% or more of its distinct words appear in
+  those lines. A cue with no such words is never dropped.
+- **Order.** The check runs after the copied-question check and before the
+  conflict-wording and repeated-sources checks.
+- **Names.** Live speech carries the one label `Speaker`, so other participants'
+  names count as ordinary words. A cue such as "By when will Priya update the
+  runbook?" against the line "Priya will update the runbook" is therefore
+  dropped as an echo, where the lab, which had speaker names, kept it.
+- **Not checked.** Interview cues, rules-based cues and "Asked you" never are.
+
+Applying the echo guard to every meeting session, with the option off too, is
+an owner decision. On 99 blind-judged cues from mixed setups it would have
+removed 31 rejected cues, 2 partly useful ones and no useful one.
 
 In meeting mode, Rust also drops a model `show` whose words match, ignoring
 case and as whole words, "conflict", "conflicts", "versus", "vs", "which is

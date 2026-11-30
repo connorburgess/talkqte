@@ -399,3 +399,111 @@ fn asked_you_is_not_affected_by_the_conflict_wording_guard() {
     h.reply("quiet", None, &["transcript:line-1"]);
     assert_eq!(h.engine.state.cue.as_ref().unwrap().kind, ASKED);
 }
+
+fn with_running_list() -> Harness {
+    let mut h = Harness::unapproved(
+        fictional_processor().with_running_list().unwrap(),
+        Duration::from_secs(5),
+    );
+    let review = h
+        .engine
+        .review_processing(ConversationScope::NewSpeechOnly, &[])
+        .unwrap();
+    h.engine.approve_processing(review).unwrap();
+    h
+}
+
+/// Two lines, then a model cue that restates the first.
+fn kiosk_echo(h: &mut Harness, cue: &str) {
+    h.line("The fictional kiosk now opens on the ninth, not the second.");
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    h.line("Okay, noted, the ninth it is then.");
+    h.request();
+    h.reply(
+        "show",
+        Some(cue),
+        &["transcript:line-1", "transcript:line-2"],
+    );
+}
+
+#[test]
+fn with_the_running_list_an_echo_of_the_cited_lines_is_dropped_and_counted() {
+    let mut h = with_running_list();
+    let before = h.engine.cue_outcomes();
+    kiosk_echo(&mut h, "The kiosk opens on the ninth now.");
+    assert!(h.engine.state.cue.is_none());
+    assert_eq!(h.engine.last_dropped, Some("echo_overlap"));
+    let after = h.engine.cue_outcomes();
+    assert_eq!(after.suppressed, before.suppressed + 1);
+    assert_eq!(after.shown, before.shown);
+    assert!(h.engine.has_processing_permission());
+    // A cue that adds its own words is kept.
+    h.line("The fictional banners still say the second.");
+    h.request();
+    h.reply(
+        "show",
+        Some("Banners need reprinting for the ninth."),
+        &["transcript:line-1", "transcript:line-3"],
+    );
+    assert_eq!(
+        h.engine.state.cue.as_ref().unwrap().question,
+        "Banners need reprinting for the ninth."
+    );
+}
+
+#[test]
+fn without_the_running_list_the_echo_guard_does_not_run() {
+    let mut h = Harness::new();
+    kiosk_echo(&mut h, "The kiosk opens on the ninth now.");
+    assert_eq!(
+        h.engine.state.cue.as_ref().unwrap().question,
+        "The kiosk opens on the ninth now."
+    );
+}
+
+#[test]
+fn interview_cues_are_not_affected_by_the_echo_guard() {
+    let mut h = with_running_list();
+    h.engine.state.session_mode = crate::cue_evaluator::SessionMode::Interview;
+    kiosk_echo(&mut h, "The kiosk opens on the ninth now.");
+    assert!(h.engine.state.cue.is_some());
+}
+
+#[test]
+fn the_echo_guard_runs_before_conflict_wording() {
+    let mut h = with_running_list();
+    h.line("The fictional hall booking conflicts with the fair.");
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    h.line("Right, we should look at that soon.");
+    h.request();
+    h.reply(
+        "show",
+        Some("Hall booking conflicts with the fair."),
+        &["transcript:line-1", "transcript:line-2"],
+    );
+    assert!(h.engine.state.cue.is_none());
+    assert_eq!(h.engine.last_dropped, Some("echo_overlap"));
+}
+
+#[test]
+fn asked_you_is_not_affected_by_the_echo_guard() {
+    let mut h = Harness::unapproved(
+        fictional_processor().with_running_list().unwrap(),
+        Duration::from_secs(5),
+    );
+    h.engine.set_user_name(Some("Mira".into())).unwrap();
+    let review = h
+        .engine
+        .review_processing(ConversationScope::NewSpeechOnly, &[])
+        .unwrap();
+    h.engine.approve_processing(review).unwrap();
+    h.line("Mira, can you open the fictional kiosk on the ninth?");
+    h.request();
+    // Raised by TalkQTE's own rule, never through the model-show guards,
+    // although its words are the line's.
+    assert_eq!(h.engine.state.cue.as_ref().unwrap().kind, ASKED);
+    h.reply("quiet", None, &["transcript:line-1"]);
+    assert_eq!(h.engine.state.cue.as_ref().unwrap().kind, ASKED);
+}

@@ -18,8 +18,17 @@ remains separate and unchanged.
   actually accepted. Rule-based Asked you cues do not increment model outcomes.
 - `suppressed`: a validated current decision the engine did not apply, including
   copied-question, repeat (same words, or citing only an earlier cue's lines),
-  conflict wording (meeting mode),
+  echo overlap (meeting mode with the running list on), conflict wording
+  (meeting mode),
   slot and fresh-anchor gates. It is not quiet or error.
+
+  The two wording guards rest on blind, independent judgements of replayed
+  cues (anonymized). Lab packet 03 had two judges who agreed on 77% of
+  three-class judgements (Cohen's kappa 0.56). With the running list, both rules
+  and both guards, they found 40% and 55% of shown cues useful or partly useful
+  (36% where both agreed), against 8%, 22% and 8% for the app as it was.
+  Clearly useful cues remain rare. `echo_overlap` runs only with the running
+  list on, which stays off by default pending the owner's decision.
 - `stale`: a ticket retired because its result/input was stale, not a quiet choice.
 - `cancelled`: tickets retired by controls/new speech, or cancelled/busy worker
   results. Revocation and Stop can retire a ticket before its adapter returns.

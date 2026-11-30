@@ -229,6 +229,62 @@
         "sourceIds": ["transcript:line-1", "transcript:line-2"]
       },
       "rationale": "A real contradiction worded plainly, without conflict words, is shown."
+    },
+    {
+      "id": "promise-without-date-running-list",
+      "runningList": true,
+      "speech": [
+        "Priya will update the fictional runbook.",
+        "Okay, next up is the fictional newsletter layout."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "Is there a date for Priya's runbook update?",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "With the running list on, the promise-and-close rule lets one short cue ask for the missing date; it adds words of its own, so the echo guard keeps it."
+    },
+    {
+      "id": "promise-without-date-option-off",
+      "speech": [
+        "Priya will update the fictional runbook.",
+        "Okay, next up is the fictional newsletter layout."
+      ],
+      "decision": {
+        "action": "quiet",
+        "cue": null,
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "With the option off the prompt has no promise-and-close rule; a promise without a date alone is no consequential gap."
+    },
+    {
+      "id": "close-without-date-running-list",
+      "runningList": true,
+      "speech": [
+        "Sam will draft the fictional grant summary.",
+        "Great, let's recap next steps and wrap up."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "No date yet for the grant summary draft.",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "As the meeting wraps up, one cue may name the open item that still has no date."
+    },
+    {
+      "id": "echo-dropped-running-list",
+      "runningList": true,
+      "speech": [
+        "The fictional kiosk now opens on the ninth, not the second.",
+        "Okay, noted, the ninth it is then."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "The kiosk opens on the ninth now.",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "dropped": "echo_overlap",
+      "rationale": "Every content word of the cue is in the cited lines: an echo of what was just said, dropped by the echo-overlap guard."
     }
   ]
 }
