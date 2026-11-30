@@ -654,18 +654,61 @@ svg {
 .microphone-more.is-unified-details {
   max-width: 560px;
 }
-.microphone-more.is-unified-details > summary {
+.microphone-more.is-unified-details > summary,
+.live-header-primary .microphone-input summary {
   font-size: 12px;
   color: var(--muted);
   text-align: right;
   cursor: pointer;
+  padding: 5px 0;
+  min-height: 32px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
-.microphone-more.is-unified-details[open] {
+.microphone-more.is-unified-details > summary:focus-visible,
+.live-header-primary .microphone-input summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.microphone-more.is-unified-details[open],
+.live-header-primary .microphone-input details[open] {
   width: 100%;
   padding: 8px 10px;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
+}
+.live-header-alerts {
+  flex: 1 1 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.live-header-alerts .session-alert-row {
+  margin-top: 0;
+  align-items: flex-start;
+}
+.live-header-alerts .session-alert-row p[role='alert'],
+.live-header-alert-line {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--error-surface);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.live-header-notice-line {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.live-header-alerts .session-recovery-button {
+  flex-shrink: 0;
+  min-height: var(--control-h-sm);
 }
 .microphone-input-guidance {
   font-size: 12.5px;
@@ -690,7 +733,8 @@ svg {
     justify-content: space-between;
     width: 100%;
   }
-  .microphone-more.is-unified-details > summary {
+  .microphone-more.is-unified-details > summary,
+  .live-header-primary .microphone-input summary {
     text-align: left;
   }
 }
@@ -702,6 +746,15 @@ svg {
   }
   .live-header-primary {
     gap: 6px 10px;
+  }
+  .microphone-more.is-unified-details > summary,
+  .live-header-primary .microphone-input summary {
+    padding: 12px 0;
+    min-height: 44px;
+  }
+  .live-header-alerts .session-recovery-button {
+    width: 100%;
+    min-height: 44px;
   }
 }
 .session-strip.is-ended {

@@ -172,7 +172,7 @@ export function MicrophoneControl({
               </div>
             </details>
           )}
-          {preparing && <MicrophoneInput state={state} inline />}
+          {preparing && <MicrophoneInput state={state} />}
           {(error || state?.message) && (
             <p className="microphone-message" role="alert">
               {error || state?.message}
