@@ -19,6 +19,7 @@ on:
       - scripts/release.mjs
       - scripts/release-build.mjs
       - scripts/release-preflight.mjs
+      - scripts/calendar-signin-env.mjs
       - src-tauri/Entitlements.plist
       - src-tauri/Info.plist
       - src-tauri/tauri.conf.json
@@ -106,6 +107,13 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           TALKQTE_UPDATER_PUBKEY: ${{ github.event_name != 'pull_request' && secrets.TALKQTE_UPDATER_PUBKEY || '' }}
+          # Public OAuth client IDs (repository variables, not secrets) for the
+          # PKCE desktop calendar sign-in; no client secret is ever passed.
+          # Unset variables build exactly as before, with sign-in unavailable.
+          # scripts/release-build.mjs logs whether each is configured, never
+          # the value. docs/calendar-signin-setup.md
+          TALKQTE_GOOGLE_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_GOOGLE_CALENDAR_CLIENT_ID }}
+          TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID }}
         run: |
           set -euo pipefail
           if [ "$CAN_SIGN" = true ] && [ "$CAN_NOTARIZE" = true ]; then mode=

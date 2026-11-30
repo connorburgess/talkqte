@@ -292,11 +292,23 @@ pub struct Registration {
     pub client_id: String,
 }
 impl Registration {
+    /// The public client ID compiled into this build, if any. Hosted builds
+    /// set it from a repository variable; an unset or empty variable leaves
+    /// the provider unavailable. See docs/calendar-signin-setup.md.
     pub fn shipped(provider: Provider) -> Option<Self> {
-        let s = match provider {
-            Provider::Google => option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_ID"),
-            Provider::Microsoft => option_env!("TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID"),
-        }?;
+        Self::from_value(
+            provider,
+            match provider {
+                Provider::Google => option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_ID"),
+                Provider::Microsoft => option_env!("TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID"),
+            },
+        )
+    }
+    /// A registration for a well-formed public client ID; `None` for a
+    /// missing, empty, oversized or malformed value, so the provider stays
+    /// unavailable rather than starting a sign-in that cannot succeed.
+    pub fn from_value(provider: Provider, value: Option<&str>) -> Option<Self> {
+        let s = value?;
         if s.is_empty()
             || s.len() > 256
             || !s

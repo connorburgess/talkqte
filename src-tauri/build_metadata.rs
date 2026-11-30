@@ -70,7 +70,16 @@ pub fn emit() {
         "cargo:rustc-env=TALKQTE_BUILD_EPOCH={}",
         epoch(env::var("SOURCE_DATE_EPOCH").ok().as_deref())
     );
-    for name in ["TALKQTE_COMMIT", "SOURCE_DATE_EPOCH"] {
+    // The calendar client IDs are public PKCE identifiers read with
+    // option_env! in direct_calendar/oauth.rs. Rustc already records them as
+    // compile inputs; naming them here as well makes a changed repository
+    // variable rebuild this crate without relying on that.
+    for name in [
+        "TALKQTE_COMMIT",
+        "SOURCE_DATE_EPOCH",
+        "TALKQTE_GOOGLE_CALENDAR_CLIENT_ID",
+        "TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID",
+    ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
     // Worktrees use a .git file; resolve administrative paths through Git.

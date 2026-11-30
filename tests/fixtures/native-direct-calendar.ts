@@ -511,7 +511,7 @@ tauriInternals.invoke = async (
       );
       if (!providerInfo?.configured) {
         throw new Error(
-          `${provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'} sign-in is not configured in this build.`,
+          "Signing in to this calendar isn't available in this version of TalkQTE yet.",
         );
       }
 

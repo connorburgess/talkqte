@@ -141,7 +141,16 @@ jobs:
       # Test/Clippy steps above retain debug/default and development-feature coverage.
       # Package only the existing release profile with no development features;
       # release-build remaps build paths and rejects development-feature inputs.
-      - run: npm run build:release -- --bundles app
+      - name: Build the release-profile bundle
+        # Public OAuth client IDs for the PKCE desktop sign-in to Google
+        # Calendar and Microsoft Outlook, from repository variables. They are
+        # not secrets, and no client secret is ever passed. Unset variables
+        # build exactly as before: both providers show as unavailable.
+        # docs/calendar-signin-setup.md says how to create them.
+        env:
+          TALKQTE_GOOGLE_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_GOOGLE_CALENDAR_CLIENT_ID }}
+          TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID }}
+        run: npm run build:release -- --bundles app
       - name: Report release bundle composition (metadata only)
         run: |
           python3 - <<'PYTHON'
@@ -196,7 +205,18 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
-      - run: npm run tauri -- build --debug --ci
+      - name: Build the debug desktop bundle
+        # Public OAuth client IDs for the PKCE desktop sign-in to Google
+        # Calendar and Microsoft Outlook, from repository variables. They are
+        # not secrets, and no client secret is ever passed. Unset variables
+        # build exactly as before: both providers show as unavailable.
+        # docs/calendar-signin-setup.md says how to create them.
+        env:
+          TALKQTE_GOOGLE_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_GOOGLE_CALENDAR_CLIENT_ID }}
+          TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID }}
+        run: |
+          node --input-type=module -e "const m = await import('./scripts/calendar-signin-env.mjs'); for (const line of m.describeReport(m.calendarSignInEnvironment(process.env, null).report)) console.log(line);"
+          npm run tauri -- build --debug --ci
 
   lab-artifact:
     name: Unsigned exact-source lab artifact
