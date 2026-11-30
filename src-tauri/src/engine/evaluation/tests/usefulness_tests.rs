@@ -372,7 +372,19 @@ fn the_conflict_wording_guard_also_applies_with_the_running_list() {
         .review_processing(ConversationScope::NewSpeechOnly, &[])
         .unwrap();
     h.engine.approve_processing(review).unwrap();
+    // "Friday or Thursday, which is it?" only repeats the cited lines' words,
+    // so with the running list the echo guard, which runs first, drops it.
     friday_or_thursday(&mut h);
+    assert!(h.engine.state.cue.is_none());
+    assert_eq!(h.engine.last_dropped, Some("echo_overlap"));
+    // Conflict wording with words of its own reaches the wording guard.
+    h.line("So the fictional Pine report goes out a day early.");
+    h.request();
+    h.reply(
+        "show",
+        Some("Which date holds for the reviewers' sign-off?"),
+        &["transcript:line-1", "transcript:line-3"],
+    );
     assert!(h.engine.state.cue.is_none());
     assert_eq!(h.engine.last_dropped, Some("conflict_wording"));
 }
