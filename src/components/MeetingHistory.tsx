@@ -107,6 +107,7 @@ export function MeetingHistory({
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const renameInput = useRef<HTMLInputElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
   const [editingSpeaker, setEditingSpeaker] = useState<{
     key: string;
     speakerId: number;
@@ -114,6 +115,10 @@ export function MeetingHistory({
 
   // Delete confirmation for the opened meeting.
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const confirmDeleteBox = useRef<HTMLDivElement>(null);
+  const detailErrorBox = useRef<HTMLParagraphElement>(null);
 
   // Optional collapsible folder state.
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -122,6 +127,11 @@ export function MeetingHistory({
   const newFolderButton = useRef<HTMLButtonElement>(null);
   const folderHeaders = useRef(new Map<string, HTMLElement>());
   const folderSelectors = useRef(new Map<string, HTMLSelectElement>());
+  const meetingButtons = useRef(new Map<string, HTMLButtonElement>());
+  const searchInput = useRef<HTMLInputElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const pendingListFocus = useRef<string | null>(null);
+  const confirmDeleteFolderBox = useRef<HTMLDivElement>(null);
   const focusFolder = (name: string) =>
     requestAnimationFrame(() => folderHeaders.current.get(name)?.focus());
   const focusNewFolder = () =>
@@ -171,6 +181,7 @@ export function MeetingHistory({
   const loadList = async (search: string) => {
     const request = ++listRequest.current;
     setLoading(true);
+    setError('');
     try {
       const [next, status] = await Promise.all([
         keptMeetings(search.trim() || undefined),
@@ -203,6 +214,7 @@ export function MeetingHistory({
       (!query.trim() &&
         !listing.meetings.some((item) => item.id === selected.id))
     ) {
+      if (!pendingListFocus.current) pendingListFocus.current = '__search__';
       clearSelected();
     }
   }, [listing, selected, query]);
@@ -223,12 +235,35 @@ export function MeetingHistory({
   }, [renaming]);
 
   useEffect(() => {
+    if (confirmDelete) confirmDeleteBox.current?.focus();
+  }, [confirmDelete]);
+
+  useEffect(() => {
     if (creatingFolder) newFolderInput.current?.focus();
   }, [creatingFolder]);
 
   useEffect(() => {
     if (renamingFolder !== null) renameFolderInput.current?.focus();
   }, [renamingFolder]);
+
+  useEffect(() => {
+    if (confirmDeleteFolder !== null) confirmDeleteFolderBox.current?.focus();
+  }, [confirmDeleteFolder]);
+
+  useEffect(() => {
+    if (selected || !pendingListFocus.current) return;
+    const target = pendingListFocus.current;
+    pendingListFocus.current = null;
+    if (target === '__search__') {
+      (searchInput.current ?? listHeading.current)?.focus();
+    } else {
+      (
+        meetingButtons.current.get(target) ??
+        searchInput.current ??
+        listHeading.current
+      )?.focus();
+    }
+  }, [selected, listing]);
 
   const openMeeting = async (meetingId: string) => {
     const request = ++openRequestRef.current;
@@ -238,6 +273,7 @@ export function MeetingHistory({
     setRenaming(false);
     setEditingSpeaker(null);
     setConfirmDelete(false);
+    setDeleteFailed(false);
     try {
       const meeting = await openKeptMeeting(meetingId);
       if (request !== openRequestRef.current) return;
@@ -289,10 +325,12 @@ export function MeetingHistory({
       setDraftTitle(updated.title);
       setRenaming(false);
       setNotice(`Renamed to “${updated.title}”.`);
+      requestAnimationFrame(() => renameButton.current?.focus());
       await loadList(query);
     } catch (problem) {
       if (generation !== openRequestRef.current) return;
       setError(failure(problem, 'The meeting could not be renamed.'));
+      requestAnimationFrame(() => detailErrorBox.current?.focus());
     } finally {
       if (generation === openRequestRef.current) setBusy(false);
     }
@@ -417,18 +455,33 @@ export function MeetingHistory({
     const title = selected.title;
     setBusy(true);
     setError('');
+    setDeleteFailed(false);
+    pendingListFocus.current = '__search__';
     try {
       await deleteKeptMeeting(selected.id);
-      if (generation !== openRequestRef.current) return;
+      if (generation !== openRequestRef.current) {
+        // An event-driven refresh may already have closed the deleted meeting;
+        // still announce the deletion and finish cleanup cleanly.
+        setBusy(false);
+        setConfirmDelete(false);
+        setDeleteFailed(false);
+        setRenaming(false);
+        setNotice(`Deleted “${title}”.`);
+        return;
+      }
       clearSelected();
       setBusy(false);
       setConfirmDelete(false);
+      setDeleteFailed(false);
       setRenaming(false);
       setNotice(`Deleted “${title}”.`);
       await loadList(query);
     } catch (problem) {
+      pendingListFocus.current = null;
       if (generation !== openRequestRef.current) return;
+      setDeleteFailed(true);
       setError(failure(problem, 'The meeting could not be deleted.'));
+      requestAnimationFrame(() => detailErrorBox.current?.focus());
     } finally {
       if (generation === openRequestRef.current) setBusy(false);
     }
@@ -577,10 +630,12 @@ export function MeetingHistory({
             className="secondary-button"
             disabled={busy}
             onClick={() => {
+              pendingListFocus.current = selected.id;
               clearSelected();
               setRenaming(false);
               setEditingSpeaker(null);
               setConfirmDelete(false);
+              setDeleteFailed(false);
               setError('');
             }}
           >
@@ -590,12 +645,14 @@ export function MeetingHistory({
           <div className="history-actions">
             {!renaming && (
               <button
+                ref={renameButton}
                 type="button"
                 className="secondary-button"
                 disabled={busy}
                 onClick={() => {
                   setDraftTitle(selected.title);
                   setConfirmDelete(false);
+                  setDeleteFailed(false);
                   setError('');
                   setRenaming(true);
                 }}
@@ -626,11 +683,13 @@ export function MeetingHistory({
             </button>
             {!confirmDelete && (
               <button
+                ref={deleteButton}
                 type="button"
                 className="secondary-button history-danger"
                 disabled={busy}
                 onClick={() => {
                   setRenaming(false);
+                  setDeleteFailed(false);
                   setError('');
                   setConfirmDelete(true);
                 }}
@@ -646,13 +705,28 @@ export function MeetingHistory({
           {notice}
         </p>
 
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p ref={detailErrorBox} tabIndex={-1} role="alert">
+            {error}
+          </p>
+        )}
 
         {confirmDelete && (
           <div
+            ref={confirmDeleteBox}
+            tabIndex={-1}
             className="history-confirm"
             role="group"
             aria-labelledby={`${id}-delete-title`}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !busy) {
+                event.preventDefault();
+                setConfirmDelete(false);
+                setDeleteFailed(false);
+                setError('');
+                requestAnimationFrame(() => deleteButton.current?.focus());
+              }
+            }}
           >
             <p id={`${id}-delete-title`}>
               Delete “{selected.title}” from this Mac? This cannot be undone.
@@ -664,13 +738,18 @@ export function MeetingHistory({
                 disabled={busy}
                 onClick={() => void confirmDeleteMeeting()}
               >
-                Delete meeting
+                {deleteFailed ? 'Retry delete' : 'Delete meeting'}
               </button>
               <button
                 type="button"
                 className="secondary-button"
                 disabled={busy}
-                onClick={() => setConfirmDelete(false)}
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setDeleteFailed(false);
+                  setError('');
+                  requestAnimationFrame(() => deleteButton.current?.focus());
+                }}
               >
                 Cancel
               </button>
@@ -697,6 +776,17 @@ export function MeetingHistory({
                   maxLength={200}
                   disabled={busy}
                   onChange={(event) => setDraftTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !busy) {
+                      event.preventDefault();
+                      setRenaming(false);
+                      setDraftTitle(selected.title);
+                      setError('');
+                      requestAnimationFrame(() =>
+                        renameButton.current?.focus(),
+                      );
+                    }
+                  }}
                 />
               </label>
               <div className="history-actions">
@@ -714,6 +804,8 @@ export function MeetingHistory({
                   onClick={() => {
                     setRenaming(false);
                     setDraftTitle(selected.title);
+                    setError('');
+                    requestAnimationFrame(() => renameButton.current?.focus());
                   }}
                 >
                   Cancel
@@ -772,29 +864,6 @@ export function MeetingHistory({
           )}
         </section>
 
-        <SavedNotesRegeneration
-          key={`regenerate-${selected.id}-${selected.revision}-${openRequestRef.current}`}
-          meeting={selected}
-          onRevealTranscript={() => setShowEchoes(true)}
-          onUpdate={(updated) => {
-            setSelected((current) =>
-              current?.id === updated.id &&
-              current.revision === selected.revision
-                ? updated
-                : current,
-            );
-            setNotice('Reviewed regenerated notes saved locally.');
-            requestAnimationFrame(() =>
-              document
-                .querySelector<HTMLElement>(
-                  '.saved-meeting-notes:not(.saved-notes-regeneration) h2',
-                )
-                ?.focus(),
-            );
-            void loadList(query);
-          }}
-        />
-
         <SavedMeetingNotes
           key={selected.id}
           meeting={selected}
@@ -828,6 +897,29 @@ export function MeetingHistory({
           }}
         />
 
+        <SavedNotesRegeneration
+          key={`regenerate-${selected.id}-${selected.revision}-${openRequestRef.current}`}
+          meeting={selected}
+          onRevealTranscript={() => setShowEchoes(true)}
+          onUpdate={(updated) => {
+            setSelected((current) =>
+              current?.id === updated.id &&
+              current.revision === selected.revision
+                ? updated
+                : current,
+            );
+            setNotice('Reviewed regenerated notes saved locally.');
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>(
+                  '.saved-meeting-notes:not(.saved-notes-regeneration) h2',
+                )
+                ?.focus(),
+            );
+            void loadList(query);
+          }}
+        />
+
         <section
           className="history-section"
           aria-labelledby={`${id}-cues-heading`}
@@ -852,12 +944,6 @@ export function MeetingHistory({
             </ul>
           )}
         </section>
-
-        <SessionCueOutcomes
-          value={selected.cueOutcomes}
-          saved
-          headingLevel={2}
-        />
 
         <SavedMeetingAsk
           meeting={selected}
@@ -1033,6 +1119,18 @@ export function MeetingHistory({
           );
         })()}
 
+        <details
+          key={`diagnostics-${selected.id}`}
+          className="history-diagnostics-disclosure"
+        >
+          <summary>Cue diagnostics</summary>
+          <SessionCueOutcomes
+            value={selected.cueOutcomes}
+            saved
+            headingLevel={2}
+          />
+        </details>
+
         <dialog
           ref={exportDialog}
           className="export-dialog"
@@ -1141,6 +1239,10 @@ export function MeetingHistory({
     const index = siblings.findIndex((sibling) => sibling.id === item.id);
     const button = (
       <button
+        ref={(node) => {
+          if (node) meetingButtons.current.set(item.id, node);
+          else meetingButtons.current.delete(item.id);
+        }}
         type="button"
         className="history-item"
         disabled={busy}
@@ -1279,7 +1381,9 @@ export function MeetingHistory({
   return (
     <div className="history">
       <div className="history-page-head">
-        <h1>Meetings</h1>
+        <h1 ref={listHeading} tabIndex={-1}>
+          Meetings
+        </h1>
         <p className="page-description">Saved locally on this Mac.</p>
       </div>
 
@@ -1287,9 +1391,23 @@ export function MeetingHistory({
         {notice}
       </p>
 
-      {error && <p role="alert">{error}</p>}
+      {error && listing && <p role="alert">{error}</p>}
 
-      {!desktop && listing?.availability !== 'on' ? (
+      {error && !listing ? (
+        <div className="history-load-error" role="alert">
+          <p>{error}</p>
+          <div className="history-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={loading}
+              onClick={() => void loadList(query)}
+            >
+              {loading ? 'Retrying…' : 'Try again'}
+            </button>
+          </div>
+        </div>
+      ) : !desktop && listing?.availability !== 'on' ? (
         <p className="history-help">
           Meetings are available in the desktop app.
         </p>
@@ -1315,6 +1433,7 @@ export function MeetingHistory({
               </label>
               <Search size={16} aria-hidden="true" />
               <input
+                ref={searchInput}
                 id={`${id}-search`}
                 type="search"
                 value={query}
@@ -1737,9 +1856,18 @@ export function MeetingHistory({
 
                         {confirmDeleteFolder === folder && (
                           <div
+                            ref={confirmDeleteFolderBox}
+                            tabIndex={-1}
                             className="history-confirm"
                             role="group"
                             aria-labelledby={`${id}-delete-folder-title`}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape' && !busy) {
+                                event.preventDefault();
+                                setConfirmDeleteFolder(null);
+                                focusFolder(folder);
+                              }
+                            }}
                           >
                             <p id={`${id}-delete-folder-title`}>
                               Delete folder “{folder}”? Any meetings in this

@@ -3,41 +3,182 @@
   gap: 12px;
   min-width: 0;
 }
+
+.saved-notes-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.saved-notes-regen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.saved-notes-regen-head > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
 .saved-meeting-notes textarea {
   box-sizing: border-box;
   width: 100%;
-  min-height: 240px;
+  min-height: 220px;
   resize: vertical;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 2px;
+  border-radius: var(--radius-control);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
+  font-size: 14.5px;
   line-height: 1.6;
 }
+
 .saved-notes-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .saved-notes-actions button {
   min-height: 44px;
 }
+
 .saved-notes-error,
-.saved-notes-revert {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 2px;
+.saved-notes-revert,
+.saved-notes-conflict,
+.saved-notes-review-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
 }
+
 .saved-notes-error {
+  border: 1px solid var(--danger);
+  background: var(--danger-surface);
   color: var(--danger);
+  font-size: 13.5px;
+  line-height: 1.5;
 }
+
+.saved-notes-error p {
+  margin: 0;
+}
+
+.saved-notes-error:focus,
+.saved-notes-revert:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.saved-notes-revert,
+.saved-notes-review-card {
+  border: 1px solid var(--line);
+  background: var(--band);
+  color: var(--ink);
+}
+
+.saved-notes-review-card h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.saved-notes-review-card p {
+  margin: 0;
+}
+
+.saved-notes-conflict {
+  border: 1px solid var(--accent-ink);
+  background: var(--cue-asked-surface);
+  color: var(--ink);
+}
+
+.saved-notes-conflict-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+.saved-notes-latest-preview {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.saved-notes-latest-label {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.saved-notes-review-meta {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.saved-notes-review-meta > div {
+  display: grid;
+  grid-template-columns: minmax(108px, 140px) minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+}
+
+.saved-notes-review-meta dt {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.saved-notes-review-meta dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.saved-notes-disclosure {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  padding: 8px 14px;
+}
+
+.saved-notes-disclosure[open] {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+
 .saved-meeting-notes summary {
   cursor: pointer;
   min-height: 44px;
   align-content: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .saved-meeting-notes summary:focus-visible {
@@ -45,6 +186,36 @@
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
+
+.saved-notes-citation-group {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.saved-notes-citation-group p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.saved-notes-regeneration blockquote {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  display: grid;
+  gap: 4px;
+}
+
 .saved-notes-regeneration blockquote .text-button {
   min-height: 44px;
+  justify-self: start;
+}
+
+@media (max-width: 520px) {
+  .saved-notes-review-meta > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }

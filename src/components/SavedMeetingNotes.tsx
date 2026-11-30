@@ -28,12 +28,13 @@ export function SavedMeetingNotes({
   const conflict = (editing || reverting) && baseRevision !== meeting.revision;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
   const previousGeneration = useRef(sourceGeneration);
   const mounted = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const revertButton = useRef<HTMLButtonElement>(null);
-  const errorBox = useRef<HTMLParagraphElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -61,6 +62,7 @@ export function SavedMeetingNotes({
     if (!editing && !reverting && !busy) {
       setDraft(effective);
       setBaseRevision(meeting.revision);
+      setCopyStatus('');
     }
   }, [effective, meeting.revision, editing, reverting, busy]);
   const count = [...draft].length;
@@ -70,12 +72,30 @@ export function SavedMeetingNotes({
     !draft.trim() ||
     count > 40_000 ||
     /[\p{Cc}]/u.test(draft.replace(/[\r\n\t]/g, ''));
+  async function copyDraft() {
+    setCopyStatus('');
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(draft);
+        setCopyStatus('Draft copied to clipboard.');
+        return;
+      }
+    } catch {
+      /* Fall back to selection guidance below. */
+    }
+    editor.current?.focus();
+    editor.current?.select();
+    setCopyStatus(
+      'Could not access clipboard. Your draft is selected—press ⌘C to copy.',
+    );
+  }
   async function save(edit: string | null) {
     if (busy || conflict) return;
     const generation = sourceGeneration;
     const current = () => mounted.current && isCurrentSource(generation);
     setBusy(true);
     setError('');
+    setCopyStatus('');
     try {
       await editKeptMeetingNotes(meeting.id, baseRevision, edit);
       if (!current()) return;
@@ -121,26 +141,49 @@ export function SavedMeetingNotes({
     <section
       className="history-section saved-meeting-notes"
       aria-labelledby={`${id}-heading`}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || busy) return;
+        if (reverting) {
+          event.preventDefault();
+          setReverting(false);
+          setError('');
+          requestAnimationFrame(() => editButton.current?.focus());
+        } else if (editing && draft === effective && !conflict && !error) {
+          event.preventDefault();
+          setEditing(false);
+          setError('');
+          requestAnimationFrame(() => editButton.current?.focus());
+        }
+      }}
     >
       <h2 id={`${id}-heading`} tabIndex={-1}>
         Meeting notes
       </h2>
-      <p className="history-help">
-        Local edits do not change the transcript or send anything to a provider.{' '}
-        {meeting.meetingNotes === undefined
-          ? 'No earlier kept summary exists for this meeting.'
-          : 'The original kept notes stay available.'}
-      </p>
+      {meeting.meetingNotes === undefined && !editing && (
+        <p className="history-help">
+          No earlier kept summary exists for this meeting.
+        </p>
+      )}
       {editing ? (
         <>
-          <label htmlFor={`${id}-editor`}>Edit saved meeting notes</label>
+          <p className="history-help">
+            Local edits keep the transcript unchanged and send nothing to a
+            provider. Unsaved typing is lost if you leave this meeting, and
+            saving clears this meeting’s Ask conversation.
+          </p>
+          <label className="saved-notes-label" htmlFor={`${id}-editor`}>
+            Edit saved meeting notes
+          </label>
           <textarea
             id={`${id}-editor`}
             ref={editor}
             value={draft}
             disabled={busy}
             aria-describedby={`${id}-limit`}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              if (copyStatus) setCopyStatus('');
+            }}
           />
           <p id={`${id}-limit`} className="history-help">
             {count.toLocaleString()} / 40,000 characters. Tabs and line breaks
@@ -148,6 +191,7 @@ export function SavedMeetingNotes({
           </p>
           <div className="saved-notes-actions">
             <button
+              type="button"
               className="primary-button"
               disabled={busy || conflict || invalid || draft === effective}
               onClick={() => void save(draft)}
@@ -155,12 +199,14 @@ export function SavedMeetingNotes({
               {busy ? 'Saving…' : 'Save edit'}
             </button>
             <button
+              type="button"
               className="secondary-button"
               disabled={busy}
               onClick={() => {
                 setEditing(false);
                 setDraft(effective);
                 setError('');
+                setCopyStatus('');
                 requestAnimationFrame(() => editButton.current?.focus());
               }}
             >
@@ -172,9 +218,7 @@ export function SavedMeetingNotes({
         <>
           {meeting.meetingNotesGeneration ? (
             <p className="history-help">
-              Reviewed regeneration · {meeting.meetingNotesGeneration.provider}{' '}
-              · {meeting.meetingNotesGeneration.model} · source revision{' '}
-              {meeting.meetingNotesGeneration.sourceRevision}.{' '}
+              Reviewed regeneration · {meeting.meetingNotesGeneration.provider}.{' '}
               {meeting.meetingNotesGeneration.personEdited
                 ? 'Edited after generation; edits are not citation-validated.'
                 : 'Showing the checked generated draft.'}
@@ -187,6 +231,7 @@ export function SavedMeetingNotes({
           <pre className="history-text">{effective}</pre>
           <div className="saved-notes-actions">
             <button
+              type="button"
               className="secondary-button"
               ref={editButton}
               disabled={busy || reverting}
@@ -201,6 +246,7 @@ export function SavedMeetingNotes({
             {meeting.meetingNotesEdit !== undefined &&
               meeting.meetingNotes !== undefined && (
                 <button
+                  type="button"
                   className="secondary-button"
                   disabled={busy || reverting}
                   onClick={() => {
@@ -214,14 +260,48 @@ export function SavedMeetingNotes({
           </div>
         </>
       )}
-      {reverting && (
-        <div className="saved-notes-revert">
+      {error && (
+        <div
+          ref={errorBox}
+          tabIndex={-1}
+          role="alert"
+          className="saved-notes-error"
+        >
           <p>
+            {error} Your draft has not been discarded. Copy it before reopening
+            the meeting.
+          </p>
+          {editing && (
+            <div className="saved-notes-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => void copyDraft()}
+              >
+                Copy draft
+              </button>
+            </div>
+          )}
+          {copyStatus && (
+            <p className="history-help" role="status">
+              {copyStatus}
+            </p>
+          )}
+        </div>
+      )}
+      {reverting && (
+        <div
+          className="saved-notes-revert"
+          role="group"
+          aria-labelledby={`${id}-revert-title`}
+        >
+          <p id={`${id}-revert-title`}>
             Replace your local edit with the original kept notes? This does not
-            change the transcript.
+            change the transcript and clears this meeting’s Ask conversation.
           </p>
           <div className="saved-notes-actions">
             <button
+              type="button"
               className="primary-button"
               ref={revertButton}
               disabled={
@@ -235,6 +315,7 @@ export function SavedMeetingNotes({
               {busy ? 'Reverting…' : 'Revert to original'}
             </button>
             <button
+              type="button"
               className="secondary-button"
               disabled={busy}
               onClick={() => {
@@ -250,21 +331,25 @@ export function SavedMeetingNotes({
       )}
       {conflict && (
         <div
-          className="saved-notes-revert"
+          className="saved-notes-conflict"
           role="group"
           aria-label="Reconcile changed meeting"
         >
-          <p role="status">
+          <p className="saved-notes-conflict-title" role="status">
             This meeting changed. Your draft is kept. Review the latest saved
             notes before saving.
           </p>
-          <pre className="history-text">
-            {effective ||
-              'No kept meeting notes are available in this revision.'}
-          </pre>
+          <div className="saved-notes-latest-preview">
+            <p className="saved-notes-latest-label">Latest saved notes</p>
+            <pre className="history-text">
+              {effective ||
+                'No kept meeting notes are available in this revision.'}
+            </pre>
+          </div>
           <div className="saved-notes-actions">
             <button
-              className="secondary-button"
+              type="button"
+              className="primary-button"
               disabled={
                 busy ||
                 (meeting.meetingNotes === undefined &&
@@ -273,11 +358,16 @@ export function SavedMeetingNotes({
               onClick={() => {
                 setBaseRevision(meeting.revision);
                 setError('');
+                requestAnimationFrame(() => {
+                  if (editing) editor.current?.focus();
+                  else if (reverting) revertButton.current?.focus();
+                });
               }}
             >
               Use latest revision, keep draft
             </button>
             <button
+              type="button"
               className="secondary-button"
               disabled={busy}
               onClick={() => {
@@ -286,6 +376,7 @@ export function SavedMeetingNotes({
                 setEditing(false);
                 setReverting(false);
                 setError('');
+                setCopyStatus('');
                 requestAnimationFrame(() => editButton.current?.focus());
               }}
             >
@@ -294,30 +385,32 @@ export function SavedMeetingNotes({
           </div>
         </div>
       )}
-      {error && (
-        <p
-          ref={errorBox}
-          tabIndex={-1}
-          role="alert"
-          className="saved-notes-error"
-        >
-          {error} Your draft has not been discarded. Copy it before reopening
-          the meeting.
-        </p>
-      )}
       {meeting.meetingNotes !== undefined &&
         (editing || meeting.meetingNotesEdit !== undefined) && (
-          <details>
+          <details className="saved-notes-disclosure">
             <summary>Original kept notes</summary>
             <pre className="history-text">{meeting.meetingNotes}</pre>
           </details>
         )}
-      <p className="history-help">
-        Leaving this meeting discards unsaved typing. Saving an edit changes its
-        revision and clears this meeting’s Ask conversation. Export and a later
-        Prior context import use the edited text; provider sharing still
-        requires its existing approval.
-      </p>
+      {!editing && meeting.meetingNotesGeneration && (
+        <details className="saved-notes-disclosure">
+          <summary>Note details</summary>
+          <dl className="saved-notes-review-meta">
+            <div>
+              <dt>Provider</dt>
+              <dd>{meeting.meetingNotesGeneration.provider}</dd>
+            </div>
+            <div>
+              <dt>Model</dt>
+              <dd>{meeting.meetingNotesGeneration.model}</dd>
+            </div>
+            <div>
+              <dt>Source revision</dt>
+              <dd>{meeting.meetingNotesGeneration.sourceRevision}</dd>
+            </div>
+          </dl>
+        </details>
+      )}
     </section>
   );
 }
