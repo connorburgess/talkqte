@@ -853,6 +853,7 @@ test('history and selected context are explicit API configuration and never inhe
       undefined,
       'fresh-only',
       'bounded-history',
+      'running-list',
       'selected-prior-v2',
     ]) {
       const prepared = prepareLabLauncher({
@@ -875,7 +876,9 @@ test('history and selected context are explicit API configuration and never inhe
         });
         assert.equal(
           seen.TALKQTE_DEV_LAB_CONTEXT,
-          ['bounded-history', 'selected-prior-v2'].includes(contextPolicy)
+          ['bounded-history', 'running-list', 'selected-prior-v2'].includes(
+            contextPolicy,
+          )
             ? contextPolicy
             : undefined,
         );
@@ -897,6 +900,8 @@ test('history and selected context are explicit API configuration and never inhe
       {},
       'history',
       'BOUNDED-HISTORY',
+      'running_list',
+      'RUNNING-LIST',
     ])
       assert.throws(() => prepareLabLauncher({ ...f.options, contextPolicy }));
     assert.throws(() =>
@@ -908,13 +913,14 @@ test('history and selected context are explicit API configuration and never inhe
         transcription: { backend: 'deepgram', minuteCap: 5 },
       }),
     );
-    assert.throws(() =>
-      prepareLabLauncher({
-        ...f.options,
-        contextPolicy: 'bounded-history',
-        selection,
-      }),
-    );
+    for (const contextPolicy of ['bounded-history', 'running-list'])
+      assert.throws(() =>
+        prepareLabLauncher({
+          ...f.options,
+          contextPolicy,
+          selection,
+        }),
+      );
     const prepared = prepareLabLauncher(f.options);
     try {
       assert.throws(() =>

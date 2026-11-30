@@ -41,6 +41,7 @@ fn reconnect_timing_child() {
         backend: "lab-api".into(),
         model: "claude-opus-5-5".into(),
         effort: Some("low".into()),
+        running_list: false,
         elapsed_ms: 0,
     });
     record(Event::DevStop {

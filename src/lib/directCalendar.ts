@@ -247,6 +247,26 @@ export function formatDirectProviderName(
   return provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook';
 }
 
+/** The providers this build can sign in to, in display order. A provider
+ * without a client ID is hidden rather than shown as unavailable. */
+export function configuredDirectProviders(
+  status: DirectCalendarStatus | null | undefined,
+  backendRegistered = true,
+): DirectCalendarProvider[] {
+  if (!status || !backendRegistered) return [];
+  return VALID_PROVIDERS.filter((provider) =>
+    isProviderConfigured(status, provider),
+  );
+}
+
+/** "Google Calendar", "Microsoft Outlook", "Google Calendar or Microsoft
+ * Outlook", or "" when none can be connected. */
+export function connectableProvidersPhrase(
+  providers: readonly DirectCalendarProvider[],
+): string {
+  return providers.map(formatDirectProviderName).join(' or ');
+}
+
 export function formatDirectProviderShort(
   provider: DirectCalendarProvider,
 ): string {

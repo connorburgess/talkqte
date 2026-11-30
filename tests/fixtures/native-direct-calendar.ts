@@ -451,7 +451,37 @@ function filterEventsForAccounts(
   );
 }
 
-let status: DirectCalendarStatus = makeInitialStatus();
+/** `dcConfigured=google`, `none` or `google,microsoft` overrides which
+ * providers the fictional build has a client ID for; `dcAccountState` sets
+ * every stored account's state. */
+function withOverrides(base: DirectCalendarStatus): DirectCalendarStatus {
+  const params = new URLSearchParams(location.search);
+  const configured = params.get('dcConfigured');
+  const accountState = params.get('dcAccountState');
+  let next = base;
+  if (configured !== null) {
+    const on = new Set(configured.split(','));
+    next = {
+      ...next,
+      providers: next.providers.map((entry) => ({
+        ...entry,
+        configured: on.has(entry.provider),
+      })),
+    };
+  }
+  if (accountState !== null) {
+    next = {
+      ...next,
+      accounts: next.accounts.map((account) => ({
+        ...account,
+        state: accountState as DirectCalendarAccount['state'],
+      })),
+    };
+  }
+  return next;
+}
+
+let status: DirectCalendarStatus = withOverrides(makeInitialStatus());
 let disconnectShouldFail = false;
 let holdNextSyncFlag = false;
 let heldSyncRelease: (() => void) | null = null;

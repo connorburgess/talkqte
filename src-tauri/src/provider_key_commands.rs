@@ -105,6 +105,33 @@ fn set_cue_provider_when_closed(
     Ok(crate::llm_provider::set_cue_provider(provider))
 }
 
+/// Turns the running list on or off for the next live session. Off by
+/// default; refused while a live session is open, so a session's review
+/// always matches what it sends.
+#[tauri::command]
+pub fn set_cue_running_list(
+    app: tauri::AppHandle,
+    state: tauri::State<crate::AppState>,
+    on: bool,
+) -> Result<crate::llm_provider::ProviderPreferences, String> {
+    let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    let prefs = set_cue_running_list_when_closed(runtime.live_session_open(), on)?;
+    crate::settings_commands::record(&app, |settings| {
+        settings.cue_running_list = prefs.cue_running_list;
+    });
+    Ok(prefs)
+}
+
+fn set_cue_running_list_when_closed(
+    session_open: bool,
+    on: bool,
+) -> Result<crate::llm_provider::ProviderPreferences, String> {
+    if session_open {
+        return Err("Change the running list when no live session is running.".into());
+    }
+    Ok(crate::llm_provider::set_cue_running_list(on))
+}
+
 /// Sets or clears (`""` / `None`) the custom cue model ID for the active provider.
 /// Refused while a live session is open.
 #[tauri::command]
@@ -270,6 +297,17 @@ mod tests {
         assert_eq!(
             set_cue_model_override_when_closed(true, Some("gpt-5")).unwrap_err(),
             "Change the cue model when no live session is running."
+        );
+        // The running list joins a session only through its review.
+        assert_eq!(
+            set_cue_running_list_when_closed(true, true).unwrap_err(),
+            "Change the running list when no live session is running."
+        );
+        assert!(!crate::llm_provider::Preferences::default().cue_running_list);
+        assert!(
+            !crate::llm_provider::Preferences::default()
+                .snapshot()
+                .cue_running_list
         );
         let prefs = set_cue_provider_when_closed(false, CueProvider::OpenAi).unwrap();
         assert_eq!(prefs.cue_provider, CueProvider::OpenAi);

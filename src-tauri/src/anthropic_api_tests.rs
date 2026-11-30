@@ -347,7 +347,7 @@ fn the_app_builds_exactly_the_requests_the_lab_builds() {
     ))
     .unwrap();
     let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 4);
+    assert_eq!(cases.len(), 5);
     for case in cases {
         let model = model(case["model"].as_str().unwrap()).unwrap();
         let expected_input = case["input"].as_str().unwrap();
@@ -399,7 +399,8 @@ fn the_app_builds_exactly_the_requests_the_lab_builds() {
             } else {
                 crate::cue_evaluator::SessionMode::Meeting
             })
-            .unwrap();
+            .unwrap()
+            .with_running_list(input["runningList"] == true);
         let built = request.prompt_input().unwrap();
         assert_eq!(built, expected_input);
         let on_screen = OnScreen::of(&request);

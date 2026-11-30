@@ -114,11 +114,14 @@ The Settings connection controls and Notebook/Schedule glance integration are
 implemented alongside the host. The UI accepts ordered snapshots from one host
 lifetime, keeps concurrent account actions independent, and excludes events from
 missing, mismatched, disconnected or unselected account/calendar identities.
-Unconfigured providers remain visibly unavailable: each card says sign-in is
-not available in this version yet, its Connect button is a quiet disabled control
-described by that sentence, and on macOS a note points to **Use macOS Calendar for
-upcoming meetings** (Apple Calendar, which can include Google and Outlook
-calendars added to the Mac) in the same Settings page.
+A provider without a client ID in the build is hidden: Settings shows no card,
+badge or button for it, and Notebook Home and the agenda details name only the
+providers that can be connected. With neither configured, Settings shows one line
+saying calendar sign-in is not available yet and, on macOS, points to **Use macOS
+Calendar for upcoming meetings** (Apple Calendar, which can include Google and
+Outlook calendars added to the Mac) with a button that moves to it. Accounts
+already stored for a hidden provider stay listed and can still be disconnected;
+reconnecting them waits until that provider is configured again.
 
 The next blocker is configuring and verifying the shipped registrations, followed
 by authorized account-level and native UI tests.

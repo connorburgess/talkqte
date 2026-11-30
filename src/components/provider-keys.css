@@ -243,6 +243,28 @@
   font-family: var(--font);
   font-size: 14px;
 }
+.provider-key .provider-running-list {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  margin-top: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.provider-key .provider-running-list input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: var(--ink);
+}
 .provider-key input.is-rejected {
   border-color: var(--danger);
 }

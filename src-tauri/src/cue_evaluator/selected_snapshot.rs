@@ -124,6 +124,9 @@ impl Request {
         if v2 && self.session_mode == super::SessionMode::Interview {
             value["sessionMode"] = json!("interview");
         }
+        if v2 && self.running_list {
+            value["runningList"] = json!(true);
+        }
         let text = value.to_string();
         if text.len() > SELECTED_SNAPSHOT_INPUT_BYTES {
             return Err(Failure::InvalidInput);

@@ -16,6 +16,8 @@ import {
 import { platformName, usePlatform } from '../lib/platform';
 import {
   UNAVAILABLE_DIRECT_CALENDAR_STATUS,
+  configuredDirectProviders,
+  connectableProvidersPhrase,
   type DirectCalendarProvider,
   type DirectCalendarStatus,
 } from '../lib/directCalendar';
@@ -259,6 +261,10 @@ export function CalendarSettings({
 
   if (!desktop) return null;
 
+  const directConnectable = connectableProvidersPhrase(
+    configuredDirectProviders(directStatus, directBackendRegistered),
+  );
+
   const directSection = (
     <DirectCalendarSettings
       status={directStatus}
@@ -392,8 +398,9 @@ export function CalendarSettings({
                 Calendar’s local Mac cache, from yesterday through 14 days
                 ahead, up to 100 calendars, 10,000 scanned items, and 250 shown
                 events. The calendars you choose to show are saved in Settings
-                on this Mac. For direct Google Calendar or Microsoft Outlook
-                accounts, use Connected calendars above.
+                on this Mac.
+                {directConnectable &&
+                  ` For direct ${directConnectable} accounts, use Connected calendars above.`}
               </p>
             </details>
           </div>

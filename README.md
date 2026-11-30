@@ -101,7 +101,8 @@ TalkQTE is built in public. Read [CONTRIBUTING.md](CONTRIBUTING.md) for focused 
 ### Connecting calendars
 
 **Settings → Capture & prompts** includes direct **Google Calendar** and
-**Microsoft Outlook** connections, explicit per-account calendar selection,
+**Microsoft Outlook** connections for each provider the build has a client ID
+for, explicit per-account calendar selection,
 manual sync, optional five-minute sync, and disconnect. Selected events appear
 in the Notebook calendar and Schedule glance; preparing a meeting stays local
 and does not start capture or approve calendar data for model processing.
@@ -110,11 +111,12 @@ date controls or week strip, Left/Right move by one day and Home/End select the
 first/last visible day. Tab enters the week strip once; shortcuts leave text
 editing and controls outside the calendar unchanged.
 
-Direct sign-in requires shipped OAuth client registrations. Until those are
-configured, each provider shows as not available yet and Settings points to
-**Use macOS Calendar for upcoming meetings** instead; normal users will sign in
-rather than create a Cloud project. Maintainers create the two registrations
-with [calendar sign-in setup](docs/calendar-signin-setup.md). Automatic sync starts
+Direct sign-in requires shipped OAuth client registrations. A provider without
+one is not shown at all; with neither, Settings says calendar sign-in is not
+available yet and points to **Use macOS Calendar for upcoming meetings**. Normal
+users will sign in rather than create a Cloud project. Maintainers create the
+registrations with [calendar sign-in setup](docs/calendar-signin-setup.md);
+Google comes first and Microsoft is optional. Automatic sync starts
 off and pauses after restarting TalkQTE. See [direct calendars](docs/direct-calendars.md)
 for scope, limits and outstanding real-account/native acceptance. Full guided
 onboarding remains planned.

@@ -256,6 +256,12 @@ test('optional context, user name and tail pass through the existing checks', ()
   assert.equal(s.send.deepgram.reconnect, true);
 });
 
+test('a running-list plan passes the same checks and names its context', () => {
+  const { planFile } = setup((p) => ({ ...p, contextPolicy: 'running-list' }));
+  const s = checkTakePlan(planFile, { environment: clean });
+  assert.equal(s.send.anthropic.contextPolicy, 'running-list');
+});
+
 test('plans the take modules would refuse are refused at the step that fails', () => {
   const cases = [
     ['plan fields', (p) => ({ ...p, fictional: false })],

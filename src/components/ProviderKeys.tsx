@@ -18,6 +18,7 @@ import {
   providerPreferences,
   removeKey,
   setCueModelOverride,
+  setCueRunningList,
   setCueProvider,
   setKey,
   setTranscriptionLanguage,
@@ -414,6 +415,29 @@ function CueProviderAndModelChoice({
     }
   };
 
+  const [listNote, setListNote] = useState('');
+  const [listError, setListError] = useState('');
+  const changeRunningList = async (on: boolean) => {
+    setBusy(true);
+    setListError('');
+    setListNote('');
+    try {
+      const updated = await setCueRunningList(on);
+      onChange(updated);
+      setListNote(
+        updated.cueRunningList
+          ? 'Running list on from the next live session.'
+          : 'Running list off from the next live session.',
+      );
+    } catch (failure) {
+      setListError(
+        message(failure, 'The running list setting was not changed.'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveCustomCue = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -547,6 +571,42 @@ function CueProviderAndModelChoice({
           </form>
           {notesModelSlot}
         </details>
+      </div>
+
+      <div className="provider-key provider-language">
+        <label className="provider-running-list">
+          <input
+            type="checkbox"
+            checked={prefs?.cueRunningList ?? false}
+            disabled={!prefs || busy}
+            aria-describedby={`${id}-running-list-help${listError ? ` ${id}-running-list-error` : ''}`}
+            onChange={(event) => void changeRunningList(event.target.checked)}
+          />
+          <span>Send a running list of earlier key lines</span>
+        </label>
+        <p id={`${id}-running-list-help`} className="provider-key-role">
+          Off by default. Off, each cue request carries only speech from the
+          last 18 seconds, plus any lines the cue on screen cites. On, from the
+          next live session, each request also carries up to 8 earlier lines
+          from that session that mention a date, a commitment, a decision or a
+          number, picked in the app by fixed word rules. The session review says
+          which applies; nothing is kept after the session stops.
+        </p>
+        {listError ? (
+          <p
+            id={`${id}-running-list-error`}
+            className="provider-keys-error"
+            role="alert"
+          >
+            {listError}
+          </p>
+        ) : (
+          listNote && (
+            <p className="provider-key-note" role="status">
+              {listNote}
+            </p>
+          )
+        )}
       </div>
     </>
   );
