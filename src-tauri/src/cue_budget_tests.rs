@@ -862,3 +862,77 @@ fn a_call_on_laptop_speakers_no_longer_doubles_its_lines_or_its_requests() {
         assert_eq!(run.listener_marked, 0, "{table}");
     }
 }
+
+#[test]
+fn a_microphone_line_reaches_cue_requests_only_after_the_echo_hold_and_never_as_an_echo() {
+    let mut live = production(true);
+    live.engine.set_sources(SessionSources::system_audio());
+    let session = live.engine.session();
+    let line = |id: &str, at_ms: u64, text: &str, speaker_id: Option<u32>| Segment {
+        id: id.into(),
+        at_ms,
+        speaker: "Speaker".into(),
+        speaker_id,
+        text: text.into(),
+    };
+    let copy = "The fictional depot count moves to Thursday this month.";
+    // The microphone's copy of the call arrives before the call's own line.
+    live.until(10_000);
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Microphone,
+            line("line-1", 9_000, copy, None),
+        )
+        .unwrap();
+    live.until(11_000);
+    assert!(
+        live.requests
+            .recv_timeout(Duration::from_millis(300))
+            .is_err(),
+        "a microphone line is held from the cue engine"
+    );
+    // The original arrives: the copy is marked, and the request that goes
+    // out carries the original only.
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Application,
+            line("line-2", 8_900, copy, Some(0)),
+        )
+        .unwrap();
+    let request = live.request();
+    let ids: Vec<&str> = request.sources().iter().map(|s| s.id.as_str()).collect();
+    assert!(ids.contains(&"transcript:line-2"), "{ids:?}");
+    assert!(!ids.contains(&"transcript:line-1"), "{ids:?}");
+    let _ = live.answer(decision("quiet", None, &["transcript:line-2"]));
+    // Past its hold, the marked copy never asks.
+    live.until(10_000 + crate::engine::ECHO_HOLD_MS + 2_000);
+    assert!(live
+        .requests
+        .recv_timeout(Duration::from_millis(300))
+        .is_err());
+    // What the listener says asks for a cue once its hold has passed.
+    let arrived = live.engine.state.elapsed_ms;
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Microphone,
+            line(
+                "line-3",
+                arrived - 500,
+                "Can the regional office take the totals on Monday?",
+                None,
+            ),
+        )
+        .unwrap();
+    live.until(arrived + 2_000);
+    assert!(
+        live.requests
+            .recv_timeout(Duration::from_millis(300))
+            .is_err(),
+        "still held"
+    );
+    live.until(arrived + crate::engine::ECHO_HOLD_MS + 100);
+    assert_eq!(newest(&live.request()), "transcript:line-3");
+}

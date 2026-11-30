@@ -61,6 +61,11 @@ pub struct Segment {
     pub text: String,
 }
 
+/// How long a microphone line in a session with both sources waits before
+/// the cue engine sees it, so a copy of the call's sound is recognized first.
+/// Measured on owner calls, copies are marked within this of arriving.
+pub const ECHO_HOLD_MS: u64 = 6_000;
+
 /// Default display label for a 0-based diarized remote speaker ID (`0` -> `"Speaker 1"`).
 pub fn default_speaker_label(speaker_id: u32) -> String {
     format!("Speaker {}", u64::from(speaker_id) + 1)
@@ -837,6 +842,12 @@ pub struct Engine {
     lines_heard: u64,
     /// Why the session ended by itself, for the saved meeting.
     ended_automatically: Option<String>,
+    /// Microphone lines in a session with both sources that the cue engine
+    /// does not see yet: the line's id and when it may. The echo guard often
+    /// recognizes a copy of the call's sound only when the application's
+    /// line holding the same words arrives, a few seconds later; until then
+    /// the line is shown but neither starts a cue request nor goes in one.
+    unconfirmed: std::collections::VecDeque<(String, u64)>,
     /// Native-owned companion transcript peek state, with the same lifetime
     /// rules as the notes peek. The two never stay open together.
     transcript_peek_open: bool,
@@ -940,6 +951,7 @@ impl Engine {
             dismissed_sources: vec![],
             lines_heard: 0,
             ended_automatically: None,
+            unconfirmed: std::collections::VecDeque::new(),
             resumed: None,
             #[cfg(test)]
             last_dropped: None,
@@ -1285,6 +1297,7 @@ impl Engine {
         self.resumed = None;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
+        self.unconfirmed.clear();
         self.state.speaker_names.clear();
         self.speaker_suggestions = Default::default();
         self.state.cue = None;
@@ -1440,6 +1453,7 @@ impl Engine {
                 }
             }
         }
+        self.release_unconfirmed(now);
         while let Some(segment) = self.script.segments.get(self.next_segment) {
             if segment.at_ms > now {
                 break;
@@ -1846,9 +1860,49 @@ impl Engine {
         if self.state.live && !self.live_stopping && origin == LineOrigin::Application {
             self.speaker_suggestions.observe(&segment);
         }
-        self.consume(segment, now);
+        if both && origin == LineOrigin::Microphone {
+            // Shown now; seen by the cue engine only once the echo guard has
+            // had its chance, so a copy of the call never asks for a cue.
+            self.record_line(&segment);
+            self.unconfirmed
+                .push_back((segment.id, now.saturating_add(ECHO_HOLD_MS)));
+        } else {
+            self.consume(segment, now);
+        }
         self.changed();
         Ok(())
+    }
+
+    /// Whether the cue engine may not see this line yet.
+    pub(super) fn is_unconfirmed(&self, id: &str) -> bool {
+        self.unconfirmed.iter().any(|(held, _)| held == id)
+    }
+
+    /// Lets the cue engine see microphone lines whose hold has passed and
+    /// that were not marked as an echo meanwhile.
+    fn release_unconfirmed(&mut self, now: u64) {
+        while self
+            .unconfirmed
+            .front()
+            .is_some_and(|(_, release_at)| *release_at <= now)
+        {
+            let Some((id, _)) = self.unconfirmed.pop_front() else {
+                break;
+            };
+            let Some(line) = self
+                .state
+                .transcript
+                .iter()
+                .find(|line| line.id == id)
+                .cloned()
+            else {
+                // Marked as an echo, or out of the transcript's bound.
+                continue;
+            };
+            self.speech_changed();
+            self.react(line, now);
+            self.changed();
+        }
     }
 
     /// Retroactively moves recent `You` lines that match a newly arrived
@@ -1903,6 +1957,12 @@ impl Engine {
 
     fn consume(&mut self, segment: Segment, now: u64) {
         self.speech_changed();
+        self.record_line(&segment);
+        self.react(segment, now);
+    }
+
+    /// Adds a line to the transcript and the meeting.
+    fn record_line(&mut self, segment: &Segment) {
         self.seen_ids.insert(segment.id.clone());
         self.state.transcript.push(segment.clone());
         // Keep memory bounded in a long session; the oldest lines go first.
@@ -1919,6 +1979,10 @@ impl Engine {
             self.meeting_cut = true;
         }
         self.reconcile_evaluated_sources();
+    }
+
+    /// What a line does once the cue engine sees it: cues, answers, requests.
+    fn react(&mut self, segment: Segment, now: u64) {
         // Any mention counts as the conversation touching a focus line, even
         // one put to someone else or taken back: it was raised.
         if let Some(touched) = self
