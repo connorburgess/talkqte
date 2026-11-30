@@ -316,7 +316,9 @@ fn one_request_returns_checked_notes_charged_what_was_reported() {
 #[test]
 fn every_failure_is_shown_as_failed_and_nothing_is_retried() {
     let (prepared, reply) = first_case();
-    let invented = reply.replace("\"owner\":null", "\"owner\":\"Sam\"");
+    // A reply whose only item names an owner its line does not mention: no
+    // usable item remains, so the reply fails as a whole.
+    let invented = fixture()["cases"][1]["reply"].to_string();
     for (answer, expected, charge, rejected) in [
         // A cost the API did not report is recorded as not known.
         (Err(NoReply::Lost), Failure::Unreachable, None, false),
@@ -731,6 +733,7 @@ fn draft_for(prepared: &Prepared) -> Draft {
         markdown,
         items,
         spent_micro_usd: Some(10),
+        notice: None,
     }
 }
 
@@ -816,7 +819,11 @@ fn a_failed_request_is_recorded_as_failed() {
         None
     ));
     assert_eq!(engine.state.meeting_notes, Phase::Failed);
-    assert!(engine.meeting_notes().failure().unwrap().contains("a date"));
+    assert!(engine
+        .meeting_notes()
+        .failure()
+        .unwrap()
+        .contains("gave dates"));
     assert_eq!(engine.meeting_notes().spent_micro_usd(), None);
     assert!(engine.keep_meeting_notes("anything").is_err());
 }
@@ -1340,7 +1347,8 @@ fn successful_retry_clears_failure_and_cannot_be_repeated_after_discard() {
         Ok(Draft {
             markdown,
             items,
-            spent_micro_usd: Some(1)
+            spent_micro_usd: Some(1),
+            notice: None,
         }),
         Some(1)
     ));
@@ -1494,4 +1502,328 @@ fn observed_refusal_waits_for_runtime_acceptance_and_cannot_reject_after_cancel_
             );
         }
     }
+}
+
+// Salvage: a structurally valid reply keeps every item that passes, shortens
+// an over-long item at a sentence end, and leaves out the rest with a reason.
+
+fn garden() -> Prepared {
+    let lines = [
+        "Priya will send the revised budget to the printer by Friday.",
+        "We agreed the open day is on Saturday the 14th.",
+        "Nobody has booked the hall yet.",
+    ];
+    let transcript: Vec<Segment> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, text)| Segment {
+            id: format!("g{index}"),
+            at_ms: 1_000 + index as u64 * 5_000,
+            speaker: String::new(),
+            speaker_id: None,
+            text: (*text).into(),
+        })
+        .collect();
+    prepare(opus(), &transcript, None).unwrap()
+}
+
+fn good() -> Value {
+    json!({"text": "The open day is on Saturday the 14th.", "lines": ["L2"]})
+}
+
+fn summary(items: Vec<Value>) -> String {
+    json!({"summary": items, "decisions": [], "actions": [], "openQuestions": []}).to_string()
+}
+
+#[test]
+fn every_item_that_passes_is_kept_and_each_left_out_item_has_a_reason() {
+    let prepared = garden();
+    for (bad, reason, words) in [
+        (
+            json!({"text": "   ", "lines": ["L1"]}),
+            Invalid::ItemText,
+            "1 was empty",
+        ),
+        (
+            json!({"text": "None stated.", "lines": ["L3"]}),
+            Invalid::Placeholder,
+            "1 only said there was nothing to note",
+        ),
+        (
+            json!({"text": "Hall not booked.", "lines": []}),
+            Invalid::Uncited,
+            "1 cited no line, or more than eight",
+        ),
+        (
+            json!({"text": "Hall not booked.", "lines": ["L1","L2","L3","L1","L2","L3","L1","L2","L3"]}),
+            Invalid::Uncited,
+            "1 cited no line",
+        ),
+        (
+            json!({"text": "Hall not booked.", "lines": ["L3", "L9"]}),
+            Invalid::UnknownLine,
+            "1 cited a line that is not in the transcript",
+        ),
+        (
+            json!({"text": "x".repeat(401), "lines": ["L3"]}),
+            Invalid::ItemText,
+            "too long to shorten",
+        ),
+    ] {
+        let checked = check(&summary(vec![good(), bad.clone()]), &prepared).unwrap();
+        assert_eq!(checked.items.len(), 1, "{bad}");
+        assert_eq!(
+            checked.items[0].text,
+            "The open day is on Saturday the 14th."
+        );
+        assert_eq!(checked.dropped, vec![reason], "{bad}");
+        let notice = checked.notice.unwrap();
+        assert!(
+            notice.starts_with("Left out 1 item that failed a check: "),
+            "{notice}"
+        );
+        assert!(notice.contains(words), "{notice}");
+        // A left-out item's words never reach the notes.
+        assert!(!checked.markdown.contains("Hall not booked"));
+    }
+}
+
+#[test]
+fn an_over_long_item_is_cut_at_a_sentence_end_and_marked() {
+    let prepared = garden();
+    let first = "Priya will send the revised budget to the printer by Friday.";
+    let second = "She will copy the treasurer.";
+    let long = format!(
+        "{first} {second} {}",
+        "More detail follows here. ".repeat(14)
+    );
+    assert!(long.chars().count() > MAX_ITEM_CHARS);
+    let checked = check(
+        &summary(vec![json!({"text": long, "lines": ["L1"]})]),
+        &prepared,
+    )
+    .unwrap();
+    let item = &checked.items[0];
+    assert!(item.shortened);
+    assert!(item.text.chars().count() <= MAX_ITEM_CHARS);
+    assert!(long.starts_with(&item.text), "nothing added or reworded");
+    assert!(item.text.ends_with('.'));
+    // Its citations are kept as given.
+    assert_eq!(item.sources.len(), 1);
+    assert!(checked.markdown.contains(" (shortened) (transcript 00:01)"));
+    assert!(checked
+        .notice
+        .unwrap()
+        .contains("Shortened 1 item at a sentence end to fit 400 characters"));
+    assert!(checked.dropped.is_empty());
+}
+
+#[test]
+fn shortening_only_ever_cuts_at_a_sentence_end_that_fits() {
+    // The last sentence end within the limit.
+    let text = format!("{} {}", "A".repeat(150) + ".", "B".repeat(300) + ".");
+    assert_eq!(shorten(&text).unwrap(), "A".repeat(150) + ".");
+    // `!`, `?` and `…` end sentences too; a full stop inside a token does not.
+    assert_eq!(
+        shorten(&format!("Ready? {}", "c".repeat(420))).unwrap(),
+        "Ready?"
+    );
+    assert_eq!(
+        shorten(&format!("Done! {}", "c".repeat(420))).unwrap(),
+        "Done!"
+    );
+    assert_eq!(
+        shorten(&format!("Wait… {}", "c".repeat(420))).unwrap(),
+        "Wait…"
+    );
+    assert!(shorten(&format!("Version 2.5 {}", "c".repeat(420))).is_none());
+    // No sentence end within the limit: nothing to keep.
+    assert!(shorten(&"word ".repeat(100)).is_none());
+    // The limit counts characters, not bytes.
+    let wide = "é".repeat(399) + ". tail";
+    assert_eq!(shorten(&wide).unwrap().chars().count(), 400);
+}
+
+#[test]
+fn an_action_with_an_owner_or_date_its_lines_do_not_state_is_left_out_never_repaired() {
+    let prepared = garden();
+    let reply = json!({
+        "summary": [good()],
+        "decisions": [],
+        "actions": [
+            {"text": "Send the revised budget.", "owner": "Priya", "due": "Friday", "lines": ["L1"]},
+            {"text": "Book the hall.", "owner": "Sam", "due": null, "lines": ["L3"]},
+            {"text": "Book the caterer.", "owner": null, "due": "Monday", "lines": ["L3"]}
+        ],
+        "openQuestions": []
+    });
+    let checked = check(&reply.to_string(), &prepared).unwrap();
+    assert_eq!(checked.items.len(), 2);
+    assert_eq!(checked.items[1].owner.as_deref(), Some("Priya"));
+    assert_eq!(
+        checked.dropped,
+        vec![Invalid::OwnerNotInLines, Invalid::DueNotInLines]
+    );
+    assert!(!checked.markdown.contains("Book the hall"));
+    assert!(!checked.markdown.contains("Owner: not stated. Due: Monday"));
+    assert_eq!(
+        checked.notice.unwrap(),
+        "Left out 2 items that failed a check: 1 named an owner its cited lines do not mention, 1 gave a date its cited lines do not mention."
+    );
+}
+
+#[test]
+fn items_past_a_section_limit_are_left_out_and_counted() {
+    let prepared = garden();
+    let points: Vec<Value> = (1..=7)
+        .map(|n| json!({"text": format!("Point {n}."), "lines": ["L2"]}))
+        .collect();
+    let checked = check(&summary(points), &prepared).unwrap();
+    assert_eq!(checked.items.len(), MAX_SUMMARY_ITEMS);
+    assert_eq!(checked.items.last().unwrap().text, "Point 5.");
+    assert_eq!(checked.dropped, vec![Invalid::TooMany; 2]);
+    assert!(checked
+        .notice
+        .unwrap()
+        .contains("2 went past a section's limit"));
+}
+
+#[test]
+fn only_a_reply_unusable_as_a_whole_fails() {
+    let prepared = garden();
+    // Not readable, or not the exact shape.
+    assert_eq!(
+        check("not json", &prepared).unwrap_err(),
+        Invalid::Unreadable
+    );
+    assert_eq!(
+        check(
+            r#"{"summary":[],"decisions":[],"actions":[],"openQuestions":[],"extra":1}"#,
+            &prepared
+        )
+        .unwrap_err(),
+        Invalid::Unreadable
+    );
+    // No usable item: the first left-out item's reason.
+    assert_eq!(
+        check(
+            &summary(vec![
+                json!({"text": "", "lines": ["L1"]}),
+                json!({"text": "Hall.", "lines": ["L9"]})
+            ]),
+            &prepared
+        )
+        .unwrap_err(),
+        Invalid::ItemText
+    );
+    // Citations made up throughout: more than half cite lines never sent.
+    assert_eq!(
+        check(
+            &summary(vec![
+                good(),
+                json!({"text": "Hall.", "lines": ["L9"]}),
+                json!({"text": "Caterer.", "lines": ["L12"]})
+            ]),
+            &prepared
+        )
+        .unwrap_err(),
+        Invalid::UnknownLine
+    );
+    // Exactly half is not "throughout": the good item is kept.
+    assert!(check(
+        &summary(vec![good(), json!({"text": "Hall.", "lines": ["L9"]})]),
+        &prepared
+    )
+    .is_ok());
+    // A reply with every list empty is valid, with nothing left out.
+    let empty = check(&summary(vec![]), &prepared).unwrap();
+    assert!(empty.items.is_empty() && empty.notice.is_none());
+    // And a reply that passes as written has no notice.
+    assert!(check(&summary(vec![good()]), &prepared)
+        .unwrap()
+        .notice
+        .is_none());
+}
+
+#[test]
+fn a_failed_reply_says_what_went_wrong_in_plain_words() {
+    let message = Failure::Invalid(Invalid::ItemText).message();
+    assert_eq!(
+        message,
+        "None of the notes that came back passed the checks (the items were empty or too long to shorten at a sentence end), so none are shown. No notes were written. Nothing will be sent automatically."
+    );
+    for invalid in [
+        Invalid::Unreadable,
+        Invalid::TooMany,
+        Invalid::Uncited,
+        Invalid::UnknownLine,
+        Invalid::OwnerNotInLines,
+        Invalid::DueNotInLines,
+        Invalid::Placeholder,
+    ] {
+        let message = Failure::Invalid(invalid).message();
+        assert!(message.starts_with("None of the notes that came back passed the checks ("));
+        // The retry's cost is stated once, by the notebook, not here.
+        assert!(!message.contains("charge"));
+    }
+}
+
+#[test]
+fn a_fictional_long_meeting_that_failed_as_a_whole_now_yields_notes() {
+    use std::collections::BTreeMap;
+    let case: Value = serde_json::from_str(include_str!(
+        "../../scripts/fixtures/meeting-notes-long.json"
+    ))
+    .unwrap();
+    let transcript = segments(&case["transcript"]);
+    assert_eq!(transcript.len(), 157);
+    let prepared = prepare(opus(), &transcript, None).unwrap();
+    let reply = case["reply"].to_string();
+    let expect = &case["expect"];
+    let checked = check(&reply, &prepared).unwrap();
+    // Before salvage the first problem item failed the whole reply: here a
+    // section over its limit, then an item too long to shorten.
+    assert!(!checked.dropped.is_empty());
+    assert_eq!(checked.items.len() as u64, expect["kept"].as_u64().unwrap());
+    assert_eq!(
+        checked.items.iter().filter(|item| item.shortened).count() as u64,
+        expect["shortened"].as_u64().unwrap()
+    );
+    let mut counts = BTreeMap::new();
+    for reason in &checked.dropped {
+        *counts.entry(reason.code()).or_insert(0u64) += 1;
+    }
+    let wanted: BTreeMap<&str, u64> = expect["dropped"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(code, n)| (code.as_str(), n.as_u64().unwrap()))
+        .collect();
+    assert_eq!(counts, wanted);
+    for wanted in expect["markdownIncludes"].as_array().unwrap() {
+        let wanted = wanted.as_str().unwrap();
+        assert!(
+            checked.markdown.contains(wanted),
+            "{wanted}\n{}",
+            checked.markdown
+        );
+    }
+    for unwanted in expect["markdownExcludes"].as_array().unwrap() {
+        assert!(
+            !checked.markdown.contains(unwanted.as_str().unwrap()),
+            "{unwanted}"
+        );
+    }
+    // Every shown item cites lines that were sent.
+    for item in &checked.items {
+        assert!(!item.sources.is_empty());
+        assert!(item
+            .sources
+            .iter()
+            .all(|source| prepared.lines.contains(source)));
+    }
+    assert!(checked
+        .notice
+        .unwrap()
+        .starts_with("Left out 7 items that failed a check: "));
 }

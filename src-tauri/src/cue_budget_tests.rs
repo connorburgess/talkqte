@@ -4,7 +4,9 @@
 //! stands in for the provider: no key, network, audio or real meeting is used.
 use crate::{
     cue_evaluator::{Cancellation, Evaluator, Failure, Request},
-    engine::{Engine, EvaluationOutcome, EvaluationStatus, Segment},
+    engine::{
+        Engine, EvaluationOutcome, EvaluationStatus, LineOrigin, Segment, SessionSources, YOU,
+    },
     llm_provider::{self, CueProvider, REQUEST_CAP},
     own_key_selected_tests::approve,
 };
@@ -497,5 +499,366 @@ fn an_answer_must_begin_within_about_five_seconds_of_a_prompt_cue_to_resolve_it(
             "answer begun at {answer_said} ms"
         );
         assert!(live.engine.state.cue.is_none());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A call heard on laptop speakers: doubled and fragmented lines
+// ---------------------------------------------------------------------------
+
+/// Who said a scripted turn: a remote speaker by diarization label, or the
+/// person at this Mac.
+#[derive(Clone, Copy, PartialEq)]
+enum Voice {
+    Remote(u32),
+    Listener,
+}
+
+/// One fictional minute of a call: remote speakers carry most of it, the
+/// listener speaks three times, once over a remote turn. (Start in the
+/// minute, voice, words.) Words are 350 ms apart.
+const CALL_MINUTE: [(u64, Voice, &str); 10] = [
+    (
+        0,
+        Voice::Remote(0),
+        "Thanks for joining, the fictional depot review is first on the list today.",
+    ),
+    (
+        5_200,
+        Voice::Remote(0),
+        "We moved the stock count to the second Thursday of the month.",
+    ),
+    (
+        10_000,
+        Voice::Remote(1),
+        "The scanners came late from the supplier again, so the night shift starts on aisle four.",
+    ),
+    (
+        16_600,
+        Voice::Listener,
+        "Can the regional office take the totals on Monday?",
+    ),
+    (
+        21_000,
+        Voice::Remote(1),
+        "Monday works if the cold room count is finished by Friday afternoon.",
+    ),
+    (
+        26_200,
+        Voice::Remote(0),
+        "Last time the cold room took three hours, so we should book an extra person.",
+    ),
+    (
+        28_000,
+        Voice::Listener,
+        "I will ask the harbour team about cover.",
+    ),
+    (
+        32_400,
+        Voice::Remote(1),
+        "The freezer log also needs a second signature before it goes out.",
+    ),
+    (
+        38_000,
+        Voice::Remote(0),
+        "Then the next item is the training plan for the new loaders in spring.",
+    ),
+    (
+        50_000,
+        Voice::Listener,
+        "Let's keep the training plan for next week then.",
+    ),
+];
+const WORD_MS: u64 = 350;
+/// A final reaches the engine this long after its last word.
+const FINAL_LAG_MS: u64 = 500;
+/// The microphone's copy of the speakers' sound: its words are timed this
+/// much later and its finals reach the engine this much later again.
+const COPY_SHIFT_MS: u64 = 120;
+const COPY_LAG_MS: u64 = 300;
+
+/// One line as a stream delivers it.
+struct Heard {
+    arrives_ms: u64,
+    at_ms: u64,
+    origin: LineOrigin,
+    speaker_id: Option<u32>,
+    text: String,
+    /// A microphone copy of remote speech, and what the listener said.
+    copy: bool,
+    listener: bool,
+}
+
+/// Splits `words` into lines of the given sizes in turn.
+fn cut<'a>(words: &[&'a str], sizes: &[usize]) -> Vec<(usize, Vec<&'a str>)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    let mut n = 0;
+    while at < words.len() {
+        let size = sizes[n % sizes.len()].min(words.len() - at);
+        out.push((at, words[at..at + size].to_vec()));
+        at += size;
+        n += 1;
+    }
+    out
+}
+
+/// The lines both streams deliver for `minutes` of the call: `fragments`
+/// as the build on the call cut them (a final every three to five words,
+/// the microphone's copy cut at other places and with a word misheard now
+/// and then), otherwise one line per turn, with a word misheard in the
+/// microphone's copy of a longer turn.
+fn call_lines(minutes: u64, fragments: bool) -> Vec<Heard> {
+    let mut lines = Vec::new();
+    for minute in 0..minutes {
+        // While the listener speaks, the microphone transcribes them, not
+        // the quieter sound from the speakers.
+        let listener: Vec<(u64, u64)> = CALL_MINUTE
+            .iter()
+            .filter(|(_, voice, _)| *voice == Voice::Listener)
+            .map(|(offset, _, text)| {
+                let start = START_MS + minute * 60_000 + offset;
+                (start, start + text.split(' ').count() as u64 * WORD_MS)
+            })
+            .collect();
+        for (offset, voice, text) in CALL_MINUTE {
+            let start = START_MS + minute * 60_000 + offset;
+            let words: Vec<&str> = text.split(' ').collect();
+            let (own, copy_sizes): (&[usize], &[usize]) = if fragments {
+                (&[4, 3, 5], &[3, 5, 4])
+            } else {
+                (&[usize::MAX], &[usize::MAX])
+            };
+            let mut push = |origin, pieces: Vec<(usize, Vec<&str>)>, shift, lag, copy| {
+                for (n, (first, mut piece)) in pieces.into_iter().enumerate() {
+                    if copy && piece.len() >= 4 && (!fragments || n % 2 == 1) {
+                        // The copy through the speakers mishears one word.
+                        let index = piece.len() / 2;
+                        piece[index] = "uh";
+                    }
+                    let at_ms = start + first as u64 * WORD_MS + shift;
+                    let end = at_ms + piece.len() as u64 * WORD_MS;
+                    if copy && listener.iter().any(|(from, to)| at_ms < *to && *from < end) {
+                        continue;
+                    }
+                    lines.push(Heard {
+                        arrives_ms: end + lag,
+                        at_ms,
+                        origin,
+                        speaker_id: match (origin, voice) {
+                            (LineOrigin::Application, Voice::Remote(id)) => Some(id),
+                            _ => None,
+                        },
+                        text: piece.join(" "),
+                        copy,
+                        listener: voice == Voice::Listener,
+                    });
+                }
+            };
+            match voice {
+                Voice::Remote(_) => {
+                    push(
+                        LineOrigin::Application,
+                        cut(&words, own),
+                        0,
+                        FINAL_LAG_MS,
+                        false,
+                    );
+                    push(
+                        LineOrigin::Microphone,
+                        cut(&words, copy_sizes),
+                        COPY_SHIFT_MS,
+                        FINAL_LAG_MS + COPY_LAG_MS,
+                        true,
+                    );
+                }
+                Voice::Listener => push(
+                    LineOrigin::Microphone,
+                    cut(&words, own),
+                    0,
+                    FINAL_LAG_MS,
+                    false,
+                ),
+            }
+        }
+    }
+    // Each stream's lines arrive in order; the two interleave.
+    lines.sort_by_key(|line| (line.arrives_ms, line.at_ms));
+    lines
+}
+
+struct CallRun {
+    lines: usize,
+    requests: u64,
+    stale: u64,
+    quiet: u64,
+    /// Microphone copies of remote speech left in the transcript as "You".
+    copies_as_you: usize,
+    copies_marked: usize,
+    /// Lines the listener said that were marked as an echo: must be none.
+    listener_marked: usize,
+    /// Requests whose lines included a microphone copy as the listener's.
+    requests_with_copies: u64,
+    minutes: u64,
+}
+
+impl CallRun {
+    fn per_minute(&self) -> f64 {
+        self.requests as f64 / self.minutes as f64
+    }
+    fn stale_share(&self) -> f64 {
+        self.stale as f64 / self.requests.max(1) as f64
+    }
+}
+
+/// Plays the call through the own-key engine with both sources, answering
+/// every request quiet `MODEL_MS` after it went out.
+fn heard_call(minutes: u64, fragments: bool, pooled_guard: bool) -> CallRun {
+    let mut live = production(true);
+    live.engine.set_sources(SessionSources::system_audio());
+    if !pooled_guard {
+        live.engine.echo_guard_one_line_only();
+    }
+    let script = call_lines(minutes, fragments);
+    let mut ids = Vec::new();
+    let mut copy_ids = HashSet::new();
+    let mut listener_ids = HashSet::new();
+    let end = START_MS + minutes * 60_000;
+    let mut next = 0;
+    let (mut in_flight, mut held): (Option<u64>, Option<Request>) = (None, None);
+    let mut requests = 0;
+    let mut requests_with_copies = 0;
+    while live.engine.state.elapsed_ms < end || next < script.len() {
+        live.engine.advance(TICK_MS);
+        if in_flight.is_some_and(|due| live.engine.state.elapsed_ms >= due) {
+            let request = held.take().unwrap_or_else(|| live.request());
+            requests += 1;
+            if request.sources().iter().any(|source| {
+                source
+                    .id
+                    .strip_prefix("transcript:")
+                    .is_some_and(|id| copy_ids.contains(id))
+            }) {
+                requests_with_copies += 1;
+            }
+            in_flight = None;
+            if let Some(again) = live.answer(decision("quiet", None, &[newest(&request).as_str()]))
+            {
+                held = Some(again);
+                in_flight = Some(live.engine.state.elapsed_ms + MODEL_MS);
+            }
+        }
+        while next < script.len() && script[next].arrives_ms <= live.engine.state.elapsed_ms {
+            let line = &script[next];
+            next += 1;
+            live.next_line += 1;
+            let id = format!("line-{}", live.next_line);
+            if line.copy {
+                copy_ids.insert(id.clone());
+            }
+            if line.listener {
+                listener_ids.insert(id.clone());
+            }
+            let session = live.engine.session();
+            // A copy the guard holds back is refused as an echo, by design.
+            let _ = live.engine.ingest_from(
+                session,
+                line.origin,
+                Segment {
+                    id: id.clone(),
+                    at_ms: line.at_ms,
+                    speaker: "Speaker".into(),
+                    speaker_id: line.speaker_id,
+                    text: line.text.clone(),
+                },
+            );
+            ids.push(id);
+        }
+        if in_flight.is_none() && live.engine.evaluation_status() == Some(EvaluationStatus::Pending)
+        {
+            in_flight = Some(live.engine.state.elapsed_ms + MODEL_MS);
+        }
+        assert!(
+            live.engine.state.elapsed_ms < end + 60_000,
+            "the call settles"
+        );
+    }
+    let marked: HashSet<String> = live
+        .engine
+        .state
+        .sources
+        .as_ref()
+        .map(|status| status.echoes.iter().map(|e| e.line.id.clone()).collect())
+        .unwrap_or_default();
+    let outcomes = live.engine.cue_outcomes();
+    CallRun {
+        lines: ids.len(),
+        requests,
+        stale: outcomes.stale,
+        quiet: outcomes.quiet,
+        copies_as_you: live
+            .engine
+            .state
+            .transcript
+            .iter()
+            .filter(|line| copy_ids.contains(&line.id) && line.speaker == YOU)
+            .count(),
+        copies_marked: copy_ids.iter().filter(|id| marked.contains(*id)).count(),
+        listener_marked: listener_ids
+            .iter()
+            .filter(|id| marked.contains(*id))
+            .count(),
+        requests_with_copies,
+        minutes,
+    }
+}
+
+#[test]
+fn a_call_on_laptop_speakers_no_longer_doubles_its_lines_or_its_requests() {
+    let minutes = 10;
+    let before = heard_call(minutes, true, false);
+    let guard_only = heard_call(minutes, true, true);
+    let after = heard_call(minutes, false, true);
+    let row = |name: &str, run: &CallRun| {
+        format!(
+            "| {name} | {} | {:.1} | {} ({:.0}%) | {} | {} | {} | {} | {} |",
+            run.lines,
+            run.per_minute(),
+            run.stale,
+            run.stale_share() * 100.0,
+            run.quiet,
+            run.copies_as_you,
+            run.copies_marked,
+            run.listener_marked,
+            run.requests_with_copies,
+        )
+    };
+    let table = [
+        "| case | lines | requests/min | stale | quiet | copies as You | copies marked | listener lines marked | requests carrying a copy |".to_string(),
+        row("before: fragments, one-line guard", &before),
+        row("guard only: fragments, pooled guard", &guard_only),
+        row("after: turns, pooled guard", &after),
+    ]
+    .join("\n");
+    eprintln!("{table}");
+    // Measured on hosted CI (macOS, run 46499114107):
+    // | before: fragments, one-line guard   | 570 | 24.0 | 0 | 240 | 80 | 150 | 0 | 210 |
+    // | guard only: fragments, pooled guard | 570 | 24.0 | 0 | 240 | 70 | 160 | 0 | 210 |
+    // | after: turns, pooled guard          | 160 | 10.0 | 0 | 100 |  0 |  60 | 0 |   0 |
+    // Before: about 24 requests a minute, as in the real call, and most
+    // requests carry a microphone copy presented as the listener's.
+    assert!(before.per_minute() >= 20.0, "{table}");
+    assert!(before.copies_as_you >= 60, "{table}");
+    assert!(before.requests_with_copies * 2 > before.requests, "{table}");
+    // The pooled guard alone catches some fragments; most fragments the two
+    // streams cut differently are too short or misheard to match safely.
+    assert!(guard_only.copies_as_you < before.copies_as_you, "{table}");
+    // After: one request per turn, no copy left as the listener's, none sent.
+    assert!(after.per_minute() <= 11.0, "{table}");
+    assert_eq!(after.copies_as_you, 0, "{table}");
+    assert_eq!(after.requests_with_copies, 0, "{table}");
+    // Nothing the listener said is marked, in any case.
+    for run in [&before, &guard_only, &after] {
+        assert_eq!(run.listener_marked, 0, "{table}");
     }
 }

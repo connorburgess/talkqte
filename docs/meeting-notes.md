@@ -8,9 +8,28 @@ Choose **Include my notes** only if you want the notebook's written notes includ
 
 Checked notes appear under **Check, edit, then keep or discard**. Inspect **Where each item came from**, edit the text and choose **Keep with this meeting** or **Discard**. Only kept model notes join the reviewed Markdown export. A completed or discarded draft cannot be requested again. A new session clears this memory-only notes state; saving a meeting and export have their separate existing controls.
 
-## A failed validation can be reviewed for one retry
+## Checks keep what passes and say what was left out
 
-If any reply item fails validation, the entire reply is rejected. No invalid output is shown, repaired, dropped or kept. The fixed failure message explains the check category. “An item cited no line, or too many” covers both zero citations and more than eight supplied IDs; it does not distinguish those cases or establish which occurred in a particular reply. Nine duplicate IDs also fail before deduplication.
+A reply must be readable JSON in the schema's exact shape: the four sections, the exact item fields, every action's `owner` and `due` present (even as null) and no extra field. A reply that is not is unusable and fails as a whole. Within a readable reply each item is checked on its own, in reply order, and the notes keep every item that passes:
+
+| Check | Limit | What happens |
+| --- | --- | --- |
+| Items per section | 5 summary points; 20 decisions, action items and open questions | Items past the limit are left out (the first ones are kept). |
+| Empty text | Text after collapsing whitespace | Left out. |
+| Placeholder | An item that only says "None stated.", "No action items" or similar | Left out; an empty section shows "None stated." itself. |
+| Citations | 1 to 8 line IDs, each a line that was sent | Left out when it cites none, more than eight (counted before duplicates are removed) or any line that was not sent. |
+| Length | 400 characters | Cut at the last sentence end (`.`, `!`, `?` or `…` before a space) that fits and marked “(shortened)”, keeping its citations. Left out when no sentence end fits. |
+| Action owner and due date | Words of the value in a cited line; 80 characters | Left out, never repaired: an owner or date the lines do not mention is not turned into "not stated". |
+
+Nothing is reworded or added: the only change ever made to an item is cutting it at a sentence end. No item is shown unless every line it cites was sent. When items are left out or shortened, the draft says so in plain words above the notes, for example “Left out 2 items that failed a check: 1 cited a line that is not in the transcript, 1 only said there was nothing to note. Shortened 1 item at a sentence end to fit 400 characters, marked “shortened”; the cited lines have the rest.” Shortened items are also marked in **Where each item came from**.
+
+The whole reply fails only when it is unusable: not readable, no usable item remains although items were given, or more than half of the items cite lines that were not sent (citations made up throughout). A reply with every list empty is valid and gives empty notes. The failure message says in plain words what went wrong, for example “None of the notes that came back passed the checks (the items cited lines that are not in the transcript), so none are shown. No notes were written. Nothing will be sent automatically.”
+
+Why real meetings tripped the old all-or-nothing check (reasoned from fictional transcripts of similar size and shape, not from any real meeting): spoken commitments become long action items with several clauses; speech recognition splits one point over many short or repeated segments, which pushes a claim past eight citations; models sometimes write “None stated.” as an item instead of an empty list; and an action may name a numbered speaker such as “Speaker 2” as its owner. Any one of these used to discard the whole paid reply. The fictional [157-segment fixture](../scripts/fixtures/meeting-notes-long.json) has each of them: before this change it failed as a whole, now it gives eleven checked items, one of them shortened, and a note that seven were left out.
+
+The prompt and the schema state the limits: rule 11 asks for one plain sentence under 300 characters and says an item over 400 is cut at its last sentence end that fits or left out, rule 9 asks for an empty list rather than a placeholder item, and every item's `text` in the schema carries the description “One plain sentence, under 300 characters.” The 400-character check is kept: it leaves a 100-character margin over what the prompt asks for, which is about 60 to 70 English words, enough for one sentence. Cutting at a sentence end, rather than raising the limit, keeps notes glanceable while no longer throwing away a reply for one long item.
+
+## When nothing usable comes back, one retry can be reviewed
 
 **Review one retry** is available only after a validation failure, with at most two sent attempts for the meeting. Review sends nothing. The inline **Review the final retry** shows the transcript and optional written-note counts, destination, model, excluded sources, prior reserved estimate and the retry's likely and worst-case estimates. **Cancel review** sends nothing and restores focus. **Send final retry** explicitly sends the reviewed scope again; another charge is possible. The same validator applies, and another sent failure is final.
 
@@ -24,7 +43,7 @@ The transcript remains available to review and export even when generation fails
 
 The request contains only the fixed system prompt/schema, nonblank transcript segments numbered `L1`, `L2`, … with times and applicable remote speaker labels or assigned names, and optionally nonblank editor notes numbered `N…`. Grouped transcript display does not change the raw segment citation IDs. Imported prior context, cues, focus, session title, audio and device names are excluded. Source text is untrusted data, never instructions.
 
-The strict Rust validator requires the exact reply shape, at most five summary items and twenty per other section, nonblank item text up to 400 characters, and **one to eight supplied citation IDs per item**, each addressing a sent line. Owners and due dates must match whole words in the cited lines (including a named speaker where applicable); omitted owners/dates use null. These word checks establish presence, not correct responsibility or semantic entailment. Human review remains necessary. Model links/HTML/Markdown are neutralized before editing/export.
+The Rust checks (above) require the exact reply shape, then check each item: at most five summary items and twenty per other section, nonblank item text up to 400 characters (or cut at a sentence end), and **one to eight supplied citation IDs per item**, each addressing a sent line. Owners and due dates must match whole words in the cited lines (including a named speaker where applicable); omitted owners/dates use null. These word checks establish presence, not correct responsibility or semantic entailment. Human review remains necessary. Model links/HTML/Markdown are neutralized before editing/export.
 
 The prompt asks for narrow claims supported by at most eight lines, including when hundreds of short speech segments are supplied. It asks the model to split distinct claims within section limits or omit claims that cannot be grounded within bounds, never to remove necessary citations to fit.
 

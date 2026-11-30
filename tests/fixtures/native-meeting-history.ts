@@ -38,6 +38,7 @@ export const commands = [
   'set_auto_prior_context',
   'keep_meeting_in_history',
   'update_kept_session_meeting',
+  'answer_recovery',
   'kept_meetings',
   'open_kept_meeting',
   'rename_kept_meeting',
@@ -61,12 +62,16 @@ export const commands = [
 
 const preloaded = window as typeof window & {
   standInMeetings?: Omit<KeptMeeting, 'id' | 'revision'>[];
+  standInRecovery?: Omit<KeptMeeting, 'id' | 'revision'>;
   standInAutoPriorContext?: boolean;
 };
 
 /** Every command the notebook invoked, with its arguments. */
 export const calls: { command: string; args: unknown }[] = [];
 let availability: HistoryAvailability = 'on';
+/** An unsaved fictional meeting offered for recovery, as found at launch. */
+let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
+  preloaded.standInRecovery ?? null;
 let afterSessionKeep: AfterSessionKeep = 'auto';
 let autoPriorContext: boolean = preloaded.standInAutoPriorContext ?? true;
 let meetings: KeptMeeting[] = [];
@@ -682,7 +687,22 @@ export function command(
           title: kept.title,
           changed: current().notes !== sessionKept!.notes,
         },
+        recovery: recovery && {
+          startedAtMs: recovery.startedAtMs,
+          durationMs: recovery.durationMs,
+          lines: recovery.transcript.length,
+          continuesKept: false,
+        },
       };
+    }
+    case 'answer_recovery': {
+      const { keep } = args as { keep: boolean };
+      const found = recovery;
+      if (!found) return null;
+      recovery = null;
+      if (!keep) return null;
+      const id = window.historyTest.add(found);
+      return summary(meetings.find((meeting) => meeting.id === id)!);
     }
     case 'set_after_session_keep':
       afterSessionKeep = (args as { mode: AfterSessionKeep }).mode;
@@ -1252,6 +1272,10 @@ declare global {
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
       setAvailability: (value: HistoryAvailability) => void;
+      /** Offer a fictional unsaved meeting, as a launch after a crash. */
+      setRecovery: (
+        meeting: Omit<KeptMeeting, 'id' | 'revision'> | null,
+      ) => void;
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
@@ -1307,6 +1331,9 @@ window.historyTest = {
   },
   setAvailability: (value) => {
     availability = value;
+  },
+  setRecovery: (meeting) => {
+    recovery = meeting;
   },
   setAfterSessionKeep: (value) => {
     afterSessionKeep = value;

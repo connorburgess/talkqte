@@ -595,7 +595,9 @@ pub async fn start_microphone(
 
 /// Called with the start's generation and the tap's chunker once capture has
 /// really started.
-pub type OnTap = Box<dyn FnOnce(u64, crate::audio_tap::Chunker) + Send>;
+/// Receives the live tap and the moment capture began, which may be well
+/// before this runs: line times count captured samples from that moment.
+pub type OnTap = Box<dyn FnOnce(u64, crate::audio_tap::Chunker, Instant) + Send>;
 
 /// Records a reserved capture generation in its owning session before any
 /// permission request. Return false if that session has stopped or changed.
@@ -660,14 +662,16 @@ pub async fn start(
                     Ok((stream, chunker)) => (Ok(stream), chunker),
                     Err(failure) => (Err(failure), None),
                 };
+                // Capture begins inside `complete_start`.
+                let captured_at = Instant::now();
                 if let Some(update) =
-                    controller.complete_start(generation, meter, stream, Instant::now())
+                    controller.complete_start(generation, meter, stream, captured_at)
                 {
                     publish_and_cleanup(&app, controller.clone(), update);
                 }
                 if let (Some(chunker), Some(on_tap)) = (chunker, on_tap) {
                     if controller.is_capturing(generation) {
-                        on_tap(generation, chunker);
+                        on_tap(generation, chunker, captured_at);
                     }
                 }
             });

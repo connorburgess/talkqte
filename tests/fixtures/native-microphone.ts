@@ -104,6 +104,8 @@ const stopSaves: boolean[] = [];
 const applicationAudio: unknown[] = [];
 /** The arguments of each start_live_session call. */
 const liveStarts: unknown[] = [];
+/** Each resume_live_session call, with the meeting title it continued. */
+const resumes: (string | null)[] = [];
 // Opt-in macOS Calendar prompt settings and answers.
 let calendarSettings = {
   enabled: false,
@@ -1337,6 +1339,11 @@ mockIPC(
         liveStarts.push(structuredClone(args ?? null));
         await beginStart((args as { title?: string } | undefined)?.title);
         return;
+      case 'resume_live_session':
+        // Starts as Start does; the native side continues the meeting.
+        resumes.push(session.meetingTitle ?? null);
+        await beginStart(session.meetingTitle ?? undefined);
+        return;
       case 'stop_live_session':
         await send({ status: 'stopping', canStart: false, activity: 'quiet' });
         await endLivePublish();
@@ -1520,6 +1527,7 @@ declare global {
       stopSaves: boolean[];
       applicationAudio: unknown[];
       liveStarts: unknown[];
+      resumes: (string | null)[];
       callPromptAnswers: unknown[];
       callEndPromptAnswers: unknown[];
       callPrompt: () => {
@@ -1647,6 +1655,7 @@ window.captureTest = {
   stopSaves,
   applicationAudio,
   liveStarts,
+  resumes,
   callPromptAnswers,
   callEndPromptAnswers,
   callPrompt: () => structuredClone(callPrompt),
