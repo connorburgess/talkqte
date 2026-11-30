@@ -21,8 +21,6 @@ use std::{
 /// Most audio held beyond the channel while the socket thread cannot take it.
 pub const MAX_HELD_MS: usize = 30_000;
 const MAX_HELD_SAMPLES: usize = MAX_HELD_MS * SAMPLE_RATE / 1_000;
-/// Held audio is merged into blocks of up to one second.
-const HELD_BLOCK: usize = SAMPLE_RATE;
 
 /// The sending side of a stream's audio channel, with a bounded hold for
 /// audio the channel cannot take yet.
@@ -48,6 +46,9 @@ impl SendQueue {
             return Err(Full);
         }
         self.release()?;
+        if samples.is_empty() {
+            return Ok(());
+        }
         if self.held.is_empty() {
             match self.audio.as_ref().ok_or(Full)?.try_send(samples.to_vec()) {
                 Ok(()) => return Ok(()),
@@ -91,11 +92,10 @@ impl SendQueue {
         if self.held_samples + block.len() > MAX_HELD_SAMPLES {
             return Err(Full);
         }
+        // Kept at the size it was pushed: merged blocks would let each of the
+        // channel's slots carry more audio than the channel's bound allows.
         self.held_samples += block.len();
-        match self.held.back_mut() {
-            Some(last) if last.len() + block.len() <= HELD_BLOCK => last.extend_from_slice(&block),
-            _ => self.held.push_back(block),
-        }
+        self.held.push_back(block);
         Ok(())
     }
 

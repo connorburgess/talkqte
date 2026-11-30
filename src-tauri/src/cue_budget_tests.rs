@@ -841,6 +841,24 @@ fn a_call_on_laptop_speakers_no_longer_doubles_its_lines_or_its_requests() {
     ]
     .join("\n");
     eprintln!("{table}");
-    // Measurement pass: print the table on CI, where output shows on failure.
-    panic!("measured:\n{table}");
+    // Measured on hosted CI (macOS, run 46499114107):
+    // | before: fragments, one-line guard   | 570 | 24.0 | 0 | 240 | 80 | 150 | 0 | 210 |
+    // | guard only: fragments, pooled guard | 570 | 24.0 | 0 | 240 | 70 | 160 | 0 | 210 |
+    // | after: turns, pooled guard          | 160 | 10.0 | 0 | 100 |  0 |  60 | 0 |   0 |
+    // Before: about 24 requests a minute, as in the real call, and most
+    // requests carry a microphone copy presented as the listener's.
+    assert!(before.per_minute() >= 20.0, "{table}");
+    assert!(before.copies_as_you >= 60, "{table}");
+    assert!(before.requests_with_copies * 2 > before.requests, "{table}");
+    // The pooled guard alone catches some fragments; most fragments the two
+    // streams cut differently are too short or misheard to match safely.
+    assert!(guard_only.copies_as_you < before.copies_as_you, "{table}");
+    // After: one request per turn, no copy left as the listener's, none sent.
+    assert!(after.per_minute() <= 11.0, "{table}");
+    assert_eq!(after.copies_as_you, 0, "{table}");
+    assert_eq!(after.requests_with_copies, 0, "{table}");
+    // Nothing the listener said is marked, in any case.
+    for run in [&before, &guard_only, &after] {
+        assert_eq!(run.listener_marked, 0, "{table}");
+    }
 }
