@@ -534,7 +534,7 @@ fn transcript_turns(lines: &[&str]) -> usize {
 /// a gap of two or more spaces or a tab, then a time and nothing else.
 fn speaker_time_line(line: &str) -> bool {
     let line = line.trim();
-    let Some(split) = line.rfind(|c: char| c == ' ' || c == '\t') else {
+    let Some(split) = line.rfind([' ', '\t']) else {
         return false;
     };
     let (speaker, time) = (&line[..split], &line[split + 1..]);
