@@ -7,7 +7,7 @@ const NAME: &str = "Mara";
 
 /// A live session for `NAME`, microphone only (every line labelled
 /// "Speaker") or with an application as well (microphone lines are "You").
-fn session(both: bool, mentions: bool) -> (Engine, u64) {
+fn start(both: bool, mentions: bool) -> (Engine, u64) {
     let mut e = Engine::live();
     e.start().unwrap();
     if both {
@@ -52,7 +52,7 @@ fn kind(e: &Engine) -> Option<&str> {
 
 /// Plays `lines` (one second apart, one speaker) on the microphone alone.
 fn spoken(lines: &[&str], mentions: bool) -> Engine {
-    let (mut e, session) = session(false, mentions);
+    let (mut e, session) = start(false, mentions);
     for (n, line) in lines.iter().enumerate() {
         say(
             &mut e,
@@ -114,7 +114,7 @@ fn mentions_others_and_lookalikes_are_not_asked() {
         assert_ne!(kind(&e), Some(ASKED), "{line}");
     }
     // Too far apart to be one question, or from two speakers.
-    let (mut e, session) = session(false, false);
+    let (mut e, session) = start(false, false);
     say(
         &mut e,
         session,
@@ -141,7 +141,7 @@ fn with_two_sources_only_the_application_line_counts() {
     // The microphone hears the call through the speakers before the
     // application line arrives: the "You" copy raises nothing, and the
     // remote speaker's line raises the cue once.
-    let (mut e, session) = session(true, true);
+    let (mut e, session) = start(true, true);
     say(
         &mut e,
         session,
@@ -175,7 +175,7 @@ fn with_two_sources_only_the_application_line_counts() {
     assert!(late_echo.is_err() || kind(&e) == Some(ASKED));
     assert_eq!(e.state.cue.as_ref().unwrap().id, id, "shown once");
     // A plain mention on the microphone alone raises nothing either.
-    let (mut e, session) = session(true, true);
+    let (mut e, session) = start(true, true);
     say(
         &mut e,
         session,
@@ -194,7 +194,7 @@ fn a_statement_to_the_listener_by_name_raises_mentioned_you_once() {
     // listener by name how something they are waiting for stands, then
     // makes a soft commitment with no firm date. The microphone heard both
     // lines through the speakers too.
-    let (mut e, session) = session(true, true);
+    let (mut e, session) = start(true, true);
     let first = "Mara, I am trying to get the figures; the supplier is busy with other work.";
     let second = "I will call them today and see what they can do, maybe tomorrow.";
     say(&mut e, session, LineOrigin::Microphone, "m1", 10_000, first).unwrap();
@@ -231,7 +231,7 @@ fn a_statement_to_the_listener_by_name_raises_mentioned_you_once() {
     // One cue for the moment: the commitment line does not raise another.
     assert_eq!(e.state.cue.as_ref().unwrap().id, cue.id);
     // Off by default: an engine not turned on raises nothing for it.
-    let (mut off, session) = session(true, false);
+    let (mut off, session) = start(true, false);
     say(
         &mut off,
         session,
@@ -246,7 +246,7 @@ fn a_statement_to_the_listener_by_name_raises_mentioned_you_once() {
 
 #[test]
 fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
-    let (mut e, session) = session(false, true);
+    let (mut e, session) = start(false, true);
     let cooldown = e.cooldown_until;
     say(
         &mut e,
