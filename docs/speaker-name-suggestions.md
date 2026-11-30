@@ -58,7 +58,7 @@ invalidation number, not proposal bodies. The UI queries on that number/session
 changing or mount, with one request in flight, rejects stale results and coalesces
 changes. Companion payloads contain neither proposal text nor invalidation metadata.
 No ticking-snapshot polling, transcript rescanning in React, automatic focus movement,
-new notification or dock cue is added. Opening a source or confirming/dismissing is
+new notification or companion cue is added. Opening a source or confirming/dismissing is
 an explicit interaction; new speech must not move a reader away from earlier lines.
 
 ## Acceptance evidence and limits

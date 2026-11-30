@@ -43,7 +43,7 @@ Supporting a multi-day Notebook Calendar Home widens local EventKit reads beyond
 2. **Updated `Info.plist` disclosure:** Update `NSCalendarsFullAccessUsageDescription` / `NSCalendarsUsageDescription` before shipping to accurately describe both optional local uses (Notebook upcoming agenda and pre-call prompts) and affirm that calendar data stays on this Mac.
 3. **Bounded horizon, projection boundaries & fields:**
    - **Horizon (confirmed default):** Local yesterday `00:00` through `+14 days` `23:59:59` (`[-1d, +14d]`, 16 calendar days max), hard-capped at `250` normalized events per snapshot. Navigating beyond the horizon is intentionally unsupported.
-   - **Additional local metadata retained:** `is_all_day: bool` (displayed on the day’s all-day strip; still excluded from pre-call dock prompts), `calendar_id` (opaque local `EKCalendar.calendarIdentifier`), sanitized `calendar_title` (max 60 chars, from `EKCalendar.title`), and `source_label` (coarse `EKSource.title` shown only in Settings calendar picker).
+   - **Additional local metadata retained:** `is_all_day: bool` (displayed on the day’s all-day strip; still excluded from pre-call companion prompts), `calendar_id` (opaque local `EKCalendar.calendarIdentifier`), sanitized `calendar_title` (max 60 chars, from `EKCalendar.title`), and `source_label` (coarse `EKSource.title` shown only in Settings calendar picker).
    - **Recurring occurrences:** Keyed by `(eventIdentifier, start_epoch_s)` (or `(eventIdentifier, local_date)` for all-day events) so recurring instances never collide.
    - **Cancelled events:** Exclude `EKEventStatusCanceled` (`status == 2`) during EventKit projection.
    - **Transient link scanning vs. never-accessed fields (distinguished by path):**
@@ -156,7 +156,7 @@ Commands (main window only):
 ## 6. Edge Cases Covered
 
 - **Ongoing (`NOW`) events:** Timed event where `startEpochS <= now < endEpochS` renders with `--cue-asked-surface` fill, uniform `1.5px solid var(--accent-ink)` border, and remaining time (`28 min left`). Selecting it lets the user immediately start a titled session mid-meeting.
-- **All-day & multi-day events:** Bucketed by `localDate..=endLocalDate` (never shifted by timezone conversion), displayed in the quiet top all-day strip, selectable for manual prep, and excluded from automatic pre-call dock prompts.
+- **All-day & multi-day events:** Bucketed by `localDate..=endLocalDate` (never shifted by timezone conversion), displayed in the quiet top all-day strip, selectable for manual prep, and excluded from automatic pre-call companion prompts.
 - **Overlapping events:** Sorted deterministically (`startEpochS`, `endEpochS`, `occurrenceKey`) with an explicit `OVERLAPS` mono tag rather than squished side-by-side time columns, preserving readability at both desktop and `390px` widths.
 - **Timezone travel & DST:** Timed events store UTC epoch seconds and format in the device’s current local zone; `NSSystemTimeZoneDidChangeNotification` triggers horizon recomputation; all-day events stay pinned to `localDate`.
 - **Day rollover at midnight:** `NSCalendarDayChangedNotification` updates `todayLocalDate` and advances the default selection if the user was viewing Today, while preserving explicit navigation to another date.
@@ -178,6 +178,6 @@ Commands (main window only):
 
 ## 8. Confirmed Routine Defaults
 
-1. **Separate opt-in toggles:** Keep **Show upcoming meetings on Notebook Home** (`calendarAgenda`) and **Offer pre-call dock prompt** (`calendarPrompts`) as two independent checkboxes in Settings → Calendar, preventing silent scope expansion for existing pre-call prompt users.
+1. **Separate opt-in toggles:** Keep **Show upcoming meetings on Notebook Home** (`calendarAgenda`) and **Offer pre-call companion prompt** (`calendarPrompts`) as two independent checkboxes in Settings → Calendar, preventing silent scope expansion for existing pre-call prompt users.
 2. **Bounded 14-day forward horizon:** Default local horizon is yesterday through +14 days (`[-1d, +14d]`, 250-event cap) with a 7-day strip on Notebook Home.
 3. **Title-matched Prior context suggestions only:** Selecting a calendar event may surface title-matched kept local Meetings as **suggestions** under `Prior context`, but must **never** silently select, import, or send them to any cue provider without explicit user selection and session processing approval.

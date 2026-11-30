@@ -1172,7 +1172,7 @@ export function ContextIntegrations({
                 <span className="ci-chip ci-chip-band">Unverified surface</span>
               </div>
               <p className="ci-copy">
-                Distinct from TalkQTE’s standalone floating dock and from
+                Distinct from TalkQTE’s standalone floating companion and from
                 knowledge-base writeback. Neither Granola nor Fireflies
                 currently establishes a third-party live cue renderer. If built
                 later, embedded cues must stay ephemeral and never write unused

@@ -229,15 +229,22 @@ test('explicit dock launcher opens notebook scope only; a main navigation event 
   ).toBe(0);
   await page.goto('/?window=cue&live');
   await page.evaluate(() => window.liveTest.start());
+  // The notebook's Transcript and Ask open from the companion's transcript
+  // peek, one step from the bar.
   await page.setViewportSize({ width: 320, height: 76 });
-  const launcher = page.getByRole('button', {
-    name: 'Transcript and Ask',
-    exact: true,
-  });
-  await expect(launcher).toBeInViewport({ ratio: 1 });
-  const box = await launcher.boundingBox();
+  const peekToggle = page.locator(
+    'header.companion-bar .companion-transcript-toggle',
+  );
+  await expect(peekToggle).toBeInViewport({ ratio: 1 });
+  const box = await peekToggle.boundingBox();
   expect(box!.width).toBeGreaterThanOrEqual(44);
   expect(box!.height).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 320, height: 232 });
+  await peekToggle.click();
+  const launcher = page.getByRole('button', {
+    name: 'Open in notebook',
+    exact: true,
+  });
   await launcher.click();
   expect(
     await page.evaluate(

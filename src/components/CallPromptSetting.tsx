@@ -91,7 +91,7 @@ export function CallPromptSetting() {
                   })
                 }
               />
-              <span>Offer in the dock when a call seems to start</span>
+              <span>Offer in the companion when a call seems to start</span>
             </label>
             <p id="call-prompt-offer-help" className="small muted">
               On by default. The offer shows a Start button; nothing is captured
@@ -123,11 +123,11 @@ export function CallPromptSetting() {
           <p>
             TalkQTE reads only local microphone and camera activity and the
             app’s bundle identifier. A camera-only preview screen never starts a
-            session. While starting automatically, the dock shows Listening ·
-            Stop. During a live session, TalkQTE also offers a Call ended prompt
-            if your call’s camera and microphone go inactive. Choosing Not for
-            an app saves only its bundle identifier. You can also turn the offer
-            off from the offer itself.
+            session. While starting automatically, the companion shows Listening
+            · Stop. During a live session, TalkQTE also offers a Call ended
+            prompt if your call’s camera and microphone go inactive. Choosing
+            Not for an app saves only its bundle identifier. You can also turn
+            the offer off from the offer itself.
           </p>
         </details>
         {!!settings?.notFor.length && (

@@ -750,6 +750,33 @@ fn set_companion_notes_peek(
     result
 }
 
+/// Validated native toggle for the companion's read-only transcript peek:
+/// the last transcript lines of the running live session, shown inside the
+/// app only while open. Resizes the companion window like the notes peek and
+/// never sends, stores, or widens anything.
+#[tauri::command]
+fn set_companion_transcript_peek(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    open: bool,
+) -> Result<(), String> {
+    let result = {
+        let mut runtime = state
+            .0
+            .lock()
+            .map_err(|_| "The session is unavailable. Please restart TalkQTE.")?;
+        runtime.sync();
+        if open && runtime.call_prompt.call_end_prompt().is_some() {
+            return Err("Answer the call-ended prompt before opening the transcript.".into());
+        }
+        let result = runtime.engine.set_companion_transcript_peek(open);
+        publish(&app, &mut runtime);
+        result
+    };
+    companion::refresh(&app);
+    result
+}
+
 #[tauri::command]
 fn export_preview(state: tauri::State<AppState>) -> Result<String, String> {
     state
@@ -2715,6 +2742,7 @@ pub fn run() {
             set_session_mode,
             set_overlay,
             set_companion_notes_peek,
+            set_companion_transcript_peek,
             export_preview,
             export_markdown,
             set_keep_meeting,

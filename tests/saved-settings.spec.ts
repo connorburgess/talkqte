@@ -70,7 +70,7 @@ test('Settings says what is remembered, and Reset settings asks first and restor
     .getByRole('link', { name: 'Capture & prompts', exact: true })
     .click();
   const callOffer = page.getByRole('checkbox', {
-    name: 'Offer in the dock when a call seems to start',
+    name: 'Offer in the companion when a call seems to start',
   });
   await expect(callOffer).toBeChecked();
   await callOffer.uncheck();
@@ -117,7 +117,7 @@ test('a lab run says its choices are not saved, keeps call offer off, and offers
     .click();
   await expect(
     page.getByRole('checkbox', {
-      name: 'Offer in the dock when a call seems to start',
+      name: 'Offer in the companion when a call seems to start',
     }),
   ).not.toBeChecked();
 });

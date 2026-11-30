@@ -1,6 +1,6 @@
 # UI Simplification Decision Record
 
-This record summarizes the multi-pass simplification across TalkQTE's desktop React surfaces on `cb/notebook-simplify-ui` (branched from `4c77bf6`). The work preserves Direction C visual identity (White and studio amber, `Manrope Variable` + `IBM Plex Mono`, uniform all-round borders, zero one-sided accent strips) and every existing safety, consent, and native floating-dock guarantee while replacing oversized chrome and redundant text walls with calm, task-first desktop density.
+This record summarizes the multi-pass simplification across TalkQTE's desktop React surfaces on `cb/notebook-simplify-ui` (branched from `4c77bf6`). The work preserves Direction C visual identity (White and studio amber, `Manrope Variable` + `IBM Plex Mono`, uniform all-round borders, zero one-sided accent strips) and every existing safety, consent, and native floating-companion guarantee while replacing oversized chrome and redundant text walls with calm, task-first desktop density.
 
 ## Control Scale System (`src/tokens.css`)
 
@@ -10,9 +10,9 @@ This record summarizes the multi-pass simplification across TalkQTE's desktop Re
 | Hero session action (`--control-h-lg`)                        | `48px`                            | `38px`                                  | `44px`                                         |
 | Compact chips, inline row actions, selects (`--control-h-sm`) | `44px`                            | `30px`                                  | `44px`                                         |
 | Icon controls (`--icon-btn`)                                  | `44px`                            | `32px` (`28px` muted row reorder icons) | `44px`                                         |
-| Floating companion dock & call/end prompts                    | `44px` (unchanged)                | `44px` (preserved untouched)            | `44px`                                         |
+| Floating companion & call/end prompts                    | `44px` (unchanged)                | `44px` (preserved untouched)            | `44px`                                         |
 
-Removing the universal `button { min-height: 44px; min-width: 44px; }` rule on desktop fine-pointer viewports eliminated oversized buttons across sidebars, toolbars, tabs, Ask, Meetings, Settings, and dialogs while keeping full `44px` touch/narrow targets and native dock geometry (`320×76`, `320×232`, `320×276`, `320×160`).
+Removing the universal `button { min-height: 44px; min-width: 44px; }` rule on desktop fine-pointer viewports eliminated oversized buttons across sidebars, toolbars, tabs, Ask, Meetings, Settings, and dialogs while keeping full `44px` touch/narrow targets and native companion geometry (`320×76`, `320×232`, `320×276`, `320×160`).
 
 ## Before / After by Screen
 
@@ -41,9 +41,9 @@ Removing the universal `button { min-height: 44px; min-width: 44px; }` rule on d
 - **Before:** Settings rendered a long scrolling wall of all five sections and five permanently expanded equal provider key forms with visible Keychain masks and `Replace` / `Test` / `Remove` rows.
 - **After:** Real **Settings category navigation** selects and displays one section at a time (`Providers & keys`, `Cues & companion`, `Capture & prompts`, `Meetings & storage`, `Privacy & setup`) while preserving `#settings-*` hash and in-app deep links. **Providers & keys** opens with a balanced 2-column **Active setup** summary (**Transcription** + **Cues & meeting notes**, tucking optional custom model IDs and meeting-notes model selection under a compact disclosure), followed by 5 compact single-line provider overview rows showing name, role, `Selected` badge, key status, and `Configure` toggle. Missing active keys and any rejected/unreadable key auto-expand; explicit `Replace key`, `Test key`, and `Remove key` safeguards stay intact and keep the row open after actions. Unified `24px` page headings, compact Onboarding footer (`34px` desktop, `44px` narrow) with `:focus-visible` step headings, and tighter `20px` dialogs.
 
-### 6. Floating Dock & Companion Cue States
+### 6. Floating Companion & Cue States
 
-- **Preserved untouched:** Native dock window geometry, dark surface contrast, `44×44` icon controls, `Stop`, `Pause`, `Transcript and Ask` launcher, and call/end prompt actions remain unchanged.
+- **Preserved untouched:** Native companion window geometry, dark surface contrast, `44×44` icon controls, `Stop`, `Pause`, `Transcript and Ask` launcher, and call/end prompt actions remain unchanged.
 
 ## Unresolved Items & Future Scope
 

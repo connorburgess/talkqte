@@ -27,6 +27,7 @@ impl Mode {
             Self::Hidden
         } else if state.cue.is_some()
             || state.notes_peek_open
+            || state.transcript_peek_open
             || state.calendar_prompt.is_some()
             || state.end_prompt.is_some()
             || state.call_end_prompt.is_some()
@@ -1442,6 +1443,75 @@ mod tests {
             Mode::for_snapshot(&engine.cue_snapshot(), MicrophoneStatus::Off),
             Mode::Hidden
         );
+    }
+
+    #[test]
+    fn transcript_peek_uses_the_question_size_closes_the_notes_peek_and_on_a_new_cue() {
+        let mut engine = Engine::live();
+        engine
+            .update_notes("Fictional talking point for the garden tour.".into())
+            .unwrap();
+        engine.start().unwrap();
+        engine.advance(4_000);
+        let session = engine.session();
+        engine
+            .ingest(
+                session,
+                crate::engine::Segment {
+                    id: "t1".into(),
+                    at_ms: 1_000,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "The fictional seedlings arrive on Tuesday.".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(engine.cue_snapshot().transcript_count, 1);
+
+        // Opening it from the notes peek replaces that peek.
+        engine.set_companion_notes_peek(true).unwrap();
+        engine.set_companion_transcript_peek(true).unwrap();
+        let open = engine.cue_snapshot();
+        assert!(open.transcript_peek_open);
+        assert!(!open.notes_peek_open);
+        assert_eq!(open.transcript_peek.as_ref().map(Vec::len), Some(1));
+        assert_eq!(
+            Mode::for_snapshot(&open, MicrophoneStatus::Listening),
+            Mode::Question
+        );
+
+        // Closing restores the resting bar.
+        engine.set_companion_transcript_peek(false).unwrap();
+        let closed = engine.cue_snapshot();
+        assert!(!closed.transcript_peek_open);
+        assert!(closed.transcript_peek.is_none());
+        assert_eq!(
+            Mode::for_snapshot(&closed, MicrophoneStatus::Listening),
+            Mode::Compact
+        );
+
+        // A new cue closes it so the cue is never hidden behind lines.
+        engine.set_companion_transcript_peek(true).unwrap();
+        engine
+            .ingest(
+                session,
+                crate::engine::Segment {
+                    id: "t2".into(),
+                    at_ms: 2_000,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "Someone should send the checklist.".into(),
+                },
+            )
+            .unwrap();
+        let cue_snap = engine.cue_snapshot();
+        assert!(cue_snap.cue.is_some());
+        assert!(!cue_snap.transcript_peek_open);
+        assert!(cue_snap.transcript_peek.is_none());
+
+        // Not outside a running live session.
+        let mut idle = Engine::default();
+        assert!(idle.set_companion_transcript_peek(true).is_err());
     }
 
     #[test]

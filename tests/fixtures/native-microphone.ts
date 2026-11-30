@@ -445,6 +445,10 @@ let historySession = 0;
 let storedPreparedNotes: DockPreparedNotes | null = null;
 let notesPeekOpen = false;
 let notesPeekCueId: string | null = null;
+let transcriptPeekOpen = false;
+let transcriptPeekCueId: string | null = null;
+/** Mirrors engine::TRANSCRIPT_PEEK_LINES. */
+const TRANSCRIPT_PEEK_LINES = 24;
 
 function hasPreparedContent(prepared: DockPreparedNotes | null): boolean {
   if (!prepared) return false;
@@ -477,7 +481,36 @@ function projectCueSnapshot(base: Snapshot): Snapshot {
       notesPeekCueId = null;
     }
   }
+  if (transcriptPeekOpen) {
+    const currentCueId = base.cue?.id ?? null;
+    const newCueArrived =
+      currentCueId !== null && currentCueId !== transcriptPeekCueId;
+    if (
+      !base.overlayEnabled ||
+      !liveRunning ||
+      !!base.callEndPrompt ||
+      newCueArrived
+    ) {
+      transcriptPeekOpen = false;
+      transcriptPeekCueId = null;
+    } else if (currentCueId === null) {
+      transcriptPeekCueId = null;
+    }
+  }
   const cueSnapshot: Snapshot = structuredClone(base);
+  const lines = base.transcript ?? [];
+  if (liveRunning && lines.length > 0)
+    cueSnapshot.transcriptCount = lines.length;
+  else delete cueSnapshot.transcriptCount;
+  if (transcriptPeekOpen && liveRunning) {
+    cueSnapshot.transcriptPeekOpen = true;
+    cueSnapshot.transcriptPeek = structuredClone(
+      lines.slice(-TRANSCRIPT_PEEK_LINES),
+    );
+  } else {
+    delete cueSnapshot.transcriptPeekOpen;
+    delete cueSnapshot.transcriptPeek;
+  }
   if (hasPrepared) cueSnapshot.hasPreparedNotes = true;
   else delete cueSnapshot.hasPreparedNotes;
   if (notesPeekOpen && hasPrepared && storedPreparedNotes) {
@@ -502,6 +535,8 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     historyFixture.clearEndPrompt();
     notesPeekOpen = false;
     notesPeekCueId = null;
+    transcriptPeekOpen = false;
+    transcriptPeekCueId = null;
   }
   const next: Snapshot = {
     ...session,
@@ -512,6 +547,9 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
   delete next.hasPreparedNotes;
   delete next.notesPeekOpen;
   delete next.preparedNotes;
+  delete next.transcriptCount;
+  delete next.transcriptPeekOpen;
+  delete next.transcriptPeek;
   let historyChanged = false;
   if (value.status === 'running') {
     delete next.endPrompt;
@@ -798,8 +836,44 @@ mockIPC(
           );
         }
         if (!notesPeekOpen) {
+          transcriptPeekOpen = false;
+          transcriptPeekCueId = null;
           notesPeekOpen = true;
           notesPeekCueId = session.cue?.id ?? null;
+          await publish({});
+        }
+        return;
+      }
+      case 'set_companion_transcript_peek': {
+        const { open } = args as Commands['set_companion_transcript_peek'];
+        if (!open) {
+          if (transcriptPeekOpen) {
+            transcriptPeekOpen = false;
+            transcriptPeekCueId = null;
+            await publish({});
+          }
+          return;
+        }
+        if (!session.overlayEnabled) {
+          throw new Error(
+            'Show the companion in Settings before opening the transcript.',
+          );
+        }
+        if (!session.live || session.status !== 'running') {
+          throw new Error(
+            'The transcript peek is available only during a live session.',
+          );
+        }
+        if (session.callEndPrompt) {
+          throw new Error(
+            'Answer the call-ended prompt before opening the transcript.',
+          );
+        }
+        if (!transcriptPeekOpen) {
+          notesPeekOpen = false;
+          notesPeekCueId = null;
+          transcriptPeekOpen = true;
+          transcriptPeekCueId = session.cue?.id ?? null;
           await publish({});
         }
         return;

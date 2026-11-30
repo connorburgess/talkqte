@@ -13,7 +13,7 @@ use std::{
 };
 use talkqte_lib::{
     context::{ContextItem, Provider},
-    engine::{Engine, Segment},
+    engine::{Engine, Segment, TRANSCRIPT_PEEK_LINES},
     granola::{Connection, Tokens},
 };
 
@@ -246,6 +246,11 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         // live session; projects eligible local preparation only while open,
         // writes nothing, and never grants or widens provider processing.
         "allow-set-companion-notes-peek",
+        // Native-validated read-only toggle for the person's own transcript:
+        // only while open during a running live session, the companion
+        // receives the last TRANSCRIPT_PEEK_LINES lines, inside the app. It
+        // writes and sends nothing (PRIVACY.md, companion transcript peek).
+        "allow-set-companion-transcript-peek",
     ]);
     assert!(
         cue.is_subset(&companion),
@@ -333,9 +338,12 @@ fn the_companion_receives_the_cue_and_display_state_but_no_notebook_content() {
             "questionSize",
             "sensitivity",
             "hasPreparedNotes",
+            "transcriptCount",
         ])
     );
     assert_eq!(payload["hasPreparedNotes"], json!(true));
+    // A count, so the bar can show transcription is working; no line text.
+    assert_eq!(payload["transcriptCount"], json!(2));
     let cue = &payload["cue"];
     assert_eq!(cue["question"], "Who will take the first draft?");
     assert_eq!(cue["sourceId"], "l2");
@@ -373,6 +381,63 @@ fn the_companion_receives_the_cue_and_display_state_but_no_notebook_content() {
     for held in ["blue tin", "seed budget", "Marisol", "seating chart"] {
         assert!(notebook.contains(held), "the notebook lost {held}");
     }
+}
+
+#[test]
+fn the_companion_transcript_peek_projects_only_the_last_lines_while_open() {
+    let mut engine = Engine::live();
+    engine.set_user_name(Some("Marisol".into())).unwrap();
+    engine
+        .update_notes("A notebook line about the seed budget.".into())
+        .unwrap();
+    engine.start().unwrap();
+    let total = TRANSCRIPT_PEEK_LINES + 6;
+    engine.advance((total as u64 + 1) * 1_000);
+    let session = engine.session();
+    for i in 0..total {
+        engine
+            .ingest(
+                session,
+                line(
+                    &format!("l{i}"),
+                    (i as u64 + 1) * 1_000,
+                    &format!("Fictional garden line number {i}."),
+                ),
+            )
+            .unwrap();
+    }
+    // Closed: no line text, only the count.
+    let closed = serde_json::to_value(engine.cue_snapshot()).unwrap();
+    assert!(closed.get("transcriptPeek").is_none());
+    assert!(closed.get("transcriptPeekOpen").is_none());
+    assert!(!closed.to_string().contains("garden line number"));
+    assert_eq!(closed["transcriptCount"], json!(total));
+
+    engine.set_companion_transcript_peek(true).unwrap();
+    let open = serde_json::to_value(engine.cue_snapshot()).unwrap();
+    assert_eq!(open["transcriptPeekOpen"], json!(true));
+    let lines = open["transcriptPeek"].as_array().expect("lines while open");
+    assert_eq!(lines.len(), TRANSCRIPT_PEEK_LINES);
+    assert_eq!(
+        lines[0]["id"],
+        json!(format!("l{}", total - TRANSCRIPT_PEEK_LINES))
+    );
+    assert_eq!(
+        lines[TRANSCRIPT_PEEK_LINES - 1]["id"],
+        json!(format!("l{}", total - 1))
+    );
+    for entry in lines {
+        assert!(keys(entry).is_subset(&set(&["id", "atMs", "speaker", "speakerId", "text"])));
+    }
+    // Still nothing else from the notebook.
+    let sent = open.to_string();
+    for private in ["seed budget", "Marisol"] {
+        assert!(!sent.contains(private), "the companion received {private}");
+    }
+
+    engine.set_companion_transcript_peek(false).unwrap();
+    let reclosed = serde_json::to_value(engine.cue_snapshot()).unwrap();
+    assert!(reclosed.get("transcriptPeek").is_none());
 }
 
 #[test]

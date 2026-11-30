@@ -121,7 +121,7 @@ test('Settings has the dock offer on by default, Start automatically off by defa
     'never audio, video, or what is on screen, and that stays on this Mac.',
   );
   const box = setting.getByRole('checkbox', {
-    name: 'Offer in the dock when a call seems to start',
+    name: 'Offer in the companion when a call seems to start',
   });
   const autoStart = setting.getByRole('checkbox', {
     name: 'Start automatically when a call begins',
