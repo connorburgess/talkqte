@@ -4,9 +4,23 @@ use crate::{
     fireflies_host::{self, Error, Host, Listing, Status},
     integration_catalog::Scope,
 };
+use serde::Serialize;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
 use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogChanged<'a> {
+    lifetime: &'a str,
+    revision: u64,
+}
+fn catalog_changed(status: &Status) -> CatalogChanged<'_> {
+    CatalogChanged {
+        lifetime: &status.lifetime,
+        revision: status.revision,
+    }
+}
 
 pub(crate) struct Controller(Result<Arc<Host>, Error>);
 fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -26,8 +40,9 @@ fn host(state: &Controller) -> Result<Arc<Host>, String> {
     state.0.clone().map_err(message)
 }
 fn changed(app: &tauri::AppHandle, status: Status) -> Status {
+    let receipt = catalog_changed(&status);
     let _ = app.emit_to("main", "fireflies:status_changed", &status);
-    let _ = app.emit_to("main", "fireflies:catalog_changed", ());
+    let _ = app.emit_to("main", "fireflies:catalog_changed", receipt);
     status
 }
 pub(crate) fn manage(app: &tauri::App) {
@@ -76,14 +91,16 @@ pub(crate) async fn fireflies_connect(
     let host = host(&state)?;
     let generation = host.generation().map_err(message)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let result = host.connect(
-            generation,
-            key,
-            selection,
-            date_window,
-            fireflies_host::now_ms(),
-        );
-        let status = changed(&app, host.status().map_err(message)?);
+        let (result, status) = host
+            .connect_status(
+                generation,
+                key,
+                selection,
+                date_window,
+                fireflies_host::now_ms(),
+            )
+            .map_err(message)?;
+        let status = changed(&app, status);
         result.map_err(message)?;
         Ok(status)
     })
@@ -99,13 +116,13 @@ pub(crate) fn fireflies_set_auto_sync(
 ) -> Result<Status, String> {
     main_only(&window)?;
     let host = host(&state)?;
-    if enabled {
-        host.start(true, fireflies_host::now_ms())
+    let status = if enabled {
+        host.start_status(true, fireflies_host::now_ms())
     } else {
-        host.pause()
+        host.pause_status()
     }
     .map_err(message)?;
-    Ok(changed(&app, host.status().map_err(message)?))
+    Ok(changed(&app, status))
 }
 #[tauri::command]
 pub(crate) fn fireflies_sync_now(
@@ -115,9 +132,10 @@ pub(crate) fn fireflies_sync_now(
 ) -> Result<Status, String> {
     main_only(&window)?;
     let host = host(&state)?;
-    host.start(false, fireflies_host::now_ms())
+    let status = host
+        .start_status(false, fireflies_host::now_ms())
         .map_err(message)?;
-    Ok(changed(&app, host.status().map_err(message)?))
+    Ok(changed(&app, status))
 }
 #[tauri::command]
 pub(crate) fn fireflies_pause_sync(
@@ -127,8 +145,8 @@ pub(crate) fn fireflies_pause_sync(
 ) -> Result<Status, String> {
     main_only(&window)?;
     let host = host(&state)?;
-    host.pause().map_err(message)?;
-    Ok(changed(&app, host.status().map_err(message)?))
+    let status = host.pause_status().map_err(message)?;
+    Ok(changed(&app, status))
 }
 #[tauri::command]
 pub(crate) async fn fireflies_disconnect(
@@ -138,11 +156,11 @@ pub(crate) async fn fireflies_disconnect(
 ) -> Result<Status, String> {
     main_only(&window)?;
     let host = host(&state)?;
-    let generation = host.retire_connection().map_err(message)?;
-    changed(&app, host.status().map_err(message)?);
+    let (generation, retired) = host.retire_connection_status().map_err(message)?;
+    changed(&app, retired);
     tauri::async_runtime::spawn_blocking(move || {
-        let result = host.forget_key(generation);
-        let status = changed(&app, host.status().map_err(message)?);
+        let (result, status) = host.forget_key_status(generation).map_err(message)?;
+        let status = changed(&app, status);
         result.map_err(message)?;
         Ok(status)
     })
@@ -166,11 +184,49 @@ pub(crate) fn fireflies_catalog_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fireflies_host::KeyState;
+
     #[test]
     fn only_main_can_reach_archive_or_credentials() {
         assert_eq!(allowed("main"), Ok(()));
         for label in ["cue", "companion", "dock", "overlay", "", "main-other"] {
             assert_eq!(allowed(label), Err(Error::Unavailable));
         }
+    }
+
+    #[test]
+    fn catalog_changed_derives_exact_version_metadata_from_captured_status() {
+        let status = Status {
+            lifetime: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+            revision: 42,
+            backend_activated: true,
+            key_state: KeyState::Saved,
+            key_store_kind: "fictional",
+            credential_verified: true,
+            scope: Some(Scope {
+                provider: "fireflies".into(),
+                account_id: "fictional-account".into(),
+                workspace_id: "fictional-account".into(),
+                access_scope: "ownedMeetings:last30CreationDays".into(),
+            }),
+            access_scope: Some("ownedMeetings:last30CreationDays".into()),
+            auto_sync_opt_in: false,
+            status: None,
+            error: None,
+            retry_not_before_ms: 0,
+        };
+        let receipt = catalog_changed(&status);
+        assert_eq!(receipt.lifetime, status.lifetime);
+        assert_eq!(receipt.revision, status.revision);
+        let value = serde_json::to_value(receipt).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "lifetime": status.lifetime,
+                "revision": 42,
+            })
+        );
+        let json = serde_json::to_string(&receipt).unwrap();
+        assert!(!json.contains("fictional-account"));
     }
 }

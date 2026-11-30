@@ -58,14 +58,22 @@ Windows inherits the app-data directory ACL (no strengthened Windows privacy
 claim). Full source content remains unencrypted local data. Replacement files
 support normal restart persistence, not a claimed power-loss guarantee.
 
-Status returns key/store state, whether this process verified the credential,
-the retained scope, opt-in state, fixed error codes, conservative retry deadline,
-and catalog counts/coverage/timing. It contains no source IDs or record bodies.
-`backendActivated` means native wiring exists, not that UI/account acceptance passed.
+Status returns an opaque per-controller `lifetime` (32 OS-random bytes as hex,
+never persisted or account-derived), a monotonic JS-safe `revision` captured
+atomically under the same state lock, key/store state, whether this process
+verified the credential, the retained scope, opt-in state, fixed error codes,
+conservative retry deadline, and catalog counts/coverage/timing. Read-only
+status and listing queries do not advance `revision`. Admission capacity is
+bounded below `Number.MAX_SAFE_INTEGER` with a dedicated retirement/settlement
+reserve so Pause, Disconnect, key deletion, and in-flight settlements can always
+complete even at the admission ceiling. Status contains no source IDs or record
+bodies. `backendActivated` means native wiring exists, not that UI/account
+acceptance passed.
 
 `fireflies_catalog_list(scope, offset, limit, snapshot)` accepts only the exact
 host-owned retained scope, including while disconnected. Scope input is a selector,
-never authorization to open another path. Limit must be 1–100. It returns source
+never authorization to open another path. Limit must be 1–100. It returns the
+host `lifetime` and `revision` alongside the catalog `snapshot`, plus source
 IDs/titles, meeting-date provenance, provider-created/updated and local
 imported/fetched times, revision/availability, component kinds, local-summary
 presence/revision and coverage. It returns no transcript/summary text. Follow-up
@@ -76,8 +84,10 @@ remain on disk and can be reopened by explicitly reconnecting that account/scope
 `fireflies_status`, `fireflies_connect`, `fireflies_set_auto_sync`,
 `fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`, and
 `fireflies_catalog_list` require the main window. Events `fireflies:status_changed`
-and `fireflies:catalog_changed` target only main. The latter is a content-free
-invalidation signal. The companion receives neither credentials nor archive data.
+and `fireflies:catalog_changed` target only main. `fireflies:catalog_changed`
+emits only `{ lifetime, revision }` derived from the already-captured status
+snapshot as a content-free invalidation and ordering signal. The companion
+receives neither credentials nor archive data.
 
 Aging outside Last30 does not delete a retained record or change its last-observed
 time. Last30 filters transcript creation, not meeting dates. Scan success must

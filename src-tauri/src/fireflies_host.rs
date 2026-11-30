@@ -4,6 +4,7 @@ use crate::{fireflies as ff, integration_catalog as catalog};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    fmt::Write as _,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -11,6 +12,50 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
+
+/// Largest integer representable without precision loss in JavaScript (`Number.MAX_SAFE_INTEGER`).
+pub const MAX_SAFE_REVISION: u64 = 9_007_199_254_740_991;
+
+/// Revision slots reserved exclusively for settling already-admitted operations
+/// and retiring active sessions/credentials once the admission ceiling is reached.
+///
+/// Proof of worst-case post-admission mutating lock transactions once
+/// `revision >= ADMISSION_MAX_REVISION` blocks all new `connect`, `start`, and
+/// `tick` page-fetch admissions (with repeated no-op `pause`, `retire_connection`,
+/// and `forget_key` calls in the reserve zone made idempotent):
+///
+/// 1. At most one in-flight admitted operation exists (`busy == true`, since
+///    `connect` and `tick` are mutually exclusive on `busy`):
+///    - In-flight `connect`: at most 3 settlement lock transactions:
+///      (a) late `RateLimited` quota persistence OR catalog/key/session acceptance
+///      (including partial mutation if `open_catalog`/`persist` fails),
+///      (b) post-failure credential cleanup (`result.is_err() && key_written`),
+///      (c) terminal `busy = false` / error / `key_state` settlement.
+///    - In-flight `tick`: at most 1 settlement lock transaction (page/quota/auth
+///      settlement, which also disables continuing `auto_sync`/`once` opt-in in
+///      the same lock once `revision >= ADMISSION_MAX_REVISION`).
+///    - No in-flight operation, but pending `auto_sync`/`once` opt-in hits
+///      `tick` terminal exhaustion: at most 1 lock transaction.
+///
+///    Maximum across these mutually exclusive cases = 3.
+/// 2. Explicit `pause()` while active opt-in or an unretired connect/sync exists:
+///    at most 1 transaction (subsequent calls in the reserve zone are idempotent).
+/// 3. Explicit `retire_connection()` (Disconnect) while connected, busy, or sync
+///    is not yet `Disconnected`: at most 1 transaction (subsequent calls in the
+///    reserve zone are idempotent while still returning current `generation`).
+/// 4. Explicit `forget_key(generation)` while `saved.key_saved` or
+///    `key_state != KeyState::NotSet`: at most 1 transaction (subsequent calls in
+///    the reserve zone after key state is cleared are idempotent).
+///
+/// Total worst-case reserve needed = 3 + 1 + 1 + 1 = 6.
+pub const RETIREMENT_RESERVE: u64 = 6;
+
+/// Highest revision reachable by admitting new work (`connect`, `start`, or a
+/// new `tick` page fetch). `connect` and `tick` refuse new admission once
+/// `revision >= ADMISSION_MAX_REVISION`; `start` additionally requires room for
+/// at least one subsequent `tick` admission (`revision + 1 < ADMISSION_MAX_REVISION`)
+/// so it never enables continuing opt-in that cannot start a page fetch.
+pub const ADMISSION_MAX_REVISION: u64 = MAX_SAFE_REVISION - RETIREMENT_RESERVE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,6 +167,7 @@ struct State {
     session: Option<Box<dyn Session>>,
     retirement: ff::Retirement,
     generation: u64,
+    revision: u64,
     snapshot: u64,
     busy: bool,
     auto_sync: bool,
@@ -129,10 +175,42 @@ struct State {
     verified: bool,
     key_state: KeyState,
     error: Option<Error>,
+    pause_retired: bool,
+    disconnect_retired: bool,
+}
+impl State {
+    fn can_admit(&self) -> bool {
+        self.revision < ADMISSION_MAX_REVISION
+    }
+    fn can_admit_start(&self) -> bool {
+        self.revision
+            .checked_add(1)
+            .is_some_and(|next| next < ADMISSION_MAX_REVISION)
+    }
+    fn bump_admission(&mut self) -> Result<(), Error> {
+        let next = self
+            .revision
+            .checked_add(1)
+            .filter(|&n| n <= ADMISSION_MAX_REVISION)
+            .ok_or(Error::Unavailable)?;
+        self.revision = next;
+        Ok(())
+    }
+    fn bump_settlement(&mut self) -> Result<(), Error> {
+        let next = self
+            .revision
+            .checked_add(1)
+            .filter(|&n| n <= MAX_SAFE_REVISION)
+            .ok_or(Error::Unavailable)?;
+        self.revision = next;
+        Ok(())
+    }
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    pub lifetime: String,
+    pub revision: u64,
     pub backend_activated: bool,
     pub key_state: KeyState,
     pub key_store_kind: &'static str,
@@ -165,6 +243,8 @@ pub struct Metadata {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
+    pub lifetime: String,
+    pub revision: u64,
     pub scope: catalog::Scope,
     pub snapshot: u64,
     pub total: usize,
@@ -173,6 +253,7 @@ pub struct Listing {
 }
 
 pub struct Host {
+    lifetime: String,
     root: PathBuf,
     state: Mutex<State>,
     credential_gate: Mutex<()>,
@@ -186,6 +267,7 @@ impl Host {
         store: Box<dyn KeyStore>,
         factory: Box<dyn Factory>,
     ) -> Result<Self, Error> {
+        let lifetime = fresh_lifetime()?;
         private_dir(&root)?;
         let saved: Saved = match fs::File::open(root.join("connection.json")) {
             Ok(file) => {
@@ -211,7 +293,9 @@ impl Host {
         } else {
             KeyState::NotSet
         };
+        let disconnect_retired = sync.is_none();
         Ok(Self {
+            lifetime,
             root,
             state: Mutex::new(State {
                 saved,
@@ -219,6 +303,7 @@ impl Host {
                 session: None,
                 retirement: ff::Retirement::default(),
                 generation: 0,
+                revision: 0,
                 snapshot: 0,
                 busy: false,
                 auto_sync: false,
@@ -226,6 +311,8 @@ impl Host {
                 verified: false,
                 key_state,
                 error: None,
+                pause_retired: true,
+                disconnect_retired,
             }),
             credential_gate: Mutex::new(()),
             store,
@@ -235,9 +322,10 @@ impl Host {
     pub fn generation(&self) -> Result<u64, Error> {
         Ok(self.state.lock().map_err(|_| Error::Storage)?.generation)
     }
-    pub fn status(&self) -> Result<Status, Error> {
-        let s = self.state.lock().map_err(|_| Error::Storage)?;
-        Ok(Status {
+    fn project_status(&self, s: &State) -> Status {
+        Status {
+            lifetime: self.lifetime.clone(),
+            revision: s.revision,
             backend_activated: true,
             key_state: s.key_state,
             key_store_kind: self.store.kind(),
@@ -248,7 +336,11 @@ impl Host {
             status: s.sync.as_ref().map(catalog::Sync::status),
             error: s.error,
             retry_not_before_ms: s.saved.retry_at_ms,
-        })
+        }
+    }
+    pub fn status(&self) -> Result<Status, Error> {
+        let s = self.state.lock().map_err(|_| Error::Storage)?;
+        Ok(self.project_status(&s))
     }
     /// Explicit setup, never starts import. None means explicitly reuse the stored key.
     pub fn connect(
@@ -259,26 +351,46 @@ impl Host {
         window: ff::DateWindow,
         now: u64,
     ) -> Result<(), Error> {
-        let _gate = self.credential_gate.try_lock().map_err(|_| Error::Busy)?;
+        self.connect_status(expected_generation, key, selection, window, now)?
+            .0
+    }
+    /// Explicit setup returning the atomically captured terminal `Status`.
+    pub fn connect_status(
+        &self,
+        expected_generation: u64,
+        key: Option<Zeroizing<String>>,
+        selection: ff::Selection,
+        window: ff::DateWindow,
+        now: u64,
+    ) -> Result<(Result<(), Error>, Status), Error> {
+        let Ok(_gate) = self.credential_gate.try_lock() else {
+            return Ok((Err(Error::Busy), self.status()?));
+        };
         if self.store.kind() == "unavailable" {
-            return Err(Error::CredentialStore);
+            return Ok((Err(Error::CredentialStore), self.status()?));
         }
         let supplied = key.is_some();
         let (generation, retirement, previous) = {
             let mut s = self.state.lock().map_err(|_| Error::Storage)?;
             if s.generation != expected_generation {
-                return Err(Error::Cancelled);
+                return Ok((Err(Error::Cancelled), self.project_status(&s)));
             }
             if s.busy {
-                return Err(Error::Busy);
+                return Ok((Err(Error::Busy), self.project_status(&s)));
             }
             if now < s.saved.retry_at_ms {
-                return Err(Error::NotDue);
+                return Ok((Err(Error::NotDue), self.project_status(&s)));
+            }
+            if !s.can_admit() {
+                return Ok((Err(Error::Unavailable), self.project_status(&s)));
             }
             retire(&mut s, true);
             s.busy = true;
             s.error = None;
             s.retirement = ff::Retirement::default();
+            s.pause_retired = false;
+            s.disconnect_retired = false;
+            s.bump_admission()?;
             (s.generation, s.retirement.clone(), s.saved.scope.clone())
         };
         let mut key_written = false;
@@ -299,7 +411,9 @@ impl Host {
                             let mut s = self.state.lock().map_err(|_| Error::Storage)?;
                             s.saved.retry_at_ms =
                                 s.saved.retry_at_ms.max(retry_at_ms.max(0) as u64);
-                            persist(&self.root, &s.saved)?;
+                            let persisted = persist(&self.root, &s.saved);
+                            s.bump_settlement()?;
+                            persisted?;
                         }
                         return Err(match e {
                             ff::Error::Authentication | ff::Error::Forbidden => {
@@ -335,21 +449,30 @@ impl Host {
                 self.store.delete()?;
                 return Err(Error::Cancelled);
             }
-            if s.saved.scope.as_ref() != Some(&scope) {
-                s.sync = None; // release the previous catalog lock before opening a new scope
-                s.sync = Some(catalog::Sync::new(open_catalog(&self.root, &scope)?));
+            let mut mutated = false;
+            let accept = (|| -> Result<(), Error> {
+                if s.saved.scope.as_ref() != Some(&scope) {
+                    s.sync = None; // release the previous catalog lock before opening a new scope
+                    mutated = true;
+                    s.sync = Some(catalog::Sync::new(open_catalog(&self.root, &scope)?));
+                }
+                if s.sync.is_none() {
+                    s.sync = Some(catalog::Sync::new(open_catalog(&self.root, &scope)?));
+                }
+                s.saved.scope = Some(scope);
+                s.saved.key_saved = true;
+                mutated = true;
+                persist(&self.root, &s.saved)?;
+                s.session = Some(session);
+                s.verified = true;
+                s.key_state = KeyState::Saved;
+                s.snapshot += 1;
+                Ok(())
+            })();
+            if mutated {
+                s.bump_settlement()?;
             }
-            if s.sync.is_none() {
-                s.sync = Some(catalog::Sync::new(open_catalog(&self.root, &scope)?));
-            }
-            s.saved.scope = Some(scope);
-            s.saved.key_saved = true;
-            persist(&self.root, &s.saved)?;
-            s.session = Some(session);
-            s.verified = true;
-            s.key_state = KeyState::Saved;
-            s.snapshot += 1;
-            Ok(())
+            accept
         })();
         if result.is_err() && key_written {
             // A failed setup must not leave an unbound replacement credential.
@@ -362,6 +485,7 @@ impl Host {
                 s.key_state = KeyState::Unreadable;
             }
             let _ = persist(&self.root, &s.saved);
+            s.bump_settlement()?;
         }
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         s.busy = false;
@@ -369,7 +493,8 @@ impl Host {
         // busy even after retirement. Only the current generation may publish
         // its setup error; a late quota was persisted independently above.
         if s.generation != generation {
-            return Err(Error::Cancelled);
+            s.bump_settlement()?;
+            return Ok((Err(Error::Cancelled), self.project_status(&s)));
         }
         if let Err(error) = result {
             s.error = Some(error);
@@ -380,9 +505,14 @@ impl Host {
                 s.key_state = KeyState::Unreadable;
             }
         }
-        result
+        s.bump_settlement()?;
+        let status = self.project_status(&s);
+        Ok((result, status))
     }
     pub fn start(&self, auto: bool, now: u64) -> Result<(), Error> {
+        self.start_status(auto, now).map(|_| ())
+    }
+    pub fn start_status(&self, auto: bool, now: u64) -> Result<Status, Error> {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         if s.busy {
             return Err(Error::Busy);
@@ -393,17 +523,38 @@ impl Host {
         if now < s.saved.retry_at_ms {
             return Err(Error::NotDue);
         }
+        if !s.can_admit_start() {
+            return Err(Error::Unavailable);
+        }
         let scope = s.saved.scope.clone().ok_or(Error::NotConnected)?;
         let sync = s.sync.as_mut().ok_or(Error::NotConnected)?;
         sync.enable(&scope).map_err(|_| Error::Busy)?;
         s.auto_sync = auto;
         s.once = !auto;
         s.error = None;
-        Ok(())
+        s.pause_retired = false;
+        s.disconnect_retired = false;
+        s.bump_admission()?;
+        Ok(self.project_status(&s))
     }
     /// Immediate generation retirement; never waits for network or credential I/O.
     pub fn pause(&self) -> Result<(), Error> {
+        self.pause_status().map(|_| ())
+    }
+    pub fn pause_status(&self) -> Result<Status, Error> {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let needs_pause = !s.pause_retired
+            || s.auto_sync
+            || s.once
+            || s.sync.as_ref().is_some_and(|sync| {
+                !matches!(
+                    sync.status().state,
+                    catalog::SyncState::Paused | catalog::SyncState::Disconnected
+                )
+            });
+        if !s.can_admit() && !needs_pause {
+            return Ok(self.project_status(&s));
+        }
         // Pausing a pending connect must also retire its identity result.
         if !s.verified {
             retire(&mut s, false);
@@ -415,37 +566,88 @@ impl Host {
                 sync.stop(false);
             }
         }
-        Ok(())
+        s.pause_retired = true;
+        s.bump_settlement()?;
+        Ok(self.project_status(&s))
     }
     pub fn retire_connection(&self) -> Result<u64, Error> {
+        self.retire_connection_status().map(|(g, _)| g)
+    }
+    pub fn retire_connection_status(&self) -> Result<(u64, Status), Error> {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let needs_disconnect = !s.disconnect_retired
+            || s.verified
+            || s.session.is_some()
+            || s.auto_sync
+            || s.once
+            || s.sync
+                .as_ref()
+                .is_some_and(|sync| sync.status().state != catalog::SyncState::Disconnected);
+        if !s.can_admit() && !needs_disconnect {
+            return Ok((s.generation, self.project_status(&s)));
+        }
         retire(&mut s, true);
-        Ok(s.generation)
+        s.pause_retired = true;
+        s.disconnect_retired = true;
+        s.bump_settlement()?;
+        Ok((s.generation, self.project_status(&s)))
     }
     /// Call after retire_connection, on a blocking worker. Retained archive stays readable.
     pub fn forget_key(&self, generation: u64) -> Result<(), Error> {
+        self.forget_key_status(generation)?.0
+    }
+    pub fn forget_key_status(&self, generation: u64) -> Result<(Result<(), Error>, Status), Error> {
         let _gate = self
             .credential_gate
             .lock()
             .map_err(|_| Error::CredentialStore)?;
         {
-            if self.state.lock().map_err(|_| Error::Storage)?.generation != generation {
-                return Err(Error::Cancelled);
+            let s = self.state.lock().map_err(|_| Error::Storage)?;
+            if s.generation != generation {
+                return Ok((Err(Error::Cancelled), self.project_status(&s)));
             }
         }
-        self.store.delete()?;
+        if let Err(err) = self.store.delete() {
+            return Ok((Err(err), self.status()?));
+        }
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let changed = s.saved.key_saved || s.key_state != KeyState::NotSet;
         s.saved.key_saved = false;
         s.key_state = KeyState::NotSet;
-        persist(&self.root, &s.saved)
+        if s.can_admit() || changed {
+            s.bump_settlement()?;
+        }
+        let persisted = persist(&self.root, &s.saved);
+        let status = self.project_status(&s);
+        Ok((persisted, status))
     }
     /// One bounded page; only the dedicated worker calls this. All I/O is outside
     /// the state lock until the catalog's atomic commit. Stop remains responsive.
     pub fn tick(&self, now: u64, finished_at: impl FnOnce() -> u64) -> bool {
-        let mut stopped = false;
+        self.tick_status(now, finished_at).is_some()
+    }
+    pub fn tick_status(&self, now: u64, finished_at: impl FnOnce() -> u64) -> Option<Status> {
+        let mut stopped = None;
         let work = (|| {
             let mut s = self.state.lock().ok()?;
-            if s.busy || !(s.auto_sync || s.once) || !s.verified || now < s.saved.retry_at_ms {
+            if s.busy
+                || !(s.auto_sync || s.once)
+                || !s.verified
+                || s.session.is_none()
+                || now < s.saved.retry_at_ms
+            {
+                return None;
+            }
+            if !s.can_admit() {
+                s.auto_sync = false;
+                s.once = false;
+                s.pause_retired = true;
+                s.error = Some(Error::Unavailable);
+                if let Some(sync) = &mut s.sync {
+                    sync.stop(false);
+                }
+                let _ = s.bump_settlement();
+                stopped = Some(self.project_status(&s));
                 return None;
             }
             let ticket = match s.sync.as_mut()?.begin(now) {
@@ -454,13 +656,18 @@ impl Host {
                 Err(_) => {
                     s.auto_sync = false;
                     s.once = false;
+                    s.pause_retired = true;
                     s.error = Some(Error::Unavailable);
-                    stopped = true;
+                    let _ = s.bump_settlement();
+                    stopped = Some(self.project_status(&s));
                     return None;
                 }
             };
             let session = s.session.take()?;
             s.busy = true;
+            s.pause_retired = false;
+            s.disconnect_retired = false;
+            s.bump_admission().ok()?;
             Some((ticket, session, s.generation))
         })();
         let Some((ticket, mut session, generation)) = work else {
@@ -476,7 +683,7 @@ impl Host {
             _ => None,
         };
         let Ok(mut s) = self.state.lock() else {
-            return false;
+            return None;
         };
         if let Some(deadline) = rate {
             s.saved.retry_at_ms = s.saved.retry_at_ms.max(deadline);
@@ -484,6 +691,7 @@ impl Host {
                 s.error = Some(Error::Storage);
                 s.auto_sync = false;
                 s.once = false;
+                s.pause_retired = true;
             }
         }
         let finish = s
@@ -497,30 +705,48 @@ impl Host {
             s.session = Some(session);
         }
         if generation != s.generation {
-            return true;
+            let _ = s.bump_settlement();
+            return Some(self.project_status(&s));
         }
         if finish.is_some_and(|r| r.is_err()) {
             s.error = Some(Error::Storage);
             s.auto_sync = false;
             s.once = false;
+            s.pause_retired = true;
         }
         let status = s.sync.as_ref().map(catalog::Sync::status);
         if let Some(status) = status {
             if matches!(status.state, catalog::SyncState::ReconnectRequired) {
                 retire(&mut s, true);
+                s.pause_retired = true;
+                s.disconnect_retired = true;
                 s.key_state = KeyState::Rejected;
                 s.error = Some(Error::Authentication);
             } else if matches!(status.state, catalog::SyncState::Failed) {
                 s.auto_sync = false;
                 s.once = false;
+                s.pause_retired = true;
             } else if s.once && status.state == catalog::SyncState::Ready && completed_scan {
                 s.once = false;
+                s.pause_retired = true;
                 if let Some(sync) = &mut s.sync {
                     sync.stop(false);
                 }
             }
         }
-        true
+        if (s.auto_sync || s.once) && !s.can_admit() {
+            s.auto_sync = false;
+            s.once = false;
+            s.pause_retired = true;
+            if let Some(sync) = &mut s.sync {
+                sync.stop(false);
+            }
+            if s.error.is_none() {
+                s.error = Some(Error::Unavailable);
+            }
+        }
+        let _ = s.bump_settlement();
+        Some(self.project_status(&s))
     }
     pub fn list(
         &self,
@@ -543,6 +769,8 @@ impl Host {
         let entries = sync.catalog().entries();
         let offset = usize::try_from(offset).map_err(|_| Error::InvalidPage)?;
         Ok(Listing {
+            lifetime: self.lifetime.clone(),
+            revision: s.revision,
             scope: scope.clone(),
             snapshot: s.snapshot,
             total: entries.len(),
@@ -577,13 +805,20 @@ impl Host {
             let Some(host) = weak.upgrade() else {
                 break;
             };
-            if host.tick(now_ms(), now_ms) {
-                if let Ok(status) = host.status() {
-                    changed(status);
-                }
+            if let Some(status) = host.tick_status(now_ms(), now_ms) {
+                changed(status);
             }
         });
     }
+}
+fn fresh_lifetime() -> Result<String, Error> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| Error::Unavailable)?;
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    Ok(out)
 }
 fn retire(s: &mut State, disconnect: bool) {
     s.generation += 1;

@@ -2,7 +2,7 @@ use super::*;
 use std::{
     collections::VecDeque,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Condvar,
     },
 };
@@ -13,6 +13,7 @@ struct Memory {
     reads: AtomicUsize,
     writes: AtomicUsize,
     write_gate: Mutex<Option<Arc<Gate>>>,
+    fail_delete: AtomicBool,
 }
 impl KeyStore for Arc<Memory> {
     fn kind(&self) -> &'static str {
@@ -32,6 +33,9 @@ impl KeyStore for Arc<Memory> {
         Ok(())
     }
     fn delete(&self) -> Result<(), Error> {
+        if self.fail_delete.load(Ordering::SeqCst) {
+            return Err(Error::CredentialStore);
+        }
         *self.key.lock().unwrap() = None;
         Ok(())
     }
@@ -627,4 +631,569 @@ fn retired_setup_rate_limit_keeps_durable_deadline_without_stale_error() {
         );
         assert_eq!(f.script.calls.load(Ordering::SeqCst), 1);
     }
+}
+
+fn is_hex_lifetime(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[test]
+fn reversed_captured_status_after_newer_disconnect_is_orderable() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(page("fictional-a", None))],
+    )]);
+    let host = f.open();
+    connect(&host, Some("fictional-key-a")).unwrap();
+    let started = host.start_status(true, 1000).unwrap();
+    let older_captured = host.status().unwrap();
+    assert_eq!(older_captured.lifetime, started.lifetime);
+    assert_eq!(older_captured.revision, started.revision);
+
+    let (gen_after_retire, retired) = host.retire_connection_status().unwrap();
+    let (forget_res, disconnected) = host.forget_key_status(gen_after_retire).unwrap();
+    forget_res.unwrap();
+
+    // Deliver newer disconnected status first, then the older connected status:
+    // a consumer comparing (lifetime, revision) keeps the newer disconnect.
+    assert_eq!(older_captured.lifetime, retired.lifetime);
+    assert_eq!(retired.lifetime, disconnected.lifetime);
+    assert!(retired.revision > older_captured.revision);
+    assert!(disconnected.revision > retired.revision);
+    assert!(!disconnected.credential_verified);
+    assert_eq!(disconnected.key_state, KeyState::NotSet);
+
+    let mut accepted = disconnected.clone();
+    if older_captured.lifetime == accepted.lifetime && older_captured.revision > accepted.revision {
+        accepted = older_captured.clone();
+    }
+    assert_eq!(accepted.revision, disconnected.revision);
+    assert!(!accepted.credential_verified);
+
+    // Listing carries the same (lifetime, revision) while keeping pagination snapshot distinct.
+    let listing = host.list(&owned("fictional-a"), 0, 10, None).unwrap();
+    assert_eq!(listing.lifetime, disconnected.lifetime);
+    assert_eq!(listing.revision, disconnected.revision);
+    assert_ne!(listing.snapshot, listing.revision);
+}
+
+#[test]
+fn reopen_creates_fresh_unpersisted_hex_lifetime_and_resets_revision() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(page("fictional-a", None))],
+    )]);
+    let first = f.open();
+    let initial = first.status().unwrap();
+    assert!(is_hex_lifetime(&initial.lifetime));
+    assert_eq!(initial.revision, 0);
+
+    connect(&first, Some("fictional-key-a")).unwrap();
+    first.start(false, 1000).unwrap();
+    first.tick(1000, || 1000);
+    let before_close = first.status().unwrap();
+    assert_eq!(before_close.lifetime, initial.lifetime);
+    assert!(before_close.revision > 0);
+    let disk = fs::read_to_string(f.root.join("connection.json")).unwrap();
+    assert!(!disk.contains(&before_close.lifetime));
+    assert!(!before_close.lifetime.contains("fictional"));
+    drop(first);
+
+    let reopened = f.open();
+    let after_reopen = reopened.status().unwrap();
+    assert!(is_hex_lifetime(&after_reopen.lifetime));
+    assert_ne!(after_reopen.lifetime, before_close.lifetime);
+    assert_eq!(after_reopen.revision, 0);
+    let listing = reopened.list(&owned("fictional-a"), 0, 10, None).unwrap();
+    assert_eq!(listing.lifetime, after_reopen.lifetime);
+    assert_eq!(listing.revision, 0);
+}
+
+#[test]
+fn readonly_status_and_listing_keep_revision_stable_without_body_expansion() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(page("fictional-a", None))],
+    )]);
+    let host = f.open();
+    let s0 = host.status().unwrap();
+    let s1 = host.status().unwrap();
+    assert_eq!(s0.lifetime, s1.lifetime);
+    assert_eq!(s0.revision, s1.revision);
+
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(false, 1000).unwrap();
+    host.tick(1000, || 1000);
+
+    let st_a = host.status().unwrap();
+    let list_a = host.list(&owned("fictional-a"), 0, 10, None).unwrap();
+    let st_b = host.status().unwrap();
+    let list_b = host
+        .list(&owned("fictional-a"), 0, 10, Some(list_a.snapshot))
+        .unwrap();
+    assert_eq!(st_a.lifetime, st_b.lifetime);
+    assert_eq!(st_a.revision, st_b.revision);
+    assert_eq!(list_a.lifetime, st_a.lifetime);
+    assert_eq!(list_a.revision, st_a.revision);
+    assert_eq!(list_b.lifetime, st_a.lifetime);
+    assert_eq!(list_b.revision, st_a.revision);
+    assert_eq!(list_a.snapshot, list_b.snapshot);
+
+    // Zero body or credential leakage in serialized versioned payloads.
+    let status_json = serde_json::to_string(&st_a).unwrap();
+    let listing_json = serde_json::to_string(&list_a).unwrap();
+    assert!(status_json.contains(&st_a.lifetime));
+    assert!(listing_json.contains(&st_a.lifetime));
+    assert!(!status_json.contains("fictional-garden"));
+    assert!(!status_json.contains("blue planter"));
+    assert!(!listing_json.contains("blue planter"));
+    assert!(!listing_json.contains("fictional-key"));
+}
+
+#[test]
+fn every_mutation_class_advances_revision_including_late_quota_and_retired_auth() {
+    let connect_gate = Arc::new(Gate::default());
+    let page_gate = Arc::new(Gate::default());
+    let retired_auth_gate = Arc::new(Gate::default());
+    let retired_quota_gate = Arc::new(Gate::default());
+
+    let mut p_main = plan(
+        "fictional-a",
+        vec![
+            Ok(page("fictional-a", Some("cursor-2"))),
+            Err(catalog::Failure::RateLimited {
+                retry_after_ms: 5_000,
+            }),
+            Err(catalog::Failure::Unauthorized),
+        ],
+    );
+    p_main.connect_gate = Some(connect_gate.clone());
+    p_main.page_gate = Some(page_gate.clone());
+
+    let mut p_retired_auth = plan("fictional-a", vec![]);
+    p_retired_auth.connect_gate = Some(retired_auth_gate.clone());
+    p_retired_auth.connect_error = Some(ff::Error::Authentication);
+
+    let mut p_retired_quota = plan("fictional-a", vec![]);
+    p_retired_quota.connect_gate = Some(retired_quota_gate.clone());
+    p_retired_quota.connect_error = Some(ff::Error::RateLimited {
+        retry_at_ms: 50_000,
+    });
+
+    let p_cleanup = plan("fictional-a", vec![]);
+
+    let mut p_auth_err = plan("fictional-a", vec![]);
+    p_auth_err.connect_error = Some(ff::Error::Authentication);
+
+    let p_terminal = plan("fictional-a", vec![]);
+
+    let f = Fixture::new(vec![
+        p_main,
+        p_retired_auth,
+        p_retired_quota,
+        p_cleanup,
+        p_auth_err,
+        p_terminal,
+    ]);
+    let host = f.open();
+    let mut last_rev = host.status().unwrap().revision;
+    assert_eq!(last_rev, 0);
+
+    // 1) Connect reservation advances revision while held, then acceptance + busy clear advance it.
+    let worker = host.clone();
+    let connect_task = std::thread::spawn(move || connect(&worker, Some("fictional-key-a")));
+    connect_gate.entered();
+    let reserved_rev = host.status().unwrap().revision;
+    assert!(reserved_rev > last_rev);
+    last_rev = reserved_rev;
+    connect_gate.release();
+    connect_task.join().unwrap().unwrap();
+    let connected_rev = host.status().unwrap().revision;
+    assert!(connected_rev > last_rev);
+    last_rev = connected_rev;
+
+    // 2) Auto opt-in and pause advance revision.
+    let after_auto = host.start_status(true, 1000).unwrap();
+    assert!(after_auto.revision > last_rev);
+    last_rev = after_auto.revision;
+    let after_pause = host.pause_status().unwrap();
+    assert!(after_pause.revision > last_rev);
+    last_rev = after_pause.revision;
+
+    // 3) One-shot start, worker begin (observed while held), and page settlement advance revision.
+    let after_once = host.start_status(false, 1000).unwrap();
+    assert!(after_once.revision > last_rev);
+    last_rev = after_once.revision;
+    let worker = host.clone();
+    let tick_task = std::thread::spawn(move || worker.tick_status(1000, || 1000));
+    page_gate.entered();
+    let begin_rev = host.status().unwrap().revision;
+    assert!(begin_rev > last_rev);
+    last_rev = begin_rev;
+    page_gate.release();
+    let after_page = tick_task.join().unwrap().unwrap();
+    assert!(after_page.revision > last_rev);
+    last_rev = after_page.revision;
+
+    // 4) Worker page RateLimited quota settlement advances revision.
+    let after_rate = host.tick_status(2000, || 2000).unwrap();
+    assert!(after_rate.revision > last_rev);
+    assert_eq!(after_rate.retry_not_before_ms, 7000);
+    last_rev = after_rate.revision;
+
+    // 5) Worker Authentication (ReconnectRequired) retirement advances revision.
+    let after_worker_auth = host.tick_status(8000, || 8000).unwrap();
+    assert!(after_worker_auth.revision > last_rev);
+    assert_eq!(after_worker_auth.key_state, KeyState::Rejected);
+    assert_eq!(after_worker_auth.error, Some(Error::Authentication));
+    last_rev = after_worker_auth.revision;
+
+    // 6) Disconnect retirement + key deletion advance revision.
+    let (disconnect_gen, after_retire) = host.retire_connection_status().unwrap();
+    assert!(after_retire.revision > last_rev);
+    last_rev = after_retire.revision;
+    let (forget_res, after_forget) = host.forget_key_status(disconnect_gen).unwrap();
+    forget_res.unwrap();
+    assert!(after_forget.revision > last_rev);
+    last_rev = after_forget.revision;
+
+    // 7) PR #525 retired auth: pause retires setup, then held Authentication settles busy=false
+    // with a newer revision without stamping KeyState::Rejected or Error::Authentication.
+    let worker = host.clone();
+    let task = std::thread::spawn(move || {
+        worker.connect(
+            worker.generation().unwrap(),
+            Some(Zeroizing::new("fictional-key-b".into())),
+            ff::Selection::OwnedMeetings,
+            ff::DateWindow::Last30CreationDays,
+            9000,
+        )
+    });
+    retired_auth_gate.entered();
+    let paused_retired = host.pause_status().unwrap();
+    assert!(paused_retired.revision > last_rev);
+    last_rev = paused_retired.revision;
+    retired_auth_gate.release();
+    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+    let settled_retired_auth = host.status().unwrap();
+    assert!(settled_retired_auth.revision > last_rev);
+    assert_eq!(settled_retired_auth.key_state, KeyState::NotSet);
+    assert_eq!(settled_retired_auth.error, paused_retired.error);
+    last_rev = settled_retired_auth.revision;
+
+    // 8) Retired setup RateLimited preserves durable quota and advances revision cleanly.
+    let worker = host.clone();
+    let task = std::thread::spawn(move || {
+        worker.connect(
+            worker.generation().unwrap(),
+            Some(Zeroizing::new("fictional-key-c".into())),
+            ff::Selection::OwnedMeetings,
+            ff::DateWindow::Last30CreationDays,
+            9500,
+        )
+    });
+    retired_quota_gate.entered();
+    let (_, retired_before_quota) = host.retire_connection_status().unwrap();
+    assert!(retired_before_quota.revision > last_rev);
+    last_rev = retired_before_quota.revision;
+    retired_quota_gate.release();
+    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+    let settled_retired_quota = host.status().unwrap();
+    assert!(settled_retired_quota.revision > last_rev);
+    assert_eq!(settled_retired_quota.retry_not_before_ms, 50_000);
+    last_rev = settled_retired_quota.revision;
+
+    // 9) Credential cleanup failure path after key_written advances revision.
+    let write_gate = Arc::new(Gate::default());
+    *f.store.write_gate.lock().unwrap() = Some(write_gate.clone());
+    f.store.fail_delete.store(true, Ordering::SeqCst);
+    let worker = host.clone();
+    let task = std::thread::spawn(move || {
+        worker.connect(
+            worker.generation().unwrap(),
+            Some(Zeroizing::new("fictional-key-d".into())),
+            ff::Selection::OwnedMeetings,
+            ff::DateWindow::Last30CreationDays,
+            60_000,
+        )
+    });
+    write_gate.entered();
+    let (cleanup_gen, retired_write) = host.retire_connection_status().unwrap();
+    assert!(retired_write.revision > last_rev);
+    last_rev = retired_write.revision;
+    write_gate.release();
+    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+    let after_cleanup_fail = host.status().unwrap();
+    assert!(after_cleanup_fail.revision > last_rev);
+    assert_eq!(after_cleanup_fail.key_state, KeyState::Unreadable);
+    last_rev = after_cleanup_fail.revision;
+    f.store.fail_delete.store(false, Ordering::SeqCst);
+    let (forget_res, after_recover_forget) = host.forget_key_status(cleanup_gen).unwrap();
+    forget_res.unwrap();
+    assert!(after_recover_forget.revision > last_rev);
+    assert_eq!(after_recover_forget.key_state, KeyState::NotSet);
+    last_rev = after_recover_forget.revision;
+
+    // 10) Unretired connect Authentication failure advances revision and reports Rejected.
+    let (auth_res, after_auth_err) = host
+        .connect_status(
+            host.generation().unwrap(),
+            Some(Zeroizing::new("fictional-key-e".into())),
+            ff::Selection::OwnedMeetings,
+            ff::DateWindow::Last30CreationDays,
+            61_000,
+        )
+        .unwrap();
+    assert_eq!(auth_res, Err(Error::Authentication));
+    assert!(after_auth_err.revision > last_rev);
+    assert_eq!(after_auth_err.key_state, KeyState::Rejected);
+    assert_eq!(after_auth_err.error, Some(Error::Authentication));
+    last_rev = after_auth_err.revision;
+
+    // 11) Worker terminal catalog refusal advances revision and disables opt-in.
+    host.connect(
+        host.generation().unwrap(),
+        Some(Zeroizing::new("fictional-key-f".into())),
+        ff::Selection::OwnedMeetings,
+        ff::DateWindow::Last30CreationDays,
+        62_000,
+    )
+    .unwrap();
+    host.start(true, 62_000).unwrap();
+    let before_terminal = host.status().unwrap().revision;
+    assert!(before_terminal > last_rev);
+    host.state
+        .lock()
+        .unwrap()
+        .sync
+        .as_mut()
+        .unwrap()
+        .stop(false);
+    let after_terminal = host.tick_status(62_000, || 62_000).unwrap();
+    assert!(after_terminal.revision > before_terminal);
+    assert!(!after_terminal.auto_sync_opt_in);
+    assert_eq!(after_terminal.error, Some(Error::Unavailable));
+}
+
+#[test]
+fn near_bound_connect_preserves_stop_disconnect_and_held_completion_within_js_safe_integer() {
+    let gate = Arc::new(Gate::default());
+    let mut p = plan("fictional-a", vec![]);
+    p.connect_gate = Some(gate.clone());
+    p.connect_error = Some(ff::Error::RateLimited {
+        retry_at_ms: 90_000,
+    });
+    let f = Fixture::new(vec![p]);
+    let host = f.open();
+    host.state.lock().unwrap().revision = ADMISSION_MAX_REVISION - 1;
+
+    let worker = host.clone();
+    let task = std::thread::spawn(move || connect(&worker, Some("fictional-key-a")));
+    gate.entered();
+
+    let at_bound = host.status().unwrap();
+    assert_eq!(at_bound.revision, ADMISSION_MAX_REVISION);
+
+    // Stop (pause) and Disconnect MUST still succeed at the admission ceiling.
+    let paused = host.pause_status().unwrap();
+    assert_eq!(paused.revision, ADMISSION_MAX_REVISION + 1);
+    // Repeated no-op pause in the reserve zone does not burn reserve slots.
+    let paused_again = host.pause_status().unwrap();
+    assert_eq!(paused_again.revision, paused.revision);
+
+    let (disconnect_gen, retired) = host.retire_connection_status().unwrap();
+    assert_eq!(retired.revision, ADMISSION_MAX_REVISION + 2);
+    // Repeated no-op disconnect in the reserve zone does not burn reserve slots.
+    let (disconnect_gen_again, retired_again) = host.retire_connection_status().unwrap();
+    assert_eq!(disconnect_gen_again, disconnect_gen);
+    assert_eq!(retired_again.revision, retired.revision);
+
+    // Held connect settles late quota and releases busy using settlement reserve.
+    gate.release();
+    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+    let settled = host.status().unwrap();
+    assert!(settled.revision > retired.revision);
+    assert!(settled.revision <= MAX_SAFE_REVISION);
+    assert_eq!(settled.retry_not_before_ms, 90_000);
+    assert!(!settled.credential_verified);
+
+    // Forget key completes cleanly and stays JS-safe.
+    let (forget_res, after_forget) = host.forget_key_status(disconnect_gen).unwrap();
+    forget_res.unwrap();
+    assert!(after_forget.revision <= MAX_SAFE_REVISION);
+    assert_eq!(after_forget.key_state, KeyState::NotSet);
+
+    // New admissions past the retry deadline refuse with Error::Unavailable without mutating state.
+    let (refused, refused_status) = host
+        .connect_status(
+            host.generation().unwrap(),
+            Some(Zeroizing::new("fictional-key-b".into())),
+            ff::Selection::OwnedMeetings,
+            ff::DateWindow::Last30CreationDays,
+            100_000,
+        )
+        .unwrap();
+    assert_eq!(refused, Err(Error::Unavailable));
+    assert_eq!(refused_status.revision, after_forget.revision);
+    assert!(refused_status.revision <= MAX_SAFE_REVISION);
+    assert_eq!(f.script.calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn near_bound_page_fetch_and_continuing_opt_in_retire_cleanly_within_js_safe_integer() {
+    // Subcase A: held page admitted right at ADMISSION_MAX_REVISION, then Pause + Disconnect +
+    // forget_key + held page completion all succeed cleanly.
+    {
+        let gate = Arc::new(Gate::default());
+        let mut p = plan(
+            "fictional-a",
+            vec![Ok(page("fictional-a", Some("next-cursor")))],
+        );
+        p.page_gate = Some(gate.clone());
+        let f = Fixture::new(vec![p]);
+        let host = f.open();
+        connect(&host, Some("fictional-key-a")).unwrap();
+        host.start(true, 1000).unwrap();
+        host.state.lock().unwrap().revision = ADMISSION_MAX_REVISION - 1;
+
+        let worker = host.clone();
+        let task = std::thread::spawn(move || worker.tick_status(1000, || 1000));
+        gate.entered();
+        assert_eq!(host.status().unwrap().revision, ADMISSION_MAX_REVISION);
+
+        let paused = host.pause_status().unwrap();
+        assert_eq!(paused.revision, ADMISSION_MAX_REVISION + 1);
+        assert!(!paused.auto_sync_opt_in);
+
+        let (gen_after, retired) = host.retire_connection_status().unwrap();
+        assert_eq!(retired.revision, ADMISSION_MAX_REVISION + 2);
+        assert!(!retired.credential_verified);
+
+        let (forget_res, forgotten) = host.forget_key_status(gen_after).unwrap();
+        forget_res.unwrap();
+        assert_eq!(forgotten.revision, ADMISSION_MAX_REVISION + 3);
+        assert_eq!(forgotten.key_state, KeyState::NotSet);
+
+        gate.release();
+        let settled = task.join().unwrap().unwrap();
+        assert_eq!(settled.revision, ADMISSION_MAX_REVISION + 4);
+        assert!(settled.revision <= MAX_SAFE_REVISION);
+        assert!(!settled.auto_sync_opt_in);
+        assert!(!settled.credential_verified);
+        assert_eq!(host.start(true, 2000), Err(Error::NotConnected));
+        assert_eq!(
+            connect(&host, Some("fictional-key-b")),
+            Err(Error::Unavailable)
+        );
+    }
+
+    // Subcase B: uninterrupted continuing auto-sync hits the admission ceiling on page settlement
+    // and immediately stops opt-in rather than representing it as continuing.
+    {
+        let f = Fixture::new(vec![plan(
+            "fictional-a",
+            vec![
+                Ok(page("fictional-a", Some("next-cursor"))),
+                Ok(page("fictional-a", None)),
+            ],
+        )]);
+        let host = f.open();
+        connect(&host, Some("fictional-key-a")).unwrap();
+        host.start(true, 1000).unwrap();
+        host.state.lock().unwrap().revision = ADMISSION_MAX_REVISION - 1;
+
+        let settled = host.tick_status(1000, || 1000).unwrap();
+        assert_eq!(settled.revision, ADMISSION_MAX_REVISION + 1);
+        assert!(!settled.auto_sync_opt_in);
+        assert_eq!(settled.error, Some(Error::Unavailable));
+        assert_eq!(host.start(true, 2000), Err(Error::Unavailable));
+
+        // Disconnect and key deletion still succeed in the reserve.
+        let (gen_after, retired) = host.retire_connection_status().unwrap();
+        assert!(retired.revision > settled.revision);
+        assert!(!retired.credential_verified);
+        let (forget_res, forgotten) = host.forget_key_status(gen_after).unwrap();
+        forget_res.unwrap();
+        assert!(forgotten.revision > retired.revision);
+        assert!(forgotten.revision <= MAX_SAFE_REVISION);
+        assert_eq!(forgotten.key_state, KeyState::NotSet);
+    }
+
+    // Subcase C: start refuses at ADMISSION_MAX_REVISION - 1 so it never enables an unrunnable opt-in.
+    {
+        let f = Fixture::new(vec![plan("fictional-a", vec![])]);
+        let host = f.open();
+        connect(&host, Some("fictional-key-a")).unwrap();
+        host.state.lock().unwrap().revision = ADMISSION_MAX_REVISION - 1;
+        assert_eq!(host.start(true, 1000), Err(Error::Unavailable));
+        assert!(!host.status().unwrap().auto_sync_opt_in);
+        let (gen_after, _) = host.retire_connection_status().unwrap();
+        host.forget_key(gen_after).unwrap();
+        assert!(host.status().unwrap().revision <= MAX_SAFE_REVISION);
+    }
+}
+
+#[test]
+fn worst_case_six_reserve_transactions_reach_max_safe_revision_without_overflow() {
+    let f = Fixture::new(vec![
+        plan("fictional-a", vec![]),
+        plan("fictional-b", vec![]),
+    ]);
+    let host = f.open();
+    connect(&host, Some("fictional-key-a")).unwrap();
+
+    // Force a failed catalog open on the second scope (after Tx 4c clears s.sync = None),
+    // and force credential cleanup delete failure (leaving KeyState::Unreadable in Tx 4d),
+    // exercising every single one of the 6 reserved post-admission transactions:
+    //   +1 Tx 4c partial mutation (s.sync = None before open_catalog error)
+    //   +2 Tx 4d cleanup failure (key_state = Unreadable)
+    //   +3 Tx 4e terminal busy/error settlement
+    //   +4 explicit pause()
+    //   +5 explicit retire_connection()
+    //   +6 explicit forget_key() after keychain recovers -> KeyState::NotSet
+    let scope_b = owned("fictional-b");
+    let digest = Sha256::digest(serde_json::to_vec(&scope_b).unwrap());
+    fs::write(f.root.join(format!("{digest:x}")), b"not-a-directory").unwrap();
+    f.store.fail_delete.store(true, Ordering::SeqCst);
+
+    host.state.lock().unwrap().revision = ADMISSION_MAX_REVISION - 1;
+    let (res, after_connect) = host
+        .connect_status(
+            host.generation().unwrap(),
+            Some(Zeroizing::new("fictional-key-b".into())),
+            ff::Selection::OwnedMeetings,
+            ff::DateWindow::Last30CreationDays,
+            2000,
+        )
+        .unwrap();
+    assert_eq!(res, Err(Error::Storage));
+    assert_eq!(after_connect.key_state, KeyState::Unreadable);
+    assert_eq!(after_connect.revision, ADMISSION_MAX_REVISION + 3);
+
+    let after_pause = host.pause_status().unwrap();
+    assert_eq!(after_pause.revision, ADMISSION_MAX_REVISION + 4);
+
+    let (disconnect_gen, after_disconnect) = host.retire_connection_status().unwrap();
+    assert_eq!(after_disconnect.revision, ADMISSION_MAX_REVISION + 5);
+
+    f.store.fail_delete.store(false, Ordering::SeqCst);
+    let (forget_res, after_forget) = host.forget_key_status(disconnect_gen).unwrap();
+    forget_res.unwrap();
+    assert_eq!(after_forget.key_state, KeyState::NotSet);
+    assert_eq!(after_forget.revision, MAX_SAFE_REVISION);
+
+    // Further no-op pause/disconnect/forget stay idempotent at MAX_SAFE_REVISION,
+    // and new admissions refuse cleanly.
+    assert_eq!(host.pause_status().unwrap().revision, MAX_SAFE_REVISION);
+    assert_eq!(
+        host.retire_connection_status().unwrap().1.revision,
+        MAX_SAFE_REVISION
+    );
+    assert_eq!(
+        connect(&host, Some("fictional-key-c")),
+        Err(Error::Unavailable)
+    );
 }
