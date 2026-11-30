@@ -73,7 +73,7 @@ The thresholds are starting values, to be tuned with the live check. The offer u
 - dismissal holds for the session;
 - offers retire on Stop, source removal and reconnect.
 
-A "My name is …" introduction and a Meet highlight that disagree are shown together as a conflict, as two introductions are today.
+A "My name is …" introduction and a Meet highlight that disagree are shown together as a conflict, as two introductions are today. Since PR 563, pausing or turning off cues leaves transcription running, so name reading and offers continue with them. Reading ends only when the person ends the meeting with **Stop live session** in the notebook. The companion bar carries no name offers, matching PR 521's main-window-only rule.
 
 The matcher needs each line's **end** time. A transcript `Segment` carries only its start (`at_ms`), so the first slice adds an optional end time from the provider's word or utterance timing, such as Deepgram's start plus duration. A line without one counts until the next line from the same source starts. Whether `at_ms` is audio time on the session clock, rather than the time the text arrived, must be confirmed in code before the slice. If it is arrival time, transcription delay shifts every line and the overlap rule must allow for it.
 
