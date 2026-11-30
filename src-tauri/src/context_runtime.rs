@@ -172,6 +172,7 @@ mod tests {
             .ingest(
                 session,
                 Segment {
+                    end_ms: None,
                     id: "w1".into(),
                     at_ms: 9_000,
                     speaker: "Speaker 1".into(),

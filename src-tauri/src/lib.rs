@@ -3492,6 +3492,7 @@ mod export_tests {
             .ingest(
                 session,
                 engine::Segment {
+                    end_ms: None,
                     id: "l1".into(),
                     at_ms: 1_000,
                     speaker: "Speaker".into(),
@@ -3558,6 +3559,7 @@ mod export_tests {
             .ingest(
                 session,
                 engine::Segment {
+                    end_ms: None,
                     id: "l1".into(),
                     at_ms: 65_000,
                     speaker: "Speaker".into(),

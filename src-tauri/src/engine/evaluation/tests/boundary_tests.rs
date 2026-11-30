@@ -173,6 +173,7 @@ fn speech(engine: &mut Engine) {
         .ingest(
             engine.session(),
             Segment {
+                end_ms: None,
                 id: "fictional-boundary-line".into(),
                 at_ms: engine.state.elapsed_ms,
                 speaker: "Speaker".into(),

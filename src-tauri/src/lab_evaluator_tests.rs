@@ -315,6 +315,7 @@ fn shown_engine() -> Engine {
     e.ingest(
         e.session(),
         crate::engine::Segment {
+            end_ms: None,
             id: "fictional-1".into(),
             at_ms: 10,
             speaker: "Maya".into(),
@@ -1236,6 +1237,7 @@ fn attested_real_review_link_handshake_and_worker_preserve_exact_note_before_aud
         .ingest(
             1,
             crate::engine::Segment {
+                end_ms: None,
                 id: "current".into(),
                 at_ms: 10,
                 speaker: "Adrian".into(),
@@ -1560,6 +1562,7 @@ fn lab_history_opaque_review_cancel_replay_and_legacy_grant_never_dispatch() {
         .ingest(
             engine.session(),
             crate::engine::Segment {
+                end_ms: None,
                 id: "old".into(),
                 at_ms: 1000,
                 speaker: "Speaker".into(),
@@ -1608,6 +1611,7 @@ fn lab_history_opaque_review_cancel_replay_and_legacy_grant_never_dispatch() {
         .ingest(
             engine.session(),
             crate::engine::Segment {
+                end_ms: None,
                 id: "new".into(),
                 at_ms: 1010,
                 speaker: "Speaker".into(),
@@ -1688,6 +1692,7 @@ fn ordinary_selected_shared_lifecycle_cases_cancel_real_link_and_reject_late_rep
             .ingest(
                 1,
                 Segment {
+                    end_ms: None,
                     id: "current".into(),
                     at_ms: 10,
                     speaker: "Maya".into(),
@@ -1967,6 +1972,7 @@ fn ordinary_selected_pairs_with_public_js_worker_and_retires_late_delivery() {
             .ingest(
                 1,
                 Segment {
+                    end_ms: None,
                     id: "current".into(),
                     at_ms: 10,
                     speaker: "Maya".into(),
@@ -2112,6 +2118,7 @@ fn bounded_history_pairs_with_public_js_without_old_only_or_note_dispatch() {
             .ingest(
                 1,
                 Segment {
+                    end_ms: None,
                     id: "history-old".into(),
                     at_ms: 1_000,
                     speaker: "Maya".into(),
@@ -2157,6 +2164,7 @@ fn bounded_history_pairs_with_public_js_without_old_only_or_note_dispatch() {
             .ingest(
                 1,
                 Segment {
+                    end_ms: None,
                     id: "history-anchor".into(),
                     at_ms: 40_002,
                     speaker: "Maya".into(),

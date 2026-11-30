@@ -1047,6 +1047,7 @@ mod tests {
 
     fn segment(id: &str, at_ms: u64, text: &str) -> Segment {
         Segment {
+            end_ms: None,
             id: id.into(),
             at_ms,
             speaker: "Speaker 1".into(),

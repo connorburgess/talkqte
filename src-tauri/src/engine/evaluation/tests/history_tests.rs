@@ -18,6 +18,7 @@ fn approve(h: &mut Harness, scope: ConversationScope) {
 }
 fn segment(i: usize, at_ms: u64, text: &str) -> Segment {
     Segment {
+        end_ms: None,
         id: format!("line-{i}"),
         at_ms,
         speaker: "Speaker".into(),
