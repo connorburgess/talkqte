@@ -96,7 +96,7 @@ The matcher needs each line's **end** time. A transcript `Segment` carries only 
 **feat(speakers): offer names from call-app speaking intervals.** This slice is pure Rust plus UI wording, fully testable in hosted CI, and independent of how Chrome's accessibility tree turns out to look.
 
 - A new `speaker_evidence.rs` takes bounded speaking intervals (name, start, end, own tile, presentation tile) and accepted final **Them** lines with diarized IDs and end times. It applies the overlap rule above and feeds `speaker_name_suggestions.rs` a second evidence kind beside the introduction grammar. All PR 521 bounds stay: 32 pending offers, 200 decisions, memory only, main-window commands only, and no proposal bodies in companion payloads.
-- An optional line end time flows from the transcription adapters into accepted segments.
+- An optional line end time flows from the transcription adapters into accepted segments. *As built (PR for `cb/meet-speaker-name-matcher`): deferred. The adapters already report an end time, but carrying it into transcript lines means editing the engine and capture files that the transcript-quality branch is changing. Lines are confirmed as capture (audio) times, and each counts until the next remote line starts.*
 - The notebook wording covers the new evidence line and the "shared name, name them yourself" note.
 - No reader, setting or permission yet. Intervals come only from tests (and, if useful, the development lab with fictional data).
 - **Rust tests** (fictional names only):

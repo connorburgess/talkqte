@@ -9,7 +9,9 @@ the existing inline editor. Naming/resetting manually takes precedence.
 A suggestion is an unverified transcript assertion. Transcription, diarization,
 rehearsed speech or a false introduction can all be wrong. Confirmation is necessary;
 it does not verify a person's identity. No calendar attendee, previous meeting,
-imported note, voice identity or model output is used to infer a name.
+imported note, voice identity or model output is used to infer a name. A second
+kind of evidence, which participant Google Meet showed speaking, has a matcher
+but no reader yet ([below](#google-meet-evidence-matcher-only)).
 
 ## Conservative first slice
 
@@ -60,6 +62,41 @@ changes. Companion payloads contain neither proposal text nor invalidation metad
 No ticking-snapshot polling, transcript rescanning in React, automatic focus movement,
 new notification or dock cue is added. Opening a source or confirming/dismissing is
 an explicit interaction; new speech must not move a reader away from earlier lines.
+
+## Google Meet evidence (matcher only)
+
+`speaker_name_suggestions/call_app.rs` matches diarized remote speakers to the
+participant a call app showed speaking, as designed in
+[speaker names and shared-screen context](speaker-names-and-shared-screen-context.md#google-meet-names-design-and-first-slice).
+It takes speaking intervals (an opaque participant key per tile, the displayed name,
+start and end on the session clock, and own-tile and presentation flags) and the
+session's final remote lines. Only moments with exactly one remote tile highlighted
+count. A speaker is offered a name only with at least 3 lines and 6 seconds of such
+overlap, and with one participant holding at least 80% of it.
+
+- **No line end times yet.** Line times are capture (audio) times, so they line up
+  with the call app's clock. Lines do not yet carry the provider's end time, so each
+  counts until the next remote line starts, up to 20 seconds, and the newest line
+  waits.
+- **Same offer flow.** The offer uses the flow above with `evidence: callApp` and the
+  wording "Google Meet showed this person speaking during these lines". It cites up to
+  three lines.
+- **Shared participant.** When one participant leads for several speakers (a room
+  device, or one voice split in two), each of those speakers gets a note, "Google Meet
+  showed one name, … for Speakers 2 and 3. Name them yourself.", and the offer cannot
+  be accepted. Two people with the same display name have different participant keys
+  and are each offered their name.
+- **What still applies.** Confirmation, manual naming, dismissal, conflicts with an
+  introduction, a tile renamed before confirmation (a conflict) and after it
+  (ignored), Stop, source withdrawal and the pending and decision limits work as they
+  do for introductions. Microphone lines and remote lines after a reconnect never
+  count. At most 4,000 intervals are kept per session, names are cleaned and limited
+  to 80 characters, and intervals are dropped at Stop.
+
+Nothing calls the matcher yet. `Engine::observe_call_app_speaking` does nothing
+unless its caller passes the person's `meetSpeakerNames` setting. That setting is
+stored, off by default, and has no control until a reader exists. No Accessibility
+or other permission, reader or provider call is added.
 
 ## Acceptance evidence and limits
 

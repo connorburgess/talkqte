@@ -130,6 +130,12 @@ export interface SpeakerNameProposal {
   name: string;
   conflicted: boolean;
   sources: { id: string; atMs: number; text: string }[];
+  /** Why the name is offered: an introduction, or the participant Google
+   * Meet showed speaking during the cited lines. Absent means introduction. */
+  evidence?: 'introduction' | 'callApp';
+  /** Other speakers Meet showed under the same participant (a room device,
+   * or one voice split in two): no name can be used from this offer. */
+  sharedWith?: number[];
 }
 export interface SpeakerNameList {
   session: string;

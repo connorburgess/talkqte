@@ -190,6 +190,9 @@ export function SpeakerNameSuggestion({
       if (current()) setSaving(false);
     }
   };
+  const fromMeet = proposal.evidence === 'callApp';
+  const shared = proposal.sharedWith ?? [];
+  const usable = !proposal.conflicted && shared.length === 0;
   return (
     <aside
       className="speaker-name-suggestion"
@@ -198,6 +201,11 @@ export function SpeakerNameSuggestion({
       <p>
         {proposal.conflicted ? (
           'Different names appear for this speaker. Rename manually.'
+        ) : shared.length > 0 ? (
+          <>
+            Google Meet showed one name, <strong>{proposal.name}</strong>, for{' '}
+            {speakerList([proposal.speakerId, ...shared])}. Name them yourself.
+          </>
         ) : (
           <>
             Use <strong>{proposal.name}</strong> for Speaker{' '}
@@ -206,8 +214,9 @@ export function SpeakerNameSuggestion({
         )}
       </p>
       <p className="speaker-name-disclosure">
-        Suggested from the transcript. Words and speaker attribution may be
-        wrong; confirm before using.
+        {fromMeet
+          ? 'Google Meet showed this person speaking during these lines. Speaker attribution may be wrong; confirm before using.'
+          : 'Suggested from the transcript. Words and speaker attribution may be wrong; confirm before using.'}
       </p>
       {proposal.sources.map((source) => (
         <p className="speaker-name-source" key={source.id}>
@@ -215,7 +224,7 @@ export function SpeakerNameSuggestion({
             type="button"
             className="text-button"
             onClick={() => onSource(source.id)}
-            aria-label={`Read introduction at ${clockTime(source.atMs)}`}
+            aria-label={`${fromMeet ? 'Read line' : 'Read introduction'} at ${clockTime(source.atMs)}`}
           >
             {clockTime(source.atMs)}
           </button>{' '}
@@ -223,7 +232,7 @@ export function SpeakerNameSuggestion({
         </p>
       ))}
       <div className="speaker-name-actions">
-        {!proposal.conflicted && (
+        {usable && (
           <button
             type="button"
             className="secondary-button"
@@ -257,4 +266,11 @@ export function SpeakerNameSuggestion({
       )}
     </aside>
   );
+}
+
+/** "Speakers 2 and 3", "Speakers 1, 2 and 4". */
+function speakerList(ids: number[]): string {
+  const numbers = [...new Set(ids)].sort((a, b) => a - b).map((id) => id + 1);
+  if (numbers.length < 2) return `Speaker ${numbers[0] ?? ''}`;
+  return `Speakers ${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
 }

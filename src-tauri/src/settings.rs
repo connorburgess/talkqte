@@ -104,6 +104,10 @@ pub struct Settings {
     /// (notes only, never transcripts or archived meetings). On by default;
     /// never enabled, read, or written in lab runs.
     pub auto_prior_context: bool,
+    /// Offer speaker names from the participant Google Meet shows speaking
+    /// (confirmation still required). Off until turned on. No reader exists
+    /// yet, so in this build it has no effect and no control.
+    pub meet_speaker_names: bool,
 }
 
 /// Notebook panel sizes. `None` follows the window's width.
@@ -140,6 +144,7 @@ impl Default for Settings {
             after_session_keep: AfterSessionKeep::Auto,
             check_for_updates_at_launch: true,
             auto_prior_context: true,
+            meet_speaker_names: false,
         }
     }
 }
@@ -276,6 +281,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
             defaults.check_for_updates_at_launch,
         ),
         auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
+        meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
     }
 }
 
@@ -308,6 +314,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "afterSessionKeep": settings.after_session_keep,
         "checkForUpdatesAtLaunch": settings.check_for_updates_at_launch,
         "autoPriorContext": settings.auto_prior_context,
+        "meetSpeakerNames": settings.meet_speaker_names,
     });
     let mut bytes = serde_json::to_vec_pretty(&value).expect("settings serialize");
     bytes.push(b'\n');
@@ -617,6 +624,7 @@ mod tests {
             after_session_keep: AfterSessionKeep::Ask,
             check_for_updates_at_launch: false,
             auto_prior_context: false,
+            meet_speaker_names: true,
         }
     }
 
@@ -701,6 +709,7 @@ mod tests {
                 "cueRunningList",
                 "floatingWindow",
                 "keepRunningInMenuBar",
+                "meetSpeakerNames",
                 "notesModel",
                 "notesModelOverride",
                 "panels",
@@ -954,5 +963,17 @@ mod tests {
         assert!(!parse(&render(&disabled)).auto_prior_context);
         let invalid = parse(br#"{"version": 1, "autoPriorContext": "yes"}"#);
         assert!(invalid.auto_prior_context);
+    }
+
+    #[test]
+    fn meet_speaker_names_defaults_off_and_parses_safely() {
+        assert!(!Settings::default().meet_speaker_names);
+        assert!(!parse(br#"{"version": 1}"#).meet_speaker_names);
+        let on = Settings {
+            meet_speaker_names: true,
+            ..Default::default()
+        };
+        assert!(parse(&render(&on)).meet_speaker_names);
+        assert!(!parse(br#"{"version": 1, "meetSpeakerNames": "yes"}"#).meet_speaker_names);
     }
 }
