@@ -7,6 +7,7 @@ import {
   Calendar,
   ChevronRight,
   Cloud,
+  CloudOff,
   CloudUpload,
   CornerUpLeft,
   EyeOff,
@@ -451,6 +452,17 @@ function FloatingQuestion() {
                 {/* Conversation lines may leave the device while this
                     shows; the arrow means a request is on its way. */}
                 {state?.model === 'stopped' && !state.cuesPaused && (
+                  // The state keeps a glyph, so it is still shown when the
+                  // bar has no room for its words.
+                  <span
+                    className="companion-capture"
+                    aria-hidden="true"
+                    data-tauri-drag-region
+                  >
+                    <CloudOff size={16} />
+                  </span>
+                )}
+                {state?.model === 'stopped' && !state.cuesPaused && (
                   <strong
                     className="companion-title"
                     title={
@@ -516,6 +528,7 @@ function FloatingQuestion() {
                   mic?.status !== 'error' && (
                     <strong
                       className="companion-title companion-listening"
+                      title="Listening: the session started when the call began"
                       data-tauri-drag-region
                     >
                       Listening
@@ -637,7 +650,7 @@ function FloatingQuestion() {
                     className="companion-transcript-count"
                     aria-hidden="true"
                   >
-                    {transcriptCount > 999 ? '999+' : transcriptCount}
+                    {transcriptCount > 99 ? '99+' : transcriptCount}
                   </span>
                 </button>
               )}

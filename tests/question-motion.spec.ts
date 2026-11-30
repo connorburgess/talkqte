@@ -569,13 +569,13 @@ test('a dismissed cue leaves with a short fold and cannot be used while it goes'
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const { question } = await firstCue(page, 'notebook');
-  // Hold the leaving animation at its start so the state can be read.
-  await page.evaluate(() => {
-    document.addEventListener('animationstart', (event) => {
-      if (event.animationName !== 'cue-leave') return;
-      for (const animation of (event.target as HTMLElement).getAnimations())
-        animation.pause();
-    });
+  // Hold the leaving animation at its start so the state can be read. It is
+  // paused from the moment it is created: pausing it from an animationstart
+  // listener raced the 190 ms fold on a busy runner, where the event could
+  // arrive after the fold had already finished and the card had gone.
+  const hold = await page.addStyleTag({
+    content:
+      '.cue-card.is-leaving { animation-play-state: paused !important; }',
   });
   await question.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(question).toHaveCount(0);
@@ -590,9 +590,13 @@ test('a dismissed cue leaves with a short fold and cannot be used while it goes'
   ).toBeLessThanOrEqual(250);
   // The idle message waits for the card to finish going.
   await expect(page.getByText('A little room to think.')).toHaveCount(0);
+  // Finish the fold while it is still held, then lift the hold: lifting it
+  // first let a slow runner finish the fold and remove the card before the
+  // next step could reach it.
   await leaving.evaluate((card) => {
     for (const animation of card.getAnimations()) animation.finish();
   });
+  await hold.evaluate((style) => (style as HTMLStyleElement).remove());
   await expect(page.locator('.cue-card')).toHaveCount(0);
   await expect(page.getByText('A little room to think.')).toBeVisible();
 });
