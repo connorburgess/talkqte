@@ -287,10 +287,14 @@ which counts as one difference), sit close in time (1.5 seconds for a line
 under six words, 4 seconds otherwise, estimating each word at 350 ms into its
 line), and differ by no more than one word in eight (one in five from ten
 words, since the copy through the speakers is recognized less well); words count as equal
-when equal or, at four letters or more, one letter apart. So a line of up to
-seven words must be a word-for-word copy, and replies such as "I don't know",
-"yes I agree", "Yes, the budget is 4,500." or a phrase with one word changed
-are kept. Text alone cannot tell an echo from the person repeating the exact
+when equal or, at four letters or more, one letter apart. A line of five to
+seven words may still differ by one word substituted in place, if it is not
+the first word and neither word is a number or a negation: a reply such as
+"The fictional budget is 4,800" after "The fictional budget is 4,500", or
+"We can't ship the fictional release" after "We can ship the fictional
+release", stays the person's. An exact copy of eight words or more may sit up
+to 8 seconds from its estimated time. Replies such as "I don't know", "yes I
+agree" or "Yes, the budget is 4,500." are kept. Text alone cannot tell an echo from the person repeating the exact
 words at the same moment; such a line is marked, not deleted, and **It was
 me** keeps it. When the microphone line arrives
 slightly ahead of the application line, the engine retroactively moves that

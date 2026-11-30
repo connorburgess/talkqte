@@ -68,6 +68,16 @@ const POOL_WORDS_PER_EDIT: usize = 8;
 /// and nobody repeats ten words of what was just said by chance.
 const POOL_LONG_WORDS: usize = 10;
 const POOL_LONG_WORDS_PER_EDIT: usize = 5;
+/// A line of this many words up to [`POOL_WORDS_PER_EDIT`] may still differ
+/// by one word, substituted in place, never its first, and neither word a
+/// number nor a negation: "the budget is 4,800" against "the budget is
+/// 4,500", or "we can't ship" against "we can ship", stays the person's.
+const POOL_SUBSTITUTION_MIN_WORDS: usize = 5;
+/// An exact copy of at least this many words may sit this far from its
+/// estimated time: nobody repeats eight words verbatim by chance, and the
+/// estimate of where a word falls in a long line drifts.
+const POOL_EXACT_MIN_WORDS: usize = 8;
+const POOL_EXACT_TOLERANCE_MS: u64 = 8_000;
 /// Application lines starting up to this long after a microphone line can
 /// hold its words: the microphone's copy can be cut to start several
 /// seconds before the application line holding the same words.
@@ -405,8 +415,26 @@ impl EchoGuard {
                 }
                 let heard_at = line_at + *index as u64 * WORD_MS;
                 let said_at = at_ms + anchor as u64 * WORD_MS;
-                if heard_at.abs_diff(said_at) > tolerance + *index as u64 * POOL_DRIFT_PER_WORD_MS {
+                let off = heard_at.abs_diff(said_at);
+                let drift = *index as u64 * POOL_DRIFT_PER_WORD_MS;
+                let exact_long = anchor == 0
+                    && mic.len() >= POOL_EXACT_MIN_WORDS
+                    && off <= POOL_EXACT_TOLERANCE_MS + drift
+                    && words.len() - start >= mic.len()
+                    && word_distance(mic, &words[start..start + mic.len()]) == 0;
+                if exact_long {
+                    return true;
+                }
+                if off > tolerance + drift {
                     continue;
+                }
+                if anchor == 0
+                    && allowed == 0
+                    && mic.len() >= POOL_SUBSTITUTION_MIN_WORDS
+                    && words.len() - start >= mic.len()
+                    && one_safe_substitution(mic, &words[start..start + mic.len()])
+                {
+                    return true;
                 }
                 let rest = &mic[anchor..];
                 let shortest = rest.len().saturating_sub(allowed).max(1);
@@ -574,6 +602,33 @@ fn same_word(a: &str, b: &str) -> bool {
     previous[b.len()] <= allowed
 }
 
+/// `a` and `b`, of equal length, differ in exactly one place, not the first,
+/// and neither word there is a number or a negation, which a reply changes
+/// on purpose.
+fn one_safe_substitution(a: &[String], b: &[&String]) -> bool {
+    let mut differing = a
+        .iter()
+        .zip(b)
+        .enumerate()
+        .filter(|(_, (x, y))| !same_word(x, y));
+    match (differing.next(), differing.next()) {
+        (Some((at, (x, y))), None) => at > 0 && !meaning_word(x) && !meaning_word(y),
+        _ => false,
+    }
+}
+
+/// A number or a negation: words a reply changes to say something else.
+fn meaning_word(word: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "no", "not", "never", "none", "nothing", "nobody", "neither", "nor", "without", "cannot",
+        "yes", "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
+        "eighty", "ninety", "hundred", "thousand", "million", "billion", "half", "first", "second",
+        "third", "dozen",
+    ];
+    word.chars().any(|c| c.is_ascii_digit()) || word.ends_with("n't") || WORDS.contains(&word)
+}
+
 /// The word-level edit distance between `a` and `b`, with [`same_word`]
 /// for equality.
 fn word_distance(a: &[String], b: &[&String]) -> usize {
@@ -702,6 +757,35 @@ mod tests {
             27_100,
             "supplier again this month so a night shift starts in"
         ));
+    }
+
+    #[test]
+    fn a_short_copy_with_one_word_misheard_is_found_but_a_changed_number_or_negation_is_not() {
+        let mut guard = EchoGuard::default();
+        guard.heard_application(70_000, "Then the cold room count takes three hours.");
+        // One word heard differently through the speakers.
+        assert!(guard.is_echo(70_200, "then the old room count takes"));
+        assert!(guard.is_echo(70_350, "the old room count takes"));
+        // The listener repeating what was said, changing what it means.
+        guard.heard_application(50_000, "The fictional budget is 4,500 for spring.");
+        assert!(!guard.is_echo(50_500, "The fictional budget is 4,800"));
+        guard.heard_application(60_000, "We can ship the fictional release on Friday.");
+        assert!(!guard.is_echo(60_400, "We can't ship the fictional release"));
+        assert!(!guard.is_echo(60_400, "We never ship the fictional release"));
+        // A different first word is not a copy at this length.
+        assert!(!guard.is_echo(60_400, "They can ship the fictional release"));
+    }
+
+    #[test]
+    fn an_exact_long_copy_is_found_further_from_its_estimated_time() {
+        let mut guard = EchoGuard::default();
+        guard.heard_application(
+            80_000,
+            "the fictional freezer log needs a second signature before it goes out",
+        );
+        let copy = "the fictional freezer log needs a second signature";
+        assert!(guard.is_echo(86_000, copy));
+        assert!(!guard.is_echo(89_000, copy));
     }
 
     #[test]
