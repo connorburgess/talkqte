@@ -14,6 +14,9 @@ export interface CloudTranscription {
   /** Minutes of the meeting left before the session's transcription cap,
    * once ten or fewer remain. */
   minutesLeft?: number;
+  /** The session's transcription consent holds, so its audio goes to the
+   * provider, whether cues are on, paused or turned off. */
+  audioApproved?: boolean;
 }
 
 /** Said as the session's transcription cap comes near, so a meeting does
@@ -43,7 +46,8 @@ const STOP_REASONS: Record<string, string> = {
   protocol: 'the service sent a reply TalkQTE could not read',
   closed: 'the service closed the connection',
   settings: 'the development transcription settings are not usable',
-  withdrawn: 'cue processing was turned off, so audio stopped being sent',
+  withdrawn:
+    'the transcription approval for this session ended, so audio stopped being sent',
   lab_ended: 'the lab run ended, so audio stopped being sent',
   stalled: 'the connection stopped responding',
 };

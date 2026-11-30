@@ -305,6 +305,11 @@ export const processingApi = {
       expected: expectedScope(expected),
       paused,
     }),
-  stop: ({ operation, microphone }: StopTarget) =>
-    invoke<void>('stop_capture', { target: { operation, microphone } }),
+  stop: ({ operation, microphone }: StopTarget, save = false) =>
+    invoke<void>(
+      'stop_capture',
+      save
+        ? { target: { operation, microphone }, save: true }
+        : { target: { operation, microphone } },
+    ),
 };

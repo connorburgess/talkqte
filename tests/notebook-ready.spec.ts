@@ -156,6 +156,7 @@ test('Transcript and Ask cross-link cleanly, highlight cited lines, and Settings
     .getByRole('button', { name: 'Stop live session', exact: true })
     .first()
     .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page.evaluate(() => window.captureTest.finishStop());
   await expect(
     page.getByRole('button', { name: 'Export Markdown…', exact: true }),

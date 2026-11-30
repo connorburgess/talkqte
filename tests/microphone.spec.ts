@@ -330,6 +330,7 @@ test('a live session is labelled live, has no end time, and cannot be exported',
   const transcript = page.getByRole('tabpanel');
   await expect(transcript).toContainText('Someone can take the first draft.');
   await page.getByRole('button', { name: 'Stop live session' }).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(strip).toContainText('Live session ended');
   await expect(
     strip.getByRole('button', { name: 'Start live session' }),
@@ -400,6 +401,7 @@ test('live cues pause independently of the microphone and transcript', async ({
   );
   await page.getByRole('button', { name: 'Pause cues' }).click();
   await page.getByRole('button', { name: 'Stop live session' }).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(strip).toContainText('Live session ended');
   await expect(page.getByRole('button', { name: 'Resume cues' })).toHaveCount(
     0,
@@ -437,7 +439,7 @@ test('a rejected cue pause stays live and narrow controls remain usable', async 
   ).toBeLessThanOrEqual(390);
 });
 
-test('the compact companion can pause cues without hiding microphone state or Stop', async ({
+test('the compact companion can pause cues without hiding microphone state, and offers no Stop', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 76 });
@@ -446,7 +448,7 @@ test('the compact companion can pause cues without hiding microphone state or St
   await page.getByRole('button', { name: 'Pause cues', exact: true }).click();
   await expect(page.getByText('Cues off', { exact: true })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Mic still on');
-  for (const name of ['Resume cues', 'Stop live session', 'Hide companion']) {
+  for (const name of ['Resume cues', 'Hide companion']) {
     const box = await page
       .getByRole('button', { name, exact: true })
       .boundingBox();
@@ -467,13 +469,14 @@ test('the compact companion can pause cues without hiding microphone state or St
   await expect(page.getByRole('status')).toHaveText(
     'Mic on · not transcribing yet',
   );
-  await page.getByRole('button', { name: 'Stop live session' }).click();
-  expect(await page.evaluate(() => window.microphoneTest.calls)).toContain(
+  // Nothing in the dock ends the session.
+  await expect(page.getByRole('button', { name: /Stop|End/ })).toHaveCount(0);
+  expect(await page.evaluate(() => window.microphoneTest.calls)).not.toContain(
     'stop_live_session',
   );
 });
 
-test('the companion labels a live session and its Stop ends the session', async ({
+test('the companion labels a live session, and only the notebook can end it', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 76 });
@@ -490,9 +493,12 @@ test('the companion labels a live session and its Stop ends the session', async 
   await expect(
     page.getByRole('button', { name: 'Stop microphone' }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Stop live session' }).click();
-  expect(await page.evaluate(() => window.microphoneTest.calls)).toContain(
-    'stop_live_session',
+  await expect(page.getByRole('button', { name: /Stop|End/ })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Transcript and Ask', exact: true }),
+  ).toHaveAttribute(
+    'title',
+    'Open the notebook: transcript, Ask, and Stop live session',
   );
 });
 
