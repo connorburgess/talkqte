@@ -76,6 +76,9 @@ test('narrow keyboard flow preserves context controls and independent Stop', asy
   await stop.scrollIntoViewIfNeeded();
   await expect(stop).toBeInViewport();
   await stop.press('Enter');
+  await page
+    .getByRole('button', { name: /^End (and save|meeting)$/ })
+    .press('Enter');
   await expect(stop).toHaveCount(0);
   await page.evaluate(() => window.granolaTest.failDisconnect());
   const disconnect = context.getByRole('button', {

@@ -90,7 +90,7 @@ test('the notebook, the review and a two-source session with a cue have no autom
   });
   expect(await violations(page), 'active session').toEqual([]);
   await panel
-    .getByRole('button', { name: 'Turn off processing', exact: true })
+    .getByRole('button', { name: 'Turn off cues', exact: true })
     .click();
   await panel
     .getByRole('button', { name: 'Review processing', exact: true })

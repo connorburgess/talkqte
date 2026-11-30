@@ -38,7 +38,7 @@ async function companion(
   return {
     // With no cue the bar fills the browser's window (the native one shrinks
     // to it), so where its controls sit is what must not move.
-    bar: page.getByRole('button', { name: 'Stop live session' }),
+    bar: page.getByRole('button', { name: 'Hide companion' }),
     question: page.getByRole('region', { name: 'Suggested question' }),
   };
 }

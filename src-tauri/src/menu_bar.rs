@@ -5,8 +5,9 @@
 //!
 //! The menu never starts, approves or captures anything: Start session…
 //! opens the notebook's ordinary start, where the person chooses what to
-//! listen to and approves processing as always. Stop ends a running session
-//! as the notebook's Stop does. The call-starting offer's switch is the same
+//! listen to and approves processing as always. Stop session… opens the
+//! notebook's Stop live session confirmation; nothing here ends a session in
+//! one click. The call-starting offer's switch is the same
 //! setting as in Settings.
 
 // The status item and login items are macOS's; elsewhere only the
@@ -73,7 +74,7 @@ pub fn items(state: State) -> Vec<Item> {
     if state.stoppable {
         items.push(Item::Action {
             id: STOP,
-            label: "Stop session",
+            label: "Stop session…",
             enabled: true,
         });
     }
@@ -168,14 +169,21 @@ pub enum Close {
     Quit,
     /// Hide the notebook and keep running in the menu bar.
     Hide,
+    /// A live session is running and there is no menu bar item to come
+    /// back through: keep the session, and only minimize the notebook.
+    Minimize,
 }
 
 /// The person's "Keep running in the menu bar" choice decides; without a
 /// menu bar item (another platform, or none could be made) it always quits,
-/// so the app is never left running with no way back to it.
-pub fn on_close(keep_running: bool, has_item: bool) -> Close {
-    if keep_running && has_item {
+/// so the app is never left running with no way back to it. A live session
+/// overrides that choice: closing the notebook never ends a meeting. It hides
+/// to the menu bar when there is one, and otherwise only minimizes.
+pub fn on_close(keep_running: bool, has_item: bool, live: bool) -> Close {
+    if has_item && (live || keep_running) {
         Close::Hide
+    } else if live {
+        Close::Minimize
     } else {
         Close::Quit
     }
@@ -348,7 +356,11 @@ fn chosen(app: &tauri::AppHandle, id: &str) {
             show_notebook(app);
             let _ = app.emit_to("main", "menu-bar:start-session", ());
         }
-        STOP => crate::stop_live_from_menu(app),
+        STOP => {
+            // Ending is deliberate: the notebook asks first.
+            show_notebook(app);
+            let _ = app.emit_to("main", "menu-bar:stop-session", ());
+        }
         OFFER => {
             if crate::settings::lab_run() {
                 return;
@@ -425,7 +437,7 @@ mod tests {
                 "—",
                 "Open notebook",
                 "Start session… [off]",
-                "Stop session",
+                "Stop session…",
                 "—",
                 "✓ Offer to start when a call starts",
                 "—",
@@ -437,17 +449,27 @@ mod tests {
             stoppable: false,
             ..running
         };
-        assert!(!labels(starting).contains(&"Stop session".to_string()));
+        assert!(!labels(starting).contains(&"Stop session…".to_string()));
         assert!(labels(starting).contains(&"Start session… [off]".to_string()));
         assert_eq!(tooltip(running), "TalkQTE · session running");
     }
 
     #[test]
     fn closing_the_notebook_quits_unless_the_person_chose_the_menu_bar() {
-        assert_eq!(on_close(false, true), Close::Quit);
-        assert_eq!(on_close(true, true), Close::Hide);
+        assert_eq!(on_close(false, true, false), Close::Quit);
+        assert_eq!(on_close(true, true, false), Close::Hide);
         // Never hidden with no way back.
-        assert_eq!(on_close(true, false), Close::Quit);
+        assert_eq!(on_close(true, false, false), Close::Quit);
+    }
+
+    #[test]
+    fn closing_the_notebook_never_ends_a_live_session() {
+        // Whatever the menu bar setting says, the meeting keeps running.
+        assert_eq!(on_close(false, true, true), Close::Hide);
+        assert_eq!(on_close(true, true, true), Close::Hide);
+        // With no menu bar item to come back through, it is only minimized.
+        assert_eq!(on_close(false, false, true), Close::Minimize);
+        assert_eq!(on_close(true, false, true), Close::Minimize);
     }
 
     #[test]

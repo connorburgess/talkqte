@@ -175,6 +175,7 @@ test('pre-call prompt pre-fills default meeting title on Start live session and 
   // Simulated speech + stop auto-saves with the calendar event title.
   await page.evaluate((line) => window.liveTest.say(line), firstLine);
   await page.getByRole('button', { name: 'Stop live session' }).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   const meetings = await page.evaluate(() => window.historyTest.meetings());
   expect(meetings).toHaveLength(1);
   expect(meetings[0].title).toBe('Weekly Design Sync');

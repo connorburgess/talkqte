@@ -213,6 +213,19 @@ pub(super) struct Permission {
     pub(super) grant: Option<Grant>,
 }
 
+/// The transcription consent a session's own review gave: the session it
+/// belongs to, the session time it was given (cloud transcription never sends
+/// audio captured before it) and the transcription service the review named.
+/// It is separate from the cue grant on purpose. The review states the two
+/// independently: turning cues off ends what goes to the cue provider, while
+/// transcription continues until the session ends. Never set by a launch
+/// setting, so audio is never sent without a review shown in the app.
+pub(in crate::engine) struct AudioConsent {
+    session: u64,
+    approved_at_ms: u64,
+    destination: Option<String>,
+}
+
 pub(super) struct Grant {
     session: u64,
     /// The session time the grant was made. Cloud transcription never sends
@@ -448,6 +461,26 @@ impl Engine {
                 return Err(ProcessingError::Unavailable);
             }
         }
+        // The first review approved in this session also gives the
+        // session's transcription consent. A later approval keeps it, so
+        // turning cues back on never replaces an open transcription stream.
+        if !by_setting {
+            let session = self.generation;
+            let at_ms = self.state.elapsed_ms;
+            let state = self.evaluation.as_mut().unwrap();
+            let destination = state.permission.processor.audio_destination.clone();
+            if state
+                .audio
+                .as_ref()
+                .is_none_or(|audio| audio.session != session || audio.destination != destination)
+            {
+                state.audio = Some(AudioConsent {
+                    session,
+                    approved_at_ms: at_ms,
+                    destination,
+                });
+            }
+        }
         // A new grant starts afresh: no run of timeouts, and no earlier cues
         // drawn from speech the new grant may not cover.
         if let Some(state) = &mut self.evaluation {
@@ -526,30 +559,30 @@ impl Engine {
     }
 
     /// Cloud transcription's gate for `session`'s stream: the session time of
-    /// a grant the person made in that session's own review, while it holds.
-    /// A grant from a launch setting never opens it, so audio is never sent
-    /// without a review shown in the app, and a later session's grant never
-    /// opens an earlier session's stream.
+    /// the transcription consent the person gave in that session's own
+    /// review. It holds while the session runs, whether or not cues are on:
+    /// turning cues off, a cue provider failure, a request limit or a changed
+    /// note scope ends the cue grant only. A grant from a launch setting never
+    /// opens it, a later session's consent never opens an earlier session's
+    /// stream, and in a lab run the lab's own scope still gates it.
     pub fn audio_approval(&self, session: u64) -> Option<u64> {
-        if session != self.generation || !self.has_processing_permission() {
+        if session != self.generation || self.live_stopping || self.state.status != Status::Running
+        {
             return None;
         }
         let state = self.evaluation.as_ref()?;
-        if state.lab.as_ref().is_some_and(|lab| !lab.scope_ready()) {
+        if state.lab_terminal || state.lab.as_ref().is_some_and(|lab| !lab.scope_ready()) {
             return None;
         }
-        if state.approval_by_setting {
-            return None;
-        }
-        state
-            .permission
-            .grant
-            .as_ref()
-            .map(|grant| grant.approved_at_ms)
+        let audio = state.audio.as_ref()?;
+        (audio.session == session
+            && audio.destination == state.permission.processor.audio_destination)
+            .then_some(audio.approved_at_ms)
     }
 
     /// Why an open cloud stream must stop sending now, if it must: the lab
-    /// run ended, or the review was withdrawn. A Stop in progress keeps it
+    /// run ended, or the session's transcription consent no longer holds (a
+    /// different session, or the session ended). A Stop in progress keeps it
     /// sending, so the last captured audio is transcribed.
     pub fn audio_withdrawal(&self, session: u64) -> Option<&'static str> {
         if session != self.generation {

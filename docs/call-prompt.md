@@ -24,12 +24,12 @@ use), with no TalkQTE live session starting or running and no microphone check
 on:
 
 - **Offer in the dock when a call seems to start** (on by default on macOS; off in lab runs): the companion shows a compact card — Calibrated Cue mark + `"Call in Zoom"` (or `"Start listening?"` for an unknown app) with **Start**, **Not now**, **Not for Zoom**, and **Off**. Clicking **Start** starts listening and processing in one click (or opens the notebook if keys are missing). It goes away by itself after 45 seconds or when the microphone stops, and appears once per spell of microphone use. After **Not now**, or an offer left to go away, the same application is not offered again for 20 minutes, so a call in which the microphone briefly stops (a mute, a device change) is asked about once. The companion never takes focus, and a companion the person hid stays hidden.
-- **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser activates the microphone for 1.5 seconds (and keys are configured and no session is running), TalkQTE automatically starts a live microphone session and shows **`Listening · Stop`** in the dock so the session is visible and can be stopped in one click. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start.
-- **Meeting-end detection during a live session** (macOS): while a live session runs, TalkQTE tracks when a known meeting application or browser was active (mic or camera). When both camera and non-TalkQTE active mic processes subsequently go inactive for an 18-second grace window (avoiding false triggers on brief mute/unmute), TalkQTE surfaces a compact **`Call ended`** prompt in the floating companion dock with one-click **`Stop & save`** and **`Keep recording`** actions. If the call becomes active again, the prompt withdraws automatically.
+- **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser activates the microphone for 1.5 seconds (and keys are configured and no session is running), TalkQTE automatically starts a live microphone session and shows **`Listening`** in the dock so the session is visible. It is ended from the notebook (**Stop live session**, after a confirmation) or by the **Call ended** card below; the dock has no Stop. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start.
+- **Meeting-end detection during a live session** (macOS): while a live session runs, TalkQTE tracks when a known meeting application or browser was active (mic or camera). When both camera and non-TalkQTE active mic processes subsequently go inactive for an 18-second grace window (avoiding false triggers on brief mute/unmute), TalkQTE surfaces a compact **`Call ended`** prompt in the floating companion dock with one-click **`Stop & save`** and **`Keep recording`** actions. If the call becomes active again, or anyone is heard, the prompt withdraws automatically. Left unanswered with no one heard, the session stops and saves by itself. See [When the meeting ends](#when-the-meeting-ends).
 
-**Not for *App*** skips that application; **Off** turns the dock offer off.
+**Not for _App_** skips that application; **Off** turns the dock offer off.
 Both, and both settings themselves, are kept in the [settings file](../PRIVACY.md)
-and apply at the next launch. **Not for *App*** is kept as the application's
+and apply at the next launch. **Not for _App_** is kept as the application's
 bundle identifier only, and only for the known meeting applications and
 browsers below, which Settings names from a fixed list after a restart. The dock
 offer is **on by default** on macOS (off in lab runs), while **Start
@@ -37,15 +37,15 @@ automatically** is **off by default**.
 
 ## Signals assessed
 
-| Signal | Needs | Used |
-| --- | --- | --- |
-| Active audio input processes (`kAudioHardwarePropertyProcessObjectList`, `kAudioProcessPropertyIsRunningInput`, `kAudioProcessPropertyPID`, `kAudioProcessPropertyBundleID`, Core Audio on macOS 14.2+) | No permission, no entitlement; metadata-only process list excluding TalkQTE itself. | Yes: identifies which app holds the microphone even in the background. |
-| Default input device "running somewhere" (`kAudioDevicePropertyDeviceIsRunningSomewhere`, Core Audio) | No permission, no entitlement; a property read that opens nothing. | Yes: fallback trigger on macOS 14.0–14.1 or when the process list is unavailable. |
-| Camera device "running somewhere" (`kCMIOHardwarePropertyDevices`, `kCMIODevicePropertyDeviceIsRunningSomewhere`, CoreMediaIO) | No camera permission, no entitlement; metadata-only device check. | Yes: catches instant meeting preview screens with a known meeting app or browser even when muted. |
-| Frontmost application (`NSWorkspace.frontmostApplication`: name and bundle identifier) | No permission. | Yes: identifies camera previews, fallback mic detection, and system-daemon apps like FaceTime or Safari. |
-| A known meeting application launching or coming to the front | No permission. | No: opening Zoom or Teams is not a call, so on its own it would prompt too often. It only names the application when the microphone or camera is in use. |
-| Which browser tab holds a call (Google Meet) | Window titles need Screen Recording or Accessibility; tab URLs need Automation or an extension. | No. A browser in front is offered as "a call?", with the warning that a browser's audio may not be heard yet ([browser diagnostic](native-application-audio-host.md#selected-browser-diagnostic--14-november-2026)). |
-| A calendar meeting about to start (EventKit) | Calendar access (`NSCalendarsFullAccessUsageDescription`, a macOS prompt). | No: a later, opt-in step. |
+| Signal                                                                                                                                                                                                  | Needs                                                                                           | Used                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active audio input processes (`kAudioHardwarePropertyProcessObjectList`, `kAudioProcessPropertyIsRunningInput`, `kAudioProcessPropertyPID`, `kAudioProcessPropertyBundleID`, Core Audio on macOS 14.2+) | No permission, no entitlement; metadata-only process list excluding TalkQTE itself.             | Yes: identifies which app holds the microphone even in the background.                                                                                                                                               |
+| Default input device "running somewhere" (`kAudioDevicePropertyDeviceIsRunningSomewhere`, Core Audio)                                                                                                   | No permission, no entitlement; a property read that opens nothing.                              | Yes: fallback trigger on macOS 14.0–14.1 or when the process list is unavailable.                                                                                                                                    |
+| Camera device "running somewhere" (`kCMIOHardwarePropertyDevices`, `kCMIODevicePropertyDeviceIsRunningSomewhere`, CoreMediaIO)                                                                          | No camera permission, no entitlement; metadata-only device check.                               | Yes: catches instant meeting preview screens with a known meeting app or browser even when muted.                                                                                                                    |
+| Frontmost application (`NSWorkspace.frontmostApplication`: name and bundle identifier)                                                                                                                  | No permission.                                                                                  | Yes: identifies camera previews, fallback mic detection, and system-daemon apps like FaceTime or Safari.                                                                                                             |
+| A known meeting application launching or coming to the front                                                                                                                                            | No permission.                                                                                  | No: opening Zoom or Teams is not a call, so on its own it would prompt too often. It only names the application when the microphone or camera is in use.                                                             |
+| Which browser tab holds a call (Google Meet)                                                                                                                                                            | Window titles need Screen Recording or Accessibility; tab URLs need Automation or an extension. | No. A browser in front is offered as "a call?", with the warning that a browser's audio may not be heard yet ([browser diagnostic](native-application-audio-host.md#selected-browser-diagnostic--14-november-2026)). |
+| A calendar meeting about to start (EventKit)                                                                                                                                                            | Calendar access (`NSCalendarsFullAccessUsageDescription`, a macOS prompt).                      | No: a later, opt-in step.                                                                                                                                                                                            |
 
 Known meeting applications, by bundle identifier: Zoom (`us.zoom.xos`),
 Microsoft Teams (`com.microsoft.teams2`, `com.microsoft.teams`), FaceTime
@@ -86,17 +86,21 @@ dependable, each the person's choice:
 - **Settings → Menu bar and login → Keep running in the menu bar when the
   notebook is closed** (off by default). With it on, closing the notebook
   leaves TalkQTE in the menu bar and out of the Dock, still watching if the
-  prompt is on. With it off, closing the notebook quits, as before.
+  prompt is on. With it off, closing the notebook quits, as before, except
+  during a live session: then closing it hides the notebook to the menu bar
+  (or, with no menu bar item, only minimizes it), so a meeting never ends
+  because a window was closed (`menu_bar::on_close`).
 - **Open at login** (off by default) registers TalkQTE with macOS
   (`SMAppService`) so it opens when the person logs in. The state shown is
   read back from macOS each time; macOS may ask for approval in System
   Settings → General → Login Items.
 
 The menu bar item shows whether a session is running and has **Open
-notebook**, **Start session…**, **Stop session** (only while one runs), the
+notebook**, **Start session…**, **Stop session…** (only while one runs), the
 prompt's on/off switch and **Quit TalkQTE**. Start session… opens the
 notebook's usual start, as the offer's Start does; nothing is chosen,
-approved or captured from the menu bar. An offer's Start brings the notebook
+approved or captured from the menu bar. Stop session… opens the notebook's
+**End this meeting?** question; it never ends a meeting in one click. An offer's Start brings the notebook
 back from the menu bar too.
 
 ## Code and tests
@@ -128,3 +132,51 @@ may keep it open between calls); false offers from dictation, voice memos or
 Siri; reading the frontmost application and `NSRunningApplication` from a
 background thread on a device; the companion appearing above full-screen
 meeting windows; whether 1.5 s, 3 s and 45 s feel right.
+
+## When the meeting ends
+
+The dock never ends a session from its bar: it has Pause cues, the notebook,
+prepared notes and Hide. The **Call ended** card is the one place in the dock
+that offers to end, and it can be wrong in both directions.
+
+**Missed end** (the call is over, capture runs on). The detector watches only
+whether other apps hold the microphone or camera, so it misses an end when:
+
+- another app keeps the microphone after the call, such as a second
+  note-taker, a dictation tool or a browser tab that keeps the device;
+- the call application stays open and keeps its device after the call;
+- the person stays on mute in an empty room with a device still held;
+- the call ran in an application the detector does not know, or on a Mac
+  where it is unsupported (it runs on macOS only, and not in lab runs).
+
+The backstop does not use the detector. When no transcript line has arrived
+from either source for **10 minutes**, the same card appears, reading "No one
+heard for a while". If no one is heard for a further **5 minutes** after it
+appears, the session stops and saves by itself, and the saved meeting says so
+("TalkQTE stopped and saved this meeting by itself…"). A **Call ended** card
+from the detector saves by itself on the same rule: at least 5 minutes after
+it appears and at least 10 minutes after the last line, so about 10 minutes
+after the call's last words. The card says how many minutes are left.
+
+Why these numbers: the app can count transcript lines but not their meaning,
+and a quiet stretch in a real call (a long screen share, people reading) can
+pass 5 minutes. Transcription is billed per minute of audio sent, quiet
+included, so a missed end costs at most about 15 minutes of audio per stream
+before the backstop saves. The session's hard ceiling stays: with your own
+transcription key, 480 minutes of audio per session, counted across both
+streams; the notebook warns as it comes near, and reaching it ends the session.
+
+**False end** (the detector says the call ended while it goes on): a device
+switch, the call application releasing and taking the microphone again, a mute
+in an app that releases the device, or switching from one call to another.
+The card waits 18 seconds of inactivity before it appears; any transcript line
+withdraws it at once, and a call application taking the microphone or camera
+again withdraws it too. A session is never ended by the card while lines are
+arriving.
+
+**Answers.** **Keep recording** is one press; it restarts the quiet count, so
+the card returns only after another 10 quiet minutes. **Stop & save** is drawn
+as the primary button because, when the card is right, it is the likely
+answer, but neither button takes focus when the card appears (the dock never
+takes focus), so a stray Enter answers nothing. The rules and their scripted
+timelines are in `call_prompt.rs` (`observe_speech` and its tests).

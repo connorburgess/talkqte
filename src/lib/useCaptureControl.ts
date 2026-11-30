@@ -55,7 +55,9 @@ export function useCaptureControl() {
     }
   }
 
-  async function stop() {
+  /** `save` is the notebook's confirmed End and save: the meeting is kept
+   * whatever the after-session setting says. Cancel start never saves. */
+  async function stop({ save = false }: { save?: boolean } = {}) {
     // Use the displayed target, never a refreshed replacement operation. A
     // rejected stale action refreshes status, but requires another user click.
     if (!state || stopping.current) return;
@@ -63,7 +65,7 @@ export function useCaptureControl() {
     setBusy(true);
     setError('');
     try {
-      await processingApi.stop(state.stopTarget);
+      await processingApi.stop(state.stopTarget, save);
     } catch {
       if (mounted.current)
         setError(

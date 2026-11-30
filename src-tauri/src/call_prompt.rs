@@ -57,6 +57,15 @@ pub const QUIET_FOR: Duration = Duration::from_secs(20 * 60);
 /// inactive after a known call app/browser was active before surfacing the
 /// "Call ended" dock prompt, avoiding false triggers on brief mute/unmute.
 pub const CALL_END_GRACE: Duration = Duration::from_secs(18);
+/// The backstop that does not depend on the call detector: a live session in
+/// which no transcript line has arrived from either source for this long
+/// shows the same prompt, whatever the microphone and camera look like.
+pub const NO_SPEECH_PROMPT: Duration = Duration::from_secs(10 * 60);
+/// A prompt left unanswered this long, with still no speech for at least
+/// [`NO_SPEECH_PROMPT`], stops and saves the session by itself. Speech that
+/// arrives at any point withdraws the prompt instead, so a session is never
+/// ended while anyone is still being heard.
+pub const AUTO_SAVE_AFTER_PROMPT: Duration = Duration::from_secs(5 * 60);
 
 /// An application identified by macOS metadata (frontmost or active-mic
 /// process). Metadata only.
@@ -403,6 +412,35 @@ pub struct AutoStart {
 pub struct CallEndPrompt {
     /// Identifies this prompt, so a late answer to an earlier one is ignored.
     pub id: u64,
+    /// What raised it: the call looked over, or no one has been heard.
+    pub reason: CallEndReason,
+    /// Whole minutes until the session stops and saves by itself if no one
+    /// speaks, counted when the prompt appeared.
+    pub auto_save_minutes: u64,
+}
+
+/// Why a [`CallEndPrompt`] is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CallEndReason {
+    /// The call application's microphone and camera went inactive.
+    CallEnded,
+    /// No transcript line from either source for [`NO_SPEECH_PROMPT`].
+    NoSpeech,
+}
+
+/// Result of telling the tracker how much speech the session has heard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpeechObservation {
+    /// The prompt appeared or was withdrawn.
+    pub changed: bool,
+    /// The prompt went unanswered with no speech: stop and save now.
+    pub auto_save: bool,
+}
+
+/// Whole minutes, rounded up, for the prompt's "stops by itself" line.
+fn minutes_until(left: Duration) -> u64 {
+    left.as_secs().div_ceil(60).max(1)
 }
 
 /// An answer from the companion to a `CallEndPrompt`.
@@ -452,7 +490,16 @@ struct LiveCallTracker {
     arming_since: Option<Instant>,
     inactive_since: Option<Instant>,
     prompt: Option<CallEndPrompt>,
+    /// When the prompt on screen appeared.
+    prompt_at: Option<Instant>,
     next_id: u64,
+    /// The session's count of transcript lines heard at the last look, and
+    /// when that count last grew (or the session was first seen, or Keep
+    /// recording was pressed). Lines only: never their words.
+    lines_heard: Option<u64>,
+    last_speech: Option<Instant>,
+    /// Keep recording restarts the quiet count at the next look.
+    restart_quiet: bool,
 }
 
 impl LiveCallTracker {
@@ -462,7 +509,86 @@ impl LiveCallTracker {
         self.needs_settle_to_arm = false;
         self.arming_since = None;
         self.inactive_since = None;
+        self.prompt_at = None;
+        self.lines_heard = None;
+        self.last_speech = None;
+        self.restart_quiet = false;
         self.prompt.take().is_some()
+    }
+
+    fn raise(&mut self, reason: CallEndReason, now: Instant) {
+        let quiet = self
+            .last_speech
+            .map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
+        let left = AUTO_SAVE_AFTER_PROMPT.max(NO_SPEECH_PROMPT.saturating_sub(quiet));
+        self.next_id += 1;
+        self.prompt = Some(CallEndPrompt {
+            id: self.next_id,
+            reason,
+            auto_save_minutes: minutes_until(left),
+        });
+        self.prompt_at = Some(now);
+    }
+
+    /// Withdraw the prompt. After a Call ended prompt the detector re-arms
+    /// only on a fresh call, as after Keep recording.
+    fn withdraw(&mut self) -> bool {
+        self.prompt_at = None;
+        let Some(prompt) = self.prompt.take() else {
+            return false;
+        };
+        if prompt.reason == CallEndReason::CallEnded {
+            self.known_call_seen = false;
+            self.needs_settle_to_arm = true;
+            self.arming_since = None;
+            self.inactive_since = None;
+        }
+        true
+    }
+
+    /// The session has heard `lines_heard` transcript lines in all. Speech
+    /// withdraws the prompt (the call is still going, whatever the devices
+    /// say); a long quiet raises it; an unanswered prompt in a still-quiet
+    /// session asks to stop and save.
+    fn observe_speech(
+        &mut self,
+        session_id: u64,
+        lines_heard: u64,
+        now: Instant,
+    ) -> SpeechObservation {
+        let mut out = SpeechObservation::default();
+        if self.session != Some(session_id) {
+            out.changed |= self.clear();
+            self.session = Some(session_id);
+        }
+        let spoke = self.lines_heard.is_some_and(|seen| lines_heard > seen);
+        if self.lines_heard.is_none() || spoke || self.restart_quiet {
+            self.last_speech = Some(now);
+            self.restart_quiet = false;
+        }
+        self.lines_heard = Some(lines_heard);
+        if spoke {
+            out.changed |= self.withdraw();
+            return out;
+        }
+        let quiet = self
+            .last_speech
+            .map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
+        match self.prompt_at {
+            None if quiet >= NO_SPEECH_PROMPT => {
+                self.raise(CallEndReason::NoSpeech, now);
+                out.changed = true;
+            }
+            Some(at)
+                if now.saturating_duration_since(at) >= AUTO_SAVE_AFTER_PROMPT
+                    && quiet >= NO_SPEECH_PROMPT =>
+            {
+                out.auto_save = true;
+                out.changed |= self.clear();
+            }
+            _ => {}
+        }
+        out
     }
 
     fn observe(&mut self, session_id: u64, signals: &Signals, now: Instant) -> bool {
@@ -496,7 +622,15 @@ impl LiveCallTracker {
 
         if media_active {
             self.inactive_since = None;
-            if self.prompt.take().is_some() {
+            // The call is back. A no-speech prompt is not the detector's to
+            // withdraw: only speech or an answer ends that one.
+            if self
+                .prompt
+                .as_ref()
+                .is_some_and(|prompt| prompt.reason == CallEndReason::CallEnded)
+            {
+                self.prompt = None;
+                self.prompt_at = None;
                 changed = true;
             }
             return changed;
@@ -504,8 +638,7 @@ impl LiveCallTracker {
 
         let since = *self.inactive_since.get_or_insert(now);
         if self.prompt.is_none() && now.saturating_duration_since(since) >= CALL_END_GRACE {
-            self.next_id += 1;
-            self.prompt = Some(CallEndPrompt { id: self.next_id });
+            self.raise(CallEndReason::CallEnded, now);
             changed = true;
         }
         changed
@@ -515,6 +648,7 @@ impl LiveCallTracker {
         let Some(_) = self.prompt.take_if(|prompt| prompt.id == id) else {
             return CallEndOutcome::default();
         };
+        self.prompt_at = None;
         match answer {
             CallEndAnswer::StopAndSave => {
                 self.clear();
@@ -524,6 +658,7 @@ impl LiveCallTracker {
                 }
             }
             CallEndAnswer::KeepRecording => {
+                self.restart_quiet = true;
                 self.known_call_seen = false;
                 self.needs_settle_to_arm = true;
                 self.arming_since = None;
@@ -658,6 +793,19 @@ impl Watcher {
 
     pub fn answer_call_end(&mut self, id: u64, answer: CallEndAnswer) -> CallEndOutcome {
         self.live_tracker.answer(id, answer)
+    }
+
+    /// The running session `session_id` has heard `lines_heard` transcript
+    /// lines in all, from either source. It does not depend on the call
+    /// detector's signals, so it is the backstop for a missed end.
+    pub fn observe_speech(
+        &mut self,
+        session_id: u64,
+        lines_heard: u64,
+        now: Instant,
+    ) -> SpeechObservation {
+        self.live_tracker
+            .observe_speech(session_id, lines_heard, now)
     }
 
     fn clear(&mut self) -> bool {
@@ -2512,5 +2660,256 @@ mod tests {
             t_live + Duration::from_secs(5) + CALL_END_GRACE + Duration::from_secs(1),
         );
         assert_eq!(watcher.call_end_prompt(), None);
+    }
+
+    // ---- the call-end backstop: scripted fictional device and speech timelines ----
+
+    fn granola_and_meet() -> Signals {
+        // A call in a browser, with a second note-taker still holding the
+        // microphone after the call: the detector never sees the end.
+        Signals {
+            microphone_in_use: true,
+            camera_in_use: false,
+            active_mic_apps: vec![
+                Frontmost {
+                    bundle_id: "com.google.Chrome".into(),
+                    name: "Google Chrome".into(),
+                },
+                Frontmost {
+                    bundle_id: "com.granola.app".into(),
+                    name: "Granola".into(),
+                },
+            ],
+            frontmost: None,
+        }
+    }
+
+    fn slack_call() -> Signals {
+        Signals {
+            microphone_in_use: true,
+            camera_in_use: false,
+            active_mic_apps: vec![Frontmost {
+                bundle_id: "com.tinyspeck.slackmacgap".into(),
+                name: "Slack".into(),
+            }],
+            frontmost: None,
+        }
+    }
+
+    const MIN: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn missed_end_a_device_held_after_the_call_still_prompts_after_ten_quiet_minutes_and_saves_five_later(
+    ) {
+        let mut watcher = on();
+        let start = Instant::now();
+        let held = granola_and_meet();
+        watcher.observe_session(&held, Some(5), true, true, start);
+        assert_eq!(
+            watcher.observe_speech(5, 0, start),
+            SpeechObservation::default()
+        );
+        // Lines arrive for twenty minutes, then the call ends but the
+        // devices stay held, so the detector never fires.
+        let mut lines = 0;
+        for minute in 1..=20 {
+            lines += 3;
+            let at = start + MIN * minute;
+            watcher.observe_session(&held, Some(5), true, true, at);
+            assert!(!watcher.observe_speech(5, lines, at).auto_save);
+        }
+        let last_speech = start + MIN * 20;
+        let before = last_speech + NO_SPEECH_PROMPT - Duration::from_secs(1);
+        watcher.observe_session(&held, Some(5), true, true, before);
+        assert_eq!(
+            watcher.observe_speech(5, lines, before),
+            SpeechObservation::default()
+        );
+        assert_eq!(watcher.call_end_prompt(), None);
+        let prompted = last_speech + NO_SPEECH_PROMPT;
+        assert!(watcher.observe_speech(5, lines, prompted).changed);
+        let prompt = watcher.call_end_prompt().cloned().unwrap();
+        assert_eq!(prompt.reason, CallEndReason::NoSpeech);
+        assert_eq!(prompt.auto_save_minutes, 5);
+        // Still held, still quiet: no save until the prompt has waited.
+        let early = prompted + AUTO_SAVE_AFTER_PROMPT - Duration::from_secs(1);
+        watcher.observe_session(&held, Some(5), true, true, early);
+        assert!(!watcher.observe_speech(5, lines, early).auto_save);
+        assert!(
+            watcher.call_end_prompt().is_some(),
+            "the held device does not withdraw it"
+        );
+        let saved = watcher.observe_speech(5, lines, prompted + AUTO_SAVE_AFTER_PROMPT);
+        assert!(saved.auto_save && saved.changed);
+        assert_eq!(watcher.call_end_prompt(), None);
+    }
+
+    #[test]
+    fn missed_end_on_mute_in_an_empty_room_or_with_no_detection_the_backstop_alone_decides() {
+        // No signals at all (an app the detector does not know, or the
+        // detector unsupported): only the quiet counts.
+        let mut watcher = on();
+        let start = Instant::now();
+        watcher.observe_speech(6, 0, start);
+        watcher.observe_speech(6, 4, start + MIN);
+        let t = start + MIN + NO_SPEECH_PROMPT;
+        assert!(watcher.observe_speech(6, 4, t).changed);
+        assert!(
+            watcher
+                .observe_speech(6, 4, t + AUTO_SAVE_AFTER_PROMPT)
+                .auto_save
+        );
+    }
+
+    #[test]
+    fn false_end_speech_withdraws_a_call_ended_prompt_and_never_saves_while_lines_arrive() {
+        let mut watcher = on();
+        let start = Instant::now();
+        let idle = Signals::default();
+        watcher.observe_session(&slack_call(), Some(7), true, true, start);
+        watcher.observe_speech(7, 0, start);
+        // The call app releases the microphone (mute, a device switch): the
+        // detector raises Call ended.
+        let release = start + MIN;
+        watcher.observe_session(&idle, Some(7), true, true, release);
+        watcher.observe_session(&idle, Some(7), true, true, release + CALL_END_GRACE);
+        let prompt = watcher.call_end_prompt().cloned().unwrap();
+        assert_eq!(prompt.reason, CallEndReason::CallEnded);
+        // The other side keeps talking through the application's audio.
+        let spoke = watcher.observe_speech(7, 1, release + CALL_END_GRACE + Duration::from_secs(2));
+        assert!(spoke.changed && !spoke.auto_save);
+        assert_eq!(watcher.call_end_prompt(), None);
+        // The devices stay released for an hour, but lines keep coming: never
+        // a prompt from the detector again for this spell, never a save.
+        let mut lines = 1;
+        for minute in 2..=60 {
+            lines += 1;
+            let at = start + MIN * minute;
+            watcher.observe_session(&idle, Some(7), true, true, at);
+            assert_eq!(
+                watcher.observe_speech(7, lines, at),
+                SpeechObservation::default()
+            );
+            assert_eq!(watcher.call_end_prompt(), None);
+        }
+        // A stale answer to the withdrawn prompt does nothing.
+        assert_eq!(
+            watcher.answer_call_end(prompt.id, CallEndAnswer::StopAndSave),
+            CallEndOutcome::default()
+        );
+    }
+
+    #[test]
+    fn false_end_switching_calls_withdraws_the_prompt_when_the_next_call_takes_the_microphone() {
+        let mut watcher = on();
+        let start = Instant::now();
+        let idle = Signals::default();
+        watcher.observe_session(&slack_call(), Some(8), true, true, start);
+        watcher.observe_speech(8, 0, start);
+        let end = start + MIN;
+        watcher.observe_session(&idle, Some(8), true, true, end);
+        watcher.observe_session(&idle, Some(8), true, true, end + CALL_END_GRACE);
+        assert!(watcher.call_end_prompt().is_some());
+        let next_call = Signals {
+            active_mic_apps: vec![Frontmost {
+                bundle_id: "us.zoom.xos".into(),
+                name: "zoom.us".into(),
+            }],
+            ..slack_call()
+        };
+        let joined = end + CALL_END_GRACE + Duration::from_secs(5);
+        assert!(
+            watcher
+                .observe_session(&next_call, Some(8), true, true, joined)
+                .call_end_changed
+        );
+        assert_eq!(watcher.call_end_prompt(), None);
+    }
+
+    #[test]
+    fn a_call_ended_prompt_left_unanswered_saves_ten_quiet_minutes_after_the_last_line() {
+        let mut watcher = on();
+        let start = Instant::now();
+        let idle = Signals::default();
+        watcher.observe_session(&slack_call(), Some(9), true, true, start);
+        watcher.observe_speech(9, 0, start);
+        let last_line = start + MIN * 30;
+        watcher.observe_speech(9, 40, last_line);
+        let hangup = last_line + Duration::from_secs(5);
+        watcher.observe_session(&idle, Some(9), true, true, hangup);
+        let shown = hangup + CALL_END_GRACE;
+        watcher.observe_session(&idle, Some(9), true, true, shown);
+        assert!(!watcher.observe_speech(9, 40, shown).auto_save);
+        let prompt = watcher.call_end_prompt().cloned().unwrap();
+        // About ten minutes after the last line, rounded up.
+        assert_eq!(prompt.auto_save_minutes, 10);
+        let almost = last_line + NO_SPEECH_PROMPT - Duration::from_secs(1);
+        assert!(!watcher.observe_speech(9, 40, almost).auto_save);
+        assert!(
+            watcher
+                .observe_speech(9, 40, last_line + NO_SPEECH_PROMPT)
+                .auto_save
+        );
+    }
+
+    #[test]
+    fn keep_recording_is_one_press_and_restarts_the_quiet_count() {
+        let mut watcher = on();
+        let start = Instant::now();
+        watcher.observe_speech(10, 0, start);
+        let t = start + NO_SPEECH_PROMPT;
+        watcher.observe_speech(10, 0, t);
+        let prompt = watcher.call_end_prompt().cloned().unwrap();
+        assert_eq!(
+            watcher.answer_call_end(prompt.id, CallEndAnswer::KeepRecording),
+            CallEndOutcome {
+                changed: true,
+                stop_and_save: false
+            }
+        );
+        let after = t + Duration::from_secs(1);
+        assert_eq!(
+            watcher.observe_speech(10, 0, after),
+            SpeechObservation::default()
+        );
+        // Not again, and no save, until another full quiet stretch.
+        let later = after + NO_SPEECH_PROMPT - Duration::from_secs(1);
+        assert_eq!(
+            watcher.observe_speech(10, 0, later),
+            SpeechObservation::default()
+        );
+        assert!(
+            watcher
+                .observe_speech(10, 0, after + NO_SPEECH_PROMPT)
+                .changed
+        );
+        assert_eq!(
+            watcher.call_end_prompt().unwrap().reason,
+            CallEndReason::NoSpeech
+        );
+    }
+
+    #[test]
+    fn a_no_speech_prompt_is_not_withdrawn_by_devices_only_by_speech_and_a_new_session_starts_clean(
+    ) {
+        let mut watcher = on();
+        let start = Instant::now();
+        watcher.observe_session(&slack_call(), Some(11), true, true, start);
+        watcher.observe_speech(11, 0, start);
+        let t = start + NO_SPEECH_PROMPT;
+        watcher.observe_session(&slack_call(), Some(11), true, true, t);
+        watcher.observe_speech(11, 0, t);
+        assert!(watcher.call_end_prompt().is_some());
+        watcher.observe_session(&slack_call(), Some(11), true, true, t + MIN);
+        assert!(watcher.call_end_prompt().is_some());
+        assert!(watcher.observe_speech(11, 1, t + MIN * 2).changed);
+        assert_eq!(watcher.call_end_prompt(), None);
+        // A new session never inherits the old quiet count.
+        let next = t + MIN * 3;
+        watcher.observe_speech(12, 0, next);
+        assert_eq!(
+            watcher.observe_speech(12, 0, next + NO_SPEECH_PROMPT - Duration::from_secs(1)),
+            SpeechObservation::default()
+        );
     }
 }
