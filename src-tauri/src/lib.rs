@@ -39,6 +39,8 @@ pub mod context;
 mod context_import;
 pub mod context_refresh;
 mod context_runtime;
+#[cfg(test)]
+mod cue_budget_tests;
 pub mod cue_evaluator;
 #[cfg(all(
     debug_assertions,
@@ -116,8 +118,6 @@ mod native_source;
 mod notes_allowance;
 pub mod notes_file;
 pub mod openai_api;
-#[cfg(test)]
-mod cue_budget_tests;
 #[cfg(test)]
 mod own_key_selected_tests;
 pub mod platform;
