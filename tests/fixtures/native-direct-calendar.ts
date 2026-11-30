@@ -220,6 +220,23 @@ function makeInitialStatus(): DirectCalendarStatus {
     };
   }
 
+  // The owner's alpha state: Google sign-in configured, Outlook not.
+  if (mode === 'googleOnly') {
+    return {
+      lifetime: HOST_LIFETIME,
+      revision: 1,
+      providers: [
+        { provider: 'google', configured: true },
+        { provider: 'microsoft', configured: false },
+      ],
+      accounts: [],
+      events: [],
+      connecting: false,
+      connectingProvider: null,
+      limits: { ...LIMITS },
+    };
+  }
+
   if (mode === 'cap10') {
     const cals = Array.from({ length: 12 }, (_, i) => ({
       id: `cap-cal-${i + 1}`,
