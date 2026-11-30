@@ -216,6 +216,7 @@ Provider access and capabilities can change; recheck them when implementing each
 - Read-only calendar integration and pre-meeting context from selected notes.
 - A user-scoped, read-only MCP interface for selected meetings.
 - Join a meeting as a participant, as an alternative to running beside the call on the person's own machine. A stated direction only: no design, date or capability exists.
+- Real speaker names read from the call app through macOS Accessibility and offered for confirmation, and a single shared-screen picture attached to an explicit question; a researched candidate with open owner decisions on two new permissions ([speaker names and shared-screen context](docs/speaker-names-and-shared-screen-context.md)).
 - Action-item export with a review step before creating an external task.
 - An on-device reasoning model as a long-term alternative to the cloud cue provider, only if one matches its quality and the latency budget on the lowest supported Mac.
 
