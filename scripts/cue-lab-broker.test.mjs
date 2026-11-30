@@ -206,6 +206,40 @@ test('trusted evaluator request matches shared prompt, schema and source IDs; ar
     assert.throws(() => evaluatorRequest(bad), /protocol/);
 });
 
+test('earlier cues may list what they cited, which may have left the window', () => {
+  const cited = (sourceIds) => ({
+    ...input,
+    earlierCues: [
+      { text: 'Fictional earlier cue?', state: 'expired', sourceIds },
+    ],
+  });
+  for (const ids of [['s1'], ['gone:line-1', 's1'], ['a', 'b', 'c', 'd']])
+    assert.deepEqual(evaluatorRequest(cited(ids)).input, cited(ids));
+  assert.doesNotThrow(() =>
+    evaluatorRequest({
+      ...input,
+      earlierCues: [{ text: 'Fictional earlier cue?', state: 'expired' }],
+    }),
+  );
+  for (const ids of [
+    [],
+    ['s1', 's1'],
+    ['a', 'b', 'c', 'd', 'e'],
+    [''],
+    ['x'.repeat(161)],
+    's1',
+  ])
+    assert.throws(() => evaluatorRequest(cited(ids)), /protocol/);
+  assert.throws(
+    () =>
+      evaluatorRequest({
+        ...input,
+        earlierCues: [{ text: 'Fictional?', state: 'expired', kind: 'asked' }],
+      }),
+    /protocol/,
+  );
+});
+
 test('result holds lease through validation ack, including next evaluate in the same chunk', async () => {
   const ctx = await setup();
   try {

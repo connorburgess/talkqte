@@ -33,6 +33,7 @@ import { openAnthropicLab } from './cue-lab-anthropic.mjs';
 import { openLabProvider } from './cue-lab-provider.mjs';
 import { assertSubscriptionEnvironment } from './cue-lab-codex.mjs';
 import { CONTRACT, systemPromptFor } from './cue-lab.mjs';
+import { evaluatorRequest } from './cue-lab-broker.mjs';
 
 // Fictional inputs only; the key is a dummy that never reaches a network.
 const KEY = 'sk-ant-api-offline-fictional';
@@ -163,7 +164,7 @@ test('the app builds the same requests: the shared fixture matches this route', 
       'utf8',
     ),
   );
-  assert.equal(fixture.cases.length, 3);
+  assert.equal(fixture.cases.length, 4);
   for (const c of fixture.cases) {
     const parsed = JSON.parse(c.input);
     // The app's input string is exactly what this route would serialize.
@@ -217,6 +218,58 @@ test('the system prompt is byte-stable and carries no user name or earlier cues'
   assert.match(a, /With an existing cue, answer quiet to keep it on screen/);
 });
 
+test('session mode chooses one of two stable prompts; meeting mode never sees interview framing', () => {
+  const p = CONTRACT.prompts;
+  const meeting = buildAnthropicParams('claude-haiku-5-5', input).system[0];
+  const interview = buildAnthropicParams('claude-haiku-5-5', {
+    ...input,
+    sessionMode: 'interview',
+  }).system[0];
+  assert.equal(
+    interview.text,
+    p.liveCompact +
+      p.interviewNote +
+      p.glanceRule +
+      p.nameNote +
+      p.historyNote +
+      p.askedNote,
+  );
+  assert.equal(meeting.text, anthropicSystemPrompt());
+  assert.equal(meeting.text, anthropicSystemPrompt({ ...input }));
+  // Both variants are cached separately and neither varies by request.
+  assert.deepEqual(meeting.cache_control, { type: 'ephemeral' });
+  assert.deepEqual(interview.cache_control, { type: 'ephemeral' });
+  assert.equal(
+    interview.text,
+    anthropicSystemPrompt({
+      sessionMode: 'interview',
+      userName: 'Fictional Ines',
+    }),
+  );
+  for (const text of [meeting.text, systemPromptFor(input, { compact: true })])
+    assert.equal(/Earlier:|sessionMode is "interview"/.test(text), false);
+  assert.match(interview.text, /"Earlier: <detail>"/);
+  // The echo, false-conflict and repeat rules apply in both modes.
+  for (const text of [meeting.text, interview.text]) {
+    assert.match(
+      text,
+      /A reminder of something said earlier must cite that earlier line and the current line/,
+    );
+    assert.match(text, /Restating what the last few lines said is never a cue/);
+    assert.match(text, /a date just inside a stated deadline/);
+    assert.match(
+      text,
+      /A cue citing only sourceIds an earlier cue cited is a repeat\./,
+    );
+  }
+  // The new show wording sits directly after the existing show rule.
+  assert.ok(
+    p.liveCompact.indexOf(
+      'never write as "I" or "Am I".\nA reminder of something',
+    ) > 0,
+  );
+});
+
 // Pins the current assembled contract while preserving owner-resolution and
 // Asked state. Historical model trials do not validate this changed prompt;
 // these checks establish bytes/transport, not semantic quality.
@@ -230,7 +283,7 @@ test('live quality policy fingerprint preserves cue-state selection and anonymou
     const params = buildAnthropicParams('claude-opus-5-5', request);
     assert.equal(
       createHash('sha256').update(params.system[0].text).digest('hex'),
-      '6548173bd50ab1243eb9d298be910aeadb55f8c21c9b1776f9ed199ce8727cb7',
+      '5974e2622ba8ebe72247875c1e6a79af96c65948bca4aa816e1cc106f1dee534',
     );
     // Preserve asked identity in the real wire input, so the prompt's generic
     // ownership distinction cannot accidentally apply to an asked question.
@@ -294,6 +347,37 @@ test('fictional usefulness cases use the real live policy without adding identit
       c.decision.cue === null || c.decision.cue.split(/\s+/).length <= 10,
       c.id,
     );
+    // Meeting cases: no interview paragraph, no interview framing.
+    assert.equal(policy.includes('Earlier: <detail>'), false, c.id);
+    assert.equal(/^(Earlier|Note):/.test(c.decision.cue ?? ''), false, c.id);
+    if (c.decision.action === 'show')
+      // A reminder or conflict cites the earlier and the current line.
+      assert.ok(c.decision.sourceIds.length >= 2, c.id);
+    if (c.atSeconds) assert.equal(c.atSeconds.length, c.speech.length, c.id);
+    if (c.shown) {
+      // The final request lists the ended cue with what it cited, and the
+      // authored decision never cites only those lines.
+      const later = {
+        ...input,
+        events: input.events.slice(c.shown.afterLine),
+        earlierCues: [
+          { text: c.shown.cue, state: 'expired', sourceIds: c.shown.sourceIds },
+        ],
+      };
+      assert.equal(
+        evaluatorRequest(later).input.earlierCues[0].sourceIds.length,
+        2,
+      );
+      assert.match(
+        buildAnthropicParams('claude-haiku-5-5', later).system[0].text,
+        /A cue citing only sourceIds an earlier cue cited is a repeat/,
+      );
+      assert.equal(
+        c.decision.sourceIds.every((id) => c.shown.sourceIds.includes(id)),
+        false,
+        c.id,
+      );
+    }
   }
 });
 

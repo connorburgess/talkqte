@@ -97,17 +97,24 @@ export function anthropicSchemaFor(input) {
 }
 
 /**
- * The byte-stable system prompt for the live API route: the live evaluator
- * prompt (useful new evidence, quiet for redundant questions/brainstorming,
- * and an explicit rule for the cue-on-screen state) with the glance rule and
- * field notes always included. userName and earlierCues travel only in the
- * user message, so the system block never changes. The shared compact
- * prompt (Codex and CLI routes) is unchanged.
+ * The system prompt for the live API route: the live evaluator prompt
+ * (useful new evidence, quiet for redundant questions/brainstorming, and an
+ * explicit rule for the cue-on-screen state) with the glance rule and field
+ * notes always included. userName and earlierCues travel only in the user
+ * message. The interview paragraph is added only when the request says
+ * sessionMode "interview", so there are exactly two byte-stable variants and
+ * each is cached on its own; meeting mode never sees interview framing. The
+ * shared compact prompt (Codex and CLI routes) has no interview paragraph.
  */
-export function anthropicSystemPrompt() {
+export function anthropicSystemPrompt(input) {
   const p = CONTRACT.prompts;
   return (
-    p.liveCompact + p.glanceRule + p.nameNote + p.historyNote + p.askedNote
+    p.liveCompact +
+    (input?.sessionMode === 'interview' ? p.interviewNote : '') +
+    p.glanceRule +
+    p.nameNote +
+    p.historyNote +
+    p.askedNote
   );
 }
 
@@ -123,7 +130,7 @@ export function buildAnthropicParams(model, input) {
     system: [
       {
         type: 'text',
-        text: anthropicSystemPrompt(),
+        text: anthropicSystemPrompt(input),
         cache_control: { type: 'ephemeral' },
       },
     ],
@@ -159,8 +166,8 @@ export function worstCaseMicroUsd(model, input, contextPolicy = 'fresh-only') {
   const p = PRICE[model];
   const bytes = Buffer.byteLength(
     (contextPolicy === SELECTED_CONTEXT
-      ? selectedSystemPrompt()
-      : anthropicSystemPrompt()) +
+      ? selectedSystemPrompt(input)
+      : anthropicSystemPrompt(input)) +
       JSON.stringify(input) +
       JSON.stringify(anthropicSchemaFor(input)),
   );

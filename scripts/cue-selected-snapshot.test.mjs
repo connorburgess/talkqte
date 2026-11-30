@@ -280,6 +280,11 @@ test('shared selected-mode string domain rejects all Cc except LF/TAB, with stri
       v.earlierCues = [{ text, state: 'expired' }];
     },
     (v, text) => {
+      v.earlierCues = [
+        { text, state: 'expired', sourceIds: ['transcript:gone'] },
+      ];
+    },
+    (v, text) => {
       v.existingCue = { text, sourceIds: ['transcript:current'] };
     },
   ];

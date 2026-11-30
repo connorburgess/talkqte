@@ -467,26 +467,40 @@ pub fn set_curated_notes_model(id: &str) -> Result<ProviderPreferences, String> 
 
 const CUE_CONTRACT: &str = include_str!("../../scripts/fixtures/cue-decision.json");
 
-/// The shared live cue system prompt from `scripts/fixtures/cue-decision.json`.
+/// The shared live cue system prompt from `scripts/fixtures/cue-decision.json`
+/// for meeting mode: no interview paragraph. Never changes, so the provider
+/// can cache it.
 pub fn cue_system_prompt() -> &'static str {
     static PROMPT: OnceLock<String> = OnceLock::new();
-    PROMPT.get_or_init(|| {
-        let contract: Value = serde_json::from_str(CUE_CONTRACT).expect("the cue contract is JSON");
-        [
-            "liveCompact",
-            "glanceRule",
-            "nameNote",
-            "historyNote",
-            "askedNote",
-        ]
-        .iter()
-        .map(|name| {
-            contract["prompts"][name]
-                .as_str()
-                .expect("the cue contract has every prompt")
-        })
+    PROMPT.get_or_init(|| live_prompt(false))
+}
+
+/// The same prompt with the interview paragraph, sent only when the request
+/// says `sessionMode: "interview"`. The second stable variant, cached on its
+/// own (`anthropicSystemPrompt` in `scripts/cue-lab-anthropic-core.mjs`).
+pub fn cue_interview_system_prompt() -> &'static str {
+    static PROMPT: OnceLock<String> = OnceLock::new();
+    PROMPT.get_or_init(|| live_prompt(true))
+}
+
+fn contract_prompt(contract: &Value, name: &str) -> String {
+    contract["prompts"][name]
+        .as_str()
+        .expect("the cue contract has every prompt")
+        .to_string()
+}
+
+fn live_prompt(interview: bool) -> String {
+    let contract: Value = serde_json::from_str(CUE_CONTRACT).expect("the cue contract is JSON");
+    let mut names = vec!["liveCompact"];
+    if interview {
+        names.push("interviewNote");
+    }
+    names.extend(["glanceRule", "nameNote", "historyNote", "askedNote"]);
+    names
+        .into_iter()
+        .map(|name| contract_prompt(&contract, name))
         .collect()
-    })
 }
 
 /// Which cue is on screen, which chooses the reply schema.
@@ -608,25 +622,36 @@ pub fn reply_problem(value: &Value, request: &Request) -> bool {
     }
 }
 
-/// Only the Rust-selected note projection adds this instruction. The legacy
-/// transcript-only system prompt remains byte-identical for default Start.
+/// The system prompt for one request's input. Only the Rust-selected note
+/// projection adds the selected-notes rule, and only `sessionMode:
+/// "interview"` adds the interview paragraph, so there are four fixed
+/// variants and the meeting transcript-only one is the default.
 pub fn cue_system_prompt_for_input(input: &str) -> &'static str {
-    let selected = serde_json::from_str::<Value>(input)
-        .ok()
+    let value = serde_json::from_str::<Value>(input).ok();
+    let selected = value
+        .as_ref()
         .is_some_and(|v| v["inputContract"] == "selected-prior-context-v2");
+    let interview = value
+        .as_ref()
+        .is_some_and(|v| v["sessionMode"] == "interview");
+    let base = if interview {
+        cue_interview_system_prompt()
+    } else {
+        cue_system_prompt()
+    };
     if !selected {
-        return cue_system_prompt();
+        return base;
     }
     static SELECTED: OnceLock<String> = OnceLock::new();
-    SELECTED.get_or_init(|| {
+    static SELECTED_INTERVIEW: OnceLock<String> = OnceLock::new();
+    (if interview {
+        &SELECTED_INTERVIEW
+    } else {
+        &SELECTED
+    })
+    .get_or_init(|| {
         let contract: Value = serde_json::from_str(CUE_CONTRACT).expect("cue contract");
-        format!(
-            "{}{}",
-            cue_system_prompt(),
-            contract["prompts"]["selectedNotesRule"]
-                .as_str()
-                .expect("selected notes rule")
-        )
+        format!("{base}{}", contract_prompt(&contract, "selectedNotesRule"))
     })
 }
 
@@ -966,6 +991,74 @@ pub fn finish_no_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_mode_selects_one_of_two_stable_prompts_and_meeting_has_no_interview_framing() {
+        let contract: Value = serde_json::from_str(CUE_CONTRACT).unwrap();
+        let prompt = |name: &str| contract["prompts"][name].as_str().unwrap().to_string();
+        let meeting = r#"{"events":[{"id":"transcript:line-1","speaker":"Speaker","text":"A fictional line."}],"existingCue":null}"#;
+        let interview = r#"{"events":[{"id":"transcript:line-1","speaker":"Speaker","text":"A fictional line."}],"existingCue":null,"sessionMode":"interview"}"#;
+        assert_eq!(cue_system_prompt_for_input(meeting), cue_system_prompt());
+        assert_eq!(
+            cue_system_prompt_for_input(interview),
+            cue_interview_system_prompt()
+        );
+        // Each variant is one fixed string, so the provider caches each.
+        assert!(std::ptr::eq(
+            cue_system_prompt_for_input(meeting),
+            cue_system_prompt_for_input(meeting)
+        ));
+        assert_eq!(
+            cue_interview_system_prompt(),
+            [
+                "liveCompact",
+                "interviewNote",
+                "glanceRule",
+                "nameNote",
+                "historyNote",
+                "askedNote"
+            ]
+            .map(prompt)
+            .concat()
+        );
+        assert_eq!(
+            cue_system_prompt(),
+            [
+                "liveCompact",
+                "glanceRule",
+                "nameNote",
+                "historyNote",
+                "askedNote"
+            ]
+            .map(prompt)
+            .concat()
+        );
+        assert!(!cue_system_prompt().contains("Earlier:"));
+        assert!(!cue_system_prompt().contains("sessionMode is \"interview\""));
+        assert!(cue_interview_system_prompt().contains("\"Earlier: <detail>\""));
+        for text in [cue_system_prompt(), cue_interview_system_prompt()] {
+            assert!(
+                text.contains("A reminder of something said earlier must cite that earlier line")
+            );
+            assert!(text.contains("a date just inside a stated deadline"));
+            assert!(text.contains("A cue citing only sourceIds an earlier cue cited is a repeat."));
+        }
+        // The selected-notes projection keeps the same mode split.
+        let selected = |mode: &str| {
+            format!(
+                r#"{{"inputContract":"selected-prior-context-v2","events":[],"priorNotes":[],"existingCue":null{mode}}}"#
+            )
+        };
+        let rule = prompt("selectedNotesRule");
+        assert_eq!(
+            cue_system_prompt_for_input(&selected("")),
+            format!("{}{rule}", cue_system_prompt())
+        );
+        assert_eq!(
+            cue_system_prompt_for_input(&selected(r#","sessionMode":"interview""#)),
+            format!("{}{rule}", cue_interview_system_prompt())
+        );
+    }
 
     #[test]
     fn custom_model_id_validation_accepts_safe_ids_and_rejects_unsafe_ones() {

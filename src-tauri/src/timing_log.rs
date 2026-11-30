@@ -230,7 +230,8 @@ pub enum Event {
     /// `spoken_question` (a copied question without new cited speech),
     /// `expired_source` (its newest cited line is 18 s old), `cooldown`,
     /// `focus` (Focused and not about a focus line), `repeat` (the same cue
-    /// within two minutes), `stale` (no cited line is fresh speech) or
+    /// within two minutes), `repeat_sources` (every cited line was cited by
+    /// one earlier cue), `stale` (no cited line is fresh speech) or
     /// `stale_request` (the context changed while the model answered). No
     /// cue text.
     CueDropped {

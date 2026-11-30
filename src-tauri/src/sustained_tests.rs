@@ -17,18 +17,18 @@ impl Transport for Quiet {
     fn post(&mut self, _: &Secret, body: &[u8], _: Duration) -> Result<Reply, NoReply> {
         *self.0.lock().unwrap() += 1;
         // A quiet decision cites the newest line it was sent.
-        let sent = String::from_utf8_lossy(body);
-        let cited = sent
-            .match_indices("transcript:")
-            .filter_map(|(at, _)| {
-                let id: String = sent[at..]
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || ":-_.".contains(*c))
-                    .collect();
-                (id.len() > "transcript:".len()).then_some(id)
-            })
-            .last()
-            .unwrap_or_default();
+        // The newest event, not an earlier cue's `sourceIds`, which may have
+        // left the window.
+        let sent: Value = serde_json::from_slice(body).unwrap_or_default();
+        let input: Value =
+            serde_json::from_str(sent["messages"][0]["content"].as_str().unwrap_or("{}"))
+                .unwrap_or_default();
+        let cited = input["events"]
+            .as_array()
+            .and_then(|events| events.last())
+            .and_then(|event| event["id"].as_str())
+            .unwrap_or_default()
+            .to_string();
         // One reply in ten shows a cue, so cues are shown and dismissed too.
         let count = *self.0.lock().unwrap();
         let decision = if count.is_multiple_of(10) {

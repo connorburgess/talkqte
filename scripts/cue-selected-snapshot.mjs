@@ -126,9 +126,24 @@ function validateInput(input, contract) {
   if (Object.hasOwn(input, 'earlierCues')) {
     check(Array.isArray(input.earlierCues) && input.earlierCues.length <= 4);
     for (const earlier of input.earlierCues) {
-      check(exact(earlier, ['text', 'state']) && text(earlier.text, 240));
+      check(
+        exact(earlier, ['text', 'state'], ['sourceIds']) &&
+          text(earlier.text, 240),
+      );
       check(['resolved', 'withdrawn', 'expired'].includes(earlier.state));
       bytes += Buffer.byteLength(earlier.text);
+      // What that cue cited; it may have left the window.
+      if (Object.hasOwn(earlier, 'sourceIds')) {
+        const ids = earlier.sourceIds;
+        check(
+          Array.isArray(ids) &&
+            ids.length >= 1 &&
+            ids.length <= 4 &&
+            new Set(ids).size === ids.length &&
+            ids.every((id) => text(id, 160)),
+        );
+        for (const id of ids) bytes += Buffer.byteLength(id);
+      }
     }
   }
   if (Object.hasOwn(input, 'sessionMode')) {

@@ -176,12 +176,21 @@ export function evaluatorRequest(input) {
       Array.isArray(input.earlierCues) && input.earlierCues.length <= 4,
     );
     for (const cue of input.earlierCues) {
+      // sourceIds, when present, are what that cue cited; they may have
+      // left the window, so they need not be among this request's events.
       requireThat(
-        exact(cue, ['text', 'state']) &&
+        exact(cue, ['text', 'state'], ['sourceIds']) &&
           text(cue.text, 240) &&
-          ['resolved', 'withdrawn', 'expired'].includes(cue.state),
+          ['resolved', 'withdrawn', 'expired'].includes(cue.state) &&
+          (cue.sourceIds === undefined ||
+            (Array.isArray(cue.sourceIds) &&
+              cue.sourceIds.length >= 1 &&
+              cue.sourceIds.length <= 4 &&
+              new Set(cue.sourceIds).size === cue.sourceIds.length &&
+              cue.sourceIds.every((id) => text(id, 160)))),
       );
       bytes += Buffer.byteLength(cue.text);
+      for (const id of cue.sourceIds ?? []) bytes += Buffer.byteLength(id);
     }
   }
   requireThat(bytes <= 32768);

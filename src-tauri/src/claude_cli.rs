@@ -843,6 +843,7 @@ mod tests {
                 vec![EarlierCue {
                     text: "Who will send the flyer?".into(),
                     state: CueEnd::Resolved,
+                    source_ids: vec![],
                 }],
             )
             .unwrap();
@@ -1010,6 +1011,7 @@ mod tests {
                 vec![EarlierCue {
                     text: "Who will send the flyer?".into(),
                     state: CueEnd::Expired,
+                    source_ids: vec![],
                 }],
             )
             .unwrap();

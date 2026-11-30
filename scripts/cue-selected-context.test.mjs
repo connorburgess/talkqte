@@ -13,6 +13,7 @@ import {
   SELECTED_CONTEXT,
   SELECTED_FRAME,
   SELECTED_INPUT,
+  SELECTED_INTERVIEW_PROMPT,
   SELECTED_PROMPT,
   selectedIdentity,
   selectedSystemPrompt,
@@ -480,7 +481,20 @@ test('selected-prior-v2 preserves sessionMode:"interview" end-to-end across shar
     const meeting = input(notes);
     const interview = { ...meeting, sessionMode: 'interview' };
     const params = buildSelectedContextParams(model, interview);
-    assert.equal(params.system[0].text, selectedSystemPrompt());
+    // Interview requests get the pinned interview variant; meeting never
+    // carries the interview paragraph.
+    assert.equal(params.system[0].text, selectedSystemPrompt(interview));
+    assert.equal(
+      createHash('sha256').update(params.system[0].text).digest('hex'),
+      SELECTED_INTERVIEW_PROMPT,
+    );
+    assert.match(params.system[0].text, /"Earlier: <detail>"/);
+    assert.equal(
+      buildSelectedContextParams(model, meeting).system[0].text.includes(
+        'Earlier:',
+      ),
+      false,
+    );
     const wire = JSON.parse(params.messages[0].content);
     assert.equal(wire.sessionMode, 'interview');
     assert.equal(wire.priorNotes.length, notes ? 1 : 0);
@@ -504,7 +518,7 @@ test('selected-prior-v2 preserves sessionMode:"interview" end-to-end across shar
       });
       assert.equal(result.value.action, 'quiet');
       const sent = fake.requests.at(-1);
-      assert.equal(sent.system[0].text, selectedSystemPrompt());
+      assert.equal(sent.system[0].text, selectedSystemPrompt(current));
       const wire = JSON.parse(sent.messages[0].content);
       assert.equal(wire.sessionMode, 'interview');
       assert.deepEqual(wire, current);
