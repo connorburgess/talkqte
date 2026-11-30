@@ -73,9 +73,11 @@ const POOL_LONG_WORDS_PER_EDIT: usize = 5;
 /// number nor a negation: "the budget is 4,800" against "the budget is
 /// 4,500", or "we can't ship" against "we can ship", stays the person's.
 const POOL_SUBSTITUTION_MIN_WORDS: usize = 5;
-/// An exact copy of at least this many words may sit this far from its
-/// estimated time: nobody repeats eight words verbatim by chance, and the
-/// estimate of where a word falls in a long line drifts.
+/// An exact copy of at least this many words may be timed up to this long
+/// before the words it copies: the microphone can cut its line to start well
+/// ahead of the application line holding them, and nobody can repeat words
+/// before hearing them. Timed after them, the usual tolerance holds, since
+/// that is how a person repeating what was said would be timed.
 const POOL_EXACT_MIN_WORDS: usize = 8;
 const POOL_EXACT_TOLERANCE_MS: u64 = 8_000;
 /// Application lines starting up to this long after a microphone line can
@@ -419,6 +421,7 @@ impl EchoGuard {
                 let drift = *index as u64 * POOL_DRIFT_PER_WORD_MS;
                 let exact_long = anchor == 0
                     && mic.len() >= POOL_EXACT_MIN_WORDS
+                    && said_at < heard_at
                     && off <= POOL_EXACT_TOLERANCE_MS + drift
                     && words.len() - start >= mic.len()
                     && word_distance(mic, &words[start..start + mic.len()]) == 0;
@@ -783,9 +786,13 @@ mod tests {
             80_000,
             "the fictional freezer log needs a second signature before it goes out",
         );
+        // Timed 6 s before the words it copies: the microphone cut its line
+        // to start early. Not a repeat, which can only come after.
         let copy = "the fictional freezer log needs a second signature";
-        assert!(guard.is_echo(86_000, copy));
-        assert!(!guard.is_echo(89_000, copy));
+        assert!(guard.is_echo(74_000, copy));
+        assert!(!guard.is_echo(71_000, copy), "9 s before is too far");
+        // The same words 6 s after are how a repeat would be timed: kept.
+        assert!(!guard.is_echo(86_000, copy));
     }
 
     #[test]

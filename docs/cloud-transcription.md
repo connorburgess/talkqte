@@ -293,7 +293,7 @@ the first word and neither word is a number or a negation: a reply such as
 "The fictional budget is 4,800" after "The fictional budget is 4,500", or
 "We can't ship the fictional release" after "We can ship the fictional
 release", stays the person's. An exact copy of eight words or more may sit up
-to 8 seconds from its estimated time. Replies such as "I don't know", "yes I
+to 8 seconds before its estimated time (a copy cut to start early; a person repeating words can only be timed after them). Replies such as "I don't know", "yes I
 agree" or "Yes, the budget is 4,500." are kept. Text alone cannot tell an echo from the person repeating the exact
 words at the same moment; such a line is marked, not deleted, and **It was
 me** keeps it. When the microphone line arrives
