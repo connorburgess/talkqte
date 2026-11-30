@@ -369,6 +369,7 @@ fn sample_lab_clock(state: &Mutex<Runtime>) -> Option<lab_evaluator::ClockSample
 
 // Emit while holding the state lock, preserving revision order across commands/ticks.
 fn publish(app: &tauri::AppHandle, runtime: &mut Runtime) {
+    runtime.engine.sync_audio_approved();
     let _ = app.emit_to("main", "session:changed", &runtime.engine.state);
     let cue_state = runtime.cue_snapshot();
     let emitted = app.emit_to("cue", "cue:changed", &cue_state).is_ok();
@@ -2530,6 +2531,18 @@ mod application_source {
 /// then the session ends. Also cancels model loading before capture exists.
 #[tauri::command]
 async fn stop_live_session(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    // Nothing in the dock ends a session; only the notebook may.
+    if window.label() != "main" {
+        return Err("End the live session from the notebook.".into());
+    }
+    end_live_session(app, state).await
+}
+
+async fn end_live_session(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
@@ -2565,28 +2578,11 @@ pub(crate) async fn stop_and_save_live_session(app: tauri::AppHandle) -> Result<
         .map_err(|_| "Could not finish the live session.".into())
 }
 
-/// The menu bar's Stop: ends a running session as the notebook's Stop does.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn stop_live_from_menu(app: &tauri::AppHandle) {
-    let live = {
-        let state = app.state::<AppState>();
-        let Ok(mut runtime) = state.0.lock() else {
-            return;
-        };
-        let live = runtime.take_live_for_stop();
-        publish(app, &mut runtime);
-        live
-    };
-    if let Some(live) = live {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || finish_live(&app, live, true));
-    }
-}
-
 /// Stop microphone during a live session stops the whole session, so the
 /// notebook never shows a live session with nothing listening.
 #[tauri::command]
 async fn stop_microphone(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     microphone: tauri::State<'_, microphone::Controller>,
@@ -2598,7 +2594,11 @@ async fn stop_microphone(
         .live_start
         .cancel();
     if state.0.lock().is_ok_and(|runtime| runtime.live.is_some()) {
-        stop_live_session(app, state).await
+        // The dock may stop a microphone check, never a live session.
+        if window.label() != "main" {
+            return Err("End the live session from the notebook.".into());
+        }
+        end_live_session(app, state).await
     } else {
         microphone::stop_microphone(app, microphone.inner().clone()).await
     }
@@ -2939,10 +2939,20 @@ pub fn run() {
                     let keep = app
                         .try_state::<settings::Store>()
                         .is_some_and(|store| store.saved().keep_running_in_menu_bar);
-                    match menu_bar::on_close(keep, menu_bar::has_item(app)) {
+                    // A meeting in progress outlives its notebook window.
+                    let live = app
+                        .state::<AppState>()
+                        .0
+                        .lock()
+                        .is_ok_and(|runtime| runtime.live_session_open());
+                    match menu_bar::on_close(keep, menu_bar::has_item(app), live) {
                         menu_bar::Close::Hide => {
                             api.prevent_close();
                             menu_bar::hide_notebook(app);
+                        }
+                        menu_bar::Close::Minimize => {
+                            api.prevent_close();
+                            let _ = window.minimize();
                         }
                         menu_bar::Close::Quit => app.exit(0),
                     }

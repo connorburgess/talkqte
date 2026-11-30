@@ -89,6 +89,7 @@ test('Stop remains reachable in Settings while a note command is pending; acknow
     .toBe(true);
   await page.evaluate(() => window.captureTest.holdDrain());
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(mic(page).getByRole('status')).toHaveText('Stopping…');
   await expect(stop(page)).toBeEnabled();
   expect(await page.evaluate(() => window.captureTest.targets)).toHaveLength(1);
@@ -134,6 +135,7 @@ test('a stale Stop rejects a replacement operation and refreshes without automat
   );
   await page.evaluate(() => window.captureTest.holdStop());
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   const freshTarget = { operation: 'b'.repeat(64), microphone: '7' };
   await page.evaluate(
     (stopTarget) => window.captureTest.send({ stopTarget }),
@@ -148,6 +150,7 @@ test('a stale Stop rejects a replacement operation and refreshes without automat
     oldTarget,
   ]);
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   expect(await page.evaluate(() => window.captureTest.targets)).toEqual([
     oldTarget,
     freshTarget,
@@ -229,6 +232,7 @@ test('Stop bypasses the still-pending Start during microphone permission, withou
   await expect(page.getByRole('button', { name: 'Pause cues' })).toBeDisabled();
   await expect(stop(page)).toBeEnabled();
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(mic(page)).toHaveCount(0);
   await expect(cancel(page)).toHaveCount(0);
   await page.evaluate(() => window.captureTest.releasePermission());
@@ -248,6 +252,7 @@ test('missing capture status offers recovery without an unscoped Stop fallback',
   await page.getByRole('button', { name: 'Refresh capture status' }).click();
   await expect(stop(page)).toBeEnabled();
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   const calls = await page.evaluate(() => window.microphoneTest.calls);
   expect(calls).toContain('stop_capture');
   expect(calls).not.toContain('stop_live_session');

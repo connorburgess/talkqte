@@ -127,6 +127,10 @@ pub(super) struct State {
     lab: Option<std::sync::Arc<dyn crate::cue_evaluator::EvaluationLifecycle>>,
     lab_terminal: bool,
     shown_request: Option<(String, u64, u64)>,
+    /// The transcription consent this session's review gave. It outlives the
+    /// cue grant: turning cues off, a cue provider failure or a scope change
+    /// stops lines going to the cue provider, never the session's audio.
+    audio: Option<permission::AudioConsent>,
 }
 
 struct Pending {
@@ -191,6 +195,7 @@ impl Engine {
             lab: None,
             lab_terminal: false,
             shown_request: None,
+            audio: None,
         });
         engine
     }

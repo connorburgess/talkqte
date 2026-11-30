@@ -664,3 +664,9 @@
     align-items: stretch;
   }
 }
+/* Said once, plainly, when the session stopped and saved itself. */
+.history-ended-automatically {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}

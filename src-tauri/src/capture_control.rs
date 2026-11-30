@@ -62,7 +62,9 @@ pub(crate) async fn stop_capture(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     target: StopTarget,
+    save: Option<bool>,
 ) -> Result<(), Error> {
+    // Only the notebook ends a session by hand; the dock has no Stop.
     if window.label() != "main" {
         return Err(Error::Unavailable);
     }
@@ -81,7 +83,9 @@ pub(crate) async fn stop_capture(
         let requested = crate::microphone::stop_exact(&app, controller, plan.microphone);
         if let Some(mut live) = plan.live {
             live.microphone = None; // This request already attempted its release.
-            crate::finish_live(&app, live, true);
+                                    // The notebook's confirmed End and save keeps the meeting
+                                    // whatever the after-session setting says.
+            crate::finish_live_with(&app, live, true, save == Some(true));
         }
         requested.map_err(|_| Error::Unavailable)
     })
