@@ -40,6 +40,9 @@ const VENDORED_NOTICES = {
   'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],
   // A copy of spin's lazy initialiser (Windows and Linux builds only).
   'tracing-core': ['src/spin/LICENSE'],
+  // The protocol definitions generated into code for the Linux dialog's
+  // portal backend (Linux builds only).
+  'wayland-protocols': ['protocols/COPYING'],
   ring: [
     'src/polyfill/once_cell/LICENSE-APACHE',
     'src/polyfill/once_cell/LICENSE-MIT',
