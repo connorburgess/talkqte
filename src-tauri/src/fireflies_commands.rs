@@ -1,7 +1,9 @@
-//! Main-window-only Fireflies setup and metadata IPC. No record bodies or model grants.
+//! Main-window-only Fireflies setup, metadata and explicit summary-read IPC.
+//! A body read returns one selected record's bounded stored summary to main only;
+//! it is never emitted as an event, logged, or granted to a cue provider.
 use crate::{
     fireflies::{DateWindow, Selection},
-    fireflies_host::{self, Error, Host, Listing, Status},
+    fireflies_host::{self, BodyRead, BodyReadRequest, Error, Host, Listing, Status},
     integration_catalog::Scope,
 };
 use serde::Serialize;
@@ -181,6 +183,21 @@ pub(crate) fn fireflies_catalog_list(
         .list(&scope, offset, limit, snapshot)
         .map_err(message)
 }
+/// Explicit, person-confirmed read of one retained record's stored summary.
+/// Local archive only: no network, credential or revision change. Errors are
+/// the fixed host messages and never contain record text.
+#[tauri::command]
+pub(crate) async fn fireflies_body_read(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Controller>,
+    request: BodyReadRequest,
+) -> Result<BodyRead, String> {
+    main_only(&window)?;
+    let host = host(&state)?;
+    tauri::async_runtime::spawn_blocking(move || host.read_body(request).map_err(message))
+        .await
+        .map_err(|_| message(Error::Unavailable))?
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +231,7 @@ mod tests {
             status: None,
             error: None,
             retry_not_before_ms: 0,
+            body_read_fence: 0,
         };
         let receipt = catalog_changed(&status);
         assert_eq!(receipt.lifetime, status.lifetime);

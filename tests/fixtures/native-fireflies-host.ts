@@ -4,6 +4,8 @@
 import { emit } from '@tauri-apps/api/event';
 import type {
   CatalogScope,
+  FirefliesBodyRead,
+  FirefliesBodyReadRequest,
   FirefliesCatalogListing,
   FirefliesCatalogMetadata,
   FirefliesDateWindow,
@@ -25,7 +27,8 @@ type HoldableFirefliesCommand =
   | 'fireflies_set_auto_sync'
   | 'fireflies_sync_now'
   | 'fireflies_pause_sync'
-  | 'fireflies_disconnect';
+  | 'fireflies_disconnect'
+  | 'fireflies_body_read';
 
 declare global {
   interface Window {
@@ -42,6 +45,10 @@ declare global {
         payload: FirefliesVersionReceipt | null,
       ) => Promise<void>;
       rotateLifetime: (nextLifetime?: string) => string;
+      /** Simulates Settings Stop / Disconnect from another view. */
+      stop: () => Promise<void>;
+      disconnect: () => Promise<void>;
+      failNextBodyRead: (message: string) => void;
     };
   }
 }
@@ -122,6 +129,7 @@ let status: FirefliesHostStatus =
         status: null,
         error: 'credentialStore',
         retryNotBeforeMs: 0,
+        bodyReadFence: 0,
       }
     : mode === 'fresh'
       ? {
@@ -137,6 +145,7 @@ let status: FirefliesHostStatus =
           status: null,
           error: null,
           retryNotBeforeMs: 0,
+          bodyReadFence: 0,
         }
       : {
           lifetime,
@@ -164,6 +173,7 @@ let status: FirefliesHostStatus =
           },
           error: null,
           retryNotBeforeMs: 0,
+          bodyReadFence: 0,
         };
 
 function scopeString(
@@ -179,6 +189,35 @@ function scopeString(
       ? 'allAvailableCreationDates'
       : 'last30CreationDays';
   return `${sel}:${win}`;
+}
+
+let nextBodyReadFailure: string | null = null;
+
+function stopStatus() {
+  revision += 1;
+  status = {
+    ...status,
+    lifetime,
+    revision,
+    bodyReadFence: revision,
+    autoSyncOptIn: false,
+    status: status.status ? { ...status.status, state: 'paused' } : null,
+  };
+}
+
+function disconnectStatus() {
+  revision += 1;
+  status = {
+    ...status,
+    lifetime,
+    revision,
+    bodyReadFence: revision,
+    keyState: 'notSet',
+    credentialVerified: false,
+    autoSyncOptIn: false,
+    // Local scope & retainedCount remain readable after disconnect!
+    status: status.status ? { ...status.status, state: 'disconnected' } : null,
+  };
 }
 
 const tauri = (
@@ -222,6 +261,7 @@ if (tauri) {
           ...status,
           lifetime,
           revision,
+          bodyReadFence: revision,
           keyState: 'saved',
           credentialVerified: true,
           scope: nextScope,
@@ -274,14 +314,7 @@ if (tauri) {
         return captured;
       }
       case 'fireflies_pause_sync': {
-        revision += 1;
-        status = {
-          ...status,
-          lifetime,
-          revision,
-          autoSyncOptIn: false,
-          status: status.status ? { ...status.status, state: 'paused' } : null,
-        };
+        stopStatus();
         const captured = await deliver(cmd, status);
         await emit('fireflies:status_changed', captured);
         return captured;
@@ -306,19 +339,7 @@ if (tauri) {
         return captured;
       }
       case 'fireflies_disconnect': {
-        revision += 1;
-        status = {
-          ...status,
-          lifetime,
-          revision,
-          keyState: 'notSet',
-          credentialVerified: false,
-          autoSyncOptIn: false,
-          // Local scope & retainedCount remain readable after disconnect!
-          status: status.status
-            ? { ...status.status, state: 'disconnected' }
-            : null,
-        };
+        disconnectStatus();
         const captured = await deliver(cmd, status);
         await emit('fireflies:status_changed', captured);
         return captured;
@@ -355,6 +376,65 @@ if (tauri) {
           entries: entries.slice(offset, offset + limit),
         };
         return deliver(cmd, listing);
+      }
+      case 'fireflies_body_read': {
+        const request = args.request as FirefliesBodyReadRequest;
+        const failure = nextBodyReadFailure;
+        nextBodyReadFailure = null;
+        // Mirrors the native checks: lifetime, fence, scope, record, revision.
+        const fence = status.bodyReadFence ?? 0;
+        if (
+          request.lifetime !== lifetime ||
+          request.afterRevision > revision ||
+          request.afterRevision < fence
+        ) {
+          throw new Error('The Fireflies operation was stopped.');
+        }
+        if (JSON.stringify(request.scope) !== JSON.stringify(status.scope)) {
+          throw new Error(
+            'The Fireflies account or acquisition scope changed. Connect with the intended key and scope.',
+          );
+        }
+        if (failure) throw new Error(failure);
+        const index = entries.findIndex((e) => e.sourceId === request.sourceId);
+        if (index < 0) {
+          throw new Error(
+            'This meeting is no longer in the local Fireflies archive. Refresh the list.',
+          );
+        }
+        const entry = entries[index];
+        if (entry.revision !== request.entryRevision) {
+          throw new Error('The archive changed. Restart the listing.');
+        }
+        const truncated = index === 1;
+        const read: FirefliesBodyRead = {
+          lifetime,
+          revision,
+          sourceId: entry.sourceId,
+          entryRevision: entry.revision,
+          localSummaryRevision: entry.localSummaryRevision,
+          part: 'summary',
+          maxChars: 20000,
+          providerSummaryStored: true,
+          localSummary: entry.hasLocalSummary
+            ? 'Fictional local edit: repaint the harbor walkway after the spring tide.'
+            : null,
+          sections: [
+            {
+              key: 'overview',
+              text: `Fictional overview ${index + 1}: the harbor walkway repaint moves to spring.`,
+            },
+            {
+              key: 'action_items',
+              text: 'Fictional: Lena drafts the signage brief.',
+            },
+            { key: 'keywords', text: 'harbor walkway\nsignage' },
+          ],
+          returnedChars: truncated ? 20000 : 160,
+          storedChars: truncated ? 26400 : 160,
+          truncated,
+        };
+        return deliver(cmd, read);
       }
       default:
         throw new Error(`Unsupported command: ${cmd}`);
@@ -397,7 +477,18 @@ window.firefliesHostTest = {
     lifetimeCounter += 1;
     lifetime = nextLifetime ?? String(lifetimeCounter).repeat(64).slice(0, 64);
     revision = 1;
-    status = { ...status, lifetime, revision };
+    status = { ...status, lifetime, revision, bodyReadFence: 0 };
     return lifetime;
+  },
+  stop: async () => {
+    stopStatus();
+    await emit('fireflies:status_changed', structuredClone(status));
+  },
+  disconnect: async () => {
+    disconnectStatus();
+    await emit('fireflies:status_changed', structuredClone(status));
+  },
+  failNextBodyRead: (message: string) => {
+    nextBodyReadFailure = message;
   },
 };
