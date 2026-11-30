@@ -59,10 +59,19 @@ pub const POOL_MIN_WORDS: usize = 4;
 const POOL_MAX_WORDS: usize = 80;
 /// One word in this many may differ between the microphone line and the
 /// stretch of application words it copies: none in a line of up to seven
-/// words, one in eight to fifteen. A reply that adds or drops even a word,
+/// words, one in eight or nine. A reply that adds or drops even a word,
 /// such as "Yes, the budget is 4,500." after "the budget is 4,500", stays
 /// the person's.
 const POOL_WORDS_PER_EDIT: usize = 8;
+/// From this many words, one word in [`POOL_LONG_WORDS_PER_EDIT`] may differ:
+/// the copy through the speakers is recognized less well than the original,
+/// and nobody repeats ten words of what was just said by chance.
+const POOL_LONG_WORDS: usize = 10;
+const POOL_LONG_WORDS_PER_EDIT: usize = 5;
+/// Application lines starting up to this long after a microphone line can
+/// hold its words: the microphone's copy can be cut to start several
+/// seconds before the application line holding the same words.
+pub const POOL_AFTER_MS: u64 = 6_000;
 /// Application lines starting this long before a microphone line can hold
 /// its words: a turn runs up to about eight seconds.
 pub const POOL_BEFORE_MS: u64 = 12_000;
@@ -345,7 +354,7 @@ impl EchoGuard {
     /// streams cut that speech into lines.
     ///
     /// The application lines starting from [`POOL_BEFORE_MS`] before to
-    /// [`ECHO_WINDOW_MS`] after the microphone line are run together. The
+    /// [`POOL_AFTER_MS`] after the microphone line are run together. The
     /// stretch must start with the line's first word (or, in a line of eight
     /// words or more, its second, which counts as one difference); its
     /// estimated time must be close to the line's
@@ -353,7 +362,8 @@ impl EchoGuard {
     /// words, [`ECHO_WINDOW_MS`] otherwise, widening by
     /// [`POOL_DRIFT_PER_WORD_MS`] per word into its line); and the word-level
     /// edit distance between the two must be at most one per
-    /// [`POOL_WORDS_PER_EDIT`] words. Words count as equal when equal or, at
+    /// [`POOL_WORDS_PER_EDIT`] words ([`POOL_LONG_WORDS_PER_EDIT`] from
+    /// [`POOL_LONG_WORDS`] words). Words count as equal when equal or, at
     /// four letters or more, one letter apart (two at eight or more).
     fn pooled_echo(&self, at_ms: u64, mic: &[String]) -> bool {
         #[cfg(test)]
@@ -368,7 +378,7 @@ impl EchoGuard {
             .recent
             .iter()
             .filter(|(at, _)| {
-                *at + POOL_BEFORE_MS >= at_ms && *at <= at_ms.saturating_add(ECHO_WINDOW_MS)
+                *at + POOL_BEFORE_MS >= at_ms && *at <= at_ms.saturating_add(POOL_AFTER_MS)
             })
             .flat_map(|(at, heard)| {
                 heard
@@ -377,7 +387,11 @@ impl EchoGuard {
                     .map(move |(index, word)| (word, *at, index))
             })
             .collect();
-        let allowed = mic.len() / POOL_WORDS_PER_EDIT;
+        let allowed = if mic.len() >= POOL_LONG_WORDS {
+            mic.len() / POOL_LONG_WORDS_PER_EDIT
+        } else {
+            mic.len() / POOL_WORDS_PER_EDIT
+        };
         let tolerance = if mic.len() < ECHO_MIN_WORDS {
             POOL_SHORT_TOLERANCE_MS
         } else {
@@ -666,6 +680,28 @@ mod tests {
         assert!(!guard.is_echo(5_000, "the fictional depot inventory"));
         // Three words are left to the one-line rules, whatever they copy.
         assert!(!guard.is_echo(21_400, "is due at"));
+    }
+
+    #[test]
+    fn a_copy_cut_to_start_well_before_the_application_line_holding_its_end_is_found() {
+        // The microphone cut one line across two application lines; the
+        // second starts 5.4 s after the microphone line.
+        let mut guard = EchoGuard::default();
+        guard.heard_application(
+            25_000,
+            "The fictional scanners came late from the supplier again this month",
+        );
+        guard.heard_application(32_500, "so the night shift starts on aisle four tomorrow");
+        assert!(guard.is_echo(
+            27_100,
+            "supplier again this month so the night shift starts on"
+        ));
+        // Ten words or more may differ by one in five: a copy recognized
+        // less well through the speakers is still found.
+        assert!(guard.is_echo(
+            27_100,
+            "supplier again this month so a night shift starts in"
+        ));
     }
 
     #[test]

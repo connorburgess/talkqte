@@ -252,6 +252,16 @@ approval therefore never covers a source it did not name. With the person's
 key a joining application must spend the session's budget; without it the
 application is refused rather than given a fresh cap.
 
+**Line times.** Lines are timed by when their audio was captured. The
+microphone counts captured samples from the moment capture began, which the
+session runner now takes from the capture start itself rather than from when
+it attached: a runner held up behind the session lock or a dialog used to date
+every microphone line late by that wait, for the whole session, while
+application audio, anchored to the wall clock, stayed on time. Application
+audio anchors the end of all audio its tap has accounted for, dropped audio
+included, to the wall clock, so audio kept through a stall is not dated late
+by the stretch dropped after it.
+
 **Both sides of a call.** In a session with both sources, microphone lines are
 labelled **You**. Remote lines from the application or system audio are
 labelled **Speaker 1**, **Speaker 2**, etc. when Deepgram returns diarized
@@ -268,13 +278,15 @@ least six words, shorter line at least 70% of the longer, and longest common
 word run at least 85% of the longer line), when it is a 1-2 word exact
 normalized match or a short-phrase character-bigram match within 1.5 seconds,
 or, for a line of 4 to 80 words, when it is a contiguous copy of a stretch of
-the application lines from 12 seconds before to 4 seconds after it, run
-together. The two streams cut the same speech into lines at different places,
+the application lines from 12 seconds before to 6 seconds after it, run
+together (a copy can be cut to start several seconds before the application
+line that holds its end). The two streams cut the same speech into lines at different places,
 so a copy rarely matches one application line. That pooled match must start
 at the line's first word (or its second, in a line of eight words or more,
 which counts as one difference), sit close in time (1.5 seconds for a line
 under six words, 4 seconds otherwise, estimating each word at 350 ms into its
-line), and differ by no more than one word in eight; words count as equal
+line), and differ by no more than one word in eight (one in five from ten
+words, since the copy through the speakers is recognized less well); words count as equal
 when equal or, at four letters or more, one letter apart. So a line of up to
 seven words must be a word-for-word copy, and replies such as "I don't know",
 "yes I agree", "Yes, the budget is 4,500." or a phrase with one word changed

@@ -1703,7 +1703,7 @@ impl Engine {
             // a pooled turn after it, may be a copy whose original has only
             // now arrived: compared with this line alone, and with the
             // recent application words run together.
-            let near = line.at_ms.saturating_add(sources::ECHO_WINDOW_MS) >= app_at_ms
+            let near = line.at_ms.saturating_add(sources::POOL_AFTER_MS) >= app_at_ms
                 && line.at_ms <= app_at_ms.saturating_add(sources::POOL_BEFORE_MS);
             if line.speaker == YOU
                 && line.speaker_id.is_none()

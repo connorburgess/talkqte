@@ -2203,7 +2203,7 @@ pub(crate) async fn start_live_session_now(
                     runtime.reserve_live_microphone(&start_guard, session, generation)
                 })
         });
-        let on_tap: microphone::OnTap = Box::new(move |generation, chunker| {
+        let on_tap: microphone::OnTap = Box::new(move |generation, chunker, captured_at| {
             // The cloud stream takes short fixed chunks.
             let approval_app = handle.clone();
             let failure_app = handle.clone();
@@ -2220,79 +2220,82 @@ pub(crate) async fn start_live_session_now(
                 result
             };
             // Attach the runner only to the session that asked for it.
-            let kept =
-                handle
-                    .state::<AppState>()
-                    .0
-                    .lock()
-                    .is_ok_and(|mut runtime| {
-                        runtime.sync();
-                        let engine = &runtime.engine;
-                        if !(engine.state.live
-                            && engine.session() == session
-                            && engine.state.status == engine::Status::Running)
-                        {
-                            return false;
-                        }
-                        // Line times count from when capture began on the session clock.
-                        let started_at = engine.state.elapsed_ms;
-                        let Some(live) = runtime
-                            .live
-                            .as_mut()
-                            .filter(|live| live.session == session && live.runner.is_none())
-                        else {
-                            return false;
-                        };
-                        live.microphone = Some(generation);
-                        live.runner =
-                            Some(live::LiveSession::start_cloud(
-                                chunker,
-                                session,
-                                started_at,
-                                transcription::cloud::CloudFeed::new(
-                                    session,
-                                    2,
-                                    opener,
-                                    move || {
-                                        approval_app.state::<AppState>().0.lock().ok().and_then(
-                                            |runtime| runtime.engine.audio_approval(session),
-                                        )
-                                    },
-                                    sink,
-                                )
-                                .stop_sending_when(move || {
-                                    keep_app.state::<AppState>().0.lock().map_or(
-                                        Some(transcription::cloud::SttFailure::Withdrawn),
-                                        |runtime| {
-                                            transcription::cloud::withdrawal(
-                                                runtime.engine.audio_withdrawal(session),
-                                            )
-                                        },
+            let kept = handle
+                .state::<AppState>()
+                .0
+                .lock()
+                .is_ok_and(|mut runtime| {
+                    runtime.sync();
+                    let engine = &runtime.engine;
+                    if !(engine.state.live
+                        && engine.session() == session
+                        && engine.state.status == engine::Status::Running)
+                    {
+                        return false;
+                    }
+                    // Line times count captured samples from when capture
+                    // began, not from now: this may run long after, behind
+                    // the session lock, while the tap keeps capturing.
+                    let started_at = live::capture_origin_ms(engine.state.elapsed_ms, captured_at);
+                    let Some(live) = runtime
+                        .live
+                        .as_mut()
+                        .filter(|live| live.session == session && live.runner.is_none())
+                    else {
+                        return false;
+                    };
+                    live.microphone = Some(generation);
+                    live.runner = Some(live::LiveSession::start_cloud(
+                        chunker,
+                        session,
+                        started_at,
+                        transcription::cloud::CloudFeed::new(
+                            session,
+                            2,
+                            opener,
+                            move || {
+                                approval_app
+                                    .state::<AppState>()
+                                    .0
+                                    .lock()
+                                    .ok()
+                                    .and_then(|runtime| runtime.engine.audio_approval(session))
+                            },
+                            sink,
+                        )
+                        .stop_sending_when(move || {
+                            keep_app.state::<AppState>().0.lock().map_or(
+                                Some(transcription::cloud::SttFailure::Withdrawn),
+                                |runtime| {
+                                    transcription::cloud::withdrawal(
+                                        runtime.engine.audio_withdrawal(session),
                                     )
-                                })
-                                .on_dropped(move || {
-                                    let state = dropped_app.state::<AppState>();
-                                    if let Ok(mut runtime) = state.0.lock() {
-                                        runtime.engine.cloud_transcription_dropped(session);
-                                        publish(&dropped_app, &mut runtime);
-                                    };
-                                })
-                                .on_failure(move |failure| {
-                                    stop_after_cloud_failure(&failure_app, session, failure)
-                                })
-                                .on_reconnect(move |lost_ms| {
-                                    let state = reconnect_app.state::<AppState>();
-                                    if let Ok(mut runtime) = state.0.lock() {
-                                        runtime
-                                            .engine
-                                            .cloud_transcription_reconnected(session, lost_ms);
-                                        publish(&reconnect_app, &mut runtime);
-                                    };
-                                })
-                                .with_reopener(reopener),
-                            ));
-                        true
-                    });
+                                },
+                            )
+                        })
+                        .on_dropped(move || {
+                            let state = dropped_app.state::<AppState>();
+                            if let Ok(mut runtime) = state.0.lock() {
+                                runtime.engine.cloud_transcription_dropped(session);
+                                publish(&dropped_app, &mut runtime);
+                            };
+                        })
+                        .on_failure(move |failure| {
+                            stop_after_cloud_failure(&failure_app, session, failure)
+                        })
+                        .on_reconnect(move |lost_ms| {
+                            let state = reconnect_app.state::<AppState>();
+                            if let Ok(mut runtime) = state.0.lock() {
+                                runtime
+                                    .engine
+                                    .cloud_transcription_reconnected(session, lost_ms);
+                                publish(&reconnect_app, &mut runtime);
+                            };
+                        })
+                        .with_reopener(reopener),
+                    ));
+                    true
+                });
             if !kept {
                 microphone::stop_blocking(&handle, stopper, generation);
             }
