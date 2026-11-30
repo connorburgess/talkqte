@@ -101,9 +101,13 @@ fn with_the_option_off_the_request_is_the_fresh_slice_byte_for_byte() {
             "{}",
             case["id"]
         );
-        // Small talk only: the option on adds nothing at all.
+        // Small talk only: the option on adds no lines, only the field
+        // that chooses its prompt.
         if case["id"] == "small-talk-adds-nothing" {
-            assert_eq!(input(&seeded(listed(), case)), off);
+            assert_eq!(
+                input(&seeded(listed(), case)),
+                format!("{},\"runningList\":true}}", &off[..off.len() - 1])
+            );
         }
     }
 }

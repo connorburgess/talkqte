@@ -164,7 +164,7 @@ test('the app builds the same requests: the shared fixture matches this route', 
       'utf8',
     ),
   );
-  assert.equal(fixture.cases.length, 4);
+  assert.equal(fixture.cases.length, 5);
   for (const c of fixture.cases) {
     const parsed = JSON.parse(c.input);
     // The app's input string is exactly what this route would serialize.
@@ -218,7 +218,37 @@ test('the system prompt is byte-stable and carries no user name or earlier cues'
   assert.match(a, /With an existing cue, answer quiet to keep it on screen/);
 });
 
-test('session mode chooses one of two stable prompts; meeting mode never sees interview framing', () => {
+test('two explicit fields choose four fixed prompts; without them the meeting prompt is unchanged', () => {
+  const p = CONTRACT.prompts;
+  assert.equal(p.liveCompact.split(p.reminderRule).length, 2);
+  const texts = [];
+  for (const sessionMode of [undefined, 'interview'])
+    for (const runningList of [undefined, true]) {
+      const request = {
+        ...input,
+        ...(sessionMode ? { sessionMode } : {}),
+        ...(runningList ? { runningList } : {}),
+      };
+      const text = anthropicSystemPrompt(request);
+      assert.equal(
+        buildAnthropicParams('claude-haiku-5-5', request).system[0].text,
+        text,
+      );
+      assert.equal(text.includes(p.runningListReminderRule), !!runningList);
+      assert.equal(text.includes(p.reminderRule), !runningList);
+      assert.equal(text.includes(p.interviewNote), !!sessionMode);
+      texts.push(text);
+    }
+  assert.equal(new Set(texts).size, 4);
+  assert.equal(texts[0], anthropicSystemPrompt());
+  // Only the exact value counts.
+  assert.equal(
+    anthropicSystemPrompt({ ...input, runningList: 'yes' }),
+    texts[0],
+  );
+});
+
+test('session mode chooses the interview variant; meeting mode never sees interview framing', () => {
   const p = CONTRACT.prompts;
   const meeting = buildAnthropicParams('claude-haiku-5-5', input).system[0];
   const interview = buildAnthropicParams('claude-haiku-5-5', {

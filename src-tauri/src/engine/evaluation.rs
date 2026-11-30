@@ -583,6 +583,7 @@ impl Engine {
             )?
             .with_session_mode(self.state.session_mode)?
             .with_listener(self.state.user_name.clone(), state.earlier.clone())
+            .map(|request| request.with_running_list(permission.processor.running_list))
         };
         let mut request = make_request(sources)?;
         if self.is_own_key() {

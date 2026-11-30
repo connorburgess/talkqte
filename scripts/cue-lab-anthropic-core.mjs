@@ -101,15 +101,22 @@ export function anthropicSchemaFor(input) {
  * (useful new evidence, quiet for redundant questions/brainstorming, and an
  * explicit rule for the cue-on-screen state) with the glance rule and field
  * notes always included. userName and earlierCues travel only in the user
- * message. The interview paragraph is added only when the request says
- * sessionMode "interview", so there are exactly two byte-stable variants and
- * each is cached on its own; meeting mode never sees interview framing. The
- * shared compact prompt (Codex and CLI routes) has no interview paragraph.
+ * message. Two explicit request fields choose among four byte-stable
+ * variants, each cached on its own: sessionMode "interview" adds the
+ * interview paragraph (meeting mode never sees interview framing), and
+ * runningList true, sent only with the optional running list on, uses the
+ * stricter reminder rule, which needs an earlier moment to join. Without
+ * either field the prompt is the meeting prompt, unchanged. The shared
+ * compact prompt (Codex and CLI routes) has neither.
  */
 export function anthropicSystemPrompt(input) {
   const p = CONTRACT.prompts;
+  const live =
+    input?.runningList === true
+      ? p.liveCompact.replace(p.reminderRule, p.runningListReminderRule)
+      : p.liveCompact;
   return (
-    p.liveCompact +
+    live +
     (input?.sessionMode === 'interview' ? p.interviewNote : '') +
     p.glanceRule +
     p.nameNote +

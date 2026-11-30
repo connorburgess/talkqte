@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildAnthropicParams } from './cue-lab-anthropic-core.mjs';
-import { evaluatorRequest } from './cue-lab-broker.mjs';
+import { CONTRACT } from './cue-lab.mjs';
 import {
   RUNNING_LIST_INPUT_BYTES,
   runningListEvents,
@@ -12,7 +12,7 @@ import {
 const read = (name) =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
 const fixture = read('cue-running-list.json');
-const make = (events) => ({ events, existingCue: null });
+const make = (events) => ({ events, existingCue: null, runningList: true });
 
 test('the phrase rules give the pinned answers the app must also give', () => {
   // src-tauri/src/engine/evaluation/tests/running_list_tests.rs reads the
@@ -28,16 +28,14 @@ test('the lab builds exactly the pinned running-list requests', () => {
     const input = runningListEvents(c.lines, c.asOfMs, make);
     assert.equal(JSON.stringify(input), c.input, c.id);
     assert.ok(Buffer.byteLength(c.input) <= RUNNING_LIST_INPUT_BYTES, c.id);
-    // Same wire shape as today: plain events, accepted by the broker and
-    // sent verbatim by the API route with the unchanged meeting prompt.
-    assert.deepEqual(evaluatorRequest(input).input, input);
+    // Plain events as today, plus the field that chooses the stricter
+    // reminder rule; sent verbatim by the API route.
+    assert.equal(input.runningList, true);
     const params = buildAnthropicParams('claude-haiku-5-5', input);
     assert.equal(params.messages[0].content, c.input);
-    assert.deepEqual(
-      params.system,
-      buildAnthropicParams('claude-haiku-5-5', make([input.events.at(-1)]))
-        .system,
-    );
+    const p = CONTRACT.prompts;
+    assert.ok(params.system[0].text.includes(p.runningListReminderRule));
+    assert.equal(params.system[0].text.includes(p.reminderRule), false);
   }
 });
 

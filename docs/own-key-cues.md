@@ -99,8 +99,8 @@ the next live session; it cannot change during one.
 
 **Off (today's request):** the transcript part of each request is the fresh
 slice, the last six lines under 18 seconds old, plus any lines the cue on screen
-cites. With the option off the request bytes are unchanged; the shared request
-fixture and an engine test pin them.
+cites. With the option off the request bytes and the system prompt are
+unchanged; the shared request fixture and engine and prompt tests pin them.
 
 **On:** each request also carries up to 8 older lines from the same session
 that state a date, a commitment, a decision or a numeric constraint. Fixed word
@@ -114,11 +114,18 @@ rules in the app pick them, the same rules the lab measured
 - Only lines inside the approved speech scope are eligible: nothing from before
   the approval or an earlier session. Nothing is stored beyond the session's
   transcript, and Stop and a new session clear it.
-- The lines go as ordinary `events` with their real IDs, the same wire shape as
-  today. The system prompt is unchanged, as measured. The app knows each line's
-  time, so a cue (or a resolve or withdraw) still needs at least one cited line
-  under 18 seconds old. A cue citing only running-list lines is dropped as
-  `stale`.
+- The lines go as ordinary `events` with their real IDs, and the request adds
+  one field, `"runningList": true`. That field chooses a fixed prompt variant
+  with the stricter reminder rule: "A reminder must join two separate moments:
+  something said earlier and current speech it bears on." It replaces "A
+  reminder of something said earlier must cite that earlier line and the
+  current line it bears on." It works the way `sessionMode: "interview"`
+  chooses the interview paragraph. Each variant is byte-stable and cached on its
+  own: meeting or interview, with or without the running list, each optionally
+  with the selected-notes rule, so eight in all, enumerated in a test.
+- The app knows each line's time, so a cue (or a resolve or withdraw) still
+  needs at least one cited line under 18 seconds old. A cue citing only
+  running-list lines is dropped as `stale`.
 - The session review adds: "Running list on: each request also sends up to 8
   earlier lines of this session that state a date, commitment, decision or
   number, picked in the app by fixed word rules." A launch setting cannot
@@ -131,8 +138,13 @@ rules in the app pick them, the same rules the lab measured
 six fictional scenarios; anonymized counts, no meeting content): with today's
 request, 17% of shown cues were useful or partly useful. With the running list,
 49% were, with no cues during small talk, at about 25% lower cost than sending
-a 90-second window. This is replay evidence on a small set, not a measurement
-of live sessions; turning the option on is an owner decision.
+a 90-second window. With the running list on, the stricter reminder rule did
+better than the softer one: 49% useful or partly useful with no cues in small
+talk, against 39% with 5 cues in small talk (six real meetings, three times
+each). The stricter rule only hurt on the default route, where there is no
+earlier moment to join, which is why the default keeps the softer one. This is
+replay evidence on a small set, not a measurement of live sessions; turning the
+option on is an owner decision.
 
 ## Usefulness policy and limits
 
