@@ -37,7 +37,7 @@
         "asked-of-someone-else": "quiet",
         "handed-to-someone-else": "quiet",
         "asked-of-the-user": "show",
-        "asked-of-the-user-without-a-comma": "quiet",
+        "asked-of-the-user-without-a-comma": "show",
         "you-could-be-either": "quiet",
         "name-mentioned-not-addressed": "quiet",
         "repeat-in-other-words": "quiet",

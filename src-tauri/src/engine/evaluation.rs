@@ -554,7 +554,14 @@ impl Engine {
             return Ok(None);
         }
         let mut sources = Vec::new();
-        let existing = if let Some(cue) = &self.state.cue {
+        // A "Mentioned you" cue asks nothing of the model: requests go on
+        // without it, and a model cue may take its place.
+        let existing = if let Some(cue) = self
+            .state
+            .cue
+            .as_ref()
+            .filter(|cue| cue.kind != super::MENTIONED)
+        {
             let Some((id, cited)) = &self.evaluated_cue else {
                 return Ok(None);
             };
@@ -1226,7 +1233,12 @@ impl Engine {
                 // The pause runs from when the last cue ended to now, not to
                 // when the cited line started: a line said just before it
                 // ended may still raise a cue once it is over.
-                let dropped = if self.state.cue.is_some() {
+                let dropped = if self
+                    .state
+                    .cue
+                    .as_ref()
+                    .is_some_and(|cue| cue.kind != super::MENTIONED || cue.held)
+                {
                     Some("slot")
                 } else if from_asked_line {
                     Some("asked")
@@ -1620,6 +1632,7 @@ mod lab_tests;
 mod tests {
     mod boundary_tests;
     mod history_tests;
+    mod mention_tests;
     mod outcomes_tests;
     mod running_list_tests;
     mod usefulness_tests;

@@ -36,6 +36,17 @@ React sends only controls, through narrow commands: connect, disconnect, approve
 
 The backend is replaceable behind the existing `Evaluator` trait. The engine does not know which backend answers, only that a validated decision came back in time. The browser preview keeps its fictional simulation and never calls a backend.
 
+## The listener's name, beside the model
+
+Two phrase rules for the name set in Settings run on every line, with or without a model, before any request (`src-tauri/src/engine/addressed.rs`, since 1 December 2026):
+
+- **"Asked you"** when a line asks the listener something by name. Besides the comma forms of the earlier rule, it takes the shapes streamed transcription writes: no comma and no "?" ("Mara can you send that over"), the name at the end ("what do you think Mara"), the name in the middle as the person spoken to ("the date moved Mara can you confirm it"), a request ("Mara I need the numbers by Friday", "Mara send me the deck"), lower case or a common respelling ("Marra"), a sentence that is only the name followed by the question ("Thanks Mara. Could you share the deck?"), and the name and its question in two fragments from one speaker label within six seconds. It stays quiet for a name that is the object or subject of something else ("send it to Mara", "ask Mara", "Mara did that"), another person with the same first name ("Mara from finance", "the other Mara", or a different surname when the listener gave one), a name inside another word ("Marathon", "Tamara"), and a possessive ("Mara's slides"). A first name that is also an everyday word ("Will", "Grace") keeps only the comma forms. It lasts 20 seconds with a model connected, 45 seconds without, and takes the place of any unread cue.
+- **"Mentioned you"** when a line names the listener but asks nothing: a plain mention, or a statement put to them ("Mara, I'm still chasing the supplier"). It shows the line, lasts 10 seconds, is raised at most once every three minutes, only into an empty slot, and leaves no pause when it expires or is dismissed. Live sessions show it (`MENTION_CUES_ON`, an owner decision).
+
+With both sources, a microphone line ("You") never raises either: it is the listener, or the call heard through their speakers that the echo guard missed. The remote speaker's words arrive once from the application, and that line counts.
+
+The model is still asked about every line, and a "Mentioned you" cue is not sent to it as the cue on screen. A model cue may take an unread "Mentioned you" cue's place (an opened one keeps its slot). So when someone tells the listener how something stands and then makes a soft commitment ("I'll call them today, maybe tomorrow"), the mention appears first and the model's cue about the commitment, with the running list on, replaces it: one card at a time, not two for the moment. Without a model the commitment's hedge keeps the "Said" quote from firing, and the mention stays. Live transcripts do not yet carry who said a line; when a real speaker name is available, it belongs in the lead ("Dana mentioned you", "Dana asked you") in place of the generic one.
+
 ## The request
 
 It has the same shape as the lab's app-style request (`buildPrompt` in `scripts/cue-lab.mjs`, with the simulation's cue history and listener name), so a decision measured in the lab is a decision the app would get.

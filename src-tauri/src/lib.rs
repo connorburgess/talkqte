@@ -527,6 +527,13 @@ fn snapshot(
 /// stored, or the plain engine with no cue backend. Each sends nothing until
 /// the person approves the session review.
 pub(crate) fn live_engine(sources: &engine::SessionSources) -> Engine {
+    let mut engine = live_engine_backend(sources);
+    // An owner decision recorded where the constant is defined.
+    engine.set_mention_cues(engine::MENTION_CUES_ON);
+    engine
+}
+
+fn live_engine_backend(sources: &engine::SessionSources) -> Engine {
     #[cfg(all(
         debug_assertions,
         target_os = "macos",
