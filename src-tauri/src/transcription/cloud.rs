@@ -270,6 +270,11 @@ pub struct CloudFeed {
     /// Audio dropped for a full queue within the current window of
     /// `DROP_WINDOW_MS`: (window start on the session clock, ms dropped).
     drops: (u64, u64),
+    /// The current stream has said its connection is open. Until then the
+    /// socket thread may still be waiting on the Keychain or the handshake:
+    /// audio that does not fit is dropped and reported, but that is not a
+    /// stalled connection, and a replacement would wait the same way.
+    connected: bool,
     reopener: Option<Reopener>,
     on_reconnect: Option<Box<dyn FnMut(u64) + Send>>,
     reconnects: u32,
@@ -309,6 +314,7 @@ impl CloudFeed {
             on_dropped: None,
             keep: None,
             drops: (0, 0),
+            connected: false,
             reopener: None,
             on_reconnect: None,
             reconnects: 0,
@@ -454,7 +460,7 @@ impl CloudFeed {
                     self.drops = (start_ms, 0);
                 }
                 self.drops.1 += end_ms.saturating_sub(start_ms);
-                if self.drops.1 >= DROP_LIMIT_MS {
+                if self.connected && self.drops.1 >= DROP_LIMIT_MS {
                     self.drops = (start_ms, 0);
                     return self.fail_or_reconnect(SttFailure::Stalled);
                 }
@@ -505,6 +511,7 @@ impl CloudFeed {
             match event {
                 SttEvent::Partial => {}
                 SttEvent::Connected { query } => {
+                    self.connected = true;
                     if let Some(gap_ms) = self.pending_reconnect_gap.take() {
                         // Starting the worker is not a successful connection. Also
                         // refuse a late confirmation after its approval was retired.
@@ -624,6 +631,8 @@ impl CloudFeed {
         match reopen() {
             Ok(stream) => {
                 self.stream = Some(stream);
+                self.connected = false;
+                self.drops = (0, 0);
                 self.clock = StreamClock::default();
                 self.seq_base = self.last_seq;
                 self.last_line_end = self.last_pushed;
@@ -1506,6 +1515,9 @@ mod tests {
             full: true,
             ..Script::default()
         };
+        script.events.lock().unwrap().push(SttEvent::Connected {
+            query: String::new(),
+        });
         let mut feed = feed(&script, Arc::new(Mutex::new(true))).0;
         // Nine 100 ms blocks refused within the window: still going.
         for n in 0..9 {
@@ -1524,6 +1536,40 @@ mod tests {
             spread.push(at, at + 900, &[0.1; 14_400]).unwrap();
         }
         assert_eq!(spread.failure(), None);
+    }
+
+    #[test]
+    fn audio_refused_before_the_connection_opens_is_reported_but_is_not_a_stall() {
+        // The socket thread is still waiting on the Keychain prompt: the
+        // stream takes nothing, but the stream is not replaced (a new one
+        // would wait on the same prompt). The loss is still reported.
+        let script = Script {
+            full: true,
+            ..Script::default()
+        };
+        let told = Arc::new(Mutex::new(0));
+        let count = told.clone();
+        let mut feed = feed(&script, Arc::new(Mutex::new(true)))
+            .0
+            .on_dropped(move || *count.lock().unwrap() += 1);
+        for n in 0..300 {
+            feed.push(n * 100, n * 100 + 100, &[0.1; 1_600]).unwrap();
+        }
+        assert_eq!(feed.failure(), None);
+        assert_eq!(*told.lock().unwrap(), 1);
+        assert!(!*script.aborted.lock().unwrap());
+        // Once it says it is connected, a second dropped within five ends it.
+        script.events.lock().unwrap().push(SttEvent::Connected {
+            query: String::new(),
+        });
+        let mut result = Ok(());
+        for n in 300..320 {
+            result = feed.push(n * 100, n * 100 + 100, &[0.1; 1_600]);
+            if result.is_err() {
+                break;
+            }
+        }
+        assert_eq!(result, Err(SttFailure::Stalled));
     }
 
     fn feed_ok_then_full(script: &Script) -> CloudFeed {
