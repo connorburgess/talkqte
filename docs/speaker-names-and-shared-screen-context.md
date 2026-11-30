@@ -55,7 +55,7 @@ Read Meet's own interface in Chrome through macOS Accessibility: the **name on e
 What the person needs:
 
 - **Chrome**, with the Meet tab visible in a window or in picture-in-picture. Recall.ai documents that requirement on Mac. A hidden or background tab gives no names, and TalkQTE says so instead of guessing.
-- **The Accessibility permission** for TalkQTE, turned on once in Settings or onboarding before any call. The owner's rule from the same call is no permission prompts mid-meeting, so TalkQTE never asks for it while a session runs.
+- **The Accessibility permission** for TalkQTE, turned on once in Settings or onboarding before any call. The owner's rule from the same call is no permission prompts mid-meeting, so TalkQTE never asks for it while a session runs. **Settings → Providers & keys → Permissions → Check permissions** (PR 558) already checks keys, microphone and system audio before a call ([provider keys](provider-keys.md)); Accessibility would be a fourth line there, asked only when the setting is turned on.
 - **A setting, off by default**: **Use names shown in Google Meet**. Names are read and matched only on this Mac and are never sent anywhere until the person confirms one. A confirmed name then appears in the transcript like a manual rename.
 
 ### How a name lands on "Speaker N"
