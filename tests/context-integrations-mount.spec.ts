@@ -274,3 +274,167 @@ test('imported search is explicitly page-local and a title on the next page rema
     ),
   ).toBe(true);
 });
+
+for (const transition of ['scope', 'clear', 'catalog'] as const) {
+  test(`held imported listing cannot undo a ${transition} change`, async ({
+    page,
+  }) => {
+    await openMountedApp(page);
+    await page.getByText('Prior context', { exact: true }).click();
+    await page.getByRole('button', { name: 'Browse imported context' }).click();
+    await expect(page.getByText('Page 1 of 2')).toBeVisible();
+    await page.evaluate(() =>
+      window.firefliesHostTest!.holdNext('fireflies_catalog_list'),
+    );
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await page.waitForFunction(
+      () => window.firefliesHostTest!.heldCount() === 1,
+    );
+    await page.evaluate(async (kind) => {
+      const host = window.firefliesHostTest!;
+      if (kind === 'catalog') return host.bumpSnapshot();
+      const status = host.status();
+      status.scope =
+        kind === 'clear'
+          ? null
+          : {
+              ...status.scope!,
+              accountId: 'fictional_new_account',
+              workspaceId: 'fictional_new_workspace',
+            };
+      await host.setStatus(status);
+    }, transition);
+    await page.evaluate(() => window.firefliesHostTest!.releaseHeld());
+    // Follow with a renderer round trip after delivery, without advancing the archive.
+    await page
+      .getByRole('heading', { name: 'Imported context', exact: true })
+      .click();
+    await expect(page.getByText('Page 2 of 2')).toHaveCount(0);
+    if (transition === 'clear') {
+      await expect(
+        page.getByText(/No imported Fireflies or Granola archive is retained/),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('navigation', { name: 'Imported context pagination' }),
+      ).toHaveCount(0);
+    } else {
+      if (transition === 'scope') {
+        await expect(
+          page.getByText('Total retained in scope:', { exact: false }),
+        ).toHaveCount(0);
+      }
+      await expect(page.getByText('Archive snapshot updated')).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: 'Reload from page 1' }),
+      ).toBeEnabled();
+      await page.getByRole('button', { name: 'Reload from page 1' }).click();
+      await expect(page.getByText('Page 1 of 2')).toBeVisible();
+      await expect(page.getByText('Archive snapshot updated')).toHaveCount(0);
+    }
+    expect(
+      await page.evaluate(() =>
+        window
+          .firefliesHostTest!.calls()
+          .every(
+            ({ cmd }) =>
+              cmd === 'fireflies_status' || cmd === 'fireflies_catalog_list',
+          ),
+      ),
+    ).toBe(true);
+  });
+}
+
+test('held status cannot reopen the retired scope after a scope event', async ({
+  page,
+}) => {
+  await openMountedApp(page);
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_status'),
+  );
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    await host.setStatus({ ...host.status(), scope: null });
+    host.releaseHeld();
+  });
+  await expect(
+    page.getByText(/No imported Fireflies or Granola archive is retained/),
+  ).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(
+    page.getByRole('navigation', { name: 'Imported context pagination' }),
+  ).toHaveCount(0);
+});
+
+test('retired listing errors cannot unlock or replace a newer reload', async ({
+  page,
+}) => {
+  await openMountedApp(page);
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_catalog_list'),
+  );
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+  await page.evaluate(async () => {
+    const host = window.firefliesHostTest!;
+    await host.bumpSnapshot();
+    host.holdNext('fireflies_catalog_list');
+  });
+  await page.getByRole('button', { name: 'Reload from page 1' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 2);
+  await page.evaluate(() =>
+    window.firefliesHostTest!.releaseHeld('Fictional retired read failure'),
+  );
+  await page
+    .getByRole('heading', { name: 'Imported context', exact: true })
+    .click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Refresh list' }),
+  ).toBeDisabled();
+  await page.evaluate(() => window.firefliesHostTest!.releaseHeld());
+  await expect(page.getByText('Snapshot: #2')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Refresh list' }),
+  ).toBeEnabled();
+});
+
+test('leaving Imported context retires a held status before another listing can start', async ({
+  page,
+}) => {
+  await openMountedApp(page);
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await page.evaluate(() =>
+    window.firefliesHostTest!.holdNext('fireflies_status'),
+  );
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await page.waitForFunction(() => window.firefliesHostTest!.heldCount() === 1);
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  const listingCalls = await page.evaluate(
+    () =>
+      window
+        .firefliesHostTest!.calls()
+        .filter((c) => c.cmd === 'fireflies_catalog_list').length,
+  );
+  await page.evaluate(() => window.firefliesHostTest!.releaseHeld());
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window
+          .firefliesHostTest!.calls()
+          .filter((c) => c.cmd === 'fireflies_catalog_list').length,
+    ),
+  ).toBe(listingCalls + 1);
+});
