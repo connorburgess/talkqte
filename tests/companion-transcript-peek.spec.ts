@@ -1,0 +1,237 @@
+// The companion's live transcript peek: a read-only, chat-like view of the
+// last transcript lines. Fictional stand-in fixtures only: the native
+// projection (engine::TRANSCRIPT_PEEK_LINES) is mirrored by the fixture; no
+// microphone, provider or network request is involved.
+import { expect, test, type Page } from '@playwright/test';
+import type {} from './fixtures/native-microphone';
+import type {} from './fixtures/native-meeting-qa';
+import type { Segment } from '../src/lib/types';
+
+async function openCompanion(page: Page, height = 76) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height });
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace(
+        '/src/main.tsx',
+        '/tests/fixtures/native-microphone.ts',
+      ),
+    });
+  });
+  await page.goto('/?window=cue&live');
+  await page.waitForFunction(() => !!window.liveTest);
+  await page.evaluate(() => window.liveTest.start());
+  return page.locator('header.companion-bar');
+}
+
+const line = (
+  id: string,
+  atMs: number,
+  speaker: string,
+  text: string,
+  partial?: boolean,
+): Segment => ({ id, atMs, speaker, text, ...(partial ? { partial } : {}) });
+
+async function setLines(page: Page, lines: Segment[]) {
+  await page.evaluate(
+    (transcript) => window.liveTest.publish({ transcript }),
+    lines,
+  );
+}
+
+const toggle = (page: Page) =>
+  page.locator('header.companion-bar .companion-transcript-toggle');
+
+const peek = (page: Page) =>
+  page.getByRole('region', { name: 'Live transcript' });
+
+test('the bar shows that transcription is working, and the peek says so when nothing has come yet', async ({
+  page,
+}) => {
+  await openCompanion(page);
+  await expect(toggle(page)).toHaveAccessibleName(
+    'Live transcript, nothing transcribed yet',
+  );
+  await expect(toggle(page)).toHaveAttribute(
+    'title',
+    'Nothing transcribed yet. Show live transcript',
+  );
+  await expect(toggle(page)).toHaveText('0');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+
+  await setLines(page, [
+    line('t1', 1_000, 'You', 'Fictional: the seedlings arrive Tuesday.'),
+  ]);
+  await expect(toggle(page)).toHaveText('1');
+  await expect(toggle(page)).toHaveAccessibleName('Live transcript, 1 line');
+  await expect(toggle(page)).toHaveAttribute(
+    'title',
+    'Transcribing: 1 line so far. Show the latest lines',
+  );
+
+  await setLines(page, []);
+  await page.setViewportSize({ width: 320, height: 232 });
+  await toggle(page).click();
+  await expect(peek(page)).toContainText(
+    'Nothing transcribed yet. Lines appear here as people speak.',
+  );
+});
+
+for (const [size, height] of [
+  ['standard', 232],
+  ['large', 276],
+] as const) {
+  test(`chat-like turns, a forming line that settles in place, and it fits the ${size} size`, async ({
+    page,
+  }) => {
+    await openCompanion(page, height);
+    if (size === 'large')
+      await page.evaluate(() => window.liveTest.setQuestionSize('large'));
+    await setLines(page, [
+      line(
+        't1',
+        1_000,
+        'Speaker 1',
+        'Fictional: shall we start with the rota?',
+      ),
+      line('t2', 3_000, 'Speaker 1', 'It needs two more names.'),
+      line('t3', 14_000, 'Speaker 1', 'Also the seed order.'),
+      line('t4', 16_000, 'You', 'I can take Saturday', true),
+    ]);
+    await toggle(page).focus();
+    await page.keyboard.press('Enter');
+    const view = peek(page);
+    await expect(view).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+
+    // One name above a run; a pause starts a second bubble under it.
+    const turns = view.locator('.companion-transcript-turn');
+    await expect(turns).toHaveCount(2);
+    await expect(turns.nth(0).locator('.companion-transcript-who')).toHaveText(
+      /Speaker 1\s*0:01/,
+    );
+    await expect(
+      turns.nth(0).locator('.companion-transcript-bubble'),
+    ).toHaveCount(2);
+    await expect(
+      turns.nth(0).locator('.companion-transcript-bubble').first(),
+    ).toHaveText(
+      'Fictional: shall we start with the rota? It needs two more names.',
+    );
+
+    // The forming line is marked, then settles in place with the same layout.
+    const forming = view.locator('.companion-transcript-forming');
+    await expect(forming).toHaveText('I can take Saturday');
+    await expect(forming).toHaveAttribute('title', 'Still forming');
+    const before = (await turns.nth(1).boundingBox())!;
+    await setLines(page, [
+      line(
+        't1',
+        1_000,
+        'Speaker 1',
+        'Fictional: shall we start with the rota?',
+      ),
+      line('t2', 3_000, 'Speaker 1', 'It needs two more names.'),
+      line('t3', 14_000, 'Speaker 1', 'Also the seed order.'),
+      line('t4', 16_000, 'You', 'I can take Saturday.'),
+    ]);
+    await expect(forming).toHaveCount(0);
+    await expect(turns).toHaveCount(2);
+    const after = (await turns.nth(1).boundingBox())!;
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+
+    // Everything fits the companion window.
+    const fits = await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth <= innerWidth,
+      height: document.querySelector('main')!.scrollHeight <= innerHeight,
+    }));
+    expect(fits).toEqual({ width: true, height: true });
+
+    // Escape closes it and returns focus to the toggle.
+    await view.locator('.companion-transcript-scroll').focus();
+    await page.keyboard.press('Escape');
+    await expect(peek(page)).toHaveCount(0);
+    await expect(toggle(page)).toBeFocused();
+  });
+}
+
+test('it follows new lines, offers the way back when scrolled up, and never takes focus', async ({
+  page,
+}) => {
+  await openCompanion(page, 232);
+  const many = Array.from({ length: 14 }, (_, i) =>
+    line(
+      `m${i}`,
+      (i + 1) * 9_000,
+      i % 2 ? 'You' : 'Speaker 1',
+      `Fictional line ${i}.`,
+    ),
+  );
+  await setLines(page, many);
+  await toggle(page).click();
+  const scroll = peek(page).locator('.companion-transcript-scroll');
+  const atEnd = () =>
+    scroll.evaluate(
+      (el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 24,
+    );
+  await expect.poll(atEnd).toBe(true);
+
+  // Focus is somewhere else; a new line must not move it.
+  await toggle(page).focus();
+  await setLines(page, [
+    ...many,
+    line('m14', 200_000, 'You', 'Fictional newest line.'),
+  ]);
+  await expect(peek(page)).toContainText('Fictional newest line.');
+  await expect(toggle(page)).toBeFocused();
+  await expect.poll(atEnd).toBe(true);
+
+  // Scrolled up to read: new lines do not pull the view; Latest brings it back.
+  await scroll.evaluate((el) => {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await setLines(page, [
+    ...many,
+    line('m14', 200_000, 'You', 'Fictional newest line.'),
+    line('m15', 210_000, 'Speaker 1', 'Fictional later line.'),
+  ]);
+  const latest = peek(page).getByRole('button', { name: 'Latest' });
+  await expect(latest).toBeVisible();
+  expect(await atEnd()).toBe(false);
+  await latest.click();
+  await expect.poll(atEnd).toBe(true);
+  await expect(latest).toHaveCount(0);
+});
+
+test('a new cue closes the peek, and the notebook is one step away', async ({
+  page,
+}) => {
+  await openCompanion(page, 232);
+  await setLines(page, [line('t1', 1_000, 'You', 'Fictional opening line.')]);
+  await toggle(page).click();
+  await expect(peek(page)).toBeVisible();
+  await peek(page).getByRole('button', { name: 'Open in notebook' }).click();
+  expect(
+    await page.evaluate(
+      () =>
+        window.qaTest.calls
+          .filter((c) => c.command === 'open_meeting_panel')
+          .at(-1)?.args,
+    ),
+  ).toEqual({ panel: 'transcript' });
+
+  await page.evaluate(() =>
+    window.liveTest.say(
+      'Agreed. Someone can take the first draft of the welcome guide.',
+      'Who will take the first draft?',
+    ),
+  );
+  await expect(peek(page)).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Who will take the first draft?' }),
+  ).toBeVisible();
+});

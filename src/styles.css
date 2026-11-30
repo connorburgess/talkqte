@@ -2169,6 +2169,19 @@ svg {
   color: var(--companion-fg);
   background: var(--companion-hover);
 }
+/* The transcript toggle carries a visible line count, so a person can see
+ * at a glance that transcription is working without opening anything. */
+.companion-control.companion-transcript-toggle {
+  gap: 4px;
+  padding: 0 8px;
+}
+.companion-transcript-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 .companion-control.is-active {
   color: var(--companion-live);
   background: var(--companion-hover);

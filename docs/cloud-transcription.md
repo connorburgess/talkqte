@@ -317,7 +317,7 @@ ends the session and its application as before.
 Only the end of the session stops transcription by choice, and ending is
 deliberate. **Stop live session** is in the notebook only, and asks first
 (**End and save** or **Keep the meeting going**, with focus on the second).
-The menu bar's **Stop session…** opens that same question. The dock has no
+The menu bar's **Stop session…** opens that same question. The companion has no
 Stop: its one way to end is the **Call ended** card (see
 [call prompt](call-prompt.md#when-the-meeting-ends)), and the automatic
 stop-and-save after a long quiet. The rows for **Stop live session** below

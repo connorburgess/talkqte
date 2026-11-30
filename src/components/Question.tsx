@@ -101,6 +101,8 @@ function lead(cue: Cue) {
       return cue.held && cue.remainingMs === 0 ? 'Said earlier' : 'Just said';
     case 'Asked you':
       return 'Asked you';
+    case 'Mentioned you':
+      return 'Mentioned you';
     case 'Open question':
       return 'Asked the group';
     case 'Still open':

@@ -94,14 +94,30 @@ for (const size of ['standard', 'large'] as const)
       const status = bar.getByRole('status');
       await expect(status).toHaveText('Mic on · not transcribing yet');
       expect((await status.boundingBox())!.width).toBeLessThanOrEqual(1);
-      await expect(bar).toHaveText('Mic on · not transcribing yet');
+      // The only visible words are the transcript toggle's line count.
+      await expect(bar).toHaveText('Mic on · not transcribing yet0');
 
-      // Three controls, each named and titled; none ends the session.
+      // Four controls: three named icons and the live transcript toggle,
+      // which carries a visible line count. None ends the session.
       const controls = bar.getByRole('button');
-      await expect(controls).toHaveCount(3);
+      await expect(controls).toHaveCount(4);
       await expect(
         bar.getByRole('button', { name: /Stop|Turn off/ }),
       ).toHaveCount(0);
+      const transcript = bar.getByRole('button', {
+        name: 'Live transcript, nothing transcribed yet',
+        exact: true,
+      });
+      await expect(transcript).toBeInViewport({ ratio: 1 });
+      await expect(transcript).toHaveAttribute(
+        'title',
+        'Nothing transcribed yet. Show live transcript',
+      );
+      await expect(transcript).toHaveText('0');
+      const transcriptBox = (await transcript.boundingBox())!;
+      expect(transcriptBox.width).toBeGreaterThanOrEqual(44);
+      expect(transcriptBox.height).toBeGreaterThanOrEqual(44);
+      expect(await contrast(transcript)).toBeGreaterThanOrEqual(3);
       for (const [name, title] of [
         ['Pause cues', 'Pause cues; microphone and transcript continue'],
         ['Hide companion', 'Hide companion'],
@@ -355,8 +371,9 @@ test('nothing in the dock ends the session or its transcription: no Stop, no Tur
     model: 'on',
   });
   await page.setViewportSize({ width: 320, height: 76 });
-  // Pause, notebook and hide, beside the model's indicator; nothing else.
-  await expect(bar.getByRole('button')).toHaveCount(3);
+  // Pause, live transcript, notebook and hide, beside the model's
+  // indicator; nothing else.
+  await expect(bar.getByRole('button')).toHaveCount(4);
   await expect(bar.getByRole('button', { name: /Stop|Turn off/ })).toHaveCount(
     0,
   );

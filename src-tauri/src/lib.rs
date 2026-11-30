@@ -529,6 +529,13 @@ fn snapshot(
 /// stored, or the plain engine with no cue backend. Each sends nothing until
 /// the person approves the session review.
 pub(crate) fn live_engine(sources: &engine::SessionSources) -> Engine {
+    let mut engine = live_engine_backend(sources);
+    // An owner decision recorded where the constant is defined.
+    engine.set_mention_cues(engine::MENTION_CUES_ON);
+    engine
+}
+
+fn live_engine_backend(sources: &engine::SessionSources) -> Engine {
     #[cfg(all(
         debug_assertions,
         target_os = "macos",
@@ -743,6 +750,33 @@ fn set_companion_notes_peek(
             ..
         } = &mut *runtime;
         processing_reviews.reconcile(engine);
+        publish(&app, &mut runtime);
+        result
+    };
+    companion::refresh(&app);
+    result
+}
+
+/// Validated native toggle for the companion's read-only transcript peek:
+/// the last transcript lines of the running live session, shown inside the
+/// app only while open. Resizes the companion window like the notes peek and
+/// never sends, stores, or widens anything.
+#[tauri::command]
+fn set_companion_transcript_peek(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    open: bool,
+) -> Result<(), String> {
+    let result = {
+        let mut runtime = state
+            .0
+            .lock()
+            .map_err(|_| "The session is unavailable. Please restart TalkQTE.")?;
+        runtime.sync();
+        if open && runtime.call_prompt.call_end_prompt().is_some() {
+            return Err("Answer the call-ended prompt before opening the transcript.".into());
+        }
+        let result = runtime.engine.set_companion_transcript_peek(open);
         publish(&app, &mut runtime);
         result
     };
@@ -2715,6 +2749,7 @@ pub fn run() {
             set_session_mode,
             set_overlay,
             set_companion_notes_peek,
+            set_companion_transcript_peek,
             export_preview,
             export_markdown,
             set_keep_meeting,
