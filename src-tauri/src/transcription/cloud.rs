@@ -565,6 +565,7 @@ impl CloudFeed {
                         untrusted_speaker,
                     });
                     let segment = Segment {
+                        end_ms: Some(end.max(at)),
                         id: format!("c{}-{}-{}", self.session, self.stream_index, seq),
                         at_ms: at,
                         speaker: "Speaker".into(),
@@ -1383,6 +1384,11 @@ mod tests {
         assert_eq!(lines[0].id, "c7-1-1");
         assert!(lines.iter().all(|l| l.speaker == "Speaker"));
         assert_eq!(feed.stats.accepted, 2);
+        // The provider's end time is carried on the session clock too.
+        assert_eq!(lines[0].end_ms, Some(5_750));
+        assert!(lines[1]
+            .end_ms
+            .is_some_and(|end| (9_500..=10_000).contains(&end)));
     }
 
     #[test]

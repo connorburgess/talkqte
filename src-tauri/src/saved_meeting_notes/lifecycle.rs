@@ -85,6 +85,7 @@ fn input(
         .iter()
         .enumerate()
         .map(|(index, line)| Segment {
+            end_ms: None,
             id: format!("saved-line-{index}"),
             at_ms: line.at_ms,
             // A likely echo was not accepted as the person's own speech.

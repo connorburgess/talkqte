@@ -37,6 +37,7 @@ fn say(
         session,
         origin,
         Segment {
+            end_ms: None,
             id: id.into(),
             at_ms,
             speaker: "Speaker".into(),

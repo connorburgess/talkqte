@@ -188,6 +188,7 @@ impl Harness {
             .ingest(
                 self.runtime.engine.session(),
                 Segment {
+                    end_ms: None,
                     id: format!("line-{}", self.next_line),
                     at_ms: self.runtime.engine.state.elapsed_ms,
                     speaker: "Maya".into(),

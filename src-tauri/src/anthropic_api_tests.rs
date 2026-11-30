@@ -794,6 +794,7 @@ impl Session {
             .ingest(
                 self.engine.session(),
                 Segment {
+                    end_ms: None,
                     id: format!("line-{}", self.line),
                     at_ms: self.engine.state.elapsed_ms,
                     speaker: "Speaker".into(),

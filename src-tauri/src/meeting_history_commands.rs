@@ -1353,6 +1353,7 @@ mod speaker_sync_tests {
                 engine.session(),
                 LineOrigin::Application,
                 Segment {
+                    end_ms: None,
                     id: "fictional-remote".into(),
                     at_ms: 1_000,
                     speaker: "Speaker".into(),
@@ -1434,6 +1435,7 @@ mod speaker_sync_tests {
                 engine.session(),
                 LineOrigin::Application,
                 Segment {
+                    end_ms: None,
                     id: "replacement-remote".into(),
                     at_ms: 1_000,
                     speaker: "Speaker".into(),

@@ -1,4 +1,9 @@
 //! Conservative local transcript assertions, never verified identity or model input.
+//! Two kinds of evidence: a remote line that is exactly an introduction, and
+//! (once a reader exists) which participant the call app showed speaking
+//! while a diarized speaker talked ([`call_app`]). Either only offers a name.
+pub mod call_app;
+
 use crate::engine::Segment;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -14,6 +19,16 @@ pub struct Source {
     pub text: String,
 }
 
+/// Why a name is offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Evidence {
+    /// The speaker said "My name is …".
+    Introduction,
+    /// The call app showed this participant speaking during the cited lines.
+    CallApp,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Proposal {
@@ -22,6 +37,12 @@ pub struct Proposal {
     pub name: String,
     pub conflicted: bool,
     pub sources: Vec<Source>,
+    pub evidence: Evidence,
+    /// Other speakers the call app showed under the same participant (a room
+    /// device, or one voice split in two). Not empty: no name can be used
+    /// from here; the person names them by hand.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shared_with: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -31,6 +52,8 @@ pub(crate) struct Suggestions {
     // Decisions are not evicted: dismissal/manual reset must never resurrect.
     speakers: BTreeMap<u32, Option<Proposal>>,
     exhausted: bool,
+    /// Speaking intervals from a call-app reader, for this session only.
+    pub call_app: call_app::Intervals,
 }
 
 /// Entire-segment grammar only. Missing valid names is preferable to inventing
@@ -133,9 +156,72 @@ impl Suggestions {
                     at_ms: line.at_ms,
                     text: line.text.clone(),
                 }],
+                evidence: Evidence::Introduction,
+                shared_with: Vec::new(),
             }),
         );
         self.revision += 1;
+    }
+
+    /// Offers names from call-app evidence. A speaker already decided
+    /// (confirmed, renamed, dismissed or suppressed) is never offered again; a
+    /// different name for a pending offer marks it conflicted, as a second
+    /// introduction does. `source` resolves a cited line ID to its current
+    /// transcript line.
+    pub fn apply_call_app(
+        &mut self,
+        findings: Vec<call_app::Finding>,
+        source: impl Fn(&str) -> Option<Source>,
+    ) {
+        for finding in findings {
+            let sources: Vec<Source> = finding.lines.iter().filter_map(|id| source(id)).collect();
+            let Some(first) = sources.first().cloned() else {
+                continue;
+            };
+            match self.speakers.get_mut(&finding.speaker_id) {
+                Some(None) => {}
+                Some(Some(proposal)) => {
+                    if proposal.name.to_lowercase() != finding.name.to_lowercase() {
+                        if !proposal.conflicted {
+                            proposal.conflicted = true;
+                            // At most two sources: one for each name.
+                            proposal.sources.truncate(1);
+                            proposal.sources.push(first);
+                            self.revision += 1;
+                        }
+                    } else if proposal.evidence == Evidence::CallApp
+                        && proposal.shared_with != finding.shared_with
+                    {
+                        proposal.shared_with = finding.shared_with;
+                        self.revision += 1;
+                    }
+                }
+                None => {
+                    if self.exhausted || self.speakers.len() >= MAX_SPEAKERS {
+                        self.exhausted = true;
+                        continue;
+                    }
+                    if self.speakers.values().filter(|p| p.is_some()).count() >= MAX_PENDING {
+                        self.speakers.insert(finding.speaker_id, None);
+                        continue;
+                    }
+                    self.next += 1;
+                    self.speakers.insert(
+                        finding.speaker_id,
+                        Some(Proposal {
+                            id: self.next.to_string(),
+                            speaker_id: finding.speaker_id,
+                            name: finding.name,
+                            conflicted: false,
+                            sources,
+                            evidence: Evidence::CallApp,
+                            shared_with: finding.shared_with,
+                        }),
+                    );
+                    self.revision += 1;
+                }
+            }
+        }
     }
 
     pub fn decide(&mut self, speaker: u32) {
@@ -163,6 +249,7 @@ impl Suggestions {
     }
 
     pub fn retire_all(&mut self) {
+        self.call_app.clear();
         for proposal in self.speakers.values_mut() {
             if proposal.take().is_some() {
                 self.revision += 1;
@@ -215,6 +302,7 @@ mod tests {
     }
     fn line(id: &str, speaker: u32, name: &str) -> Segment {
         Segment {
+            end_ms: None,
             id: id.into(),
             at_ms: 100,
             speaker: "Speaker".into(),
@@ -258,5 +346,47 @@ mod tests {
         assert!(s.list().is_empty());
         s.observe(&line("e", 1, "Kai"));
         assert!(s.list().is_empty());
+    }
+
+    fn finding(speaker: u32, name: &str, shared_with: &[u32]) -> call_app::Finding {
+        call_app::Finding {
+            speaker_id: speaker,
+            name: name.into(),
+            lines: vec![format!("line-{speaker}")],
+            shared_with: shared_with.to_vec(),
+        }
+    }
+    fn source(id: &str) -> Option<Source> {
+        Some(Source {
+            id: id.into(),
+            at_ms: 100,
+            text: "A fictional line.".into(),
+        })
+    }
+    #[test]
+    fn call_app_offers_respect_withdrawal_capacity_and_missing_lines() {
+        let mut s = Suggestions::default();
+        s.apply_call_app(vec![finding(0, "Ada Park", &[])], source);
+        assert_eq!(s.list()[0].evidence, Evidence::CallApp);
+        s.retire_source("line-0");
+        assert!(s.list().is_empty());
+        // A withdrawn offer is not made again.
+        s.apply_call_app(vec![finding(0, "Ada Park", &[])], source);
+        assert!(s.list().is_empty());
+        // A finding whose lines are gone offers nothing.
+        s.apply_call_app(vec![finding(1, "Ben Ortiz", &[])], |_| None);
+        assert!(s.list().is_empty());
+        let many: Vec<_> = (2..=60).map(|n| finding(n, "Cy Moreau", &[])).collect();
+        s.apply_call_app(many, source);
+        assert_eq!(s.list().len(), MAX_PENDING);
+        // A shared tile becoming known updates the pending offer.
+        let mut t = Suggestions::default();
+        t.apply_call_app(vec![finding(3, "Room 4B", &[])], source);
+        let revision = t.revision;
+        t.apply_call_app(vec![finding(3, "Room 4B", &[4])], source);
+        assert_eq!(t.list()[0].shared_with, [4]);
+        assert_eq!(t.revision, revision + 1);
+        t.retire_all();
+        assert!(t.list().is_empty());
     }
 }

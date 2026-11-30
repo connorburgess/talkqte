@@ -30,6 +30,7 @@ fn seeded(mut h: Harness, case: &serde_json::Value) -> Harness {
         .unwrap()
         .iter()
         .map(|line| Segment {
+            end_ms: None,
             id: line["id"]
                 .as_str()
                 .unwrap()

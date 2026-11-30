@@ -159,6 +159,7 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
             app += 1;
             last_app_text = SAID[(app as usize * 5) % SAID.len()];
             let line = Segment {
+                end_ms: None,
                 id: format!("a{app}"),
                 at_ms: now - 400,
                 speaker: "Speaker".into(),
@@ -179,6 +180,7 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
                 SAID[(mic as usize * 7) % SAID.len()]
             };
             let line = Segment {
+                end_ms: None,
                 id: format!("m{mic}"),
                 at_ms: now - 300,
                 speaker: "Speaker".into(),
@@ -338,6 +340,7 @@ fn a_meeting_past_what_is_kept_says_its_start_is_missing_and_writes_no_partial_n
         e.ingest(
             session,
             Segment {
+                end_ms: None,
                 id: format!("m{n}"),
                 at_ms: e.state.elapsed_ms - 200,
                 speaker: "Speaker".into(),

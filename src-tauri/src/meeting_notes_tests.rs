@@ -24,6 +24,7 @@ fn segments(lines: &Value) -> Vec<Segment> {
         .iter()
         .enumerate()
         .map(|(index, line)| Segment {
+            end_ms: None,
             id: format!("t1-0-{index}"),
             at_ms: line[0].as_u64().unwrap(),
             speaker: "Maya".into(),
@@ -125,6 +126,7 @@ fn the_request_holds_the_transcript_and_only_the_chosen_extras() {
     let case = &fixture()["cases"][0];
     let mut transcript = segments(&case["transcript"]);
     transcript.push(Segment {
+        end_ms: None,
         id: "blank".into(),
         at_ms: 110_000,
         speaker: "Maya".into(),
@@ -172,6 +174,7 @@ fn the_request_holds_the_transcript_and_only_the_chosen_extras() {
 #[test]
 fn a_very_long_meeting_is_refused_before_anything_is_sent() {
     let line = |n: u64| Segment {
+        end_ms: None,
         id: format!("l{n}"),
         at_ms: n * 1_000,
         speaker: String::new(),
@@ -179,6 +182,7 @@ fn a_very_long_meeting_is_refused_before_anything_is_sent() {
         text: "word ".repeat(12),
     };
     let short_line = |n: u64| Segment {
+        end_ms: None,
         id: format!("s{n}"),
         at_ms: n * 1_000,
         speaker: String::new(),
@@ -564,6 +568,7 @@ fn only_the_confirmed_input_is_sent() {
 
 fn owner_case(line: &str, owner: &str) -> Result<(String, Vec<CheckItem>), Invalid> {
     let transcript = vec![Segment {
+        end_ms: None,
         id: "l1".into(),
         at_ms: 1_000,
         speaker: String::new(),
@@ -598,6 +603,7 @@ fn an_owner_must_be_a_name_whose_whole_words_are_in_the_cited_lines() {
     assert!(owner_case("Siobhan O'Brien will send it.", "O’Brien").is_ok());
     // A due date is whole words too, and more than one character.
     let transcript = vec![Segment {
+        end_ms: None,
         id: "l1".into(),
         at_ms: 1_000,
         speaker: String::new(),
@@ -622,6 +628,7 @@ fn an_owner_must_be_a_name_whose_whole_words_are_in_the_cited_lines() {
 #[test]
 fn model_text_reaches_the_export_inert() {
     let transcript = vec![Segment {
+        end_ms: None,
         id: "l1".into(),
         at_ms: 1_000,
         speaker: String::new(),
@@ -710,6 +717,7 @@ fn ended_session(engine: &mut Engine) -> u64 {
         .ingest(
             session,
             Segment {
+                end_ms: None,
                 id: "l1".into(),
                 at_ms: 47_000,
                 speaker: "Maya".into(),
@@ -1004,6 +1012,7 @@ fn resolved_speaker_names_flow_into_meeting_notes_and_validate_renamed_owners() 
             session,
             crate::engine::LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "r1".into(),
                 at_ms: 47_000,
                 speaker: "Speaker".into(),
@@ -1017,6 +1026,7 @@ fn resolved_speaker_names_flow_into_meeting_notes_and_validate_renamed_owners() 
             session,
             crate::engine::LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "r2".into(),
                 at_ms: 52_000,
                 speaker: "Speaker".into(),
@@ -1030,6 +1040,7 @@ fn resolved_speaker_names_flow_into_meeting_notes_and_validate_renamed_owners() 
             session,
             crate::engine::LineOrigin::Microphone,
             Segment {
+                end_ms: None,
                 id: "m1".into(),
                 at_ms: 55_000,
                 speaker: "Speaker".into(),
@@ -1102,6 +1113,7 @@ fn resolved_speaker_names_flow_into_meeting_notes_and_validate_renamed_owners() 
 fn fragmented_transcript() -> Vec<Segment> {
     (0..236)
         .map(|index| Segment {
+            end_ms: None,
             id: format!("fictional-{index}"),
             at_ms: index * 1_000,
             speaker: "Speaker 1".into(),
@@ -1416,6 +1428,7 @@ fn provider_envelope_overflow_refuses_before_reservation_for_all_three_serialize
         // Input is below the raw transcript-byte bound, but each control byte
         // requires six JSON bytes. This must refuse before acquiring any key.
         let transcript = vec![crate::engine::Segment {
+            end_ms: None,
             id: "fictional-line".into(),
             at_ms: 1,
             speaker: crate::engine::THEM.into(),
@@ -1517,6 +1530,7 @@ fn garden() -> Prepared {
         .iter()
         .enumerate()
         .map(|(index, text)| Segment {
+            end_ms: None,
             id: format!("g{index}"),
             at_ms: 1_000 + index as u64 * 5_000,
             speaker: String::new(),

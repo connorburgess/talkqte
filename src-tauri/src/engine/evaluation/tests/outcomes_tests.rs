@@ -156,6 +156,7 @@ fn a_transport_failure_is_not_quiet_and_survives_end_without_raw_error_text() {
         .ingest(
             engine.session(),
             Segment {
+                end_ms: None,
                 id: "fictional-line".into(),
                 at_ms: 10,
                 speaker: "Speaker".into(),

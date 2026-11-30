@@ -46,6 +46,7 @@ pub(crate) fn said(engine: &mut Engine, n: u64, text: &str) {
         .ingest(
             engine.session(),
             Segment {
+                end_ms: None,
                 id: format!("line-{n}"),
                 at_ms: engine.state.elapsed_ms,
                 speaker: "Speaker".into(),

@@ -1458,6 +1458,7 @@ mod tests {
             .ingest(
                 session,
                 crate::engine::Segment {
+                    end_ms: None,
                     id: "t1".into(),
                     at_ms: 1_000,
                     speaker: "Speaker".into(),
@@ -1496,6 +1497,7 @@ mod tests {
             .ingest(
                 session,
                 crate::engine::Segment {
+                    end_ms: None,
                     id: "t2".into(),
                     at_ms: 2_000,
                     speaker: "Speaker".into(),
@@ -1586,6 +1588,7 @@ mod tests {
             .ingest(
                 session,
                 crate::engine::Segment {
+                    end_ms: None,
                     id: "l1".into(),
                     at_ms: 2_000,
                     speaker: "Speaker".into(),
