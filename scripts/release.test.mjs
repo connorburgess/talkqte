@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
   LABEL,
+  localRequirement,
   TAURI_SIGNING_VARIABLES,
   artifactStem,
   buildEnvironment,
@@ -37,6 +38,14 @@ test('arguments choose one mode; notarized is the default', () => {
   assert.equal(parseArguments([]).mode, 'notarized');
   assert.equal(parseArguments(['--no-notarize']).mode, 'signed');
   assert.equal(parseArguments(['--adhoc']).mode, 'adhoc');
+  const local = parseArguments(['--local-identity', 'A'.repeat(40)]);
+  assert.equal(local.mode, 'local');
+  assert.equal(local.localIdentity, 'A'.repeat(40));
+  assert.throws(
+    () => parseArguments(['--local-identity', 'A'.repeat(40), '--adhoc']),
+    /at most one/,
+  );
+  assert.throws(() => parseArguments(['--local-identity']), /needs a value/);
   assert.equal(parseArguments(['--unsigned', '--dry-run']).dryRun, true);
   assert.throws(() => parseArguments(['--adhoc', '--unsigned']), /at most one/);
   assert.throws(() => parseArguments(['--sign']), /unknown argument/);
@@ -149,8 +158,9 @@ test('every artifact short of notarized is labelled as not a release', () => {
       mode,
     });
   assert.equal(stem('notarized'), 'TalkQTE_0.1.0_aarch64');
-  for (const mode of ['unsigned', 'adhoc', 'signed'])
+  for (const mode of ['unsigned', 'adhoc', 'local', 'signed'])
     assert.equal(stem(mode), `TalkQTE_0.1.0_aarch64_${LABEL[mode]}`);
+  assert.equal(LABEL.local, 'local-signed-not-for-release');
 });
 
 /** A recording stand-in for every effect, with scripted answers. */
@@ -477,4 +487,70 @@ test('updater archive, signature, and latest.json are generated when TAURI_SIGNI
   );
   assert.match(written['/fictional/out/SHA256SUMS'], /latest\.json/);
   assert.match(written['/fictional/out/SHA256SUMS'], /\.app\.tar\.gz\.sig/);
+});
+
+// A fictional certificate fingerprint; no identity is used in tests.
+const LOCAL = '08DC3EB34668241BCDCA5034DA8F0431D131D1A1'.replace(/./g, (c) =>
+  c === '0' ? '1' : c,
+);
+
+test('a local-identity build needs a SHA-1 and pins it in the designated requirement', () => {
+  assert.match(
+    credentials('local', {}, 'TalkQTE Development').problems.join('\n'),
+    /SHA-1/,
+  );
+  assert.match(credentials('local', {}).problems.join('\n'), /SHA-1/);
+  assert.deepEqual(credentials('local', {}, LOCAL.toLowerCase()), {
+    problems: [],
+    identity: LOCAL,
+  });
+  assert.equal(
+    localRequirement('com.talkqte.desktop', LOCAL),
+    `identifier "com.talkqte.desktop" and certificate leaf = H"${LOCAL.toLowerCase()}"`,
+  );
+});
+
+test('a local-identity build signs with a fixed requirement, verifies it, and is never a release', () => {
+  const { tools, calls, written } = fakeTools();
+  release(
+    {
+      ...base,
+      mode: 'local',
+      localIdentity: LOCAL,
+      env: { ...signing, ...apiKey },
+    },
+    tools,
+  );
+  const requirement = localRequirement('com.talkqte.desktop', LOCAL);
+  const signs = calls.filter(
+    (call) => call[0] === 'codesign' && call[1] === '--force',
+  );
+  assert.equal(signs.length, 1);
+  assert.equal(signs[0][signs[0].indexOf('--sign') + 1], LOCAL);
+  assert.ok(signs[0].includes('--timestamp=none'));
+  assert.ok(signs[0].includes(`-r=designated => ${requirement}`));
+  assert.ok(signs[0].includes('runtime'));
+  assert.ok(
+    calls.some(
+      (call) =>
+        call[0] === 'codesign' &&
+        call[1] === '--verify' &&
+        call.includes(`-R=${requirement}`),
+    ),
+  );
+  assert.ok(
+    !calls.some(
+      (call) =>
+        call[1] === 'notarytool' ||
+        call[1] === 'stapler' ||
+        call[0] === 'spctl',
+    ),
+  );
+  const manifest = JSON.parse(
+    written[
+      `/fictional/out/TalkQTE_0.1.0_aarch64_${LABEL.local}.manifest.json`
+    ],
+  );
+  assert.equal(manifest.mode, 'local');
+  assert.equal(manifest.release, false);
 });

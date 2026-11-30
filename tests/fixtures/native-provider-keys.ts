@@ -58,6 +58,7 @@ function validateModelId(raw: string): string | null {
 }
 
 export const commands = [
+  'check_permissions',
   'provider_keys_status',
   'set_provider_key',
   'test_provider_key',
@@ -245,6 +246,26 @@ export async function command(name: string, args: unknown) {
 async function answer(name: string, args?: Record<string, string>) {
   const provider = args?.provider as KeyProvider;
   switch (name) {
+    case 'check_permissions': {
+      // `perm=refused`: the fictional Keychain refuses the Anthropic key and
+      // microphone access is denied; otherwise everything is allowed.
+      const refused =
+        new URLSearchParams(location.search).get('perm') === 'refused';
+      const current = status();
+      const keys = (
+        ['deepgram', 'elevenlabs', 'anthropic', 'openai', 'gemini'] as const
+      )
+        .filter((provider) => current[provider]?.state !== 'notSet')
+        .map((provider) => ({
+          provider,
+          state: refused && provider === 'anthropic' ? 'refused' : 'ready',
+        }));
+      return {
+        keys,
+        microphone: refused ? 'denied' : 'ready',
+        systemAudio: 'atFirstSession',
+      };
+    }
     case 'provider_keys_status':
       return status();
     case 'set_provider_key': {
