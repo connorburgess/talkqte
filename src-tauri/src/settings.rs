@@ -126,7 +126,7 @@ fn companion_dragged(value: Option<&Value>) -> Option<(i32, i32)> {
     let x = pair[0].as_i64()?;
     let y = pair[1].as_i64()?;
     let valid = |n: i64| (-MAX_COMPANION_COORDINATE..=MAX_COMPANION_COORDINATE).contains(&n);
-    (valid(x) && valid(y)).then(|| (x as i32, y as i32))
+    (valid(x) && valid(y)).then_some((x as i32, y as i32))
 }
 
 /// Notebook panel sizes. `None` follows the window's width.
