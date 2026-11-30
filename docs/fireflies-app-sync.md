@@ -41,7 +41,10 @@ TalkQTE is quit. Lab launches do not initialize the integration.
 Disconnect immediately retires authentication and pending content, then removes
 the key on a blocking worker. Local copies remain readable. Key removal failure
 is reported; local disconnect is not provider-side API-key revocation. Revoke a
-key through Fireflies separately. A late setup cannot save a key after disconnect.
+key through Fireflies separately. A late setup cannot save a key after disconnect. Stop or Disconnect also retires
+pending setup errors: a delayed authentication refusal cannot mark the current
+credential rejected. The old worker still releases its busy state before another
+explicit setup can begin.
 Late rate limits remain binding even after Stop or disconnect. A conservative
 provider cooldown is saved across scopes as well as the catalog's own deadline,
 so changing acquisition scope cannot shorten an incurred quota wait.

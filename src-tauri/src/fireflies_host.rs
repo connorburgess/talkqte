@@ -43,7 +43,7 @@ impl Error {
 }
     }
 }
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum KeyState {
     NotSet,
@@ -365,6 +365,12 @@ impl Host {
         }
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         s.busy = false;
+        // The credential gate still belongs to this attempt, so it must release
+        // busy even after retirement. Only the current generation may publish
+        // its setup error; a late quota was persisted independently above.
+        if s.generation != generation {
+            return Err(Error::Cancelled);
+        }
         if let Err(error) = result {
             s.error = Some(error);
             if error == Error::Authentication {
