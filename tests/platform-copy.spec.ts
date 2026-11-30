@@ -114,7 +114,7 @@ test('macOS: no platform note at the session start, and setup reads as before', 
     .click();
   await expect(
     page.getByRole('checkbox', {
-      name: 'Offer in the dock when a call seems to start',
+      name: 'Offer in the companion when a call seems to start',
     }),
   ).toBeVisible();
 });

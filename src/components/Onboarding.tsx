@@ -299,11 +299,11 @@ export function Onboarding({
                 </span>
                 <ol className="ob-sequence-list">
                   <li>
-                    <strong>Start live session</strong> opens the floating dock,
-                    starts capture on {device}, and immediately enables{' '}
-                    <strong>Deepgram or ElevenLabs</strong> (session audio for
-                    transcription, up to 480 minutes per session) and your
-                    chosen cue provider — <strong>Anthropic</strong>,{' '}
+                    <strong>Start live session</strong> opens the floating
+                    companion, starts capture on {device}, and immediately
+                    enables <strong>Deepgram or ElevenLabs</strong> (session
+                    audio for transcription, up to 480 minutes per session) and
+                    your chosen cue provider — <strong>Anthropic</strong>,{' '}
                     <strong>OpenAI</strong>, or <strong>Gemini</strong> (up to
                     six recent transcript lines, the cue on screen and earlier
                     cues, and your session name if set, for cue decisions; never

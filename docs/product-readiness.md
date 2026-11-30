@@ -8,7 +8,7 @@ The current public objective is to explain the idea with a clearly labeled ficti
 
 ## Explicit questions checkpoint — 27 November 2026
 
-The bounded current-session Ask slice has offline scope/lifecycle/provider and fictional browser acceptance; it does not establish live usefulness. [Live questions](live-questions.md) documents the separate Send authorization, exclusions, memory-only history and tests. Next blocker: verify grounded synthesis and insufficient evidence on separately approved fictional live inputs, then native dock-to-notebook focus, Stop and assistive access with cost/latency evidence. Whole available current/selected saved transcript Ask and bounded conversational follow-ups now have explicit byte/cost/source boundaries; oversized/truncated sources are refused. Saved allowances span the app process rather than navigation. The next acceptance remains measured grounded provider behavior and native accessibility/cancellation, not a claim of dependable overall assessment.
+The bounded current-session Ask slice has offline scope/lifecycle/provider and fictional browser acceptance; it does not establish live usefulness. [Live questions](live-questions.md) documents the separate Send authorization, exclusions, memory-only history and tests. Next blocker: verify grounded synthesis and insufficient evidence on separately approved fictional live inputs, then native companion-to-notebook focus, Stop and assistive access with cost/latency evidence. Whole available current/selected saved transcript Ask and bounded conversational follow-ups now have explicit byte/cost/source boundaries; oversized/truncated sources are refused. Saved allowances span the app process rather than navigation. The next acceptance remains measured grounded provider behavior and native accessibility/cancellation, not a claim of dependable overall assessment.
 
 ## Current provider checkpoint — 20 November 2026
 
@@ -49,7 +49,7 @@ pending. Earlier per-branch results do not substitute for these combined checks.
 
 Next acceptance: complete the combined regression suites, review the rendered
 ready/live/ended states, and verify the exact installed build identity and native
-Start/Stop, persistence, dock navigation and recovery. Published fictional QA
+Start/Stop, persistence, companion navigation and recovery. Published fictional QA
 captures keep their actual source revisions. Native accessibility, live answer
 and cue usefulness, signed distribution and upgrade recovery remain open even
 if the candidate passes automated checks. No readiness gate is closed here.

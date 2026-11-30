@@ -59,7 +59,7 @@ for (const [size, width, height] of [
       );
       await expect(
         setting.getByRole('checkbox', {
-          name: 'Offer in the dock when a call seems to start',
+          name: 'Offer in the companion when a call seems to start',
         }),
       ).toHaveAccessibleDescription(/nothing is captured until you press it/);
 

@@ -6,7 +6,7 @@ from a real microphone or application.
 
 ## What it does
 
-On macOS, **Offer in the dock when a call seems to start** (**Settings → When a call starts**) is **on by default** (disabled in lab runs, and can be turned off in Settings, the menu bar, or from **Off** on the offer itself). **Start automatically when a call begins** remains **off by default**, so nothing is ever captured or sent until the person clicks **Start** or explicitly enables auto-start. While either is on, TalkQTE reads local metadata every 500 ms while it is open:
+On macOS, **Offer in the companion when a call seems to start** (**Settings → When a call starts**) is **on by default** (disabled in lab runs, and can be turned off in Settings, the menu bar, or from **Off** on the offer itself). **Start automatically when a call begins** remains **off by default**, so nothing is ever captured or sent until the person clicks **Start** or explicitly enables auto-start. While either is on, TalkQTE reads local metadata every 500 ms while it is open:
 
 - whether another process has a microphone running (using Core Audio's Process
   Object List on macOS 14.2+ to identify background call apps too, falling back
@@ -23,15 +23,15 @@ application or browser is identified (or 3 seconds for generic microphone-only
 use), with no TalkQTE live session starting or running and no microphone check
 on:
 
-- **Offer in the dock when a call seems to start** (on by default on macOS; off in lab runs): the companion shows a compact card — Calibrated Cue mark + `"Call in Zoom"` (or `"Start listening?"` for an unknown app) with **Start**, **Not now**, **Not for Zoom**, and **Off**. Clicking **Start** starts listening and processing in one click (or opens the notebook if keys are missing). It goes away by itself after 45 seconds or when the microphone stops, and appears once per spell of microphone use. After **Not now**, or an offer left to go away, the same application is not offered again for 20 minutes, so a call in which the microphone briefly stops (a mute, a device change) is asked about once. The companion never takes focus, and a companion the person hid stays hidden.
-- **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser activates the microphone for 1.5 seconds (and keys are configured and no session is running), TalkQTE automatically starts a live microphone session and shows **`Listening`** in the dock so the session is visible. It is ended from the notebook (**Stop live session**, after a confirmation) or by the **Call ended** card below; the dock has no Stop. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start.
-- **Meeting-end detection during a live session** (macOS): while a live session runs, TalkQTE tracks when a known meeting application or browser was active (mic or camera). When both camera and non-TalkQTE active mic processes subsequently go inactive for an 18-second grace window (avoiding false triggers on brief mute/unmute), TalkQTE surfaces a compact **`Call ended`** prompt in the floating companion dock with one-click **`Stop & save`** and **`Keep recording`** actions. If the call becomes active again, or anyone is heard, the prompt withdraws automatically. Left unanswered with no one heard, the session stops and saves by itself. See [When the meeting ends](#when-the-meeting-ends).
+- **Offer in the companion when a call seems to start** (on by default on macOS; off in lab runs): the companion shows a compact card — Calibrated Cue mark + `"Call in Zoom"` (or `"Start listening?"` for an unknown app) with **Start**, **Not now**, **Not for Zoom**, and **Off**. Clicking **Start** starts listening and processing in one click (or opens the notebook if keys are missing). It goes away by itself after 45 seconds or when the microphone stops, and appears once per spell of microphone use. After **Not now**, or an offer left to go away, the same application is not offered again for 20 minutes, so a call in which the microphone briefly stops (a mute, a device change) is asked about once. The companion never takes focus, and a companion the person hid stays hidden.
+- **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser activates the microphone for 1.5 seconds (and keys are configured and no session is running), TalkQTE automatically starts a live microphone session and shows **`Listening`** in the companion so the session is visible. It is ended from the notebook (**Stop live session**, after a confirmation) or by the **Call ended** card below; the companion has no Stop. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start.
+- **Meeting-end detection during a live session** (macOS): while a live session runs, TalkQTE tracks when a known meeting application or browser was active (mic or camera). When both camera and non-TalkQTE active mic processes subsequently go inactive for an 18-second grace window (avoiding false triggers on brief mute/unmute), TalkQTE surfaces a compact **`Call ended`** prompt in the floating companion with one-click **`Stop & save`** and **`Keep recording`** actions. If the call becomes active again, or anyone is heard, the prompt withdraws automatically. Left unanswered with no one heard, the session stops and saves by itself. See [When the meeting ends](#when-the-meeting-ends).
 
-**Not for _App_** skips that application; **Off** turns the dock offer off.
+**Not for _App_** skips that application; **Off** turns the companion offer off.
 Both, and both settings themselves, are kept in the [settings file](../PRIVACY.md)
 and apply at the next launch. **Not for _App_** is kept as the application's
 bundle identifier only, and only for the known meeting applications and
-browsers below, which Settings names from a fixed list after a restart. The dock
+browsers below, which Settings names from a fixed list after a restart. The companion
 offer is **on by default** on macOS (off in lab runs), while **Start
 automatically** is **off by default**.
 
@@ -109,7 +109,7 @@ back from the menu bar too.
 (`native`); `call_prompt_commands.rs` holds the commands and the watcher
 thread. The companion may only answer an offer (`respond_to_call_prompt`);
 the settings commands are the notebook's (`tests/privacy_boundaries.rs`).
-Scripted tests cover: on by default for the dock offer (and off in lab runs), nothing offered while turned off; the
+Scripted tests cover: on by default for the companion offer (and off in lab runs), nothing offered while turned off; the
 1.5-second preview settle for known meeting apps and browsers vs 3-second
 generic settle; background meeting app holding the microphone while another app
 is frontmost; camera-preview trigger with muted microphone; self-PID and
@@ -135,8 +135,8 @@ meeting windows; whether 1.5 s, 3 s and 45 s feel right.
 
 ## When the meeting ends
 
-The dock never ends a session from its bar: it has Pause cues, the notebook,
-prepared notes and Hide. The **Call ended** card is the one place in the dock
+The companion never ends a session from its bar: it has Pause cues, the notebook,
+prepared notes and Hide. The **Call ended** card is the one place in the companion
 that offers to end, and it can be wrong in both directions.
 
 **Missed end** (the call is over, capture runs on). The detector watches only
@@ -177,6 +177,6 @@ arriving.
 **Answers.** **Keep recording** is one press; it restarts the quiet count, so
 the card returns only after another 10 quiet minutes. **Stop & save** is drawn
 as the primary button because, when the card is right, it is the likely
-answer, but neither button takes focus when the card appears (the dock never
+answer, but neither button takes focus when the card appears (the companion never
 takes focus), so a stray Enter answers nothing. The rules and their scripted
 timelines are in `call_prompt.rs` (`observe_speech` and its tests).

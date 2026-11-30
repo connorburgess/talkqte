@@ -17,7 +17,7 @@ retains only an occurrence identifier, sanitized title, timestamps, and a meetin
 link boolean. It uses the existing objc2, Foundation, and block2 dependencies with
 a small EventKit framework bridge; no dependency or license notice is added.
 
-About two minutes before start, one dock card offers **Prepare session** and
+About two minutes before start, one companion card offers **Prepare session** and
 **Dismiss**. The same occurrence is offered once per app launch (a recurring
 meeting's next occurrence is separate). A prompt disappears when the event ends,
 changes outside the window, loses its meeting link, permission is revoked, or a
@@ -50,7 +50,7 @@ permission or presentation behavior.
 The next readiness blocker is a separately authorized native acceptance run with
 a fictional calendar and provider dispatch disabled: verify first permission
 request, denial and later recovery, relaunch with the toggle off/on, event edits
-and recurring occurrences, focus-preserving dock presentation at standard and
+and recurring occurrences, focus-preserving companion presentation at standard and
 large sizes, and the title in a local kept meeting. Check macOS 14+ full access
 and the legacy authorization fallback on a supported older OS. No roadmap
 capability is marked complete by this implementation or its browser fixtures.
