@@ -806,6 +806,25 @@ test('rejects oversized or mismatched pulled frames and surfaces denied, missing
   await expect(winCard).toContainText(
     'Local camera preview is available on macOS only.',
   );
+  await expect(winCard).toContainText(
+    'Camera check is not available on Windows yet',
+  );
+
+  // 6. On macOS, a status read that fails never blames the build and says
+  // how to retry.
+  await openCameraApp(page, { unregistered: true });
+  await openCaptureSettings(page);
+  const macCard = page.getByRole('region', { name: 'Camera check' });
+  await expect(macCard).toContainText(
+    'Camera check is not available right now',
+  );
+  await expect(macCard).toContainText(
+    'TalkQTE could not open camera preview. Leave Settings and open it again to retry. No camera permission has been requested.',
+  );
+  await expect(macCard).not.toContainText(/\bbuild\b/i);
+  await expect(
+    macCard.getByRole('button', { name: 'Check camera', exact: true }),
+  ).toBeDisabled();
 });
 
 test('Settings polish preserves all section nav links and deep links and passes axe-core with zero overflow at 1280px and 390px', async ({

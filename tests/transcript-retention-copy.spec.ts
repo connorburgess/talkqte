@@ -36,7 +36,9 @@ async function live(page: Page) {
     line,
   );
   await expect(
-    page.getByText('No model cues: this build has no model connection.'),
+    page.getByText(
+      'No model cues yet: add an API key for your cue service in Settings → Providers & keys.',
+    ),
   ).toBeVisible();
 }
 const panel = (page: Page) =>

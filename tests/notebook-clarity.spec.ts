@@ -187,7 +187,7 @@ for (const width of [390, 1320]) {
     });
     await expect(panel).toContainText('Anthropic did not accept your API key');
     await expect(panel).not.toContainText(
-      'No model cues: this build has no model connection.',
+      'No model cues yet: add an API key for your cue service in Settings → Providers & keys.',
     );
 
     const companion = page.getByRole('complementary', {

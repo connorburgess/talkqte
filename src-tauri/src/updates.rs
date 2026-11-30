@@ -11,7 +11,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Returned when a build has no minisign public key or HTTPS endpoint configured.
-pub const NOT_CONFIGURED_MESSAGE: &str = "Updates are not configured in this build";
+pub const NOT_CONFIGURED_MESSAGE: &str =
+    "Automatic updates are not set up for this copy of TalkQTE yet.";
 
 /// Maximum length of release notes shown in Settings.
 const MAX_NOTES_CHARS: usize = 1_000;

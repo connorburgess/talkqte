@@ -1137,7 +1137,9 @@ mockIPC(
           throw new Error('Lab runs do not check for updates.');
         }
         if (!updatesState.configured) {
-          throw new Error('Updates are not configured in this build');
+          throw new Error(
+            'Automatic updates are not set up for this copy of TalkQTE yet.',
+          );
         }
         if (currentUpdateHold() !== null) {
           throw new Error('Update paused until this session ends.');
@@ -1180,7 +1182,9 @@ mockIPC(
           throw new Error('Lab runs do not install updates.');
         }
         if (!updatesState.configured) {
-          throw new Error('Updates are not configured in this build');
+          throw new Error(
+            'Automatic updates are not set up for this copy of TalkQTE yet.',
+          );
         }
         if (currentUpdateHold() !== null) {
           throw new Error('Update paused until this session ends.');

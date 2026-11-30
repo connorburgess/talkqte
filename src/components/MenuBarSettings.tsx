@@ -107,7 +107,7 @@ export function MenuBarSettings() {
           {login === 'needsApproval' &&
             'macOS needs your approval before TalkQTE opens at login: allow it in System Settings → General → Login Items.'}
           {login === 'unavailable' &&
-            'Open at login is not available for this copy of TalkQTE.'}
+            'macOS will not add this copy of TalkQTE to your login items. If TalkQTE is not in your Applications folder, move it there, open it from there and try again.'}
         </p>
         {login === 'needsApproval' && (
           <button
