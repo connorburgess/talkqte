@@ -37,32 +37,44 @@ export function MeetingAsk({
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [announcement, setAnnouncement] = useState('');
   const generation = useRef(0);
   const priorStatus = useRef(snapshot?.status);
   const active = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
   const history = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
     if (follow.current && history.current)
       history.current.scrollTop = history.current.scrollHeight;
   }, [entries]);
-  const refresh = useCallback(async () => {
-    const turn = generation.current;
-    setPreparing(true);
-    setScope(null);
-    try {
-      const next = await qa.questionScope(saved);
-      if (turn === generation.current) {
-        latestScope.current = next.ticket;
-        setScope(next);
+  const refresh = useCallback(
+    async (options?: { focusOnError?: boolean; clearError?: boolean }) => {
+      const turn = generation.current;
+      setPreparing(true);
+      setScope(null);
+      if (options?.clearError) setError('');
+      try {
+        const next = await qa.questionScope(saved);
+        if (turn === generation.current) {
+          latestScope.current = next.ticket;
+          setScope(next);
+        }
+      } catch (e) {
+        if (turn === generation.current) {
+          setError(String(e));
+          if (options?.focusOnError) {
+            requestAnimationFrame(() => errorBox.current?.focus());
+          }
+        }
+      } finally {
+        if (turn === generation.current) setPreparing(false);
       }
-    } catch (e) {
-      if (turn === generation.current) setError(String(e));
-    } finally {
-      if (turn === generation.current) setPreparing(false);
-    }
-  }, [savedId, savedRevision]);
+    },
+    [savedId, savedRevision],
+  );
   const lineCount = transcript.length;
   useEffect(() => {
     generation.current++;
@@ -72,6 +84,8 @@ export function MeetingAsk({
     setEntries([]);
     setScope(null);
     setError('');
+    setNotice('');
+    setAnnouncement('');
     void qa
       .questionHistory(saved)
       .then((value) => {
@@ -119,6 +133,8 @@ export function MeetingAsk({
     active.current = scope.ticket;
     setBusy(true);
     setError('');
+    setNotice('');
+    setAnnouncement('Waiting for a model answer. You can cancel.');
     try {
       const answer = await qa.askQuestion(scope.ticket, sent, saved);
       if (turn !== generation.current) return;
@@ -126,8 +142,13 @@ export function MeetingAsk({
         [...old, { question: sent, answer, scope }].slice(-10),
       );
       setQuestion('');
+      setAnnouncement('Answer ready. Check the model answer and its sources.');
     } catch (e) {
-      if (turn === generation.current) setError(String(e));
+      if (turn === generation.current) {
+        setError(String(e));
+        setAnnouncement('');
+        requestAnimationFrame(() => errorBox.current?.focus());
+      }
     } finally {
       if (turn === generation.current) {
         active.current = null;
@@ -143,14 +164,20 @@ export function MeetingAsk({
     setPreparing(true);
     setScope(null);
     setEntries([]);
+    setError('');
+    setNotice('');
     try {
       const next = await qa.questionScope(saved, true);
       if (turn !== generation.current) return;
       setScope(next);
       latestScope.current = next.ticket;
-      setError('Conversation cleared. Ask budget allowances are unchanged.');
+      setNotice('Conversation cleared. Ask budget allowances are unchanged.');
+      requestAnimationFrame(() => input.current?.focus());
     } catch (e) {
-      if (turn === generation.current) setError(String(e));
+      if (turn === generation.current) {
+        setError(String(e));
+        requestAnimationFrame(() => errorBox.current?.focus());
+      }
     } finally {
       if (turn === generation.current) setPreparing(false);
     }
@@ -161,11 +188,14 @@ export function MeetingAsk({
     generation.current++;
     active.current = null;
     setBusy(false);
+    setError('');
     try {
       await qa.cancelQuestion(token, saved);
-      setError('Stopped waiting. A request already sent may still be billed.');
+      setNotice('Stopped waiting. A request already sent may still be billed.');
+      requestAnimationFrame(() => input.current?.focus());
     } catch (e) {
       setError(String(e));
+      requestAnimationFrame(() => errorBox.current?.focus());
     }
     void refresh();
   }
@@ -327,14 +357,18 @@ export function MeetingAsk({
               Cancel answer
             </button>
           ) : (
-            <button
-              className="text-button"
-              type="button"
-              disabled={preparing}
-              onClick={() => void refresh()}
-            >
-              {preparing ? 'Updating…' : 'Use latest transcript'}
-            </button>
+            !savedMeeting && (
+              <button
+                className="text-button"
+                type="button"
+                disabled={preparing}
+                onClick={() =>
+                  void refresh({ focusOnError: true, clearError: true })
+                }
+              >
+                {preparing ? 'Updating…' : 'Use latest transcript'}
+              </button>
+            )
           )}
           {entries.length > 0 && !busy && (
             <button
@@ -347,10 +381,36 @@ export function MeetingAsk({
               Clear conversation
             </button>
           )}
-          <span className="muted ask-char-count">
-            {Array.from(question).length}/1,000
-          </span>
+          {question.length > 0 && (
+            <span className="muted ask-char-count">
+              {Array.from(question).length}/1,000
+            </span>
+          )}
         </div>
+        {error && (
+          <div ref={errorBox} tabIndex={-1} role="alert" className="ask-error">
+            <p>{error}</p>
+            {!scope && !busy && (
+              <div className="ask-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={preparing}
+                  onClick={() =>
+                    void refresh({ focusOnError: true, clearError: true })
+                  }
+                >
+                  {preparing ? 'Checking…' : 'Try again'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {(busy || notice) && (
+          <p role="status" aria-live="polite" className="ask-notice">
+            {busy ? 'Waiting for a model answer. You can cancel.' : notice}
+          </p>
+        )}
         {scope && first && last && (
           <div className="ask-scope" id="ask-scope">
             <p>
@@ -362,48 +422,62 @@ export function MeetingAsk({
               {scope.priorPairs === 1 ? 'exchange' : 'exchanges'}. Model answers
               can be wrong.
             </p>
-            <details>
+            <details className="ask-scope-disclosure">
               <summary>Transcript scope and cost</summary>
+              <dl className="ask-scope-meta">
+                <div>
+                  <dt>Transcript range</dt>
+                  <dd>
+                    {clockTime(first.atMs)}–{clockTime(last.atMs)}. No tail-only
+                    fallback.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Estimated max</dt>
+                  <dd>
+                    ${(scope.worstMicroUsd / 1000000).toFixed(3)} for this
+                    question (estimate, not a billing guarantee)
+                  </dd>
+                </div>
+                <div>
+                  <dt>Prior exchanges</dt>
+                  <dd>
+                    Up to 3 accepted pairs (12 KiB max). {scope.omittedPairs}{' '}
+                    earlier{' '}
+                    {scope.omittedPairs === 1 ? 'exchange is' : 'exchanges are'}{' '}
+                    excluded.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Allowance</dt>
+                  <dd>
+                    20 sends and $1 cumulative worst-case estimate.{' '}
+                    {savedMeeting
+                      ? 'Spans all saved meetings until the app restarts.'
+                      : 'Resets only with a new session.'}
+                  </dd>
+                </div>
+              </dl>
               <p>
-                Whole available selected transcript: {clockTime(first.atMs)}–
-                {clockTime(last.atMs)}. No tail-only fallback. The complete
-                serialized request must fit 128 KiB and its cost limit. Missing
-                or incorrect transcription is not recovered.
+                The complete serialized request must fit 128 KiB and its cost
+                limit. Missing or incorrect transcription is not recovered.
+                Prior model answers help interpret follow-ups; only transcript
+                lines are evidence. No saved notes, imported context or other
+                meetings are sent.
               </p>
               <p>
-                The latest three accepted question/answer pairs may be included,
-                up to 12 KiB; whole older pairs are omitted.{' '}
-                {scope.omittedPairs} earlier{' '}
-                {scope.omittedPairs === 1 ? 'exchange is' : 'exchanges are'}{' '}
-                excluded. Prior model answers help interpret follow-ups; only
-                transcript lines are evidence. No saved notes, imported context
-                or other meetings are sent.
-              </p>
-              <p>
-                Estimated maximum ${(scope.worstMicroUsd / 1000000).toFixed(3)}{' '}
-                for this question, not a billing guarantee. Provider retention
-                follows your provider account terms. Sending authorizes this
-                question and this whole transcript and disclosed conversation
-                separately from automatic cues. Ask is capped at 20 sends and $1
-                in cumulative worst-case estimates.{' '}
-                {savedMeeting
-                  ? 'The saved-meeting allowance spans all saved meetings until the app restarts.'
-                  : 'This session’s allowance resets only with a new session.'}{' '}
-                Navigation and clearing chat do not reset it. Questions and
-                answers stay in memory and are not added to the transcript,
-                saved meetings or exports.
+                Provider retention follows your provider account terms. Sending
+                authorizes this question separately from automatic cues.
+                Navigation and clearing chat do not reset the allowance.
+                Questions and answers stay in memory and are not added to the
+                transcript, saved meetings or exports.
               </p>
             </details>
           </div>
         )}
       </form>
-      <div role="status" aria-live="polite" className="ask-status">
-        {busy
-          ? 'Waiting for a model answer. You can cancel.'
-          : error ||
-            (entries.length
-              ? 'Answer ready. Check the model answer and its sources.'
-              : '')}
+      <div role="status" aria-live="polite" className="visually-hidden">
+        {announcement}
       </div>
     </section>
   );

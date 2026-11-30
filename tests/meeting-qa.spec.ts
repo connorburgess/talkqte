@@ -392,7 +392,7 @@ test('over-limit scope disables Send and explains refusal without a tail fallbac
   await expect(send(page)).toBeDisabled();
   await expect(
     page
-      .getByRole('status')
+      .getByRole('alert')
       .filter({ hasText: 'No excerpt or request was sent.' }),
   ).toBeVisible();
   expect(
