@@ -13,12 +13,14 @@
 //! CloseStream on finish or at the minute cap.
 
 use super::cloud::{Budget, Full, Language, StreamingTranscriber, SttEvent, SttFailure};
+use super::send_queue::SendQueue;
+use super::turns::{Piece, TurnAssembler, Word};
 use super::vad::{StreamTimeline, VadGate};
 use super::SAMPLE_RATE;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender, TryRecvError},
+        mpsc::{self, Receiver, TryRecvError},
         Arc,
     },
     thread::JoinHandle,
@@ -45,7 +47,8 @@ const KEEP_ALIVE: Duration = Duration::from_secs(5);
 /// Speech that has gone this long without a final is finalized by request,
 /// so a speaker who runs on does not hold a line back indefinitely.
 pub const FINALIZE_AFTER: Duration = Duration::from_secs(6);
-/// Blocks waiting to be sent before new audio is dropped (about 10 s).
+/// Blocks waiting for the socket thread (12.8 s of 100 ms blocks); audio
+/// beyond them is held, bounded, by [`SendQueue`] and sent late.
 const QUEUE: usize = 128;
 
 /// One of the two requests this app makes. Neither can be built without the
@@ -122,7 +125,7 @@ pub fn handshake_failure(status: u16) -> SttFailure {
 }
 
 pub struct DeepgramStream {
-    audio: Option<SyncSender<Vec<f32>>>,
+    audio: SendQueue,
     events: Receiver<SttEvent>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -160,7 +163,7 @@ impl DeepgramStream {
             .spawn(move || run(connector, request, token, budget, timing, queue, tx, flag))
             .ok();
         Self {
-            audio: Some(audio),
+            audio: SendQueue::new(audio),
             events,
             stop,
             thread,
@@ -170,8 +173,7 @@ impl DeepgramStream {
 
 impl StreamingTranscriber for DeepgramStream {
     fn push(&mut self, samples: &[f32]) -> Result<(), Full> {
-        let audio = self.audio.as_ref().ok_or(Full)?;
-        audio.try_send(samples.to_vec()).map_err(|_| Full)
+        self.audio.push(samples)
     }
 
     fn poll(&mut self) -> Vec<SttEvent> {
@@ -179,9 +181,12 @@ impl StreamingTranscriber for DeepgramStream {
     }
 
     fn finish(&mut self, wait: Duration) -> Vec<SttEvent> {
-        // Closing the queue asks the thread to send the rest and close.
-        self.audio.take();
+        // Audio still held for a slow start goes first, within the wait;
+        // closing the queue then asks the thread to send the rest and close.
         let until = Instant::now() + wait;
+        let thread = self.thread.as_ref();
+        self.audio
+            .close_after_flush(until, || thread.is_some_and(|t| !t.is_finished()));
         let mut events = Vec::new();
         while Instant::now() < until {
             match self.events.recv_timeout(Duration::from_millis(20)) {
@@ -201,7 +206,7 @@ impl StreamingTranscriber for DeepgramStream {
 
     fn abort(&mut self) {
         self.stop.store(true, Ordering::Release);
-        self.audio.take();
+        self.audio.close();
     }
 }
 
@@ -287,6 +292,7 @@ fn run(
     events: mpsc::Sender<SttEvent>,
     stop: Arc<AtomicBool>,
 ) {
+    let mut events = Out::new(events);
     // The token may arrive after approval: the lab hands it over only once
     // it has seen the review. Audio waits in the bounded queue meanwhile.
     let until = timing.now() + timing.token_wait;
@@ -328,7 +334,6 @@ fn run(
         query: query.to_string(),
     });
     let mut vad = VadGate::new();
-    let mut timeline = StreamTimeline::default();
     let mut pending: Vec<i16> = Vec::with_capacity(FRAME * 2);
     let mut last_send = timing.now();
     // When anything was last heard from Deepgram, and whether audio has gone
@@ -337,7 +342,6 @@ fn run(
     let mut sent_since_heard = false;
     let mut probed = false;
     let mut unfinalized: Option<Instant> = None;
-    let mut seq = 0u64;
     let mut closing: Option<Instant> = None;
     let mut cap_reached = false;
     loop {
@@ -352,14 +356,14 @@ fn run(
             while pending.len() < MAX_PENDING_SAMPLES {
                 match queue.try_recv() {
                     Ok(block) => vad.push_samples(&block, |start_sample, pcm| {
-                        timeline.record(start_sample, pcm.len() as u64);
+                        events.timeline.record(start_sample, pcm.len() as u64);
                         pending.extend_from_slice(pcm);
                     }),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         closing = Some(timing.now());
                         vad.flush_end(|start_sample, pcm| {
-                            timeline.record(start_sample, pcm.len() as u64);
+                            events.timeline.record(start_sample, pcm.len() as u64);
                             pending.extend_from_slice(pcm);
                         });
                         break;
@@ -429,6 +433,16 @@ fn run(
                 }
                 last_send = timing.now();
             }
+            // A turn that has run on past the Finalize and its reply is
+            // given out as it stands, so a line is never held back long.
+            if events
+                .turn_since
+                .is_some_and(|since| timing.elapsed(since) >= timing.finalize_after + TURN_GRACE)
+                && events.end_turn().is_err()
+            {
+                socket.close();
+                return;
+            }
             if unfinalized.is_some_and(|since| timing.elapsed(since) >= timing.finalize_after) {
                 if socket.send_text(r#"{"type":"Finalize"}"#).is_err() {
                     let _ = events.send(SttEvent::Failed(SttFailure::Network));
@@ -450,22 +464,33 @@ fn run(
             probed = false;
         }
         match reply {
-            Ok(Some(text)) => match parse(&text, &mut seq) {
-                Ok(Some(event)) => {
-                    let event = timeline.remap_event(event);
-                    match &event {
-                        SttEvent::Final { .. } => unfinalized = None,
-                        SttEvent::Partial => {
-                            unfinalized.get_or_insert_with(|| timing.now());
-                        }
-                        SttEvent::Failed(_) | SttEvent::Connected { .. } => {}
-                    }
-                    if events.send(event).is_err() {
+            Ok(Some(text)) => match parse_message(&text) {
+                Ok(Message::Ignored) => {}
+                Ok(Message::Partial) => {
+                    unfinalized.get_or_insert_with(|| timing.now());
+                    if events.send(SttEvent::Partial).is_err() {
                         socket.close();
                         return;
                     }
                 }
-                Ok(None) => {}
+                Ok(Message::Final { piece, ends_turn }) => {
+                    events.turns.add(piece);
+                    events.turn_since.get_or_insert_with(|| timing.now());
+                    if ends_turn {
+                        unfinalized = None;
+                        if events.end_turn().is_err() {
+                            socket.close();
+                            return;
+                        }
+                    }
+                }
+                Ok(Message::TurnEnd) => {
+                    unfinalized = None;
+                    if events.end_turn().is_err() {
+                        socket.close();
+                        return;
+                    }
+                }
                 Err(failure) => {
                     let _ = events.send(SttEvent::Failed(failure));
                     socket.close();
@@ -487,43 +512,103 @@ fn run(
     }
 }
 
-/// One provider message as an event. Only `Results` with words carry text;
-/// metadata, speech-started and utterance-end messages are ignored.
-pub(crate) fn parse(text: &str, seq: &mut u64) -> Result<Option<SttEvent>, SttFailure> {
+/// A turn that has run this long past `finalize_after` without its
+/// `Finalize` reply ending it is given out as it stands.
+const TURN_GRACE: Duration = Duration::from_secs(2);
+
+/// Where the socket thread's events go. Final results wait in the turn in
+/// progress until it ends; a failure, and the thread ending, give out that
+/// turn first, so no recognized speech is held back or lost.
+struct Out {
+    tx: mpsc::Sender<SttEvent>,
+    turns: TurnAssembler,
+    seq: u64,
+    timeline: StreamTimeline,
+    /// When the turn in progress took its first final result.
+    turn_since: Option<Instant>,
+}
+
+impl Out {
+    fn new(tx: mpsc::Sender<SttEvent>) -> Self {
+        Self {
+            tx,
+            turns: TurnAssembler::default(),
+            seq: 0,
+            timeline: StreamTimeline::default(),
+            turn_since: None,
+        }
+    }
+
+    fn send(&mut self, event: SttEvent) -> Result<(), mpsc::SendError<SttEvent>> {
+        if matches!(event, SttEvent::Failed(_)) {
+            let _ = self.end_turn();
+        }
+        self.tx.send(event)
+    }
+
+    fn end_turn(&mut self) -> Result<(), mpsc::SendError<SttEvent>> {
+        self.turn_since = None;
+        for event in self.turns.end_turn(&mut self.seq) {
+            self.tx.send(self.timeline.remap_event(event))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Out {
+    fn drop(&mut self) {
+        let _ = self.end_turn();
+    }
+}
+
+/// One provider message.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Message {
+    /// Metadata, speech-started and anything unknown.
+    Ignored,
+    /// An interim result: speech is being heard.
+    Partial,
+    /// A final result. `ends_turn` when Deepgram's endpointing heard the
+    /// speaker pause (`speech_final`) or it answers a `Finalize`.
+    Final { piece: Piece, ends_turn: bool },
+    /// The turn in progress has ended: `UtteranceEnd`, or an empty final
+    /// that closes it.
+    TurnEnd,
+}
+
+/// One provider message, read. Only `Results` with words carry text.
+pub(crate) fn parse_message(text: &str) -> Result<Message, SttFailure> {
     let value: serde_json::Value = serde_json::from_str(text).map_err(|_| SttFailure::Protocol)?;
     match value.get("type").and_then(|t| t.as_str()) {
         Some("Results") => {}
-        Some("Metadata" | "SpeechStarted" | "UtteranceEnd") => return Ok(None),
+        Some("UtteranceEnd") => return Ok(Message::TurnEnd),
+        Some("Metadata" | "SpeechStarted") => return Ok(Message::Ignored),
         Some("Error") | None => return Err(SttFailure::Protocol),
-        Some(_) => return Ok(None),
+        Some(_) => return Ok(Message::Ignored),
     }
     let alternative = &value["channel"]["alternatives"][0];
     let transcript = alternative["transcript"]
         .as_str()
         .ok_or(SttFailure::Protocol)?
         .trim();
+    let is_final = value["is_final"].as_bool() == Some(true);
+    let ends_turn = value["speech_final"].as_bool() == Some(true)
+        || value["from_finalize"].as_bool() == Some(true);
     if transcript.is_empty() {
-        return Ok(None);
+        return Ok(if is_final && ends_turn {
+            Message::TurnEnd
+        } else {
+            Message::Ignored
+        });
     }
-    if value["is_final"].as_bool() != Some(true) {
-        return Ok(Some(SttEvent::Partial));
+    if !is_final {
+        return Ok(Message::Partial);
     }
     let start = value["start"].as_f64().ok_or(SttFailure::Protocol)?;
     let duration = value["duration"].as_f64().ok_or(SttFailure::Protocol)?;
     if !(start.is_finite() && duration.is_finite() && start >= 0.0 && duration >= 0.0) {
         return Err(SttFailure::Protocol);
     }
-    // The most common label among the words, kept only as untrusted.
-    let mut counts = std::collections::BTreeMap::new();
-    for word in alternative["words"].as_array().into_iter().flatten() {
-        if let Some(speaker) = word["speaker"].as_u64().and_then(|s| u32::try_from(s).ok()) {
-            *counts.entry(speaker).or_insert(0u32) += 1;
-        }
-    }
-    let untrusted_speaker = counts
-        .into_iter()
-        .max_by_key(|&(speaker, count)| (count, std::cmp::Reverse(speaker)))
-        .map(|(speaker, _)| speaker);
     // A result's start and duration cover its audio window, which can begin
     // well before the first word (the first result starts at the stream's
     // first sample, the moment of approval). Time the line by its words
@@ -541,14 +626,52 @@ pub(crate) fn parse(text: &str, seq: &mut u64) -> Result<Option<SttEvent>, SttFa
         (Some(from), Some(to)) if from <= to => (from, to),
         _ => (start, window_end),
     };
-    *seq += 1;
-    Ok(Some(SttEvent::Final {
-        seq: *seq,
-        text: transcript.chars().take(1_000).collect(),
-        start_ms: (from * 1_000.0) as u64,
-        end_ms: (to * 1_000.0) as u64,
-        untrusted_speaker,
-    }))
+    let ms = |seconds: f64| (seconds * 1_000.0) as u64;
+    // Each word with its untrusted speaker label, for the turn's split.
+    let words = words
+        .into_iter()
+        .flatten()
+        .filter_map(|word| {
+            let text = word["punctuated_word"]
+                .as_str()
+                .or_else(|| word["word"].as_str())?
+                .trim();
+            if text.is_empty() {
+                return None;
+            }
+            let word_start = time(word, "start").unwrap_or(from);
+            let word_end = time(word, "end").unwrap_or(to).max(word_start);
+            Some(Word {
+                text: text.into(),
+                start_ms: ms(word_start),
+                end_ms: ms(word_end),
+                speaker: word["speaker"].as_u64().and_then(|s| u32::try_from(s).ok()),
+            })
+        })
+        .collect();
+    Ok(Message::Final {
+        piece: Piece {
+            transcript: transcript.chars().take(1_000).collect(),
+            start_ms: ms(from),
+            end_ms: ms(to),
+            words,
+        },
+        ends_turn,
+    })
+}
+
+/// One provider message as at most one line, as a turn of its own.
+#[cfg(test)]
+pub(crate) fn parse(text: &str, seq: &mut u64) -> Result<Option<SttEvent>, SttFailure> {
+    Ok(match parse_message(text)? {
+        Message::Partial => Some(SttEvent::Partial),
+        Message::Final { piece, .. } => {
+            let mut turns = TurnAssembler::default();
+            turns.add(piece);
+            turns.end_turn(seq).into_iter().next()
+        }
+        Message::Ignored | Message::TurnEnd => None,
+    })
 }
 
 /// Opens the live stream with the token from the settings' owner-only file.
@@ -825,7 +948,7 @@ impl Socket for NetworkSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::sync::{mpsc::SyncSender, Mutex};
 
     /// What the fake socket saw, and what it will answer.
     #[derive(Default)]
@@ -1335,6 +1458,155 @@ mod tests {
         );
     }
 
+    /// A final result with labelled words, as Deepgram sends it.
+    fn piece(words: &[(&str, f64, u64)], speech_final: bool) -> String {
+        let transcript = words.iter().map(|w| w.0).collect::<Vec<_>>().join(" ");
+        let start = words[0].1;
+        let words: Vec<_> = words
+            .iter()
+            .map(|(w, at, s)| {
+                serde_json::json!({"word": w.to_lowercase(), "punctuated_word": w,
+                    "start": at, "end": at + 0.3, "speaker": s})
+            })
+            .collect();
+        serde_json::json!({"type":"Results","is_final":true,"speech_final":speech_final,
+            "start":start,"duration":2.0,
+            "channel":{"alternatives":[{"transcript":transcript,"words":words}]}})
+        .to_string()
+    }
+
+    fn finals(events: &[SttEvent]) -> Vec<(String, Option<u32>)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                SttEvent::Final {
+                    text,
+                    untrusted_speaker,
+                    ..
+                } => Some((text.clone(), *untrusted_speaker)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn final_fragments_become_one_line_when_the_speaker_pauses() {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().replies.extend([
+            Ok(Some(result("The fictional", false, 0.0, &[0]))),
+            Ok(Some(piece(
+                &[("The", 0.0, 0), ("fictional", 0.35, 0), ("depot", 0.7, 0)],
+                false,
+            ))),
+            Ok(Some(piece(&[("count", 1.05, 0), ("moves", 1.4, 2)], false))),
+            Ok(Some(piece(&[("to", 1.75, 0), ("Thursday.", 2.1, 0)], true))),
+            // A pause long enough for an utterance end, not for endpointing.
+            Ok(Some(piece(
+                &[
+                    ("Then", 3.0, 1),
+                    ("the", 3.35, 1),
+                    ("night", 3.7, 1),
+                    ("shift", 4.05, 1),
+                    ("starts.", 4.4, 1),
+                ],
+                false,
+            ))),
+            Ok(Some(
+                r#"{"type":"UtteranceEnd","last_word_end":4.7}"#.into(),
+            )),
+        ]);
+        let mut stream = DeepgramStream::start(
+            fake,
+            ListenRequest::lab(),
+            "t".repeat(24),
+            Duration::from_secs(60),
+        );
+        let events = wait_for(&mut stream, |e| finals(e).len() >= 2);
+        assert_eq!(
+            finals(&events),
+            vec![
+                (
+                    "The fictional depot count moves to Thursday.".into(),
+                    Some(0)
+                ),
+                ("Then the night shift starts.".into(), Some(1)),
+            ]
+        );
+        let numbers: Vec<u64> = events
+            .iter()
+            .filter_map(|e| match e {
+                SttEvent::Final { seq, start_ms, .. } => Some(seq * 100_000 + start_ms),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, vec![100_000, 203_000]);
+        stream.abort();
+    }
+
+    #[test]
+    fn a_turn_in_progress_is_delivered_before_a_failure() {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().replies.extend([
+            Ok(Some(piece(
+                &[("Fictional", 0.0, 0), ("words", 0.35, 0)],
+                false,
+            ))),
+            Err(SttFailure::Network),
+        ]);
+        let mut stream = DeepgramStream::start(
+            fake,
+            ListenRequest::lab(),
+            "t".repeat(24),
+            Duration::from_secs(60),
+        );
+        let events = wait_for(&mut stream, |e| {
+            e.iter().any(|e| matches!(e, SttEvent::Failed(_)))
+        });
+        let failed = events
+            .iter()
+            .position(|e| matches!(e, SttEvent::Failed(SttFailure::Network)))
+            .unwrap();
+        let line = events
+            .iter()
+            .position(|e| matches!(e, SttEvent::Final { .. }))
+            .expect("the words already final are not lost");
+        assert!(line < failed);
+    }
+
+    #[test]
+    fn a_turn_without_a_pause_is_given_out_after_the_finalize_wait() {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().replies.push_back(Ok(Some(piece(
+            &[("Fictional", 0.0, 0), ("monologue", 0.35, 0)],
+            false,
+        ))));
+        let mut stream = DeepgramStream::start_with(
+            fake,
+            ListenRequest::lab(),
+            "t".repeat(24),
+            Duration::from_secs(60),
+            Timing {
+                finalize_after: Duration::from_millis(50),
+                ..Timing::default()
+            },
+        );
+        // No speech_final, no utterance end, no reply to Finalize: the turn
+        // still comes out once `finalize_after` and the grace have passed.
+        let started = Instant::now();
+        let mut events = Vec::new();
+        while finals(&events).is_empty() {
+            events.extend(stream.poll());
+            assert!(started.elapsed() < Duration::from_secs(5), "{events:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(started.elapsed() >= TURN_GRACE);
+        assert_eq!(
+            finals(&events),
+            vec![("Fictional monologue".into(), Some(0))]
+        );
+        stream.abort();
+    }
+
     #[test]
     fn handshake_refusals_and_protocol_errors_are_fixed_codes() {
         assert_eq!(handshake_failure(401), SttFailure::Auth);
@@ -1658,12 +1930,12 @@ mod tests {
 
     #[test]
     fn a_socket_that_falls_behind_backs_audio_up_in_the_bounded_queue_not_without_limit() {
-        // Audio arrives every 5 ms and each frame takes 20 ms to send: the
-        // socket thread holds at most two seconds, the queue fills, and
-        // later audio is refused (the feed counts and discloses it) instead
-        // of collecting without limit on the socket thread.
+        // Audio arrives every 5 ms and each frame takes 50 ms to send: the
+        // socket thread holds at most two seconds, the queue fills, the
+        // bounded hold behind it fills, and later audio is refused (the feed
+        // counts and discloses it) instead of collecting without limit.
         let fake = Fake::default();
-        fake.0.lock().unwrap().send_delay = Duration::from_millis(20);
+        fake.0.lock().unwrap().send_delay = Duration::from_millis(50);
         let mut stream = DeepgramStream::start_with(
             fake.clone(),
             ListenRequest::lab(),
@@ -1672,7 +1944,7 @@ mod tests {
             Timing::default(),
         );
         let mut refused = 0;
-        for _ in 0..400 {
+        for _ in 0..800 {
             if stream.push(&[0.1; FRAME]).is_err() {
                 refused += 1;
             }
@@ -1680,9 +1952,10 @@ mod tests {
         }
         let sent = fake.0.lock().unwrap().binary.len();
         assert!(refused > 0, "nothing was refused; {sent} frames sent");
-        // Everything accepted is either sent, queued, or among the two
-        // seconds held on the socket thread.
-        assert!(400 - refused <= sent + QUEUE + MAX_PENDING_SAMPLES / FRAME + 1);
+        // Everything accepted is either sent, queued, held behind the queue,
+        // or among the two seconds held on the socket thread.
+        let held = super::super::send_queue::MAX_HELD_MS / 100;
+        assert!(800 - refused <= sent + QUEUE + held + MAX_PENDING_SAMPLES / FRAME + 1);
         stream.abort();
     }
 
