@@ -85,8 +85,9 @@ impl Engine {
     /// from them through the same confirmation as an introduction. Does
     /// nothing unless `enabled` (the person's `Settings::meet_speaker_names`,
     /// off by default) and a live session is running. No reader calls this
-    /// yet. Lines carry no provider end time yet, so each counts until the
-    /// next remote line starts. Returns whether the offers changed.
+    /// yet. A line uses the end time its transcription provider reported;
+    /// a line without one counts until the next remote line starts. Returns
+    /// whether the offers changed.
     pub fn observe_call_app_speaking(
         &mut self,
         enabled: bool,
@@ -107,7 +108,7 @@ impl Engine {
             .map(|line| TimedLine {
                 id: &line.id,
                 start_ms: line.at_ms,
-                end_ms: None,
+                end_ms: line.end_ms,
                 speaker_id: line.speaker_id,
             })
             .collect();
@@ -150,6 +151,7 @@ mod tests {
             e.session(),
             origin,
             Segment {
+                end_ms: None,
                 id: id.into(),
                 at_ms: 1_000,
                 speaker: "Speaker".into(),
@@ -348,6 +350,7 @@ mod tests {
             e.session(),
             LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: id.into(),
                 at_ms,
                 speaker: "Speaker".into(),
@@ -461,6 +464,44 @@ mod tests {
             e.observe_call_app_speaking(true, vec![meet("tile-ada", "Ada Park", 22_000, 34_000)])
         );
         assert!(pending(&e)[0].conflicted);
+    }
+
+    #[test]
+    fn provider_end_times_let_the_newest_line_count_and_stay_private() {
+        let mut e = live();
+        for n in 0..3u64 {
+            let at_ms = 10_000 + n * 4_000;
+            e.advance(at_ms.saturating_sub(e.state.elapsed_ms));
+            e.ingest_from(
+                e.session(),
+                LineOrigin::Application,
+                Segment {
+                    end_ms: Some(at_ms + 3_000),
+                    id: format!("ada{n}"),
+                    at_ms,
+                    speaker: "Speaker".into(),
+                    speaker_id: Some(0),
+                    text: "A fictional update about the garden rota.".into(),
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(e.state.transcript[2].end_ms, Some(21_000));
+        // With ends from the provider, all three lines count at once; without
+        // them the newest would wait and two lines would not be enough.
+        assert!(
+            e.observe_call_app_speaking(true, vec![meet("tile-ada", "Ada Park", 10_000, 22_000)])
+        );
+        assert_eq!(pending(&e)[0].sources.len(), 3);
+        // The end time never leaves memory.
+        let line = serde_json::to_value(&e.state.transcript[0]).unwrap();
+        assert!(line.get("endMs").is_none() && line.get("end_ms").is_none());
+        let snapshot = serde_json::to_value(&e.state).unwrap();
+        assert!(snapshot["transcript"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|line| line.get("endMs").is_none()));
     }
 
     #[test]

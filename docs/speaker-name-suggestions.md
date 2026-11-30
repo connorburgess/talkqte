@@ -74,10 +74,13 @@ session's final remote lines. Only moments with exactly one remote tile highligh
 count. A speaker is offered a name only with at least 3 lines and 6 seconds of such
 overlap, and with one participant holding at least 80% of it.
 
-- **No line end times yet.** Line times are capture (audio) times, so they line up
-  with the call app's clock. Lines do not yet carry the provider's end time, so each
-  counts until the next remote line starts, up to 20 seconds, and the newest line
-  waits.
+- **Line times.** Line times are capture (audio) times, so they line up with the
+  call app's clock. Each remote line also carries the end time its transcription
+  provider reported, converted to the session clock by the same audio clock (`Segment`'s
+  `end_ms`). It is kept in memory only and never serialized to the notebook, a model,
+  an export or a saved meeting. A line without one (another source, or older code
+  paths) counts until the next remote line starts, up to 20 seconds, and the newest
+  such line waits.
 - **Same offer flow.** The offer uses the flow above with `evidence: callApp` and the
   wording "Google Meet showed this person speaking during these lines". It cites up to
   three lines.

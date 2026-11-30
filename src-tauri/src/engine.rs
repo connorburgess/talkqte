@@ -47,6 +47,12 @@ pub struct Segment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaker_id: Option<u32>,
     pub text: String,
+    /// When the line's audio ended, on the session clock, as the
+    /// transcription provider reported it. In memory only: never sent to the
+    /// notebook, a model, an export or a saved meeting. `None` for lines from
+    /// any other source.
+    #[serde(skip)]
+    pub end_ms: Option<u64>,
 }
 
 /// Default display label for a 0-based diarized remote speaker ID (`0` -> `"Speaker 1"`).
@@ -2044,6 +2050,7 @@ impl Engine {
         // questions and before the reminders.
         if self.state.cue.is_none() {
             let line = Segment {
+                end_ms: None,
                 id: line_id.clone(),
                 at_ms: spoken_at,
                 speaker: String::new(),
@@ -4248,6 +4255,7 @@ mod tests {
     fn play_statement(text: &str) -> Engine {
         let mut engine = Engine::fictional();
         engine.script.segments = vec![Segment {
+            end_ms: None,
             id: "example".into(),
             at_ms: 1_000,
             speaker: "Robin".into(),
@@ -4267,6 +4275,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, (at_ms, text))| Segment {
+                end_ms: None,
                 id: format!("t{}", index + 1),
                 at_ms: *at_ms,
                 speaker: if index % 2 == 0 { "Robin" } else { "Alex" }.into(),
@@ -4280,6 +4289,7 @@ mod tests {
 
     fn live(id: &str, at_ms: u64, text: &str) -> Segment {
         Segment {
+            end_ms: None,
             id: id.into(),
             at_ms,
             speaker: "Speaker 1".into(),
@@ -5928,6 +5938,7 @@ mod tests {
         next.copy_focus_from(&e);
         assert_eq!(next.state.focus, [line]);
         next.script.segments = vec![Segment {
+            end_ms: None,
             id: "t1".into(),
             at_ms: 1_000,
             speaker: "Robin".into(),
@@ -8023,6 +8034,7 @@ mod tests {
             session,
             LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "r1".into(),
                 at_ms: 1_000,
                 speaker: "Speaker".into(),
@@ -8035,6 +8047,7 @@ mod tests {
             session,
             LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "r2".into(),
                 at_ms: 2_000,
                 speaker: "Speaker".into(),
@@ -8048,6 +8061,7 @@ mod tests {
             session,
             LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "r3".into(),
                 at_ms: 3_000,
                 speaker: "Speaker".into(),
@@ -8061,6 +8075,7 @@ mod tests {
             session,
             LineOrigin::Microphone,
             Segment {
+                end_ms: None,
                 id: "m1".into(),
                 at_ms: 4_000,
                 speaker: "Speaker".into(),
@@ -8099,6 +8114,7 @@ mod tests {
             session,
             LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "r4".into(),
                 at_ms: 4_500,
                 speaker: "Speaker".into(),
@@ -8153,6 +8169,7 @@ mod tests {
             e.session(),
             LineOrigin::Application,
             Segment {
+                end_ms: None,
                 id: "new-remote".into(),
                 at_ms: 0,
                 speaker: "Speaker".into(),

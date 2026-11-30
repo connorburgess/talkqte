@@ -1516,6 +1516,7 @@ mod tests {
             .ingest(
                 session,
                 crate::engine::Segment {
+                    end_ms: None,
                     id: "l1".into(),
                     at_ms: 2_000,
                     speaker: "Speaker".into(),

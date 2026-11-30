@@ -604,6 +604,7 @@ mod tests {
     fn lines(count: usize) -> Vec<Segment> {
         (0..count)
             .map(|i| Segment {
+                end_ms: None,
                 id: format!("line-{i}"),
                 at_ms: i as u64 * 1000,
                 speaker: "Fictional speaker".into(),

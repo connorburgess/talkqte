@@ -392,6 +392,7 @@ mod tests {
         }
         for (index, (speaker, text)) in lines.iter().enumerate() {
             e.state.transcript.push(Segment {
+                end_ms: None,
                 id: format!("t-{index}"),
                 at_ms: 1_000 * (index as u64 + 1),
                 speaker: (*speaker).into(),
@@ -410,6 +411,7 @@ mod tests {
         let mut e = Engine::live();
         e.start().unwrap();
         e.state.transcript.push(Segment {
+            end_ms: None,
             id: "t".into(),
             at_ms: 1,
             speaker: "Speaker".into(),
@@ -462,6 +464,7 @@ mod tests {
         );
         e.state.sources.as_mut().unwrap().echoes.push(EchoLine {
             line: Segment {
+                end_ms: None,
                 id: "echo".into(),
                 at_ms: 1_500,
                 speaker: YOU.into(),
@@ -518,6 +521,7 @@ mod tests {
             .unwrap();
         let mut later = ended(Some(both()), &[(YOU, "I can order it.")]);
         later.state.transcript.push(Segment {
+            end_ms: None,
             id: "t-them".into(),
             at_ms: 2_000,
             speaker: "Speaker 1".into(),
@@ -572,6 +576,7 @@ mod tests {
     fn a_later_part_numbers_its_speakers_after_the_earlier_ones() {
         let mut first = ended(Some(both()), &[]);
         first.state.transcript.push(Segment {
+            end_ms: None,
             id: "a".into(),
             at_ms: 1_000,
             speaker: "Speaker 2".into(),
@@ -582,6 +587,7 @@ mod tests {
         let earlier = first.keepable_meeting(false).unwrap();
         let mut second = ended(Some(both()), &[]);
         second.state.transcript.push(Segment {
+            end_ms: None,
             id: "b".into(),
             at_ms: 1_000,
             speaker: "Speaker 1".into(),
@@ -656,6 +662,7 @@ mod tests {
         assert_eq!(so_far.gaps.len(), 1);
         assert!(next.keepable_meeting(false).is_none(), "still running");
         next.state.transcript.push(Segment {
+            end_ms: None,
             id: "after".into(),
             at_ms: 1_000,
             speaker: "Speaker".into(),

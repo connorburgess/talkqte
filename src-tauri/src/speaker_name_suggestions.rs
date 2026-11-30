@@ -302,6 +302,7 @@ mod tests {
     }
     fn line(id: &str, speaker: u32, name: &str) -> Segment {
         Segment {
+            end_ms: None,
             id: id.into(),
             at_ms: 100,
             speaker: "Speaker".into(),
