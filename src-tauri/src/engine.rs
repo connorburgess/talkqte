@@ -1577,6 +1577,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Measurement only: compare microphone lines with one application line
+    /// at a time, as the echo guard did before it pooled them.
+    #[cfg(test)]
+    pub(crate) fn echo_guard_one_line_only(&mut self) {
+        self.echo.one_line_only = true;
+    }
+
     /// `ingest_from` for a line from the microphone.
     pub fn ingest(&mut self, session: u64, segment: Segment) -> Result<(), String> {
         self.ingest_from(session, LineOrigin::Microphone, segment)
@@ -1692,8 +1699,17 @@ impl Engine {
     fn retroactively_mark_echoes(&mut self, app_at_ms: u64, app_text: &str) {
         let mut matched_indices = Vec::new();
         for (index, line) in self.state.transcript.iter().enumerate().rev().take(128) {
+            // A microphone line timed before this application line, or up to
+            // a pooled turn after it, may be a copy whose original has only
+            // now arrived: compared with this line alone, and with the
+            // recent application words run together.
+            let near = line.at_ms.saturating_add(sources::ECHO_WINDOW_MS) >= app_at_ms
+                && line.at_ms <= app_at_ms.saturating_add(sources::POOL_BEFORE_MS);
             if line.speaker == YOU
-                && sources::EchoGuard::is_pair_echo(line.at_ms, &line.text, app_at_ms, app_text)
+                && line.speaker_id.is_none()
+                && near
+                && (sources::EchoGuard::is_pair_echo(line.at_ms, &line.text, app_at_ms, app_text)
+                    || self.echo.is_echo(line.at_ms, &line.text))
             {
                 matched_indices.push(index);
             }
@@ -4662,6 +4678,51 @@ mod tests {
         e.end();
         let plan = e.meeting_notes_plan(false).unwrap();
         assert_eq!(plan.transcript_lines, 3);
+    }
+
+    #[test]
+    fn a_microphone_copy_cut_differently_is_moved_out_when_its_original_arrives() {
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.set_sources(SessionSources::system_audio());
+        let session = e.session();
+        e.advance(100_000);
+        // The microphone's copy of the speakers finalizes first, cut in other
+        // places than the system audio will be, and the listener says
+        // something of their own.
+        for (id, at, text) in [
+            ("m1", 60_100, "the fictional freezer log"),
+            ("m2", 61_500, "also needs a second signature"),
+            ("m3", 66_000, "I will ask the harbour team about cover."),
+        ] {
+            e.ingest_from(session, LineOrigin::Microphone, live(id, at, text))
+                .unwrap();
+        }
+        // Then the system audio's lines arrive.
+        for (id, at, text) in [
+            ("a1", 60_000, "The fictional freezer log also"),
+            ("a2", 61_750, "needs a second signature before it goes out."),
+        ] {
+            let mut line = live(id, at, text);
+            line.speaker_id = Some(0);
+            e.ingest_from(session, LineOrigin::Application, line)
+                .unwrap();
+        }
+        let ids: Vec<&str> = e.state.transcript.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["m3", "a1", "a2"]);
+        let marked: Vec<&str> = e
+            .state
+            .sources
+            .as_ref()
+            .unwrap()
+            .echoes
+            .iter()
+            .map(|l| l.line.id.as_str())
+            .collect();
+        assert_eq!(marked, vec!["m1", "m2"]);
+        // The cue engine reads the transcript: the copies are not in it, and
+        // the listener's own line is still theirs.
+        assert_eq!(e.state.transcript[0].speaker, YOU);
     }
 
     #[test]

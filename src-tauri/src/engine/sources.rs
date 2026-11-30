@@ -50,6 +50,30 @@ const SHORT_ECHO_BIGRAM_PERCENT: usize = 58;
 const SHORT_ECHO_CHAR_SIMILARITY_PERCENT: usize = 65;
 /// Recent application lines kept for comparison.
 const ECHO_RECENT_LINES: usize = 16;
+/// A microphone line of at least this many words is also compared with the
+/// recent application words run together, because the two streams cut the
+/// same speech into lines at different places. Three-word replies such as
+/// "I don't know" are left to the one-line rules.
+pub const POOL_MIN_WORDS: usize = 4;
+/// Longer microphone lines are left to the one-line rules.
+const POOL_MAX_WORDS: usize = 80;
+/// One word in this many may differ between the microphone line and the
+/// stretch of application words it copies: none in a line of up to seven
+/// words, one in eight to fifteen. A reply that adds or drops even a word,
+/// such as "Yes, the budget is 4,500." after "the budget is 4,500", stays
+/// the person's.
+const POOL_WORDS_PER_EDIT: usize = 8;
+/// Application lines starting this long before a microphone line can hold
+/// its words: a turn runs up to about eight seconds.
+pub const POOL_BEFORE_MS: u64 = 12_000;
+/// Assumed time per spoken word, to place a word inside its line.
+const WORD_MS: u64 = 350;
+/// How far the copied words' estimated time may be from the microphone
+/// line's for a line under [`ECHO_MIN_WORDS`] words, which a quick reply
+/// could repeat; longer lines use [`ECHO_WINDOW_MS`].
+const POOL_SHORT_TOLERANCE_MS: u64 = 1_500;
+/// The estimate loses this much accuracy per word into the line.
+const POOL_DRIFT_PER_WORD_MS: u64 = 60;
 /// Suppressed lines a session keeps for the person to review.
 const MAX_ECHO_LINES: usize = 2_000;
 
@@ -274,6 +298,9 @@ impl SourcesStatus {
 #[derive(Default)]
 pub(super) struct EchoGuard {
     recent: VecDeque<(u64, Vec<String>)>,
+    /// Measurement only: the guard as it was before the pooled comparison.
+    #[cfg(test)]
+    pub(super) one_line_only: bool,
 }
 
 impl EchoGuard {
@@ -300,6 +327,8 @@ impl EchoGuard {
     /// - 1-2 words: exact normalized match within [`SHORT_ECHO_WINDOW_MS`],
     /// - short phrases (< 6 words): exact normalized match or character-bigram
     ///   similarity within [`SHORT_ECHO_WINDOW_MS`].
+    /// - 4 to 80 words: also a contiguous copy of a stretch of the recent
+    ///   application words run together ([`EchoGuard::pooled_echo`]).
     pub(super) fn is_echo(&self, at_ms: u64, text: &str) -> bool {
         let line = words(text);
         if line.is_empty() {
@@ -308,6 +337,74 @@ impl EchoGuard {
         self.recent
             .iter()
             .any(|(at, heard)| pair_matches(at_ms, &line, *at, heard))
+            || self.pooled_echo(at_ms, &line)
+    }
+
+    /// Whether the microphone line is a contiguous copy of a stretch of
+    /// what the application said around the same time, however the two
+    /// streams cut that speech into lines.
+    ///
+    /// The application lines starting from [`POOL_BEFORE_MS`] before to
+    /// [`ECHO_WINDOW_MS`] after the microphone line are run together. The
+    /// stretch must start with the line's first word (or, in a line of eight
+    /// words or more, its second, which counts as one difference); its
+    /// estimated time must be close to the line's
+    /// ([`POOL_SHORT_TOLERANCE_MS`] for a line under [`ECHO_MIN_WORDS`]
+    /// words, [`ECHO_WINDOW_MS`] otherwise, widening by
+    /// [`POOL_DRIFT_PER_WORD_MS`] per word into its line); and the word-level
+    /// edit distance between the two must be at most one per
+    /// [`POOL_WORDS_PER_EDIT`] words. Words count as equal when equal or, at
+    /// four letters or more, one letter apart (two at eight or more).
+    fn pooled_echo(&self, at_ms: u64, mic: &[String]) -> bool {
+        #[cfg(test)]
+        if self.one_line_only {
+            return false;
+        }
+        if mic.len() < POOL_MIN_WORDS || mic.len() > POOL_MAX_WORDS {
+            return false;
+        }
+        // Each pooled word with its line's start and its place in that line.
+        let pool: Vec<(&String, u64, usize)> = self
+            .recent
+            .iter()
+            .filter(|(at, _)| {
+                *at + POOL_BEFORE_MS >= at_ms && *at <= at_ms.saturating_add(ECHO_WINDOW_MS)
+            })
+            .flat_map(|(at, heard)| {
+                heard
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, word)| (word, *at, index))
+            })
+            .collect();
+        let allowed = mic.len() / POOL_WORDS_PER_EDIT;
+        let tolerance = if mic.len() < ECHO_MIN_WORDS {
+            POOL_SHORT_TOLERANCE_MS
+        } else {
+            ECHO_WINDOW_MS
+        };
+        let words: Vec<&String> = pool.iter().map(|(word, _, _)| *word).collect();
+        for (start, (word, line_at, index)) in pool.iter().enumerate() {
+            for anchor in 0..=allowed.min(1) {
+                if !same_word(&mic[anchor], word) {
+                    continue;
+                }
+                let heard_at = line_at + *index as u64 * WORD_MS;
+                let said_at = at_ms + anchor as u64 * WORD_MS;
+                if heard_at.abs_diff(said_at) > tolerance + *index as u64 * POOL_DRIFT_PER_WORD_MS {
+                    continue;
+                }
+                let rest = &mic[anchor..];
+                let shortest = rest.len().saturating_sub(allowed).max(1);
+                let longest = (rest.len() + allowed).min(words.len() - start);
+                for length in shortest..=longest {
+                    if anchor + word_distance(rest, &words[start..start + length]) <= allowed {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Whether a microphone line and an application line pair are a likely
@@ -432,6 +529,55 @@ fn common_run(a: &[String], b: &[String]) -> usize {
     previous[b.len()]
 }
 
+/// Two words the two streams may have recognized slightly differently are
+/// the same word: equal, or at least four letters long and one letter apart
+/// (two for words of eight letters or more).
+fn same_word(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let shorter = a.len().min(b.len());
+    if shorter < 4 {
+        return false;
+    }
+    let allowed = if shorter >= 8 { 2 } else { 1 };
+    if a.len().abs_diff(b.len()) > allowed {
+        return false;
+    }
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut current = vec![0_usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        current[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            current[j + 1] = (previous[j + 1] + 1)
+                .min(current[j] + 1)
+                .min(previous[j] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()] <= allowed
+}
+
+/// The word-level edit distance between `a` and `b`, with [`same_word`]
+/// for equality.
+fn word_distance(a: &[String], b: &[&String]) -> usize {
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut current = vec![0_usize; b.len() + 1];
+    for (i, word) in a.iter().enumerate() {
+        current[0] = i + 1;
+        for (j, other) in b.iter().enumerate() {
+            let cost = usize::from(!same_word(word, other));
+            current[j + 1] = (previous[j + 1] + 1)
+                .min(current[j] + 1)
+                .min(previous[j] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()]
+}
+
 /// Lowercase words, letters and digits only, so punctuation and case that
 /// the two streams recognise differently do not matter.
 fn words(text: &str) -> Vec<String> {
@@ -499,6 +645,45 @@ mod tests {
             "I don't know, the budget is 4,500 for the harbour project.",
         ] {
             assert!(!guard.is_echo(1_500, reply), "{reply}");
+        }
+    }
+
+    #[test]
+    fn copies_cut_at_other_places_than_the_application_lines_are_likely_echoes() {
+        // The application stream cut one remote sentence in three; the
+        // microphone heard it through the speakers and cut it in two other
+        // places, a little later and with one letter misheard.
+        let mut guard = EchoGuard::default();
+        guard.heard_application(20_000, "The fictional depot inventory");
+        guard.heard_application(21_400, "is due at the end");
+        guard.heard_application(23_150, "of the month again.");
+        assert!(guard.is_echo(20_120, "the fictional depot inventory is"));
+        assert!(guard.is_echo(21_170, "inventory is due at"));
+        assert!(guard.is_echo(22_570, "the end of the month"));
+        assert!(guard.is_echo(21_170, "inventori is due at"), "one letter");
+        // Copies of the same words long before or after are not.
+        assert!(!guard.is_echo(29_000, "the end of the month"));
+        assert!(!guard.is_echo(5_000, "the fictional depot inventory"));
+        // Three words are left to the one-line rules, whatever they copy.
+        assert!(!guard.is_echo(21_400, "is due at"));
+    }
+
+    #[test]
+    fn what_the_listener_says_over_the_call_stays_theirs() {
+        let mut guard = EchoGuard::default();
+        guard.heard_application(40_000, "So the night shift starts on aisle four");
+        guard.heard_application(42_800, "and the day shift takes the rest.");
+        for own in [
+            // Different words at the same time.
+            "Can the harbour team cover Friday?",
+            // A short reply about what was said.
+            "Right, aisle four then.",
+            // The phrase with one word changed.
+            "the night shift starts on aisle five",
+            // Three words, left to the one-line rules.
+            "the day shift",
+        ] {
+            assert!(!guard.is_echo(41_500, own), "{own}");
         }
     }
 
