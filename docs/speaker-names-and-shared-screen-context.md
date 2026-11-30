@@ -44,6 +44,108 @@ This is a research record and a **candidate**, not a commitment. No product code
 
 The mixed **Them** stream is diarized into numbered speakers. A reader of the call app's interface yields events such as "the app highlighted *Ada Park* from 10:42:03 to 10:42:09". If a diarized speaker's finished lines overlap one highlighted name far more than any other, TalkQTE can offer **Use Ada Park for Speaker 1?**, citing the overlapping lines and the fact that Meet highlighted that name. This is the PR 521 proposal and confirmation path with a second kind of evidence. Everything PR 521 guarantees stays: memory-only offers, confirmation required, manual naming wins, and offers retire on Stop, source removal and reconnect. Captions (option B), when on, let the same proposal cite matching words instead of overlapping time. The names never go to a cue or notes provider unless the person confirms them, which already puts confirmed names into the transcript.
 
+## Google Meet names: design and first slice
+
+The owner set the priority on 1 December 2026: "we just need a way to get real names from meets". This section is that design. It is inference built on the sources above, and parts of it depend on a live check (below).
+
+### The most reliable route
+
+Read Meet's own interface in Chrome through macOS Accessibility: the **name on each participant tile** and **which tile Meet highlights as speaking**. This is the method Granola, Notion and Recall.ai document. It does not need captions. When captions are on, the caption region adds a second, stronger kind of evidence (the speaker's name next to words that can be matched to TalkQTE's transcript). That is a later addition, not a requirement.
+
+What the person needs:
+
+- **Chrome**, with the Meet tab visible in a window or in picture-in-picture. Recall.ai documents that requirement on Mac. A hidden or background tab gives no names, and TalkQTE says so instead of guessing.
+- **The Accessibility permission** for TalkQTE, turned on once in Settings or onboarding before any call. The owner's rule from the same call is no permission prompts mid-meeting, so TalkQTE never asks for it while a session runs.
+- **A setting, off by default**: **Use names shown in Google Meet**. Names are read and matched only on this Mac and are never sent anywhere until the person confirms one. A confirmed name then appears in the transcript like a manual rename.
+
+### How a name lands on "Speaker N"
+
+TalkQTE's **Them** stream is one mixed audio stream, diarized into **Speaker 1**, **Speaker 2** and so on. The reader produces intervals such as "Meet highlighted *Ada Park* from 10:42:03 to 10:42:09". For each diarized speaker, TalkQTE adds up how long that speaker's final lines overlap each highlighted name, counting only moments when exactly one remote tile is highlighted. It offers a name only when all of these hold:
+
+- the speaker has at least **3 final lines** and **6 seconds** of single-highlight overlap;
+- one name has at least **80%** of that overlap;
+- no other diarized speaker in the session leads with the same name.
+
+The thresholds are starting values, to be tuned with the live check. The offer uses the PR 521 flow unchanged: **Use Ada Park for Speaker 1?**, with a new evidence line, "Google Meet showed Ada Park speaking during these lines", and the overlapping lines listed. **Use name**, **Dismiss name suggestion** and **Rename manually** behave as they do today:
+
+- nothing applies without confirmation;
+- a manual name wins;
+- dismissal holds for the session;
+- offers retire on Stop, source removal and reconnect.
+
+A "My name is …" introduction and a Meet highlight that disagree are shown together as a conflict, as two introductions are today.
+
+The matcher needs each line's **end** time. A transcript `Segment` carries only its start (`at_ms`), so the first slice adds an optional end time from the provider's word or utterance timing, such as Deepgram's start plus duration. A line without one counts until the next line from the same source starts. Whether `at_ms` is audio time on the session clock, rather than the time the text arrived, must be confirmed in code before the slice. If it is arrival time, transcription delay shifts every line and the overlap rule must allow for it.
+
+### Hard cases
+
+| Case | What TalkQTE does |
+| --- | --- |
+| **A conference room joins as one participant, several voices** | Diarization splits the room into several speakers, and all of them overlap the room's tile name. Because two speakers lead with the same name, no offer is made. The notebook says "Google Meet showed one name, *Room 4B*, for Speakers 2 and 3; name them yourself". Granola documents the same limit. |
+| **One person split across two speaker numbers** (seen in the owner's call) | It looks the same as the room case, so it is handled the same way: no automatic offer, a note naming the shared Meet name, and manual naming. Merging speakers is a separate transcript-quality question. |
+| **The listener themselves** | The listener's own voice is **You**, from the microphone. The system-audio tap excludes TalkQTE but not the call, and the listener's voice is not played back by Meet, so it should not appear in **Them** (inference). The listener's own tile, labelled "You" in Meet, is excluded from candidates. If speaker playback leaks a remote voice into the microphone, that echo is the existing echo guard's job, and **You** is never renamed from Meet. |
+| **People joining late** | A new tile simply starts producing intervals. A new diarized speaker gathers evidence from its first line, with no special handling. |
+| **A name changes mid-call** (a renamed guest, a truncated or changed tile label) | Intervals are keyed by the displayed text. A different name for an unconfirmed speaker becomes a conflict. A confirmed name never changes silently, which is the PR 521 rule. Tiles labelled as a presentation or screen share are ignored. |
+| **Crosstalk, several tiles highlighted** | Those moments count for nobody. |
+| **Two different people with the same display name** | Each is offered the same name, and the person can edit either. This is not treated as a conflict, because it is two speakers with one name each. |
+| **Reconnect** | Unchanged from PR 521: speech after a reconnect is **Them**, and no Meet evidence relinks it. |
+| **Meet tab hidden, Safari or Firefox, or Meet's layout changes** | No intervals and no offers. The setting shows "Not reading names: keep the Meet tab visible in Chrome", and manual naming still works. |
+
+### First implementation slice (one PR)
+
+**feat(speakers): offer names from call-app speaking intervals.** This slice is pure Rust plus UI wording, fully testable in hosted CI, and independent of how Chrome's accessibility tree turns out to look.
+
+- A new `speaker_evidence.rs` takes bounded speaking intervals (name, start, end, own tile, presentation tile) and accepted final **Them** lines with diarized IDs and end times. It applies the overlap rule above and feeds `speaker_name_suggestions.rs` a second evidence kind beside the introduction grammar. All PR 521 bounds stay: 32 pending offers, 200 decisions, memory only, main-window commands only, and no proposal bodies in companion payloads.
+- An optional line end time flows from the transcription adapters into accepted segments.
+- The notebook wording covers the new evidence line and the "shared name, name them yourself" note.
+- No reader, setting or permission yet. Intervals come only from tests (and, if useful, the development lab with fictional data).
+- **Rust tests** (fictional names only):
+  - a clean two-speaker overlap produces two offers;
+  - below-threshold evidence produces none;
+  - crosstalk moments are excluded;
+  - a room or split speaker sharing one name gets a note and no offer;
+  - the own tile and presentation tiles are ignored;
+  - a late joiner is named from its own lines;
+  - a name change becomes a conflict before confirmation and is ignored after it;
+  - a manual name wins;
+  - dismissal holds;
+  - Stop, reconnect and source removal retire offers;
+  - the bounds hold;
+  - lines without an end time use the next line's start.
+- **Browser tests** for the new evidence wording, the conflict and the shared-name note.
+
+**Second slice:** the Chrome reader itself, macOS only. It adds the off-by-default setting and the Accessibility request in Settings and onboarding, never during a session. It walks only the frontmost Meet tab's tree, with no `AXEnhancedUserInterface`, polling about twice a second while a session runs and stopping at Stop. Its parser is tested against recorded **fictional** accessibility trees captured during the check below. Captions as evidence come in a third slice.
+
+### What only a live call can answer, and the check
+
+Unknown until tried: whether Chrome, read by an outside app without screen-reader mode, exposes Meet's tile names and a speaking marker at all; what that marker looks like; how far it lags the voice; and how a room device or a presentation tile appears.
+
+**About five minutes for the owner, with no TalkQTE build and nothing installed:**
+
+1. Join a Meet in Chrome from this Mac, and from a phone or second computer with another of your own accounts named, say, "Test Guest". Keep the Meet tab in front. Captions can stay off.
+2. In System Settings → Privacy & Security → Accessibility, allow **Terminal** (you can remove it afterwards).
+3. While **Test Guest** talks continuously, run this in Terminal (it reads Chrome's front window locally and prints its accessible text into a file; it may take up to a minute):
+
+   ```sh
+   osascript -l JavaScript -e '
+   const win = Application("System Events").processes.byName("Google Chrome").windows[0];
+   const out = [];
+   function walk(el, depth) {
+     if (depth > 60 || out.length > 3000) return;
+     const read = (f) => { try { const v = el[f](); return typeof v === "string" ? v.trim() : ""; } catch (e) { return ""; } };
+     const text = [read("name"), read("description"), read("value")].filter(Boolean).join(" | ");
+     if (text) out.push(read("role") + ": " + text.slice(0, 100));
+     let kids = []; try { kids = el.uiElements(); } catch (e) {}
+     for (const kid of kids) walk(kid, depth + 1);
+   }
+   walk(win, 0); out.join("\n");' > ~/Desktop/meet-guest-talking.txt
+   ```
+
+4. Stay silent on both sides and run it again into `~/Desktop/meet-nobody-talking.txt`. Then, while you talk yourself, run it into `~/Desktop/meet-me-talking.txt`.
+5. Run `diff ~/Desktop/meet-nobody-talking.txt ~/Desktop/meet-guest-talking.txt`, and check whether "Test Guest" appears in the files at all.
+
+Report three things: whether the guest's name appears; whether anything in the diff changes with who is talking; and how long each run took. Share only those findings, not the files, which contain whatever Chrome's window showed. If the name appears but nothing marks the speaker, the route falls back to captions (repeat with captions on and look for a "Captions" region) or to names offered from the participant list without timing.
+
 ## Part 2: shared-screen snapshots
 
 ### What Granola and others document
@@ -92,9 +194,9 @@ Adding slides to meeting transcripts improved summary relevance by about 9% in o
 
 Ranked, smallest first. Neither is a commitment; each needs the owner's decision before code.
 
-1. **Names: read Meet's participant names and active-speaker indicator in Chrome through Accessibility, and offer names through the PR 521 confirmation flow.** This is the method Granola, Notion and Recall.ai document; captions are optional extra evidence, not a requirement, since Granola's method works with captions off. Start with a one-day **spike** that only answers whether Chrome, in the mode a role request turns on, exposes Meet's participant tiles, the speaking highlight and the caption region to an outside reader, without setting `AXEnhancedUserInterface`. Then build the proposal rule. Calendar attendees come second, as names offered in the manual rename control, never auto-assigned: TalkQTE reads no attendees today, so this is a new data category to disclose.
-   - **Needs from the owner:** agreement to a new Accessibility permission and its wording; two Google accounts of their own for a test call; a decision on whether attendee names may be read.
-   - **Fictional test:** two of the owner's test accounts, displayed as "Ada Park" and "Ben Ortiz", join a Meet call. Each reads a fictional script about a community garden rota in turn, with one overlap. Expected: Ada's lines become **Speaker 1** and Ben's **Speaker 2**; TalkQTE offers **Use Ada Park for Speaker 1?** citing overlapping lines, offers nothing for the overlap, and applies nothing until confirmed. Offline Rust tests use authored, fictional highlight-event and transcript fixtures.
+1. **Names (the owner's priority): read Meet's tile names and speaking highlight in Chrome through Accessibility, and offer them through the PR 521 confirmation flow.** See [Google Meet names: design and first slice](#google-meet-names-design-and-first-slice). Run the five-minute check and the first slice (the matcher, testable in CI) in parallel. The Chrome reader follows, shaped by the check. Calendar attendees come later, as names offered in the manual rename control and never auto-assigned: TalkQTE reads no attendees today, so this is a new data category to disclose.
+   - **Needs from the owner:** the five-minute check; agreement to a new Accessibility permission and its wording, asked in Settings or onboarding, never mid-meeting; a decision on whether attendee names may be read.
+   - **Fictional test:** two of the owner's accounts, displayed as "Ada Park" and "Ben Ortiz", join a Meet call. Each reads a fictional script about a community garden rota in turn, with one overlap. Expected: **Use Ada Park for Speaker 1?** citing overlapping lines; nothing for the overlap; nothing applied until confirmed.
 2. **Snapshots: one picture of the chosen call window, taken only when the person sends an Ask question and ticks "Include a picture", shown before it is sent and never kept.** This is smaller than the coordinator's version: no rolling "latest" image is held between questions, so nothing is captured in the background at all. Automatic cues stay text-only until a blind-judged lab run shows images help; an automatic, change-triggered mode is a later candidate.
    - **Needs from the owner:** agreement to a new Screen Recording permission (broader than today's audio-only grant) and to changing the Info.plist and PRIVACY.md promises; the consent wording; a model choice for image questions.
    - **Fictional test:** a fictional "Garden booking" mock-up with three buttons is shared in a test call between the owner's two accounts. One says "move this one to the left of that one". Ask "Which buttons were meant?" with and without the picture, and have a blind judge compare the answers. Checks: the picture shows only the chosen window; cancelling sends nothing; Stop leaves no image in memory; nothing is written to disk.
