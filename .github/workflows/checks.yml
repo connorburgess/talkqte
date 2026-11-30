@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       lab_native_sha:
-        description: Must equal reviewed afcbad82e82b650ce910bf2ac28b58e31306bbed for its unsigned artifact; empty runs normal checks
+        description: Must equal reviewed c329b2b511095a8e46c371a765033e1fd8ff82ea for its unsigned artifact; empty runs normal checks
         required: false
         default: ''
         type: string
@@ -226,7 +226,7 @@ jobs:
     steps:
       - name: Validate reviewed commit selection
         env:
-          NATIVE_SHA: afcbad82e82b650ce910bf2ac28b58e31306bbed
+          NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
           REQUESTED_NATIVE_SHA: ${{ inputs.lab_native_sha }}
         run: |
           test "$REQUESTED_NATIVE_SHA" = "$NATIVE_SHA"
@@ -237,7 +237,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: afcbad82e82b650ce910bf2ac28b58e31306bbed
+          ref: c329b2b511095a8e46c371a765033e1fd8ff82ea
           path: native-source
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -249,7 +249,7 @@ jobs:
       - name: Validate exact source and install locked frontend dependencies
         working-directory: native-source
         env:
-          NATIVE_SHA: afcbad82e82b650ce910bf2ac28b58e31306bbed
+          NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
         run: |
           test "$(git rev-parse HEAD)" = "$NATIVE_SHA"
           test -z "$(git status --porcelain)"
@@ -257,7 +257,7 @@ jobs:
       - name: Test and lint default and exact runtime feature matrices
         working-directory: native-source
         env:
-          NATIVE_SHA: afcbad82e82b650ce910bf2ac28b58e31306bbed
+          NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
         run: |
           set -euo pipefail
           mkdir -m 700 "$RUNNER_TEMP/lab-validation"
@@ -286,7 +286,7 @@ jobs:
       - name: Build exact unsigned lab app without activation
         working-directory: native-source
         env:
-          NATIVE_SHA: afcbad82e82b650ce910bf2ac28b58e31306bbed
+          NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
         run: |
           test "$(git rev-parse HEAD)" = "$NATIVE_SHA"
           test -z "$(git status --porcelain)"
@@ -301,7 +301,7 @@ jobs:
       - name: Verify static provenance and archive app
         env:
           LAB_VALIDATION_DIR: ${{ runner.temp }}/lab-validation
-          NATIVE_SHA: afcbad82e82b650ce910bf2ac28b58e31306bbed
+          NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
         run: |
           python3 artifact-tools/scripts/lab-hosted-artifact.py pack \
             --source native-source --sha "$NATIVE_SHA" \
@@ -309,7 +309,7 @@ jobs:
             --out "$RUNNER_TEMP/lab-export"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: unsigned-lab-afcbad82e82b650ce910bf2ac28b58e31306bbed-${{ github.run_attempt }}
+          name: unsigned-lab-c329b2b511095a8e46c371a765033e1fd8ff82ea-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lab-export/
           if-no-files-found: error
           retention-days: 3
@@ -318,7 +318,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: native-validation-afcbad82e82b650ce910bf2ac28b58e31306bbed-${{ github.run_attempt }}
+          name: native-validation-c329b2b511095a8e46c371a765033e1fd8ff82ea-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lab-validation/
           if-no-files-found: warn
           retention-days: 3

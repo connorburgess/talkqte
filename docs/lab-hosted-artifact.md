@@ -1,15 +1,15 @@
 # Unsigned hosted lab artifact preparation
 
 The manual `Checks` input `lab_native_sha` confirms the single workflow-owned reviewed native commit
-`afcbad82e82b650ce910bf2ac28b58e31306bbed` for an unsigned debug arm64 lab bundle.
+`c329b2b511095a8e46c371a765033e1fd8ff82ea` for an unsigned debug arm64 lab bundle.
 Any other nonempty input fails before checkout. The executable checkout, build
 and provenance use trusted literal pins, never the input value. Changing the
 native source requires an ordinary reviewed workflow change; this is not an
 arbitrary-SHA build service.
 
-This literal pin is the commit that lets a prepared take run with the running
-list on (`feat(lab): let a prepared take run with the running list on`). It is
-based on main at the merge of PR 544 (`b725f02`), so it includes the short-line
+This literal pin carries the change that lets a prepared take run with the
+running list on (`afcbad8`) and its rustfmt fix. It is based on main at the
+merge of PR 544 (`b725f02`), so it includes the short-line
 request change (PR 543) and the optional running list (PR 544), as well as the
 cue prompt change (PR 536) and the dependency update (PR 534) that the previous
 pin `46a3e29a5bf65f787b2d870f9b60cca2d496cb05` carried. The feature tuple, the Rust
