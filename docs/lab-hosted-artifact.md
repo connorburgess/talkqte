@@ -1,24 +1,26 @@
 # Unsigned hosted lab artifact preparation
 
 The manual `Checks` input `lab_native_sha` confirms the single workflow-owned reviewed native commit
-`46a3e29a5bf65f787b2d870f9b60cca2d496cb05` for an unsigned debug arm64 lab bundle.
+`c329b2b511095a8e46c371a765033e1fd8ff82ea` for an unsigned debug arm64 lab bundle.
 Any other nonempty input fails before checkout. The executable checkout, build
 and provenance use trusted literal pins, never the input value. Changing the
 native source requires an ordinary reviewed workflow change; this is not an
 arbitrary-SHA build service.
 
-This literal pin is main at the merge of PR 536 (30 November 2026), which
-includes the cue prompt change (PR 536) and the dependency update (PR 534). It
-replaces the earlier pin `5a817dbec89e80b64a6114305018ce50c74d8e63` (19
-November) so that a prepared take can run the native source the lab runner is
-checked out at. The feature tuple and Rust toolchain (1.97.1) are unchanged.
-All sixteen required native test names below exist at the new pin. Its
-`src-tauri/Entitlements.plist` adds the camera and calendars keys
-(`eeea24b`, `06b21b5`), so the packer's entitlement input check moves to that
-file's hash. The workflow does not establish acceptance of
-the built app; a later native target requires another ordinary reviewed pin
-change with exact source, feature tuple and validation evidence. Existing
-runtime packages remain unchanged.
+This literal pin carries the change that lets a prepared take run with the
+running list on (`afcbad8`) and its rustfmt fix. It is based on main at the
+merge of PR 544 (`b725f02`), so it includes the short-line
+request change (PR 543) and the optional running list (PR 544), as well as the
+cue prompt change (PR 536) and the dependency update (PR 534) that the previous
+pin `46a3e29a5bf65f787b2d870f9b60cca2d496cb05` carried. The feature tuple, the Rust
+toolchain (1.97.1), `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` and
+`src-tauri/Entitlements.plist` are unchanged from that pin, and all sixteen
+required native test names below exist at the new pin. The entitlements file
+holds the camera and calendars keys (`eeea24b`, `06b21b5`) beside audio input;
+the packer's entitlement input check names its hash. The workflow does not
+establish acceptance of the built app; a later native target requires another
+ordinary reviewed pin change with exact source, feature tuple and validation
+evidence. Existing runtime packages remain unchanged.
 
 Automatic Node package-manager caching is explicitly
 disabled only in the artifact job. Empty input preserves normal manual checks;

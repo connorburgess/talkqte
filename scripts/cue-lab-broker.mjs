@@ -129,10 +129,16 @@ export function replyProblem(value, input) {
 // schema must not run on silently.
 export const INVALID_REPLIES_IN_A_ROW = 3;
 
-export function evaluatorRequest(input) {
+export function evaluatorRequest(input, { runningList = false } = {}) {
   requireThat(
-    exact(input, ['events', 'existingCue'], ['userName', 'earlierCues']),
+    exact(
+      input,
+      ['events', 'existingCue'],
+      ['userName', 'earlierCues', ...(runningList ? ['runningList'] : [])],
+    ),
   );
+  // With the running list on, native marks every request; with it off, none.
+  requireThat((input.runningList === true) === runningList);
   requireThat(
     Array.isArray(input.events) &&
       input.events.length >= 1 &&
@@ -234,8 +240,10 @@ export async function openLabBroker({
   onTerminal = () => {},
   sourceSessionMode = 'required',
   contextPolicy = 'fresh-only',
+  runningList = false,
 } = {}) {
   const selected = contextPolicy === SELECTED_CONTEXT;
+  requireThat(typeof runningList === 'boolean' && !(runningList && selected));
   const wireSchema = selected ? SELECTED_FRAME : SCHEMA;
   const identityFields = selected ? selectedIdentity() : {};
   requireThat(contextPolicy === 'fresh-only' || selected);
@@ -425,7 +433,7 @@ export async function openLabBroker({
     );
     const request = selected
       ? selectedContextRequest(frame.input)
-      : evaluatorRequest(frame.input);
+      : evaluatorRequest(frame.input, { runningList });
     seenRequests.add(key);
     seenRequestIds.add(frame.requestId);
     let resolveAck, rejectAck;

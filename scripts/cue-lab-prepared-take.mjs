@@ -261,7 +261,8 @@ export function createLabPlaybackSession({
     failedAfterOff = false;
   // In-app approval, read from the native `evaluator` rows for this run's
   // private timing file. A launch-setting approval, or an approval naming a
-  // backend or model this take did not launch, is a fault.
+  // backend or model this take did not launch, or one whose reviewed running
+  // list differs from the plan's context, is a fault.
   const approvalGate = {
     row: null,
     fault: false,
@@ -282,7 +283,9 @@ export function createLabPlaybackSession({
               ? 'lab-api-selected-prior-v2'
               : 'lab-api') ||
           row.model !== settings.model ||
-          (row.effort !== undefined && row.effort !== settings.effort)
+          (row.effort !== undefined && row.effort !== settings.effort) ||
+          (row.runningList === true) !==
+            (settings.contextPolicy === 'running-list')
         )
           this.fault = true;
         else this.row = row;
@@ -488,6 +491,9 @@ export function createLabPlaybackSession({
         budgetMs: approvalBudgetMs,
         waitMs,
         session: row.session,
+        // What the person approved: the reviewed configuration included the
+        // running list of earlier key lines (native's evaluator row).
+        runningList: row.runningList === true,
       });
       timer = setTimeout(() => fail('deadline'), takeMs);
       // The runner records the used attempt here, before playback; if it

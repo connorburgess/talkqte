@@ -206,6 +206,30 @@ test('trusted evaluator request matches shared prompt, schema and source IDs; ar
     assert.throws(() => evaluatorRequest(bad), /protocol/);
 });
 
+test('runningList is admitted only for a running-list run, and then on every request', () => {
+  const listed = { ...input, runningList: true };
+  assert.deepEqual(
+    evaluatorRequest(listed, { runningList: true }).input,
+    listed,
+  );
+  assert.equal(
+    evaluatorRequest(listed, { runningList: true }).instructions,
+    systemPromptFor(listed, { compact: true, glance: true }),
+  );
+  for (const [value, runningList] of [
+    [listed, false],
+    [input, true],
+    [{ ...input, runningList: false }, true],
+    [{ ...input, runningList: 'yes' }, true],
+    [{ ...input, runningList: false }, false],
+  ])
+    assert.throws(
+      () => evaluatorRequest(value, { runningList }),
+      /protocol/,
+      JSON.stringify({ value: value.runningList, runningList }),
+    );
+});
+
 test('earlier cues may list what they cited, which may have left the window', () => {
   const cited = (sourceIds) => ({
     ...input,

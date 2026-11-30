@@ -208,6 +208,7 @@ export function watchLabTiming({
         !name.test(value.backend ?? '') ||
         !name.test(value.model ?? '') ||
         (value.effort !== undefined && !name.test(value.effort)) ||
+        (value.running_list !== undefined && value.running_list !== true) ||
         (sourceObservation === 'v1'
           ? !canonicalSession(value.session)
           : !Number.isSafeInteger(value.session) || value.session < 0)
@@ -220,6 +221,7 @@ export function watchLabTiming({
         backend: value.backend,
         model: value.model,
         ...(value.effort !== undefined ? { effort: value.effort } : {}),
+        ...(value.running_list === true ? { runningList: true } : {}),
         session: value.session,
       });
     } else if (value.event === 'stt_state') {
