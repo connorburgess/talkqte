@@ -138,6 +138,43 @@
   color: var(--muted);
 }
 
+/* A provider this version cannot sign in to yet: a quiet, settled control
+   rather than a faded primary button that looks broken. */
+.dc-provider-actions .dc-connect-unavailable:disabled {
+  opacity: 1;
+  cursor: default;
+  border-color: var(--line);
+  background: var(--band);
+  color: var(--muted);
+}
+
+/* The working alternative while direct sign-in is unavailable. Uniform
+   all-round border, like every other note in this section. */
+.dc-alternative {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.dc-alternative p {
+  margin: 0;
+  max-width: 72ch;
+}
+
+.dc-alternative strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* Status chips (uniform 4-sided borders) */
 
 .dc-chip {

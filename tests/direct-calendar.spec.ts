@@ -38,13 +38,14 @@ async function openCaptureSettings(page: Page) {
     .click();
 }
 
-test('preserves honest disabled unconfigured build state for Google and Microsoft across macOS and Windows', async ({
+test('shows unconfigured Google and Microsoft sign-in as plainly unavailable, pointing macOS to Apple Calendar', async ({
   page,
 }) => {
   for (const query of [
     'dcMode=unconfigured',
     'dcMode=unconfigured&platform=windows',
   ]) {
+    const windows = query.includes('platform=windows');
     await openDirectApp(page, query);
     await openCaptureSettings(page);
 
@@ -55,30 +56,82 @@ test('preserves honest disabled unconfigured build state for Google and Microsof
     await expect(directSection).toContainText(
       'Connecting a calendar never starts audio capture or shares calendar data with AI cue models.',
     );
+    await expect(directSection).toContainText(
+      'Read-only schedule metadata only.',
+    );
+    // No build jargon for an ordinary person.
+    await expect(directSection).not.toContainText(/configured/i);
+    await expect(directSection).not.toContainText(/\bbuild\b/i);
 
-    const googleCard = directSection.locator(
-      'article[data-direct-provider="google"]',
-    );
-    const msCard = directSection.locator(
-      'article[data-direct-provider="microsoft"]',
-    );
-    await expect(googleCard).toContainText('Not configured in build');
-    await expect(googleCard).toContainText(
-      'Google Calendar sign-in is not configured in this build yet.',
-    );
-    await expect(googleCard).not.toContainText('Cloud Console');
-    await expect(
-      googleCard.getByRole('button', { name: 'Connect Google Calendar' }),
-    ).toBeDisabled();
+    for (const [provider, name] of [
+      ['google', 'Google Calendar'],
+      ['microsoft', 'Microsoft Outlook'],
+    ] as const) {
+      const card = directSection.locator(
+        `article[data-direct-provider="${provider}"]`,
+      );
+      await expect(card.locator('.dc-chip')).toHaveText('Not available yet');
+      await expect(card).toContainText(
+        `Signing in to ${name} isn’t available in this version of TalkQTE yet.`,
+      );
+      await expect(card).toContainText('Read-only.');
+      await expect(card).not.toContainText('Cloud Console');
+      const connect = card.getByRole('button', { name: `Connect ${name}` });
+      await expect(connect).toBeDisabled();
+      await expect(connect).toHaveAccessibleDescription(
+        `Signing in to ${name} isn’t available in this version of TalkQTE yet.`,
+      );
+      // A settled, quiet control rather than a faded primary button.
+      await expect(connect).toHaveClass(/secondary-button/);
+      await expect(connect).not.toHaveClass(/primary-button/);
+      await expect(connect).toHaveCSS('opacity', '1');
+      await expect(connect).toHaveCSS('cursor', 'default');
+    }
 
-    await expect(msCard).toContainText('Not configured in build');
-    await expect(msCard).toContainText(
-      'Microsoft Outlook sign-in is not configured in this build yet.',
-    );
-    await expect(
-      msCard.getByRole('button', { name: 'Connect Microsoft Outlook' }),
-    ).toBeDisabled();
+    const alternative = directSection.getByRole('note');
+    if (windows) {
+      await expect(alternative).toHaveCount(0);
+      await expect(directSection).not.toContainText('macOS Calendar');
+    } else {
+      await expect(alternative).toContainText(
+        'You can still see upcoming meetings.',
+      );
+      await expect(alternative).toContainText(
+        'Use macOS Calendar for upcoming meetings',
+      );
+      await alternative
+        .getByRole('button', { name: 'Go to the macOS Calendar option' })
+        .click();
+      await expect(
+        page.getByRole('checkbox', {
+          name: 'Use macOS Calendar for upcoming meetings',
+        }),
+      ).toBeFocused();
+    }
+    expect(await axeViolations(page)).toEqual([]);
   }
+});
+
+test('a configured provider keeps its primary Connect button and no unavailable note', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=readyEmpty');
+  await openCaptureSettings(page);
+  const directSection = page.getByRole('region', {
+    name: 'Connected calendars',
+  });
+  for (const name of ['Google Calendar', 'Microsoft Outlook']) {
+    const connect = directSection.getByRole('button', {
+      name: `Connect ${name}`,
+    });
+    await expect(connect).toBeEnabled();
+    await expect(connect).toHaveClass(/primary-button/);
+  }
+  await expect(directSection.locator('.dc-chip').first()).toHaveText(
+    'Ready to connect',
+  );
+  await expect(directSection.getByRole('note')).toHaveCount(0);
+  await expect(directSection).not.toContainText('isn’t available');
 });
 
 test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts, explicit calendar selection with 10-calendar cap, and merged Notebook Home preparation with zero capture/model sharing', async ({
