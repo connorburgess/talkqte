@@ -142,6 +142,9 @@ test('a live session starts and stops from the keyboard without losing focus at 
   await expect(stop).toBeFocused();
   await expectWithinViewport(page, stop, 'Stop live session');
   await stop.press('Enter');
+  await page
+    .getByRole('button', { name: /^End (and save|meeting)$/ })
+    .press('Enter');
   await expect(stop).toHaveCount(0);
   // Focus returns to the session start control instead of falling back to the page.
   await expect(

@@ -126,7 +126,7 @@ test('absent or blank preparedNotes keeps the dock bar unchanged', async ({
   await expect(
     bar.getByRole('button', { name: 'Prepared notes', exact: true }),
   ).toHaveCount(0);
-  await expect(bar.getByRole('button')).toHaveCount(4);
+  await expect(bar.getByRole('button')).toHaveCount(3);
 
   await page.evaluate(() =>
     window.liveTest.setPreparedNotes({
@@ -138,10 +138,10 @@ test('absent or blank preparedNotes keeps the dock bar unchanged', async ({
   await expect(
     bar.getByRole('button', { name: 'Prepared notes', exact: true }),
   ).toHaveCount(0);
-  await expect(bar.getByRole('button')).toHaveCount(4);
+  await expect(bar.getByRole('button')).toHaveCount(3);
 });
 
-test('dense 6-control live bar with cloud processing and Prepared notes fits 320x76 with 44x44 targets', async ({
+test('dense 4-control live bar with cloud processing and Prepared notes fits 320x76 with 44x44 targets', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 76 });
@@ -155,11 +155,10 @@ test('dense 6-control live bar with cloud processing and Prepared notes fits 320
       }),
     samplePrepared,
   );
-  await expect(bar.getByRole('button')).toHaveCount(6);
+  // Nothing in the dock ends the session, so the dense bar has four.
+  await expect(bar.getByRole('button')).toHaveCount(4);
   for (const name of [
     'Pause cues',
-    'Turn off processing',
-    'Stop live session',
     'Prepared notes',
     'Live transcript, nothing transcribed yet',
     'Hide companion',
@@ -170,7 +169,7 @@ test('dense 6-control live bar with cloud processing and Prepared notes fits 320
     expect(box.width, `${name} width`).toBeGreaterThanOrEqual(44);
     expect(box.height, `${name} height`).toBeGreaterThanOrEqual(44);
   }
-  await expectFitsViewport(page, 'dense 6-control bar');
+  await expectFitsViewport(page, 'dense 4-control bar');
 });
 
 for (const size of ['standard', 'large'] as const)
@@ -261,12 +260,13 @@ for (const size of ['standard', 'large'] as const)
       await contrastAgainst(toggle, '.companion-shell'),
     ).toBeGreaterThanOrEqual(3);
 
-    // Pause and Stop remain reachable while peeking, and window fits cleanly.
+    // Pause and the notebook remain reachable while peeking, and the window
+    // fits cleanly.
     await expect(
       bar.getByRole('button', { name: 'Pause cues', exact: true }),
     ).toBeInViewport({ ratio: 1 });
     await expect(
-      bar.getByRole('button', { name: 'Stop live session', exact: true }),
+      bar.getByRole('button', { name: 'Transcript and Ask', exact: true }),
     ).toBeInViewport({ ratio: 1 });
     await expectFitsViewport(page, `peek ${size}`);
 
@@ -368,10 +368,10 @@ test('long notes and undated unconfirmed prior notes scroll internally, Escape c
   );
   await expect(peek.getByRole('list', { name: 'Prior notes' })).toHaveCount(0);
 
-  // Stop live session ends capture and closes peek automatically.
-  await bar
-    .getByRole('button', { name: 'Stop live session', exact: true })
-    .click();
+  // The session ending (from the notebook) closes peek automatically.
+  await page.evaluate(() =>
+    window.liveTest.publish({ status: 'ended', cue: null }),
+  );
   await expect(peek).toHaveCount(0);
 });
 
@@ -461,9 +461,9 @@ test('Hide companion and session replacement both reset native peek state closed
   // Opening peek, stopping, and starting a replacement live session stays closed.
   await toggle.click();
   await expect(peek).toBeVisible();
-  await bar
-    .getByRole('button', { name: 'Stop live session', exact: true })
-    .click();
+  await page.evaluate(() =>
+    window.liveTest.publish({ status: 'ended', cue: null }),
+  );
   await expect(peek).toHaveCount(0);
   await page.evaluate(() => window.liveTest.start());
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

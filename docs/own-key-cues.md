@@ -168,6 +168,7 @@ off by default pending the owner's decision.
 
   Under this judge the running list alone was no better than the app
   without it.
+
 - **Earlier, unblinded judgement (superseded).** The lane that ran the
   replays (six meetings three times each, plus six fictional scenarios) had
   reported 17% for today's request and 49% with the running list, with no cues
@@ -219,6 +220,7 @@ speech outside it is not searched.
 
 With the running list on, in meeting mode, Rust drops a model `show` that
 echoes the lines it cites (`echo_overlap`, counted as `suppressed`):
+
 - **Words.** Each text is lowercased and split into runs of letters `a-z`, digits,
   `$`, `%`, `'` and `.`. Each run is trimmed of a leading or trailing `.` or
   `'`, and kept as a word only if it is longer than two characters and not one
@@ -262,6 +264,7 @@ not conflict detection: a real contradiction worded plainly is still shown, and
 a false one worded differently is not caught. "Earlier … now" is deliberately
 not in the list, because that is a correct cue's shape. The basis is blind
 judgements of replayed cues (anonymized counts):
+
 - Of 74 cues the blind judge rejected, 20 were false conflicts and 42 were
   echoes.
 - The pattern removed 15 rejected cues, 10 of them false conflicts, and no cue
@@ -351,8 +354,12 @@ The lab adapter's and broker's rules, without a broker:
 - **Pause and Dismiss** cancel the request in flight but, unlike a lab run, do
   not end cues for the session; Resume continues with new speech. Pause does
   not end the approval, so the session's audio is still sent to Deepgram and
-  billed while cues are paused; the review and the Pause help say so. Turning
-  processing off, or Stop, ends both.
+  billed while cues are paused; the review and the Pause help say so.
+- **Turn off cues**, and any failure or cap that stops cues, ends the cue
+  grant only. The session's transcription consent, given in the same review,
+  is separate (`audio_approval` in `engine/evaluation/permission.rs`), so the
+  audio still goes to the transcription provider and the transcript continues
+  until the session ends. Only ending the session ends both.
 
 No provider text reaches a log, an error or the notebook.
 

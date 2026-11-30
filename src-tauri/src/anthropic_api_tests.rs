@@ -649,8 +649,8 @@ fn the_review_names_the_provider_key_billing_caps_and_both_destinations() {
         "Model claude-haiku-5-5",
         "never sends Anthropic audio",
         "no other service is used",
-        "Pause cues stops these requests but not the audio to Deepgram; Off and Stop end both",
-        "Pausing cues does not stop the audio; turning processing off or Stop does",
+        "Pause and Off stop these requests but not the audio to Deepgram; only ending the session ends both",
+        "Pausing or turning off cues does not stop the audio; ending the session does",
         "to Deepgram (US, model Nova-3, English)",
         "with your own Deepgram API key",
         "opt out of its Model Improvement Program",
@@ -718,7 +718,7 @@ fn the_review_names_the_provider_key_billing_caps_and_both_destinations() {
     assert!(el_text.contains("ElevenLabs (model Scribe v2 Realtime, English)"));
     assert!(el_text.contains("with your own ElevenLabs API key"));
     assert!(el_text.contains(
-        "Pause cues stops these requests but not the audio to ElevenLabs; Off and Stop end both"
+        "Pause and Off stop these requests but not the audio to ElevenLabs; only ending the session ends both"
     ));
     assert!(el_text.contains("ElevenLabs, for transcription of the session's audio"));
 }
@@ -870,8 +870,15 @@ fn pause_cancels_the_request_without_ending_cues_and_resume_continues() {
     s.settle();
     assert!(s.engine.has_processing_permission());
     assert_eq!(s.issue(), Value::Null);
-    // Off ends the audio too.
+    // Turning cues off ends the cue grant only: the session's transcription
+    // consent holds, so the transcript continues until the session ends.
     s.engine.revoke_processing();
+    assert!(!s.engine.has_processing_permission());
+    assert!(s.engine.audio_approval(session).is_some());
+    assert_eq!(s.engine.audio_withdrawal(session), None);
+    s.engine.begin_live_stop();
+    s.engine.finish_live_stop(session);
+    assert_eq!(s.engine.audio_approval(session), None);
     assert_eq!(s.engine.audio_withdrawal(session), Some("withdrawn"));
 }
 

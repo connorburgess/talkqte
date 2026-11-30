@@ -100,6 +100,10 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-start-note-dictation",
         "allow-stop-note-dictation",
         "allow-start-live-session",
+        // Ending a session, or turning cues off, is the notebook's alone.
+        "allow-stop-live-session",
+        "allow-stop-capture",
+        "allow-turn-off-processing",
         "allow-pick-context-file",
         "allow-read-context-file-path",
         "allow-import-context-notes",
@@ -230,10 +234,8 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-inspect-cue",
         "allow-set-overlay",
         "allow-set-live-cues-paused",
-        "allow-turn-off-processing",
         "allow-microphone-snapshot",
         "allow-stop-microphone",
-        "allow-stop-live-session",
         "allow-respond-to-call-prompt",
         "allow-respond-to-calendar-prompt",
         "allow-respond-to-call-end-prompt",
@@ -583,8 +585,9 @@ fn the_companion_end_prompt_carries_counts_only_never_transcript_notes_titles_or
 }
 
 #[test]
-fn the_companion_call_end_prompt_carries_id_only_never_transcript_notes_titles_or_app_names() {
-    use talkqte_lib::call_prompt::CallEndPrompt;
+fn the_companion_call_end_prompt_carries_id_reason_and_minutes_only_never_transcript_notes_titles_or_app_names(
+) {
+    use talkqte_lib::call_prompt::{CallEndPrompt, CallEndReason};
     let mut engine = Engine::live();
     engine.set_user_name(Some("Marisol".into())).unwrap();
     engine
@@ -604,9 +607,18 @@ fn the_companion_call_end_prompt_carries_id_only_never_transcript_notes_titles_o
         .unwrap();
 
     let mut snapshot = engine.cue_snapshot();
-    snapshot.call_end_prompt = Some(CallEndPrompt { id: 42 });
+    snapshot.call_end_prompt = Some(CallEndPrompt {
+        id: 42,
+        reason: CallEndReason::NoSpeech,
+        auto_save_minutes: 5,
+    });
     let sent = serde_json::to_value(&snapshot).unwrap();
-    assert_eq!(keys(&sent["callEndPrompt"]), set(&["id"]));
+    // A fixed reason and a minute count: never what was said or by whom.
+    assert_eq!(
+        keys(&sent["callEndPrompt"]),
+        set(&["id", "reason", "autoSaveMinutes"])
+    );
+    assert_eq!(sent["callEndPrompt"]["reason"], "noSpeech");
     let serialized = sent.to_string();
     for private in ["blue tin", "orchard keys", "Marisol", "seating chart"] {
         assert!(

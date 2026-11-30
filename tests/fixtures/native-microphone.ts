@@ -99,6 +99,8 @@ let delayProcessingSnapshot = new URLSearchParams(location.search).has(
   'delay-processing',
 );
 const stopTargets: StopTarget[] = [];
+/** Whether each stop_capture asked to keep the meeting (End and save). */
+const stopSaves: boolean[] = [];
 const applicationAudio: unknown[] = [];
 /** The arguments of each start_live_session call. */
 const liveStarts: unknown[] = [];
@@ -767,8 +769,9 @@ mockIPC(
         }
         return structuredClone(processing);
       case 'stop_capture': {
-        const { target } = args as { target: StopTarget };
+        const { target, save } = args as { target: StopTarget; save?: boolean };
         stopTargets.push(structuredClone(target));
+        stopSaves.push(save === true);
         if (heldCaptureStop) {
           heldCaptureStop = false;
           await new Promise<void>((resolve) => {
@@ -1588,6 +1591,7 @@ declare global {
       send: typeof sendProcessing;
       state: () => ProcessingSnapshot;
       targets: StopTarget[];
+      stopSaves: boolean[];
       applicationAudio: unknown[];
       liveStarts: unknown[];
       callPromptAnswers: unknown[];
@@ -1601,6 +1605,8 @@ declare global {
       presence: () => typeof presence;
       /** The menu bar's Start session…, as the native side relays it. */
       menuBarStart: () => Promise<void>;
+      /** The menu bar's Stop session…: it only asks in the notebook. */
+      menuBarStop: () => Promise<void>;
       /** The menu bar's call-starting switch. */
       menuBarOffer: (enabled: boolean) => Promise<void>;
       /** The companion's Start on an offer, as the native side relays it. */
@@ -1703,6 +1709,7 @@ window.calendarTest = {
 window.captureTest = {
   presence: () => structuredClone(presence),
   menuBarStart: () => emit('menu-bar:start-session'),
+  menuBarStop: () => emit('menu-bar:stop-session'),
   menuBarOffer: (enabled: boolean) => {
     callPrompt = { ...callPrompt, enabled };
     return emit('call-prompt:settings', structuredClone(callPrompt));
@@ -1711,6 +1718,7 @@ window.captureTest = {
   send: sendProcessing,
   state: () => structuredClone(processing),
   targets: stopTargets,
+  stopSaves,
   applicationAudio,
   liveStarts,
   callPromptAnswers,

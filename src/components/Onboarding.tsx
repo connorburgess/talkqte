@@ -288,7 +288,9 @@ export function Onboarding({
               <p className="ob-lead">
                 Pressing Start live session starts capture and sends audio to
                 Deepgram and recent transcript lines to your chosen cue provider
-                immediately, until you press Stop or Turn off processing.
+                immediately. Turning cues off stops the lines; the audio and
+                transcript continue until you stop the live session in the
+                notebook.
               </p>
 
               <div className="ob-perm-card">
@@ -311,11 +313,12 @@ export function Onboarding({
                   </li>
                   <li>
                     <strong>Pause cues</strong> stops cue decisions while
-                    listening continues. <strong>Turn off processing</strong>{' '}
-                    stops sending audio and lines.
+                    listening continues. <strong>Turn off cues</strong> stops
+                    sending lines; transcription continues.
                   </li>
                   <li>
-                    <strong>Stop</strong> ends the session, releases{' '}
+                    <strong>Stop live session</strong>, in the notebook and
+                    after you confirm, ends the session, releases{' '}
                     {other
                       ? 'the microphone'
                       : 'the microphone and system audio tap'}

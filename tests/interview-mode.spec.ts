@@ -117,6 +117,7 @@ test('Interview stays locked during a live session and becomes editable after St
   await page
     .getByRole('button', { name: 'Stop live session', exact: true })
     .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(mode).toBeEnabled();
   await mode.selectOption('meeting');
   await expect(mode).toHaveValue('meeting');

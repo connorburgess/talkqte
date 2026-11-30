@@ -268,6 +268,10 @@ pub struct Content {
     pub meeting_notes_original_retained: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_notes_generation: Option<SummaryGeneration>,
+    /// Set when the session stopped and saved itself (no one heard and the
+    /// Call ended prompt unanswered): the fixed sentence saying so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_automatically: Option<String>,
 }
 
 /// Provenance of an explicit reviewed replacement, never a claim that later

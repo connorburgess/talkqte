@@ -2137,21 +2137,6 @@ svg {
 .companion-status .companion-listening {
   font-size: 12px;
 }
-.companion-auto-sep {
-  flex: none;
-  color: var(--companion-muted);
-  font-size: 12px;
-  line-height: 1;
-}
-.companion-control.companion-stop-label {
-  padding: 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--companion-fg);
-  background: #181f28;
-  border: 1px solid #637286;
-  border-radius: 6px;
-}
 /* A state the glyph cannot say on its own is spelled out, on one line. */
 .companion-status [role='status']:not(.visually-hidden) {
   color: var(--companion-muted);
@@ -2785,6 +2770,39 @@ svg {
 }
 .transcript-speaker-chip strong {
   overflow-wrap: anywhere;
+}
+/* Ending a live session asks first; the safe answer has focus. */
+.end-session {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-8);
+}
+.end-session-confirm {
+  display: grid;
+  gap: var(--space-8);
+  max-width: 34rem;
+  padding: var(--space-12);
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.end-session-title {
+  margin: 0;
+  font-weight: 600;
+}
+.end-session-detail {
+  margin: 0;
+  color: var(--muted);
+}
+.end-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+.secondary-button.end-session-end {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 /* Settings → Permissions: the result of Check permissions. */
