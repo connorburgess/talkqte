@@ -11,6 +11,11 @@
 //! matter or a `Date:` line near the top, before any other heading, written
 //! YYYY-MM-DD; otherwise the source date stays unknown unless the person optionally enters it. Nothing
 //! guesses a date, and the text is kept as written.
+//!
+//! A transcript is a past conversation, not notes. Besides subtitle files,
+//! a Markdown or plain-text file with three or more speaker-and-time turns
+//! (`Name  00:00` and then the words, as in Otter's TXT transcript sample)
+//! is refused as a transcript.
 
 use crate::context::{valid_date, Capabilities, ContextItem, NoteSource, Provider, SourceError};
 use serde::{Deserialize, Serialize};
@@ -47,6 +52,10 @@ const NOT_TEXT: &str = "That file is not plain text. Export the notes as Markdow
 const NO_TEXT: &str = "The file has no note text.";
 const UNSUPPORTED: &str = "TalkQTE reads notes from a Markdown (.md) or plain-text (.txt) file, or a TalkQTE JSON notes file. Export or save the notes in one of those formats.";
 const TRANSCRIPT: &str = "That is a transcript or captions file. TalkQTE brings in notes and summaries, not transcripts. Export the summary as Markdown or plain text instead.";
+const SPEAKER_TRANSCRIPT: &str = "That file looks like a meeting transcript, with speaker names and timestamps, such as an Otter conversation export. TalkQTE brings in notes and summaries, not transcripts. Export only the summary as Markdown or plain text instead.";
+/// Speaker-and-time lines, each followed by text, that mark a file as a
+/// transcript rather than notes.
+const TRANSCRIPT_TURNS: usize = 3;
 
 /// Accept only an explicit absolute local path, without shell/URL expansion.
 /// The existing file reader still owns format, size and content validation.
@@ -233,6 +242,9 @@ impl FileSource {
             .replace("\r\n", "\n")
             .replace('\r', "\n");
         let mut lines: Vec<&str> = text.split('\n').collect();
+        if transcript_turns(&lines) >= TRANSCRIPT_TURNS {
+            return Err(SPEAKER_TRANSCRIPT.into());
+        }
         let mut title = None;
         let mut date = None;
         if document.kind == FileKind::Markdown {
@@ -504,6 +516,43 @@ fn level_one_heading(line: &str) -> Option<String> {
         _ => text,
     };
     Some(text.trim().to_string()).filter(|text| !text.is_empty())
+}
+
+/// Turns in a plain-text transcript: a speaker line ending in a time after
+/// two or more spaces or a tab, followed by a line of text. Otter's own
+/// sample of a TXT transcript (its Workspace Webhooks help article, read
+/// 30 November 2026) writes them as `Jane Doe  00:00`. A transcript exported
+/// without timestamps has no such line and is not recognised.
+fn transcript_turns(lines: &[&str]) -> usize {
+    lines
+        .windows(2)
+        .filter(|pair| speaker_time_line(pair[0]) && !pair[1].trim().is_empty())
+        .count()
+}
+
+/// `Name  0:05`, `Name  00:00` or `Name\t1:02:03`: a short speaker label,
+/// a gap of two or more spaces or a tab, then a time and nothing else.
+fn speaker_time_line(line: &str) -> bool {
+    let line = line.trim();
+    let Some(split) = line.rfind([' ', '\t']) else {
+        return false;
+    };
+    let (speaker, time) = (&line[..split], &line[split + 1..]);
+    let gap = speaker.len() - speaker.trim_end().len() + 1;
+    let speaker = speaker.trim();
+    let tabbed = line[speaker.len()..split + 1].contains('\t');
+    let parts: Vec<&str> = time.split(':').collect();
+    (gap >= 2 || tabbed)
+        && !speaker.is_empty()
+        && speaker.chars().count() <= 60
+        && speaker.chars().any(char::is_alphabetic)
+        && !speaker.starts_with(['#', '-', '*', '>', '|'])
+        && (2..=3).contains(&parts.len())
+        && parts[0].len() <= 2
+        && parts[1..].iter().all(|part| part.len() == 2)
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// An ATX heading of any level (`#` to `######`).
@@ -1064,6 +1113,77 @@ mod tests {
             .unwrap()
             .asks_for_dates());
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A fictional plain-text transcript in the layout of Otter's own TXT
+    /// sample: a speaker and time line, then the words, and a branding line.
+    const SPEAKER_TRANSCRIPT_TEXT: &str = "Robin Vale  00:00\nShall we start with the tool shed rota?\n\nSam Okafor  00:07\nYes. Saturdays are still uncovered.\n\nRobin Vale  00:15\nThen I will ask the new volunteers.\n\nTranscribed by https://otter.ai\n";
+
+    #[test]
+    fn a_speaker_and_time_transcript_is_refused_as_a_transcript_not_a_note() {
+        for kind in [FileKind::Text, FileKind::Markdown] {
+            assert_eq!(
+                document(kind, SPEAKER_TRANSCRIPT_TEXT).unwrap_err(),
+                SPEAKER_TRANSCRIPT,
+                "{kind:?}"
+            );
+        }
+        // Without the branding line, with hours, a tab, a title above, or
+        // Windows line endings, it is still a transcript.
+        let variants = [
+            "Robin Vale  0:00\nHello.\nSam Okafor  0:05\nHi.\nRobin Vale  0:09\nRota first.\n",
+            "Robin Vale  1:00:00\nHello.\n\nSam Okafor  1:00:05\nHi.\n\nRobin Vale  1:00:09\nRota.\n",
+            "Robin Vale\t00:00\nHello.\nSam Okafor\t00:05\nHi.\nRobin Vale\t00:09\nRota.\n",
+            "Garden committee\r\n\r\nRobin Vale  00:00\r\nHello.\r\nSam Okafor  00:05\r\nHi.\r\nRobin Vale  00:09\r\nRota.\r\n",
+        ];
+        for text in variants {
+            assert_eq!(
+                document(FileKind::Text, text).unwrap_err(),
+                SPEAKER_TRANSCRIPT,
+                "{text:?}"
+            );
+        }
+        // A cloud export that adds the transcript below the summary carries
+        // the transcript too, so it is refused as a whole.
+        let combined = format!(
+            "Garden committee check-in\n\nOverview\nThe fictional committee chose a welcome guide.\n\nAction Items\nRobin drafts the guide.\n\nTranscript\n{SPEAKER_TRANSCRIPT_TEXT}"
+        );
+        assert_eq!(
+            document(FileKind::Text, &combined).unwrap_err(),
+            SPEAKER_TRANSCRIPT
+        );
+        // Through the reader, with a .txt name, the refusal has no path or text.
+        let folder = folder("speaker-transcript");
+        let path = folder.join("Garden committee.txt");
+        std::fs::write(&path, SPEAKER_TRANSCRIPT_TEXT).unwrap();
+        assert_eq!(FileSource::read(&path).unwrap_err(), SPEAKER_TRANSCRIPT);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_summary_with_a_few_times_or_a_branding_line_is_still_a_note() {
+        // A fictional summary in Otter's documented sections, with Otter's
+        // branding line and a dated top line, stays one note with its date.
+        let summary = "Date: 2026-10-21\n\nOverview\nThe fictional committee chose a one-page welcome guide.\n\nAction Items\n- Robin Vale: draft the guide by Friday.\n\nOutline\nTool shed rota  00:00\nThe committee reviewed Saturday cover.\n\nTranscribed by https://otter.ai\n";
+        let note = only_note(document(FileKind::Text, summary).unwrap());
+        assert_eq!(note.title, "Tool shed rota");
+        assert_eq!(note.source_date, "2026-10-21");
+        assert!(note.excerpt.contains("Action Items"));
+        // Two turns are not enough, and times inside a sentence, list items,
+        // headings, single spaces and clock times with words after them are
+        // not speaker lines.
+        let notes = [
+            "Robin Vale  00:00\nHello.\nSam Okafor  00:05\nHi.\n",
+            "- Robin Vale  00:00\nHello.\n- Sam Okafor  00:05\nHi.\n- Robin Vale  00:09\nRota.\n",
+            "## Opening  00:00\nHello.\n## Rota  00:05\nHi.\n## Close  00:09\nBye.\n",
+            "Robin Vale 00:00\nHello.\nSam Okafor 00:05\nHi.\nRobin Vale 00:09\nRota.\n",
+            "Starts  10:30 sharp\nBring gloves.\nEnds  12:00 sharp\nTidy up.\nLunch  12:30 sharp\nSoup.\n",
+            "Opening  00:00\n\nRota  00:05\n\nClose  00:09\n\n",
+            "Robin Vale  0:0\nHello.\nSam Okafor  000:05\nHi.\nRobin Vale  00:5\nRota.\n",
+        ];
+        for text in notes {
+            assert!(document(FileKind::Text, text).is_ok(), "{text:?}");
+        }
     }
 
     #[test]

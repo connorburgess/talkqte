@@ -272,7 +272,7 @@ class ArchiveProtocol(unittest.TestCase):
             real_digest = artifact.digest
             def fake_digest(path):
                 if path.name == 'Entitlements.plist':
-                    return 'd70ae7a3f925e53536fe56d205e4bab9bc1df03495738bf8dfdb6cb6dbb53c7d'
+                    return '13369ca8094a5e4a61027d32fdde89c482c21204494470d7fe527d9c2c4d940a'
                 return real_digest(path)
             env = {'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_SHA': workflow, 'GITHUB_RUN_ID': '1', 'GITHUB_RUN_ATTEMPT': '1'}
             logs = root / 'logs'
@@ -304,7 +304,7 @@ class ArchiveProtocol(unittest.TestCase):
         workflow = Path(__file__).parents[1] / '.github/workflows/checks.yml'
         text = workflow.read_text()
         normal, job = text.split('  lab-artifact:\n', 1)
-        sha = '5a817dbec89e80b64a6114305018ce50c74d8e63'
+        sha = '46a3e29a5bf65f787b2d870f9b60cca2d496cb05'
         self.assertNotIn('ref: ${{ inputs.lab_native_sha }}', job)
         self.assertNotIn('          NATIVE_SHA: ${{ inputs.lab_native_sha }}', job)
         self.assertEqual(job.count('NATIVE_SHA: ' + sha), 5)
