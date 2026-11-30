@@ -125,3 +125,27 @@ must use fictional account content: 30-day initial scan with full transcripts wh
 entitled, summaries alongside them, repeated/restarted sync without duplicates,
 changed/revoked access and source edits, visible coverage and no model-scope growth.
 No live account or credential access was performed for this slice.
+
+## Otter: not a catalog provider
+
+Checked 30 November 2026 against Otter's official pages (details and links in
+[note file formats](note-file-formats.md#otter-checked-30-november-2026) and
+[live input options](live-input-options.md#otter-fathom-and-tldv)). Otter is
+not in `ProviderId` (`src/lib/integrationCatalog.ts`) and has no adapter, because
+no documented access path fits the people TalkQTE serves without an account check:
+
+- The Public API (beta) and workspace webhooks are Enterprise only. The API
+  lists conversations with a cursor and returns one conversation's transcript,
+  action items, insights and outline; webhooks report `conversation.completed`
+  and `conversation.shared`, are created by workspace admins, and need a public
+  HTTPS receiver that a desktop app does not have. A Fireflies-style archive sync
+  would therefore poll the API with a person's own Enterprise key.
+- The Otter MCP server (`https://mcp.otter.ai/mcp`, OAuth, tools to get user
+  info, search and fetch) is listed among Basic features on the pricing page, so
+  it is the only documented route for Basic, Pro and Business. Whether a custom
+  desktop client may register, what `fetch` returns, its limits and whether a
+  conversation ID is stable across calls are not documented.
+
+Until an account check answers those questions, Otter notes come in as files
+through the selected-note chooser, labeled **From a file**. Stable identity
+for a future adapter would be Otter's conversation ID, never a title or date.

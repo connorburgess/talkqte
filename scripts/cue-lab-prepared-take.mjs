@@ -652,6 +652,15 @@ export function createLabPlaybackSession({
   // the render start), and never after anything stopped the take. A
   // refusal or a missing outcome stops the take as a failed check.
   function askTurnOff(anchorMs) {
+    // A Node timer can fire before performance.now() reaches its due time:
+    // libuv counts whole milliseconds from a loop clock cached per
+    // iteration. Never ask before the planned time; wait out the remainder.
+    const remainingMs = anchorMs + turnOffAfterMs - performance.now();
+    if (remainingMs > 0) {
+      if (!closing && !root.signal.aborted)
+        turnOffTimer = setTimeout(askTurnOff, Math.ceil(remainingMs), anchorMs);
+      return;
+    }
     run.ready.then(
       () => {
         if (closing || root.signal.aborted) return;

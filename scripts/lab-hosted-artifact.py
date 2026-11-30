@@ -269,7 +269,7 @@ def pack(source, sha, app, out):
         info = plistlib.load(f)
     require(info.get('CFBundleIdentifier') == 'com.talkqte.desktop' and info.get('LSMinimumSystemVersion') == '14.0', 'bundle identity/minimum OS')
     require(capture(['rustc', '--version'], source).startswith('rustc 1.97.1 '), 'Rust toolchain')
-    require(digest(source / 'src-tauri/Entitlements.plist') == 'd70ae7a3f925e53536fe56d205e4bab9bc1df03495738bf8dfdb6cb6dbb53c7d', 'entitlement input changed')
+    require(digest(source / 'src-tauri/Entitlements.plist') == '13369ca8094a5e4a61027d32fdde89c482c21204494470d7fe527d9c2c4d940a', 'entitlement input changed')
     validation = native_validation(Path(os.environ.get('LAB_VALIDATION_DIR', '')), sha)
     records = inventory(app)
     require(not out.exists(), 'output already exists')
