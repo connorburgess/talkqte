@@ -11,7 +11,7 @@ Inbound context importing does **not** establish two-way completion. TalkQTE tra
 1. **Inbound Continual Context Archive (Direction 1)** — Opt-in, stoppable sync of canonical deduplicated meetings from Granola and Fireflies into a dated, searchable local archive, prioritizing full transcripts alongside summaries. **Never sent to a cue model automatically.**
 2. **Local Summary Editing & Transcript-Grounded Regeneration (Local Layer)** — Preserves provider original summaries verbatim, supports a distinct local editable summary revision that sync never clobbers, and specifies explicit pre-reviewed regeneration strictly from stored full transcripts. **Never writes back to providers silently.**
 3. **Outbound Selected-Cue Sharing into Vendor Knowledge Base / Workflow (Direction 2A · Designed, not built)** — Explicitly reviewed export/append/source-linking of selected TalkQTE cues into Granola or Fireflies, always labeled as suggestions with provenance and status—never silently becoming meeting facts, commitments, or decisions.
-4. **Embedded Live Cue Display Inside Vendor Apps (Direction 2B · Designed, not built · Unverified)** — Separate from both TalkQTE's standalone floating dock and knowledge-base writeback; strictly ephemeral with zero silent writeback into the host meeting record.
+4. **Embedded Live Cue Display Inside Vendor Apps (Direction 2B · Designed, not built · Unverified)** — Separate from both TalkQTE's standalone floating companion and knowledge-base writeback; strictly ephemeral with zero silent writeback into the host meeting record.
 
 ## 2. Three-Tier Inbound Data Separation
 
@@ -79,7 +79,7 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 - **Selected-cue export / writeback / source linking:** User selects specific cue(s) and destination, reviews exact outbound payload labeled `TalkQTE suggestion` with status (e.g. `Shown · Held`), provenance, and stable `cueDedupId`, and confirms.
   - **Granola:** Paid private-notes append tool exists, but structured schema and idempotency are unverified (disclosed as append-only until verified).
   - **Fireflies:** Official **AskFred Custom MCP Connector** supports remote custom tools via OAuth 2.0 or API key with explicit user permission toggles and instant disconnect (pull/tool-based exposure of selected suggestions; no live push renderer guarantee).
-- **Embedded live cue display:** Separately tracked unverified capability for both Granola and Fireflies. Not equivalent to TalkQTE's standalone macOS floating dock; requires a documented non-focus-stealing vendor UI surface and guaranteed ephemeral lifecycle with zero silent writeback.
+- **Embedded live cue display:** Separately tracked unverified capability for both Granola and Fireflies. Not equivalent to TalkQTE's standalone macOS floating companion; requires a documented non-focus-stealing vendor UI surface and guaranteed ephemeral lifecycle with zero silent writeback.
 
 ## 7. Disconnect vs Delete Local Archive
 

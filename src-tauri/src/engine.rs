@@ -635,8 +635,13 @@ pub struct DockPreparedNotes {
     pub session_mode: Option<crate::cue_evaluator::SessionMode>,
 }
 
+/// The most recent transcript lines the companion's transcript peek shows.
+pub const TRANSCRIPT_PEEK_LINES: usize = 24;
+
 // The floating window never receives the full transcript or notebook by
-// default; only an explicit native-validated peek opens `prepared_notes`.
+// default; only an explicit native-validated peek opens `prepared_notes`, and
+// only the explicit transcript peek opens the last `TRANSCRIPT_PEEK_LINES`
+// transcript lines, both while open during a running live session.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CueSnapshot {
@@ -683,6 +688,18 @@ pub struct CueSnapshot {
     /// `notes_peek_open` is true.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prepared_notes: Option<DockPreparedNotes>,
+    /// How many transcript lines the running live session has, so the bar can
+    /// show that transcription is working. A count only, never content.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub transcript_count: usize,
+    /// Native-owned transcript peek state; cleared on close, new cue, hide,
+    /// Stop, session replacement, or opening the notes peek.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub transcript_peek_open: bool,
+    /// The last `TRANSCRIPT_PEEK_LINES` transcript lines, as the notebook
+    /// shows them, serialized only while `transcript_peek_open` is true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcript_peek: Option<Vec<Segment>>,
     /// Whether conversation lines may leave the device for a model, and
     /// whether a request is being sent. Absent without a model connection.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -793,6 +810,10 @@ pub struct Engine {
     /// Cue ID already visible when peek was explicitly opened, so a newly
     /// arriving cue closes peek automatically instead of hiding behind notes.
     notes_peek_cue_id: Option<String>,
+    /// Native-owned companion transcript peek state, with the same lifetime
+    /// rules as the notes peek. The two never stay open together.
+    transcript_peek_open: bool,
+    transcript_peek_cue_id: Option<String>,
 }
 
 impl Default for Engine {
@@ -901,6 +922,8 @@ impl Engine {
             unshown: None,
             notes_peek_open: false,
             notes_peek_cue_id: None,
+            transcript_peek_open: false,
+            transcript_peek_cue_id: None,
         }
     }
 
@@ -986,8 +1009,58 @@ impl Engine {
         if self.notes_peek_open {
             return Ok(());
         }
+        self.transcript_peek_open = false;
+        self.transcript_peek_cue_id = None;
         self.notes_peek_open = true;
         self.notes_peek_cue_id = self.state.cue.as_ref().map(|cue| cue.id.clone());
+        self.changed();
+        Ok(())
+    }
+
+    fn live_running(&self) -> bool {
+        self.state.live && self.state.status == Status::Running && !self.live_stopping
+    }
+
+    fn transcript_peek_projection(&self) -> Option<Vec<Segment>> {
+        if !self.transcript_peek_open || !self.live_running() {
+            return None;
+        }
+        let start = self
+            .state
+            .transcript
+            .len()
+            .saturating_sub(TRANSCRIPT_PEEK_LINES);
+        Some(self.state.transcript[start..].to_vec())
+    }
+
+    /// Validated native open/close control for the companion transcript
+    /// peek. It shows the person their own recent lines inside the app and
+    /// never sends, stores, or widens anything.
+    pub fn set_companion_transcript_peek(&mut self, open: bool) -> Result<(), String> {
+        if !open {
+            if self.transcript_peek_open {
+                self.transcript_peek_open = false;
+                self.transcript_peek_cue_id = None;
+                self.changed();
+            }
+            return Ok(());
+        }
+        if !self.state.overlay_enabled {
+            return Err("Show the companion in Settings before opening the transcript.".into());
+        }
+        if self.live_stopping {
+            return Err("The live session is stopping.".into());
+        }
+        if !self.state.live || self.state.status != Status::Running {
+            return Err("The transcript peek is available only during a live session.".into());
+        }
+        if self.transcript_peek_open {
+            return Ok(());
+        }
+        self.notes_peek_open = false;
+        self.notes_peek_cue_id = None;
+        self.transcript_peek_open = true;
+        self.transcript_peek_cue_id = self.state.cue.as_ref().map(|cue| cue.id.clone());
         self.changed();
         Ok(())
     }
@@ -996,6 +1069,7 @@ impl Engine {
         let has_prepared_notes = self.has_prepared_notes();
         let prepared_notes = self.prepared_notes_projection();
         let notes_peek_open = prepared_notes.is_some();
+        let transcript_peek = self.transcript_peek_projection();
         CueSnapshot {
             revision: self.state.revision,
             status: self.state.status,
@@ -1015,6 +1089,13 @@ impl Engine {
             has_prepared_notes,
             notes_peek_open,
             prepared_notes,
+            transcript_count: if self.live_running() {
+                self.state.transcript.len()
+            } else {
+                0
+            },
+            transcript_peek_open: transcript_peek.is_some(),
+            transcript_peek,
             model: match self.evaluation_status() {
                 Some(EvaluationStatus::Unavailable(_)) if self.state.live => {
                     Some(ModelLink::Stopped)
@@ -1036,6 +1117,20 @@ impl Engine {
     }
 
     fn changed(&mut self) {
+        if self.transcript_peek_open {
+            let current_cue_id = self.state.cue.as_ref().map(|cue| cue.id.as_str());
+            let new_cue_arrived = match (current_cue_id, self.transcript_peek_cue_id.as_deref()) {
+                (Some(current), Some(seen)) => current != seen,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if !self.state.overlay_enabled || !self.live_running() || new_cue_arrived {
+                self.transcript_peek_open = false;
+                self.transcript_peek_cue_id = None;
+            } else if current_cue_id.is_none() {
+                self.transcript_peek_cue_id = None;
+            }
+        }
         if self.notes_peek_open {
             let current_cue_id = self.state.cue.as_ref().map(|cue| cue.id.as_str());
             let new_cue_arrived = match (current_cue_id, self.notes_peek_cue_id.as_deref()) {
@@ -1120,6 +1215,8 @@ impl Engine {
         self.state.cues_paused = false;
         self.notes_peek_open = false;
         self.notes_peek_cue_id = None;
+        self.transcript_peek_open = false;
+        self.transcript_peek_cue_id = None;
         self.cues_after_ms = None;
         self.last_shown.clear();
         self.shown_notes.clear();

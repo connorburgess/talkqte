@@ -93,6 +93,7 @@ import { Onboarding } from './components/Onboarding';
 import { notMacos, platformName, usePlatform } from './lib/platform';
 import { Diagnostics } from './components/Diagnostics';
 import { listen } from '@tauri-apps/api/event';
+import { CompanionTranscriptPeek } from './components/CompanionTranscriptPeek';
 import { CallPrompt } from './components/CallPrompt';
 import { CalendarPrompt } from './components/CalendarPrompt';
 import { CallEndPrompt } from './components/CallEndPrompt';
@@ -311,6 +312,39 @@ function FloatingQuestion() {
     hasDockPreparedNotes(state?.preparedNotes ?? null) &&
     !state?.callEndPrompt &&
     !!active;
+  // The person's own recent lines, shown only while they open the peek.
+  const showTranscriptPeek =
+    Boolean(state?.transcriptPeekOpen) &&
+    live &&
+    !state?.callEndPrompt &&
+    !!active;
+  const transcriptCount = state?.transcriptCount ?? 0;
+  const transcriptPeekButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreTranscriptPeekFocus = useRef(false);
+  const prevShowTranscriptPeek = useRef(false);
+  const setTranscriptPeek = (open: boolean, restoreFocus = false) => {
+    if (!open && restoreFocus) restoreTranscriptPeekFocus.current = true;
+    void run(() => bridge.command('set_companion_transcript_peek', { open }));
+  };
+  useEffect(() => {
+    const wasOpen = prevShowTranscriptPeek.current;
+    prevShowTranscriptPeek.current = showTranscriptPeek;
+    if (wasOpen && !showTranscriptPeek && restoreTranscriptPeekFocus.current) {
+      restoreTranscriptPeekFocus.current = false;
+      requestAnimationFrame(() => {
+        if (
+          document.hasFocus() &&
+          (document.activeElement === document.body ||
+            !document.activeElement ||
+            document.activeElement.closest('#companion-transcript-peek'))
+        ) {
+          transcriptPeekButtonRef.current?.focus();
+        }
+      });
+    } else if (!showTranscriptPeek && !busy) {
+      restoreTranscriptPeekFocus.current = false;
+    }
+  }, [showTranscriptPeek, busy]);
   const densePeekBar =
     hasPreparedNotes && (state?.model === 'on' || state?.model === 'sending');
   const setNotesPeek = (open: boolean, restoreFocus = false) => {
@@ -580,18 +614,48 @@ function FloatingQuestion() {
                   <FileText size={16} aria-hidden="true" />
                 </button>
               )}
-              {state?.live && (
+              {live && (
                 <button
+                  ref={transcriptPeekButtonRef}
                   type="button"
-                  className="companion-control"
-                  aria-label="Transcript and Ask"
-                  title="Open transcript and Ask in notebook"
+                  className={`companion-control companion-transcript-toggle${
+                    showTranscriptPeek ? ' is-active' : ''
+                  }`}
+                  aria-label={
+                    transcriptCount > 0
+                      ? `Live transcript, ${transcriptCount} ${transcriptCount === 1 ? 'line' : 'lines'}`
+                      : 'Live transcript, nothing transcribed yet'
+                  }
+                  aria-expanded={showTranscriptPeek}
+                  aria-controls={
+                    showTranscriptPeek ? 'companion-transcript-peek' : undefined
+                  }
+                  title={
+                    showTranscriptPeek
+                      ? 'Close live transcript'
+                      : state.transcription?.stopped
+                        ? 'Transcription stopped. Show the latest lines'
+                        : transcriptCount > 0
+                          ? `Transcribing: ${transcriptCount} ${transcriptCount === 1 ? 'line' : 'lines'} so far. Show the latest lines`
+                          : 'Nothing transcribed yet. Show live transcript'
+                  }
                   disabled={busy}
-                  onClick={() => void run(() => openMeetingPanel('transcript'))}
+                  onClick={() =>
+                    setTranscriptPeek(!showTranscriptPeek, showTranscriptPeek)
+                  }
                 >
-                  <BookOpen size={16} aria-hidden="true" />
+                  <MessageSquareText size={16} aria-hidden="true" />
+                  {/* Visible without opening anything: lines are arriving. */}
+                  <span
+                    className="companion-transcript-count"
+                    aria-hidden="true"
+                  >
+                    {transcriptCount > 999 ? '999+' : transcriptCount}
+                  </span>
                 </button>
               )}
+              {/* The notebook's transcript and Ask are one step away, from
+                  the transcript peek ("Open in notebook"). */}
               <button
                 className="companion-control"
                 aria-label="Hide companion"
@@ -619,6 +683,18 @@ function FloatingQuestion() {
                         answer,
                       }),
                     )
+                  }
+                />
+              ) : showTranscriptPeek ? (
+                <CompanionTranscriptPeek
+                  lines={state.transcriptPeek ?? []}
+                  size={state.questionSize}
+                  transcriptionStopped={!!state.transcription?.stopped}
+                  hasLiveCue={!!state.cue}
+                  onClose={() => setTranscriptPeek(false, true)}
+                  onShowLiveCue={() => setTranscriptPeek(false, true)}
+                  onOpenNotebook={() =>
+                    void run(() => openMeetingPanel('transcript'))
                   }
                 />
               ) : showNotesPeek && state.preparedNotes ? (

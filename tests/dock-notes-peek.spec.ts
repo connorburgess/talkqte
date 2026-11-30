@@ -161,7 +161,7 @@ test('dense 6-control live bar with cloud processing and Prepared notes fits 320
     'Turn off processing',
     'Stop live session',
     'Prepared notes',
-    'Transcript and Ask',
+    'Live transcript, nothing transcribed yet',
     'Hide companion',
   ]) {
     const button = bar.getByRole('button', { name, exact: true });

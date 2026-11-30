@@ -190,7 +190,7 @@ revision change, the character bound, fencing after Stop and Disconnect, late
 and out-of-order results, withdrawn records, refused transcript parts and
 error/debug redaction; browser tests use a fictional fake host for the
 disclosure, reading, read, failed, cancelled and retired states.
-The command guard rejects companion/overlay/dock windows. Native validation uses
+The command guard rejects companion/overlay/companion windows. Native validation uses
 hosted PR checks; no local Cargo or real account calls were used during development.
 
 Deletion tests cover removal of every scope's catalog with the connection, key

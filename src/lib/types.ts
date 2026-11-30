@@ -100,6 +100,15 @@ export interface CueSnapshot {
   /** Narrow read-only prepared-notes projection, emitted only while
    * `notesPeekOpen` is true during an active live session. */
   preparedNotes?: DockPreparedNotes | null;
+  /** How many transcript lines the running live session has, so the
+   * companion can show that transcription is working. A count only. */
+  transcriptCount?: number;
+  /** Native-owned companion transcript peek state; cleared on close, new
+   * cue, hide, Stop, session replacement, or opening the notes peek. */
+  transcriptPeekOpen?: boolean;
+  /** The last few transcript lines, as the notebook shows them, emitted only
+   * while `transcriptPeekOpen` is true during a running live session. */
+  transcriptPeek?: Segment[];
   cuesPaused: boolean;
   cue: Cue | null;
   overlayEnabled: boolean;
@@ -185,6 +194,7 @@ export type Commands = {
   set_session_mode: { mode: SessionMode };
   set_overlay: { enabled: boolean };
   set_companion_notes_peek: { open: boolean };
+  set_companion_transcript_peek: { open: boolean };
   /** Include this session's transcript and cues shown in the export. */
   set_keep_meeting: { keep: boolean };
   /** Keep a line marked as a likely echo as the person's own, or remove it. */

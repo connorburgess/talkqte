@@ -94,16 +94,31 @@ for (const size of ['standard', 'large'] as const)
       const status = bar.getByRole('status');
       await expect(status).toHaveText('Mic on · not transcribing yet');
       expect((await status.boundingBox())!.width).toBeLessThanOrEqual(1);
-      await expect(bar).toHaveText('Mic on · not transcribing yet');
+      // The only visible words are the transcript toggle's line count.
+      await expect(bar).toHaveText('Mic on · not transcribing yet0');
 
-      // Four controls, including the explicit notebook launcher.
+      // Four controls: three named icons and the live transcript toggle,
+      // which carries a visible line count (the notebook opens from it).
       const controls = bar.getByRole('button');
       await expect(controls).toHaveCount(4);
+      const transcript = bar.getByRole('button', {
+        name: 'Live transcript, nothing transcribed yet',
+        exact: true,
+      });
+      await expect(transcript).toBeInViewport({ ratio: 1 });
+      await expect(transcript).toHaveAttribute(
+        'title',
+        'Nothing transcribed yet. Show live transcript',
+      );
+      await expect(transcript).toHaveText('0');
+      const transcriptBox = (await transcript.boundingBox())!;
+      expect(transcriptBox.width).toBeGreaterThanOrEqual(44);
+      expect(transcriptBox.height).toBeGreaterThanOrEqual(44);
+      expect(await contrast(transcript)).toBeGreaterThanOrEqual(3);
       for (const [name, title] of [
         ['Pause cues', 'Pause cues; microphone and transcript continue'],
         ['Stop live session', 'Stop live session'],
         ['Hide companion', 'Hide companion'],
-        ['Transcript and Ask', 'Open transcript and Ask in notebook'],
       ]) {
         const control = bar.getByRole('button', { name, exact: true });
         await expect(control).toBeInViewport({ ratio: 1 });
