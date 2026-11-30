@@ -73,6 +73,7 @@ fn questions_and_requests_as_transcribed_are_asked_of_the_listener() {
         &["Mara can you send that over"][..],
         &["mara can you send that over"],
         &["Marra can you send that over"],
+        &["Mahra, how many came to the party?"],
         &["what do you think Mara"],
         &["any thoughts Mara"],
         &["the supplier moved the date Mara can you confirm it"],
@@ -303,4 +304,64 @@ fn a_question_replaces_an_unread_mention_of_the_listener() {
         true,
     );
     assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn a_respelled_name_counts_but_a_different_name_does_not() {
+    // A transcriber's respelling of the listener (Maddy for Maddie) counts;
+    // before 1 December 2026 it did not.
+    let (mut e, session) = start(false, false);
+    e.set_user_name(Some("Maddie".into())).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Maddy, how many came to the party?",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    let (mut e, session) = start(false, false);
+    e.set_user_name(Some("Maddie".into())).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Maddox, how many came to the party?",
+    )
+    .unwrap();
+    assert_ne!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn a_question_already_asked_in_one_fragment_is_not_asked_again_from_the_next() {
+    // The question was read when its line arrived (a held cue kept it off
+    // the screen); an unrelated next line from the same speaker does not
+    // raise it again.
+    let (mut e, session) = start(false, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Mara can you check the van",
+    )
+    .unwrap();
+    let asked = e.state.cue.clone().expect("asked");
+    e.inspect_cue(&asked.id).unwrap();
+    e.respond(&asked.id, Response::Dismiss).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s2",
+        11_500,
+        "Prices go on the sign.",
+    )
+    .unwrap();
+    assert_ne!(kind(&e), Some(ASKED));
 }

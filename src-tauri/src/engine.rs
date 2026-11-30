@@ -2335,6 +2335,11 @@ impl Engine {
                     && segment.at_ms - line.at_ms <= NAME_CARRY_MS
                     && !self.asked_lines.contains(&line.id)
                     && addressed::mentions(name, &line.text)
+                    // A fragment that already asks on its own was read when
+                    // it arrived; joining it again would repeat its question
+                    // on whatever line follows.
+                    && asked_of(name, &line.text).is_none()
+                    && addressed::asked(name, &line.text).is_none()
             });
         previous
             .and_then(|line| {
@@ -7366,8 +7371,6 @@ mod tests {
                 (10_000, "That's for Maddie"),
                 (11_000, "the van is booked for Saturday."),
             ],
-            // A misspelling is not matched: names are too easily confused.
-            &[(10_000, "Maddy, how many came to the party?")],
         ] {
             let e = streamed("Maddie", lines);
             assert!(
