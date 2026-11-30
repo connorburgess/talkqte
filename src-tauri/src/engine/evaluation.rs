@@ -548,6 +548,7 @@ impl Engine {
             .transcript
             .iter()
             .rev()
+            .filter(|line| !self.is_unconfirmed(&line.id))
             .take(RECENT_LINES)
             .filter(|line| {
                 as_of_ms.saturating_sub(line.at_ms) < CUE_MS
@@ -704,6 +705,7 @@ impl Engine {
             .iter()
             .filter(|line| {
                 as_of_ms.saturating_sub(line.at_ms) >= CUE_MS
+                    && !self.is_unconfirmed(&line.id)
                     && self.cues_after_ms.is_none_or(|after| line.at_ms > after)
                     && grant.after_ms.is_none_or(|after| line.at_ms > after)
                     && !mandatory.iter().any(|source| matches_source(line, source))
