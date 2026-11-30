@@ -942,7 +942,8 @@ fn registered_with<T: Transport>(
         .expect("the deadline is within the worker's ceiling");
     let mut engine = crate::engine::Engine::live_with_evaluator(worker, config)
         .with_lab_lifecycle(Arc::new(crate::llm_provider::InApp))
-        .with_min_gap_ms(MIN_GAP_MS);
+        .with_min_gap_ms(MIN_GAP_MS)
+        .with_short_trigger_skip(true);
     engine.set_model_call_limit(REQUEST_CAP);
     engine
 }

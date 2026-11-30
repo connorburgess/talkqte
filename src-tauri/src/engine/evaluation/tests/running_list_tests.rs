@@ -248,3 +248,41 @@ fn the_option_is_part_of_the_reviewed_configuration() {
         .approve_processing_with_origin(review, true)
         .is_err());
 }
+
+#[test]
+fn the_short_trigger_skip_and_the_running_list_work_together() {
+    let mut h = listed();
+    h.engine.evaluation.as_mut().unwrap().short_trigger_skip = true;
+    h.said(
+        1_000,
+        1_000,
+        "The fictional Harbour festival budget is capped at $4,000.",
+    );
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    // A two-word line starts no request on its own...
+    h.said(240_000, 240_000, "Okay, sure.");
+    drain_without_another_request(&mut h);
+    // ...and goes with the next one, beside the running-list line.
+    h.said(
+        243_000,
+        243_000,
+        "We have signed for $6,000 on the stage hire.",
+    );
+    let request = h.request();
+    let ids: Vec<_> = request.sources().iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "transcript:line-1",
+            "transcript:line-2",
+            "transcript:line-3"
+        ]
+    );
+    h.reply(
+        "show",
+        Some("Stage hire exceeds the $4,000 budget cap."),
+        &["transcript:line-1", "transcript:line-3"],
+    );
+    assert_eq!(h.engine.state.cue.as_ref().unwrap().sources.len(), 2);
+}

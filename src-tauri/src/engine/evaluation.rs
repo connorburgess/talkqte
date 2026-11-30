@@ -109,6 +109,9 @@ pub(super) struct State {
     outcome_at_ms: Option<u64>,
     timeouts_in_row: u8,
     min_gap_ms: u64,
+    // Production own-key sessions: a line of two words or fewer does not by
+    // itself start a request (see `should_skip_filler_evaluation`).
+    short_trigger_skip: bool,
     last_dispatch_ms: Option<u64>,
     requests_sent: u64,
     call_limit: Option<u64>,
@@ -162,6 +165,7 @@ impl Engine {
             outcome_at_ms: None,
             timeouts_in_row: 0,
             min_gap_ms: 0,
+            short_trigger_skip: false,
             last_dispatch_ms: None,
             requests_sent: 0,
             call_limit: None,
@@ -294,6 +298,16 @@ impl Engine {
     pub fn with_min_gap_ms(mut self, gap: u64) -> Self {
         if let Some(state) = &mut self.evaluation {
             state.min_gap_ms = gap;
+        }
+        self
+    }
+
+    /// Whether a line of two words or fewer may start a request on its own
+    /// (see `should_skip_filler_evaluation`). Off unless a registration
+    /// opts in; the own-key registration does.
+    pub fn with_short_trigger_skip(mut self, on: bool) -> Self {
+        if let Some(state) = &mut self.evaluation {
+            state.short_trigger_skip = on;
         }
         self
     }
@@ -705,13 +719,38 @@ impl Engine {
         }
     }
 
-    /// Returns true when `text` is only a trivial 1-2 word backchannel / filler
-    /// acknowledgement and no question or listener name-mention rule applies.
+    /// Returns true when the newest line `text` should not start a request:
+    /// a trivial 1-2 word backchannel or filler acknowledgement, or, where the
+    /// registration opts in (`with_short_trigger_skip`), any line of two
+    /// words or fewer. A question, the listener's name, "Asked you", a cue on
+    /// screen (which the line may answer) or a question in the line just
+    /// before (which it may answer) still start one. A skipped line stays in
+    /// the transcript and goes with the next request; a request already
+    /// waiting still goes, now carrying it.
     pub(super) fn should_skip_filler_evaluation(&self, text: &str, asked_matched: bool) -> bool {
         if asked_matched || text.contains('?') {
             return false;
         }
-        is_trivial_filler_line(text, self.state.user_name.as_deref())
+        let name = self.state.user_name.as_deref();
+        if is_trivial_filler_line(text, name) {
+            return true;
+        }
+        self.evaluation
+            .as_ref()
+            .is_some_and(|state| state.short_trigger_skip)
+            && self.state.cue.is_none()
+            && !self.line_before_asked()
+            && is_short_line(text, name)
+    }
+
+    /// Whether the line before the newest one in the transcript asked a question.
+    fn line_before_asked(&self) -> bool {
+        let lines = &self.state.transcript;
+        lines
+            .len()
+            .checked_sub(2)
+            .and_then(|index| lines.get(index))
+            .is_some_and(|line| line.text.contains('?'))
     }
 
     /// Only newly accepted eligible speech requests work. Multiple notifications
@@ -1487,6 +1526,28 @@ fn normalize_turn_token(word: &str) -> String {
         .to_lowercase()
 }
 
+fn turn_tokens(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(normalize_turn_token)
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+fn mentions_name(tokens: &[String], user_name: Option<&str>) -> bool {
+    user_name.is_some_and(|name| {
+        name.split_whitespace()
+            .map(normalize_turn_token)
+            .filter(|word| !word.is_empty())
+            .any(|word| tokens.iter().any(|token| token == &word))
+    })
+}
+
+/// Two words or fewer, not naming the listener.
+fn is_short_line(text: &str, user_name: Option<&str>) -> bool {
+    let tokens = turn_tokens(text);
+    tokens.len() <= 2 && !mentions_name(&tokens, user_name)
+}
+
 fn is_trivial_filler_line(text: &str, user_name: Option<&str>) -> bool {
     const SINGLE_FILLER_WORDS: &[&str] = &[
         "yeah", "yea", "yep", "yup", "yes", "no", "nope", "nah", "ok", "okay", "so", "right",
@@ -1506,23 +1567,9 @@ fn is_trivial_filler_line(text: &str, user_name: Option<&str>) -> bool {
         ("no", "worries"),
     ];
 
-    let tokens: Vec<String> = text
-        .split_whitespace()
-        .map(normalize_turn_token)
-        .filter(|token| !token.is_empty())
-        .collect();
-    if tokens.is_empty() || tokens.len() > 2 {
+    let tokens = turn_tokens(text);
+    if tokens.is_empty() || tokens.len() > 2 || mentions_name(&tokens, user_name) {
         return false;
-    }
-    if let Some(name) = user_name {
-        let mentions_name = name
-            .split_whitespace()
-            .map(normalize_turn_token)
-            .filter(|word| !word.is_empty())
-            .any(|word| tokens.iter().any(|token| token == &word));
-        if mentions_name {
-            return false;
-        }
     }
     match tokens.as_slice() {
         [one] => SINGLE_FILLER_WORDS.contains(&one.as_str()),
