@@ -14,6 +14,8 @@ Checked **14 November 2026** against official developer documentation, help cent
 - Two note-takers document live text that a desktop app could fetch itself with the person's own account: **Fireflies** (Realtime API, beta) and **Read AI** (live meeting endpoint, open beta). Both work only when that note-taker is already capturing the meeting in its cloud. The facts that decide usefulness (bot-free capture, whether a segment is final, delay) are not documented, and both sets of terms need the provider's reading before anyone distributes a client.
 - **Microsoft Teams** documents real-time transcripts for apps through Work IQ. From 14 November 2026 an organization setting, off by default, gates them; use is billed, and the reviewed pages document no delivery interface. **Webex** delivers live captions only to its browser SDK joining as a participant, on paid licenses.
 
+Who is speaking is a separate question from live text: Granola and Notion read the call app's participant names and speaking highlight through macOS Accessibility, without any provider feed. See [speaker names and shared-screen context](speaker-names-and-shared-screen-context.md), a candidate.
+
 So provider live text could at most be an optional second source for people who already let Fireflies or Read AI capture their meetings. It cannot replace local capture of both sides of a call, which the [first technical milestone](../ROADMAP.md#first-technical-milestone) requires anyway, and it does nothing for people whose record lives in Granola.
 
 ## What counts as live input
