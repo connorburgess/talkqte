@@ -19,6 +19,7 @@ pub const OTHER_FILE: &str = "otherFile";
 /// A catalog folder that could not be listed or removed.
 pub const ARCHIVE_FOLDER: &str = "archiveFolder";
 /// The parent folder could not be flushed, so the removal may not survive a crash.
+#[cfg(unix)]
 pub const DURABILITY: &str = "durability";
 /// The emptied catalog for the retained scope could not be reopened.
 pub const REOPEN: &str = "catalogReopen";
