@@ -59,7 +59,7 @@ CI cannot show any of these. On a real Windows 11 PC (x64 first, then Arm64) and
 4. Start the microphone check: the input name, activity while speaking, Stop releasing the device (the Windows microphone indicator or PipeWire's stream list clears). Turn off Windows' "Let desktop apps access your microphone" and see the device error naming it.
 5. With real keys and a fictional recording played into the microphone: a live session's review, transcript lines, a cue, Stop.
 6. Companion: placement, staying on top of another app, not taking focus, over a full-screen browser call, during screen sharing, at 150% scaling.
-7. Export a notes file with the save dialog; uninstall and confirm what remains (keys stay in the store until removed).
+7. Export a notes file with the save dialog (on Ubuntu it now comes from xdg-desktop-portal; see [Save dialog through the desktop portal](#save-dialog-through-the-desktop-portal-30-november-2026)); uninstall and confirm what remains (keys stay in the store until removed).
 
 ## Windows validation
 
@@ -169,6 +169,10 @@ The native test run passed all **297 tests**, with no failures or ignored tests.
 **UI/UX checkpoint:** no application window was opened. The guest had only a Wayland login-screen session, so the earlier demo and companion observations above do not validate this current executable. Launch, keyboard activation, focus, placement/stacking and screen-reader checks still need a signed-in desktop. Audio, screen sharing, packaging, updates and physical-device support are not established by this build. The Ubuntu roadmap item stays open and general Linux support remains undecided.
 
 Next acceptance: launch this build in an available signed-in session, start and end the fictional demo, verify notebook disclosure/dismissal by keyboard and observe companion placement and cross-app focus. Preserve existing applications and stop before any capture or meeting access that has not been explicitly authorized.
+
+### Save dialog through the desktop portal, 30 November 2026
+
+On Linux the notes export save dialog now goes through xdg-desktop-portal instead of a GTK 3 dialog, so the desktop needs a running portal service. The Tauri 2.13 update required this: the dialog plugin's GTK 3 backend cannot be built alongside the GTK bindings Tauri 2.13 uses. macOS and Windows dialogs are unchanged. The save dialog has not been opened on a real Linux desktop since the change: the hosted Ubuntu job installs and launches the package but opens no dialog.
 
 ## Mobile validation
 
