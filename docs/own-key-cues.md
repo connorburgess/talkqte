@@ -134,17 +134,26 @@ rules in the app pick them, the same rules the lab measured
   2,048 characters), that session runs without the running list, so what is
   sent always matches what was reviewed.
 
-**Lab evidence** (Haiku 5.5, six real meetings replayed three times each and
-six fictional scenarios; anonymized counts, no meeting content): with today's
-request, 17% of shown cues were useful or partly useful. With the running list,
-49% were, with no cues during small talk, at about 25% lower cost than sending
-a 90-second window. With the running list on, the stricter reminder rule did
-better than the softer one: 49% useful or partly useful with no cues in small
-talk, against 39% with 5 cues in small talk (six real meetings, three times
-each). The stricter rule only hurt on the default route, where there is no
-earlier moment to join, which is why the default keeps the softer one. This is
-replay evidence on a small set, not a measurement of live sessions; turning the
-option on is an owner decision.
+**Lab evidence: the benefit is unproven.** This is replay evidence on Haiku
+5.5 with anonymized counts and no meeting content, not a measurement of live
+sessions. The option stays off by default; turning it on is an owner decision.
+
+- **Blind judgement (the figures to use).** An independent judge scored 99
+  replayed cues without knowing which setup produced them. With the running
+  list and the stricter reminder rule:
+  - on the original six meetings, 24% of 63 shown cues were useful or partly
+    useful, against 25% for the app without the running list;
+  - on six held-out meetings, 27% of 11 shown cues were, against 31% without it.
+
+  Under this judge the running list is no better than the app without it.
+- **Earlier, unblinded judgement (superseded).** The lane that ran the
+  replays (six meetings three times each, plus six fictional scenarios) had
+  reported 17% for today's request and 49% with the running list, with no cues
+  during small talk and about 25% lower cost than sending a 90-second window.
+  It also found the stricter reminder rule better than the softer one with the
+  running list on: 49% with no small-talk cues, against 39% with 5. That judge
+  knew the setups and counted "partly useful" generously. The two judges agreed
+  on 66% of cues, which is only fair agreement (Cohen's kappa about 0.3).
 
 ## Usefulness policy and limits
 
@@ -185,6 +194,27 @@ reminder; this structural allowance does not establish that the new line
 actually justifies it. Paraphrases, answers, brainstorming and risk still depend
 on model judgment and can be wrong. Only the bounded approved request is checked;
 speech outside it is not searched.
+
+In meeting mode, Rust also drops a model `show` whose words match, ignoring
+case and as whole words, "conflict", "conflicts", "versus", "vs", "which is
+it", "which is right", "which is correct", "which date", "or not", "but now" or
+"now says" (`conflict_wording`, counted as `suppressed`). This holds on every
+own-key route, with or without the running list. It is a narrow word check,
+not conflict detection: a real contradiction worded plainly is still shown, and
+a false one worded differently is not caught. "Earlier … now" is deliberately
+not in the list, because that is a correct cue's shape. The basis is blind
+judgements of replayed cues (anonymized counts):
+- Of 74 cues the blind judge rejected, 20 were false conflicts and 42 were
+  echoes.
+- The pattern removed 15 rejected cues, 10 of them false conflicts, and no cue
+  the judge found useful or partly useful.
+- Prospectively, it never fired on the fictional set across three runs. On
+  held-out meetings it fired once, on a false conflict that had appeared in all
+  four earlier runs.
+
+There were no interview sessions in that evidence, so interview cues are
+unchanged. Rules-based cues and "Asked you" are not model shows and are never
+checked.
 
 Rust also drops a model `show` whose cited lines were all cited by one earlier
 cue listed in the request, however it is worded (`repeat_sources`, counted as

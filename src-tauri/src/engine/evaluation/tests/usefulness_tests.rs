@@ -224,6 +224,12 @@ fn authored_quality_cases_flow_through_the_current_request_and_lifecycle() {
             decision["cue"].as_str(),
             &ids,
         );
+        // A show the engine's guards drop: no cue, and the fixed reason.
+        if let Some(reason) = case["dropped"].as_str() {
+            assert!(h.engine.state.cue.is_none(), "{}", case["id"]);
+            assert_eq!(h.engine.last_dropped, Some(reason), "{}", case["id"]);
+            continue;
+        }
         assert_eq!(
             h.engine.state.cue.is_some(),
             decision["action"] == "show",
@@ -315,4 +321,81 @@ fn asked_you_is_not_suppressed_as_a_copied_question() {
     h.request();
     h.reply("resolved", None, &["transcript:line-2"]);
     assert!(h.engine.state.cue.is_none());
+}
+
+fn friday_or_thursday(h: &mut Harness) {
+    h.line("The fictional Pine report is due on Friday.");
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    h.line("We will send the Pine report on Thursday.");
+    h.request();
+    h.reply(
+        "show",
+        Some("Friday or Thursday, which is it?"),
+        &["transcript:line-1", "transcript:line-2"],
+    );
+}
+
+#[test]
+fn a_meeting_cue_worded_as_a_conflict_is_dropped_and_counted() {
+    let mut h = Harness::new();
+    let before = h.engine.cue_outcomes();
+    friday_or_thursday(&mut h);
+    assert!(h.engine.state.cue.is_none());
+    assert_eq!(h.engine.last_dropped, Some("conflict_wording"));
+    let after = h.engine.cue_outcomes();
+    assert_eq!(after.suppressed, before.suppressed + 1);
+    assert_eq!(after.shown, before.shown);
+    assert!(h.engine.has_processing_permission());
+    // The same contradiction worded plainly is shown.
+    h.line("So the fictional Pine report goes out a day early.");
+    h.request();
+    h.reply(
+        "show",
+        Some("The Pine report is due Friday."),
+        &["transcript:line-1", "transcript:line-3"],
+    );
+    assert_eq!(
+        h.engine.state.cue.as_ref().unwrap().question,
+        "The Pine report is due Friday."
+    );
+}
+
+#[test]
+fn the_conflict_wording_guard_also_applies_with_the_running_list() {
+    let mut h = Harness::unapproved(
+        fictional_processor().with_running_list().unwrap(),
+        Duration::from_secs(5),
+    );
+    let review = h
+        .engine
+        .review_processing(ConversationScope::NewSpeechOnly, &[])
+        .unwrap();
+    h.engine.approve_processing(review).unwrap();
+    friday_or_thursday(&mut h);
+    assert!(h.engine.state.cue.is_none());
+    assert_eq!(h.engine.last_dropped, Some("conflict_wording"));
+}
+
+#[test]
+fn interview_cues_are_not_affected_by_the_conflict_wording_guard() {
+    let mut h = Harness::new();
+    h.engine.state.session_mode = crate::cue_evaluator::SessionMode::Interview;
+    friday_or_thursday(&mut h);
+    assert_eq!(
+        h.engine.state.cue.as_ref().unwrap().question,
+        "Friday or Thursday, which is it?"
+    );
+}
+
+#[test]
+fn asked_you_is_not_affected_by_the_conflict_wording_guard() {
+    let mut h = Harness::named("Mira");
+    h.line("Mira, is the fictional hall booked or not?");
+    h.request();
+    let cue = h.engine.state.cue.as_ref().unwrap();
+    // Raised by TalkQTE's own rule, never through the model-show guards.
+    assert_eq!(cue.kind, ASKED);
+    h.reply("quiet", None, &["transcript:line-1"]);
+    assert_eq!(h.engine.state.cue.as_ref().unwrap().kind, ASKED);
 }
