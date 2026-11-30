@@ -237,8 +237,10 @@ echoes the lines it cites (`echo_overlap`, counted as `suppressed`):
 - **Not checked.** Interview cues, rules-based cues and "Asked you" never are.
 
 Applying the echo guard to every meeting session, with the option off too, is
-an owner decision. On 99 blind-judged cues from mixed setups it would have
-removed 31 rejected cues, 2 partly useful ones and no useful one.
+an owner decision. On 99 blind-judged cues from mixed setups, the echo guard
+alone at 70% would have dropped 22: 20 rejected, 2 partly useful and none
+useful. Together with the conflict-wording guard, the two would have removed 31
+rejected cues, 2 partly useful ones and no useful one.
 
 In meeting mode, Rust also drops a model `show` whose words match, ignoring
 case and as whole words, "conflict", "conflicts", "versus", "vs", "which is
