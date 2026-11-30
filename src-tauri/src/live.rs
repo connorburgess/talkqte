@@ -31,6 +31,15 @@ pub struct Report {
     pub tap_overruns: u64,
 }
 
+/// The session time at which capture began, given the session time now and
+/// the moment capture began. Line times count captured samples from this
+/// point, so taking "now" instead would date every microphone line late by
+/// however long the runner took to attach (a held lock, a dialog), while the
+/// call audio, anchored to the wall clock, stayed on time.
+pub(crate) fn capture_origin_ms(now_ms: u64, captured_at: std::time::Instant) -> u64 {
+    now_ms.saturating_sub(u64::try_from(captured_at.elapsed().as_millis()).unwrap_or(u64::MAX))
+}
+
 pub struct LiveSession {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<(Chunker, Box<CloudFeed>)>>,
@@ -248,6 +257,16 @@ mod tests {
         chunker: Chunker,
         stream: &Loudness,
     ) -> (LiveSession, mpsc::Receiver<bool>) {
+        session_from(engine, chunker, stream, 0)
+    }
+
+    /// As `session_with`, with capture counted from `start_ms`.
+    fn session_from(
+        engine: &Arc<Mutex<Engine>>,
+        chunker: Chunker,
+        stream: &Loudness,
+        start_ms: u64,
+    ) -> (LiveSession, mpsc::Receiver<bool>) {
         let session = engine.lock().unwrap().session();
         let (sink, outcomes) = sink(engine);
         let opened = stream.clone();
@@ -259,9 +278,37 @@ mod tests {
             sink,
         );
         (
-            LiveSession::start_cloud(chunker, session, 0, feed),
+            LiveSession::start_cloud(chunker, session, start_ms, feed),
             outcomes,
         )
+    }
+
+    #[test]
+    fn a_runner_attached_long_after_capture_began_dates_lines_by_capture_time() {
+        let engine = live_engine();
+        engine.lock().unwrap().advance(20_000);
+        let (mut input, chunker) = tap(16_000, 1, 100);
+        // Speech captured as capture began, 15.8 s before the runner could
+        // attach (behind a held lock or a dialog).
+        input.push_interleaved(std::iter::repeat_n(0.5, SAMPLE_RATE));
+        let captured_at = std::time::Instant::now()
+            .checked_sub(Duration::from_millis(15_800))
+            .expect("the test host has been up 16 s");
+        let now_ms = engine.lock().unwrap().state.elapsed_ms;
+        let origin = capture_origin_ms(now_ms, captured_at);
+        assert!(
+            (now_ms - 16_000..=now_ms - 15_800).contains(&origin),
+            "{origin}"
+        );
+        let stream = Loudness::new("Fictional line from the start.");
+        let (live, outcomes) = session_from(&engine, chunker, &stream, origin);
+        assert!(outcomes.recv_timeout(Duration::from_secs(5)).unwrap());
+        let at = engine.lock().unwrap().state.transcript[0].at_ms;
+        assert!(
+            (origin..origin + 200).contains(&at),
+            "line at {at}, capture began at {origin}"
+        );
+        live.end();
     }
 
     #[test]

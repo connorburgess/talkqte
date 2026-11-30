@@ -306,6 +306,11 @@ export function SavedNotesRegeneration({
             checked sources before replacing. Your edits are not
             citation-validated.
           </p>
+          {draft.draft.notice && (
+            <p className="history-help saved-notes-notice">
+              {draft.draft.notice}
+            </p>
+          )}
           <label className="saved-notes-label" htmlFor={`${id}-draft`}>
             Review and edit regenerated notes
           </label>
@@ -324,7 +329,10 @@ export function SavedNotesRegeneration({
             <summary>Where each generated item came from</summary>
             {draft.draft.items.map((item, index) => (
               <div key={index} className="saved-notes-citation-group">
-                <p>{item.text}</p>
+                <p>
+                  {item.text}
+                  {item.shortened && ' (shortened)'}
+                </p>
                 {item.sources.map((line, sourceIndex) => (
                   <blockquote key={sourceIndex}>
                     <p>{line.text}</p>

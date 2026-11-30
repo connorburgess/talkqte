@@ -213,7 +213,8 @@ impl Handle {
                     let chunks = chunker.drain(0);
                     let now_elapsed = tap_started.elapsed();
                     if !chunks.is_empty() {
-                        let timed = clock.align(chunks, now_elapsed);
+                        let accounted = Some(chunker.accounted_ms());
+                        let timed = clock.align_accounted(chunks, now_elapsed, accounted);
                         for chunk in timed {
                             crate::timing_log::record_audio(
                                 "application",
@@ -243,7 +244,8 @@ impl Handle {
                     let now_elapsed = tap_started.elapsed();
                     let remaining = chunker.finish(0);
                     if !remaining.is_empty() {
-                        for chunk in clock.align(remaining, now_elapsed) {
+                        let accounted = Some(chunker.accounted_ms());
+                        for chunk in clock.align_accounted(remaining, now_elapsed, accounted) {
                             let end_ms = chunk_end_ms(&chunk, session_start_ms, now_elapsed);
                             let start_ms = chunk.start_ms.min(end_ms);
                             let _ = feed.push(start_ms, end_ms, &chunk.samples);
@@ -309,14 +311,30 @@ impl TapClock {
         }
     }
 
-    fn align(&mut self, mut chunks: Vec<AudioChunk>, now_elapsed: Duration) -> Vec<AudioChunk> {
+    #[cfg(test)]
+    fn align(&mut self, chunks: Vec<AudioChunk>, now_elapsed: Duration) -> Vec<AudioChunk> {
+        self.align_accounted(chunks, now_elapsed, None)
+    }
+
+    /// Like `align`, anchoring `accounted_end_rel` (the end of all audio the
+    /// chunker has accounted for, dropped audio included) to now rather than
+    /// the end of these chunks. After a stall the ring keeps its oldest
+    /// audio and counts what it dropped as a gap after it; anchoring the
+    /// chunks' own end to now would date them late by that gap.
+    fn align_accounted(
+        &mut self,
+        mut chunks: Vec<AudioChunk>,
+        now_elapsed: Duration,
+        accounted_end_rel: Option<u64>,
+    ) -> Vec<AudioChunk> {
         let Some(first) = chunks.first() else {
             return chunks;
         };
         let last = chunks.last().expect("non-empty");
         let last_dur_ms = (last.samples.len() as u64 * 1_000) / SAMPLE_RATE as u64;
         let span_end_rel = last.start_ms.saturating_add(last_dur_ms);
-        let drained_ms = span_end_rel.saturating_sub(first.start_ms);
+        let end_rel = accounted_end_rel.map_or(span_end_rel, |end| end.max(span_end_rel));
+        let drained_ms = end_rel.saturating_sub(first.start_ms);
         let now_session_ms = self
             .session_start_ms
             .saturating_add(u64::try_from(now_elapsed.as_millis()).unwrap_or(u64::MAX));
@@ -1118,5 +1136,28 @@ mod tests {
         }];
         let aligned3 = clock.align(third, Duration::from_millis(10_200));
         assert_eq!(aligned3[0].start_ms, 11_100);
+    }
+
+    #[test]
+    fn a_tap_stalled_at_start_dates_its_kept_audio_by_capture_time() {
+        // The worker first drains 15.8 s after capture began: the ring kept
+        // its oldest 4 s and counted the rest as dropped, after them.
+        let mut clock = TapClock::new(1_000);
+        let kept: Vec<AudioChunk> = (0..40)
+            .map(|n| AudioChunk {
+                start_ms: n * 100,
+                samples: vec![0.0; SAMPLE_RATE / 10],
+            })
+            .collect();
+        let aligned = clock.align_accounted(kept, Duration::from_millis(15_800), Some(15_800));
+        assert_eq!(aligned[0].start_ms, 1_000, "captured when the tap began");
+        assert_eq!(aligned[39].start_ms, 4_900);
+        // Audio after the stall continues from the end of the dropped stretch.
+        let next = vec![AudioChunk {
+            start_ms: 15_800,
+            samples: vec![0.0; SAMPLE_RATE / 10],
+        }];
+        let aligned = clock.align_accounted(next, Duration::from_millis(15_900), Some(15_900));
+        assert_eq!(aligned[0].start_ms, 16_800);
     }
 }

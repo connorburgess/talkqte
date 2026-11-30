@@ -136,6 +136,13 @@ pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_FOLDER_CHARS: usize = 80;
 pub const MAX_FOLDERS: usize = 200;
 const MAX_LINES: usize = 50_000;
+const MAX_GAPS: usize = 100;
+const MAX_GAP_REASON_CHARS: usize = 300;
+/// The unsaved transcript of the session in progress, for recovery after a
+/// crash. One file, replaced as the session goes on.
+const RECOVERY: &str = "recovery.json";
+/// A recovery file this large is not read.
+const MAX_RECOVERY_BYTES: u64 = MAX_MEETING_BYTES;
 const MAX_LINE_CHARS: usize = 8_000;
 /// The notebook's own limit on the person's notes.
 pub const MAX_NOTES_CHARS: usize = 20_000;
@@ -225,6 +232,32 @@ pub struct Cue {
     pub evidence: String,
 }
 
+/// A stretch of a resumed meeting that was not transcribed: the session
+/// ended at `at_ms` and the meeting was resumed at `until_ms`, both from the
+/// meeting's start. `reason` is a fixed sentence, never meeting content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Gap {
+    pub at_ms: u64,
+    pub until_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl Gap {
+    /// The marker's words, as the history view and an export show them.
+    pub fn text(&self) -> String {
+        let clock = crate::meeting_notes::clock;
+        let missed = clock(self.until_ms.saturating_sub(self.at_ms));
+        match &self.reason {
+            Some(reason) => {
+                format!("Not transcribed for {missed}: {reason} The meeting was resumed.")
+            }
+            None => format!("Not transcribed for {missed}. The meeting was resumed."),
+        }
+    }
+}
+
 /// What an ended session offers to keep, built by the engine with the same
 /// exclusions as the export.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +305,10 @@ pub struct Content {
     /// Call ended prompt unanswered): the fixed sentence saying so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_automatically: Option<String>,
+    /// Where a resumed meeting was not transcribed, oldest first. Older
+    /// builds ignore it and show the lines on either side as one stretch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<Gap>,
 }
 
 /// Provenance of an explicit reviewed replacement, never a claim that later
@@ -483,10 +520,17 @@ impl Meeting {
                 ));
             }
         }
+        if let Some(why) = &self.content.ended_automatically {
+            out.push_str(&format!("{}\n\n", flat(why)));
+        }
         if self.content.transcript.is_empty() {
             out.push_str("None.\n");
         }
+        let mut gaps = self.content.gaps.iter().peekable();
         for line in &self.content.transcript {
+            while let Some(gap) = gaps.next_if(|gap| gap.at_ms <= line.at_ms) {
+                out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
+            }
             let speaker_label = line.speaker_id.map(|id| {
                 self.content
                     .speaker_names
@@ -507,6 +551,9 @@ impl Meeting {
                 label,
                 flat(&line.text)
             ));
+        }
+        for gap in gaps {
+            out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
         }
         out
     }
@@ -770,7 +817,22 @@ impl Content {
             && self.speaker_names.values().all(|name| {
                 !name.trim().is_empty() && chars(name) <= MAX_SPEAKER_CHARS && !has_controls(name)
             });
-        self.transcript.len() <= MAX_LINES
+        let gaps_ok = self.gaps.len() <= MAX_GAPS
+            && self.gaps.iter().all(|gap| {
+                gap.until_ms >= gap.at_ms
+                    && gap.reason.as_deref().is_none_or(|reason| {
+                        !reason.trim().is_empty()
+                            && chars(reason) <= MAX_GAP_REASON_CHARS
+                            && !has_controls(reason)
+                    })
+            });
+        let ended_ok = self
+            .ended_automatically
+            .as_deref()
+            .is_none_or(|why| chars(why) <= MAX_GAP_REASON_CHARS && !has_controls(why));
+        gaps_ok
+            && ended_ok
+            && self.transcript.len() <= MAX_LINES
             && self.transcript.iter().all(line_ok)
             && self.cues.len() <= MAX_CUES
             && self.cues.iter().all(cue_ok)
@@ -1073,6 +1135,38 @@ fn render<T: Serialize>(value: &T) -> Vec<u8> {
 /// has no lab runs.
 fn lab_run() -> bool {
     crate::settings::lab_run()
+}
+
+/// The live session in progress, written as it goes, so a crash or a quit
+/// mid-meeting does not lose its transcript. Removed once the meeting is
+/// kept or the person decides; offered back at the next launch otherwise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recovery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The kept meeting a resumed session continues, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_id: Option<String>,
+    pub content: Content,
+}
+
+impl Recovery {
+    fn valid(&self) -> bool {
+        self.content.valid()
+            && self
+                .title
+                .as_deref()
+                .is_none_or(|title| valid_title(title).as_deref() == Ok(title))
+            && self.kept_id.as_deref().is_none_or(valid_id)
+    }
+}
+
+#[derive(Serialize)]
+struct RecoveryFileOut<'a> {
+    version: u64,
+    #[serde(flatten)]
+    recovery: &'a Recovery,
 }
 
 /// The kept meetings for this launch.
@@ -2009,6 +2103,53 @@ impl Store {
             fs::remove_dir_all(&folder).map_err(|_| Error::Write)?;
         }
         prepared.commit().map_err(|_| Error::Write)
+    }
+
+    /// Replaces the recovery file with the session so far. Never in a lab
+    /// run or without a history folder.
+    pub fn write_recovery(&self, recovery: &Recovery) -> Result<(), Error> {
+        if !recovery.valid() {
+            return Err(Error::Invalid);
+        }
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        let root = self.root.clone().ok_or(Error::Off)?;
+        if self.availability() != Availability::On {
+            return Err(Error::Off);
+        }
+        let bytes = render(&RecoveryFileOut {
+            version: VERSION,
+            recovery,
+        });
+        if bytes.len() as u64 > MAX_RECOVERY_BYTES {
+            return Err(Error::Invalid);
+        }
+        write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)
+    }
+
+    /// The recovery file, if one is there and well formed. A file from
+    /// another version, too large, or damaged is not offered.
+    pub fn read_recovery(&self) -> Option<Recovery> {
+        let root = self.root.clone()?;
+        let _guard = self.lock.lock().ok()?;
+        let path = root.join(RECOVERY);
+        if fs::metadata(&path).ok()?.len() > MAX_RECOVERY_BYTES {
+            return None;
+        }
+        let value: Value = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+        if version_of(&value) != Some(VERSION) {
+            return None;
+        }
+        let recovery: Recovery = serde_json::from_value(value).ok()?;
+        recovery.valid().then_some(recovery)
+    }
+
+    /// Removes the recovery file, if there is one.
+    pub fn clear_recovery(&self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let _guard = self.lock.lock();
+        let _ = fs::remove_file(root.join(RECOVERY));
     }
 
     /// Deletes every kept meeting, including any that could not be read or

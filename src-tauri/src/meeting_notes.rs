@@ -12,8 +12,10 @@
 //! is checked against the schema and against the lines that were sent: every
 //! item cites lines that exist, and an owner or a due date is accepted only
 //! when its words appear, as whole words, in the lines the item cites. That
-//! proves the words were said, not that the person took the task. A reply
-//! that fails any check is shown as failed and never repaired. Model text is
+//! proves the words were said, not that the person took the task. An item
+//! that fails a check is left out and counted, never repaired; an over-long
+//! item is only cut at a sentence end and marked (see [`check`]). Only a
+//! reply unusable as a whole fails. Model text is
 //! neutralised before it becomes editable, so no link, image or HTML from the
 //! reply reaches the export.
 //!
@@ -236,7 +238,8 @@ impl Refusal {
     }
 }
 
-/// A reply that failed a check. It is shown as failed, never repaired.
+/// Why an item was left out, or, when no usable item remains, why the whole
+/// reply failed. Items are never repaired: only shortened at a sentence end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
     /// Not JSON in the schema's exact shape.
@@ -247,6 +250,8 @@ pub enum Invalid {
     UnknownLine,
     OwnerNotInLines,
     DueNotInLines,
+    /// Only a placeholder such as "None stated." where an item belongs.
+    Placeholder,
 }
 
 impl Invalid {
@@ -259,20 +264,39 @@ impl Invalid {
             Self::UnknownLine => "unknownLine",
             Self::OwnerNotInLines => "ownerNotInLines",
             Self::DueNotInLines => "dueNotInLines",
+            Self::Placeholder => "placeholder",
         }
     }
 
+    /// Why the whole reply was unusable, for the failure message.
     fn reason(self) -> &'static str {
         match self {
             Self::Unreadable => "the reply was not in the expected form",
-            Self::TooMany => "a section had more items than allowed",
-            Self::ItemText => "an item was empty or too long",
-            Self::Uncited => "an item cited no line, or too many",
-            Self::UnknownLine => "an item cited a line that was not sent",
+            Self::TooMany => "every section was over its limit",
+            Self::ItemText => "the items were empty or too long to shorten at a sentence end",
+            Self::Uncited => "the items cited no line, or more than eight",
+            Self::UnknownLine => "the items cited lines that are not in the transcript",
             Self::OwnerNotInLines => {
-                "an action item gave an owner whose name is not in the lines it cites"
+                "the action items named owners that their lines do not mention"
             }
-            Self::DueNotInLines => "an action item gave a date that is not in the lines it cites",
+            Self::DueNotInLines => "the action items gave dates that their lines do not mention",
+            Self::Placeholder => "the items only said there was nothing to note",
+        }
+    }
+
+    /// Why some items were left out, after their count ("2 cited …").
+    fn left_out(self, one: bool) -> &'static str {
+        match (self, one) {
+            (Self::Unreadable, true) => "was not in the expected form",
+            (Self::Unreadable, false) => "were not in the expected form",
+            (Self::TooMany, _) => "went past a section's limit",
+            (Self::ItemText, true) => "was empty, or too long to shorten at a sentence end",
+            (Self::ItemText, false) => "were empty, or too long to shorten at a sentence end",
+            (Self::Uncited, _) => "cited no line, or more than eight",
+            (Self::UnknownLine, _) => "cited a line that is not in the transcript",
+            (Self::OwnerNotInLines, _) => "named an owner its cited lines do not mention",
+            (Self::DueNotInLines, _) => "gave a date its cited lines do not mention",
+            (Self::Placeholder, _) => "only said there was nothing to note",
         }
     }
 }
@@ -341,7 +365,7 @@ impl Failure {
                 format!("The reply did not come back in the expected way. {after}")
             }
             Self::Invalid(invalid) => format!(
-                "The notes that came back failed a check ({}), so none are shown. {after}",
+                "None of the notes that came back passed the checks ({}), so none are shown. {after}",
                 invalid.reason()
             ),
         }
@@ -718,6 +742,9 @@ pub struct CheckItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<String>,
     pub sources: Vec<Line>,
+    /// Cut at a sentence end to fit the length limit; marked in the notes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shortened: bool,
 }
 
 /// Notes that passed every check: editable Markdown and the items behind it.
@@ -730,6 +757,10 @@ pub struct Draft {
     /// when it is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spent_micro_usd: Option<u64>,
+    /// In plain words, the items left out or shortened by the checks; absent
+    /// when every item passed as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -901,9 +932,80 @@ pub fn neutral(text: &str) -> String {
     out
 }
 
-/// Checks a reply against the schema and the lines that were sent, and
-/// renders it. Any failure fails the whole reply.
-pub fn validate(text: &str, prepared: &Prepared) -> Result<(String, Vec<CheckItem>), Invalid> {
+/// Words that only say a section is empty, which the schema asks to be an
+/// empty list instead; compared after lower-casing and dropping end marks.
+const PLACEHOLDERS: &[&str] = &[
+    "none",
+    "none stated",
+    "none noted",
+    "none recorded",
+    "none mentioned",
+    "nothing",
+    "nothing stated",
+    "nothing to note",
+    "not stated",
+    "n/a",
+    "na",
+    "no decisions",
+    "no decisions were made",
+    "no action items",
+    "no action items were assigned",
+    "no actions",
+    "no open questions",
+    "no open questions were raised",
+];
+
+fn placeholder(text: &str) -> bool {
+    let text = flat(text).to_lowercase();
+    let text = text.trim_end_matches(['.', '!', '…']).trim();
+    PLACEHOLDERS.contains(&text)
+}
+
+/// The longest start of `text` that ends a sentence (at `.`, `!`, `?` or
+/// `…`, followed by a space or the end) and fits the limit; `None` when no
+/// sentence end fits. Nothing is added or reworded.
+pub(crate) fn shorten(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    (1..=chars.len().min(MAX_ITEM_CHARS))
+        .rev()
+        .find(|&end| {
+            matches!(chars[end - 1], '.' | '!' | '?' | '…')
+                && chars.get(end).is_none_or(|c| c.is_whitespace())
+        })
+        .map(|end| chars[..end].iter().collect::<String>())
+        .filter(|start| !start.trim().is_empty())
+}
+
+/// A checked reply: the notes, their items and, in plain words, what was
+/// left out or shortened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub markdown: String,
+    pub items: Vec<CheckItem>,
+    pub notice: Option<String>,
+    /// Why each left-out item was left out, in reply order.
+    pub dropped: Vec<Invalid>,
+}
+
+/// Checks a reply and renders the notes it supports.
+///
+/// The reply as a whole must be in the schema's exact shape (`Unreadable`
+/// otherwise). Each item is then checked on its own, in reply order:
+/// - past a section's item limit: left out (`TooMany`);
+/// - empty text: left out (`ItemText`); only a placeholder such as "None
+///   stated.": left out (`Placeholder`);
+/// - no citation or more than eight: left out (`Uncited`); any citation of
+///   a line that was not sent: left out (`UnknownLine`);
+/// - over the length limit: cut at the last sentence end that fits and
+///   marked as shortened, or left out (`ItemText`) when none fits;
+/// - an action's owner or date not in its cited lines: left out, never
+///   repaired (`OwnerNotInLines`, `DueNotInLines`).
+///
+/// The reply fails only when it is unusable as a whole: it is not readable,
+/// no item remains although some were given (the first left-out item's
+/// reason), or more than half of the items cite lines that were not sent.
+/// A reply with every list empty is valid and gives empty notes.
+pub fn check(text: &str, prepared: &Prepared) -> Result<Checked, Invalid> {
     let value: Value = serde_json::from_str(text).map_err(|_| Invalid::Unreadable)?;
     // Every action names its owner and due date, even as null.
     let complete = value["actions"].as_array().is_none_or(|actions| {
@@ -917,17 +1019,6 @@ pub fn validate(text: &str, prepared: &Prepared) -> Result<(String, Vec<CheckIte
         return Err(Invalid::Unreadable);
     }
     let reply: ReplyShape = serde_json::from_value(value).map_err(|_| Invalid::Unreadable)?;
-    if reply.summary.len() > MAX_SUMMARY_ITEMS
-        || [
-            reply.decisions.len(),
-            reply.actions.len(),
-            reply.open_questions.len(),
-        ]
-        .iter()
-        .any(|count| *count > MAX_SECTION_ITEMS)
-    {
-        return Err(Invalid::TooMany);
-    }
     let cited = |ids: &[String]| -> Result<Vec<Line>, Invalid> {
         if ids.is_empty() || ids.len() > MAX_LINES_PER_ITEM {
             return Err(Invalid::Uncited);
@@ -947,9 +1038,21 @@ pub fn validate(text: &str, prepared: &Prepared) -> Result<(String, Vec<CheckIte
         found.sort_by_key(|line| prepared.lines.iter().position(|l| l.id == line.id));
         Ok(found)
     };
-    let text_ok = |text: &str| {
-        let text = text.trim();
-        !text.is_empty() && text.chars().count() <= MAX_ITEM_CHARS
+    // The item's text, shortened at a sentence end when it is too long.
+    let fitted = |text: &str| -> Result<(String, bool), Invalid> {
+        let text = flat(text);
+        if text.is_empty() {
+            return Err(Invalid::ItemText);
+        }
+        if placeholder(&text) {
+            return Err(Invalid::Placeholder);
+        }
+        if text.chars().count() <= MAX_ITEM_CHARS {
+            return Ok((text, false));
+        }
+        shorten(&text)
+            .map(|start| (start, true))
+            .ok_or(Invalid::ItemText)
     };
     // An owner or date is accepted only when its words are in a line the
     // item cites. That shows the words were said, not that they are right.
@@ -963,46 +1066,141 @@ pub fn validate(text: &str, prepared: &Prepared) -> Result<(String, Vec<CheckIte
         }
         Some(_) => Err(invalid),
     };
-    let plain = |section: &'static str, list: Vec<ItemShape>| -> Result<Vec<CheckItem>, Invalid> {
-        list.into_iter()
-            .map(|item| {
-                if !text_ok(&item.text) {
-                    return Err(Invalid::ItemText);
-                }
-                Ok(CheckItem {
-                    section,
-                    text: flat(&item.text),
-                    owner: None,
-                    due: None,
-                    sources: cited(&item.lines)?,
-                })
-            })
-            .collect()
+    let plain = |section: &'static str, item: &ItemShape| -> Result<CheckItem, Invalid> {
+        // Placeholder and empty text first, then the citations, then length.
+        let (text, shortened) = match fitted(&item.text) {
+            Err(Invalid::ItemText) if !flat(&item.text).is_empty() => {
+                cited(&item.lines)?;
+                return Err(Invalid::ItemText);
+            }
+            other => other?,
+        };
+        Ok(CheckItem {
+            section,
+            text,
+            owner: None,
+            due: None,
+            sources: cited(&item.lines)?,
+            shortened,
+        })
     };
-    let mut items = plain("summary", reply.summary)?;
-    items.extend(plain("decisions", reply.decisions)?);
-    for action in reply.actions {
-        if !text_ok(&action.text) {
-            return Err(Invalid::ItemText);
-        }
-        let sources = cited(&action.lines)?;
+    let action = |item: &ActionShape| -> Result<CheckItem, Invalid> {
+        let checked = plain(
+            "actions",
+            &ItemShape {
+                text: item.text.clone(),
+                lines: item.lines.clone(),
+            },
+        )?;
         let owner = stated(
-            &action.owner,
-            &sources,
+            &item.owner,
+            &checked.sources,
             owner_stated,
             Invalid::OwnerNotInLines,
         )?;
-        let due = stated(&action.due, &sources, due_stated, Invalid::DueNotInLines)?;
-        items.push(CheckItem {
-            section: "actions",
-            text: flat(&action.text),
+        let due = stated(
+            &item.due,
+            &checked.sources,
+            due_stated,
+            Invalid::DueNotInLines,
+        )?;
+        Ok(CheckItem {
             owner,
             due,
-            sources,
-        });
+            ..checked
+        })
+    };
+    let mut results: Vec<Result<CheckItem, Invalid>> = Vec::new();
+    let mut past_limit = 0usize;
+    for (section, list, limit) in [
+        ("summary", &reply.summary, MAX_SUMMARY_ITEMS),
+        ("decisions", &reply.decisions, MAX_SECTION_ITEMS),
+    ] {
+        results.extend(list.iter().take(limit).map(|item| plain(section, item)));
+        past_limit += list.len().saturating_sub(limit);
     }
-    items.extend(plain("openQuestions", reply.open_questions)?);
-    Ok((render(&items), items))
+    results.extend(reply.actions.iter().take(MAX_SECTION_ITEMS).map(action));
+    past_limit += reply.actions.len().saturating_sub(MAX_SECTION_ITEMS);
+    results.extend(
+        reply
+            .open_questions
+            .iter()
+            .take(MAX_SECTION_ITEMS)
+            .map(|item| plain("openQuestions", item)),
+    );
+    past_limit += reply.open_questions.len().saturating_sub(MAX_SECTION_ITEMS);
+
+    let mut items = Vec::new();
+    let mut dropped = Vec::new();
+    for result in results {
+        match result {
+            Ok(item) => items.push(item),
+            Err(invalid) => dropped.push(invalid),
+        }
+    }
+    let considered = items.len() + dropped.len();
+    let unknown = dropped
+        .iter()
+        .filter(|d| **d == Invalid::UnknownLine)
+        .count();
+    if items.is_empty() && considered > 0 {
+        return Err(dropped[0]);
+    }
+    if unknown * 2 > considered {
+        // Citations made up throughout: nothing in the reply can be trusted.
+        return Err(Invalid::UnknownLine);
+    }
+    dropped.extend(std::iter::repeat_n(Invalid::TooMany, past_limit));
+    let notice = notice(&dropped, items.iter().filter(|item| item.shortened).count());
+    Ok(Checked {
+        markdown: render(&items),
+        items,
+        notice,
+        dropped,
+    })
+}
+
+/// What the checks left out or shortened, in plain words; `None` when every
+/// item passed as written.
+fn notice(dropped: &[Invalid], shortened: usize) -> Option<String> {
+    let items = |n: usize| {
+        if n == 1 {
+            "1 item".to_string()
+        } else {
+            format!("{n} items")
+        }
+    };
+    let mut parts = Vec::new();
+    if !dropped.is_empty() {
+        let mut reasons: Vec<(Invalid, usize)> = Vec::new();
+        for reason in dropped {
+            match reasons.iter_mut().find(|(seen, _)| seen == reason) {
+                Some((_, count)) => *count += 1,
+                None => reasons.push((*reason, 1)),
+            }
+        }
+        let why = reasons
+            .iter()
+            .map(|(reason, count)| format!("{count} {}", reason.left_out(*count == 1)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        parts.push(format!(
+            "Left out {} that failed a check: {why}.",
+            items(dropped.len())
+        ));
+    }
+    if shortened > 0 {
+        parts.push(format!(
+            "Shortened {} at a sentence end to fit {MAX_ITEM_CHARS} characters, marked “shortened”; the cited lines have the rest.",
+            items(shortened)
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// Checks a reply and renders it: the notes and their items (see `check`).
+pub fn validate(text: &str, prepared: &Prepared) -> Result<(String, Vec<CheckItem>), Invalid> {
+    check(text, prepared).map(|checked| (checked.markdown, checked.items))
 }
 
 fn citation(sources: &[Line]) -> String {
@@ -1043,6 +1241,9 @@ pub fn render(items: &[CheckItem]) -> String {
         for item in items.iter().filter(|item| item.section == section) {
             any = true;
             out.push_str(&format!("- {}", neutral(&item.text)));
+            if item.shortened {
+                out.push_str(" (shortened)");
+            }
             if section == "actions" {
                 out.push_str(&format!(
                     " Owner: {}. Due: {}.",
@@ -1314,11 +1515,12 @@ pub(crate) fn write_provider(
     let (outcome, spent) = parse_stream(reply.body);
     let spent = if prepared.target.custom { None } else { spent };
     let result = match outcome {
-        Outcome::Decision(text) => match validate(&text, prepared) {
-            Ok((markdown, items)) => Ok(Draft {
-                markdown,
-                items,
+        Outcome::Decision(text) => match check(&text, prepared) {
+            Ok(checked) => Ok(Draft {
+                markdown: checked.markdown,
+                items: checked.items,
                 spent_micro_usd: spent,
+                notice: checked.notice,
             }),
             Err(invalid) => Err(Failure::Invalid(invalid)),
         },

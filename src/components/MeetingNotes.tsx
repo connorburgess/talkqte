@@ -362,6 +362,11 @@ export function MeetingNotes({
             Check, edit, then keep or discard
           </h3>
           <p role="status">Model-written — verify against cited lines.{cost}</p>
+          {result.draft.notice && (
+            <p className="meeting-notes-help meeting-notes-notice">
+              {result.draft.notice}
+            </p>
+          )}
           <label htmlFor={`${id}-text`}>Notes to keep, editable</label>
           <textarea
             id={`${id}-text`}
@@ -377,6 +382,7 @@ export function MeetingNotes({
                 <li key={index}>
                   <p>
                     <strong>{sectionNames[item.section]}:</strong> {item.text}
+                    {item.shortened && ' (shortened)'}
                   </p>
                   <ul>
                     {item.sources.map((source) => (
@@ -467,9 +473,9 @@ export function MeetingNotes({
           {result?.retryAvailable && !retryPlan && (
             <>
               <p className="meeting-notes-help">
-                The transcript is still available. You can review one retry
-                after a validation failure. It sends the transcript again and
-                may incur another charge. Nothing is retried automatically.
+                Your transcript is kept. You can review one retry: it sends the
+                transcript again, which can cost another charge (shown before
+                you send).
               </p>
               <div className="meeting-notes-choice">
                 <input

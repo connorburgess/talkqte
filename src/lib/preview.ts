@@ -60,6 +60,7 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
     }
     case 'start_live_session':
     case 'stop_live_session':
+    case 'resume_live_session':
     case 'set_live_cues_paused':
     case 'turn_off_processing':
     case 'set_companion_notes_peek':

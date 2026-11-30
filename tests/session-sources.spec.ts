@@ -80,7 +80,7 @@ test('dropped echoes are counted and a stopped application is said plainly', asy
     page
       .getByRole('region', { name: 'Session' })
       .getByText(
-        "2 microphone lines look like a repeat of Fictional Call's sound through your speakers. They are marked in the transcript, not used for cues; keep or remove each there. Headphones avoid this.",
+        "2 microphone lines look like a repeat of Fictional Call's sound through your speakers. Your microphone is picking up the call: use headphones so only your own words count as yours. Those lines are marked in the transcript, not used for cues; keep or remove each there.",
       ),
   ).toBeVisible();
   await page.evaluate(
@@ -158,7 +158,7 @@ test('system audio tap labels You/Them, counts echoes, and falls back calmly whe
     page
       .getByRole('region', { name: 'Session' })
       .getByText(
-        '1 microphone line looks like a repeat of system audio through your speakers. They are marked in the transcript, not used for cues; keep or remove each there. Headphones avoid this.',
+        '1 microphone line looks like a repeat of system audio through your speakers. Your microphone is picking up the call: use headphones so only your own words count as yours. Those lines are marked in the transcript, not used for cues; keep or remove each there.',
       ),
   ).toBeVisible();
 

@@ -1,0 +1,210 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import type {} from './fixtures/native-microphone';
+import type {} from './fixtures/native-meeting-history';
+
+// Resume this meeting and recovery after a crash, with fictional meetings
+// only. Merging, the gap marker and the recovery file are tested in Rust.
+
+async function openNative(page: Page, query = '/?live&keys=set') {
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace(
+        '/src/main.tsx',
+        '/tests/fixtures/native-microphone.ts',
+      ),
+    });
+  });
+  await page.goto(query);
+}
+
+const resume = (page: Page) =>
+  page.getByRole('button', { name: 'Resume this meeting', exact: true });
+
+async function endedSession(page: Page, lines: number) {
+  await page.evaluate(async (count) => {
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: [],
+      cue: null,
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 600_000,
+      meetingTitle: 'Fictional garden committee',
+      transcript: Array.from({ length: count }, (_, index) => ({
+        id: `t1-0-${index}`,
+        atMs: 5_000 + index * 1_000,
+        speaker: 'You',
+        text: 'The fictional greenhouse rota needs two more names.',
+      })),
+      transcription: { provider: 'Deepgram', stopped: 'network' },
+      cue: null,
+    });
+  }, lines);
+}
+
+test('an ended meeting offers Resume this meeting, says what it does, and resumes it', async ({
+  page,
+}) => {
+  await openNative(page);
+  await endedSession(page, 2);
+  await expect(resume(page)).toBeEnabled();
+  await expect(resume(page)).toHaveAccessibleDescription(
+    'Resume this meeting continues it in the same saved meeting, with a marker for the time not transcribed. It starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.',
+  );
+  // Start live session stays the first choice for a new meeting.
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toBeVisible();
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .disableRules(['color-contrast'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+
+  await resume(page).click();
+  await expect
+    .poll(() => page.evaluate(() => window.captureTest.resumes))
+    .toEqual(['Fictional garden committee']);
+  expect(await page.evaluate(() => window.captureTest.liveStarts)).toEqual([]);
+  await expect(
+    page.getByRole('button', { name: 'Stop live session', exact: true }),
+  ).toBeEnabled();
+  await expect(resume(page)).toHaveCount(0);
+});
+
+test('an empty ended session has nothing to resume', async ({ page }) => {
+  await openNative(page);
+  await endedSession(page, 0);
+  await expect(resume(page)).toHaveCount(0);
+});
+
+const recovered = {
+  title: 'Fictional orchard planning',
+  startedAtMs: Date.UTC(2026, 10, 30, 14, 5),
+  durationMs: 1_260_000,
+  sources: 'microphone',
+  transcript: [
+    { atMs: 4_000, text: 'The fictional orchard gate needs a new latch.' },
+    { atMs: 9_000, text: 'Someone can order it by Friday.' },
+  ],
+  notes: '',
+  cues: [],
+};
+
+async function withRecovery(page: Page) {
+  await page.addInitScript((meeting) => {
+    (window as unknown as { standInRecovery: unknown }).standInRecovery =
+      meeting;
+  }, recovered);
+  await openNative(page);
+}
+
+const offer = (page: Page) =>
+  page.getByRole('region', { name: 'Unsaved meeting found' });
+
+test('after a crash, the unsaved transcript is offered once and Keep adds it to Meetings', async ({
+  page,
+}) => {
+  await withRecovery(page);
+  await expect(offer(page)).toBeVisible();
+  await expect(offer(page)).toContainText('21 min · 2 lines');
+  await expect(offer(page)).toContainText(
+    'TalkQTE closed before this meeting was saved.',
+  );
+  // Counts only: never the transcript's words.
+  await expect(offer(page)).not.toContainText('orchard gate');
+  await offer(page)
+    .getByRole('button', { name: 'Keep in Meetings', exact: true })
+    .click();
+  await expect(offer(page)).toHaveCount(0);
+  const meetings = await page.evaluate(() => window.historyTest.meetings());
+  expect(meetings.map((meeting) => meeting.title)).toEqual([
+    'Fictional orchard planning',
+  ]);
+  expect(
+    (await page.evaluate(() => window.historyTest.calls)).filter(
+      (call) => call.command === 'answer_recovery',
+    ),
+  ).toEqual([{ command: 'answer_recovery', args: { keep: true } }]);
+});
+
+test('Discard asks first, with the safe answer focused, and keeps nothing', async ({
+  page,
+}) => {
+  await withRecovery(page);
+  await offer(page)
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click();
+  const keepForNow = offer(page).getByRole('button', {
+    name: 'Keep it for now',
+  });
+  await expect(keepForNow).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(
+    offer(page).getByRole('button', { name: 'Discard', exact: true }),
+  ).toBeFocused();
+  await offer(page)
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click();
+  await offer(page)
+    .getByRole('button', { name: 'Discard for good', exact: true })
+    .click();
+  await expect(offer(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+});
+
+test('a resumed saved meeting shows where it was not transcribed', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as { standInMeetings: unknown[] }).standInMeetings = [
+      {
+        title: 'Fictional allotment sync',
+        startedAtMs: Date.UTC(2026, 10, 30, 9),
+        durationMs: 1_500_000,
+        sources: 'microphone',
+        transcript: [
+          { atMs: 60_000, text: 'Before the break in transcription.' },
+          { atMs: 900_000, text: 'After the meeting was resumed.' },
+        ],
+        notes: '',
+        cues: [],
+        gaps: [
+          {
+            atMs: 600_000,
+            untilMs: 730_000,
+            reason: 'the connection to the transcription service failed.',
+          },
+        ],
+      },
+    ];
+  });
+  await openNative(page, '/');
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await page
+    .getByRole('list', { name: 'Meetings' })
+    .getByRole('button', { name: /^Fictional allotment sync/ })
+    .click();
+  const transcript = page.getByRole('region', { name: /Transcript/ });
+  const gap = transcript.getByRole('note');
+  await expect(gap).toHaveText(
+    '10:00 · Not transcribed for 2:10: the connection to the transcription service failed. The meeting was resumed.',
+  );
+  // The marker sits between the two parts.
+  const order = await transcript.evaluate((section) =>
+    [...section.querySelectorAll('.transcript-line, .transcript-gap')].map(
+      (node) => node.className,
+    ),
+  );
+  expect(order).toEqual([
+    'transcript-line',
+    'transcript-gap',
+    'transcript-line',
+  ]);
+});
