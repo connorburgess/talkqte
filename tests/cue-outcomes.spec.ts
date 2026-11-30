@@ -210,6 +210,7 @@ test('saved meeting outcomes remain bound to the selected record and older histo
   );
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await page.getByRole('button', { name: /^Garden review/ }).click();
+  await page.getByText('Cue diagnostics', { exact: true }).click();
   const outcomes = page.getByRole('region', { name: 'Session cue outcomes' });
   await expect(outcomes).toContainText('Some cue requests failed');
   await expect(outcomes).toContainText(
@@ -220,6 +221,7 @@ test('saved meeting outcomes remain bound to the selected record and older histo
     .getByRole('button', { name: 'Back to meetings', exact: true })
     .click();
   await page.getByRole('button', { name: /^Legacy review/ }).click();
+  await page.getByText('Cue diagnostics', { exact: true }).click();
   await expect(outcomes).toContainText('Outcome details are unavailable');
   await expect(outcomes).not.toContainText('Some cue requests failed');
 });
