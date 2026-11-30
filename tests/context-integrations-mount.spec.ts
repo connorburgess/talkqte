@@ -238,3 +238,39 @@ test('mounted Settings -> Integrations and Meetings -> Imported context pass axe
     expect(await axeViolations(page)).toEqual([]);
   }
 });
+
+test('imported search is explicitly page-local and a title on the next page remains discoverable', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved&ffTotal=30');
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  const search = page.getByRole('searchbox', {
+    name: 'Search titles on this page',
+  });
+  await expect(search).toBeVisible();
+  await expect(search).toHaveAccessibleDescription(
+    /Search and filters apply to this page only/,
+  );
+  await search.fill('Fictional Fireflies meeting 30');
+  await expect(
+    page.getByText('No meetings on this page match', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+  await expect(
+    page.getByText('Showing 1 of 5 canonical meetings on this page.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Canonical imported meetings' }),
+  ).toContainText('Fictional Fireflies meeting 30');
+  const commands = await page.evaluate(() =>
+    window.firefliesHostTest!.calls().map((c) => c.cmd),
+  );
+  expect(
+    commands.every(
+      (c) => c === 'fireflies_status' || c === 'fireflies_catalog_list',
+    ),
+  ).toBe(true);
+});

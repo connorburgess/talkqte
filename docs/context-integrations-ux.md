@@ -1,6 +1,6 @@
 # Granola & Fireflies Context Integrations — UX & Shared Contract Design
 
-Status: **Designed, not built** (first native catalog slice has no production command or scheduler activation; transcript-grounded summary regeneration, outbound selected-cue writeback, and embedded vendor-app display remain unbuilt/unverified capabilities). All fixtures and specimens use fictional data.
+Status: **Partially implemented.** The seven-command Fireflies host, opt-in scheduler and metadata-only Settings/Meetings mount are built; real-account and native acceptance remain open. Production search matches titles on the current page only, and filters apply only to that page. Transcript, summary and note text are not searched. Granola continual sync, imported-body viewing/editing/deletion, imported-summary regeneration, outbound writeback and embedded vendor-app display remain unbuilt or unverified. All fixtures and specimens use fictional data.
 
 Rendered Direction C specimens: [context-integrations.html](brand/context-integrations.html).
 

@@ -878,7 +878,7 @@
           <h1>Granola &amp; Fireflies Context Integrations</h1>
           <span class="ci-chip ci-chip-amber">
             <span class="ci-dot" aria-hidden="true"></span>
-            Designed, not built · Direction C
+            Partial implementation · Direction C
           </span>
         </div>
         <p class="spec-lead">
@@ -888,8 +888,8 @@
           timestamps, and editable/regenerated summaries, and (2) outbound
           selected-cue sharing into vendor knowledge bases plus separate
           unverified embedded live display. All names, meetings, and counts are
-          fictional; first backend catalog slice has no production command or
-          scheduler activation yet.
+          fictional. Fireflies setup, opt-in sync and metadata listing are built;
+          the broader body-editing and outbound designs remain unbuilt.
         </p>
         <nav class="spec-nav" aria-label="Specimen sections">
           <a href="#boundaries">Data boundaries</a>
@@ -905,6 +905,34 @@
       </header>
 
       <hr class="spec-rule" />
+
+      <section id="metadata-search" class="spec-section">
+        <h2>Current Fireflies listing: search this page</h2>
+        <p class="ci-copy">Implemented metadata-only UI · fictional example</p>
+        <label for="page-title-search">Search titles on this page</label>
+        <p id="page-title-scope" class="ci-copy">
+          Search and filters apply to this page only. Transcript, summary, and
+          note text are not searched. Use Previous page or Next page to browse
+          more records.
+        </p>
+        <div class="ci-search-row">
+          <input
+            id="page-title-search"
+            type="search"
+            aria-describedby="page-title-scope"
+            placeholder="Search titles…"
+          />
+        </div>
+        <p class="ci-copy">Showing 25 of 25 canonical meetings on this page.</p>
+        <div class="ci-banner" role="status">
+          <p class="ci-banner-title">No meetings on this page match</p>
+          <p>
+            Empty-result state: clear the search or filters, or browse another
+            page. This does not establish that no other archived meeting
+            matches.
+          </p>
+        </div>
+      </section>
 
       <!-- 1. THREE-TIER BOUNDARY -->
       <section id="boundaries" class="spec-section">

@@ -16,6 +16,8 @@ import './context-integrations.css';
 
 export interface ContextLibraryProps {
   entries: CatalogEntryView[];
+  /** Production listing contains only metadata from one paginated result. */
+  metadataPage?: boolean;
   /** False until native catalog IPC & session selection commands are wired. */
   backendActivated: boolean;
   onEditLocalSummary?: (
@@ -59,6 +61,7 @@ function entryKey(view: CatalogEntryView): string {
  */
 export function ContextLibrary({
   entries,
+  metadataPage = false,
   backendActivated,
   onEditLocalSummary,
   onRevertLocalSummary,
@@ -195,13 +198,32 @@ export function ContextLibrary({
           role="search"
           aria-label="Search and filter imported context library"
         >
+          {metadataPage && (
+            <>
+              <label htmlFor={`${id}-search`}>Search titles on this page</label>
+              <p id={`${id}-search-scope`} className="ci-copy">
+                Search and filters apply to this page only. Transcript, summary,
+                and note text are not searched. Use Previous page or Next page
+                to browse more records.
+              </p>
+            </>
+          )}
           <div className="ci-search-row">
             <input
               id={`${id}-search`}
               className="ci-search-input"
               type="search"
-              aria-label="Search imported meetings, transcripts, summaries, and notes"
-              placeholder="Search titles, transcripts, summaries, and notes…"
+              aria-label={
+                metadataPage
+                  ? undefined
+                  : 'Search imported meetings, transcripts, summaries, and notes'
+              }
+              aria-describedby={metadataPage ? `${id}-search-scope` : undefined}
+              placeholder={
+                metadataPage
+                  ? 'Search titles…'
+                  : 'Search titles, transcripts, summaries, and notes…'
+              }
               value={filter.query}
               onChange={(event) =>
                 setFilter((prev) => ({ ...prev, query: event.target.value }))
@@ -328,7 +350,8 @@ export function ContextLibrary({
 
         <p className="ci-copy" role="status">
           Showing {filtered.length} of {entries.length} canonical{' '}
-          {entries.length === 1 ? 'meeting' : 'meetings'}.
+          {entries.length === 1 ? 'meeting' : 'meetings'}
+          {metadataPage ? ' on this page.' : '.'}
         </p>
 
         {notice && (
@@ -339,7 +362,11 @@ export function ContextLibrary({
 
         {filtered.length === 0 ? (
           <div className="ci-banner" role="status">
-            <p className="ci-banner-title">No archived meetings match</p>
+            <p className="ci-banner-title">
+              {metadataPage
+                ? 'No meetings on this page match'
+                : 'No archived meetings match'}
+            </p>
             <p>
               Try clearing your search or date filters. Remember that Fireflies
               records without a verified meeting date only appear when “Include

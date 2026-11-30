@@ -204,6 +204,7 @@ export function ImportedContextView({
         <>
           <ContextLibrary
             entries={entries}
+            metadataPage
             backendActivated={hostStatus.backendActivated}
           />
 
