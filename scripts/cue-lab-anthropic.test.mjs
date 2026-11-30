@@ -235,6 +235,13 @@ test('two explicit fields choose four fixed prompts; without them the meeting pr
         text,
       );
       assert.equal(text.includes(p.runningListReminderRule), !!runningList);
+      assert.equal(
+        text.includes(
+          `${p.promiseCloseAfter} ${p.runningListPromiseCloseRule} cue must be null.`,
+        ),
+        !!runningList,
+      );
+      assert.equal(text.includes(p.runningListPromiseCloseRule), !!runningList);
       assert.equal(text.includes(p.reminderRule), !runningList);
       assert.equal(text.includes(p.interviewNote), !!sessionMode);
       texts.push(text);

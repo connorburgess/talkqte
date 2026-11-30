@@ -105,15 +105,23 @@ export function anthropicSchemaFor(input) {
  * variants, each cached on its own: sessionMode "interview" adds the
  * interview paragraph (meeting mode never sees interview framing), and
  * runningList true, sent only with the optional running list on, uses the
- * stricter reminder rule, which needs an earlier moment to join. Without
+ * stricter reminder rule, which needs an earlier moment to join, and adds the
+ * promise-and-close exception (a missing date or owner may get one cue). Without
  * either field the prompt is the meeting prompt, unchanged. The shared
  * compact prompt (Codex and CLI routes) has neither.
  */
 export function anthropicSystemPrompt(input) {
   const p = CONTRACT.prompts;
+  // With the running list on: the stricter reminder rule, and the
+  // promise-and-close exception right after the small-talk quiet sentence.
   const live =
     input?.runningList === true
-      ? p.liveCompact.replace(p.reminderRule, p.runningListReminderRule)
+      ? p.liveCompact
+          .replace(p.reminderRule, p.runningListReminderRule)
+          .replace(
+            p.promiseCloseAfter,
+            `${p.promiseCloseAfter} ${p.runningListPromiseCloseRule}`,
+          )
       : p.liveCompact;
   return (
     live +

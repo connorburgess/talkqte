@@ -587,10 +587,13 @@ function CueProviderAndModelChoice({
         <p id={`${id}-running-list-help`} className="provider-key-role">
           Off by default. Off, each cue request carries only speech from the
           last 18 seconds, plus any lines the cue on screen cites. On, from the
-          next live session, each request also carries up to 8 earlier lines
-          from that session that mention a date, a commitment, a decision or a
-          number, picked in the app by fixed word rules. The session review says
-          which applies; nothing is kept after the session stops.
+          next live session, TalkQTE keeps a short list of earlier key lines:
+          each request also carries up to 8 earlier lines from that session that
+          mention a date, a commitment, a decision or a number, picked in the
+          app by fixed word rules. Cues may then also ask about a missing date
+          or owner, and cues that only repeat those lines are dropped. Whether
+          this helps is still being tested. The session review says which
+          applies; nothing is kept after the session stops.
         </p>
         {listError ? (
           <p
