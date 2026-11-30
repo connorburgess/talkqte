@@ -6,6 +6,8 @@
 pub mod cloud;
 pub mod deepgram;
 pub mod elevenlabs;
+pub mod send_queue;
+pub mod turns;
 pub mod vad;
 
 /// 16 kHz mono samples, the format every capture path hands to transcription.

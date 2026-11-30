@@ -9,11 +9,12 @@
 //! final, and sends a final commit on Stop or at the minute cap.
 
 use super::cloud::{Budget, Full, Language, StreamingTranscriber, SttEvent, SttFailure};
+use super::send_queue::SendQueue;
 use super::SAMPLE_RATE;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender, TryRecvError},
+        mpsc::{self, Receiver, TryRecvError},
         Arc,
     },
     thread::JoinHandle,
@@ -115,7 +116,7 @@ pub fn handshake_failure(status: u16) -> SttFailure {
 }
 
 pub struct ElevenLabsStream {
-    audio: Option<SyncSender<Vec<f32>>>,
+    audio: SendQueue,
     events: Receiver<SttEvent>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -151,7 +152,7 @@ impl ElevenLabsStream {
             .spawn(move || run(connector, request, key, budget, timing, queue, tx, flag))
             .ok();
         Self {
-            audio: Some(audio),
+            audio: SendQueue::new(audio),
             events,
             stop,
             thread,
@@ -161,8 +162,7 @@ impl ElevenLabsStream {
 
 impl StreamingTranscriber for ElevenLabsStream {
     fn push(&mut self, samples: &[f32]) -> Result<(), Full> {
-        let audio = self.audio.as_ref().ok_or(Full)?;
-        audio.try_send(samples.to_vec()).map_err(|_| Full)
+        self.audio.push(samples)
     }
 
     fn poll(&mut self) -> Vec<SttEvent> {
@@ -170,8 +170,12 @@ impl StreamingTranscriber for ElevenLabsStream {
     }
 
     fn finish(&mut self, wait: Duration) -> Vec<SttEvent> {
-        self.audio.take();
+        // Audio still held for a slow start goes first, within the wait;
+        // closing the queue then asks the thread to send the rest and close.
         let until = Instant::now() + wait;
+        let thread = self.thread.as_ref();
+        self.audio
+            .close_after_flush(until, || thread.is_some_and(|t| !t.is_finished()));
         let mut events = Vec::new();
         while Instant::now() < until {
             match self.events.recv_timeout(Duration::from_millis(20)) {
@@ -191,7 +195,7 @@ impl StreamingTranscriber for ElevenLabsStream {
 
     fn abort(&mut self) {
         self.stop.store(true, Ordering::Release);
-        self.audio.take();
+        self.audio.close();
     }
 }
 

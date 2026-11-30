@@ -273,6 +273,13 @@ impl Chunker {
         self.overruns.get()
     }
 
+    /// Audio accounted for since the tap started, in ms: chunks handed on,
+    /// silence skipped, audio dropped for a full ring, and what is pending.
+    /// Its end is the newest audio captured, so a clock can anchor it to now.
+    pub fn accounted_ms(&self) -> u64 {
+        (self.emitted + self.pending.len() as u64) * 1_000 / SAMPLE_RATE as u64
+    }
+
     /// Silent chunks skipped instead of transcribed.
     pub fn skipped(&self) -> u64 {
         self.skipped

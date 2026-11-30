@@ -99,13 +99,14 @@ the review, by renaming a new file over the placeholder. The stream looks for
 a valid token every 50 ms for up to 10 seconds after approval, keeping the
 audio captured since approval in its bounded queue, and stops with `settings`
 if none arrives. The queue holds 128 pushes. For the microphone, which pushes
-100 ms chunks, that is 12.8 seconds, more than the wait. Application audio is
-pushed as it arrives from the system, in smaller blocks, so the queue holds
-less of it, possibly less than the 10 second wait. Audio that does not fit is
-dropped and reported, as described under [what stops it](#what-stops-it).
-Because more than a second of audio dropped within 5 seconds counts as a
-stalled connection, an application-audio session whose token arrives late in
-the wait can end as `stalled` rather than wait it out.
+100 ms chunks, that is 12.8 seconds, more than the wait. Behind the queue, `SendQueue`
+(`src-tauri/src/transcription/send_queue.rs`) holds up to 30 more seconds of
+audio, counted in audio rather than in pushes, and sends it late, in order,
+once the socket thread drains again. Only audio beyond that is dropped and
+reported, as described under [what stops it](#what-stops-it). Dropped audio
+counts toward a stalled connection only once the stream has said it is
+connected: before that the thread is still waiting on the token or the
+handshake, and a replacement stream would wait the same way.
 
 After approval, each capture source opens one WebSocket stream to the chosen
 provider. Deepgram uses a local RMS energy gate on the stream's worker thread
@@ -202,6 +203,33 @@ automatic language detection)"`.
   lines, meeting titles and the transcript are never sent to either provider.
 
 Only final results become transcript lines. Partial/interim results are dropped.
+
+**One line per turn (Deepgram).** Deepgram marks a result final (`is_final`)
+each time it settles a stretch of audio, which on continuous speech is every
+few words; earlier builds made each one a line, so one person's sentence came
+out as a column of fragments. The socket thread now keeps a turn's final
+results together (`src-tauri/src/transcription/turns.rs`) and gives them out
+as one line when the turn ends: `speech_final` (endpointing heard a 600 ms
+pause; 100 ms for Multilingual), an `UtteranceEnd` message (a 1,000 ms gap
+between words), the reply to a `Finalize` (`from_finalize`), the stream
+closing or failing, or, if none of these has come, 2 seconds after the
+6-second `Finalize`. So a line still reaches the engine within about 8 to 9
+seconds of its first word, as before, and nothing already final is held back
+when a stream fails. The request sent to Deepgram is unchanged.
+
+Diarization labels each word. A turn is split between speakers only where
+the new label has at least 4 words and the sentence before it has ended; a
+shorter run, or one inside an unfinished sentence, keeps the label it
+interrupts, and a turn starting within 10 seconds of the previous line keeps
+that line's label the same way. A line that opens on a short run with no
+earlier label is labelled by most of its words. With several people on one
+conference-room microphone, diarization works on one mixed channel: voices
+that sound alike, or speak over each other, can still share a label or swap
+labels between turns. These rules stop one or two words flipping a line's
+label; they cannot separate voices the provider does not.
+
+ElevenLabs commits whole utterances on its own voice-activity detection and
+returns no speaker labels, so it is unchanged.
 Any provider speaker label is untrusted: the cue model still receives the
 fixed label "Speaker", while remote (`Them`) lines in a two-source or
 application session surface distinct diarized speaker IDs as `Speaker 1`,
@@ -224,6 +252,16 @@ approval therefore never covers a source it did not name. With the person's
 key a joining application must spend the session's budget; without it the
 application is refused rather than given a fresh cap.
 
+**Line times.** Lines are timed by when their audio was captured. The
+microphone counts captured samples from the moment capture began, which the
+session runner now takes from the capture start itself rather than from when
+it attached: a runner held up behind the session lock or a dialog used to date
+every microphone line late by that wait, for the whole session, while
+application audio, anchored to the wall clock, stayed on time. Application
+audio anchors the end of all audio its tap has accounted for, dropped audio
+included, to the wall clock, so audio kept through a stall is not dated late
+by the stretch dropped after it.
+
 **Both sides of a call.** In a session with both sources, microphone lines are
 labelled **You**. Remote lines from the application or system audio are
 labelled **Speaker 1**, **Speaker 2**, etc. when Deepgram returns diarized
@@ -232,13 +270,33 @@ inline in the transcript. These labels stay on the Mac for the live cue
 model, which still receives the fixed label "Speaker". A kept meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
-words arrive twice. A microphone line is treated as a likely echo when it
-is a close copy of an application line timed within 4 seconds (at least six
-words, shorter line at least 70% of the longer, and longest common word run at
-least 85% of the longer line), or when it is a 1-2 word exact normalized match or
-a short-phrase character-bigram match within 1.5 seconds (`engine/sources.rs`).
-Lines are compared one at a time, never pooled, so replies such as "I don't know",
-"yes I agree" or a repeated figure are kept. When the microphone line arrives
+words arrive twice. The guard runs live, on each microphone line as it
+arrives and again on recent microphone lines when an application line
+arrives (`engine/sources.rs`). A microphone line is treated as a likely echo
+when it is a close copy of one application line timed within 4 seconds (at
+least six words, shorter line at least 70% of the longer, and longest common
+word run at least 85% of the longer line), when it is a 1-2 word exact
+normalized match or a short-phrase character-bigram match within 1.5 seconds,
+or, for a line of 4 to 80 words, when it is a contiguous copy of a stretch of
+the application lines from 12 seconds before to 6 seconds after it, run
+together (a copy can be cut to start several seconds before the application
+line that holds its end). The two streams cut the same speech into lines at different places,
+so a copy rarely matches one application line. That pooled match must start
+at the line's first word (or its second, in a line of eight words or more,
+which counts as one difference), sit close in time (1.5 seconds for a line
+under six words, 4 seconds otherwise, estimating each word at 350 ms into its
+line), and differ by no more than one word in eight (one in five from ten
+words, since the copy through the speakers is recognized less well); words count as equal
+when equal or, at four letters or more, one letter apart. A line of five to
+seven words may still differ by one word substituted in place, if it is not
+the first word and neither word is a number or a negation: a reply such as
+"The fictional budget is 4,800" after "The fictional budget is 4,500", or
+"We can't ship the fictional release" after "We can ship the fictional
+release", stays the person's. An exact copy of eight words or more may sit up
+to 8 seconds before its estimated time (a copy cut to start early; a person repeating words can only be timed after them). Replies such as "I don't know", "yes I
+agree" or "Yes, the budget is 4,500." are kept. Text alone cannot tell an echo from the person repeating the exact
+words at the same moment; such a line is marked, not deleted, and **It was
+me** keeps it. When the microphone line arrives
 slightly ahead of the application line, the engine retroactively moves that
 microphone line into the suppressed echo list once the matching application line
 arrives.
@@ -247,7 +305,9 @@ a `Show N likely echo lines` toggle (marked "Likely an echo of Them · not used 
 with **It was me** and **Remove** when expanded), and is
 kept in the meeting marked "You (likely an echo of Them)" unless the person
 removes it. It is never sent to a cue model or meeting notes, even after **It was me**. The
-guard cannot catch copies split across lines; headphones avoid the problem. If the application's stream fails, or the application stops or
+guard cannot catch every copy (copies of three words or fewer, or with
+several words heard differently, stay the person's); headphones avoid the
+problem. If the application's stream fails, or the application stops or
 never starts, the session runs on with the microphone and says "Audio from
 _App_ stopped. Only your microphone is heard now"; a microphone stream failure
 ends the session and its application as before.
@@ -275,7 +335,7 @@ apply to all of them. Closing the notebook window does not end a session.
 | Pause cues, with the `claude-cli` backend                                                                                                                                                                                                                          | Cues stop, the review still holds, and audio is still transcribed. The companion says "Mic still on · audio to {Provider}".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Pause cues, or any end of the run, with the lab evaluator                                                                                                                                                                                                          | The lab's cue run ends, which ends its approval, so sending stops and the session ends with "the lab run ended, so audio stopped being sent". With the lab evaluator, turning the review off also ends the lab's cue run, so the code there is `lab_ended`, not `withdrawn` (`invalidate_evaluation` in `engine/evaluation.rs`).                                                                                                                                                                                                                                                                                             |
 | The minute cap is reached (including ElevenLabs `session_time_limit_exceeded`)                                                                                                                                                                                     | The stream is closed and the session ends ("the transcription minute limit was reached"). With the person's key the cap is the session's 480 minutes; with a development token file it counts all sessions and both sources of the launch.                                                                                                                                                                                                                                                                                                                                                                                   |
-| The send queue is full because the connection fell behind                                                                                                                                                                                                          | The audio that does not fit is dropped, not sent later. The session continues, and the notebook says "Some audio was not sent to {Provider} because the connection fell behind; lines from it are missing."                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The send queue is full because the connection fell behind                                                                                                                                                                                                          | Up to 12.8 s of audio waits in the queue and up to 30 s more is held behind it and sent late. Only audio beyond that is dropped. The session continues, and the notebook says "Some audio was not sent to {Provider} because the connection fell behind; lines from it are missing."                                                                                                                                                                                                                                                                                                                                         |
 | Provider refuses the key or token (401/403 or ElevenLabs `auth_error`), cannot pay (402 or `quota_exceeded`), or rate-limits (429 or `rate_limited`)                                                                                                               | The session ends with a fixed reason naming the active provider. There is no retry and no fallback.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Provider answers the handshake with a server error (5xx) or ElevenLabs `transcriber_error`                                                                                                                                                                         | Treated as an outage on the provider's side (`unavailable` / `network`) and replaced like a lost connection; if it cannot be, the session ends with "the service is having a problem on its side".                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | The person's provider key cannot be read from the Keychain when a stream opens (for example after the Mac locked it), or it was removed                                                                                                                            | The stream stops at once with "your {Provider} key could not be read from the Keychain, or it was removed" (code `key_unavailable`). It is not retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -385,6 +445,25 @@ Offline tests with a fake socket and scripted streams only:
   fake sockets.
 - Browser tests: the companion and notebook wording, and the stop and failure
   messages naming Deepgram or ElevenLabs.
+- `transcription::turns` and `transcription::deepgram` tests (fictional,
+  audio-free): a burst of final fragments becomes one line when the speaker
+  pauses or an utterance ends; a single word under another label neither
+  splits nor relabels a sentence; another label inside an unfinished sentence
+  waits for its end; a short turn soon after a line keeps that line's label;
+  a turn in progress is delivered before a failure; a turn without a pause is
+  given out after the Finalize wait.
+- `transcription::send_queue` and `transcription::cloud` tests: audio the
+  socket thread cannot take yet is held, bounded by audio and not by pushes,
+  and sent late in order; audio refused before the connection opens is
+  reported but does not end the stream as stalled.
+- `engine::sources` and `engine` tests: microphone copies cut at other places
+  than the application lines, with timing jitter and a misheard letter, are
+  marked, also when the copy arrives first; what the listener says over the
+  call, a short reply and a phrase with one word changed are kept.
+- `cue_budget_tests`: a fictional call heard on laptop speakers, played
+  through the own-key cue engine as fragments with the old guard, as fragments
+  with the pooled guard, and as turns with the pooled guard, measuring cue
+  requests a minute, stale replies and copies left as the listener's.
 
 - `transcription::cloud` and `transcription::deepgram` tests also cover the
   person's key and provider switch: a development selection wins over both, a
