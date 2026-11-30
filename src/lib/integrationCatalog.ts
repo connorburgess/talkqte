@@ -119,7 +119,8 @@ export type FirefliesHostError =
   | 'stalePage'
   | 'unavailable'
   | 'notFound'
-  | 'withheld';
+  | 'withheld'
+  | 'deleteIncomplete';
 
 /** Exact camelCase mirror of `fireflies_commands::CatalogChanged` / host version receipt. */
 export interface FirefliesVersionReceipt {
@@ -152,6 +153,9 @@ export interface FirefliesHostStatus {
   /** Revision of the latest Stop, Disconnect or setup. A summary read requested
    * at an older revision is retired (absent on builds without body reads). */
   bodyReadFence?: number;
+  /** Kinds of local archive file the last deletion left behind (absent on
+   * builds without deletion; empty after a complete deletion). */
+  deleteFailures?: string[];
 }
 
 /** Exact camelCase mirror of `fireflies_host::Metadata` (metadata-only; never record bodies). */
@@ -244,6 +248,7 @@ export type FirefliesHostCommands = {
     snapshot?: number | null;
   };
   fireflies_body_read: { request: FirefliesBodyReadRequest };
+  fireflies_delete_local_archive: undefined;
 };
 
 /** UI view wrapper pairing a catalog entry with its owning provider and scope. */
@@ -269,7 +274,7 @@ export interface CatalogEntryView {
 export interface ProviderUiCapabilities {
   /** False in PR #503 where pause IS Stop (no separate stop_scan command). */
   supportsSeparateStopScan?: boolean;
-  /** False in PR #503 where no local archive delete IPC command exists yet. */
+  /** True when the host offers `fireflies_delete_local_archive`. */
   supportsLocalDelete?: boolean;
   /** False in PR #503 where listing is metadata-only (no body/detail/edit commands). */
   supportsDetailAndEdit?: boolean;
@@ -298,6 +303,8 @@ export interface IntegrationProviderSnapshot {
   autoSyncOptIn: boolean;
   status: CatalogSyncStatus;
   capabilities?: ProviderUiCapabilities;
+  /** Kinds of local file a deletion could not remove; shown with a retry. */
+  localDeleteFailures?: string[];
   scanCounts?: {
     newlyImported: number;
     updated: number;
@@ -973,7 +980,7 @@ export function filterCatalogEntries(
  * Maps PR #503 (`e8a5a56`) `fireflies_host::Status` to `IntegrationProviderSnapshot`.
  * Preserves the exact 7-command bounded slice:
  * - Pause is Stop (`supportsSeparateStopScan: false`)
- * - No local delete/detail/edit commands yet (`supportsLocalDelete: false`, `supportsDetailAndEdit: false`)
+ * - Local archive deletion when the host reports `deleteFailures`; no detail/edit commands (`supportsDetailAndEdit: false`)
  * - `credentialVerified` kept distinct from `keyState === 'saved'` (restart stays paused with zero key reads)
  * - Cross-scope `retryNotBeforeMs` conservatively merged into `nextAttemptAtMs`
  */
@@ -1057,9 +1064,10 @@ export function firefliesHostStatusToProviderSnapshot(
     },
     capabilities: {
       supportsSeparateStopScan: false,
-      supportsLocalDelete: false,
+      supportsLocalDelete: Array.isArray(host.deleteFailures),
       supportsDetailAndEdit: false,
     },
+    localDeleteFailures: host.deleteFailures ?? [],
     rateLimitNote:
       'Fireflies allows 30 requests a minute and 500 a day on Free, 60 and 5,000 on Pro, and pooled limits on Business and Enterprise. When Fireflies asks TalkQTE to wait, it waits, even across a restart.',
   };

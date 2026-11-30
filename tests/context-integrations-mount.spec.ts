@@ -103,12 +103,12 @@ test('Settings -> Integrations preserves Granola disabled, distinguishes saved k
   await firefliesCard.getByRole('button', { name: 'Pause sync' }).click();
   await expect(firefliesCard).toHaveAttribute('data-sync-state', 'paused');
 
-  // Delete local archive stays visibly disabled in bounded 7-command slice
+  // Deleting the local archive is offered, separately from Disconnect
   await expect(
     firefliesCard.getByRole('button', {
-      name: 'Delete local Fireflies archive (not available yet)',
+      name: 'Delete local Fireflies archive…',
     }),
-  ).toBeDisabled();
+  ).toBeEnabled();
 
   // Disconnect keeps retained metadata count intact
   await firefliesCard.getByRole('button', { name: 'Disconnect…' }).click();

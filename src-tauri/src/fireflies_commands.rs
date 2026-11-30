@@ -1,4 +1,5 @@
-//! Main-window-only Fireflies setup, metadata and explicit summary-read IPC.
+//! Main-window-only Fireflies setup, metadata, explicit summary-read and
+//! local-archive deletion IPC.
 //! A body read returns one selected record's bounded stored summary to main only;
 //! it is never emitted as an event, logged, or granted to a cue provider.
 use crate::{
@@ -183,6 +184,27 @@ pub(crate) fn fireflies_catalog_list(
         .list(&scope, offset, limit, snapshot)
         .map_err(message)
 }
+/// Explicit, person-confirmed deletion of every locally stored Fireflies
+/// meeting. Stops scanning first; keeps the connection and the saved key.
+/// A partial deletion is reported as an error with the kinds left behind in
+/// the emitted status, never as success.
+#[tauri::command]
+pub(crate) async fn fireflies_delete_local_archive(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Controller>,
+) -> Result<Status, String> {
+    main_only(&window)?;
+    let host = host(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (result, status) = host.delete_archive_status().map_err(message)?;
+        let status = changed(&app, status);
+        result.map_err(message)?;
+        Ok(status)
+    })
+    .await
+    .map_err(|_| message(Error::Unavailable))?
+}
 /// Explicit, person-confirmed read of one retained record's stored summary.
 /// Local archive only: no network, credential or revision change. Errors are
 /// the fixed host messages and never contain record text.
@@ -232,6 +254,7 @@ mod tests {
             error: None,
             retry_not_before_ms: 0,
             body_read_fence: 0,
+            delete_failures: vec![],
         };
         let receipt = catalog_changed(&status);
         assert_eq!(receipt.lifetime, status.lifetime);

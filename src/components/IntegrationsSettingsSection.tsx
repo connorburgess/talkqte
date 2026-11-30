@@ -5,6 +5,7 @@ import {
   compareFirefliesVersion,
   extractFirefliesVersion,
   firefliesConnect,
+  firefliesDeleteLocalArchive,
   firefliesDisconnect,
   firefliesPauseSync,
   firefliesSetAutoSync,
@@ -35,9 +36,10 @@ function errorMessage(error: unknown, fallback: string): string {
  * - Enforces per-controller lifetime and monotonic revision ordering across startup reads,
  *   command replies, and events, with independent action ownership so older completions
  *   cannot clear a newer operation's busy state or overwrite a newer error/status.
- * - Wires only the 6 implemented Fireflies setup/sync commands;
+ * - Wires the implemented Fireflies setup/sync commands and the confirmed
+ *   local-archive deletion;
  *   Granola continual sync stays explicitly disabled (workspace binding unverified).
- * - Keeps unbuilt detail/edit/delete/regeneration controls visibly unavailable.
+ * - Keeps unbuilt detail/edit/per-meeting delete/regeneration controls visibly unavailable.
  */
 export function IntegrationsSettingsSection({
   onOpenImportedContext,
@@ -126,19 +128,23 @@ export function IntegrationsSettingsSection({
   }, [applyStatus, reloadBaseline]);
 
   const runFireflies = useCallback(
-    async (work: () => Promise<FirefliesHostStatus>, fallbackError: string) => {
+    async (
+      work: () => Promise<FirefliesHostStatus>,
+      fallbackError: string,
+    ): Promise<boolean> => {
       const seq = ++actionSeqRef.current;
       setBusyProvider('fireflies');
       setActionError('');
       try {
         const next = await work();
-        if (!aliveRef.current) return;
+        if (!aliveRef.current) return false;
         applyStatus(next, {
           allowNewLifetime: false,
           onLifetimeChanged: reloadBaseline,
         });
+        return true;
       } catch (error) {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current) return false;
         if (seq === actionSeqRef.current) {
           setActionError(errorMessage(error, fallbackError));
         }
@@ -153,6 +159,7 @@ export function IntegrationsSettingsSection({
             });
           })
           .catch(() => {});
+        return false;
       } finally {
         if (aliveRef.current && seq === actionSeqRef.current) {
           setBusyProvider(null);
@@ -181,7 +188,7 @@ export function IntegrationsSettingsSection({
         runFireflies(
           () => firefliesConnect(apiKey, selection, dateWindow),
           'Could not connect Fireflies.',
-        )
+        ).then(() => undefined)
       }
       onToggleAutoSync={(provider, enabled) => {
         if (provider !== 'fireflies') return;
@@ -209,6 +216,13 @@ export function IntegrationsSettingsSection({
         void runFireflies(
           () => firefliesDisconnect(),
           'Could not disconnect Fireflies.',
+        );
+      }}
+      onDeleteLocalArchive={(provider) => {
+        if (provider !== 'fireflies') return false;
+        return runFireflies(
+          () => firefliesDeleteLocalArchive(),
+          'Could not delete the local Fireflies archive.',
         );
       }}
       onOpenImportedContext={onOpenImportedContext}

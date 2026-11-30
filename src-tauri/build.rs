@@ -155,6 +155,7 @@ fn main() {
             "fireflies_disconnect",
             "fireflies_catalog_list",
             "fireflies_body_read",
+            "fireflies_delete_local_archive",
             "download_model",
             "cancel_model_download",
             "remove_model",
