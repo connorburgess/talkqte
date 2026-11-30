@@ -2509,7 +2509,10 @@ function Notebook() {
                         </div>
                         <p>
                           {preparing
-                            ? 'Starting…'
+                            ? // The microphone row says how to cancel and the
+                              // Cues panel says it is starting; the sources are
+                              // not declared yet, so only this is certain.
+                              'Audio is not recorded.'
                             : finishing
                               ? capture.state?.source?.mayBeCapturing &&
                                 microphoneNotCapturing(microphone.state)
@@ -4165,7 +4168,8 @@ function Notebook() {
                     {!liveStatus
                       ? 'Checking…'
                       : liveStatus.available
-                        ? `Ready. Pressing Start live session sends audio to ${liveStatus.transcription ?? 'the transcription service'}${liveStatus.cueProvider ? ` and recent lines to ${liveStatus.cueProvider}` : ''} until you stop.`
+                        ? // The paragraph above already says what Start sends where.
+                          'Ready.'
                         : liveStatus.reason}
                   </p>
                 </div>

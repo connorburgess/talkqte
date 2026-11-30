@@ -242,9 +242,34 @@
   max-width: 100%;
 }
 
-.ci-danger-button {
+/* Destructive, without alarm: danger ink and border on the paper button.
+ * Scoped under .ci-root so it outranks the shared .secondary-button, which
+ * styles.css defines later with the same specificity. */
+.ci-root .ci-danger-button {
   border-color: var(--danger);
   color: var(--danger);
+}
+.ci-root .ci-danger-button:hover:not(:disabled) {
+  background: var(--danger-surface);
+}
+.ci-root .ci-danger-button:disabled {
+  border-color: var(--border);
+  color: var(--muted);
+}
+/* The confirmation states facts; its title carries the danger tone and the
+ * facts read in ink. */
+.ci-banner.ci-confirm-delete .ci-list-bullets,
+.ci-banner.ci-confirm-delete > p:not(.ci-banner-title) {
+  color: var(--ink);
+}
+.ci-delete-outcome:focus,
+.ci-banner[tabindex='-1']:focus {
+  outline: none;
+}
+.ci-delete-outcome:focus-visible,
+.ci-banner[tabindex='-1']:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .ci-toggle-row {

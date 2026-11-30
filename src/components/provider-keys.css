@@ -396,3 +396,12 @@
     line-height: 20px;
   }
 }
+/* The running-list option is its own choice, set apart from the model
+ * disclosure above it, with its help and result aligned under the label
+ * text rather than under the checkbox. */
+.provider-active-card .provider-key.provider-running-list-row {
+  margin-top: var(--space-8);
+}
+.provider-running-list-row > p {
+  padding-left: calc(20px + var(--space-12));
+}
