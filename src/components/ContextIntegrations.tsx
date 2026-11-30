@@ -778,13 +778,15 @@ export function ContextIntegrations({
                 {providerActive && !supportsDetailAndEdit && (
                   <div className="ci-banner" role="note">
                     <p className="ci-banner-title">
-                      Bounded 7-command host slice — metadata-only listing
+                      Bounded host slice — metadata listing, summaries read on
+                      request
                     </p>
                     <p>
                       Pause stops scans and discards pending pages (no separate
-                      Stop scan command). Full record detail reads, local
-                      summary edit/revert IPC, and local archive deletion remain
-                      visibly unavailable in this bounded host slice.
+                      Stop scan command). In Meetings → Imported context you can
+                      read one selected meeting's stored summary; transcript
+                      reads, local summary edit/revert IPC, and local archive
+                      deletion remain visibly unavailable.
                     </p>
                   </div>
                 )}
@@ -801,8 +803,8 @@ export function ContextIntegrations({
                     </button>
                     <span className="ci-help">
                       Local archive deletion IPC is not included in the bounded
-                      7-command host slice yet. Disconnecting still leaves
-                      retained metadata readable locally.
+                      host slice yet. Disconnecting still leaves retained
+                      metadata and summaries readable locally.
                     </span>
                   </div>
                 )}

@@ -2,6 +2,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   CatalogScope,
+  FirefliesBodyRead,
+  FirefliesBodyReadRequest,
   FirefliesCatalogListing,
   FirefliesDateWindow,
   FirefliesHostStatus,
@@ -11,8 +13,8 @@ import type {
 } from './integrationCatalog';
 
 /**
- * Main-window-only Tauri IPC bridge for the bounded 7-command Fireflies native
- * host slice (PR #503 e8a5a56 / PR #504 2f72f26).
+ * Main-window-only Tauri IPC bridge for the bounded Fireflies native host
+ * (PR #503 e8a5a56 / PR #504 2f72f26, plus the explicit summary read).
  *
  * Strictly wired commands only:
  * 1. fireflies_status
@@ -22,9 +24,10 @@ import type {
  * 5. fireflies_pause_sync
  * 6. fireflies_disconnect
  * 7. fireflies_catalog_list
+ * 8. fireflies_body_read (one selected record's stored summary, on explicit request)
  *
- * No automatic credential reads, no background sync on launch, no record bodies,
- * no local summary edit/delete IPC, no cue projection, and no outbound writes.
+ * No automatic credential reads, no background sync on launch, no transcript
+ * reads, no local summary edit/delete IPC, no cue projection, and no outbound writes.
  */
 
 export const UNAVAILABLE_FIREFLIES_HOST_STATUS: FirefliesHostStatus = {
@@ -249,4 +252,53 @@ export async function watchFirefliesHost(
     unlistenStatus();
     throw error;
   }
+}
+
+export function isFirefliesBodyRead(
+  value: unknown,
+): value is FirefliesBodyRead {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  const count = (n: unknown) =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  return (
+    extractFirefliesVersion(v) !== null &&
+    typeof v.sourceId === 'string' &&
+    count(v.entryRevision) &&
+    count(v.localSummaryRevision) &&
+    v.part === 'summary' &&
+    count(v.maxChars) &&
+    typeof v.providerSummaryStored === 'boolean' &&
+    (v.localSummary === null || typeof v.localSummary === 'string') &&
+    Array.isArray(v.sections) &&
+    v.sections.every(
+      (section: unknown) =>
+        !!section &&
+        typeof section === 'object' &&
+        typeof (section as Record<string, unknown>).key === 'string' &&
+        typeof (section as Record<string, unknown>).text === 'string',
+    ) &&
+    count(v.returnedChars) &&
+    count(v.storedChars) &&
+    typeof v.truncated === 'boolean'
+  );
+}
+
+/** Explicit, person-confirmed read of one selected record's stored summary from
+ * the local archive. Makes no Fireflies request and sends nothing to a cue model.
+ * The caller must discard the reply if the person cancelled, stopped or
+ * disconnected meanwhile; the host also refuses reads older than its fence. */
+export async function firefliesBodyRead(
+  request: FirefliesBodyReadRequest,
+): Promise<FirefliesBodyRead> {
+  if (!isTauri()) {
+    throw new Error(
+      'Imported Fireflies summaries are available in the desktop app only.',
+    );
+  }
+  const result = await invoke<unknown>('fireflies_body_read', { request });
+  if (!isFirefliesBodyRead(result)) {
+    throw new Error('The stored Fireflies summary could not be read.');
+  }
+  return result;
 }

@@ -1197,3 +1197,347 @@ fn worst_case_six_reserve_transactions_reach_max_safe_revision_without_overflow(
         Err(Error::Unavailable)
     );
 }
+
+// ---- Explicit scoped summary reads (local archive only) ----
+
+const FICTIONAL_TRANSCRIPT: &str = "Private fictional blue planter transcript.";
+const FICTIONAL_CHAPTERS: &str = "Fictional teal chapter outline from the transcript.";
+
+fn summary_json(overview: &str) -> String {
+    serde_json::json!({
+        "overview": overview,
+        "action_items": "Fictional: water the ferns on Thursday.",
+        "keywords": ["fictional ferns", "fictional trellis"],
+        "transcript_chapters": FICTIONAL_CHAPTERS,
+        "meeting_type": null,
+        "gist": "   ",
+    })
+    .to_string()
+}
+fn summary_page(account: &str, summary: Option<String>) -> catalog::SyncPage {
+    let mut page = page(account, None);
+    page.records[0].components = vec![catalog::Component {
+        kind: "transcriptJson".into(),
+        text: FICTIONAL_TRANSCRIPT.into(),
+    }];
+    if let Some(summary) = summary {
+        page.records[0].components.push(catalog::Component {
+            kind: "summaryJson".into(),
+            text: summary,
+        });
+    }
+    page
+}
+/// Connects, imports one scan and returns the host with its retained record.
+fn imported(f: &Fixture) -> Arc<Host> {
+    let host = f.open();
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(false, 1000).unwrap();
+    assert!(host.tick(1000, || 1000));
+    host
+}
+fn body_request(host: &Host) -> BodyReadRequest {
+    let status = host.status().unwrap();
+    let listing = host.list(&owned("fictional-a"), 0, 10, None).unwrap();
+    BodyReadRequest {
+        lifetime: status.lifetime,
+        after_revision: status.revision,
+        scope: owned("fictional-a"),
+        source_id: listing.entries[0].source_id.clone(),
+        entry_revision: listing.entries[0].revision,
+        part: BodyPart::Summary,
+    }
+}
+
+#[test]
+fn summary_read_returns_only_the_selected_stored_summary_without_network_key_or_revision() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page(
+            "fictional-a",
+            Some(summary_json("Fictional overview of the garden rota.")),
+        ))],
+    )]);
+    let host = imported(&f);
+    let fetches = f.script.fetches.load(Ordering::SeqCst);
+    let reads = f.store.reads.load(Ordering::SeqCst);
+    let before = host.status().unwrap();
+    let read = host.read_body(body_request(&host)).unwrap();
+    let after = host.status().unwrap();
+    assert_eq!(before.revision, after.revision);
+    assert_eq!(read.revision, after.revision);
+    assert_eq!(read.lifetime, after.lifetime);
+    assert_eq!(f.script.fetches.load(Ordering::SeqCst), fetches);
+    assert_eq!(f.script.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(f.store.reads.load(Ordering::SeqCst), reads);
+    assert_eq!(read.source_id, "fictional-garden");
+    assert_eq!(read.part, BodyPart::Summary);
+    assert!(read.provider_summary_stored);
+    assert_eq!(read.local_summary, None);
+    let keys: Vec<_> = read.sections.iter().map(|s| s.key).collect();
+    assert_eq!(keys, ["overview", "action_items", "keywords"]);
+    assert_eq!(read.sections[2].text, "fictional ferns\nfictional trellis");
+    assert!(!read.truncated);
+    assert_eq!(read.max_chars, MAX_BODY_READ_CHARS);
+    let json = serde_json::to_string(&read).unwrap();
+    assert!(
+        !json.contains("blue planter"),
+        "transcript must not be read"
+    );
+    assert!(!json.contains("teal chapter"), "chapters are not returned");
+    assert!(!json.contains("fictional-key"));
+    let debug = format!("{read:?}");
+    assert!(!debug.contains("garden rota") && !debug.contains("ferns"));
+    // A record without a stored summary reads as empty, not as transcript.
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page("fictional-a", None))],
+    )]);
+    let host = imported(&f);
+    let read = host.read_body(body_request(&host)).unwrap();
+    assert!(!read.provider_summary_stored);
+    assert!(read.sections.is_empty());
+    assert!(!serde_json::to_string(&read)
+        .unwrap()
+        .contains("blue planter"));
+}
+
+#[test]
+fn summary_read_is_bounded_on_character_boundaries_and_counts_what_was_left_out() {
+    let long = "é".repeat(MAX_BODY_READ_CHARS + 500);
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page("fictional-a", Some(summary_json(&long))))],
+    )]);
+    let host = imported(&f);
+    {
+        // The person's separate local summary overlay is returned first and
+        // shares the same bound; the provider original stays intact.
+        let mut s = host.state.lock().unwrap();
+        s.sync
+            .as_mut()
+            .unwrap()
+            .edit_summary(
+                "fictional-garden",
+                1,
+                0,
+                Some("Fictional local edit.".into()),
+            )
+            .unwrap();
+    }
+    let read = host.read_body(body_request(&host)).unwrap();
+    assert_eq!(read.local_summary.as_deref(), Some("Fictional local edit."));
+    assert_eq!(read.local_summary_revision, 1);
+    assert!(read.truncated);
+    assert_eq!(read.returned_chars, MAX_BODY_READ_CHARS);
+    let returned: usize = read.local_summary.as_ref().unwrap().chars().count()
+        + read
+            .sections
+            .iter()
+            .map(|s| s.text.chars().count())
+            .sum::<usize>();
+    assert_eq!(returned, MAX_BODY_READ_CHARS);
+    assert_eq!(
+        read.sections.len(),
+        1,
+        "later sections are left out at the bound"
+    );
+    assert!(read.sections[0].text.chars().all(|c| c == 'é'));
+    let stored = "Fictional local edit.".chars().count()
+        + MAX_BODY_READ_CHARS
+        + 500
+        + "Fictional: water the ferns on Thursday.".chars().count()
+        + "fictional ferns\nfictional trellis".chars().count();
+    assert_eq!(read.stored_chars, stored);
+}
+
+#[test]
+fn summary_read_requested_before_stop_or_disconnect_is_retired_but_archive_stays_readable() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page(
+            "fictional-a",
+            Some(summary_json("Fictional overview.")),
+        ))],
+    )]);
+    let host = imported(&f);
+    let before_stop = body_request(&host);
+    let stopped = host.pause_status().unwrap();
+    assert_eq!(stopped.body_read_fence, stopped.revision);
+    assert_eq!(host.read_body(before_stop), Err(Error::Cancelled));
+    let after_stop = body_request(&host);
+    assert!(host.read_body(after_stop.clone()).is_ok());
+
+    let (generation, disconnected) = host.retire_connection_status().unwrap();
+    assert_eq!(disconnected.body_read_fence, disconnected.revision);
+    host.forget_key(generation).unwrap();
+    assert_eq!(host.read_body(after_stop), Err(Error::Cancelled));
+    // Retained copies remain readable after an explicit, newer request.
+    let after_disconnect = body_request(&host);
+    let read = host.read_body(after_disconnect).unwrap();
+    assert_eq!(read.sections[0].text, "Fictional overview.");
+    assert!(!host.status().unwrap().credential_verified);
+    assert_eq!(f.script.calls.load(Ordering::SeqCst), 1);
+    let json = serde_json::to_value(host.status().unwrap()).unwrap();
+    assert_eq!(json["bodyReadFence"], disconnected.revision);
+}
+
+#[test]
+fn late_summary_read_finishing_after_stop_disconnect_or_resync_is_not_returned() {
+    let f = Fixture::new(vec![
+        plan(
+            "fictional-a",
+            vec![Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional first.")),
+            ))],
+        ),
+        plan(
+            "fictional-a",
+            vec![Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional second.")),
+            ))],
+        ),
+    ]);
+    let host = imported(&f);
+
+    let late = host.begin_body_read(body_request(&host)).unwrap();
+    host.pause().unwrap();
+    assert_eq!(host.finish_body_read(late).unwrap_err(), Error::Cancelled);
+
+    let late = host.begin_body_read(body_request(&host)).unwrap();
+    host.retire_connection().unwrap();
+    assert_eq!(host.finish_body_read(late).unwrap_err(), Error::Cancelled);
+
+    // A newer sync of the same entry retires a read of the older revision.
+    connect(&host, Some("fictional-key-a")).unwrap();
+    let late = host.begin_body_read(body_request(&host)).unwrap();
+    let old = body_request(&host);
+    host.start(false, 2000).unwrap();
+    assert!(host.tick(2000, || 2000));
+    assert_eq!(host.finish_body_read(late).unwrap_err(), Error::StalePage);
+    let mut fresh = old;
+    fresh.after_revision = host.status().unwrap().revision;
+    assert_eq!(host.read_body(fresh), Err(Error::StalePage));
+    let read = host.read_body(body_request(&host)).unwrap();
+    assert_eq!(read.entry_revision, 2);
+    assert_eq!(read.sections[0].text, "Fictional second.");
+}
+
+#[test]
+fn out_of_order_summary_reads_each_carry_their_own_selection_and_host_version() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page(
+            "fictional-a",
+            Some(summary_json("Fictional overview.")),
+        ))],
+    )]);
+    let host = imported(&f);
+    let first = host.begin_body_read(body_request(&host)).unwrap();
+    let second = host.begin_body_read(body_request(&host)).unwrap();
+    let second = host.finish_body_read(second).unwrap();
+    let first = host.finish_body_read(first).unwrap();
+    assert_eq!(first.revision, second.revision);
+    assert_eq!(first.lifetime, second.lifetime);
+    assert_eq!(first.entry_revision, 1);
+
+    // Requests from another host lifetime, from a revision this host never
+    // reached, for another scope or for an unknown record are all refused.
+    let mut foreign = body_request(&host);
+    foreign.lifetime = "0".repeat(64);
+    assert_eq!(host.read_body(foreign), Err(Error::Cancelled));
+    let mut future = body_request(&host);
+    future.after_revision += 1;
+    assert_eq!(host.read_body(future), Err(Error::Cancelled));
+    let mut other = body_request(&host);
+    other.scope = owned("fictional-b");
+    assert_eq!(host.read_body(other), Err(Error::ScopeChanged));
+    let mut unknown = body_request(&host);
+    unknown.source_id = "fictional-absent".into();
+    assert_eq!(host.read_body(unknown), Err(Error::NotFound));
+    let mut control = body_request(&host);
+    control.source_id = "fictional\ngarden".into();
+    assert_eq!(host.read_body(control), Err(Error::NotFound));
+    let mut stale = body_request(&host);
+    stale.entry_revision = 7;
+    assert_eq!(host.read_body(stale), Err(Error::StalePage));
+}
+
+#[test]
+fn summary_read_refuses_withdrawn_records_and_transcript_parts() {
+    let mut withdrawn = summary_page("fictional-a", None);
+    withdrawn.records.clear();
+    withdrawn.withdrawn_ids = vec!["fictional-garden".into()];
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![
+            Ok(summary_page(
+                "fictional-a",
+                Some(summary_json("Fictional.")),
+            )),
+            Ok(withdrawn),
+        ],
+    )]);
+    let host = imported(&f);
+    host.start(false, 2000).unwrap();
+    assert!(host.tick(2000, || 2000));
+    assert_eq!(host.read_body(body_request(&host)), Err(Error::Withheld));
+
+    // The wire request cannot name a transcript (or any other) part.
+    let request = |part: &str| {
+        serde_json::from_value::<BodyReadRequest>(serde_json::json!({
+            "lifetime": "a",
+            "afterRevision": 1,
+            "scope": owned("fictional-a"),
+            "sourceId": "fictional-garden",
+            "entryRevision": 1,
+            "part": part,
+        }))
+    };
+    assert!(request("summary").is_ok());
+    assert!(request("transcript").is_err());
+    assert!(request("transcriptJson").is_err());
+}
+
+#[test]
+fn summary_read_errors_are_fixed_messages_without_record_text() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page(
+            "fictional-a",
+            Some("not json: private fictional blue planter summary".into()),
+        ))],
+    )]);
+    let host = imported(&f);
+    let error = host.read_body(body_request(&host)).unwrap_err();
+    assert_eq!(error, Error::Storage);
+    for error in [
+        Error::Storage,
+        Error::Cancelled,
+        Error::NotFound,
+        Error::Withheld,
+        Error::StalePage,
+        Error::ScopeChanged,
+    ] {
+        let rendered = [
+            error.message().to_owned(),
+            format!("{error:?}"),
+            serde_json::to_string(&error).unwrap(),
+        ]
+        .join(" ");
+        assert!(!rendered.contains("planter"));
+        assert!(!rendered.contains("fictional-garden"));
+    }
+    assert_eq!(
+        serde_json::to_string(&Error::NotFound).unwrap(),
+        "\"notFound\""
+    );
+    assert_eq!(
+        serde_json::to_string(&Error::Withheld).unwrap(),
+        "\"withheld\""
+    );
+    let pending = host.begin_body_read(body_request(&host)).unwrap();
+    assert_eq!(format!("{pending:?}"), "PendingBodyRead(redacted)");
+}

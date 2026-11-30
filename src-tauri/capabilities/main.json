@@ -121,6 +121,7 @@
     "allow-fireflies-pause-sync",
     "allow-fireflies-disconnect",
     "allow-fireflies-catalog-list",
+    "allow-fireflies-body-read",
     "allow-download-model",
     "allow-cancel-model-download",
     "allow-remove-model",

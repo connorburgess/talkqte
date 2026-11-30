@@ -389,7 +389,7 @@ test('maps PR503 Fireflies 7-command host DTO honestly with restart-paused key s
   );
   await expect(firefliesCard).toContainText('2026-11-30 00:00 UTC');
   await expect(firefliesCard).toContainText(
-    'Bounded 7-command host slice — metadata-only listing',
+    'Bounded host slice — metadata listing, summaries read on request',
   );
   // Delete local archive is visibly unavailable in bounded 7-command slice
   await expect(

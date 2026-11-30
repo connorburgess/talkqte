@@ -1,6 +1,6 @@
 # Granola & Fireflies Context Integrations — UX & Shared Contract Design
 
-Status: **Partially implemented.** The seven-command Fireflies host, opt-in scheduler and metadata-only Settings/Meetings mount are built; real-account and native acceptance remain open. Production search matches titles on the current page only, and filters apply only to that page. Transcript, summary and note text are not searched. Granola continual sync, imported-body viewing/editing/deletion, imported-summary regeneration, outbound writeback and embedded vendor-app display remain unbuilt or unverified. All fixtures and specimens use fictional data.
+Status: **Partially implemented.** The Fireflies host, opt-in scheduler, metadata Settings/Meetings mount and an explicit read of one selected meeting's stored summary are built; real-account and native acceptance remain open. Production search matches titles on the current page only, and filters apply only to that page. Transcript, summary and note text are not searched. Granola continual sync, imported transcript viewing, imported-body editing/deletion, imported-summary regeneration, outbound writeback and embedded vendor-app display remain unbuilt or unverified. All fixtures and specimens use fictional data.
 
 Rendered Direction C specimens: [context-integrations.html](brand/context-integrations.html).
 
@@ -23,7 +23,7 @@ Inbound context importing does **not** establish two-way completion. TalkQTE tra
 
 Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499), the Fireflies adapter (`c8df53a`, PR #501), and the registered 7-command Fireflies native host slice (`e8a5a56`, PR #503):
 
-- **Bounded 7-command Fireflies host DTO (`firefliesHostStatusToProviderSnapshot` & `firefliesListingToEntryViews`):** Maps `fireflies_status`, `fireflies_connect(apiKey: string | null, selection, dateWindow)`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync` (pause IS Stop — no separate `stop_scan`), `fireflies_disconnect`, and metadata-only `fireflies_catalog_list(scope, offset, limit, snapshot)`. Preserves `credentialVerified` separately from `keyState === 'saved'` (restart stays paused with zero credential reads until explicit reconnect), merges cross-scope `retryNotBeforeMs`, restricts credentials to macOS Keychain in the first slice, and keeps unbuilt detail-body, local-summary-edit, and delete-local-archive controls visibly unavailable. `backendActivated: true` means registered native wiring exists only, never accepted UI or auto-activation.
+- **Bounded 7-command Fireflies host DTO (`firefliesHostStatusToProviderSnapshot` & `firefliesListingToEntryViews`):** Maps `fireflies_status`, `fireflies_connect(apiKey: string | null, selection, dateWindow)`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync` (pause IS Stop — no separate `stop_scan`), `fireflies_disconnect`, metadata-only `fireflies_catalog_list(scope, offset, limit, snapshot)`, and the explicit `fireflies_body_read(request)` for one selected record's stored summary (see below). Preserves `credentialVerified` separately from `keyState === 'saved'` (restart stays paused with zero credential reads until explicit reconnect), merges cross-scope `retryNotBeforeMs`, restricts credentials to macOS Keychain in the first slice, and keeps unbuilt transcript-read, local-summary-edit, and delete-local-archive controls visibly unavailable. `backendActivated: true` means registered native wiring exists only, never accepted UI or auto-activation.
 
 ### Provider Sync Status
 
@@ -90,7 +90,7 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 
 - **Settings → Integrations** (`IntegrationsSettingsSection.tsx`) and **Meetings → Imported context** (`ImportedContextView.tsx`, with a quiet **Browse imported context** link from Notebook → Prior context) mount cleanly in `src/App.tsx` with zero edits to `FloatingQuestion`, `src/components/MeetingHistory.tsx`, `src/styles.css`, `src/lib/types.ts`, or `scripts/check-one-sided-borders.mjs`.
 - **Wired Fireflies commands only (`src/lib/firefliesHost.ts`):** Wires only the 7 implemented PR #503 (`e8a5a56`) commands (`fireflies_status`, `fireflies_connect`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`, metadata-only `fireflies_catalog_list` with snapshot pagination) and main-window events (`fireflies:status_changed`, `fireflies:catalog_changed`).
-- **Preserved unbuilt gates:** Granola continual sync stays explicitly disabled pending verified workspace binding; Fireflies detail-body reads, local summary edit/revert IPC, local archive deletion, transcript-grounded regeneration, outbound cues, and embedded display remain visibly unavailable / **Designed, not built**; restart stays paused with zero automatic credential reads until explicit reconnect.
+- **Preserved unbuilt gates:** Granola continual sync stays explicitly disabled pending verified workspace binding; Fireflies transcript reads, local summary edit/revert IPC, local archive deletion, transcript-grounded regeneration, outbound cues, and embedded display remain visibly unavailable / **Designed, not built**; restart stays paused with zero automatic credential reads until explicit reconnect.
 
 ### Metadata read retirement
 
@@ -113,5 +113,18 @@ replies cannot roll back newer state, clear listings, or cancel newer reads. An
 unexpected `lifetime` is treated as a reload boundary rather than silent
 adoption (Settings reloads an authoritative baseline; Imported context clears
 stale rows and prompts explicit **Reload from page 1**). Action sequences and
-mount ownership isolate late command failures from newer operations. Real-account,
-native webview, and imported body-read acceptance remain separate open gates.
+mount ownership isolate late command failures from newer operations.
+
+**Stored summary read (Meetings → Imported context).** The selected meeting's
+Summary box offers **Read stored summary…**. It first shows the scope: this
+meeting and source revision, the retained Fireflies scope, summary and local edit
+only (not the transcript), at most 20,000 characters, and no request to
+Fireflies, Prior context or a cue model. **Read summary** starts it; while
+reading, **Cancel read** retires it. A read shows the local summary edit and the
+provider sections separately, with returned and stored character counts and
+whether it was cut. A failure keeps the host's fixed message and offers **Try
+again…**, or **Refresh list** when the record changed or left the archive. A
+read that Stop, Disconnect, setup, a host restart or Cancel overtakes is
+retired: its late reply is never shown, and **Read again…** starts a newer one.
+Browser tests use a fictional fake host (Chromium and WebKit); real-account,
+native webview, and installed summary-read acceptance remain separate open gates.
