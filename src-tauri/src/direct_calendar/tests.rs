@@ -581,6 +581,113 @@ fn missing_registration_does_not_start_browser_or_credential_read() {
     ));
     assert!(!h.status().unwrap().connecting);
 }
+#[test]
+fn public_client_ids_are_validated_before_a_provider_counts_as_configured() {
+    // Fictional values shaped like a Google Desktop client ID and an Entra
+    // application (client) ID. Neither is a real registration.
+    let google = "000000000000-fictionalclientid.apps.googleusercontent.com";
+    let microsoft = "00000000-0000-4000-8000-000000000000";
+    let g = Registration::from_value(Provider::Google, Some(google)).unwrap();
+    assert_eq!(g.provider, Provider::Google);
+    assert_eq!(g.client_id, google);
+    let m = Registration::from_value(Provider::Microsoft, Some(microsoft)).unwrap();
+    assert_eq!(m.provider, Provider::Microsoft);
+    assert_eq!(m.client_id, microsoft);
+    let long = "a".repeat(257);
+    for value in [
+        None,
+        Some(""),
+        Some(long.as_str()),
+        Some("fictional client"),
+        Some("fictional-client\ncargo:rustc-env=PRIVATE=value"),
+        Some("fictional-client&client_secret=value"),
+        Some("fictional/client"),
+    ] {
+        for p in [Provider::Google, Provider::Microsoft] {
+            assert!(Registration::from_value(p, value).is_none());
+        }
+    }
+    assert!(Registration::from_value(Provider::Google, Some(&"a".repeat(256))).is_some());
+}
+#[test]
+fn compiled_registration_matches_the_build_environment_either_way() {
+    // Hosted CI may build with or without the repository variables; both
+    // must hold. An unset or empty variable leaves the provider unavailable.
+    for (p, value) in [
+        (
+            Provider::Google,
+            option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_ID"),
+        ),
+        (
+            Provider::Microsoft,
+            option_env!("TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID"),
+        ),
+    ] {
+        let shipped = Registration::shipped(p);
+        assert_eq!(
+            shipped.as_ref().map(|r| r.client_id.as_str()),
+            Registration::from_value(p, value)
+                .as_ref()
+                .map(|r| r.client_id.as_str())
+        );
+        if value.is_none_or(str::is_empty) {
+            assert!(shipped.is_none());
+        }
+        assert!(shipped.is_none_or(|r| r.provider == p));
+    }
+}
+#[test]
+fn status_reports_each_provider_configured_only_with_its_own_registration() {
+    let configured = |registrations: Vec<Registration>| {
+        let h = Host::new(
+            Box::new(Arc::new(Memory::default())),
+            Box::new(Arc::new(DiskMemory::default())),
+            Box::new(Script::with(vec![])),
+            registrations,
+        )
+        .unwrap();
+        let status = h.status().unwrap();
+        let flags: Vec<(Provider, bool)> = status
+            .providers
+            .iter()
+            .map(|e| (e.provider, e.configured))
+            .collect();
+        (h, flags)
+    };
+    let (_, none) = configured(vec![]);
+    assert_eq!(
+        none,
+        vec![(Provider::Google, false), (Provider::Microsoft, false)]
+    );
+    let (h, google_only) = configured(vec![registration(Provider::Google)]);
+    assert_eq!(
+        google_only,
+        vec![(Provider::Google, true), (Provider::Microsoft, false)]
+    );
+    // The unconfigured provider refuses before any browser or listener.
+    assert!(matches!(
+        h.begin_connect(Provider::Microsoft),
+        Err(Error::Setup)
+    ));
+    assert!(!h.status().unwrap().connecting);
+    let (_, both) = configured(vec![
+        registration(Provider::Google),
+        registration(Provider::Microsoft),
+    ]);
+    assert_eq!(
+        both,
+        vec![(Provider::Google, true), (Provider::Microsoft, true)]
+    );
+    let value = serde_json::to_value(
+        configured(vec![registration(Provider::Microsoft)])
+            .0
+            .status()
+            .unwrap(),
+    )
+    .unwrap();
+    // Status says whether a provider is configured, never the client ID.
+    assert!(!value.to_string().contains("fictional-public-client"));
+}
 
 struct Held {
     entered: Mutex<Option<std::sync::mpsc::Sender<()>>>,

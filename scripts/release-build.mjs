@@ -13,6 +13,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  calendarSignInEnvironment,
+  describeReport,
+  readLocalCalendarFile,
+} from './calendar-signin-env.mjs';
 import { isMain } from './is-main.mjs';
 import {
   DEVELOPMENT_FEATURES,
@@ -196,8 +201,16 @@ if (isMain(import.meta.url)) {
   }
   // File times have coarser resolution than the clock on some volumes.
   const started = Date.now() - 2000;
+  // Public calendar client IDs (not secrets) from the environment or, for a
+  // developer build, the untracked .env.calendar. Unset leaves sign-in off.
+  const calendar = calendarSignInEnvironment(
+    process.env,
+    readLocalCalendarFile(REPOSITORY),
+  );
+  for (const line of describeReport(calendar.report))
+    console.log(`release-build: ${line}`);
   run('npm', ['run', 'tauri', '--', 'build', ...args], {
-    env: buildEnvironment(process.env, remaps),
+    env: buildEnvironment(calendar.env, remaps),
   });
 
   const { productName } = JSON.parse(
