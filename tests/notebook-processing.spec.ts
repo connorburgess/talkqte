@@ -59,7 +59,7 @@ test('unconfigured notebook stays useful with phrase cues, optional setup and a 
   await open(page, '?live');
   await expect(panel(page)).toContainText('No model connection');
   await expect(panel(page)).toContainText(
-    'No model cues: this build has no model connection.',
+    'No model cues yet: add an API key for your cue service in Settings → Providers & keys.',
   );
   await expect(review(page)).toHaveCount(0);
   await expect(stop(page)).toHaveCount(1);

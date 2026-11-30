@@ -4,7 +4,7 @@
 //! - Only the `main` notebook window can inspect or trigger updates.
 //! - Lab runs never check for or install updates.
 //! - Builds without a configured minisign public key report
-//!   `"Updates are not configured in this build"` without network calls.
+//!   `"Automatic updates are not set up for this copy of TalkQTE yet."` without network calls.
 //! - Active live sessions, microphone checks, application audio capture, and
 //!   voice dictation defer or refuse all update checks, offers, and installs.
 

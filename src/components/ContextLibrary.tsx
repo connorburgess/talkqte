@@ -551,7 +551,7 @@ export function ContextLibrary({
                           }
                         >
                           {selected.metadataOnly
-                            ? 'Delete local copy (not wired yet)'
+                            ? 'Delete local copy (not available yet)'
                             : 'Delete local copy…'}
                         </button>
                       )}
@@ -562,19 +562,18 @@ export function ContextLibrary({
                     <div className="ci-banner is-amber" role="status">
                       <p className="ci-banner-title">
                         {renderMetadataSummaryRead
-                          ? 'Metadata listing — summary read on request; transcript, summary edit, and delete controls unavailable in bounded host slice'
-                          : 'Metadata-only listing — body, summary edit, and delete controls unavailable in bounded host slice'}
+                          ? 'Summary available on request; the transcript, editing and deleting are not available yet'
+                          : 'Meeting details only; the full text, editing and deleting are not available yet'}
                       </p>
                       <p>
-                        <code>fireflies_catalog_list</code> returns provenance,
-                        timestamps, revisions, availability, and stored
-                        component kinds only (
+                        TalkQTE keeps where this meeting came from, its times,
+                        and which parts were imported (
                         {(selected.metadataComponentKinds ?? []).join(', ') ||
                           'none'}
                         ).{' '}
                         {renderMetadataSummaryRead
-                          ? 'The stored summary can be read on request below; transcript reads, local summary editing, per-item deletion, and session selection IPC are not wired in this slice.'
-                          : 'Full record body reads, local summary editing, per-item deletion, and session selection IPC are not wired in this slice.'}
+                          ? 'You can read the stored summary below. Reading the transcript, editing the summary, deleting this meeting and using it in a session are not available yet.'
+                          : 'Reading the full text, editing the summary, deleting this meeting and using it in a session are not available yet.'}
                       </p>
                     </div>
                   )}
@@ -809,7 +808,7 @@ export function ContextLibrary({
                             ? selected.metadataHasLocalSummary
                               ? renderMetadataSummaryRead
                                 ? `A local summary edit (local rev ${selected.entry.localSummaryRevision}) is stored on this computer. Its text is loaded only when you read it.`
-                                : `A local summary overlay (local rev ${selected.entry.localSummaryRevision}) is stored on disk; summary text is not loaded in the metadata-only host slice.`
+                                : `A local summary edit (local rev ${selected.entry.localSummaryRevision}) is stored on this computer, but this version cannot show its text yet.`
                               : (selected.metadataComponentKinds ?? []).some(
                                     (kind) =>
                                       kind === 'summary' ||
@@ -817,7 +816,7 @@ export function ContextLibrary({
                                   )
                                 ? renderMetadataSummaryRead
                                   ? 'A provider summary is stored. Its text is loaded only when you read it.'
-                                  : 'Provider summary metadata is present; summary text is not loaded in the metadata-only host slice.'
+                                  : 'A summary from the service is stored, but this version cannot show its text yet.'
                                 : 'No summary component is recorded in metadata for this entry.'
                             : selectedSummary.activeText ||
                               'No summary stored for this meeting yet.'}
@@ -846,7 +845,7 @@ export function ContextLibrary({
                             }}
                           >
                             {selected.metadataOnly
-                              ? 'Edit local summary (not wired yet)'
+                              ? 'Edit local summary (not available yet)'
                               : 'Edit local summary'}
                           </button>
                           {selectedSummary.activeKind === 'localEdited' && (
@@ -886,14 +885,14 @@ export function ContextLibrary({
                     {selected.metadataOnly ? (
                       <div className="ci-banner" role="status">
                         <p className="ci-banner-title">
-                          Record bodies not loaded in metadata-only host slice
+                          Full text is not available yet
                         </p>
                         <p>
                           {(selected.metadataComponentKinds ?? []).some(
                             (k) => k === 'transcript' || k === 'transcriptJson',
                           )
-                            ? 'A full transcript component is stored locally on disk, but transcript reads and transcript-grounded regeneration IPC are not wired yet.'
-                            : 'No transcript component is recorded in metadata for this entry, and regeneration IPC is not wired yet.'}
+                            ? 'A full transcript is stored on this computer, but this version cannot show it or write new notes from it yet.'
+                            : 'No transcript was imported for this meeting, and writing new notes from it is not available yet.'}
                         </p>
                       </div>
                     ) : !selectedRegen.eligible ? (

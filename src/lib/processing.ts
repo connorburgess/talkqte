@@ -249,7 +249,7 @@ export function sourceProblem(problem: string | null | undefined) {
     case 'notInSession':
       return 'This live session was started without an application, so its review does not cover one. Stop it, then start a session with the microphone and the application.';
     case 'unavailable':
-      return 'Application audio is unavailable. A session from an application needs live transcription, which this build or launch does not have.';
+      return 'Application audio is unavailable: it needs live transcription. Add a Deepgram or ElevenLabs key in Settings → Providers & keys, then start again.';
     default:
       return 'Application audio did not start. Try again.';
   }

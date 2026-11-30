@@ -230,7 +230,7 @@ test('Settings Updates recovers from check and download errors and handles uncon
   // Unconfigured build message.
   const unconfigured = await openUpdates(page, { configured: false });
   await expect(unconfigured).toContainText(
-    'Updates are not configured in this build',
+    'Automatic updates are not set up for this copy of TalkQTE yet. To get a newer version, install the new app over this one.',
   );
   await expect(
     unconfigured.getByRole('button', { name: 'Check for updates' }),

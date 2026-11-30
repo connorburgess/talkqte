@@ -130,7 +130,8 @@ export function UpdateSettings() {
 
         {!status.labRun && !status.configured && (
           <p className="small muted" role="status">
-            Updates are not configured in this build
+            Automatic updates are not set up for this copy of TalkQTE yet. To
+            get a newer version, install the new app over this one.
           </p>
         )}
 

@@ -74,7 +74,7 @@ test('a copy that cannot be a login item says so', async ({ page }) => {
     section.getByRole('checkbox', { name: 'Open at login' }),
   ).toBeDisabled();
   await expect(section.getByRole('status')).toHaveText(
-    'Open at login is not available for this copy of TalkQTE.',
+    'macOS will not add this copy of TalkQTE to your login items. If TalkQTE is not in your Applications folder, move it there, open it from there and try again.',
   );
 });
 

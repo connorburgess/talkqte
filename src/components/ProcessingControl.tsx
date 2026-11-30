@@ -615,7 +615,10 @@ export function ProcessingControl({
           </p>
         ))}
       {!snapshot?.processor && snapshot && !snapshot.issue && (
-        <p>No model cues: this build has no model connection.</p>
+        <p>
+          No model cues yet: add an API key for your cue service in Settings →
+          Providers &amp; keys.
+        </p>
       )}
       {status?.failed && (
         <p className="processing-message">

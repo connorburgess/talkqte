@@ -47,10 +47,10 @@ test('Settings -> Integrations preserves Granola disabled, distinguishes saved k
 
   // Granola stays strictly unactivated even while Fireflies native host is wired
   const granolaCard = page.locator('article[data-provider="granola"]');
-  await expect(granolaCard).toContainText(
-    'Granola continual sync is not activated yet',
+  await expect(granolaCard).toContainText('Granola sync is not available yet');
+  await expect(granolaCard).not.toContainText(
+    'What you can do with imported meetings',
   );
-  await expect(granolaCard).not.toContainText('Bounded host slice');
   await expect(
     granolaCard.getByRole('switch', {
       name: /Opt-in continual local archive sync \(Granola\)/i,
@@ -106,7 +106,7 @@ test('Settings -> Integrations preserves Granola disabled, distinguishes saved k
   // Delete local archive stays visibly disabled in bounded 7-command slice
   await expect(
     firefliesCard.getByRole('button', {
-      name: 'Delete local Fireflies archive (not wired yet)',
+      name: 'Delete local Fireflies archive (not available yet)',
     }),
   ).toBeDisabled();
 
@@ -132,7 +132,7 @@ test('non-macOS platform shows credential store unavailable before network witho
 
   const firefliesCard = page.locator('article[data-provider="fireflies"]');
   await expect(firefliesCard).toContainText(
-    'Credential storage unavailable on this platform',
+    'Key storage is not available on this platform yet',
   );
   await expect(firefliesCard.getByLabel('Fireflies API key')).toHaveCount(0);
 });
@@ -178,10 +178,12 @@ test('Prior context link opens Meetings -> Imported context with snapshot pagina
     page.getByText('No summary stored for this meeting yet.'),
   ).toHaveCount(0);
   await expect(
-    page.getByRole('button', { name: 'Edit local summary (not wired yet)' }),
+    page.getByRole('button', {
+      name: 'Edit local summary (not available yet)',
+    }),
   ).toBeDisabled();
   await expect(
-    page.getByRole('button', { name: 'Delete local copy (not wired yet)' }),
+    page.getByRole('button', { name: 'Delete local copy (not available yet)' }),
   ).toBeDisabled();
   await expect(
     page.getByRole('button', { name: 'Add to session Prior context' }),
