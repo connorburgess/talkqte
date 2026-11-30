@@ -973,6 +973,7 @@ mod tests {
                 session,
                 LineOrigin::Microphone,
                 crate::engine::Segment {
+                    end_ms: None,
                     id: "mic-1".into(),
                     at_ms: 1_200,
                     speaker: "Speaker".into(),
@@ -1010,6 +1011,7 @@ mod tests {
             session,
             LineOrigin::Application,
             crate::engine::Segment {
+                end_ms: None,
                 id: "s0".into(),
                 at_ms: 1_000,
                 speaker: "Speaker".into(),
@@ -1022,6 +1024,7 @@ mod tests {
             session,
             LineOrigin::Application,
             crate::engine::Segment {
+                end_ms: None,
                 id: "s1".into(),
                 at_ms: 2_000,
                 speaker: "Speaker".into(),
@@ -1034,6 +1037,7 @@ mod tests {
             session,
             LineOrigin::Application,
             crate::engine::Segment {
+                end_ms: None,
                 id: "s-none".into(),
                 at_ms: 3_000,
                 speaker: "Speaker".into(),
@@ -1099,6 +1103,7 @@ mod tests {
                     session,
                     LineOrigin::Microphone,
                     crate::engine::Segment {
+                        end_ms: None,
                         id: "mic-fallback".into(),
                         at_ms: 400,
                         speaker: "Speaker".into(),

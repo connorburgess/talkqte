@@ -1749,6 +1749,7 @@ mod tests {
                 .ingest(
                     self.engine.session(),
                     Segment {
+                        end_ms: None,
                         id: format!("line-{}", self.next_line),
                         at_ms: self.engine.state.elapsed_ms,
                         speaker: "Maya".into(),
@@ -1767,6 +1768,7 @@ mod tests {
                 .ingest(
                     self.engine.session(),
                     Segment {
+                        end_ms: None,
                         id: format!("line-{}", self.next_line),
                         at_ms,
                         speaker: "Speaker".into(),

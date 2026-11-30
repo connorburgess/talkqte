@@ -643,6 +643,7 @@ mod tests {
         e.ingest(
             e.session(),
             Segment {
+                end_ms: None,
                 id: format!("line-{}", e.state.elapsed_ms),
                 at_ms: e.state.elapsed_ms,
                 speaker: "PRIVATE_SPEAKER_SENTINEL".into(),

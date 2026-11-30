@@ -178,6 +178,7 @@ mod tests {
             .ingest(
                 runtime.engine.session(),
                 Segment {
+                    end_ms: None,
                     id: format!("line-{}", runtime.engine.state.elapsed_ms),
                     at_ms: runtime.engine.state.elapsed_ms,
                     speaker: "Maya".into(),

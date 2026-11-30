@@ -605,6 +605,7 @@ mod tests {
             .ingest(
                 session,
                 engine::Segment {
+                    end_ms: None,
                     id: "drained".into(),
                     at_ms: 10,
                     speaker: "Maya".into(),
@@ -732,6 +733,7 @@ mod tests {
         let mut ended = engine::Engine::live();
         ended.start().unwrap();
         ended.state.transcript.push(engine::Segment {
+            end_ms: None,
             id: "t-1".into(),
             at_ms: 1_000,
             speaker: "Speaker".into(),

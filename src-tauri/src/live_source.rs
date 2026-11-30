@@ -705,6 +705,7 @@ mod tests {
     #[test]
     fn the_source_sink_takes_lines_only_from_the_attached_source_of_a_running_session() {
         let line = |id: &str, at_ms| crate::engine::Segment {
+            end_ms: None,
             id: id.into(),
             at_ms,
             speaker: "Speaker 1".into(),
@@ -779,6 +780,7 @@ mod tests {
     #[test]
     fn the_microphone_and_an_application_each_keep_their_own_line_order() {
         let line = |id: &str, at_ms| crate::engine::Segment {
+            end_ms: None,
             id: id.into(),
             at_ms,
             speaker: "Speaker 1".into(),
@@ -840,6 +842,7 @@ mod tests {
     #[test]
     fn both_sources_label_their_lines_drop_echoes_and_say_when_the_application_stops() {
         let line = |id: &str, at_ms, text: &str| crate::engine::Segment {
+            end_ms: None,
             id: id.into(),
             at_ms,
             speaker: "Speaker".into(),
@@ -1050,6 +1053,7 @@ mod tests {
                 session,
                 &impostor.control,
                 crate::engine::Segment {
+                    end_ms: None,
                     id: "x1".into(),
                     at_ms: 0,
                     speaker: "Speaker".into(),

@@ -101,6 +101,7 @@ impl Live {
             .ingest(
                 session,
                 Segment {
+                    end_ms: None,
                     id: id.clone(),
                     at_ms: said_ms,
                     speaker: "Speaker".into(),
@@ -765,6 +766,7 @@ fn heard_call(minutes: u64, fragments: bool, pooled_guard: bool) -> CallRun {
                 session,
                 line.origin,
                 Segment {
+                    end_ms: None,
                     id: id.clone(),
                     at_ms: line.at_ms,
                     speaker: "Speaker".into(),

@@ -1,5 +1,6 @@
 use super::*;
-use crate::speaker_name_suggestions::Proposal;
+use crate::speaker_name_suggestions::call_app::{self, SpeakingInterval, TimedLine};
+use crate::speaker_name_suggestions::{Proposal, Source};
 
 impl Engine {
     pub fn speaker_name_proposals(&self, session: &str) -> Result<Vec<Proposal>, String> {
@@ -65,6 +66,11 @@ impl Engine {
             if proposal.conflicted {
                 return Err("Different names appear for this speaker. Rename manually.".into());
             }
+            if !proposal.shared_with.is_empty() {
+                return Err(
+                    "The call showed one name for several speakers. Rename manually.".into(),
+                );
+            }
             // This path also consumes the proposal and advances its decision
             // epoch. No window between validation and rename under Engine lock.
             self.rename_session_speaker(session, proposal.speaker_id, &proposal.name)?;
@@ -73,6 +79,57 @@ impl Engine {
             self.changed();
         }
         Ok(())
+    }
+
+    /// Takes speaking intervals a call-app reader observed and offers names
+    /// from them through the same confirmation as an introduction. Does
+    /// nothing unless `enabled` (the person's `Settings::meet_speaker_names`,
+    /// off by default) and a live session is running. No reader calls this
+    /// yet. A line uses the end time its transcription provider reported;
+    /// a line without one counts until the next remote line starts. Returns
+    /// whether the offers changed.
+    pub fn observe_call_app_speaking(
+        &mut self,
+        enabled: bool,
+        intervals: Vec<SpeakingInterval>,
+    ) -> bool {
+        if !enabled
+            || !self.state.live
+            || self.state.status != Status::Running
+            || self.live_stopping
+        {
+            return false;
+        }
+        self.speaker_suggestions.call_app.extend(intervals);
+        let lines: Vec<TimedLine> = self
+            .state
+            .transcript
+            .iter()
+            .map(|line| TimedLine {
+                id: &line.id,
+                start_ms: line.at_ms,
+                end_ms: line.end_ms,
+                speaker_id: line.speaker_id,
+            })
+            .collect();
+        let found = call_app::findings(self.speaker_suggestions.call_app.items(), &lines);
+        let before = self.speaker_suggestions.revision;
+        let transcript = &self.state.transcript;
+        self.speaker_suggestions.apply_call_app(found, |id| {
+            transcript
+                .iter()
+                .find(|line| line.id == id)
+                .map(|line| Source {
+                    id: line.id.clone(),
+                    at_ms: line.at_ms,
+                    text: line.text.clone(),
+                })
+        });
+        let changed = self.speaker_suggestions.revision != before;
+        if changed {
+            self.changed();
+        }
+        changed
     }
 }
 
@@ -94,6 +151,7 @@ mod tests {
             e.session(),
             origin,
             Segment {
+                end_ms: None,
                 id: id.into(),
                 at_ms: 1_000,
                 speaker: "Speaker".into(),
@@ -281,5 +339,195 @@ mod tests {
         );
         assert!(pending(&e).is_empty());
         assert!(e.respond_speaker_name(&session, &p.id, true).is_err());
+    }
+
+    // Google Meet evidence. Names, lines and tiles are fictional.
+
+    fn remote(e: &mut Engine, id: &str, speaker: u32, at_ms: u64, text: &str) {
+        let behind = at_ms.saturating_sub(e.state.elapsed_ms);
+        e.advance(behind);
+        e.ingest_from(
+            e.session(),
+            LineOrigin::Application,
+            Segment {
+                end_ms: None,
+                id: id.into(),
+                at_ms,
+                speaker: "Speaker".into(),
+                speaker_id: Some(speaker),
+                text: text.into(),
+            },
+        )
+        .unwrap();
+    }
+    fn meet(participant: &str, name: &str, start_ms: u64, end_ms: u64) -> SpeakingInterval {
+        SpeakingInterval {
+            participant: participant.into(),
+            name: name.into(),
+            start_ms,
+            end_ms,
+            own_tile: false,
+            presentation: false,
+        }
+    }
+    /// Four lines from `speaker`, three seconds apart, from `from`.
+    fn talks(e: &mut Engine, prefix: &str, speaker: u32, from: u64) {
+        for n in 0..4u64 {
+            remote(
+                e,
+                &format!("{prefix}{n}"),
+                speaker,
+                from + n * 3_000,
+                "A fictional update about the garden rota.",
+            );
+        }
+    }
+
+    #[test]
+    fn meet_evidence_does_nothing_until_enabled_then_offers_and_confirms() {
+        let mut e = live();
+        talks(&mut e, "ada", 0, 10_000);
+        let ada = || vec![meet("tile-ada", "Ada Park", 10_000, 22_000)];
+        assert!(!crate::settings::Settings::default().meet_speaker_names);
+        assert!(!e.observe_call_app_speaking(false, ada()));
+        assert!(pending(&e).is_empty());
+        assert!(e.speaker_suggestions.call_app.items().is_empty());
+
+        assert!(e.observe_call_app_speaking(true, ada()));
+        let p = pending(&e).remove(0);
+        assert_eq!((p.speaker_id, p.name.as_str()), (0, "Ada Park"));
+        assert_eq!(
+            p.evidence,
+            crate::speaker_name_suggestions::Evidence::CallApp
+        );
+        let cited: Vec<_> = p.sources.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(cited, ["ada0", "ada1", "ada2"]);
+        // Nothing is renamed until the person confirms.
+        assert!(e.state.transcript.iter().all(|l| l.speaker == "Speaker 1"));
+        // Repeating the same evidence changes nothing.
+        assert!(!e.observe_call_app_speaking(true, ada()));
+
+        let session = e.state.session.clone();
+        e.respond_speaker_name(&session, &p.id, true).unwrap();
+        assert!(e.state.transcript.iter().all(|l| l.speaker == "Ada Park"));
+        assert!(e.state.user_name.is_none());
+        // After confirmation a renamed tile is ignored.
+        assert!(
+            !e.observe_call_app_speaking(true, vec![meet("tile-ada", "Guest 7", 22_000, 40_000)])
+        );
+        assert!(pending(&e).is_empty());
+        assert!(e.state.transcript.iter().all(|l| l.speaker == "Ada Park"));
+    }
+
+    #[test]
+    fn a_room_tile_for_two_speakers_cannot_be_accepted() {
+        let mut e = live();
+        talks(&mut e, "r", 1, 10_000);
+        talks(&mut e, "q", 2, 30_000);
+        e.observe_call_app_speaking(true, vec![meet("tile-room", "Room 4B", 10_000, 45_000)]);
+        let offers = pending(&e);
+        assert_eq!(offers.len(), 2);
+        assert_eq!(offers[0].shared_with, [2]);
+        assert_eq!(offers[1].shared_with, [1]);
+        let session = e.state.session.clone();
+        assert!(e
+            .respond_speaker_name(&session, &offers[0].id, true)
+            .is_err());
+        assert!(e.state.transcript.iter().all(|l| l.speaker != "Room 4B"));
+        // Dismissing one leaves the other for the person to handle.
+        e.respond_speaker_name(&session, &offers[0].id, false)
+            .unwrap();
+        assert_eq!(pending(&e).len(), 1);
+    }
+
+    #[test]
+    fn meet_and_an_introduction_that_disagree_conflict() {
+        let mut e = live();
+        remote(&mut e, "intro", 0, 10_000, "My name is River.");
+        talks(&mut e, "ada", 0, 13_000);
+        e.observe_call_app_speaking(true, vec![meet("tile-ada", "Ada Park", 10_000, 25_000)]);
+        let p = pending(&e).remove(0);
+        assert!(p.conflicted);
+        assert_eq!(p.sources.len(), 2);
+        let session = e.state.session.clone();
+        assert!(e.respond_speaker_name(&session, &p.id, true).is_err());
+    }
+
+    #[test]
+    fn a_tile_renamed_before_confirmation_conflicts() {
+        let mut e = live();
+        talks(&mut e, "ada", 0, 10_000);
+        e.observe_call_app_speaking(true, vec![meet("tile-ada", "Guest 7", 10_000, 22_000)]);
+        assert_eq!(pending(&e)[0].name, "Guest 7");
+        talks(&mut e, "more", 0, 22_000);
+        assert!(
+            e.observe_call_app_speaking(true, vec![meet("tile-ada", "Ada Park", 22_000, 34_000)])
+        );
+        assert!(pending(&e)[0].conflicted);
+    }
+
+    #[test]
+    fn provider_end_times_let_the_newest_line_count_and_stay_private() {
+        let mut e = live();
+        for n in 0..3u64 {
+            let at_ms = 10_000 + n * 4_000;
+            e.advance(at_ms.saturating_sub(e.state.elapsed_ms));
+            e.ingest_from(
+                e.session(),
+                LineOrigin::Application,
+                Segment {
+                    end_ms: Some(at_ms + 3_000),
+                    id: format!("ada{n}"),
+                    at_ms,
+                    speaker: "Speaker".into(),
+                    speaker_id: Some(0),
+                    text: "A fictional update about the garden rota.".into(),
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(e.state.transcript[2].end_ms, Some(21_000));
+        // With ends from the provider, all three lines count at once; without
+        // them the newest would wait and two lines would not be enough.
+        assert!(
+            e.observe_call_app_speaking(true, vec![meet("tile-ada", "Ada Park", 10_000, 22_000)])
+        );
+        assert_eq!(pending(&e)[0].sources.len(), 3);
+        // The end time never leaves memory.
+        let line = serde_json::to_value(&e.state.transcript[0]).unwrap();
+        assert!(line.get("endMs").is_none() && line.get("end_ms").is_none());
+        let snapshot = serde_json::to_value(&e.state).unwrap();
+        assert!(snapshot["transcript"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|line| line.get("endMs").is_none()));
+    }
+
+    #[test]
+    fn manual_name_dismissal_and_stop_win_over_meet_evidence() {
+        for boundary in ["manual", "dismiss", "stop"] {
+            let mut e = live();
+            talks(&mut e, "ada", 0, 10_000);
+            let ada = || vec![meet("tile-ada", "Ada Park", 10_000, 22_000)];
+            e.observe_call_app_speaking(true, ada());
+            let p = pending(&e).remove(0);
+            let session = e.state.session.clone();
+            match boundary {
+                "manual" => e.rename_speaker(0, "Avery").unwrap(),
+                "dismiss" => e.respond_speaker_name(&session, &p.id, false).unwrap(),
+                "stop" => e.begin_live_stop(),
+                _ => unreachable!(),
+            }
+            assert!(!e.observe_call_app_speaking(true, ada()), "{boundary}");
+            assert!(pending(&e).is_empty(), "{boundary}");
+            assert!(
+                e.respond_speaker_name(&session, &p.id, true).is_err(),
+                "{boundary}"
+            );
+            if boundary == "stop" {
+                assert!(e.speaker_suggestions.call_app.items().is_empty());
+            }
+        }
     }
 }
