@@ -2773,3 +2773,13 @@ svg {
 .transcript-speaker-chip strong {
   overflow-wrap: anywhere;
 }
+
+/* Settings → Permissions: the result of Check permissions. */
+.permission-check-list {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+}
