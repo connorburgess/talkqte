@@ -5,6 +5,7 @@ import {
   openKeptMeeting,
   type KeptMeeting,
 } from '../lib/meetingHistory';
+import { NotesMarkdown } from './NotesMarkdown';
 import './saved-meeting-notes.css';
 
 /** Keyed only by saved ID: metadata revisions must never discard an editor draft. */
@@ -13,8 +14,14 @@ export function SavedMeetingNotes({
   onUpdate,
   sourceGeneration,
   isCurrentSource,
+  canCite,
+  onCite,
 }: {
   meeting: KeptMeeting;
+  /** Whether the saved transcript has a line at this time ("0:09"). */
+  canCite?: (time: string) => boolean;
+  /** Shows the saved transcript line at this time. */
+  onCite?: (time: string) => void;
   sourceGeneration: number;
   isCurrentSource: (generation: number) => boolean;
   onUpdate: (meeting: KeptMeeting, saved: boolean, generation: number) => void;
@@ -228,7 +235,13 @@ export function SavedMeetingNotes({
               <p className="history-help">Showing your local edit.</p>
             )
           )}
-          <pre className="history-text">{effective}</pre>
+          <NotesMarkdown
+            markdown={effective}
+            className="history-text"
+            sectionTitle="Meeting notes"
+            canCite={canCite}
+            onCite={onCite}
+          />
           <div className="saved-notes-actions">
             <button
               type="button"
@@ -341,10 +354,13 @@ export function SavedMeetingNotes({
           </p>
           <div className="saved-notes-latest-preview">
             <p className="saved-notes-latest-label">Latest saved notes</p>
-            <pre className="history-text">
-              {effective ||
-                'No kept meeting notes are available in this revision.'}
-            </pre>
+            {effective ? (
+              <NotesMarkdown markdown={effective} className="history-text" />
+            ) : (
+              <p className="history-text">
+                No kept meeting notes are available in this revision.
+              </p>
+            )}
           </div>
           <div className="saved-notes-actions">
             <button
@@ -389,7 +405,10 @@ export function SavedMeetingNotes({
         (editing || meeting.meetingNotesEdit !== undefined) && (
           <details className="saved-notes-disclosure">
             <summary>Original kept notes</summary>
-            <pre className="history-text">{meeting.meetingNotes}</pre>
+            <NotesMarkdown
+              markdown={meeting.meetingNotes}
+              className="history-text"
+            />
           </details>
         )}
       {!editing && meeting.meetingNotesGeneration && (

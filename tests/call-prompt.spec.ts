@@ -45,7 +45,7 @@ test('the companion offers a compact 1-click Start for the call app', async ({
   }
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByRole('button', { name: 'Not for Fictional Call' }).click();
-  await page.getByRole('button', { name: 'Off' }).click();
+  await page.getByRole('button', { name: 'Turn off offers' }).click();
   await page.getByRole('button', { name: 'Not now' }).click();
   expect(await answers(page)).toEqual([
     { id: 7, answer: 'start' },
@@ -77,7 +77,9 @@ test('a browser is named simply, an unknown app asks Start listening?, and large
   );
   await expect(page.getByRole('status')).toHaveText('Start listening?');
   await expect(page.getByRole('button', { name: /^Not for/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Off' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Turn off offers' }),
+  ).toBeVisible();
 
   await page.setViewportSize({ width: 320, height: 204 });
   await page.evaluate(() => window.liveTest.setQuestionSize('large'));

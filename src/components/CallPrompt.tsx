@@ -96,10 +96,10 @@ export function CallPrompt({
         <button
           className="call-prompt-quiet call-prompt-off"
           disabled={busy}
-          title="Turn off call-starting offers"
+          title="Turn off call-starting offers for every app"
           onClick={() => onAnswer('dontAskAgain')}
         >
-          Off
+          Turn off offers
         </button>
       </div>
     </section>
