@@ -43,6 +43,8 @@ export interface CheckItem {
   owner?: string;
   due?: string;
   sources: CitedLine[];
+  /** Cut at a sentence end to fit the length limit; marked in the notes. */
+  shortened?: boolean;
 }
 
 export interface MeetingNotesDraft {
@@ -52,6 +54,9 @@ export interface MeetingNotesDraft {
   spentMicroUsd?: number | null;
   providerName?: string;
   customModel?: boolean;
+  /** In plain words, items the checks left out or shortened; absent when
+   * every item passed as written. */
+  notice?: string;
 }
 
 export interface MeetingNotesResult {

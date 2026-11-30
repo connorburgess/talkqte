@@ -128,6 +128,8 @@
     "allow-cancel-model-download",
     "allow-remove-model",
     "allow-start-live-session",
+    "allow-resume-live-session",
+    "allow-answer-recovery",
     "allow-stop-live-session",
     "allow-call-prompt-settings",
     "allow-set-call-prompt",

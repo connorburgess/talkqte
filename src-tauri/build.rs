@@ -71,6 +71,7 @@ fn main() {
             "respond_to_end_prompt",
             "keep_meeting_in_history",
             "update_kept_session_meeting",
+            "answer_recovery",
             "kept_meetings",
             "open_kept_meeting",
             "rename_kept_meeting",
@@ -174,6 +175,7 @@ fn main() {
             "download_and_install_update",
             "start_live_session",
             "stop_live_session",
+            "resume_live_session",
         ])),
     ))
     .expect("Tauri build configuration failed");
