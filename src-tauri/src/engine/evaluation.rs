@@ -5,6 +5,7 @@ use crate::cue_evaluator::{Action, Decision, Failure, Provenance, Request, Sourc
 
 mod outcomes;
 pub use outcomes::CueOutcomes;
+mod conflict_wording;
 mod permission;
 mod projection;
 mod question_repeat;
@@ -1228,6 +1229,12 @@ impl Engine {
                     Some("spoken_question")
                 } else if cites_only_an_earlier_cues_lines(request, &cited) {
                     Some("repeat_sources")
+                } else if request.session_mode() == crate::cue_evaluator::SessionMode::Meeting
+                    && conflict_wording::conflict_wording(&question)
+                {
+                    // Meeting mode only: the blind judgements behind this had
+                    // no interview sessions, so interview cues are unchanged.
+                    Some("conflict_wording")
                 } else {
                     None
                 };
@@ -1351,6 +1358,8 @@ impl Engine {
     /// cue text: `slot`, `asked` (it cites a line that raised "Asked you"),
     /// `spoken_question` (a copied question without new cited speech),
     /// `repeat_sources` (every cited line was cited by one earlier cue),
+    /// `conflict_wording` (in meeting mode, the cue words a conflict as
+    /// "conflict", "versus", "which is it", "or not", "but now" and the like),
     /// `expired_source`, `cooldown`, `focus`, `repeat`, `stale` when no
     /// cited line was fresh speech, or `stale_request` when the context
     /// changed while the model answered (new speech, the cue on screen,

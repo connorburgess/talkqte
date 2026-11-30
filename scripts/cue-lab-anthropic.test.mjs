@@ -377,6 +377,16 @@ test('fictional usefulness cases use the real live policy without adding identit
       c.decision.cue === null || c.decision.cue.split(/\s+/).length <= 10,
       c.id,
     );
+    // The engine's conflict-wording guard (engine/evaluation/conflict_wording.rs),
+    // pinned here as the pattern the blind judgements were measured with.
+    const conflictWording =
+      /\b(conflict|conflicts|versus|vs\.?|which is it|which is right|which is correct|which date|or not|but now|now says)\b/i;
+    if (c.decision.action === 'show')
+      assert.equal(
+        conflictWording.test(c.decision.cue),
+        c.dropped === 'conflict_wording',
+        c.id,
+      );
     // Meeting cases: no interview paragraph, no interview framing.
     assert.equal(policy.includes('Earlier: <detail>'), false, c.id);
     assert.equal(/^(Earlier|Note):/.test(c.decision.cue ?? ''), false, c.id);

@@ -148,7 +148,7 @@ fn whole_word_ends<'a>(
     })
 }
 
-fn any_whole_word(text: &[u8], phrases: &[&str]) -> bool {
+pub(super) fn any_whole_word(text: &[u8], phrases: &[&str]) -> bool {
     phrases
         .iter()
         .any(|phrase| whole_word_ends(text, phrase).next().is_some())
