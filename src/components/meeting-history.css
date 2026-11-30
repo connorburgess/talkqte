@@ -100,6 +100,57 @@
   border: 1px solid var(--danger);
   border-radius: var(--radius-control);
 }
+.history-confirm:focus,
+.history [role='alert']:focus,
+.history-page-head h1:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.history-load-error {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  background: var(--danger-surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-panel);
+  color: var(--danger);
+  font-size: 14px;
+}
+.history-load-error p {
+  margin: 0;
+}
+.history-diagnostics-disclosure {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--band);
+  padding: 8px var(--space-16);
+}
+.history-diagnostics-disclosure[open] {
+  display: grid;
+  gap: var(--space-8);
+  padding-bottom: var(--space-16);
+}
+.history-diagnostics-disclosure > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 11px 0;
+  line-height: 1.5;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.history-diagnostics-disclosure > summary:hover {
+  color: var(--ink);
+}
+.history-diagnostics-disclosure > summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.history-diagnostics-disclosure .session-cue-outcomes {
+  margin-top: var(--space-8);
+}
 /* The shared secondary button, in the danger colour, for Delete. */
 .secondary-button.history-danger {
   border-color: var(--danger);
@@ -599,6 +650,14 @@
   }
 }
 @media (max-width: 520px) {
+  .history-detail-bar {
+    gap: var(--space-8);
+  }
+  .history-detail-bar .secondary-button {
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
   .history-row {
     display: flex;
     flex-direction: column;

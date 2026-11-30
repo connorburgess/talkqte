@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Meetings Saved-Content Recovery &amp; Keyboard UX · TalkQTE Direction C
+    </title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      p,
+      pre,
+      dl,
+      dd {
+        margin: 0;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: var(--space-24);
+        display: grid;
+        gap: var(--space-24);
+      }
+
+      .spec-header,
+      .sheet {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .spec-header-top,
+      .sheet-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8) var(--space-12);
+      }
+
+      .spec-header h1 {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.22;
+      }
+
+      .spec-header a {
+        color: var(--accent-ink);
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+      }
+
+      .spec-copy {
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 78ch;
+      }
+
+      .sheet h2 {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .sheet h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .chip.is-amber {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+        color: var(--accent-ink);
+      }
+
+      .chip.is-danger {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: var(--space-12);
+      }
+
+      .card {
+        display: grid;
+        align-content: start;
+        gap: var(--space-12);
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .conflict-box {
+        display: grid;
+        align-content: start;
+        gap: 10px;
+        padding: 12px 14px;
+        border: 1px solid var(--accent-ink);
+        border-radius: var(--radius-control);
+        background: var(--cue-asked-surface);
+      }
+
+      .conflict-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--accent-ink);
+      }
+
+      .latest-preview {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .mono-label {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .danger-box {
+        display: grid;
+        align-content: start;
+        gap: 10px;
+        padding: 12px 14px;
+        border: 1px solid var(--danger);
+        border-radius: var(--radius-control);
+        background: var(--danger-surface);
+        color: var(--danger);
+        font-size: 13.5px;
+      }
+
+      .disclosure {
+        padding: 8px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+      }
+
+      .disclosure[open] {
+        display: grid;
+        gap: 8px;
+        padding-bottom: 14px;
+      }
+
+      .disclosure summary {
+        min-height: 44px;
+        padding: 11px 0;
+        line-height: 1.5;
+        cursor: pointer;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .btn {
+        min-height: 44px;
+        padding: 6px 14px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 13.5px;
+        font-weight: 500;
+      }
+
+      .btn.is-primary {
+        border-color: var(--btn-primary-bg);
+        background: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
+        font-weight: 600;
+      }
+
+      .btn.is-danger {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+
+      .review-meta {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        font-size: 13px;
+      }
+
+      .review-meta > div {
+        display: grid;
+        grid-template-columns: 120px minmax(0, 1fr);
+        gap: 4px 12px;
+      }
+
+      .review-meta dt {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      pre {
+        font-family: var(--font);
+        font-size: 14px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+      }
+
+      @media (max-width: 600px) {
+        .wrap {
+          padding: var(--space-12);
+        }
+        .spec-header,
+        .sheet {
+          padding: var(--space-16);
+        }
+        .review-meta > div {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="spec-header">
+        <div class="spec-header-top">
+          <h1>Meetings Saved-Content Recovery &amp; Keyboard UX</h1>
+          <a href="index.html">Back to Direction C specimen index</a>
+        </div>
+        <p class="spec-copy">
+          Direction C specimen for saved meeting reading hierarchy, dirty-draft
+          conflict reconciliation, save and delete failure recovery, list-load
+          retry, and tucked developer diagnostics. All data shown is fictional.
+        </p>
+      </header>
+
+      <section class="sheet" aria-labelledby="spec-hierarchy">
+        <div class="sheet-head">
+          <h2 id="spec-hierarchy">
+            1. Reading-first hierarchy &amp; collapsed developer diagnostics
+          </h2>
+          <span class="chip">User-facing flow</span>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Meeting notes (shown ahead of Regenerate)</h3>
+            <p class="spec-copy">
+              Reviewed regeneration · Anthropic. Edited after generation; edits
+              are not citation-validated.
+            </p>
+            <pre>
+- Legal review takes two business days.
+- Priya owns the launch checklist draft by Wednesday.</pre>
+            <div class="actions">
+              <button type="button" class="btn">Edit meeting notes</button>
+              <button type="button" class="btn">Revert edit…</button>
+            </div>
+            <details class="disclosure">
+              <summary>Note details</summary>
+              <dl class="review-meta">
+                <div>
+                  <dt>Provider</dt>
+                  <dd>Anthropic</dd>
+                </div>
+                <div>
+                  <dt>Model</dt>
+                  <dd>claude-sonnet-4-5</dd>
+                </div>
+                <div>
+                  <dt>Source revision</dt>
+                  <dd>1</dd>
+                </div>
+              </dl>
+            </details>
+          </article>
+
+          <article class="card">
+            <h3>Tucked diagnostics &amp; structured regeneration review</h3>
+            <p class="spec-copy">
+              Session cue telemetry sits collapsed below Transcript instead of
+              interrupting the middle of a saved meeting.
+            </p>
+            <details class="disclosure">
+              <summary>Cue diagnostics</summary>
+              <p class="spec-copy">
+                The engine accepted model cues for display. Outcome details
+                apply only to this saved meeting.
+              </p>
+            </details>
+            <dl class="review-meta">
+              <div>
+                <dt>Destination</dt>
+                <dd>Anthropic · fictional-model (api.anthropic.com)</dd>
+              </div>
+              <div>
+                <dt>Request size</dt>
+                <dd>4 kB</dd>
+              </div>
+              <div>
+                <dt>Estimated cost</dt>
+                <dd>Likely $0.0020; worst case $0.0120</dd>
+              </div>
+              <div>
+                <dt>Run allowance</dt>
+                <dd>0 of 2 sent attempts used ($0.0000 reserved of $1)</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="spec-conflict">
+        <div class="sheet-head">
+          <h2 id="spec-conflict">
+            2. Dirty-draft conflict &amp; save failure with Copy draft recovery
+          </h2>
+          <span class="chip is-amber">Draft preserved</span>
+        </div>
+        <div class="grid-2">
+          <div class="danger-box" role="alert">
+            <p>
+              Fictional disk error: could not write file. Your draft has not
+              been discarded. Copy it before reopening the meeting.
+            </p>
+            <div class="actions">
+              <button type="button" class="btn">Copy draft</button>
+            </div>
+          </div>
+
+          <div class="conflict-box">
+            <p class="conflict-title">
+              This meeting changed. Your draft is kept. Review the latest saved
+              notes before saving.
+            </p>
+            <div class="latest-preview">
+              <span class="mono-label">Latest saved notes</span>
+              <pre>
+- Legal review takes two business days.
+- Priya owns the launch checklist draft by Wednesday.</pre>
+            </div>
+            <div class="actions">
+              <button type="button" class="btn is-primary">
+                Use latest revision, keep draft
+              </button>
+              <button type="button" class="btn">
+                Use saved notes and close editor
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="spec-delete">
+        <div class="sheet-head">
+          <h2 id="spec-delete">
+            3. Delete failure retry &amp; list-load failure recovery
+          </h2>
+          <span class="chip is-danger">Recoverable errors</span>
+        </div>
+        <div class="grid-2">
+          <div class="danger-box">
+            <p>Fictional permission error: file is busy.</p>
+            <p>
+              Delete “Northwind Q4 launch readiness” from this Mac? This cannot
+              be undone.
+            </p>
+            <div class="actions">
+              <button type="button" class="btn is-danger">Retry delete</button>
+              <button type="button" class="btn">Cancel</button>
+            </div>
+          </div>
+
+          <div class="danger-box">
+            <p>Meetings could not be read. Fictional storage read timeout.</p>
+            <div class="actions">
+              <button type="button" class="btn">Try again</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

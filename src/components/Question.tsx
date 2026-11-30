@@ -404,7 +404,9 @@ export function Question({
           {cue.sources?.length ? (
             <>
               {!compact && hasPriorNotes(cue.sources) && (
-                <p>Prior notes are not from this conversation.</p>
+                <p className="cue-source-note">
+                  Prior notes are not from this conversation.
+                </p>
               )}
               <Sources
                 sources={cue.sources}
@@ -412,7 +414,7 @@ export function Question({
                 first={compact}
               />
               {!compact && cue.aboutFocus && (
-                <p>
+                <p className="cue-source-note">
                   This suggestion cites speech with words from your focus list.
                 </p>
               )}

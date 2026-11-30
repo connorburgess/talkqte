@@ -1,8 +1,151 @@
+/* Scoped Prior context clarity, provenance, disclosure, and date-picker styles.
+   Uses Direction C tokens and uniform all-round borders only. */
+.context-availability {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+}
+.context-availability .context-empty {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.context-availability-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.context-availability-detail {
+  display: block;
+  color: var(--muted);
+}
+.context-availability-unreadable {
+  margin: 8px 0 0;
+}
+.context-availability-actions {
+  margin-top: 8px;
+}
+
+/* Keep selected-note excerpts primary and render freshness/shortening prose in
+   readable sentence-case Manrope rather than shouting uppercase monospace. */
+.context-list li .context-item-excerpt {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.context-list li .context-freshness {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.context-list li .context-freshness.is-unverified {
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--error-surface);
+  color: var(--ink);
+}
+.context-list li .context-freshness-lead {
+  display: inline;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--danger);
+}
+.context-list li .context-excerpt-note {
+  margin: 6px 0 0;
+  font-family: var(--font);
+  font-size: 12.5px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* Compact update-check bar with expandable data-scope disclosure button. */
+.context-updates-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.context-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.context-details-toggle:hover {
+  color: var(--ink);
+}
+.context-details-toggle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.context-inline-copy {
+  margin: 8px 0 0;
+  max-width: 66ch;
+}
+.context-updates-status:empty {
+  margin: 0;
+}
+.context-updates-alert {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--error-surface);
+  color: var(--danger);
+}
+
+.context-info-disclosure {
+  margin-top: 12px;
+}
+.context-info-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  display: grid;
+  gap: 8px;
+}
+.context-info-body[hidden] {
+  display: none;
+}
+.context-info-body p {
+  margin: 0;
+  max-width: 66ch;
+}
+
 /* The date a person enters for a file note that has none of its own. */
 .context-choices .context-date {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   min-height: 0;
   padding: 0 8px 12px 38px;
   cursor: default;
@@ -39,4 +182,20 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   color: var(--accent-ink);
+}
+
+@media (max-width: 520px) {
+  .context-details-toggle,
+  .context-availability-actions .text-button {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .context-choices .context-date {
+    padding-left: 8px;
+  }
+  .export-dialog.context-dialog > p {
+    margin: 6px 0 8px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
 }

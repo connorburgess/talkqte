@@ -32,6 +32,7 @@ export function SavedNotesRegeneration({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<'review' | 'send' | 'replace' | ''>('');
   const [error, setError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
   const mounted = useRef(false);
   const epoch = useRef(0);
   const running = useRef<number | null>(null);
@@ -40,6 +41,7 @@ export function SavedNotesRegeneration({
   const sendButton = useRef<HTMLButtonElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -61,13 +63,32 @@ export function SavedNotesRegeneration({
     setText('');
     setBusy('');
     setError('');
+    setCopyStatus('');
     requestAnimationFrame(() => reviewButton.current?.focus());
+  }
+  async function copyDraft() {
+    setCopyStatus('');
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopyStatus('Draft copied to clipboard.');
+        return;
+      }
+    } catch {
+      /* Fall back to selection guidance below. */
+    }
+    editor.current?.focus();
+    editor.current?.select();
+    setCopyStatus(
+      'Could not access clipboard. Your draft is selected—press ⌘C to copy.',
+    );
   }
   async function review() {
     if (running.current !== null) return;
     const operation = ++epoch.current;
     running.current = operation;
     setError('');
+    setCopyStatus('');
     setBusy('review');
     try {
       const next = await planSavedNotes(source, includeNotes);
@@ -79,8 +100,10 @@ export function SavedNotesRegeneration({
       setPlan(next);
       requestAnimationFrame(() => sendButton.current?.focus());
     } catch (cause) {
-      if (current(operation))
+      if (current(operation)) {
         setError(failure(cause, 'The saved notes operation could not finish.'));
+        requestAnimationFrame(() => errorBox.current?.focus());
+      }
     } finally {
       if (running.current === operation) running.current = null;
       if (current(operation)) setBusy('');
@@ -92,6 +115,7 @@ export function SavedNotesRegeneration({
     running.current = operation;
     setBusy('send');
     setError('');
+    setCopyStatus('');
     try {
       const next = await writeSavedNotes(source, plan.ticket);
       if (!current(operation)) return;
@@ -103,7 +127,7 @@ export function SavedNotesRegeneration({
       if (current(operation)) {
         setPlan(undefined);
         setError(failure(cause, 'The saved notes operation could not finish.'));
-        requestAnimationFrame(() => heading.current?.focus());
+        requestAnimationFrame(() => errorBox.current?.focus());
       }
     } finally {
       if (running.current === operation) running.current = null;
@@ -116,6 +140,7 @@ export function SavedNotesRegeneration({
     running.current = operation;
     setBusy('replace');
     setError('');
+    setCopyStatus('');
     try {
       const updated = await replaceSavedNotes(source, draft.ticket, text);
       if (!current(operation)) return;
@@ -126,7 +151,7 @@ export function SavedNotesRegeneration({
         setError(
           `${failure(cause, 'The saved notes operation could not finish.')} Your draft is kept here. You can retry Replace if the saved revision is unchanged, without another provider send. Copy your draft before reopening; reopening discards it.`,
         );
-        requestAnimationFrame(() => heading.current?.focus());
+        requestAnimationFrame(() => errorBox.current?.focus());
       }
     } finally {
       if (running.current === operation) running.current = null;
@@ -141,27 +166,27 @@ export function SavedNotesRegeneration({
     <section
       className="history-section saved-meeting-notes saved-notes-regeneration"
       aria-labelledby={`${id}-heading`}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && plan && !busy) {
+          event.preventDefault();
+          clear();
+        }
+      }}
     >
-      <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
-        Regenerate meeting notes
-      </h2>
-      <p className="history-help">
-        Review one saved meeting before sending. Its existing summary stays
-        unchanged until you choose Replace saved notes.
-      </p>
-      {!plan && !draft && (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              checked={includeNotes}
-              disabled={!!busy}
-              onChange={(event) => setIncludeNotes(event.target.checked)}
-            />{' '}
-            Include my written notes
-          </label>
+      <div className="saved-notes-regen-head">
+        <div>
+          <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
+            Regenerate meeting notes
+          </h2>
+          <p className="history-help">
+            Generate a fresh summary from this transcript after reviewing what
+            will be sent. Existing notes stay unchanged until you replace them.
+          </p>
+        </div>
+        {!plan && !draft && (
           <div className="saved-notes-actions">
             <button
+              type="button"
               ref={reviewButton}
               className="secondary-button"
               disabled={
@@ -174,6 +199,19 @@ export function SavedNotesRegeneration({
               {busy === 'review' ? 'Preparing review…' : 'Review regeneration'}
             </button>
           </div>
+        )}
+      </div>
+      {!plan && !draft && (
+        <>
+          <label className="history-check">
+            <input
+              type="checkbox"
+              checked={includeNotes}
+              disabled={!!busy}
+              onChange={(event) => setIncludeNotes(event.target.checked)}
+            />
+            <span>Include my written notes</span>
+          </label>
           {meeting.transcriptCut === true && (
             <p className="history-help">
               This saved transcript is known to omit earlier lines. Whole-source
@@ -183,44 +221,60 @@ export function SavedNotesRegeneration({
         </>
       )}
       {plan && (
-        <div className="saved-notes-revert">
+        <div className="saved-notes-review-card">
           <h3>Review this request</h3>
           <p>
-            <strong>{plan.title}</strong> · saved revision{' '}
-            {plan.source.revision}
+            <strong>{plan.title}</strong>
           </p>
-          <p>
+          <p className="history-help">
             Whole available saved transcript:{' '}
             {plan.plan.transcriptLines.toLocaleString()} nonblank lines.{' '}
             {plan.transcriptCut == null
               ? 'Capture completeness is unknown for this older saved meeting.'
               : 'This is the available saved record, not a guarantee of complete meeting capture.'}
           </p>
-          <p>
+          <p className="history-help">
             {includeNotes
               ? `${plan.plan.noteLines ?? 0} written-note lines included.`
               : 'Your written notes are excluded.'}{' '}
             Previous summaries, prior Q&amp;A, imported notes, other meetings
             and Calendar are excluded.
           </p>
-          <p>
-            {plan.plan.providerName} · {plan.plan.model} ·{' '}
-            {plan.plan.destination}
-          </p>
-          <p>
-            Serialized request: {plan.plan.kilobytes} kB. Likely estimate{' '}
-            {money(plan.plan.likelyMicroUsd)}; worst case{' '}
-            {money(plan.plan.worstMicroUsd)}.
-          </p>
-          <p>
-            {plan.usage.sentAttempts} of 2 sent attempts used;{' '}
-            {money(plan.usage.reservedMicroUsd)} already reserved against the
-            shared $1 estimate for this notebook/saved meeting in this app run.
-            Reopening or clearing a draft does not reset it. Restart begins a
-            new memory-only allowance. Estimates are not a billing guarantee.
+          <dl className="saved-notes-review-meta">
+            <div>
+              <dt>Destination</dt>
+              <dd>
+                {plan.plan.providerName} · {plan.plan.model} (
+                {plan.plan.destination})
+              </dd>
+            </div>
+            <div>
+              <dt>Request size</dt>
+              <dd>{plan.plan.kilobytes} kB</dd>
+            </div>
+            <div>
+              <dt>Estimated cost</dt>
+              <dd>
+                Likely {money(plan.plan.likelyMicroUsd)}; worst case{' '}
+                {money(plan.plan.worstMicroUsd)}
+              </dd>
+            </div>
+            <div>
+              <dt>Run allowance</dt>
+              <dd>
+                {plan.usage.sentAttempts} of 2 sent attempts used (
+                {money(plan.usage.reservedMicroUsd)} reserved of $1 shared
+                estimate)
+              </dd>
+            </div>
+          </dl>
+          <p className="history-help">
+            Reopening or clearing a draft does not reset this app run’s
+            allowance. Estimates are not a billing guarantee.
           </p>
           <div className="saved-notes-actions">
             <button
+              type="button"
               ref={sendButton}
               className="primary-button"
               disabled={!!busy}
@@ -229,6 +283,7 @@ export function SavedNotesRegeneration({
               {busy === 'send' ? 'Generating…' : 'Send reviewed request'}
             </button>
             <button
+              type="button"
               className="secondary-button"
               disabled={busy === 'replace'}
               onClick={clear}
@@ -237,7 +292,7 @@ export function SavedNotesRegeneration({
             </button>
           </div>
           {busy === 'send' && (
-            <p role="status">
+            <p className="history-help" role="status">
               Waiting for checked notes. Anything already sent may be billed;
               stopping does not refund a sent attempt.
             </p>
@@ -247,11 +302,11 @@ export function SavedNotesRegeneration({
       {draft && (
         <>
           <p className="history-help">
-            Generated with {draft.providerName} · {draft.model} from saved
-            revision {draft.source.revision}. Inspect the checked sources before
-            replacing. Your edits are not citation-validated.
+            Generated with {draft.providerName} ({draft.model}). Inspect the
+            checked sources before replacing. Your edits are not
+            citation-validated.
           </p>
-          <label htmlFor={`${id}-draft`}>
+          <label className="saved-notes-label" htmlFor={`${id}-draft`}>
             Review and edit regenerated notes
           </label>
           <textarea
@@ -259,17 +314,16 @@ export function SavedNotesRegeneration({
             ref={editor}
             value={text}
             disabled={!!busy}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              if (copyStatus) setCopyStatus('');
+            }}
             aria-describedby={`${id}-limit`}
           />
-          <p id={`${id}-limit`} className="history-help">
-            {[...text].length.toLocaleString()} / 40,000 characters. Tabs and
-            line breaks are allowed.
-          </p>
-          <details>
+          <details className="saved-notes-disclosure">
             <summary>Where each generated item came from</summary>
             {draft.draft.items.map((item, index) => (
-              <div key={index}>
+              <div key={index} className="saved-notes-citation-group">
                 <p>{item.text}</p>
                 {item.sources.map((line, sourceIndex) => (
                   <blockquote key={sourceIndex}>
@@ -278,6 +332,7 @@ export function SavedNotesRegeneration({
                       <span>{line.label}</span>
                     ) : (
                       <button
+                        type="button"
                         className="text-button"
                         onClick={() => {
                           onRevealTranscript();
@@ -300,8 +355,13 @@ export function SavedNotesRegeneration({
               </div>
             ))}
           </details>
+          <p id={`${id}-limit`} className="history-help">
+            {[...text].length.toLocaleString()} / 40,000 characters. Tabs and
+            line breaks are allowed.
+          </p>
           <div className="saved-notes-actions">
             <button
+              type="button"
               className="primary-button"
               disabled={!!busy || invalid}
               onClick={() => void replace()}
@@ -309,6 +369,7 @@ export function SavedNotesRegeneration({
               {busy === 'replace' ? 'Replacing…' : 'Replace saved notes'}
             </button>
             <button
+              type="button"
               className="secondary-button"
               disabled={!!busy}
               onClick={clear}
@@ -319,9 +380,30 @@ export function SavedNotesRegeneration({
         </>
       )}
       {error && (
-        <p role="alert" className="saved-notes-error">
-          {error} Nothing will be sent automatically.
-        </p>
+        <div
+          ref={errorBox}
+          tabIndex={-1}
+          role="alert"
+          className="saved-notes-error"
+        >
+          <p>{error} Nothing will be sent automatically.</p>
+          {draft && (
+            <div className="saved-notes-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => void copyDraft()}
+              >
+                Copy draft
+              </button>
+            </div>
+          )}
+          {copyStatus && (
+            <p className="history-help" role="status">
+              {copyStatus}
+            </p>
+          )}
+        </div>
       )}
     </section>
   );
