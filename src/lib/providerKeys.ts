@@ -139,6 +139,8 @@ export interface ProviderPreferences {
   effectiveCueCustom: boolean;
   effectiveNotesModel: string;
   effectiveNotesCustom: boolean;
+  /** Off by default: older session lines join cue requests only when on. */
+  cueRunningList: boolean;
 }
 
 // The browser preview keeps fictional keys in memory and contacts nothing.
@@ -159,11 +161,13 @@ let previewPrefs: {
   cueModelOverride: string | null;
   anthropicNotesModel: string;
   notesModelOverride: string | null;
+  cueRunningList: boolean;
 } = {
   cueProvider: 'anthropic',
   cueModelOverride: null,
   anthropicNotesModel: 'claude-opus-5-5',
   notesModelOverride: null,
+  cueRunningList: false,
 };
 
 function isCuratedCue(provider: CueProvider, id: string) {
@@ -197,6 +201,7 @@ function currentPreviewPrefs(): ProviderPreferences {
     effectiveCueCustom: !isCuratedCue(provider, effectiveCueModel),
     effectiveNotesModel,
     effectiveNotesCustom: !isCuratedNotes(provider, effectiveNotesModel),
+    cueRunningList: previewPrefs.cueRunningList,
   };
 }
 
@@ -406,6 +411,17 @@ export async function setCueModelOverride(
     return notifyPreviewPrefs();
   }
   return invoke<ProviderPreferences>('set_cue_model_override', { model });
+}
+
+/** Turns the running list on or off for the next live session. */
+export async function setCueRunningList(
+  on: boolean,
+): Promise<ProviderPreferences> {
+  if (!desktop) {
+    previewPrefs.cueRunningList = on;
+    return notifyPreviewPrefs();
+  }
+  return invoke<ProviderPreferences>('set_cue_running_list', { on });
 }
 
 export async function setNotesModelOverride(

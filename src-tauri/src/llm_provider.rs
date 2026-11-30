@@ -321,6 +321,9 @@ pub struct Preferences {
     /// Legacy Anthropic curated notes model selection from `settings.json`.
     pub notes_model: &'static str,
     pub notes_model_override: Option<String>,
+    /// Off unless the person turns it on: the next session's review and
+    /// requests then include the running list of older session lines.
+    pub cue_running_list: bool,
 }
 
 impl Default for Preferences {
@@ -330,6 +333,7 @@ impl Default for Preferences {
             cue_model_override: None,
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
+            cue_running_list: false,
         }
     }
 }
@@ -370,6 +374,7 @@ impl Preferences {
             effective_cue_custom: cue.custom,
             effective_notes_model: notes.id,
             effective_notes_custom: notes.custom,
+            cue_running_list: self.cue_running_list,
         }
     }
 }
@@ -386,6 +391,7 @@ pub struct ProviderPreferences {
     pub effective_cue_custom: bool,
     pub effective_notes_model: String,
     pub effective_notes_custom: bool,
+    pub cue_running_list: bool,
 }
 
 fn store() -> &'static Mutex<Preferences> {
@@ -435,6 +441,15 @@ pub fn set_cue_provider(provider: CueProvider) -> ProviderPreferences {
 pub fn set_cue_model_override(override_id: Option<String>) -> ProviderPreferences {
     if let Ok(mut prefs) = store().lock() {
         prefs.cue_model_override = override_id;
+        return prefs.snapshot();
+    }
+    Preferences::default().snapshot()
+}
+
+/// Turns the running list on or off for the next live session.
+pub fn set_cue_running_list(on: bool) -> ProviderPreferences {
+    if let Ok(mut prefs) = store().lock() {
+        prefs.cue_running_list = on;
         return prefs.snapshot();
     }
     Preferences::default().snapshot()
@@ -936,6 +951,15 @@ pub fn register_cue_engine<E: Evaluator>(
     .expect("the fixed configuration is valid");
     if let Some(effort) = effort {
         config = config.with_effort(effort.into());
+    }
+    // Read once, as the session is set up: the review then names it, and a
+    // change during the session waits for the next one. A review too long to
+    // add the sentence runs this session without the running list, so what
+    // is sent always matches what the review says.
+    if preferences().cue_running_list {
+        if let Ok(with_list) = config.clone().with_running_list() {
+            config = with_list;
+        }
     }
     if let (Some(_), Some(destination)) = (
         transcription,

@@ -69,7 +69,8 @@ only, redirects disabled, and one overall 8-second timeout. Each request sends:
 - One user message: the engine's `own_key_prompt_input` JSON. With no approved
   notes it preserves the existing `Request::prompt_input` bytes and system prompt.
   - It contains up to six recent transcript lines, all labelled `Speaker`, and
-    any lines the cue on screen cites.
+    any lines the cue on screen cites. With the optional running list on, it
+    also contains up to 8 older lines of the session (see below).
   - It contains the cue on screen, up to four earlier cues with how each
     ended and the line IDs each cited, and the session name if one is set.
   - It never contains audio, the full transcript, manual meeting notes, unapproved
@@ -89,6 +90,49 @@ The system prompt has two fixed variants, chosen only by the request's
 paragraph or its `"Earlier:"` framing; Interview mode adds that paragraph.
 Each variant is byte-stable, so the provider caches each separately; the
 approved selected-notes projection appends its rule to either.
+
+## Optional running list (off by default)
+
+**Settings → Your API keys → Send a running list of earlier key lines** is off
+for everyone, and nothing turns it on or migrates anyone to it. It applies from
+the next live session; it cannot change during one.
+
+**Off (today's request):** the transcript part of each request is the fresh
+slice, the last six lines under 18 seconds old, plus any lines the cue on screen
+cites. With the option off the request bytes are unchanged; the shared request
+fixture and an engine test pin them.
+
+**On:** each request also carries up to 8 older lines from the same session
+that state a date, a commitment, a decision or a numeric constraint. Fixed word
+rules in the app pick them, the same rules the lab measured
+(`src-tauri/src/engine/evaluation/running_list.rs`,
+`scripts/cue-running-list.mjs`); there is no extra model call.
+
+- The newest 8 qualifying lines are kept. While the serialized input is over
+  16,384 bytes the oldest is dropped. Every transcript line is then put in time
+  order, with approved notes after them.
+- Only lines inside the approved speech scope are eligible: nothing from before
+  the approval or an earlier session. Nothing is stored beyond the session's
+  transcript, and Stop and a new session clear it.
+- The lines go as ordinary `events` with their real IDs, the same wire shape as
+  today. The system prompt is unchanged, as measured. The app knows each line's
+  time, so a cue (or a resolve or withdraw) still needs at least one cited line
+  under 18 seconds old. A cue citing only running-list lines is dropped as
+  `stale`.
+- The session review adds: "Running list on: each request also sends up to 8
+  earlier lines of this session that state a date, commitment, decision or
+  number, picked in the app by fixed word rules." A launch setting cannot
+  approve it; only that review can. It is not combined with the lab's bounded
+  history. If a review is already too long to add the sentence (its bound is
+  2,048 characters), that session runs without the running list, so what is
+  sent always matches what was reviewed.
+
+**Lab evidence** (Haiku 5.5, six real meetings replayed three times each and
+six fictional scenarios; anonymized counts, no meeting content): with today's
+request, 17% of shown cues were useful or partly useful. With the running list,
+49% were, with no cues during small talk, at about 25% lower cost than sending
+a 90-second window. This is replay evidence on a small set, not a measurement
+of live sessions; turning the option on is an owner decision.
 
 ## Usefulness policy and limits
 

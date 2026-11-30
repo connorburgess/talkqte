@@ -8,6 +8,7 @@ pub use outcomes::CueOutcomes;
 mod permission;
 mod projection;
 mod question_repeat;
+mod running_list;
 pub(super) use permission::context_fingerprint;
 use permission::Permission;
 pub use permission::{
@@ -575,6 +576,9 @@ impl Engine {
             // no credential access or worker submission on serialized overflow.
             request.own_key_prompt_input()?;
         }
+        if permission.processor.running_list {
+            request = self.add_running_list(request, &make_request, as_of_ms, grant)?;
+        }
         if permission.processor.bounded_history {
             // Mandatory cue evidence and the current fresh slice are never
             // truncated. This mode cannot approve notes, even indirectly.
@@ -634,6 +638,71 @@ impl Engine {
             request = make_request(ordered)?;
         }
         Ok(Some(request))
+    }
+
+    /// Adds the running list to an already valid request: up to eight older
+    /// lines of this session, inside the approved speech scope, that the
+    /// fixed phrase rules pick, newest kept first; the oldest are dropped
+    /// while the serialized input exceeds the history byte bound or the
+    /// request's own limits. Then every transcript line is put in time order,
+    /// approved notes after them, as the lab built it. The lines keep their
+    /// real ids and times, so a cue still needs a fresh cited line; nothing
+    /// is stored, so nothing outlives the session's transcript.
+    fn add_running_list(
+        &self,
+        request: Request,
+        make_request: &dyn Fn(Vec<Source>) -> Result<Request, Failure>,
+        as_of_ms: u64,
+        grant: &permission::Grant,
+    ) -> Result<Request, Failure> {
+        let mandatory = request.sources().to_vec();
+        let qualifying: Vec<_> = self
+            .state
+            .transcript
+            .iter()
+            .filter(|line| {
+                as_of_ms.saturating_sub(line.at_ms) >= CUE_MS
+                    && self.cues_after_ms.is_none_or(|after| line.at_ms > after)
+                    && grant.after_ms.is_none_or(|after| line.at_ms > after)
+                    && !mandatory.iter().any(|source| matches_source(line, source))
+                    && running_list::running_list_worthy(&line.text)
+            })
+            .collect();
+        let mut extra = &qualifying[qualifying
+            .len()
+            .saturating_sub(running_list::RUNNING_LIST_LINES)..];
+        loop {
+            let mut lines: Vec<Source> = extra
+                .iter()
+                .map(|line| transcript_source(line))
+                .chain(
+                    mandatory
+                        .iter()
+                        .filter(|source| source_time(source).is_some())
+                        .cloned(),
+                )
+                .collect();
+            lines.sort_by_key(source_time);
+            let notes = mandatory
+                .iter()
+                .filter(|source| source_time(source).is_none())
+                .cloned();
+            let built = make_request(lines.into_iter().chain(notes).collect());
+            if extra.is_empty() {
+                return built;
+            }
+            if let Ok(next) = built {
+                let wire = if self.is_own_key() {
+                    next.own_key_prompt_input()
+                } else {
+                    next.prompt_input()
+                };
+                if wire.is_ok_and(|wire| wire.len() <= HISTORY_INPUT_BYTES) {
+                    return Ok(next);
+                }
+            }
+            extra = &extra[1..];
+        }
     }
 
     /// Returns true when `text` is only a trivial 1-2 word backchannel / filler
@@ -1476,6 +1545,7 @@ mod tests {
     mod boundary_tests;
     mod history_tests;
     mod outcomes_tests;
+    mod running_list_tests;
     mod usefulness_tests;
     use super::*;
     use crate::cue_evaluator::{Cancellation, Evaluator, Failure};

@@ -1,5 +1,5 @@
 {
-  "note": "Fictional authored policy expectations and scripted replies only. Offline request/lifecycle tests do not measure a live model or prove semantic quality. Optional fields: atSeconds gives each line's session time (otherwise lines are 10 ms apart); history marks a case that needs the bounded 90-second transcript history (the lab route), because the default own-key request carries only lines under 18 seconds old; shown is a cue displayed after line afterLine that ends before the next line, so the final request lists it in earlierCues with its sourceIds.",
+  "note": "Fictional authored policy expectations and scripted replies only. Offline request/lifecycle tests do not measure a live model or prove semantic quality. Optional fields: atSeconds gives each line's session time (otherwise lines are 10 ms apart); history marks a case that needs the bounded 90-second transcript history (the lab route), because the default own-key request carries only lines under 18 seconds old; runningList marks a case that needs the optional running list (older lines stating a date, commitment, decision or number); shown is a cue displayed after line afterLine that ends before the next line, so the final request lists it in earlierCues with its sourceIds.",
   "cases": [
     {
       "id": "question-already-asked",
@@ -186,6 +186,22 @@
         "sourceIds": ["transcript:line-1", "transcript:line-2"]
       },
       "rationale": "A real conflict in a meeting; the cue states the detail plainly, never with interview-only \"Earlier:\" framing."
+    },
+    {
+      "id": "cap-versus-commitment-minutes-apart-running-list",
+      "speech": [
+        "The fictional Harbour festival budget is capped at $4,000.",
+        "Lovely weather for the fictional fair, honestly.",
+        "We have signed for $6,000 on the stage hire."
+      ],
+      "atSeconds": [0, 60, 240],
+      "runningList": true,
+      "decision": {
+        "action": "show",
+        "cue": "Stage hire exceeds the $4,000 budget cap.",
+        "sourceIds": ["transcript:line-1", "transcript:line-3"]
+      },
+      "rationale": "Four minutes apart, so only the running list carries the cap; the cue cites the cap and the fresh commitment."
     }
   ]
 }
