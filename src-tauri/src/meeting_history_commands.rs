@@ -1317,6 +1317,27 @@ fn sync_ended_speaker(
         && engine.rename_speaker(speaker_id, name).is_ok()
 }
 
+/// The kept meeting of `session`, and whether it keeps the application's
+/// name: what Resume this meeting continues.
+pub(crate) fn kept_for_session(app: &tauri::AppHandle, session: u64) -> Option<(String, bool)> {
+    app.state::<Keeping>().0.lock().ok().and_then(|keeping| {
+        keeping
+            .kept
+            .as_ref()
+            .filter(|kept| kept.session == session)
+            .map(|kept| (kept.id.clone(), kept.include_application))
+    })
+}
+
+/// The kept meeting `id` as saved, for Resume this meeting to continue.
+pub(crate) async fn kept_content(app: &tauri::AppHandle, id: String) -> Option<Content> {
+    blocking(app, move |store| store.open_meeting(&id).ok())
+        .await
+        .ok()
+        .flatten()
+        .map(|meeting| meeting.content)
+}
+
 #[cfg(test)]
 mod speaker_sync_tests {
     use super::*;
@@ -1427,25 +1448,4 @@ mod speaker_sync_tests {
         assert_eq!(engine.state.transcript[0].speaker, "Speaker 1");
         assert!(engine.state.speaker_names.is_empty());
     }
-}
-
-/// The kept meeting of `session`, and whether it keeps the application's
-/// name: what Resume this meeting continues.
-pub(crate) fn kept_for_session(app: &tauri::AppHandle, session: u64) -> Option<(String, bool)> {
-    app.state::<Keeping>().0.lock().ok().and_then(|keeping| {
-        keeping
-            .kept
-            .as_ref()
-            .filter(|kept| kept.session == session)
-            .map(|kept| (kept.id.clone(), kept.include_application))
-    })
-}
-
-/// The kept meeting `id` as saved, for Resume this meeting to continue.
-pub(crate) async fn kept_content(app: &tauri::AppHandle, id: String) -> Option<Content> {
-    blocking(app, move |store| store.open_meeting(&id).ok())
-        .await
-        .ok()
-        .flatten()
-        .map(|meeting| meeting.content)
 }
