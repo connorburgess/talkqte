@@ -590,10 +590,13 @@ test('a dismissed cue leaves with a short fold and cannot be used while it goes'
   ).toBeLessThanOrEqual(250);
   // The idle message waits for the card to finish going.
   await expect(page.getByText('A little room to think.')).toHaveCount(0);
-  await hold.evaluate((style) => (style as HTMLStyleElement).remove());
+  // Finish the fold while it is still held, then lift the hold: lifting it
+  // first let a slow runner finish the fold and remove the card before the
+  // next step could reach it.
   await leaving.evaluate((card) => {
     for (const animation of card.getAnimations()) animation.finish();
   });
+  await hold.evaluate((style) => (style as HTMLStyleElement).remove());
   await expect(page.locator('.cue-card')).toHaveCount(0);
   await expect(page.getByText('A little room to think.')).toBeVisible();
 });
