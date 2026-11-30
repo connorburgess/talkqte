@@ -218,7 +218,7 @@ Needs: steps 4–8. Write `plan.json` in a private folder (owner-only, at most 1
 }
 ```
 
-Optional fields: `tailMs` (0–15000), `turnOffAfterMs` ([turn-off take](#turn-off-take)), `userName` (the app's own name rule), `contextPolicy` (`fresh-only`, `bounded-history` or `selected-prior-v2`, each needing a build that implements it), and `transcription.reconnect: true` or `transcription.failureProbe: "refused-token"`. No other field is accepted, and the plan never holds a grant or key. The runner takes `runId`, `tailMs`, `turnOffAfterMs`, `userName` and `contextPolicy` from the plan and nothing else; an absent field stays absent (no tail, no name, `fresh-only`).
+Optional fields: `tailMs` (0–15000), `turnOffAfterMs` ([turn-off take](#turn-off-take)), `userName` (the app's own name rule), `contextPolicy` (`fresh-only`, `bounded-history`, `running-list` or `selected-prior-v2`, each needing a build that implements it; see [running-list take](#running-list-take)), and `transcription.reconnect: true` or `transcription.failureProbe: "refused-token"`. No other field is accepted, and the plan never holds a grant or key. The runner takes `runId`, `tailMs`, `turnOffAfterMs`, `userName` and `contextPolicy` from the plan and nothing else; an absent field stays absent (no tail, no name, `fresh-only`).
 
 Each take needs a new plan: change at least `runId` (for example `fictional-take-02`), which changes the sha256.
 
@@ -351,6 +351,20 @@ The second take. Plan: `"transcription": { "backend": "deepgram", "minuteCap": 5
 ### Turn-off take
 
 The third take. Plan: `"turnOffAfterMs": <1 to less than the media's duration>`, never with the probe. The runner prepares the launcher with `turnOff: true`. At that time after the render start the take sends one SIGUSR1; native withdraws processing as **Disable processing** does and reports `dev_off` `done`. If the run then ends as `lab-ended` or `session-ended`, the take ends `stopped` with failure `turned-off`. The dry run shows `kind: turn-off` and the time. **_To confirm on the Mac_:** no turn-off has been run in the app ([turning processing off](lab-prepared-take.md#provider-failure-and-turning-processing-off-t5)).
+
+### Running-list take
+
+Plan: `"contextPolicy": "running-list"`, otherwise a normal take. It turns on the app's optional running list of earlier key lines ([own-key cues](own-key-cues.md)) for this lab run, the same engine option the ordinary Settings switch turns on. In the lab build the saved setting does not apply: the launcher sets `TALKQTE_DEV_LAB_CONTEXT=running-list`, which native accepts only with the direct API backend, and never with bounded history.
+
+**Verified from code:**
+
+- **Native.** Native adds the running-list sentence to the reviewed disclosure before the session review. The in-app review is the only approval: a launch setting cannot approve it.
+- **Each request.** With the list on, every request carries up to 8 older qualifying lines and `runningList: true`, which selects the stricter reminder rule.
+- **The broker.** The broker admits `runningList` only on a running-list run, and then requires it on every request.
+- **The approval check.** Native's `evaluator` row carries `running_list: true` when the approved configuration includes the list. The take treats an approval whose running list differs from the plan as `approval-fault`, before any playback.
+- **Evidence.** `take-outcome.json` records `approval.runningList`, and the evidence report keeps `runningList` on the `evaluator.connection` row.
+
+**_To confirm on the Mac_:** that the review shows the running-list sentence.
 
 ### Both-sided session: not supported by the take path
 

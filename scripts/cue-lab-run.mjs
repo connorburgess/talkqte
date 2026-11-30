@@ -32,6 +32,14 @@ const STARTUP_REASONS = new Set([
   'lab-ended',
 ]);
 
+// The provider and broker see only the fresh request shape for the two
+// policies native composes itself (bounded history, the running list).
+function providerContext(contextPolicy = 'fresh-only') {
+  return ['bounded-history', 'running-list'].includes(contextPolicy)
+    ? 'fresh-only'
+    : contextPolicy;
+}
+
 export function createLabRun({
   settings,
   native,
@@ -158,10 +166,7 @@ export function createLabRun({
     if (root.signal.aborted) throw gateFailure('cancelled');
     provider = await openLabProvider({
       ...config,
-      contextPolicy:
-        config.contextPolicy === 'bounded-history'
-          ? 'fresh-only'
-          : (config.contextPolicy ?? 'fresh-only'),
+      contextPolicy: providerContext(config.contextPolicy),
       signal: root.signal,
       ...(approvalBudgetMs ? { deferOpen: true } : {}),
     });
@@ -169,10 +174,10 @@ export function createLabRun({
     startupStage = 'broker-preparation';
     broker = await openLabBroker({
       provider,
-      contextPolicy:
-        config.contextPolicy === 'bounded-history'
-          ? 'fresh-only'
-          : (config.contextPolicy ?? 'fresh-only'),
+      contextPolicy: providerContext(config.contextPolicy),
+      // Native composes the running list and marks each request with
+      // runningList; the broker admits that field only for this policy.
+      runningList: config.contextPolicy === 'running-list',
       sourceSessionMode,
       runId,
       maxCalls: config.maxCalls,

@@ -28,6 +28,7 @@ impl Fixture {
             listener,
             settings: Settings {
                 bounded_history: false,
+                running_list: false,
                 selected_prior: false,
                 attested: None,
                 backend: Backend::Subscription,
@@ -866,6 +867,7 @@ fn the_ready_frame_must_match_the_backend_budget_and_cap() {
     // A subscription backend never accepts spend fields.
     let codex = Settings {
         bounded_history: false,
+        running_list: false,
         selected_prior: false,
         attested: None,
         backend: Backend::Subscription,
@@ -994,7 +996,7 @@ fn selected_settings_and_ready_identity_fail_closed() {
         ("TALKQTE_DEV_LAB_EFFORT", "low"),
         ("TALKQTE_DEV_LAB_SPEND_CAP_MICRO_USD", "1000000"),
     ];
-    for mode in [SELECTED_CONTEXT, "bounded-history", "unknown"] {
+    for mode in [SELECTED_CONTEXT, "bounded-history", "running-list", "unknown"] {
         let parsed = Settings::parse(|key| {
             if key == "TALKQTE_DEV_LAB_CONTEXT" {
                 Some(mode.into())
@@ -1007,11 +1009,12 @@ fn selected_settings_and_ready_identity_fail_closed() {
         });
         assert_eq!(
             parsed.is_ok(),
-            matches!(mode, SELECTED_CONTEXT | "bounded-history")
+            matches!(mode, SELECTED_CONTEXT | "bounded-history" | "running-list")
         );
         if let Ok(settings) = parsed {
             assert_eq!(settings.selected_prior, mode == SELECTED_CONTEXT);
             assert_eq!(settings.bounded_history, mode == "bounded-history");
+            assert_eq!(settings.running_list, mode == "running-list");
             assert!(settings.attested.is_none());
         }
     }
@@ -1354,6 +1357,7 @@ fn descriptor_accepts_canonical_paths_under_a_symlinked_root_and_rejects_mixed_s
     };
     let settings = |descriptor: PathBuf| Settings {
         bounded_history: false,
+        running_list: false,
         backend: Backend::Subscription,
         spend_cap_micro_usd: None,
         selected_prior: false,
@@ -1433,7 +1437,17 @@ fn lab_context_requires_exact_explicit_api_selection_and_defaults_to_fresh() {
     let selected = context_settings(Some(SELECTED_CONTEXT), false).unwrap();
     assert!(!selected.bounded_history);
     assert!(selected.selected_prior);
+    assert!(!selected.running_list);
+    let list = context_settings(Some("running-list"), false).unwrap();
+    assert!(list.running_list);
+    assert!(!list.bounded_history && !list.selected_prior && list.attested.is_none());
+    assert!(context_settings(Some("running-list"), true).is_err());
+    assert!(!context_settings(None, false).unwrap().running_list);
     for value in [
+        "running-list,bounded-history",
+        "running-list ",
+        "RUNNING-LIST",
+        "running_list",
         "bounded-history,selected-prior-v2",
         "selected-prior-v2,bounded-history",
         "",
@@ -1479,6 +1493,31 @@ fn lab_history_disclosure_retains_api_audio_cost_and_expanded_scope_before_appro
                 .contains("Visible cue evidence may be older"));
         }
     }
+}
+
+#[test]
+fn lab_running_list_widens_the_reviewed_disclosure_only_when_selected() {
+    for mode in [None, Some("bounded-history"), Some("running-list")] {
+        let settings = context_settings(mode, false).unwrap();
+        let p = processor_configuration(
+            Backend::Api,
+            Some(&settings),
+            Some("Fictional audio is sent to the reviewed transcription service.".into()),
+            None,
+        )
+        .unwrap();
+        let summary = crate::engine::ProcessorSummary::from(&p);
+        let listed = summary.data_policy.contains(" Running list on: ");
+        assert_eq!(listed, mode == Some("running-list"));
+        assert!(!summary.accepts_notes);
+        // The running list and bounded history are never combined.
+        assert!(!(listed && summary.data_policy.contains("24 segments")));
+    }
+    let settings = context_settings(Some("running-list"), false).unwrap();
+    assert!(
+        processor_configuration(Backend::Api, Some(&settings), Some("x".repeat(2048)), None)
+            .is_err()
+    );
 }
 
 #[test]

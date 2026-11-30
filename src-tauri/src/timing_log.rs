@@ -150,6 +150,11 @@ pub enum Event {
         model: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+        /// The reviewed configuration includes the running list of earlier
+        /// key lines. Written only when it does, so older readers and rows
+        /// are unchanged.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        running_list: bool,
         elapsed_ms: u64,
     },
     /// Processing stopped before another request could be sent.
@@ -796,6 +801,7 @@ mod tests {
                 backend: "claude-cli".into(),
                 model: "claude-opus-5-5".into(),
                 effort: Some("medium".into()),
+                running_list: false,
                 elapsed_ms: 100,
             },
             Event::EvaluationRequested {
@@ -842,6 +848,7 @@ mod tests {
         .collect();
         assert_eq!(lines[0]["event"], "evaluator");
         assert_eq!(lines[0]["approval"], "launchSetting");
+        assert!(lines[0].get("running_list").is_none());
         assert_eq!(lines[1]["event"], "evaluation_requested");
         assert_eq!(lines[1]["through_segment"], "w4");
         assert_eq!(lines[2]["event"], "evaluation_result");
@@ -860,6 +867,29 @@ mod tests {
             assert_eq!(value["mono_ms"], 2);
             assert!(value.get("text").is_none() && value.get("prompt").is_none());
         }
+    }
+
+    #[test]
+    fn evaluator_row_names_the_running_list_only_when_it_is_on() {
+        let row = |running_list| {
+            serde_json::from_str::<serde_json::Value>(&line(
+                &Event::Evaluator {
+                    approval: "review",
+                    session: 1,
+                    state: "on",
+                    backend: "lab-api".into(),
+                    model: "claude-opus-5-5".into(),
+                    effort: Some("low".into()),
+                    running_list,
+                    elapsed_ms: 0,
+                },
+                1,
+                2,
+            ))
+            .unwrap()
+        };
+        assert_eq!(row(true)["running_list"], true);
+        assert!(row(false).get("running_list").is_none());
     }
     use serde_json::Value;
 
