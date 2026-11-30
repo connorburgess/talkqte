@@ -54,7 +54,7 @@
   padding: 8px 10px;
   border: 1px solid var(--danger);
   border-radius: var(--radius-control);
-  background: var(--error-surface);
+  background: var(--danger-surface);
   color: var(--ink);
 }
 .context-list li .context-freshness-lead {
@@ -116,7 +116,7 @@
   padding: 8px 10px;
   border: 1px solid var(--danger);
   border-radius: var(--radius-control);
-  background: var(--error-surface);
+  background: var(--danger-surface);
   color: var(--danger);
 }
 
