@@ -120,6 +120,7 @@ pub mod notes_file;
 pub mod openai_api;
 #[cfg(test)]
 mod own_key_selected_tests;
+mod permission_check;
 pub mod platform;
 mod processing_commands;
 pub mod processing_reviews;
@@ -993,6 +994,62 @@ impl LiveUnavailable {
 /// Whether this build registers a cue connection for live sessions: the
 /// lab's, the development Claude Code connection, or the person's own
 /// chosen cue provider key.
+/// The stored provider keys a live session started now will use: the
+/// transcription key, the cue key, and the meeting-notes key (notes and Ask
+/// may run during the session). Only keys that are stored are listed; a
+/// missing required key has already refused the start.
+pub(crate) fn session_key_providers(
+    transcription: Option<provider_keys::Provider>,
+    cue: provider_keys::Provider,
+    notes: provider_keys::Provider,
+    is_set: impl Fn(provider_keys::Provider) -> bool,
+) -> Vec<provider_keys::Provider> {
+    let mut providers = Vec::new();
+    for provider in transcription.into_iter().chain([cue, notes]) {
+        if !providers.contains(&provider) && is_set(provider) {
+            providers.push(provider);
+        }
+    }
+    providers
+}
+
+/// What the person is told when a key could not be read before capture.
+pub(crate) fn session_key_failure(
+    provider: provider_keys::Provider,
+    error: provider_keys::KeyError,
+) -> String {
+    match error {
+        provider_keys::KeyError::NotSet(_) => format!(
+            "Add your {} key in Settings → Providers & keys, then start again. Nothing was captured.",
+            provider.name()
+        ),
+        _ => format!(
+            "TalkQTE could not read your {} key from the Keychain, so the session did not start and nothing was captured. If macOS asked for your Keychain password, choose Always Allow, then start again.",
+            provider.name()
+        ),
+    }
+}
+
+/// Reads every key the session will use before any capture starts, so a
+/// Keychain dialog can only appear at Start, never in the middle of a
+/// meeting. Lab runs use their own credentials and read nothing here.
+fn prepare_session_keys() -> Result<(), String> {
+    if crate::settings::lab_run() || cfg!(feature = "claude-cli") {
+        return Ok(());
+    }
+    let keys = provider_keys::global();
+    let transcription = (!transcription::cloud::dev_selected())
+        .then(|| transcription::cloud::provider().key_provider());
+    let providers = session_key_providers(
+        transcription,
+        llm_provider::resolved_cue_model().provider.key_provider(),
+        llm_provider::resolved_notes_model().provider.key_provider(),
+        |provider| keys.is_set(provider),
+    );
+    keys.prepare(&providers)
+        .map_err(|(provider, error)| session_key_failure(provider, error))
+}
+
 fn cue_connection(status: &impl Fn() -> provider_keys::KeysStatus) -> Result<(), LiveUnavailable> {
     #[cfg(all(
         debug_assertions,
@@ -2111,10 +2168,16 @@ pub(crate) async fn start_live_session_now(
         let streams = transcription::cloud::streams()
             .map_err(|_| "The cloud transcription settings are not usable.")?;
         let budget = streams.budget();
-        let (start, streams) =
-            tauri::async_runtime::spawn_blocking(move || start.load(|| Ok(streams)))
-                .await
-                .map_err(|_| "Could not start the live session.")??;
+        // Keys are read here, before capture, while the start can still be
+        // cancelled: a Keychain dialog appears now, not mid-meeting.
+        let (start, streams) = tauri::async_runtime::spawn_blocking(move || {
+            start.load(|| {
+                prepare_session_keys()?;
+                Ok(streams)
+            })
+        })
+        .await
+        .map_err(|_| "Could not start the live session.")??;
         let (opener, reopener) = streams.into_parts();
         let (session, session_started_at) = {
             let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
@@ -2664,6 +2727,7 @@ pub fn run() {
             provider_key_commands::set_provider_key,
             provider_key_commands::test_provider_key,
             provider_key_commands::remove_provider_key,
+            permission_check::check_permissions,
             provider_key_commands::cue_usage,
             provider_key_commands::transcription_provider,
             provider_key_commands::set_transcription_provider,
@@ -4322,6 +4386,55 @@ mod update_ipc_tests {
             .as_str()
             .unwrap(),
             "Lab runs do not save update settings."
+        );
+    }
+}
+
+#[cfg(test)]
+mod session_key_tests {
+    use super::{session_key_failure, session_key_providers};
+    use crate::provider_keys::{KeyError, Provider};
+
+    #[test]
+    fn a_session_reads_each_stored_key_it_will_use_once() {
+        let all_set = |_| true;
+        assert_eq!(
+            session_key_providers(
+                Some(Provider::Deepgram),
+                Provider::Anthropic,
+                Provider::Anthropic,
+                all_set,
+            ),
+            [Provider::Deepgram, Provider::Anthropic]
+        );
+        assert_eq!(
+            session_key_providers(
+                Some(Provider::ElevenLabs),
+                Provider::OpenAi,
+                Provider::Gemini,
+                all_set,
+            ),
+            [Provider::ElevenLabs, Provider::OpenAi, Provider::Gemini]
+        );
+        // A development token file replaces the transcription key, and an
+        // unset optional notes key is not read.
+        assert_eq!(
+            session_key_providers(None, Provider::Anthropic, Provider::OpenAi, |p| {
+                p != Provider::OpenAi
+            }),
+            [Provider::Anthropic]
+        );
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_names_the_provider_and_what_to_do() {
+        let refused = session_key_failure(Provider::Deepgram, KeyError::Store);
+        assert!(refused.starts_with("TalkQTE could not read your Deepgram key from the Keychain"));
+        assert!(refused.contains("nothing was captured"));
+        assert!(refused.contains("choose Always Allow"));
+        assert_eq!(
+            session_key_failure(Provider::Anthropic, KeyError::NotSet(Provider::Anthropic)),
+            "Add your Anthropic key in Settings → Providers & keys, then start again. Nothing was captured."
         );
     }
 }

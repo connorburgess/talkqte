@@ -82,6 +82,7 @@
     "allow-set-provider-key",
     "allow-test-provider-key",
     "allow-remove-provider-key",
+    "allow-check-permissions",
     "allow-cue-usage",
     "allow-transcription-provider",
     "allow-set-transcription-provider",
