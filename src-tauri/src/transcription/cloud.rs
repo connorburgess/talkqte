@@ -1199,7 +1199,7 @@ fn review_sentence_with(
                 ""
             };
             format!(
-                "{sent}, with your own Deepgram API key: Deepgram bills your account for each minute of audio{}. {TERMS} At most {OWN_KEY_MINUTE_CAP} minutes of audio for this session{across}. Pausing cues does not stop the audio; turning processing off or Stop does{}. {END}",
+                "{sent}, with your own Deepgram API key: Deepgram bills your account for each minute of audio{}. {TERMS} At most {OWN_KEY_MINUTE_CAP} minutes of audio for this session{across}. Pausing or turning off cues does not stop the audio; ending the session does{}. {END}",
                 if both { " of each stream" } else { "" },
                 if both { ", for both" } else { "" },
             )
@@ -1215,7 +1215,7 @@ fn review_sentence_with(
                 ""
             };
             format!(
-                "{sent}, with your own ElevenLabs API key: ElevenLabs bills your account for usage. {TERMS} At most {OWN_KEY_MINUTE_CAP} minutes of audio for this session{across}. Pausing cues does not stop the audio; turning processing off or Stop does{}. {END}",
+                "{sent}, with your own ElevenLabs API key: ElevenLabs bills your account for usage. {TERMS} At most {OWN_KEY_MINUTE_CAP} minutes of audio for this session{across}. Pausing or turning off cues does not stop the audio; ending the session does{}. {END}",
                 if both { ", for both" } else { "" },
             )
         }
@@ -2020,7 +2020,7 @@ mod tests {
             "https://deepgram.com/terms",
             "Audio captured before this approval is never sent",
             "At most 480 minutes of audio for this session",
-            "Pausing cues does not stop the audio",
+            "Pausing or turning off cues does not stop the audio; ending the session does",
             "nothing falls back to another service",
         ] {
             assert!(own.contains(part), "missing: {part}");
@@ -2037,7 +2037,7 @@ mod tests {
             "https://elevenlabs.io/terms",
             "Audio captured before this approval is never sent",
             "At most 480 minutes of audio for this session",
-            "Pausing cues does not stop the audio",
+            "Pausing or turning off cues does not stop the audio; ending the session does",
             "nothing falls back to another service",
         ] {
             assert!(elevenlabs.contains(part), "missing: {part}");
@@ -2081,7 +2081,7 @@ mod tests {
             "from your microphone and, as a second stream, from Fictional Call (audio from all of its windows may be included)",
             "each minute of audio of each stream",
             "At most 480 minutes of audio for this session, counted across both streams",
-            "turning processing off or Stop does, for both",
+            "ending the session does, for both",
         ] {
             assert!(both.contains(part), "missing: {part}");
         }

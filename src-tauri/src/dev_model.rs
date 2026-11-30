@@ -192,6 +192,68 @@ mod tests {
     }
 
     #[test]
+    fn turning_cues_off_or_a_cue_failure_never_ends_the_sessions_transcription() {
+        let mut e = engine();
+        e.advance(4_000);
+        let review = e
+            .review_processing(ConversationScope::RecentAndNewSpeech, &[])
+            .unwrap();
+        e.approve_processing(review).unwrap();
+        let session = e.session();
+        assert_eq!(e.audio_approval(session), Some(4_000));
+        // Cues off: nothing more goes to the cue provider, the transcript
+        // continues under the same consent and the same stamp, so an open
+        // stream is never closed as withdrawn.
+        e.revoke_processing();
+        assert!(!e.has_processing_permission());
+        assert_eq!(e.audio_approval(session), Some(4_000));
+        assert_eq!(e.audio_withdrawal(session), None);
+        // A cue provider failure that stops cues does the same.
+        e.advance(1_000);
+        e.invalid_dev_model_settings();
+        assert_eq!(e.audio_approval(session), Some(4_000));
+        // Pause and resume leave it alone too.
+        e.set_live_cues_paused(true).unwrap();
+        assert_eq!(e.audio_approval(session), Some(4_000));
+        e.set_live_cues_paused(false).unwrap();
+        // Ending the session is what ends the audio.
+        e.begin_live_stop();
+        assert_eq!(
+            e.audio_withdrawal(session),
+            None,
+            "Stop drains the last audio"
+        );
+        assert!(e.finish_live_stop(session));
+        assert_eq!(e.audio_approval(session), None);
+        assert_eq!(e.audio_withdrawal(session), Some("withdrawn"));
+    }
+
+    #[test]
+    fn turning_cues_back_on_keeps_the_first_transcription_consent() {
+        let mut e = engine();
+        e.advance(2_000);
+        let review = e
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        e.approve_processing(review).unwrap();
+        let session = e.session();
+        e.revoke_processing();
+        e.advance(9_000);
+        let review = e
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        e.approve_processing(review).unwrap();
+        assert!(e.has_processing_permission());
+        // The stamp an open stream compares against does not move.
+        assert_eq!(e.audio_approval(session), Some(2_000));
+        // A new session needs its own review.
+        e.begin_live_stop();
+        e.finish_live_stop(session);
+        e.start().unwrap();
+        assert_eq!(e.audio_approval(e.session()), None);
+    }
+
+    #[test]
     fn consent_is_session_scoped_and_controls_do_not_reapply_it() {
         let mut engine = engine();
         Settings::parse(None, None).unwrap().apply(&mut engine);

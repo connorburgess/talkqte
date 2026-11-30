@@ -74,6 +74,7 @@ test('unconfigured notebook stays useful with phrase cues, optional setup and a 
   await expect(stop(page)).toBeEnabled();
   expect(await calls(page, 'approve_processing_scope')).toEqual([]);
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capture & prompts', exact: true })
@@ -153,9 +154,7 @@ test('pause and turn off keep capture on; Stop stays independent of a pending pe
   await expect(panel(page).getByRole('status')).toHaveText('Cues paused');
   await expect(mic(page).getByRole('status')).toHaveText('On');
   await panel(page).getByRole('button', { name: 'Resume cues' }).click();
-  await panel(page)
-    .getByRole('button', { name: 'Turn off processing' })
-    .click();
+  await panel(page).getByRole('button', { name: 'Turn off cues' }).click();
   await expect(review(page)).toBeEnabled();
   await expect(mic(page).getByRole('status')).toHaveText('On');
   await enable(page);
@@ -167,6 +166,7 @@ test('pause and turn off keep capture on; Stop stays independent of a pending pe
     .click();
   await expect(stop(page)).toBeEnabled();
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(mic(page)).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0);
   await page.evaluate(() =>
@@ -281,6 +281,7 @@ test('Stop during pending approval cannot enable processing after capture ends',
     .getByRole('button', { name: 'Enable for this session' })
     .click();
   await stop(page).click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect(mic(page)).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0);
   await page.evaluate(() =>
@@ -518,7 +519,7 @@ test('one-click Start live session discloses active sources and immediately enab
     panel(page).getByRole('button', { name: 'Pause cues', exact: true }),
   ).toBeEnabled();
   await expect(
-    panel(page).getByRole('button', { name: 'Turn off processing' }),
+    panel(page).getByRole('button', { name: 'Turn off cues' }),
   ).toBeEnabled();
 });
 

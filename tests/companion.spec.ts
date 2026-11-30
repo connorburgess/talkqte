@@ -52,7 +52,7 @@ test('companion stays compact between cues and returns to its bar after Dismiss'
     'Mic on · not transcribing yet',
   );
   // The controls are icons: each has a name and a tooltip.
-  for (const name of ['Stop live session', 'Hide companion']) {
+  for (const name of ['Hide companion']) {
     const control = page.getByRole('button', { name, exact: true });
     await expect(control).toBeVisible();
     await expect(control).toHaveAttribute('title', name);
@@ -61,7 +61,8 @@ test('companion stays compact between cues and returns to its bar after Dismiss'
   await expect(
     page.getByRole('button', { name: 'Pause cues', exact: true }),
   ).toHaveAttribute('title', 'Pause cues; microphone and transcript continue');
-  await expect(page.locator('header').getByRole('button')).toHaveCount(4);
+  // Pause, notebook and hide: nothing in the dock ends the session.
+  await expect(page.locator('header').getByRole('button')).toHaveCount(3);
   for (const button of await page.getByRole('button').all()) {
     const bounds = await button.boundingBox();
     expect(bounds!.width).toBeGreaterThanOrEqual(44);

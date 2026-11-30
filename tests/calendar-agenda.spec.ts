@@ -149,6 +149,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   await page
     .getByRole('button', { name: 'Stop live session', exact: true })
     .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
 
   // Recover connection: editing a prepared title makes it a user-authored custom title preserved across disable.
   await page.evaluate(() => window.calendarTest.setGrantResult('connected'));

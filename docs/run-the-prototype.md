@@ -10,6 +10,8 @@ The companion is configured not to take keyboard focus; use the notebook for key
 
 **Saved meetings and exports.** Non-empty live sessions save automatically when they end by default. **Settings → Meetings → After a live session ends** lets you choose ask each time or off. Saved meetings are unencrypted local records; **Meetings** lets you search, read, rename, archive, organize into optional folders, export, or delete them. Prior context can select notes from saved meetings, never their transcripts, and sharing those notes with a cue provider still needs explicit processing review ([kept meetings](meeting-history.md)). After Stop, the export review lets you inspect exactly what will be written before choosing a destination. Notes added after auto-save require **Update saved meeting** to update that record. Optional saving and export remain secondary to the live cue experience.
 
+**Ending a session.** A meeting survives the dock: the dock bar has **Pause cues**, the notebook button, prepared notes and **Hide**, and nothing there stops the session or its transcription. **Pause cues** and **Turn off cues** (in the notebook) stop cues only; the transcript continues. **Stop live session** is in the notebook and asks **End this meeting?** first, with **Keep the meeting going** focused and **End and save**. The menu bar's **Stop session…** opens that question. Closing the notebook during a session hides it to the menu bar (or minimizes it) instead of quitting. The session also ends from the dock's **Call ended** card, or by itself after 10 minutes with no one heard and 5 more with the card unanswered; see [when the meeting ends](call-prompt.md#when-the-meeting-ends).
+
 <details>
 <summary>Microphone activity and development commands</summary>
 

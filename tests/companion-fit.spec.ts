@@ -180,7 +180,7 @@ async function expectCardComplete(question: Locator, label: string) {
 
 async function expectControls(page: Page, question: Locator, held: boolean) {
   await expect(
-    page.getByRole('button', { name: 'Stop live session' }),
+    page.getByRole('button', { name: 'Hide companion' }),
   ).toBeInViewport({ ratio: 1 });
   await expect(
     question.getByRole('button', { name: 'Dismiss', exact: true }),
@@ -444,7 +444,7 @@ for (const size of ['standard', 'large'] as const)
       await expectWindowFits(page, kind);
       await expect(question.getByRole('heading')).toHaveText(cue.question);
       await expect(
-        page.getByRole('button', { name: 'Stop live session' }),
+        page.getByRole('button', { name: 'Hide companion' }),
       ).toBeInViewport({ ratio: 1 });
       // A cue longer than the window scrolls in the card; moving focus to
       // Hold brings it into view (allowing for subpixel rounding).

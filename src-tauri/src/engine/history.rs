@@ -139,6 +139,7 @@ impl Engine {
             meeting_notes_edit: None,
             meeting_notes_original_retained: false,
             meeting_notes_generation: None,
+            ended_automatically: self.ended_automatically.clone(),
         })
     }
 
