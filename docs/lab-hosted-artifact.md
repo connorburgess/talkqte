@@ -1,18 +1,24 @@
 # Unsigned hosted lab artifact preparation
 
 The manual `Checks` input `lab_native_sha` confirms the single workflow-owned reviewed native commit
-`5a817dbec89e80b64a6114305018ce50c74d8e63` for an unsigned debug arm64 lab bundle.
+`46a3e29a5bf65f787b2d870f9b60cca2d496cb05` for an unsigned debug arm64 lab bundle.
 Any other nonempty input fails before checkout. The executable checkout, build
 and provenance use trusted literal pins, never the input value. Changing the
 native source requires an ordinary reviewed workflow change; this is not an
 arbitrary-SHA build service.
 
-This literal pin identifies a historical reviewed native source snapshot, not
-current main or the corrected reconnect/history native source and public JS
-package pairing. The workflow does not establish acceptance of that later
-combination. A later native target requires a separate ordinary reviewed pin
-change with exact source, feature tuple and validation evidence; no later target
-is selected here. Existing runtime packages remain unchanged.
+This literal pin is main at the merge of PR 536 (30 November 2026), which
+includes the cue prompt change (PR 536) and the dependency update (PR 534). It
+replaces the earlier pin `5a817dbec89e80b64a6114305018ce50c74d8e63` (19
+November) so that a prepared take can run the native source the lab runner is
+checked out at. The feature tuple and Rust toolchain (1.97.1) are unchanged.
+All sixteen required native test names below exist at the new pin. Its
+`src-tauri/Entitlements.plist` adds the camera and calendars keys
+(`eeea24b`, `06b21b5`), so the packer's entitlement input check moves to that
+file's hash. The workflow does not establish acceptance of
+the built app; a later native target requires another ordinary reviewed pin
+change with exact source, feature tuple and validation evidence. Existing
+runtime packages remain unchanged.
 
 Automatic Node package-manager caching is explicitly
 disabled only in the artifact job. Empty input preserves normal manual checks;
@@ -133,8 +139,10 @@ A missing, expired, mismatched or unexpected artifact stops acceptance.
 Only after artifact acceptance and coordinator signing clearance, copy the new
 app into a unique artifact directory. Verify the selected source's committed
 `src-tauri/Entitlements.plist` SHA256 is
-`d70ae7a3f925e53536fe56d205e4bab9bc1df03495738bf8dfdb6cb6dbb53c7d`:
-its only key is `com.apple.security.device.audio-input=true`. Recover that file
+`13369ca8094a5e4a61027d32fdde89c482c21204494470d7fe527d9c2c4d940a`:
+its keys are `com.apple.security.device.audio-input`,
+`com.apple.security.device.camera` and
+`com.apple.security.personal-information.calendars`, each `true`. Recover that file
 from the approved source object; never substitute an unchecked downloaded plist.
 
 The established command uses the existing local development identity. Obtain the
@@ -153,7 +161,7 @@ codesign --verify --deep --strict --verbose=2 \
 No `--deep` signing, hardened runtime, keychain override, preserved metadata,
 trust change, notarization or distribution identity is added. Independently
 compare designated requirement, identifier, flags `0x0`, no TeamIdentifier and
-embedded audio-input-only entitlement to the established local recipe. Stop if
+embedded entitlements (exactly those three keys) to the established local recipe. Stop if
 identity resolution prompts or differs; no trust workaround. Hash the signed
 executable and canonical bundle inventory anew, create a fresh native manifest,
 and verify archive extraction/signature again. Old unsigned or signed hashes
