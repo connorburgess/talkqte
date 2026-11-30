@@ -44,7 +44,7 @@ test('unactivated backend clearly labels Designed, not built and disables live c
   await openHarness(page, '?activated=false');
 
   await expect(
-    page.getByText('Continual sync backend is not activated yet'),
+    page.getByText('Automatic sync is not available yet'),
   ).toBeVisible();
   await expect(
     page.getByRole('switch', {
@@ -389,12 +389,12 @@ test('maps PR503 Fireflies 7-command host DTO honestly with restart-paused key s
   );
   await expect(firefliesCard).toContainText('2026-11-30 00:00 UTC');
   await expect(firefliesCard).toContainText(
-    'Bounded host slice — metadata listing, summaries read on request',
+    'What you can do with imported meetings',
   );
   // Delete local archive is visibly unavailable in bounded 7-command slice
   await expect(
     firefliesCard.getByRole('button', {
-      name: 'Delete local Fireflies archive (not wired yet)',
+      name: 'Delete local Fireflies archive (not available yet)',
     }),
   ).toBeDisabled();
 
@@ -404,16 +404,20 @@ test('maps PR503 Fireflies 7-command host DTO honestly with restart-paused key s
     name: 'Details for Solstice Harbor metadata-only record',
   });
   await expect(detail).toContainText(
-    'Metadata-only listing — body, summary edit, and delete controls unavailable in bounded host slice',
+    'Meeting details only; the full text, editing and deleting are not available yet',
   );
   await expect(detail).toContainText(
     'transcriptJson, summaryJson, speakersJson',
   );
   await expect(
-    detail.getByRole('button', { name: 'Edit local summary (not wired yet)' }),
+    detail.getByRole('button', {
+      name: 'Edit local summary (not available yet)',
+    }),
   ).toBeDisabled();
   await expect(
-    detail.getByRole('button', { name: 'Delete local copy (not wired yet)' }),
+    detail.getByRole('button', {
+      name: 'Delete local copy (not available yet)',
+    }),
   ).toBeDisabled();
   await expect(
     detail.getByRole('button', { name: 'Add to session Prior context' }),

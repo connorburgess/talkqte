@@ -471,7 +471,9 @@ test('a failed approval and missing processor do not invent processing or hide S
   await page.getByRole('button', { name: 'Cancel' }).click();
   await send(page, { processor: null, scopeRevision: 2 });
   await expect(
-    page.getByText('No model cues: this build has no model connection.'),
+    page.getByText(
+      'No model cues yet: add an API key for your cue service in Settings → Providers & keys.',
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Review processing' }),

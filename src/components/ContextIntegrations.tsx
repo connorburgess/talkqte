@@ -98,13 +98,12 @@ export function ContextIntegrations({
         {!anyActivated && (
           <div className="ci-banner is-amber" role="status">
             <p className="ci-banner-title">
-              Continual sync backend is not activated yet
+              Automatic sync is not available yet
             </p>
             <p>
-              No production sync command, background timer, credential store, or
-              automatic archive ingestion is active in this build. Live
-              activation controls stay disabled until verified provider bindings
-              and native coordinator commands ship.
+              These services cannot sync automatically in this version of
+              TalkQTE, so their controls are off. You can still import notes for
+              a session in Notebook → Prior context.
             </p>
           </div>
         )}
@@ -319,13 +318,12 @@ export function ContextIntegrations({
                 {!providerActive && anyActivated && (
                   <div className="ci-banner is-amber" role="status">
                     <p className="ci-banner-title">
-                      {item.displayName} continual sync is not activated yet
+                      {item.displayName} sync is not available yet
                     </p>
                     <p>
-                      Continual {item.displayName} archive syncing awaits a
-                      verified workspace binding and native coordinator
-                      commands. Manual per-session {item.displayName} import
-                      remains available in Notebook → Prior context.
+                      Automatic {item.displayName} syncing is not in this
+                      version of TalkQTE. You can import {item.displayName}{' '}
+                      notes for a session in Notebook → Prior context.
                     </p>
                   </div>
                 )}
@@ -765,12 +763,12 @@ export function ContextIntegrations({
                 {platformKeystoreUnsupported && (
                   <div className="ci-banner is-danger" role="status">
                     <p className="ci-banner-title">
-                      Credential storage unavailable on this platform
+                      Key storage is not available on this platform yet
                     </p>
                     <p>
-                      First native host slice supports macOS login Keychain
-                      only; Windows Credential Manager and Linux Secret Service
-                      support remain unbuilt, so no network request is sent.
+                      TalkQTE can keep this key only in the macOS Keychain for
+                      now. Windows and Linux key storage is not built yet, so
+                      nothing is sent.
                     </p>
                   </div>
                 )}
@@ -778,15 +776,13 @@ export function ContextIntegrations({
                 {providerActive && !supportsDetailAndEdit && (
                   <div className="ci-banner" role="note">
                     <p className="ci-banner-title">
-                      Bounded host slice — metadata listing, summaries read on
-                      request
+                      What you can do with imported meetings
                     </p>
                     <p>
-                      Pause stops scans and discards pending pages (no separate
-                      Stop scan command). In Meetings → Imported context you can
-                      read one selected meeting's stored summary; transcript
-                      reads, local summary edit/revert IPC, and local archive
-                      deletion remain visibly unavailable.
+                      Pause stops a scan and drops pages not yet saved. In
+                      Meetings → Imported context you can read a meeting’s
+                      stored summary. Reading transcripts, editing summaries and
+                      deleting the local copy are not available yet.
                     </p>
                   </div>
                 )}
@@ -799,12 +795,13 @@ export function ContextIntegrations({
                       className="secondary-button ci-danger-button"
                       disabled
                     >
-                      Delete local {item.displayName} archive (not wired yet)
+                      Delete local {item.displayName} archive (not available
+                      yet)
                     </button>
                     <span className="ci-help">
-                      Local archive deletion IPC is not included in the bounded
-                      host slice yet. Disconnecting still leaves retained
-                      metadata and summaries readable locally.
+                      Deleting the local copy is not available yet.
+                      Disconnecting keeps the imported meeting details and
+                      summaries readable on this computer.
                     </span>
                   </div>
                 )}

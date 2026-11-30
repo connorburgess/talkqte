@@ -853,13 +853,15 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       {isUnavailable && (
         <div className="camera-check-banner" role="status">
           <p className="camera-check-banner-title">
-            Camera check is not available in this build yet
+            {platform && platform.os !== 'macos'
+              ? `Camera check is not available on ${osName} yet`
+              : 'Camera check is not available right now'}
           </p>
           <p>
             {displayError ||
               (platform && platform.os !== 'macos'
                 ? `Optional local camera preview is not available on ${osName} yet.`
-                : 'This build of TalkQTE does not include camera preview. No camera permission has been requested.')}
+                : 'TalkQTE could not open camera preview. Leave Settings and open it again to retry. No camera permission has been requested.')}
           </p>
         </div>
       )}
