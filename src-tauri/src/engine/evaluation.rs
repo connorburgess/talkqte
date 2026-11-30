@@ -6,6 +6,7 @@ use crate::cue_evaluator::{Action, Decision, Failure, Provenance, Request, Sourc
 mod outcomes;
 pub use outcomes::CueOutcomes;
 mod conflict_wording;
+mod echo_overlap;
 mod permission;
 mod projection;
 mod question_repeat;
@@ -137,6 +138,19 @@ struct Pending {
     /// The session time it was sent: which lines were fresh is judged as of
     /// then when its reply comes back, so a line ageing out is no change.
     sent_at_ms: u64,
+}
+
+/// Whether a model cue restates the transcript lines it cites (the
+/// echo-overlap guard, `echo_overlap::drops`). Every cited transcript line
+/// counts, running-list lines and a cue on screen's lines included; prior
+/// notes do not. Owner-or-date questions are exempt.
+fn echoes_cited(cited: &[Source], cue: &str) -> bool {
+    let lines: Vec<&str> = cited
+        .iter()
+        .filter(|source| matches!(source.provenance, Provenance::Transcript { .. }))
+        .map(|source| source.text.as_str())
+        .collect();
+    echo_overlap::drops(cue, &lines)
 }
 
 /// A show whose cited lines were all cited by one earlier cue repeats it,
@@ -1190,6 +1204,7 @@ impl Engine {
                     source_time(source).is_some() && self.focus_match(&source.text).is_some()
                 });
                 let repeat_key = format!("Evaluated:{}", question.to_lowercase());
+                let meeting = request.session_mode() == crate::cue_evaluator::SessionMode::Meeting;
                 // A line that asked the user by name already raised "Asked
                 // you"; a model cue from it would ask them twice.
                 let from_asked_line = cited.iter().any(|source| {
@@ -1227,14 +1242,16 @@ impl Engine {
                     Some("repeat")
                 } else if question_repeat::without_new_evidence(request, &cited, &question) {
                     Some("spoken_question")
-                } else if cites_only_an_earlier_cues_lines(request, &cited) {
-                    Some("repeat_sources")
-                } else if request.session_mode() == crate::cue_evaluator::SessionMode::Meeting
-                    && conflict_wording::conflict_wording(&question)
-                {
+                } else if meeting && request.running_list() && echoes_cited(&cited, &question) {
+                    // With the running list on only, pending the owner's
+                    // decision on every meeting session.
+                    Some("echo_overlap")
+                } else if meeting && conflict_wording::conflict_wording(&question) {
                     // Meeting mode only: the blind judgements behind this had
                     // no interview sessions, so interview cues are unchanged.
                     Some("conflict_wording")
+                } else if cites_only_an_earlier_cues_lines(request, &cited) {
+                    Some("repeat_sources")
                 } else {
                     None
                 };
@@ -1358,6 +1375,8 @@ impl Engine {
     /// cue text: `slot`, `asked` (it cites a line that raised "Asked you"),
     /// `spoken_question` (a copied question without new cited speech),
     /// `repeat_sources` (every cited line was cited by one earlier cue),
+    /// `echo_overlap` (in meeting mode with the running list on, 70% or more of
+    /// the cue's content words are in the lines it cites),
     /// `conflict_wording` (in meeting mode, the cue words a conflict as
     /// "conflict", "versus", "which is it", "or not", "but now" and the like),
     /// `expired_source`, `cooldown`, `focus`, `repeat`, `stale` when no

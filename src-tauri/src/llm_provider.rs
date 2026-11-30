@@ -487,7 +487,7 @@ const CUE_CONTRACT: &str = include_str!("../../scripts/fixtures/cue-decision.jso
 /// (`anthropicSystemPrompt` in `scripts/cue-lab-anthropic-core.mjs`):
 /// `sessionMode: "interview"` adds the interview paragraph, and
 /// `runningList: true`, sent only with the optional running list on, uses the
-/// stricter reminder rule. The approved selected-notes projection appends its
+/// stricter reminder rule and adds the promise-and-close exception. The approved selected-notes projection appends its
 /// rule to any of them. Eight variants in all, enumerated in a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PromptVariant {
@@ -550,6 +550,16 @@ impl PromptVariant {
                 "the reminder rule appears once"
             );
             live = live.replace(&soft, &prompt("runningListReminderRule"));
+            let after = prompt("promiseCloseAfter");
+            assert_eq!(
+                live.matches(&after).count(),
+                1,
+                "the quiet sentence appears once"
+            );
+            live = live.replace(
+                &after,
+                &format!("{after} {}", prompt("runningListPromiseCloseRule")),
+            );
         }
         let mut text = live;
         if self.interview {
@@ -1082,6 +1092,20 @@ mod tests {
             let text = variant.prompt();
             assert!(std::ptr::eq(text, variant.prompt()));
             assert_eq!(text.contains(&strict), variant.running_list);
+            // The promise-and-close exception, only with the running list,
+            // right after the small-talk quiet sentence.
+            assert_eq!(
+                text.contains(&format!(
+                    "{} {} cue must be null.",
+                    prompt("promiseCloseAfter"),
+                    prompt("runningListPromiseCloseRule")
+                )),
+                variant.running_list
+            );
+            assert_eq!(
+                text.contains(&prompt("runningListPromiseCloseRule")),
+                variant.running_list
+            );
             assert_eq!(text.contains(&soft), !variant.running_list);
             assert_eq!(text.contains("\"Earlier: <detail>\""), variant.interview);
             assert_eq!(
