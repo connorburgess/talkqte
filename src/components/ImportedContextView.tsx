@@ -3,23 +3,35 @@ import {
   UNAVAILABLE_FIREFLIES_HOST_STATUS,
   compareFirefliesVersion,
   extractFirefliesVersion,
+  firefliesBodyRead,
   firefliesCatalogList,
   firefliesStatus,
   watchFirefliesHost,
 } from '../lib/firefliesHost';
 import {
   firefliesListingToEntryViews,
+  type CatalogEntryView,
   type CatalogScope,
   type FirefliesCatalogListing,
   type FirefliesHostStatus,
   type FirefliesVersionReceipt,
 } from '../lib/integrationCatalog';
 import { ContextLibrary } from './ContextLibrary';
+import {
+  FirefliesSummaryRead,
+  type FirefliesSummaryReadState,
+} from './FirefliesSummaryRead';
 import './context-integrations.css';
 
 const PAGE_SIZE = 25;
 const LIFETIME_RELOAD_NOTICE =
   'The Fireflies host restarted or changed. Reload from page 1 to establish a fresh baseline.';
+
+const READ_STOPPED =
+  'Fireflies sync was stopped, disconnected or set up again before the summary was read. Read again to see it.';
+const READ_CANCELLED = 'You cancelled the read.';
+const READ_HOST_CHANGED =
+  'The Fireflies host restarted or the meeting changed while reading. Read again to see the current summary.';
 
 function scopeKey(scope: CatalogScope | null | undefined): string {
   return scope
@@ -42,7 +54,10 @@ function errorMessage(error: unknown, fallback: string): string {
  * Production Meetings → Imported context subview.
  * - Reads metadata-only `fireflies_status()` and `fireflies_catalog_list(scope, offset, limit, snapshot)`.
  * - Preserves exact snapshot pagination across pages and handles stale-snapshot rejection cleanly.
- * - Never enables unbuilt body reads, local summary edit/revert, per-item delete, or cue selection.
+ * - Reads one selected meeting's stored summary only after the person confirms
+ *   the shown scope; Stop, Disconnect, setup, a host restart or Cancel retire a
+ *   pending read. The text stays in this view: never Prior context or a cue model.
+ * - Never enables transcript reads, local summary edit/revert, per-item delete, or cue selection.
  */
 export function ImportedContextView({
   onOpenIntegrations,
@@ -61,6 +76,75 @@ export function ImportedContextView({
   const retainedScope = useRef('');
   const pendingRead = useRef(false);
   const versionRef = useRef<FirefliesVersionReceipt | null>(null);
+  const [summaryRead, setSummaryRead] = useState<FirefliesSummaryReadState>({
+    phase: 'idle',
+  });
+  const summaryReadToken = useRef(0);
+  const pendingSummaryRead = useRef<{
+    afterRevision: number;
+    key: string;
+  } | null>(null);
+
+  /** Retires any pending read; its late reply is discarded by token. */
+  const retireSummaryRead = useCallback((reason: string | null) => {
+    const pending = pendingSummaryRead.current;
+    ++summaryReadToken.current;
+    pendingSummaryRead.current = null;
+    if (reason === null) setSummaryRead({ phase: 'idle' });
+    else if (pending)
+      setSummaryRead({ phase: 'retired', key: pending.key, reason });
+  }, []);
+
+  const startSummaryRead = useCallback(
+    async (view: CatalogEntryView, key: string) => {
+      const version = versionRef.current;
+      if (!version) return;
+      const token = ++summaryReadToken.current;
+      pendingSummaryRead.current = { afterRevision: version.revision, key };
+      setSummaryRead({ phase: 'reading', key });
+      try {
+        const result = await firefliesBodyRead({
+          lifetime: version.lifetime,
+          afterRevision: version.revision,
+          scope: view.scope,
+          sourceId: view.entry.source.sourceId,
+          entryRevision: view.entry.revision,
+          part: 'summary',
+        });
+        if (token !== summaryReadToken.current) return;
+        pendingSummaryRead.current = null;
+        if (
+          result.lifetime !== versionRef.current?.lifetime ||
+          result.sourceId !== view.entry.source.sourceId ||
+          result.entryRevision !== view.entry.revision
+        ) {
+          setSummaryRead({ phase: 'retired', key, reason: READ_HOST_CHANGED });
+          return;
+        }
+        setSummaryRead({ phase: 'read', key, result });
+      } catch (err) {
+        if (token !== summaryReadToken.current) return;
+        pendingSummaryRead.current = null;
+        const message = errorMessage(
+          err,
+          'The stored summary could not be read.',
+        );
+        if (/operation was stopped/i.test(message)) {
+          setSummaryRead({ phase: 'retired', key, reason: READ_STOPPED });
+          return;
+        }
+        setSummaryRead({
+          phase: 'failed',
+          key,
+          message,
+          refresh: /archive changed|no longer in the local|scope changed/i.test(
+            message,
+          ),
+        });
+      }
+    },
+    [],
+  );
 
   const loadPage = useCallback(
     async (
@@ -84,6 +168,7 @@ export function ImportedContextView({
         const order = compareFirefliesVersion(versionRef.current, incoming);
         if (order === 'stale') return;
         if (order === 'lifetime-changed') {
+          retireSummaryRead(null);
           setListing(null);
           setOffset(0);
           setStaleNotice(LIFETIME_RELOAD_NOTICE);
@@ -113,7 +198,7 @@ export function ImportedContextView({
         }
       }
     },
-    [],
+    [retireSummaryRead],
   );
 
   const refreshFromPageOne = useCallback(async () => {
@@ -136,6 +221,7 @@ export function ImportedContextView({
         order === 'lifetime-changed' ||
         retainedScope.current !== scopeKey(nextStatus.scope)
       ) {
+        retireSummaryRead(null);
         setListing(null);
         setOffset(0);
       }
@@ -156,7 +242,7 @@ export function ImportedContextView({
       setError(errorMessage(err, 'Imported context status is unavailable.'));
       setLoading(false);
     }
-  }, [loadPage]);
+  }, [loadPage, retireSummaryRead]);
 
   useEffect(() => {
     let alive = true;
@@ -170,6 +256,7 @@ export function ImportedContextView({
         const order = compareFirefliesVersion(versionRef.current, incoming);
         if (order === 'stale') return;
         if (order === 'lifetime-changed') {
+          retireSummaryRead(null);
           ++requestSeq.current;
           pendingRead.current = false;
           setLoading(false);
@@ -181,6 +268,14 @@ export function ImportedContextView({
         }
         if (incoming) versionRef.current = incoming;
         const changedScope = retainedScope.current !== scopeKey(next.scope);
+        const pendingSummary = pendingSummaryRead.current;
+        if (changedScope || !next.scope) retireSummaryRead(null);
+        else if (
+          pendingSummary &&
+          (next.bodyReadFence ?? 0) > pendingSummary.afterRevision
+        ) {
+          retireSummaryRead(READ_STOPPED);
+        }
         const interruptedRead = pendingRead.current;
         ++requestSeq.current;
         pendingRead.current = false;
@@ -204,6 +299,7 @@ export function ImportedContextView({
         const order = compareFirefliesVersion(versionRef.current, receipt);
         if (order === 'stale') return;
         if (order === 'lifetime-changed') {
+          retireSummaryRead(null);
           ++requestSeq.current;
           pendingRead.current = false;
           setLoading(false);
@@ -240,10 +336,12 @@ export function ImportedContextView({
     return () => {
       alive = false;
       ++requestSeq.current;
+      ++summaryReadToken.current;
       pendingRead.current = false;
+      pendingSummaryRead.current = null;
       stopWatch?.();
     };
-  }, [refreshFromPageOne]);
+  }, [refreshFromPageOne, retireSummaryRead]);
 
   const scope = listing?.scope ?? hostStatus.scope ?? null;
   const entries = listing ? firefliesListingToEntryViews(listing) : [];
@@ -252,6 +350,9 @@ export function ImportedContextView({
   const hasNext = listing !== null && offset + entries.length < total;
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const canReadSummary =
+    typeof hostStatus.bodyReadFence === 'number' &&
+    extractFirefliesVersion(listing) !== null;
 
   return (
     <div className="ci-root" aria-busy={loading}>
@@ -317,6 +418,31 @@ export function ImportedContextView({
               entries={entries}
               metadataPage
               backendActivated={hostStatus.backendActivated}
+              renderMetadataSummaryRead={(view, key) =>
+                view.provider === 'fireflies' ? (
+                  <FirefliesSummaryRead
+                    view={view}
+                    entryKey={key}
+                    state={summaryRead}
+                    canRead={canReadSummary}
+                    onRequest={() => {
+                      retireSummaryRead(null);
+                      setSummaryRead({ phase: 'confirm', key });
+                    }}
+                    onConfirm={() => void startSummaryRead(view, key)}
+                    onCancel={() => {
+                      if (pendingSummaryRead.current) {
+                        retireSummaryRead(READ_CANCELLED);
+                      } else retireSummaryRead(null);
+                    }}
+                    onHide={() => retireSummaryRead(null)}
+                    onRefresh={() => {
+                      retireSummaryRead(null);
+                      void refreshFromPageOne();
+                    }}
+                  />
+                ) : null
+              }
             />
           ) : loading ? (
             <p className="ci-copy" role="status">

@@ -671,3 +671,24 @@
     transition: none;
   }
 }
+
+/* Explicit stored-summary read on one selected imported meeting. */
+.ci-summary-read {
+  display: grid;
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+  min-width: 0;
+}
+
+.ci-summary-read-body {
+  display: grid;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.ci-summary-read-body h5,
+.ci-summary-read-body h6 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--ink);
+}

@@ -50,7 +50,7 @@ test('Settings -> Integrations preserves Granola disabled, distinguishes saved k
   await expect(granolaCard).toContainText(
     'Granola continual sync is not activated yet',
   );
-  await expect(granolaCard).not.toContainText('Bounded 7-command host slice');
+  await expect(granolaCard).not.toContainText('Bounded host slice');
   await expect(
     granolaCard.getByRole('switch', {
       name: /Opt-in continual local archive sync \(Granola\)/i,
@@ -172,9 +172,7 @@ test('Prior context link opens Meetings -> Imported context with snapshot pagina
 
   // Metadata-only entries show honest metadata-only summary notice and keep edit, delete, and Prior context selection disabled
   await expect(
-    page.getByText(
-      /summary text is not loaded in the metadata-only host slice/i,
-    ),
+    page.getByText(/Its text is loaded only when you read it/i),
   ).toBeVisible();
   await expect(
     page.getByText('No summary stored for this meeting yet.'),

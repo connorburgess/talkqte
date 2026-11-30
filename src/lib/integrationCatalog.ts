@@ -117,7 +117,9 @@ export type FirefliesHostError =
   | 'notDue'
   | 'invalidPage'
   | 'stalePage'
-  | 'unavailable';
+  | 'unavailable'
+  | 'notFound'
+  | 'withheld';
 
 /** Exact camelCase mirror of `fireflies_commands::CatalogChanged` / host version receipt. */
 export interface FirefliesVersionReceipt {
@@ -147,6 +149,9 @@ export interface FirefliesHostStatus {
   error?: FirefliesHostError | null;
   /** Conservative cross-scope provider retry deadline (epoch ms, 0 if none). */
   retryNotBeforeMs: number;
+  /** Revision of the latest Stop, Disconnect or setup. A summary read requested
+   * at an older revision is retired (absent on builds without body reads). */
+  bodyReadFence?: number;
 }
 
 /** Exact camelCase mirror of `fireflies_host::Metadata` (metadata-only; never record bodies). */
@@ -179,8 +184,48 @@ export interface FirefliesCatalogListing {
   entries: FirefliesCatalogMetadata[];
 }
 
-/** Exact 7-command main-window-only Fireflies IPC contract (PR #503 e8a5a56).
- * Pause is Stop (no separate stop_scan); detail/edit/delete remain unbuilt. */
+/** Only the stored summary may be read; transcript reads are not part of the contract. */
+export type FirefliesBodyPart = 'summary';
+
+/** Exact camelCase mirror of `fireflies_host::BodyReadRequest`. */
+export interface FirefliesBodyReadRequest {
+  /** Host lifetime the person was looking at when they confirmed the read. */
+  lifetime: string;
+  /** Host revision the person was looking at; Stop/Disconnect after it retires the read. */
+  afterRevision: number;
+  scope: CatalogScope;
+  sourceId: string;
+  /** Catalog entry revision shown in the listing; a newer sync refuses the read. */
+  entryRevision: number;
+  part: FirefliesBodyPart;
+}
+
+/** Exact camelCase mirror of `fireflies_host::SummarySection`. */
+export interface FirefliesSummarySection {
+  key: string;
+  text: string;
+}
+
+/** Exact camelCase mirror of `fireflies_host::BodyRead`: one bounded summary read. */
+export interface FirefliesBodyRead {
+  lifetime: string;
+  revision: number;
+  sourceId: string;
+  entryRevision: number;
+  localSummaryRevision: number;
+  part: FirefliesBodyPart;
+  maxChars: number;
+  providerSummaryStored: boolean;
+  localSummary: string | null;
+  sections: FirefliesSummarySection[];
+  returnedChars: number;
+  storedChars: number;
+  truncated: boolean;
+}
+
+/** Exact 8-command main-window-only Fireflies IPC contract.
+ * Pause is Stop (no separate stop_scan); summary reads are explicit and local;
+ * transcript reads, edit and delete remain unbuilt. */
 export type FirefliesHostCommands = {
   fireflies_status: undefined;
   fireflies_connect: {
@@ -198,6 +243,7 @@ export type FirefliesHostCommands = {
     limit: number;
     snapshot?: number | null;
   };
+  fireflies_body_read: { request: FirefliesBodyReadRequest };
 };
 
 /** UI view wrapper pairing a catalog entry with its owning provider and scope. */
