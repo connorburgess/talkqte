@@ -947,7 +947,8 @@ pub fn register_cue_engine<E: Evaluator>(
         Worker::start(adapter, DEADLINE).expect("the deadline is within the worker's ceiling");
     let mut engine = crate::engine::Engine::live_with_evaluator(worker, config)
         .with_lab_lifecycle(Arc::new(InApp))
-        .with_min_gap_ms(MIN_GAP_MS);
+        .with_min_gap_ms(MIN_GAP_MS)
+        .with_short_trigger_skip(true);
     engine.set_model_call_limit(REQUEST_CAP);
     engine
 }
