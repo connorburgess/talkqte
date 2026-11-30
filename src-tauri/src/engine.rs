@@ -1,3 +1,6 @@
+mod addressed;
+#[cfg(test)]
+mod addressed_tests;
 mod speaker_names;
 use crate::context::ContextItem;
 use serde::{Deserialize, Serialize};
@@ -22,6 +25,15 @@ const ASKED_MS: u64 = 45_000;
 /// The same with a model connected, which may also mark it answered: long
 /// enough to answer, short enough not to hold the one cue slot for long.
 const ASKED_WITH_MODEL_MS: u64 = 20_000;
+/// How long a "Mentioned you" cue stays unread: shorter than a question,
+/// since it asks nothing.
+const MENTION_MS: u64 = 10_000;
+/// At most one "Mentioned you" cue in this long, so a meeting about the
+/// listener does not fill the companion with their name.
+const MENTION_GAP_MS: u64 = 180_000;
+/// Whether live sessions show "Mentioned you" cues. An owner decision, open
+/// in the pull request that adds it; `live_engine` applies it.
+pub const MENTION_CUES_ON: bool = true;
 /// A question type shown within this window is not asked again.
 const REPEAT_MS: u64 = 120_000;
 const MAX_NOTE_CHARS: usize = 20_000;
@@ -774,6 +786,11 @@ pub struct Engine {
     /// Lines that asked the user a question by name this session. A model
     /// cue citing one would repeat the "Asked you" cue, so it is not shown.
     asked_lines: Vec<String>,
+    /// Whether a plain mention of the listener's name raises a short
+    /// "Mentioned you" cue (off unless a live session turns it on).
+    mention_cues: bool,
+    /// When the last "Mentioned you" cue was raised, for its rate limit.
+    last_mention_ms: Option<u64>,
     /// Until when a model's `show` waits after the last cue ended: the full
     /// cooldown after the user dismissed it, a short pause otherwise.
     model_pause_until: u64,
@@ -917,6 +934,8 @@ impl Engine {
             meeting: Default::default(),
             meeting_cut: false,
             asked_lines: vec![],
+            mention_cues: false,
+            last_mention_ms: None,
             model_pause_until: 0,
             dismissed_sources: vec![],
             lines_heard: 0,
@@ -1258,6 +1277,7 @@ impl Engine {
         self.meeting.clear();
         self.meeting_cut = false;
         self.asked_lines.clear();
+        self.last_mention_ms = None;
         self.model_pause_until = 0;
         self.dismissed_sources.clear();
         self.lines_heard = 0;
@@ -1409,8 +1429,9 @@ impl Engine {
         if let Some(cue) = self.state.cue.as_mut() {
             cue.remaining_ms = self.cue_deadline.saturating_sub(now);
             if cue.remaining_ms == 0 && !cue.held {
-                // A quote leaves no pause behind it: it asked for nothing.
-                let quote = cue.kind == SAID;
+                // A quote or a mention leaves no pause behind it: it asked
+                // for nothing.
+                let quote = cue.kind == SAID || cue.kind == MENTIONED;
                 self.state.cue = None;
                 self.evaluated_cue = None;
                 if !quote {
@@ -1945,6 +1966,14 @@ impl Engine {
                     }
                     self.evaluated_cue = Some((cue.id.clone(), sources));
                 }
+            } else {
+                self.mention_of_user(
+                    &segment.id,
+                    &segment.text,
+                    &segment.speaker,
+                    segment.at_ms,
+                    now,
+                );
             }
             if !self.should_skip_filler_evaluation(&segment.text, asked) {
                 self.submit_evaluation();
@@ -2074,6 +2103,7 @@ impl Engine {
         // segment's ID and text into its cue first.
         let line_id = segment.id.clone();
         let line_text = segment.text.clone();
+        let line_speaker = segment.speaker.clone();
         // A line that uses the words of a focus line may raise a question
         // during the pause after another cue, and that question stays as long
         // as one asked of the user; in Focused mode only such lines, and
@@ -2191,6 +2221,9 @@ impl Engine {
                 });
             }
         }
+        // Lowest of all: a line that names the user without asking them
+        // anything, when nothing else was raised.
+        self.mention_of_user(&line_id, &line_text, &line_speaker, spoken_at, now);
         // After a topic change withdrew a question and raised nothing, leave
         // a pause as after any other withdrawal.
         if withdrawn_for_topic && self.state.cue.is_none() {
@@ -2304,6 +2337,13 @@ impl Engine {
     /// returns true when the line asks one, whether or not it could be shown.
     /// Runs in every live session, with or without a model connected.
     fn ask_of_user(&mut self, segment: &Segment, correction: Option<usize>, now: u64) -> bool {
+        // With both sources, a microphone line is the listener, or the
+        // call heard through their speakers that the echo guard missed; the
+        // remote speaker's words also arrive once from the application, and
+        // that line is the one that counts.
+        if segment.speaker == YOU {
+            return false;
+        }
         // A question asked of the user by name takes priority over an unread
         // suggestion, ignores the cooldown, and shows the question itself.
         // Questions for someone else, or for no one in particular, stay quiet.
@@ -2345,6 +2385,7 @@ impl Engine {
                         asked_of(name, &segment.text[correction.unwrap_or(0)..])
                             .map(|asked| (asked, segment.text.clone(), None))
                     })
+                    .or_else(|| self.asked_as_spoken(name, segment, correction))
             })
         else {
             return false;
@@ -2384,6 +2425,95 @@ impl Engine {
         true
     }
 
+    /// The looser reading for streamed speech (`addressed::asked`): no
+    /// comma or "?" needed, the name at the start, the end or in the middle,
+    /// respelled or lower case. The same speaker's fragment just before,
+    /// within `NAME_CARRY_MS`, is read with this one when it names the
+    /// listener and raised no "Asked you" itself, so "Mara" then "can you
+    /// send that over" counts.
+    fn asked_as_spoken(
+        &self,
+        name: &str,
+        segment: &Segment,
+        correction: Option<usize>,
+    ) -> Option<(String, String, Option<String>)> {
+        let previous = correction
+            .is_none()
+            .then(|| {
+                self.state
+                    .transcript
+                    .len()
+                    .checked_sub(2)
+                    .and_then(|index| self.state.transcript.get(index))
+            })
+            .flatten()
+            .filter(|line| {
+                line.speaker == segment.speaker
+                    && line.at_ms <= segment.at_ms
+                    && segment.at_ms - line.at_ms <= NAME_CARRY_MS
+                    && !self.asked_lines.contains(&line.id)
+                    && addressed::mentions(name, &line.text)
+                    // A fragment that already asks on its own was read when
+                    // it arrived; joining it again would repeat its question
+                    // on whatever line follows.
+                    && asked_of(name, &line.text).is_none()
+                    && addressed::asked(name, &line.text).is_none()
+            });
+        previous
+            .and_then(|line| {
+                let joined = format!("{} {}", line.text, segment.text);
+                addressed::asked(name, &joined).map(|asked| (asked, joined, Some(line.id.clone())))
+            })
+            .or_else(|| {
+                addressed::asked(name, &segment.text[correction.unwrap_or(0)..])
+                    .map(|asked| (asked, segment.text.clone(), None))
+            })
+    }
+
+    /// Turns "Mentioned you" cues on or off for this engine's sessions.
+    pub fn set_mention_cues(&mut self, on: bool) {
+        self.mention_cues = on;
+    }
+
+    /// A short "Mentioned you" cue when a line names the listener without
+    /// asking them anything: a plain mention ("Mara did that last week") or
+    /// a statement put to them ("Mara, I'm still chasing the supplier").
+    /// Lowest in priority: only into an empty slot, at most once every
+    /// `MENTION_GAP_MS`, never from the listener's own microphone line, and
+    /// it leaves no pause behind it. A model cue may take its place.
+    fn mention_of_user(&mut self, id: &str, text: &str, speaker: &str, at_ms: u64, now: u64) {
+        let Some(name) = self.state.user_name.as_deref() else {
+            return;
+        };
+        if !self.mention_cues
+            || speaker == YOU
+            || self.state.cue.is_some()
+            || now.saturating_sub(at_ms) >= CUE_MS
+            || self
+                .last_mention_ms
+                .is_some_and(|last| now < last.saturating_add(MENTION_GAP_MS))
+            || !addressed::mentions(name, text)
+        {
+            return;
+        }
+        self.last_mention_ms = Some(now);
+        self.cue_deadline = now + MENTION_MS;
+        self.state.cue = Some(Cue {
+            sources: Vec::new(),
+            id: format!("{}:{}", self.generation, id),
+            kind: MENTIONED.into(),
+            question: text.trim().chars().take(200).collect(),
+            evidence: text.into(),
+            source_id: id.into(),
+            remaining_ms: MENTION_MS,
+            total_ms: MENTION_MS,
+            held: false,
+            resolved_by: None,
+            note: None,
+            about_focus: false,
+        });
+    }
+
     fn cooldown(&self) -> u64 {
         match self.state.sensitivity {
             Sensitivity::Balanced | Sensitivity::Focused => 10_000,
@@ -2409,14 +2539,15 @@ impl Engine {
         // Dismiss is the only response: an unused suggestion is let go, never
         // kept as a note or an action item.
         let Response::Dismiss = response;
-        let quote = self
+        let kind = &self
             .state
             .cue
             .as_ref()
             .filter(|cue| cue.id == id)
             .ok_or("That question has already passed.")?
-            .kind
-            == SAID;
+            .kind;
+        // Dismissing a quote or a mention says no to nothing that was asked.
+        let quote = kind == SAID || kind == MENTIONED;
         self.invalidate_evaluation();
         self.evaluated_cue = None;
         if let Some(cue) = self.state.cue.take() {
@@ -3382,6 +3513,9 @@ fn trailing_address(name: &str, text: &str) -> Option<String> {
 
 /// The cue kind for a question addressed to the user by name.
 pub const ASKED: &str = "Asked you";
+
+/// The cue kind for a line that names the user without asking them anything.
+pub const MENTIONED: &str = "Mentioned you";
 
 /// Returns the question when a line asks it of `name` directly: the name
 /// opens the sentence ("Robin, can you take the draft?") or closes it
@@ -6731,7 +6865,7 @@ mod tests {
             ("asked-of-someone-else", "quiet"),
             ("handed-to-someone-else", "quiet"),
             ("asked-of-the-user", "show"),
-            ("asked-of-the-user-without-a-comma", "quiet"),
+            ("asked-of-the-user-without-a-comma", "show"),
             ("you-could-be-either", "quiet"),
             ("name-mentioned-not-addressed", "quiet"),
             ("repeat-in-other-words", "quiet"),
@@ -6748,7 +6882,7 @@ mod tests {
             .map(|(id, action)| (id.to_string(), *action))
             .collect();
         assert_eq!(results, recorded);
-        assert_eq!((matched, cases.len()), (18, 23));
+        assert_eq!((matched, cases.len()), (19, 23));
         // Doing nothing at all would match every case labeled quiet.
         let quiet = cases
             .iter()
@@ -7400,8 +7534,6 @@ mod tests {
                 (10_000, "That's for Maddie"),
                 (11_000, "the van is booked for Saturday."),
             ],
-            // A misspelling is not matched: names are too easily confused.
-            &[(10_000, "Maddy, how many came to the party?")],
         ] {
             let e = streamed("Maddie", lines);
             assert!(
