@@ -2442,12 +2442,27 @@ function Notebook() {
             bridge.desktop &&
             view !== 'meetings' &&
             (live ||
-              preparing ||
               finishing ||
+              (preparing &&
+                (!!capture.state?.processor ||
+                  !!capture.state?.issue ||
+                  !!capture.state?.source?.mayBeCapturing ||
+                  !!capture.error ||
+                  capture.statusError)) ||
               !!capture.state?.source?.mayBeCapturing ||
               !!capture.state?.issue ||
               !!capture.error ||
               (capture.statusError && (live || preparing || finishing)));
+          const hasUnifiedAlerts =
+            unifiedLiveHeader &&
+            !!(
+              transcriptionStopText(state.transcription) ||
+              applicationEndedText(state.sources) ||
+              echoText(state.sources) ||
+              transcriptionDropText(state.transcription) ||
+              transcriptionLowText(state.transcription) ||
+              transcriptionReconnectText(state.transcription)
+            );
           return (
             <div
               className={unifiedLiveHeader ? 'live-header-shell' : undefined}
@@ -2511,45 +2526,6 @@ function Notebook() {
                             Meeting: {state.meetingTitle}
                           </p>
                         )}
-                        {transcriptionStopText(state.transcription) && (
-                          <div className="session-alert-row">
-                            <p role="alert">
-                              {transcriptionStopText(state.transcription)}
-                            </p>
-                            {(state.transcription?.stopped === 'auth' ||
-                              state.transcription?.stopped ===
-                                'key_unavailable') && (
-                              <button
-                                type="button"
-                                className="secondary-button session-recovery-button"
-                                onClick={() => openSettingsSection('providers')}
-                              >
-                                Open Settings
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        {applicationEndedText(state.sources) && (
-                          <p role="alert">
-                            {applicationEndedText(state.sources)}
-                          </p>
-                        )}
-                        {echoText(state.sources) && (
-                          <p>{echoText(state.sources)}</p>
-                        )}
-                        {transcriptionDropText(state.transcription) && (
-                          <p role="status">
-                            {transcriptionDropText(state.transcription)}
-                          </p>
-                        )}
-                        {transcriptionLowText(state.transcription) && (
-                          <p>{transcriptionLowText(state.transcription)}</p>
-                        )}
-                        {transcriptionReconnectText(state.transcription) && (
-                          <p role="status">
-                            {transcriptionReconnectText(state.transcription)}
-                          </p>
-                        )}
                       </div>
                     </div>
                     {!preparing && !finishing && live && (
@@ -2589,6 +2565,53 @@ function Notebook() {
                             )}
                             {state.cuesPaused ? 'Resume cues' : 'Pause cues'}
                           </button>
+                        )}
+                      </div>
+                    )}
+                    {hasUnifiedAlerts && (
+                      <div className="live-header-alerts">
+                        {transcriptionStopText(state.transcription) && (
+                          <div className="session-alert-row">
+                            <p role="alert">
+                              {transcriptionStopText(state.transcription)}
+                            </p>
+                            {(state.transcription?.stopped === 'auth' ||
+                              state.transcription?.stopped ===
+                                'key_unavailable') && (
+                              <button
+                                type="button"
+                                className="secondary-button session-recovery-button"
+                                onClick={() => openSettingsSection('providers')}
+                              >
+                                Open Settings
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {applicationEndedText(state.sources) && (
+                          <p className="live-header-alert-line" role="alert">
+                            {applicationEndedText(state.sources)}
+                          </p>
+                        )}
+                        {echoText(state.sources) && (
+                          <p className="live-header-notice-line">
+                            {echoText(state.sources)}
+                          </p>
+                        )}
+                        {transcriptionDropText(state.transcription) && (
+                          <p className="live-header-notice-line" role="status">
+                            {transcriptionDropText(state.transcription)}
+                          </p>
+                        )}
+                        {transcriptionLowText(state.transcription) && (
+                          <p className="live-header-notice-line">
+                            {transcriptionLowText(state.transcription)}
+                          </p>
+                        )}
+                        {transcriptionReconnectText(state.transcription) && (
+                          <p className="live-header-notice-line" role="status">
+                            {transcriptionReconnectText(state.transcription)}
+                          </p>
                         )}
                       </div>
                     )}
@@ -2663,6 +2686,7 @@ function Notebook() {
                 >
                   <ProcessingControl
                     unified={unifiedLiveHeader}
+                    hasCue={!!state?.cue}
                     transcriptionProvider={
                       state?.transcription?.provider ??
                       liveStatus?.transcription
@@ -3671,34 +3695,52 @@ function Notebook() {
                     empty={
                       <div className="question-idle">
                         <h3>
-                          {state.cuesPaused
-                            ? 'Cues are paused.'
-                            : live || simulated
-                              ? 'A little room to think.'
-                              : 'Cues have stopped.'}
+                          {preparing
+                            ? cancelling
+                              ? 'Cancelling start.'
+                              : 'Starting session…'
+                            : finishing
+                              ? 'Finishing session…'
+                              : live && state.transcription?.stopped
+                                ? 'Transcription stopped.'
+                                : state.cuesPaused
+                                  ? 'Cues are paused.'
+                                  : live || simulated
+                                    ? 'A little room to think.'
+                                    : 'Cues have stopped.'}
                         </h3>
                         <p>
-                          {state.cuesPaused
-                            ? 'Resume cues when you want suggestions again. Speech during the pause won’t trigger cues.'
-                            : live || simulated
-                              ? 'Cues pass quietly. Keep listening without needing to respond.'
-                              : 'Start a new session for cues.'}
+                          {preparing
+                            ? cancelling
+                              ? 'Waiting for preparation to finish before you can start again.'
+                              : 'Cues will appear here once capture starts.'
+                            : finishing
+                              ? 'Releasing capture and stopping cues.'
+                              : live && state.transcription?.stopped
+                                ? 'Check the alert above to restore live cues.'
+                                : state.cuesPaused
+                                  ? 'Resume cues when you want suggestions again. Speech during the pause won’t trigger cues.'
+                                  : live || simulated
+                                    ? 'Cues pass quietly. Keep listening without needing to respond.'
+                                    : 'Start a new session for cues.'}
                         </p>
                       </div>
                     }
                   />
                 )}
-                {(live || simulated) && (
-                  <p className="companion-footnote">
-                    {state.live && capture.state?.processor
-                      ? capture.state.approved
-                        ? 'Cues come from the model on approved lines. Pause or turn off processing anytime.'
-                        : 'Cues are off until you enable Cue processing above.'
-                      : state.live
-                        ? 'Phrase rules only—use a cue or let it pass.'
-                        : 'Fictional replay with pre-authored cues.'}
-                  </p>
-                )}
+                {(live || simulated) &&
+                  !state.cuesPaused &&
+                  !(live && state.transcription?.stopped && !state.cue) && (
+                    <p className="companion-footnote">
+                      {state.live && capture.state?.processor
+                        ? capture.state.approved
+                          ? 'Cues come from the model on approved lines.'
+                          : 'Cues are off until you enable Cue processing above.'
+                        : state.live
+                          ? 'Phrase rules only—use a cue or let it pass.'
+                          : 'Fictional replay with pre-authored cues.'}
+                    </p>
+                  )}
               </aside>
               <div className="meeting-prep-group">
                 <section
