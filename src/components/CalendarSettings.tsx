@@ -328,10 +328,10 @@ export function CalendarSettings({
         <div>
           <h2 id="calendar-prompts-setting">Calendar &amp; call prompts</h2>
           <p>
-            Optional. Reads upcoming meeting titles and links from Apple
-            Calendar on this Mac (which can sync Google Calendar, iCloud, and
-            Outlook) a few minutes before they start. Never uploads your
-            calendar or reads attendees.
+            Optional. Reads upcoming meeting titles and links locally from Apple
+            Calendar (which syncs Google Calendar, iCloud, and Outlook) within a
+            few minutes of start, and never uploads your calendar or reads
+            attendees.
           </p>
           {settings && (
             <>
