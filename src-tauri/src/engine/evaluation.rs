@@ -2619,7 +2619,7 @@ mod tests {
         assert!(request
             .prompt_input()
             .unwrap()
-            .contains(r#""earlierCues":[{"text":"Who will book the hall?","state":"withdrawn"}"#));
+            .contains(r#""earlierCues":[{"text":"Who will book the hall?","state":"withdrawn","sourceIds":["transcript:line-1"]}"#));
     }
 
     #[test]
