@@ -79,59 +79,71 @@ mod tests {
 
     #[test]
     fn the_five_worked_examples() {
+        struct Example {
+            cue: &'static str,
+            cited: Vec<&'static str>,
+            cue_words: &'static [&'static str],
+            found: usize,
+            total: usize,
+            dropped: bool,
+        }
         let n = names();
-        // (cue, cited lines, cue words, found, total, dropped)
         let legal = "Legal said privacy review takes two full business days.";
-        let cases: [(&str, Vec<&str>, &[&str], usize, usize, bool); 5] = [
-            (
-                "We only have JPEGs and PNGs for now.",
-                vec!["We only have JPEGs and PNGs right now, no vector files."],
-                &["jpegs", "pngs"],
-                2,
-                2,
-                true,
-            ),
-            (
-                "Legal review takes two business days.",
-                vec![legal],
-                &["business", "days", "legal", "review", "takes"],
-                5,
-                5,
-                true,
-            ),
-            (
-                "Who owns the release checklist, and by when?",
-                vec!["Someone should send the release checklist to QA before Thursday."],
-                &["checklist", "owns", "release"],
-                2,
-                3,
-                false,
-            ),
-            (
-                "Two business days won't fit Thursday to Friday?",
-                vec![
+        let examples = [
+            Example {
+                cue: "We only have JPEGs and PNGs for now.",
+                cited: vec!["We only have JPEGs and PNGs right now, no vector files."],
+                cue_words: &["jpegs", "pngs"],
+                found: 2,
+                total: 2,
+                dropped: true,
+            },
+            Example {
+                cue: "Legal review takes two business days.",
+                cited: vec![legal],
+                cue_words: &["business", "days", "legal", "review", "takes"],
+                found: 5,
+                total: 5,
+                dropped: true,
+            },
+            Example {
+                cue: "Who owns the release checklist, and by when?",
+                cited: vec!["Someone should send the release checklist to QA before Thursday."],
+                cue_words: &["checklist", "owns", "release"],
+                found: 2,
+                total: 3,
+                dropped: false,
+            },
+            Example {
+                cue: "Two business days won't fit Thursday to Friday?",
+                cited: vec![
                     legal,
                     "I'll send the checklist to legal on Thursday morning so we can ship Friday?",
                 ],
-                &["business", "days", "fit", "friday", "thursday", "won't"],
-                4,
-                6,
-                false,
-            ),
-            (
-                "Robin, the endpoint blocks Lena's Thursday staging.",
-                vec!["I should have something on staging by Thursday, but the postcode lookup depends on Robin's endpoint."],
-                &["blocks", "endpoint", "lena's", "staging", "thursday"],
-                3,
-                5,
-                false,
-            ),
+                cue_words: &["business", "days", "fit", "friday", "thursday", "won't"],
+                found: 4,
+                total: 6,
+                dropped: false,
+            },
+            Example {
+                cue: "Robin, the endpoint blocks Lena's Thursday staging.",
+                cited: vec!["I should have something on staging by Thursday, but the postcode lookup depends on Robin's endpoint."],
+                cue_words: &["blocks", "endpoint", "lena's", "staging", "thursday"],
+                found: 3,
+                total: 5,
+                dropped: false,
+            },
         ];
-        for (cue, cited, cue_words, found, total, dropped) in cases {
-            let got: Vec<_> = words(cue, &n).into_iter().collect();
-            assert_eq!(got, cue_words, "{cue}");
-            assert_eq!(overlap(cue, &cited, &n), (found, total), "{cue}");
-            assert_eq!(is_echo(cue, &cited, &n), dropped, "{cue}");
+        for e in examples {
+            let got: Vec<_> = words(e.cue, &n).into_iter().collect();
+            assert_eq!(got, e.cue_words, "{}", e.cue);
+            assert_eq!(
+                overlap(e.cue, &e.cited, &n),
+                (e.found, e.total),
+                "{}",
+                e.cue
+            );
+            assert_eq!(is_echo(e.cue, &e.cited, &n), e.dropped, "{}", e.cue);
         }
     }
 
