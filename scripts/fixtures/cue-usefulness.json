@@ -1,5 +1,5 @@
 {
-  "note": "Fictional authored policy expectations and scripted replies only. Offline request/lifecycle tests do not measure a live model or prove semantic quality. Optional fields: atSeconds gives each line's session time (otherwise lines are 10 ms apart); history marks a case that needs the bounded 90-second transcript history (the lab route), because the default own-key request carries only lines under 18 seconds old; runningList marks a case that needs the optional running list (older lines stating a date, commitment, decision or number); shown is a cue displayed after line afterLine that ends before the next line, so the final request lists it in earlierCues with its sourceIds.",
+  "note": "Fictional authored policy expectations and scripted replies only. Offline request/lifecycle tests do not measure a live model or prove semantic quality. Optional fields: atSeconds gives each line's session time (otherwise lines are 10 ms apart); history marks a case that needs the bounded 90-second transcript history (the lab route), because the default own-key request carries only lines under 18 seconds old; runningList marks a case that needs the optional running list (older lines stating a date, commitment, decision or number); shown is a cue displayed after line afterLine that ends before the next line, so the final request lists it in earlierCues with its sourceIds. dropped names the engine guard that must drop a scripted show (no cue appears), for example conflict_wording.",
   "cases": [
     {
       "id": "question-already-asked",
@@ -202,6 +202,33 @@
         "sourceIds": ["transcript:line-1", "transcript:line-3"]
       },
       "rationale": "Four minutes apart, so only the running list carries the cap; the cue cites the cap and the fresh commitment."
+    },
+    {
+      "id": "false-conflict-which-is-it",
+      "speech": [
+        "The fictional Juniper grant report is due by Friday.",
+        "We plan to send the Juniper report on Thursday."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "Friday or Thursday, which is it?",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "dropped": "conflict_wording",
+      "rationale": "A date inside the deadline is no conflict; a model cue worded \"which is it\" in a meeting is dropped by the conflict-wording guard."
+    },
+    {
+      "id": "plain-contradiction-shown",
+      "speech": [
+        "The fictional Cedar room holds forty people at most.",
+        "We have confirmed fifty-five sign-ups for the Cedar session."
+      ],
+      "decision": {
+        "action": "show",
+        "cue": "The Cedar room holds forty people at most.",
+        "sourceIds": ["transcript:line-1", "transcript:line-2"]
+      },
+      "rationale": "A real contradiction worded plainly, without conflict words, is shown."
     }
   ]
 }

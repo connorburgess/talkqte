@@ -259,6 +259,10 @@ impl Request {
         self
     }
 
+    pub fn session_mode(&self) -> SessionMode {
+        self.session_mode
+    }
+
     pub fn running_list(&self) -> bool {
         self.running_list
     }
