@@ -841,18 +841,23 @@ fn a_call_on_laptop_speakers_no_longer_doubles_its_lines_or_its_requests() {
     ]
     .join("\n");
     eprintln!("{table}");
-    // Measured on hosted CI (macOS, run 46499114107):
-    // | before: fragments, one-line guard   | 570 | 24.0 | 0 | 240 | 80 | 150 | 0 | 210 |
-    // | guard only: fragments, pooled guard | 570 | 24.0 | 0 | 240 | 70 | 160 | 0 | 210 |
-    // | after: turns, pooled guard          | 160 | 10.0 | 0 | 100 |  0 |  60 | 0 |   0 |
-    // Before: about 24 requests a minute, as in the real call, and most
-    // requests carry a microphone copy presented as the listener's.
+    // Measured on hosted CI (macOS, run 46530061698), with microphone lines
+    // held from the cue engine for ECHO_HOLD_MS:
+    // | before: fragments, one-line guard   | 570 | 24.9 | 0 | 249 | 80 | 150 | 0 | 118 |
+    // | guard only: fragments, pooled guard | 570 | 21.9 | 0 | 219 | 10 | 220 | 0 |  20 |
+    // | after: turns, pooled guard          | 160 |  9.9 | 0 |  99 |  0 |  60 | 0 |   0 |
+    // Before: about 24 requests a minute, as in the real call, and copies
+    // left as the listener's still reach requests once their hold passes.
     assert!(before.per_minute() >= 20.0, "{table}");
     assert!(before.copies_as_you >= 60, "{table}");
-    assert!(before.requests_with_copies * 2 > before.requests, "{table}");
+    assert!(before.requests_with_copies > 0, "{table}");
     // The pooled guard alone catches some fragments; most fragments the two
     // streams cut differently are too short or misheard to match safely.
     assert!(guard_only.copies_as_you < before.copies_as_you, "{table}");
+    assert!(
+        guard_only.requests_with_copies < before.requests_with_copies,
+        "{table}"
+    );
     // After: one request per turn, no copy left as the listener's, none sent.
     assert!(after.per_minute() <= 11.0, "{table}");
     assert_eq!(after.copies_as_you, 0, "{table}");
