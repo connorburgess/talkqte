@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   describeCoverageCode,
   describeSyncState,
@@ -79,14 +79,73 @@ export function ContextIntegrations({
   );
   const [confirmDelete, setConfirmDelete] = useState<ProviderId | null>(null);
   const [deleting, setDeleting] = useState<ProviderId | null>(null);
+  // The outcome of the last delete, shown inside the provider's card where
+  // the person pressed the button, not at the top of the page.
+  const [deleteOutcome, setDeleteOutcome] = useState<{
+    provider: ProviderId;
+    kind: 'done' | 'refused';
+    text: string;
+    /** The failure list when the delete was pressed: unchanged afterwards
+     * means the host refused; changed means files were left behind, which
+     * the failure banner explains. */
+    failuresBefore: string;
+  } | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const keepRef = useRef<HTMLButtonElement | null>(null);
+  const outcomeRef = useRef<HTMLDivElement | null>(null);
+  const failureRef = useRef<HTMLDivElement | null>(null);
+  const focusAfter = useRef<'keep' | 'trigger' | 'outcome' | 'failure' | null>(
+    null,
+  );
+  useEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    const el =
+      target === 'keep'
+        ? keepRef.current
+        : target === 'trigger'
+          ? deleteTriggerRef.current
+          : target === 'outcome'
+            ? (outcomeRef.current ?? failureRef.current)
+            : failureRef.current;
+    // The host's status can arrive a render after the reply; keep the
+    // request until the element it names is on screen.
+    if (!el) return;
+    focusAfter.current = null;
+    el.focus();
+  });
 
-  async function deleteLocalArchive(provider: ProviderId, label: string) {
+  async function deleteLocalArchive(
+    provider: ProviderId,
+    label: string,
+    failuresBefore: string[] | undefined,
+  ) {
+    const before = (failuresBefore ?? []).join('|');
     setDeleting(provider);
     setStatusNotice('');
+    setDeleteOutcome(null);
     try {
       const ok = await onDeleteLocalArchive?.(provider);
       setConfirmDelete(null);
-      if (ok !== false) setStatusNotice(label);
+      if (ok !== false) {
+        setDeleteOutcome({
+          provider,
+          kind: 'done',
+          text: label,
+          failuresBefore: before,
+        });
+        focusAfter.current = 'outcome';
+      } else {
+        // Files left behind show the failure banner; a refusal (a scan
+        // still finishing) shows the host's reason in the card.
+        setDeleteOutcome({
+          provider,
+          kind: 'refused',
+          text: '',
+          failuresBefore: before,
+        });
+        focusAfter.current = 'failure';
+      }
     } finally {
       setDeleting(null);
     }
@@ -134,7 +193,9 @@ export function ContextIntegrations({
           </div>
         )}
 
-        {actionError && (
+        {/* After a delete that did not finish, the card says why: the
+            refusal note or the left-behind-files banner. */}
+        {actionError && deleteOutcome?.kind !== 'refused' && (
           <div className="ci-banner is-danger" role="alert">
             <p>{actionError}</p>
           </div>
@@ -837,9 +898,11 @@ export function ContextIntegrations({
                       Pause stops a scan and drops pages not yet saved. In
                       Meetings → Imported context you can read a meeting’s
                       stored summary.{' '}
-                      {supportsLocalDelete
+                      {supportsLocalDelete && item.status.retainedCount > 0
                         ? 'Below, you can delete every meeting stored on this computer. Reading transcripts, editing summaries and deleting one meeting at a time are not available yet.'
-                        : 'Reading transcripts, editing summaries and deleting the local copy are not available yet.'}
+                        : supportsLocalDelete
+                          ? 'Reading transcripts, editing summaries and deleting one meeting at a time are not available yet.'
+                          : 'Reading transcripts, editing summaries and deleting the local copy are not available yet.'}
                     </p>
                   </div>
                 )}
@@ -867,6 +930,8 @@ export function ContextIntegrations({
                   (item.localDeleteFailures ?? []).length > 0 &&
                   confirmDelete !== item.provider && (
                     <div
+                      ref={failureRef}
+                      tabIndex={-1}
                       className="ci-banner is-danger"
                       role="alert"
                       aria-label={`Local ${item.displayName} archive not fully deleted`}
@@ -874,6 +939,11 @@ export function ContextIntegrations({
                       <p className="ci-banner-title">
                         Some local {item.displayName} files were not deleted
                       </p>
+                      {deleteOutcome?.provider === item.provider &&
+                        deleteOutcome.kind === 'refused' &&
+                        actionError &&
+                        (item.localDeleteFailures ?? []).join('|') !==
+                          deleteOutcome.failuresBefore && <p>{actionError}</p>}
                       <p>
                         Not finished:{' '}
                         {(item.localDeleteFailures ?? [])
@@ -894,6 +964,7 @@ export function ContextIntegrations({
                             void deleteLocalArchive(
                               item.provider,
                               `Deleted the local ${item.displayName} archive from this computer.`,
+                              item.localDeleteFailures,
                             )
                           }
                         >
@@ -905,18 +976,51 @@ export function ContextIntegrations({
                     </div>
                   )}
 
+                {deleteOutcome?.provider === item.provider &&
+                  deleteOutcome.kind === 'done' &&
+                  (item.localDeleteFailures ?? []).length === 0 && (
+                    <div
+                      ref={outcomeRef}
+                      tabIndex={-1}
+                      className="ci-banner ci-delete-outcome"
+                      role="status"
+                    >
+                      <p>{deleteOutcome.text}</p>
+                    </div>
+                  )}
+
+                {deleteOutcome?.provider === item.provider &&
+                  deleteOutcome.kind === 'refused' &&
+                  actionError &&
+                  (item.localDeleteFailures ?? []).join('|') ===
+                    deleteOutcome.failuresBefore && (
+                    <div
+                      ref={failureRef}
+                      tabIndex={-1}
+                      className="ci-banner is-danger"
+                      role="alert"
+                    >
+                      <p className="ci-banner-title">Not deleted</p>
+                      <p>{actionError} Try again in a moment.</p>
+                    </div>
+                  )}
+
                 {item.status.retainedCount > 0 &&
                   supportsLocalDelete &&
                   (item.localDeleteFailures ?? []).length === 0 &&
                   confirmDelete !== item.provider && (
                     <div className="ci-actions">
                       <button
+                        ref={deleteTriggerRef}
                         type="button"
                         className="secondary-button ci-danger-button"
                         disabled={controlsDisabled}
                         onClick={() => {
                           setConfirmDisconnect(null);
+                          setDeleteOutcome(null);
                           setConfirmDelete(item.provider);
+                          // The safe choice takes focus, never Delete.
+                          focusAfter.current = 'keep';
                         }}
                       >
                         Delete local {item.displayName} archive…
@@ -930,9 +1034,15 @@ export function ContextIntegrations({
 
                 {confirmDelete === item.provider && (
                   <div
-                    className="ci-banner is-danger"
+                    className="ci-banner is-danger ci-confirm-delete"
                     role="group"
                     aria-label={`Confirm deleting local ${item.displayName} archive`}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Escape' || deleting) return;
+                      event.preventDefault();
+                      setConfirmDelete(null);
+                      focusAfter.current = 'trigger';
+                    }}
                   >
                     <p className="ci-banner-title">
                       Delete all {item.status.retainedCount} local{' '}
@@ -982,6 +1092,7 @@ export function ContextIntegrations({
                           void deleteLocalArchive(
                             item.provider,
                             `Deleted ${item.status.retainedCount} local ${item.displayName} ${item.status.retainedCount === 1 ? 'meeting' : 'meetings'} from this computer. Nothing was deleted at ${item.displayName}.`,
+                            item.localDeleteFailures,
                           )
                         }
                       >
@@ -990,10 +1101,14 @@ export function ContextIntegrations({
                           : `Delete ${item.status.retainedCount} local ${item.status.retainedCount === 1 ? 'meeting' : 'meetings'}`}
                       </button>
                       <button
+                        ref={keepRef}
                         type="button"
                         className="secondary-button"
                         disabled={deleting === item.provider}
-                        onClick={() => setConfirmDelete(null)}
+                        onClick={() => {
+                          setConfirmDelete(null);
+                          focusAfter.current = 'trigger';
+                        }}
                       >
                         Keep local meetings
                       </button>

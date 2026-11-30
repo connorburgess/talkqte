@@ -35,7 +35,7 @@ test('pending Start can be cancelled outside the busy queue; late preparation ne
   await page.keyboard.press('Enter');
   await expect(cancel(page)).toBeEnabled();
   await expect(cancel(page)).toBeFocused();
-  await expect(mic(page)).toContainText('Starting the live session');
+  await expect(mic(page)).toContainText('Cancel start to prevent capture.');
   await expect(
     page.getByRole('button', { name: 'Start microphone', exact: true }),
   ).toHaveCount(0);

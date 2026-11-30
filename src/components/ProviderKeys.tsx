@@ -573,7 +573,7 @@ function CueProviderAndModelChoice({
         </details>
       </div>
 
-      <div className="provider-key provider-language">
+      <div className="provider-key provider-language provider-running-list-row">
         <label className="provider-running-list">
           <input
             type="checkbox"

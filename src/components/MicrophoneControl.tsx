@@ -162,7 +162,7 @@ export function MicrophoneControl({
             <p className="microphone-unified-prep" role="status">
               {cancelling
                 ? 'Start cancelled. Waiting for the start to finish before you can start again.'
-                : 'Starting the live session. Cancel start to prevent capture.'}
+                : 'Cancel start to prevent capture.'}
             </p>
           ) : (
             <details className="microphone-more is-unified-details">
@@ -227,7 +227,7 @@ export function MicrophoneControl({
               <p role="status">
                 {cancelling
                   ? 'Start cancelled. Waiting for the start to finish before you can start again.'
-                  : 'Starting the live session. Cancel start to prevent capture.'}
+                  : 'Cancel start to prevent capture.'}
               </p>
             ) : (
               <p>
