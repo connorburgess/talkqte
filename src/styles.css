@@ -2109,6 +2109,25 @@ svg {
   gap: 8px;
   flex: 1;
   min-width: 0;
+  /* The status gives way, never the controls: it shrinks, its words end
+     in an ellipsis, and anything that still does not fit is clipped here
+     instead of being drawn under a control. */
+  overflow: hidden;
+}
+/* With no room to read a word, the status is glyphs only; the words stay
+   for assistive technology and in each glyph's title. */
+.companion-status {
+  container-type: inline-size;
+}
+@container (max-width: 111px) {
+  .companion-status strong {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .companion-capture {
   display: inline-flex;
@@ -2128,7 +2147,11 @@ svg {
   background: var(--companion-live);
 }
 .companion-status strong {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--companion-fg);
   font-family: var(--font);
   font-size: 13px;
@@ -2139,6 +2162,8 @@ svg {
 }
 /* A state the glyph cannot say on its own is spelled out, on one line. */
 .companion-status [role='status']:not(.visually-hidden) {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--companion-muted);
   font-family: var(--font);
   font-size: 12px;
