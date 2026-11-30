@@ -503,11 +503,21 @@ impl RequestRejection {
     }
 }
 
+/// A key read ahead of use, with the revision it was read at.
+type Prepared = [Option<(Secret, u64)>; 5];
+
 /// The key store plus what this app run has learned about each key.
 pub struct Keys {
     store: Box<dyn SecretStore>,
     probe: Box<dyn Probe>,
     memo: Mutex<[Memo; 5]>,
+    /// Keys read before a session started (or by Check permissions), so
+    /// requests made during the session never read the store: on macOS a
+    /// Keychain read can open a password dialog, which must not land in the
+    /// middle of a meeting. Held in memory for this app run only; saving or
+    /// removing a key drops its copy, and each session start reads again.
+    /// Lock order: `memo`, then `prepared`.
+    prepared: Mutex<Prepared>,
     owner: Arc<()>,
 }
 
@@ -517,8 +527,50 @@ impl Keys {
             store,
             probe,
             memo: Mutex::new([Memo::default(); 5]),
+            prepared: Mutex::new(Default::default()),
             owner: Arc::new(()),
         }
+    }
+
+    fn prepared(&self) -> std::sync::MutexGuard<'_, Prepared> {
+        self.prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Reads each provider's stored key now, once, and keeps it for later
+    /// requests in this app run. Called before capture starts, so any
+    /// Keychain dialog appears at Start rather than mid-meeting. The store is
+    /// read without holding other locks, so a pending dialog blocks only
+    /// this call. A key saved or removed while the dialog was open is not
+    /// kept; its next use reads the store. Fails with the first provider
+    /// whose key is missing or cannot be read.
+    pub fn prepare(&self, providers: &[Provider]) -> Result<(), (Provider, KeyError)> {
+        for &provider in providers {
+            let revision = self.memo()[provider.index()].revision;
+            let read = self
+                .store
+                .get(provider.account())
+                .map_err(|error| (provider, store_error(error)))?;
+            let mut memo = self.memo();
+            let entry = &mut memo[provider.index()];
+            if entry.revision != revision {
+                continue;
+            }
+            entry.present = Some(read.is_some());
+            let secret = read.ok_or((provider, KeyError::NotSet(provider)))?;
+            self.prepared()[provider.index()] = Some((secret, revision));
+        }
+        Ok(())
+    }
+
+    /// Whether a key read ahead is held for this provider's current revision.
+    pub fn is_prepared(&self, provider: Provider) -> bool {
+        let memo = self.memo();
+        let revision = memo[provider.index()].revision;
+        self.prepared()[provider.index()]
+            .as_ref()
+            .is_some_and(|(_, at)| *at == revision)
     }
 
     fn memo(&self) -> std::sync::MutexGuard<'_, [Memo; 5]> {
@@ -609,6 +661,7 @@ impl Keys {
             entry.verified = false;
             entry.rejected = false;
             entry.present = None;
+            self.prepared()[provider.index()] = None;
             self.store
                 .set(provider.account(), &secret)
                 .map_err(store_error)?;
@@ -628,6 +681,7 @@ impl Keys {
             entry.verified = false;
             entry.rejected = false;
             entry.present = None;
+            self.prepared()[provider.index()] = None;
             self.store.delete(provider.account()).map_err(store_error)?;
             entry.present = Some(false);
             entry.rejected = false;
@@ -648,6 +702,20 @@ impl Keys {
         // Store read and identity capture cannot straddle set/remove. Never
         // retain this mutex during a provider request or response wait.
         let mut memo = self.memo();
+        let current = memo[provider.index()].revision;
+        if let Some((secret, at)) = &self.prepared()[provider.index()] {
+            if *at == current {
+                // Read ahead at session start: no store read, so no dialog.
+                return Ok((
+                    secret.clone(),
+                    CredentialRevision {
+                        owner: self.owner.clone(),
+                        provider,
+                        revision: current,
+                    },
+                ));
+            }
+        }
         let secret = self.store.get(provider.account()).map_err(store_error)?;
         let entry = &mut memo[provider.index()];
         entry.present = Some(secret.is_some());
@@ -1554,5 +1622,105 @@ mod tests {
         keys.remove(Provider::Gemini).unwrap();
         assert_eq!(keys.status().gemini, not_set());
         assert!(keys.status().any_missing);
+    }
+
+    /// Counts data reads (the ones that can open a Keychain dialog) and can
+    /// refuse them, as a Keychain does when the person clicks Deny.
+    #[derive(Clone, Default)]
+    struct Counting {
+        inner: Arc<MemoryStore>,
+        reads: Arc<Mutex<Vec<Provider>>>,
+        refuse: Arc<Mutex<bool>>,
+    }
+
+    impl SecretStore for Counting {
+        // Presence is an attribute lookup on the Keychain, which opens no
+        // dialog, so it is not counted.
+        fn contains(&self, account: &str) -> Result<bool, StoreError> {
+            Ok(self.inner.get(account)?.is_some())
+        }
+        fn get(&self, account: &str) -> Result<Option<Secret>, StoreError> {
+            let provider = Provider::ALL
+                .into_iter()
+                .find(|p| p.account() == account)
+                .unwrap();
+            self.reads.lock().unwrap().push(provider);
+            if *self.refuse.lock().unwrap() {
+                return Err(StoreError::Failed);
+            }
+            self.inner.get(account)
+        }
+        fn set(&self, account: &str, secret: &Secret) -> Result<(), StoreError> {
+            self.inner.set(account, secret)
+        }
+        fn delete(&self, account: &str) -> Result<(), StoreError> {
+            self.inner.delete(account)
+        }
+    }
+
+    fn counting_keys() -> (Keys, Counting) {
+        let store = Counting::default();
+        let keys = Keys::new(Box::new(store.clone()), Box::new(NoNetwork));
+        keys.set(Provider::Deepgram, DEEPGRAM).unwrap();
+        keys.set(Provider::Anthropic, ANTHROPIC).unwrap();
+        store.reads.lock().unwrap().clear();
+        (keys, store)
+    }
+
+    #[test]
+    fn prepared_keys_are_read_once_at_start_and_never_again_during_the_session() {
+        let (keys, store) = counting_keys();
+        keys.prepare(&[Provider::Deepgram, Provider::Anthropic])
+            .unwrap();
+        assert_eq!(
+            *store.reads.lock().unwrap(),
+            [Provider::Deepgram, Provider::Anthropic]
+        );
+        assert!(keys.is_prepared(Provider::Deepgram));
+        assert!(keys.is_prepared(Provider::Anthropic));
+        assert!(!keys.is_prepared(Provider::OpenAi));
+        // Every request in the session (one per cue, one per stream) is
+        // served without another store read, so no dialog can open.
+        for _ in 0..20 {
+            assert_eq!(keys.get(Provider::Anthropic).unwrap().expose(), ANTHROPIC);
+        }
+        let mut stream = Box::leak(Box::new(keys)).request_key(Provider::Deepgram);
+        assert_eq!(stream.get().unwrap().expose(), DEEPGRAM);
+        assert_eq!(store.reads.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_refused_or_missing_key_fails_preparation_naming_its_provider() {
+        let (keys, store) = counting_keys();
+        assert_eq!(
+            keys.prepare(&[Provider::Anthropic, Provider::OpenAi]),
+            Err((Provider::OpenAi, KeyError::NotSet(Provider::OpenAi)))
+        );
+        *store.refuse.lock().unwrap() = true;
+        assert_eq!(
+            keys.prepare(&[Provider::Deepgram]),
+            Err((Provider::Deepgram, KeyError::Store))
+        );
+        assert!(!keys.is_prepared(Provider::Deepgram));
+        // Nothing prepared means the later read still goes to the store.
+        assert_eq!(keys.get(Provider::Deepgram).unwrap_err(), KeyError::Store);
+    }
+
+    #[test]
+    fn saving_or_removing_a_key_drops_its_prepared_copy() {
+        let (keys, store) = counting_keys();
+        keys.prepare(&[Provider::Anthropic, Provider::Deepgram])
+            .unwrap();
+        let replacement = "sk-ant-api03-REPLACEMENTfictional0123456789abcdefgh-_XYZ";
+        keys.set(Provider::Anthropic, replacement).unwrap();
+        assert!(!keys.is_prepared(Provider::Anthropic));
+        assert_eq!(keys.get(Provider::Anthropic).unwrap().expose(), replacement);
+        keys.remove(Provider::Deepgram).unwrap();
+        assert!(!keys.is_prepared(Provider::Deepgram));
+        assert_eq!(
+            keys.get(Provider::Deepgram).unwrap_err(),
+            KeyError::NotSet(Provider::Deepgram)
+        );
+        assert_eq!(store.reads.lock().unwrap().len(), 4);
     }
 }

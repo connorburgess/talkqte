@@ -9,6 +9,12 @@
 //   npm run release -- --no-notarize   Developer ID signature only (not installable
 //                                      without a warning; for checking the signature)
 //   npm run release -- --adhoc         ad-hoc signature: exercises the steps, NOT a release
+//   npm run release -- --local-identity SHA1
+//                                      signed with a self-signed identity on this Mac,
+//                                      with a fixed designated requirement, so the
+//                                      Keychain and macOS privacy settings keep
+//                                      trusting each new build: for the owner's own
+//                                      installs, NOT a release
 //   npm run release -- --unsigned      the bundle as built: what CI uploads without secrets
 //
 //   --app PATH    package this .app instead of building one
@@ -45,16 +51,27 @@ import { preflight } from './release-preflight.mjs';
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** What each mode produces, weakest first. Only `notarized` is a release. */
-export const MODES = ['unsigned', 'adhoc', 'signed', 'notarized'];
+export const MODES = ['unsigned', 'adhoc', 'local', 'signed', 'notarized'];
 
 /** Names that label every file a mode writes, so nothing short of a
  * notarized build can be mistaken for one. */
 export const LABEL = {
   unsigned: 'unsigned-not-for-release',
   adhoc: 'adhoc-not-for-release',
+  local: 'local-signed-not-for-release',
   signed: 'not-notarized',
   notarized: '',
 };
+
+/** The designated requirement a local-identity build is signed with: this
+ * bundle identifier and this exact certificate. The Keychain (for each saved
+ * key's access list) and macOS privacy settings (microphone, Screen & System
+ * Audio Recording, calendars, camera) recognise an app by this requirement,
+ * so every build signed this way is the same app to them. An ad-hoc build's
+ * requirement is its own code hash, which changes with every build. */
+export function localRequirement(identifier, identity) {
+  return `identifier "${identifier}" and certificate leaf = H"${identity.toLowerCase()}"`;
+}
 
 /** Variables `tauri build` reads to sign or notarize by itself. The release
  * signs a copy afterwards instead, so the build must not see them. */
@@ -87,7 +104,10 @@ export function parseArguments(argv) {
     if (argument === '--dry-run') options.dryRun = true;
     else if (argument === '--no-notarize') chosen.push('signed');
     else if (argument === '--adhoc') chosen.push('adhoc');
-    else if (argument === '--unsigned') chosen.push('unsigned');
+    else if (argument === '--local-identity') {
+      chosen.push('local');
+      options.localIdentity = value();
+    } else if (argument === '--unsigned') chosen.push('unsigned');
     else if (argument === '--universal') options.universal = true;
     else if (argument === '--allow-dirty') options.allowDirty = true;
     else if (argument === '--app') options.app = resolve(value());
@@ -96,7 +116,7 @@ export function parseArguments(argv) {
   }
   if (chosen.length > 1)
     throw new Error(
-      'choose at most one of --no-notarize, --adhoc and --unsigned',
+      'choose at most one of --no-notarize, --adhoc, --local-identity and --unsigned',
     );
   if (chosen.length) options.mode = chosen[0];
   if (options.app && options.universal)
@@ -107,12 +127,23 @@ export function parseArguments(argv) {
 /** The signing identity and notary credentials the environment gives for a
  * mode, and every reason it cannot make that mode. Secrets stay in `env`;
  * what is returned names them only where a command needs them. */
-export function credentials(mode, env) {
+export function credentials(mode, env, localIdentity) {
   const problems = [];
   const result = { problems };
   if (mode === 'unsigned') return result;
   if (mode === 'adhoc') {
     result.identity = '-';
+    return result;
+  }
+  if (mode === 'local') {
+    const identity = localIdentity?.trim();
+    // Only the SHA-1 is accepted: the designated requirement pins this exact
+    // certificate, and a name could match a different one later.
+    if (!identity || !/^[0-9A-F]{40}$/i.test(identity))
+      problems.push(
+        '--local-identity needs the SHA-1 of a code-signing identity on this Mac (40 hex digits, from `security find-identity -p codesigning`).',
+      );
+    else result.identity = identity.toUpperCase();
     return result;
   }
 
@@ -253,7 +284,8 @@ export function release(options, tools) {
     'src-tauri',
     config.bundle?.macOS?.entitlements ?? 'Entitlements.plist',
   );
-  const creds = options.credentials ?? credentials(mode, env);
+  const creds =
+    options.credentials ?? credentials(mode, env, options.localIdentity);
   const arch = options.universal
     ? 'universal'
     : (options.arch ?? (process.arch === 'arm64' ? 'aarch64' : 'x86_64'));
@@ -283,13 +315,20 @@ export function release(options, tools) {
     if (!result.passed)
       throw new StepFailure(`the pre-flight with --expect ${expect} failed`);
   };
+  const requirement =
+    mode === 'local' && creds.identity
+      ? localRequirement(identifier, creds.identity)
+      : undefined;
   const sign = (path, { runtime }) => {
     const args = [
       '--force',
       ...(runtime
         ? ['--options', 'runtime', '--entitlements', entitlements]
         : []),
-      ...(creds.identity === '-' ? ['--timestamp=none'] : ['--timestamp']),
+      ...(creds.identity === '-' || mode === 'local'
+        ? ['--timestamp=none']
+        : ['--timestamp']),
+      ...(requirement ? [`-r=designated => ${requirement}`] : []),
       ...(creds.keychain ? ['--keychain', creds.keychain] : []),
       '--sign',
       creds.identity,
@@ -403,12 +442,25 @@ export function release(options, tools) {
     step(
       creds.identity === '-'
         ? 'Sign ad-hoc with the hardened runtime (exercise only)'
-        : 'Sign with Developer ID and the hardened runtime',
+        : mode === 'local'
+          ? "Sign with this Mac's local identity and the hardened runtime (owner installs only)"
+          : 'Sign with Developer ID and the hardened runtime',
     );
     sign(app, { runtime: true });
-    run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app], {
-      what: 'verifying the signature',
-    });
+    run(
+      'codesign',
+      [
+        '--verify',
+        '--deep',
+        '--strict',
+        '--verbose=2',
+        ...(requirement ? [`-R=${requirement}`] : []),
+        app,
+      ],
+      {
+        what: 'verifying the signature',
+      },
+    );
     if (mode === 'signed' || mode === 'notarized') {
       check('signed', app);
       const shown = tools.run('codesign', ['--display', '--verbose=2', app], {
@@ -575,7 +627,7 @@ export function release(options, tools) {
     );
   else
     log(
-      `  Skipped Gatekeeper: macOS refuses ${mode === 'adhoc' ? 'an ad-hoc' : mode === 'unsigned' ? 'an unsigned' : `a ${mode}`} build from the internet by design (${mode === 'signed' ? '"Unnotarized Developer ID"' : 'no Developer ID signature'}).`,
+      `  Skipped Gatekeeper: macOS refuses ${mode === 'adhoc' ? 'an ad-hoc' : mode === 'unsigned' ? 'an unsigned' : mode === 'local' ? 'a locally signed' : `a ${mode}`} build from the internet by design (${mode === 'signed' ? '"Unnotarized Developer ID"' : 'no Developer ID signature'}).`,
     );
   tools.fs.reset(work, { remove: true });
 
@@ -672,11 +724,11 @@ if (isMain(import.meta.url)) {
   } catch (error) {
     console.error(`release: ${error.message}`);
     console.error(
-      'usage: npm run release -- [--dry-run] [--no-notarize | --adhoc | --unsigned] [--app PATH] [--universal] [--out DIR] [--allow-dirty]',
+      'usage: npm run release -- [--dry-run] [--no-notarize | --adhoc | --local-identity SHA1 | --unsigned] [--app PATH] [--universal] [--out DIR] [--allow-dirty]',
     );
     process.exit(2);
   }
-  const creds = credentials(options.mode, process.env);
+  const creds = credentials(options.mode, process.env, options.localIdentity);
   const git = (...args) =>
     spawnSync('git', ['-C', REPOSITORY, ...args], { encoding: 'utf8' });
   const commit = git('rev-parse', 'HEAD').stdout?.trim() || undefined;
@@ -692,20 +744,24 @@ if (isMain(import.meta.url)) {
   if (options.app && !existsSync(join(options.app, 'Contents', 'Info.plist')))
     creds.problems.push(`${options.app} is not an application bundle`);
   if (!options.dryRun && creds.identity && creds.identity !== '-') {
+    // A self-signed local identity is not trusted by the system, so `-v`
+    // (valid only) would hide it; codesign still signs with it.
     const found = spawnSync(
       'security',
       [
         'find-identity',
-        '-v',
+        ...(options.mode === 'local' ? [] : ['-v']),
         '-p',
         'codesigning',
         ...(creds.keychain ? [creds.keychain] : []),
       ],
       { encoding: 'utf8' },
     ).stdout;
-    if (!found?.includes(creds.identity))
+    if (!found?.toUpperCase().includes(creds.identity.toUpperCase()))
       creds.problems.push(
-        "APPLE_SIGNING_IDENTITY is not a valid code-signing identity in this Mac's keychains (or APPLE_KEYCHAIN). Import the Developer ID Application certificate with its private key first.",
+        options.mode === 'local'
+          ? "--local-identity is not a code-signing identity in this Mac's keychains."
+          : "APPLE_SIGNING_IDENTITY is not a valid code-signing identity in this Mac's keychains (or APPLE_KEYCHAIN). Import the Developer ID Application certificate with its private key first.",
       );
   }
   if (creds.problems.length) {

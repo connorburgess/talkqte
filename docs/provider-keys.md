@@ -210,15 +210,28 @@ Calendar permission. Record the dialog wording and whether it follows an app
 rebuild or an unchanged relaunch before diagnosing it; metadata deduplication
 is not evidence that access prompts are fixed.
 
-Local ad-hoc builds have a designated requirement tied to that exact binary.
-A rebuilt app can therefore be treated as different code and asked for access
-again. Stable certificate signing and verification across upgrades remain a
-separate [distribution requirement](release-path.md#7-upgrade).
+Local ad-hoc builds have a designated requirement tied to that exact binary
+(`cdhash H"…"`). A rebuilt app is therefore different code to the Keychain and
+to macOS privacy settings, and is asked for access again: one Keychain dialog
+per saved key, and again on every read after a plain **Allow**. Owner installs
+built with `npm run release -- --local-identity SHA1` carry a fixed requirement
+(`identifier "com.talkqte.desktop" and certificate leaf = H"…"`), so the same
+certificate keeps being recognised across builds; see
+[release path](release-path.md#24-sign-notarize-staple-package-verify-npm-run-release).
+Developer ID signing does the same for releases.
 See Apple's [code identity explanation](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).
 
-Cue adapters still retrieve the selected key for each active request; no secret
-cache is added. Cancelled or expired work is checked again before key retrieval,
-and cancellation while a Keychain read is pending prevents the provider request
-after that read returns. An OS authorization dialog already in progress cannot
-be cancelled by these checks. Transcription still retrieves its key per stream
-attempt, and external removal is still detected by subsequent status/use checks.
+**Keys are read before capture, never mid-meeting.** Start live session reads
+every stored key the session will use (transcription, cues, meeting notes and
+Ask) once, before any capture and while Start can still be cancelled
+(`Keys::prepare`). Requests during the session use that in-memory copy, so no
+Keychain read, and no Keychain dialog, happens in the middle of a meeting. A
+refused or missing key stops the start with a message naming the provider;
+nothing is captured. The copy is kept for the rest of this app run (meeting
+notes after the call use it too); saving or removing a key drops it, each new
+start reads again, and quitting clears it. The read holds no other lock while
+a dialog is open, so status reads and other providers are not blocked.
+**Settings → Providers & keys → Permissions → Check permissions** does the same
+read for every saved key, and asks for microphone access, in one go outside a
+meeting. Cancelled or expired work is still checked before a key is used, and
+external removal is still detected by subsequent status/use checks.
