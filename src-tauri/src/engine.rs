@@ -577,6 +577,10 @@ pub struct CloudTranscription {
     /// With both sources heard, each minute of the meeting spends two.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minutes_left: Option<u64>,
+    /// The session's transcription consent holds, so its audio goes to the
+    /// provider. Independent of cues: true while cues are paused or off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub audio_approved: bool,
 }
 
 /// What a session has grown to; see [`Engine::growth`].
@@ -793,6 +797,12 @@ pub struct Engine {
     /// Cue ID already visible when peek was explicitly opened, so a newly
     /// arriving cue closes peek automatically instead of hiding behind notes.
     notes_peek_cue_id: Option<String>,
+    /// Transcript lines this session has heard from any source, likely echoes
+    /// included: the call-end backstop's only measure of speech. A count,
+    /// never words.
+    lines_heard: u64,
+    /// Why the session ended by itself, for the saved meeting.
+    ended_automatically: Option<String>,
 }
 
 impl Default for Engine {
@@ -885,6 +895,8 @@ impl Engine {
             asked_lines: vec![],
             model_pause_until: 0,
             dismissed_sources: vec![],
+            lines_heard: 0,
+            ended_automatically: None,
             #[cfg(test)]
             last_dropped: None,
             cues_after_ms: None,
@@ -1035,6 +1047,15 @@ impl Engine {
         }
     }
 
+    /// Brings the published transcription state up to date with whether the
+    /// session's transcription consent holds. Changes no revision.
+    pub(crate) fn sync_audio_approved(&mut self) {
+        let audio_approved = self.audio_approval(self.generation).is_some();
+        if let Some(transcription) = &mut self.state.transcription {
+            transcription.audio_approved = audio_approved;
+        }
+    }
+
     fn changed(&mut self) {
         if self.notes_peek_open {
             let current_cue_id = self.state.cue.as_ref().map(|cue| cue.id.as_str());
@@ -1052,6 +1073,7 @@ impl Engine {
         }
         self.state.speaker_name_revision = self.speaker_suggestions.revision;
         self.state.session = self.generation.to_string();
+        self.sync_audio_approved();
         // Publishing the state shows any cue created since the last change.
         self.unshown = None;
         self.state.revision += 1;
@@ -1137,6 +1159,8 @@ impl Engine {
         self.asked_lines.clear();
         self.model_pause_until = 0;
         self.dismissed_sources.clear();
+        self.lines_heard = 0;
+        self.ended_automatically = None;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.state.speaker_names.clear();
@@ -1150,6 +1174,7 @@ impl Engine {
                 reconnects: 0,
                 lost_ms: 0,
                 minutes_left: None,
+                audio_approved: false,
             });
         self.state.sources = self
             .state
@@ -1313,6 +1338,16 @@ impl Engine {
         }
         self.poll_evaluation();
         self.changed();
+    }
+
+    /// Transcript lines this session has heard from any source.
+    pub fn lines_heard(&self) -> u64 {
+        self.lines_heard
+    }
+
+    /// Records, for the saved meeting, that the session ended by itself.
+    pub fn note_ended_automatically(&mut self, why: &str) {
+        self.ended_automatically = Some(why.into());
     }
 
     /// The session a transcription worker should attach to its segments.
@@ -1636,6 +1671,7 @@ impl Engine {
         if segment.at_ms < self.line_floor[origin as usize] {
             return Err("Transcript segments must arrive in order.".into());
         }
+        self.lines_heard = self.lines_heard.saturating_add(1);
         let both = self.sources().is_some_and(SessionSources::both_sources);
         if both && origin == LineOrigin::Microphone && self.echo.is_echo(segment.at_ms, text) {
             // The microphone most likely heard the application's sound
@@ -2936,6 +2972,9 @@ impl Engine {
                 "The start of this meeting is not included: a meeting keeps its last {MAX_MEETING_LINES} lines.\n\n"
             ));
         }
+        if let Some(why) = &self.ended_automatically {
+            out.push_str(&format!("{}\n\n", flat(why)));
+        }
         if lines.is_empty() {
             out.push_str("None.\n");
         }
@@ -4157,6 +4196,7 @@ mod tests {
             reconnects: 0,
             lost_ms: 0,
             minutes_left: None,
+            audio_approved: false,
         });
         let session = engine.session();
         engine.cloud_transcription_stopped(session + 1, "network");

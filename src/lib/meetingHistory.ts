@@ -55,6 +55,8 @@ export interface KeptMeeting {
   /** Only when the person chose to keep it. */
   application?: string;
   transcribedBy?: string;
+  /** The fixed sentence saying the session stopped and saved itself. */
+  endedAutomatically?: string;
   transcript: KeptLine[];
   speakerNames?: Record<number, string>;
   notes: string;

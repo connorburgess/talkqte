@@ -70,9 +70,9 @@ The Notebook puts **Start live session** first when your providers are available
 
 1. In **Settings → Your API keys**, choose your transcription and cue providers and add their keys. macOS stores them in the Keychain. Without the required keys, the app explains what to add.
 2. Read the disclosure beside **Start live session**. In ordinary own-key builds, starting immediately enables capture, cloud transcription, and cue processing for new speech. On macOS 14.2+, the session can also capture system audio from all other apps, excluding TalkQTE; where unavailable it uses the microphone alone. Use headphones, and make sure everyone whose speech is captured knows and agrees.
-3. Hold or dismiss a cue as needed. **Pause cues** continues transcription; **Turn off processing** or **Stop live session** stops the session's sending. Stop can drain already-captured audio and wait briefly for final results. Review the saved meeting, request cited notes, or export afterward.
+3. Hold or dismiss a cue as needed. **Pause cues** and **Turn off cues** stop cues while transcription continues. Only ending the session stops the audio: **Stop live session** in the notebook (it asks first), the dock's **Call ended** card, or the automatic stop-and-save after a long stretch with no one heard. The dock has no Stop, and closing the notebook does not end a session. Stop can drain already-captured audio and wait briefly for final results. Review the saved meeting, request cited notes, or export afterward.
 
-Imported or saved prior notes are not automatically sent to the cue provider. Turn processing off and explicitly select the notes in **Cue processing → Review processing** before including them. On macOS, call-start offers are on by default and can be turned off; automatic start is off unless you explicitly enable it in Settings. [Call-start controls](docs/call-prompt.md).
+Imported or saved prior notes are not automatically sent to the cue provider. Turn cues off and explicitly select the notes in **Cue processing → Review processing** before including them; the transcript keeps going meanwhile. On macOS, call-start offers are on by default and can be turned off; automatic start is off unless you explicitly enable it in Settings. [Call-start controls](docs/call-prompt.md).
 
 ## Ask about a meeting
 

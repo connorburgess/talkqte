@@ -96,14 +96,19 @@ for (const size of ['standard', 'large'] as const)
       expect((await status.boundingBox())!.width).toBeLessThanOrEqual(1);
       await expect(bar).toHaveText('Mic on · not transcribing yet');
 
-      // Four controls, including the explicit notebook launcher.
+      // Three controls, each named and titled; none ends the session.
       const controls = bar.getByRole('button');
-      await expect(controls).toHaveCount(4);
+      await expect(controls).toHaveCount(3);
+      await expect(
+        bar.getByRole('button', { name: /Stop|Turn off/ }),
+      ).toHaveCount(0);
       for (const [name, title] of [
         ['Pause cues', 'Pause cues; microphone and transcript continue'],
-        ['Stop live session', 'Stop live session'],
         ['Hide companion', 'Hide companion'],
-        ['Transcript and Ask', 'Open transcript and Ask in notebook'],
+        [
+          'Transcript and Ask',
+          'Open the notebook: transcript, Ask, and Stop live session',
+        ],
       ]) {
         const control = bar.getByRole('button', { name, exact: true });
         await expect(control).toBeInViewport({ ratio: 1 });
@@ -138,7 +143,7 @@ for (const size of ['standard', 'large'] as const)
 
     // Every control takes keyboard focus and works from it. (Tab order is
     // not driven here: WebKit skips buttons unless a system setting is on.)
-    for (const name of ['Stop live session', 'Hide companion', 'Pause cues']) {
+    for (const name of ['Transcript and Ask', 'Hide companion', 'Pause cues']) {
       const control = bar.getByRole('button', { name, exact: true });
       await control.focus();
       await expect(control).toBeFocused();
@@ -172,7 +177,7 @@ test('the bar never shows capture that is not happening, and spells out any stat
   await expect(status).toHaveText('Mic still on');
   await expect(
     bar.getByRole('button', { name: 'Stop live session' }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await bar.getByRole('button', { name: 'Resume cues', exact: true }).click();
   await expect(bar.getByText('Cues off', { exact: true })).toHaveCount(0);
 
@@ -183,7 +188,7 @@ test('the bar never shows capture that is not happening, and spells out any stat
   await expect(status).toBeVisible();
   expect((await status.boundingBox())!.width).toBeGreaterThan(20);
   await expect(
-    bar.getByRole('button', { name: 'Stop live session' }),
+    bar.getByRole('button', { name: 'Pause cues', exact: true }),
   ).toBeVisible();
 
   // A session fed by an application alone (development builds): its own
@@ -337,7 +342,7 @@ test('Codex lab disclosure uses the selected provider and strict first-timeout p
   );
 });
 
-test('the dock offers Turn off processing while the model is on and Listening · Stop when auto-started', async ({
+test('nothing in the dock ends the session or its transcription: no Stop, no Turn off, even while the model is on or auto-started', async ({
   page,
 }) => {
   const bar = await companion(page);
@@ -346,46 +351,42 @@ test('the dock offers Turn off processing while the model is on and Listening ·
     page.evaluate((value) => window.liveTest.publish(value as never), value);
 
   await publish({
-    transcription: { provider: 'Deepgram' },
+    transcription: { provider: 'Deepgram', audioApproved: true },
     model: 'on',
   });
   await page.setViewportSize({ width: 320, height: 76 });
-  await expect(bar.getByRole('button')).toHaveCount(5);
-  const turnOff = bar.getByRole('button', {
-    name: 'Turn off processing',
-    exact: true,
-  });
-  await expect(turnOff).toBeInViewport({ ratio: 1 });
-  expect((await turnOff.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  expect((await turnOff.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // Pause, notebook and hide, beside the model's indicator; nothing else.
+  await expect(bar.getByRole('button')).toHaveCount(3);
+  await expect(bar.getByRole('button', { name: /Stop|Turn off/ })).toHaveCount(
+    0,
+  );
+  for (const control of await bar.getByRole('button').all()) {
+    await expect(control).toHaveAttribute('aria-label', /.+/);
+    await expect(control).toHaveAttribute('title', /.+/);
+  }
   await expect(
+    bar.getByRole('button', { name: 'Pause cues', exact: true }),
+  ).toHaveAccessibleDescription(
+    'Transcription continues until you stop the live session in the notebook.',
+  );
+  expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
 
-  await publish({ autoStarted: true });
-  await expect(bar.getByText('Listening', { exact: true })).toBeVisible();
-  const stop = bar.getByRole('button', {
-    name: 'Stop live session',
-    exact: true,
-  });
-  await expect(stop).toHaveText('Stop');
-  await expect(stop).toBeInViewport({ ratio: 1 });
-  expect((await stop.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  expect(
-    await page.evaluate(
-      () =>
-        document.querySelector('main')!.scrollHeight <= innerHeight &&
-        document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  // Cues turned off elsewhere: the dock says the transcript goes on.
+  await publish({ model: 'stopped' });
+  await expect(bar.getByRole('status')).toHaveText(
+    'Mic on · audio to Deepgram',
+  );
+  await expect(bar.getByText('Cues off', { exact: false })).toContainText(
+    'no lines go to Claude; transcription continues.',
+  );
 
-  await page.setViewportSize({ width: 320, height: 232 });
-  await page.evaluate((value) => window.liveTest.setCue(value), cue);
-  await expect(
-    page.getByRole('region', { name: 'Suggested question' }),
-  ).toBeVisible();
+  await publish({ model: 'on', autoStarted: true });
+  await expect(bar.getByText('Listening', { exact: true })).toBeVisible();
+  await expect(bar.getByRole('button', { name: /Stop/ })).toHaveCount(0);
   expect(
     await page.evaluate(
       () =>

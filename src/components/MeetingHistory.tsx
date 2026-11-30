@@ -824,6 +824,11 @@ export function MeetingHistory({
             )}
             {selected.archived && <span className="history-tag">Archived</span>}
           </p>
+          {selected.endedAutomatically && (
+            <p className="history-ended-automatically">
+              {selected.endedAutomatically}
+            </p>
+          )}
           {(folders.length > 0 || selected.folder) && (
             <div className="history-detail-folder">
               <label

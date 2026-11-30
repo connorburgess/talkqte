@@ -170,6 +170,7 @@ test('a session runs from Start to Stop, and what remains afterwards is stated',
     .getByRole('button', { name: 'Stop live session', exact: true })
     .first()
     .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page.evaluate(() => window.captureTest.finishStop());
   await expect(title(page)).toHaveText('Live session ended');
   await expect(page.locator('.session-clock')).toHaveCount(0);
@@ -341,7 +342,7 @@ test('with cloud transcription, the notebook names the service, and says plainly
     transcription: { provider: 'Deepgram', stopped: 'withdrawn' },
   });
   await expect(session(page).getByRole('alert')).toHaveText(
-    'Transcription by Deepgram stopped: cue processing was turned off, so audio stopped being sent. The live session ended; nothing fell back to another transcription service.',
+    'Transcription by Deepgram stopped: the transcription approval for this session ended, so audio stopped being sent. The live session ended; nothing fell back to another transcription service.',
   );
 });
 
@@ -493,7 +494,7 @@ test('a continued cloud session discloses reconnect loss until the session stops
     },
   });
   await expect(session(page).getByRole('alert')).toContainText(
-    'Transcription by Deepgram stopped: cue processing was turned off',
+    'Transcription by Deepgram stopped: the transcription approval for this session ended',
   );
   await expect(session(page)).not.toContainText('reconnected');
 });
@@ -560,6 +561,7 @@ test('a live session ending with no transcript lines and empty notes returns cle
     .getByRole('button', { name: 'Stop live session', exact: true })
     .first()
     .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page.evaluate(() => window.captureTest.finishStop());
   await expect(title(page)).toHaveText('Ready for a meeting');
   await expect(session(page)).toContainText(
@@ -587,6 +589,7 @@ test('a live session ending with no transcript lines and empty notes returns cle
     .getByRole('button', { name: 'Stop live session', exact: true })
     .first()
     .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page.evaluate(() => window.captureTest.finishStop());
   await expect(title(page)).toHaveText('Live session ended');
   await expect(page.locator('.session-clock')).toHaveCount(0);

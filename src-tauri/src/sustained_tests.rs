@@ -112,6 +112,7 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
         reconnects: 0,
         lost_ms: 0,
         minutes_left: None,
+        audio_approved: false,
     });
     let review = e
         .review_processing(crate::engine::ConversationScope::NewSpeechOnly, &[])
