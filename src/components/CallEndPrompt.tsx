@@ -24,13 +24,18 @@ export function CallEndPrompt({
     >
       <div className="call-prompt-head">
         <CalibratedCueMark />
-        <p id="call-end-prompt-title" className="call-prompt-title">
+        <p
+          id="call-end-prompt-title"
+          className="call-prompt-title"
+          role="status"
+        >
           Call ended
         </p>
       </div>
       <p className="call-prompt-detail">Camera and mic look inactive.</p>
       <div className="call-prompt-actions">
         <button
+          type="button"
           className="primary-button"
           disabled={busy}
           onClick={() => onAnswer('stopAndSave')}
@@ -38,6 +43,7 @@ export function CallEndPrompt({
           Stop &amp; save
         </button>
         <button
+          type="button"
           className="secondary-button"
           disabled={busy}
           onClick={() => onAnswer('keepRecording')}

@@ -1,4 +1,6 @@
 import { BookOpen } from 'lucide-react';
+import { CalibratedCueMark } from './CallPrompt';
+import './calendar-agenda.css';
 
 /** Narrow pre-call prompt from opt-in local Calendar awareness. */
 export interface CalendarPromptOffer {
@@ -38,14 +40,22 @@ export function CalendarPrompt({
       className={`call-prompt calendar-prompt${large ? ' is-large' : ''}`}
       aria-labelledby="calendar-prompt-title"
     >
-      <p id="calendar-prompt-title" className="call-prompt-title" role="status">
-        {headingText(offer)}
-      </p>
+      <div className="call-prompt-head calendar-prompt-head">
+        <CalibratedCueMark />
+        <p
+          id="calendar-prompt-title"
+          className="call-prompt-title calendar-prompt-title"
+          role="status"
+        >
+          {headingText(offer)}
+        </p>
+      </div>
       <p className="call-prompt-detail">
-        Open the notebook with this meeting’s title, or dismiss.
+        Prepares the notebook title locally; nothing is captured or sent.
       </p>
       <div className="call-prompt-actions">
         <button
+          type="button"
           className="primary-button"
           disabled={busy}
           onClick={() => onAnswer('start')}
@@ -54,6 +64,7 @@ export function CalendarPrompt({
           Prepare session
         </button>
         <button
+          type="button"
           className="secondary-button"
           disabled={busy}
           onClick={() => onAnswer('dismiss')}
