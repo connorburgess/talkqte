@@ -58,6 +58,7 @@ impl TurnAssembler {
         self.pending.push(piece);
     }
 
+    #[cfg(test)]
     pub fn has_pending(&self) -> bool {
         !self.pending.is_empty()
     }
