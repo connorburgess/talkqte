@@ -321,6 +321,9 @@ pub struct Preferences {
     /// Legacy Anthropic curated notes model selection from `settings.json`.
     pub notes_model: &'static str,
     pub notes_model_override: Option<String>,
+    /// Off unless the person turns it on: the next session's review and
+    /// requests then include the running list of older session lines.
+    pub cue_running_list: bool,
 }
 
 impl Default for Preferences {
@@ -330,6 +333,7 @@ impl Default for Preferences {
             cue_model_override: None,
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
+            cue_running_list: false,
         }
     }
 }
@@ -370,6 +374,7 @@ impl Preferences {
             effective_cue_custom: cue.custom,
             effective_notes_model: notes.id,
             effective_notes_custom: notes.custom,
+            cue_running_list: self.cue_running_list,
         }
     }
 }
@@ -386,6 +391,7 @@ pub struct ProviderPreferences {
     pub effective_cue_custom: bool,
     pub effective_notes_model: String,
     pub effective_notes_custom: bool,
+    pub cue_running_list: bool,
 }
 
 fn store() -> &'static Mutex<Preferences> {
@@ -440,6 +446,15 @@ pub fn set_cue_model_override(override_id: Option<String>) -> ProviderPreference
     Preferences::default().snapshot()
 }
 
+/// Turns the running list on or off for the next live session.
+pub fn set_cue_running_list(on: bool) -> ProviderPreferences {
+    if let Ok(mut prefs) = store().lock() {
+        prefs.cue_running_list = on;
+        return prefs.snapshot();
+    }
+    Preferences::default().snapshot()
+}
+
 pub fn set_notes_model_override(override_id: Option<String>) -> ProviderPreferences {
     if let Ok(mut prefs) = store().lock() {
         prefs.notes_model_override = override_id;
@@ -467,20 +482,108 @@ pub fn set_curated_notes_model(id: &str) -> Result<ProviderPreferences, String> 
 
 const CUE_CONTRACT: &str = include_str!("../../scripts/fixtures/cue-decision.json");
 
-/// The shared live cue system prompt from `scripts/fixtures/cue-decision.json`
-/// for meeting mode: no interview paragraph. Never changes, so the provider
-/// can cache it.
-pub fn cue_system_prompt() -> &'static str {
-    static PROMPT: OnceLock<String> = OnceLock::new();
-    PROMPT.get_or_init(|| live_prompt(false))
+/// One fixed cue system prompt variant. Two explicit request fields choose
+/// it, so each variant is byte-stable and cached on its own
+/// (`anthropicSystemPrompt` in `scripts/cue-lab-anthropic-core.mjs`):
+/// `sessionMode: "interview"` adds the interview paragraph, and
+/// `runningList: true`, sent only with the optional running list on, uses the
+/// stricter reminder rule. The approved selected-notes projection appends its
+/// rule to any of them. Eight variants in all, enumerated in a test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PromptVariant {
+    pub interview: bool,
+    pub running_list: bool,
+    pub selected: bool,
 }
 
-/// The same prompt with the interview paragraph, sent only when the request
-/// says `sessionMode: "interview"`. The second stable variant, cached on its
-/// own (`anthropicSystemPrompt` in `scripts/cue-lab-anthropic-core.mjs`).
+impl PromptVariant {
+    pub const ALL: [PromptVariant; 8] = {
+        let mut all = [PromptVariant {
+            interview: false,
+            running_list: false,
+            selected: false,
+        }; 8];
+        let mut i = 0;
+        while i < 8 {
+            all[i] = PromptVariant {
+                interview: i & 1 != 0,
+                running_list: i & 2 != 0,
+                selected: i & 4 != 0,
+            };
+            i += 1;
+        }
+        all
+    };
+
+    fn index(self) -> usize {
+        usize::from(self.interview)
+            | (usize::from(self.running_list) << 1)
+            | (usize::from(self.selected) << 2)
+    }
+
+    /// The variant a request's input asks for.
+    pub fn of_input(input: &str) -> Self {
+        let value = serde_json::from_str::<Value>(input).ok();
+        let field =
+            |name: &str, expected: Value| value.as_ref().is_some_and(|v| v[name] == expected);
+        Self {
+            interview: field("sessionMode", json!("interview")),
+            running_list: field("runningList", json!(true)),
+            selected: field("inputContract", json!("selected-prior-context-v2")),
+        }
+    }
+
+    pub fn prompt(self) -> &'static str {
+        static PROMPTS: OnceLock<Vec<String>> = OnceLock::new();
+        &PROMPTS.get_or_init(|| Self::ALL.iter().map(|v| v.build()).collect())[self.index()]
+    }
+
+    fn build(self) -> String {
+        let contract: Value = serde_json::from_str(CUE_CONTRACT).expect("the cue contract is JSON");
+        let prompt = |name: &str| contract_prompt(&contract, name);
+        let mut live = prompt("liveCompact");
+        if self.running_list {
+            let soft = prompt("reminderRule");
+            assert_eq!(
+                live.matches(&soft).count(),
+                1,
+                "the reminder rule appears once"
+            );
+            live = live.replace(&soft, &prompt("runningListReminderRule"));
+        }
+        let mut text = live;
+        if self.interview {
+            text += &prompt("interviewNote");
+        }
+        for name in ["glanceRule", "nameNote", "historyNote", "askedNote"] {
+            text += &prompt(name);
+        }
+        if self.selected {
+            text += &prompt("selectedNotesRule");
+        }
+        text
+    }
+}
+
+/// The meeting prompt: no interview paragraph, the default reminder rule.
+/// Never changes, so the provider can cache it.
+pub fn cue_system_prompt() -> &'static str {
+    PromptVariant {
+        interview: false,
+        running_list: false,
+        selected: false,
+    }
+    .prompt()
+}
+
+/// The same prompt with the interview paragraph.
 pub fn cue_interview_system_prompt() -> &'static str {
-    static PROMPT: OnceLock<String> = OnceLock::new();
-    PROMPT.get_or_init(|| live_prompt(true))
+    PromptVariant {
+        interview: true,
+        running_list: false,
+        selected: false,
+    }
+    .prompt()
 }
 
 fn contract_prompt(contract: &Value, name: &str) -> String {
@@ -488,19 +591,6 @@ fn contract_prompt(contract: &Value, name: &str) -> String {
         .as_str()
         .expect("the cue contract has every prompt")
         .to_string()
-}
-
-fn live_prompt(interview: bool) -> String {
-    let contract: Value = serde_json::from_str(CUE_CONTRACT).expect("the cue contract is JSON");
-    let mut names = vec!["liveCompact"];
-    if interview {
-        names.push("interviewNote");
-    }
-    names.extend(["glanceRule", "nameNote", "historyNote", "askedNote"]);
-    names
-        .into_iter()
-        .map(|name| contract_prompt(&contract, name))
-        .collect()
 }
 
 /// Which cue is on screen, which chooses the reply schema.
@@ -622,37 +712,11 @@ pub fn reply_problem(value: &Value, request: &Request) -> bool {
     }
 }
 
-/// The system prompt for one request's input. Only the Rust-selected note
-/// projection adds the selected-notes rule, and only `sessionMode:
-/// "interview"` adds the interview paragraph, so there are four fixed
-/// variants and the meeting transcript-only one is the default.
+/// The system prompt for one request's input: the fixed variant its
+/// explicit fields choose (see `PromptVariant`). A transcript-only meeting
+/// request without the running list gets the default prompt, unchanged.
 pub fn cue_system_prompt_for_input(input: &str) -> &'static str {
-    let value = serde_json::from_str::<Value>(input).ok();
-    let selected = value
-        .as_ref()
-        .is_some_and(|v| v["inputContract"] == "selected-prior-context-v2");
-    let interview = value
-        .as_ref()
-        .is_some_and(|v| v["sessionMode"] == "interview");
-    let base = if interview {
-        cue_interview_system_prompt()
-    } else {
-        cue_system_prompt()
-    };
-    if !selected {
-        return base;
-    }
-    static SELECTED: OnceLock<String> = OnceLock::new();
-    static SELECTED_INTERVIEW: OnceLock<String> = OnceLock::new();
-    (if interview {
-        &SELECTED_INTERVIEW
-    } else {
-        &SELECTED
-    })
-    .get_or_init(|| {
-        let contract: Value = serde_json::from_str(CUE_CONTRACT).expect("cue contract");
-        format!("{base}{}", contract_prompt(&contract, "selectedNotesRule"))
-    })
+    PromptVariant::of_input(input).prompt()
 }
 
 /// Tracks consecutive unusable cue replies across requests in a session.
@@ -937,6 +1001,15 @@ pub fn register_cue_engine<E: Evaluator>(
     if let Some(effort) = effort {
         config = config.with_effort(effort.into());
     }
+    // Read once, as the session is set up: the review then names it, and a
+    // change during the session waits for the next one. A review too long to
+    // add the sentence runs this session without the running list, so what
+    // is sent always matches what the review says.
+    if preferences().cue_running_list {
+        if let Ok(with_list) = config.clone().with_running_list() {
+            config = with_list;
+        }
+    }
     if let (Some(_), Some(destination)) = (
         transcription,
         crate::transcription::cloud::audio_destination(),
@@ -992,6 +1065,70 @@ pub fn finish_no_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eight_fixed_prompt_variants_chosen_only_by_explicit_request_fields() {
+        let contract: Value = serde_json::from_str(CUE_CONTRACT).unwrap();
+        let prompt = |name: &str| contract["prompts"][name].as_str().unwrap().to_string();
+        let (soft, strict) = (prompt("reminderRule"), prompt("runningListReminderRule"));
+        let texts: Vec<_> = PromptVariant::ALL.iter().map(|v| v.prompt()).collect();
+        // All distinct, each one fixed string.
+        for (i, a) in texts.iter().enumerate() {
+            for b in &texts[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        for variant in PromptVariant::ALL {
+            let text = variant.prompt();
+            assert!(std::ptr::eq(text, variant.prompt()));
+            assert_eq!(text.contains(&strict), variant.running_list);
+            assert_eq!(text.contains(&soft), !variant.running_list);
+            assert_eq!(text.contains("\"Earlier: <detail>\""), variant.interview);
+            assert_eq!(
+                text.ends_with(&prompt("selectedNotesRule")),
+                variant.selected
+            );
+            // The input that asks for it, built as the app serializes it.
+            let input = format!(
+                "{{{}\"events\":[],\"existingCue\":null{}{}}}",
+                if variant.selected {
+                    "\"inputContract\":\"selected-prior-context-v2\","
+                } else {
+                    ""
+                },
+                if variant.interview {
+                    ",\"sessionMode\":\"interview\""
+                } else {
+                    ""
+                },
+                if variant.running_list {
+                    ",\"runningList\":true"
+                } else {
+                    ""
+                },
+            );
+            assert_eq!(PromptVariant::of_input(&input), variant, "{input}");
+            assert_eq!(cue_system_prompt_for_input(&input), text);
+        }
+        // Without either field: the meeting prompt, as before the option.
+        assert_eq!(
+            cue_system_prompt(),
+            [
+                "liveCompact",
+                "glanceRule",
+                "nameNote",
+                "historyNote",
+                "askedNote"
+            ]
+            .map(prompt)
+            .concat()
+        );
+        // Only the exact values count.
+        assert_eq!(
+            cue_system_prompt_for_input(r#"{"events":[],"runningList":"yes"}"#),
+            cue_system_prompt()
+        );
+    }
 
     #[test]
     fn session_mode_selects_one_of_two_stable_prompts_and_meeting_has_no_interview_framing() {
