@@ -854,7 +854,7 @@ function KeyRow({
                   () => testKey(provider.id),
                   (next) =>
                     next[provider.id]?.state === 'rejected'
-                      ? `${provider.name} rejected the key.`
+                      ? `${provider.name} rejected the key. Paste a new key above and press Save key.`
                       : `${provider.name} accepted the key.`,
                 )
               }
@@ -944,9 +944,7 @@ function ProviderChoice({
         <option value="elevenlabs">ElevenLabs</option>
       </select>
       <p id={`${id}-provider-help`} className="provider-key-role">
-        Choose which service transcribes your audio (Deepgram Nova-3 or
-        ElevenLabs Scribe v2 Realtime); saved in Settings and used from the next
-        live session.
+        Which service transcribes your audio. Used from the next live session.
       </p>
       {error && (
         <p

@@ -328,10 +328,10 @@ export function CalendarSettings({
         <div>
           <h2 id="calendar-prompts-setting">Calendar &amp; call prompts</h2>
           <p>
-            Optional local Mac route. Reads upcoming meeting titles and links
-            locally from Apple Calendar (which syncs Google Calendar, iCloud,
-            and Outlook) within a few minutes of start, and never uploads your
-            calendar or reads attendees.
+            Optional. Reads upcoming meeting titles and links locally from Apple
+            Calendar (which syncs Google Calendar, iCloud, and Outlook) within a
+            few minutes of start, and never uploads your calendar or reads
+            attendees.
           </p>
           {settings && (
             <>
@@ -380,16 +380,22 @@ export function CalendarSettings({
               Notebook Calendar agenda
             </h2>
             <p>
-              Optional Calendars on this Mac route: reads titles, times, and
-              local calendar names from Apple Calendar’s local Mac cache
-              (yesterday through 14 days ahead; bounded at up to 100 calendars,
-              10,000 scanned items, and 250 shown events). Use Connected
-              calendars above for direct Google Calendar or Microsoft Outlook
-              accounts. Never uploads your calendar or reads attendees. Your
-              chosen calendar filter IDs save locally in Settings; preparing a
-              meeting fills the editable session title only (which can save to
-              Meetings or Markdown export if you keep or export that session).
+              Optional. Shows upcoming meetings from Apple Calendar on this Mac
+              on Notebook Home. Never uploads your calendar or reads attendees.
+              Preparing a meeting fills only the session title, which can save
+              to Meetings or Markdown export if you keep or export that session.
             </p>
+            <details className="settings-more">
+              <summary>Agenda details and limits</summary>
+              <p>
+                Reads titles, times, and local calendar names from Apple
+                Calendar’s local Mac cache, from yesterday through 14 days
+                ahead, up to 100 calendars, 10,000 scanned items, and 250 shown
+                events. The calendars you choose to show are saved in Settings
+                on this Mac. For direct Google Calendar or Microsoft Outlook
+                accounts, use Connected calendars above.
+              </p>
+            </details>
           </div>
           {agenda && agenda.permission === 'unavailable' ? (
             <p className="small muted calendar-permission-status" role="status">

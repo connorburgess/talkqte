@@ -814,10 +814,10 @@ export function CameraCheck({ visible }: { visible: boolean }) {
             </span>
           </div>
           <p className="camera-check-copy">
-            Optional mirrored local preview for checking framing before a call.
-            Off by default; never records video, saves images, or sends frames
-            to providers, and does not start audio capture, call detection, or
-            cues. Stops when you leave Settings or start a live session.
+            Optional mirrored preview for checking your framing before a call.
+            It never records video, saves images, or sends frames to providers,
+            and does not start audio capture, call detection, or cues. Stops
+            when you leave Settings or start a live session.
           </p>
         </div>
 
@@ -859,7 +859,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
             {displayError ||
               (platform && platform.os !== 'macos'
                 ? `Optional local camera preview is not available on ${osName} yet.`
-                : 'Native camera preview is not registered in this build or is disabled in lab runs. No camera permission has been requested.')}
+                : 'This build of TalkQTE does not include camera preview. No camera permission has been requested.')}
           </p>
         </div>
       )}
