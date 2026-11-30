@@ -1037,7 +1037,9 @@ mod tests {
         assert!(!cue_system_prompt().contains("sessionMode is \"interview\""));
         assert!(cue_interview_system_prompt().contains("\"Earlier: <detail>\""));
         for text in [cue_system_prompt(), cue_interview_system_prompt()] {
-            assert!(text.contains("A reminder must join two separate moments"));
+            assert!(
+                text.contains("A reminder of something said earlier must cite that earlier line")
+            );
             assert!(text.contains("a date just inside a stated deadline"));
             assert!(text.contains("A cue citing only sourceIds an earlier cue cited is a repeat."));
         }

@@ -100,8 +100,8 @@ questions, brainstorming and hypothetical options should stay quiet. A tentative
 timeline alone is no evidence for a skeptical challenge. Ownership prompts need
 an actual task being committed to, not merely a possible idea. Later speech can
 give a consequential reason to revisit an older question; the reminder must cite
-that new evidence. A reminder must join two separate moments, something said
-earlier and current speech it bears on; restating what the last few lines said
+that new evidence. A reminder of something said earlier must cite that earlier
+line and the current line it bears on; restating what the last few lines said
 is never a cue. A conflict needs two statements that cannot both hold: a date
 just inside a stated deadline, or a narrower or partial restatement of the same
 plan, is not one. A cue citing only lines an earlier cue cited is a repeat. The

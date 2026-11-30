@@ -29,7 +29,7 @@ use std::{
 const SELECTED_CONTEXT: &str = "selected-prior-v2";
 const SELECTED_INPUT: &str = "selected-prior-context-v2";
 const SELECTED_POLICY: &str = "fictional-lab-selected-prior-v2";
-const SELECTED_PROMPT: &str = "1bddf847e3bef3d94e4265ca4a84d19fb0b7cf4f04d20c5328bac321de04ecf5";
+const SELECTED_PROMPT: &str = "e2fef996a1323924f7ffa3851b65a0bea174f6a831c60dd62225a39080830ba1";
 const SELECTED_SCHEMA: &str = "talkqte.lab.selected.v2";
 const SCHEMA: &str = "talkqte.lab.v1";
 const FRAME_LIMIT: usize = 65_536;

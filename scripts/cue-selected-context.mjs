@@ -19,7 +19,7 @@ export const SELECTED_POLICY = 'fictional-lab-selected-prior-v2';
 export const SELECTED_FRAME = 'talkqte.lab.selected.v2';
 export const SELECTED_DESCRIPTOR = 'talkqte.lab.selected.descriptor.v2';
 export const SELECTED_PROMPT =
-  '1bddf847e3bef3d94e4265ca4a84d19fb0b7cf4f04d20c5328bac321de04ecf5';
+  'e2fef996a1323924f7ffa3851b65a0bea174f6a831c60dd62225a39080830ba1';
 export const selectedIdentity = () => ({
   contextPolicy: SELECTED_CONTEXT,
   inputContract: SELECTED_INPUT,
@@ -31,7 +31,7 @@ export const UNKNOWN_FILE_DATE_RULE =
 // The interview variant, pinned like the meeting one; promptSha256 in the
 // session identity names the meeting variant, the only one the lab sends.
 export const SELECTED_INTERVIEW_PROMPT =
-  'ad083f4f1aa4dae46e588c65b8db77564d42d247d9e138594c3ebf61ed95109b';
+  'a11dc7c86c7cf5bc97d2c42932a2a30c2b60deb966456b976d6da59f0d434d49';
 export function selectedSystemPrompt(input) {
   const interview = input?.sessionMode === 'interview';
   const text =

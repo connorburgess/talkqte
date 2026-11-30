@@ -251,7 +251,10 @@ test('session mode chooses one of two stable prompts; meeting mode never sees in
   assert.match(interview.text, /"Earlier: <detail>"/);
   // The echo, false-conflict and repeat rules apply in both modes.
   for (const text of [meeting.text, interview.text]) {
-    assert.match(text, /A reminder must join two separate moments/);
+    assert.match(
+      text,
+      /A reminder of something said earlier must cite that earlier line and the current line/,
+    );
     assert.match(text, /Restating what the last few lines said is never a cue/);
     assert.match(text, /a date just inside a stated deadline/);
     assert.match(
@@ -262,7 +265,7 @@ test('session mode chooses one of two stable prompts; meeting mode never sees in
   // The new show wording sits directly after the existing show rule.
   assert.ok(
     p.liveCompact.indexOf(
-      'never write as "I" or "Am I".\nA reminder must join',
+      'never write as "I" or "Am I".\nA reminder of something',
     ) > 0,
   );
 });
@@ -280,7 +283,7 @@ test('live quality policy fingerprint preserves cue-state selection and anonymou
     const params = buildAnthropicParams('claude-opus-5-5', request);
     assert.equal(
       createHash('sha256').update(params.system[0].text).digest('hex'),
-      '369fd73e104085529c921556f178b4baeaccc2ef618ed6ac8b62360657e14718',
+      '5974e2622ba8ebe72247875c1e6a79af96c65948bca4aa816e1cc106f1dee534',
     );
     // Preserve asked identity in the real wire input, so the prompt's generic
     // ownership distinction cannot accidentally apply to an asked question.
@@ -348,7 +351,7 @@ test('fictional usefulness cases use the real live policy without adding identit
     assert.equal(policy.includes('Earlier: <detail>'), false, c.id);
     assert.equal(/^(Earlier|Note):/.test(c.decision.cue ?? ''), false, c.id);
     if (c.decision.action === 'show')
-      // A reminder or conflict joins two separate moments.
+      // A reminder or conflict cites the earlier and the current line.
       assert.ok(c.decision.sourceIds.length >= 2, c.id);
     if (c.atSeconds) assert.equal(c.atSeconds.length, c.speech.length, c.id);
     if (c.shown) {
