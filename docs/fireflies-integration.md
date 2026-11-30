@@ -1,6 +1,6 @@
 # Fireflies integration
 
-Documentation checked 29 November 2026. The follow-up [app-owned host and IPC](fireflies-app-sync.md) wires explicit native setup and scans; frontend/account acceptance remains separate. This record separates two deliverables:
+Documentation checked 29 November 2026. The follow-up [app-owned host and IPC](fireflies-app-sync.md) wires explicit native setup and scans, plus an explicit read of one selected record's stored summary from the local archive; transcript reads and account acceptance remain separate. This record separates two deliverables:
 importing available meeting context into TalkQTE, and allowing Fireflies itself
 to use or present selected TalkQTE cues in its knowledge base/workflow. Embedded
 presentation is one separately investigated surface. Neither direction implies
@@ -11,8 +11,11 @@ the other.
 [The Rust adapter](../src-tauri/src/fireflies.rs) implements read-only GraphQL
 account identification, bounded archive pages and individual rechecks. The follow-up
 [app-owned host](fireflies-app-sync.md) provides explicit setup, macOS Keychain
-storage and a scoped worker through main-window commands. The adapter itself
-neither writes to Fireflies nor sends anything to a cue provider.
+storage and a scoped worker through main-window commands. A scan stores the
+transcript sentences, summary, speakers and meeting information it fetched; the
+host's [summary read](fireflies-app-sync.md#explicit-summary-reads) shows one
+selected record's stored summary on request and does not call this adapter. The
+adapter itself neither writes to Fireflies nor sends anything to a cue provider.
 Its fictional transport tests are in [the adapter suite](../src-tauri/src/fireflies/tests.rs).
 Their execution belongs to the reviewed commit's hosted checks; no account or
 native acceptance is claimed by the source inventory.

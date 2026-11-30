@@ -73,6 +73,8 @@ pub enum Error {
     InvalidPage,
     StalePage,
     Unavailable,
+    NotFound,
+    Withheld,
 }
 impl Error {
     pub fn message(self) -> &'static str {
@@ -85,6 +87,8 @@ impl Error {
     Self::NotConnected => "Connect Fireflies before starting a scan.", Self::NotDue => "The Fireflies retry deadline has not passed.",
     Self::InvalidPage => "Choose a page of at most 100 archive records.", Self::StalePage => "The archive changed. Restart the listing.",
     Self::Unavailable => "Fireflies is unavailable. Try again later.",
+    Self::NotFound => "This meeting is no longer in the local Fireflies archive. Refresh the list.",
+    Self::Withheld => "Fireflies reports this meeting as unavailable, so its stored summary is withheld.",
 }
     }
 }
@@ -177,8 +181,15 @@ struct State {
     error: Option<Error>,
     pause_retired: bool,
     disconnect_retired: bool,
+    /// Revision of the latest Stop, Disconnect, setup or authorization
+    /// retirement. A body read requested before it, or still finishing when it
+    /// moved, is retired instead of returned.
+    read_fence: u64,
 }
 impl State {
+    fn fence_reads(&mut self) {
+        self.read_fence = self.revision;
+    }
     fn can_admit(&self) -> bool {
         self.revision < ADMISSION_MAX_REVISION
     }
@@ -221,6 +232,8 @@ pub struct Status {
     pub status: Option<catalog::Status>,
     pub error: Option<Error>,
     pub retry_not_before_ms: u64,
+    /// Body reads requested at an older revision are retired by the host.
+    pub body_read_fence: u64,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -313,6 +326,7 @@ impl Host {
                 error: None,
                 pause_retired: true,
                 disconnect_retired,
+                read_fence: 0,
             }),
             credential_gate: Mutex::new(()),
             store,
@@ -336,6 +350,7 @@ impl Host {
             status: s.sync.as_ref().map(catalog::Sync::status),
             error: s.error,
             retry_not_before_ms: s.saved.retry_at_ms,
+            body_read_fence: s.read_fence,
         }
     }
     pub fn status(&self) -> Result<Status, Error> {
@@ -391,6 +406,7 @@ impl Host {
             s.pause_retired = false;
             s.disconnect_retired = false;
             s.bump_admission()?;
+            s.fence_reads();
             (s.generation, s.retirement.clone(), s.saved.scope.clone())
         };
         let mut key_written = false;
@@ -568,6 +584,7 @@ impl Host {
         }
         s.pause_retired = true;
         s.bump_settlement()?;
+        s.fence_reads();
         Ok(self.project_status(&s))
     }
     pub fn retire_connection(&self) -> Result<u64, Error> {
@@ -590,6 +607,7 @@ impl Host {
         s.pause_retired = true;
         s.disconnect_retired = true;
         s.bump_settlement()?;
+        s.fence_reads();
         Ok((s.generation, self.project_status(&s)))
     }
     /// Call after retire_connection, on a blocking worker. Retained archive stays readable.
@@ -715,8 +733,10 @@ impl Host {
             s.pause_retired = true;
         }
         let status = s.sync.as_ref().map(catalog::Sync::status);
+        let mut reconnect_required = false;
         if let Some(status) = status {
             if matches!(status.state, catalog::SyncState::ReconnectRequired) {
+                reconnect_required = true;
                 retire(&mut s, true);
                 s.pause_retired = true;
                 s.disconnect_retired = true;
@@ -746,6 +766,9 @@ impl Host {
             }
         }
         let _ = s.bump_settlement();
+        if reconnect_required {
+            s.fence_reads();
+        }
         Some(self.project_status(&s))
     }
     pub fn list(
@@ -939,5 +962,7 @@ impl KeyStore for SystemKeyStore {
         }
     }
 }
+mod body;
+pub use body::{BodyPart, BodyRead, BodyReadRequest, SummarySection, MAX_BODY_READ_CHARS};
 #[cfg(test)]
 mod tests;

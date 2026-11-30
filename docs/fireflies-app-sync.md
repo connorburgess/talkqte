@@ -2,9 +2,10 @@
 
 This slice registers a native Fireflies host and main-window-only commands on top
 of the [supported adapter](fireflies-integration.md) and
-[shared catalog](integration-catalog.md). It does not mount the integration UI,
-select archive content for cues, grant model access, or write anything to Fireflies.
-No account or installed-app acceptance has been performed.
+[shared catalog](integration-catalog.md). Settings → Integrations and Meetings →
+Imported context use it ([UX record](context-integrations-ux.md)). It does not
+select archive content for cues, grant model access, or write anything to
+Fireflies. No account or installed-app acceptance has been performed.
 
 ## Setup and consent
 
@@ -82,8 +83,8 @@ The list currently exposes only the most recently connected scope; older catalog
 remain on disk and can be reopened by explicitly reconnecting that account/scope.
 
 `fireflies_status`, `fireflies_connect`, `fireflies_set_auto_sync`,
-`fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`, and
-`fireflies_catalog_list` require the main window. Events `fireflies:status_changed`
+`fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`,
+`fireflies_catalog_list` and `fireflies_body_read` require the main window. Events `fireflies:status_changed`
 and `fireflies:catalog_changed` target only main. `fireflies:catalog_changed`
 emits only `{ lifetime, revision }` derived from the already-captured status
 snapshot as a content-free invalidation and ordering signal. The companion
@@ -92,10 +93,54 @@ receives neither credentials nor archive data.
 Aging outside Last30 does not delete a retained record or change its last-observed
 time. Last30 filters transcript creation, not meeting dates. Scan success must
 not make an omitted/aged-out record look refreshed. Archive retention does not
-approve any provider context. Detail reads, editing/deleting entries, removing
-archives, reviewed cue projection and the designer's frontend mounts remain
-separate work. Until deletion controls exist, this wiring must not be presented
-as a finished end-user integration.
+approve any provider context. Transcript reads, editing/deleting entries, removing
+archives and reviewed cue projection remain separate work. Until deletion
+controls exist, this wiring must not be presented as a finished end-user
+integration.
+
+## Explicit summary reads
+
+A scan already stores each record's transcript, summary, speakers and meeting
+information in the local archive; `fireflies_catalog_list` deliberately returns
+none of that text. `fireflies_body_read(request)` is the one way to see a stored
+body, and it is limited to the **summary** of **one** record the person selected:
+
+- **Explicit and scoped.** Meetings → Imported context shows, before anything is
+  read, which meeting and source revision, which retained account scope, that
+  only the summary (and the person's local summary edit, if any) is read and not
+  the transcript, the size limit, and that nothing goes to Fireflies, Prior
+  context or a cue model. The read starts only when the person confirms. The
+  request names the host `lifetime`, the `afterRevision` the person was looking
+  at, the exact retained `scope`, the `sourceId` and the listed `entryRevision`,
+  and `part: "summary"`; any other part is refused when the request is decoded.
+- **Local only.** The host reads the copy that sync already saved. It sends no
+  Fireflies request, reads no credential, does not advance `revision`, and works
+  while paused or disconnected, because retained copies stay readable.
+- **Bounded.** At most 20,000 characters are returned across the local summary
+  edit (first) and the provider summary sections, cut on character boundaries.
+  The reply reports returned and stored character counts and whether it was cut.
+  Returned sections are overview, short summary, action items, outline,
+  shorthand bullets, bullet gist, gist, short overview, notes, topics discussed,
+  keywords and meeting type; transcript chapters and other fields are not.
+- **Fenced.** `Status.bodyReadFence` is the revision of the latest Stop,
+  Disconnect, setup or authorization refusal. The host refuses (`cancelled`) a
+  read whose `afterRevision` is older than the fence, newer than the host has
+  reached, or from another `lifetime`. Text is copied out under the state lock,
+  shaped outside it, and checked again before it is returned: a Stop, Disconnect
+  or setup in between, or a newer sync of the record (`stalePage`), retires the
+  result. A withdrawn record is refused as `withheld`; an unknown one as
+  `notFound`. The view also discards a pending read's reply when the person
+  cancels, a status arrives with a newer fence, the scope changes, or the host
+  `lifetime` changes, and it hides a shown summary once the list reloads a newer
+  revision of that record.
+- **Not stored again, logged or shared.** The text stays in that view's memory
+  until hidden or the view closes; the read makes no new copy, is not emitted as
+  an event, and is not added to Prior context or sent to a cue model. Errors are
+  the host's fixed messages, and the host types print counts only when
+  formatted for debugging.
+
+Transcript reads need a separate decision (plan entitlement, size and what the
+person is shown first); this slice does not offer them.
 
 ## Acceptance
 
@@ -103,11 +148,16 @@ Fictional key stores, sessions and blocked worker calls cover setup without impo
 paused restart without key access, one-shot pagination, account mismatch,
 metadata redaction/scope/pagination, separate scoped catalogs, credential removal,
 setup/disconnect cancellation, late quota persistence and paused-page retirement.
+Summary-read tests cover the selected-summary-only reply without network, key or
+revision change, the character bound, fencing after Stop and Disconnect, late
+and out-of-order results, withdrawn records, refused transcript parts and
+error/debug redaction; browser tests use a fictional fake host for the
+disclosure, reading, read, failed, cancelled and retired states.
 The command guard rejects companion/overlay/dock windows. Native validation uses
 hosted PR checks; no local Cargo or real account calls were used during development.
 
-Next acceptance: mount the reviewed setup/status/library flow, provide explicit
-local deletion controls, validate native Keychain refusal/recovery and one
+Next acceptance: read a stored summary in the installed app with one separately
+authorized account, provide explicit local deletion controls, validate native Keychain refusal/recovery and one
 separately authorized account's entitlement/history. Test installed Stop/restart
 behavior and privacy before claiming continual import is supported. Outbound
 Knowledge Base/MCP options and embedded presentation remain separate, unbuilt

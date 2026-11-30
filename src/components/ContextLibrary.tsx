@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import {
   catalogEntryKey,
   decodeEntryComponents,
@@ -33,6 +33,11 @@ export interface ContextLibraryProps {
   ) => SummaryEditResult | Promise<SummaryEditResult>;
   onDeleteLocalEntry?: (view: CatalogEntryView) => void;
   onSelectForSession?: (view: CatalogEntryView) => void;
+  /** Explicit stored-summary read for a selected metadata-only entry. */
+  renderMetadataSummaryRead?: (
+    view: CatalogEntryView,
+    key: string,
+  ) => ReactNode;
 }
 
 const DEFAULT_FILTER: CatalogLibraryFilter = {
@@ -67,6 +72,7 @@ export function ContextLibrary({
   onRevertLocalSummary,
   onDeleteLocalEntry,
   onSelectForSession,
+  renderMetadataSummaryRead,
 }: ContextLibraryProps) {
   const id = useId();
   const [filter, setFilter] = useState<CatalogLibraryFilter>(DEFAULT_FILTER);
@@ -555,8 +561,9 @@ export function ContextLibrary({
                   {selected.metadataOnly && (
                     <div className="ci-banner is-amber" role="status">
                       <p className="ci-banner-title">
-                        Metadata-only listing — body, summary edit, and delete
-                        controls unavailable in bounded host slice
+                        {renderMetadataSummaryRead
+                          ? 'Metadata listing — summary read on request; transcript, summary edit, and delete controls unavailable in bounded host slice'
+                          : 'Metadata-only listing — body, summary edit, and delete controls unavailable in bounded host slice'}
                       </p>
                       <p>
                         <code>fireflies_catalog_list</code> returns provenance,
@@ -564,9 +571,10 @@ export function ContextLibrary({
                         component kinds only (
                         {(selected.metadataComponentKinds ?? []).join(', ') ||
                           'none'}
-                        ). Full record body reads, local summary editing,
-                        per-item deletion, and session selection IPC are not
-                        wired in this slice.
+                        ).{' '}
+                        {renderMetadataSummaryRead
+                          ? 'The stored summary can be read on request below; transcript reads, local summary editing, per-item deletion, and session selection IPC are not wired in this slice.'
+                          : 'Full record body reads, local summary editing, per-item deletion, and session selection IPC are not wired in this slice.'}
                       </p>
                     </div>
                   )}
@@ -799,17 +807,26 @@ export function ContextLibrary({
                         <p className="ci-component-text">
                           {selected.metadataOnly
                             ? selected.metadataHasLocalSummary
-                              ? `A local summary overlay (local rev ${selected.entry.localSummaryRevision}) is stored on disk; summary text is not loaded in the metadata-only host slice.`
+                              ? renderMetadataSummaryRead
+                                ? `A local summary edit (local rev ${selected.entry.localSummaryRevision}) is stored on this computer. Its text is loaded only when you read it.`
+                                : `A local summary overlay (local rev ${selected.entry.localSummaryRevision}) is stored on disk; summary text is not loaded in the metadata-only host slice.`
                               : (selected.metadataComponentKinds ?? []).some(
                                     (kind) =>
                                       kind === 'summary' ||
                                       kind === 'summaryJson',
                                   )
-                                ? 'Provider summary metadata is present; summary text is not loaded in the metadata-only host slice.'
+                                ? renderMetadataSummaryRead
+                                  ? 'A provider summary is stored. Its text is loaded only when you read it.'
+                                  : 'Provider summary metadata is present; summary text is not loaded in the metadata-only host slice.'
                                 : 'No summary component is recorded in metadata for this entry.'
                             : selectedSummary.activeText ||
                               'No summary stored for this meeting yet.'}
                         </p>
+                        {selected.metadataOnly &&
+                          renderMetadataSummaryRead?.(
+                            selected,
+                            currentSelectedKey ?? '',
+                          )}
                         {editError && (
                           <div className="ci-banner is-danger" role="alert">
                             <p>{editError}</p>
@@ -875,7 +892,7 @@ export function ContextLibrary({
                           {(selected.metadataComponentKinds ?? []).some(
                             (k) => k === 'transcript' || k === 'transcriptJson',
                           )
-                            ? 'A full transcript component is stored locally on disk, but record body reads and transcript-grounded regeneration IPC are not wired yet.'
+                            ? 'A full transcript component is stored locally on disk, but transcript reads and transcript-grounded regeneration IPC are not wired yet.'
                             : 'No transcript component is recorded in metadata for this entry, and regeneration IPC is not wired yet.'}
                         </p>
                       </div>
