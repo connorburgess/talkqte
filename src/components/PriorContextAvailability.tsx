@@ -26,15 +26,22 @@ export function PriorContextAvailability({
       </p>
     );
   const explanation = savedNotesExplanation(state);
+  const hasActions =
+    state.phase === 'error' ||
+    (explanation.review === 'meetings' && !!onOpenMeetings) ||
+    (explanation.review === 'settings' && !!onOpenSettings);
   return (
     <div className="context-availability">
       <p className="context-empty" role="status">
-        <strong>{explanation.title}</strong>
-        <br />
-        {explanation.detail}
+        <strong className="context-availability-title">
+          {explanation.title}
+        </strong>
+        <span className="context-availability-detail">
+          {explanation.detail}
+        </span>
       </p>
       {state.phase === 'ready' && state.listing.unreadable > 0 && (
-        <p className="small muted">
+        <p className="small muted context-availability-unreadable">
           {state.listing.unreadable === 1
             ? '1 saved meeting could not be read.'
             : `${state.listing.unreadable} saved meetings could not be read.`}{' '}
@@ -42,38 +49,40 @@ export function PriorContextAvailability({
           changed.
         </p>
       )}
-      <div className="context-actions">
-        {state.phase === 'error' && (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={refresh}
-          >
-            Retry saved notes check
-          </button>
-        )}
-        {explanation.review === 'meetings' && onOpenMeetings && (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={onOpenMeetings}
-          >
-            Review saved meetings
-          </button>
-        )}
-        {explanation.review === 'settings' && onOpenSettings && (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={onOpenSettings}
-          >
-            Review meeting settings
-          </button>
-        )}
-      </div>
+      {hasActions && (
+        <div className="context-actions context-availability-actions">
+          {state.phase === 'error' && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={refresh}
+            >
+              Retry saved notes check
+            </button>
+          )}
+          {explanation.review === 'meetings' && onOpenMeetings && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={onOpenMeetings}
+            >
+              Review saved meetings
+            </button>
+          )}
+          {explanation.review === 'settings' && onOpenSettings && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={onOpenSettings}
+            >
+              Review meeting settings
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

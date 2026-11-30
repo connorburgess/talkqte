@@ -211,7 +211,7 @@ export function DockNotesPeek({
                   <p className="dock-notes-peek-prior-title">{item.title}</p>
                   <p className="dock-notes-peek-prior-meta">
                     {priorNoteProviderLabel(item.provider)} ·{' '}
-                    {item.sourceDate || 'Unknown date'} · rev {item.revision}
+                    {item.sourceDate || 'Unknown date'}
                     {item.unconfirmed && (
                       <>
                         {' '}
@@ -232,10 +232,24 @@ export function DockNotesPeek({
             </ul>
           </div>
         )}
-        <p className="dock-notes-peek-note">
-          Read-only glance from local preparation. Viewing does not share notes
-          with providers or grant processing.
-        </p>
+        <details className="dock-notes-peek-details" onToggle={measure}>
+          <summary>Details</summary>
+          <div className="dock-notes-peek-details-body">
+            <p className="dock-notes-peek-note">
+              Read-only glance from local preparation. Viewing does not share
+              notes with providers or grant processing.
+            </p>
+            {normalized.priorNotes.length > 0 && (
+              <ul className="dock-notes-peek-revisions">
+                {normalized.priorNotes.map((item) => (
+                  <li key={`${item.provider}:${item.sourceId}:rev`}>
+                    {item.title || 'Untitled note'} · rev {item.revision}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
       </div>
     </section>
   );

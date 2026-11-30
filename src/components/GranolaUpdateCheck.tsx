@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import * as bridge from '../lib/bridge';
 import type {
   ContextItem,
@@ -170,23 +171,45 @@ export function GranolaUpdateCheck({
   count: number;
 }) {
   const { checking, outcome, freshness } = updates;
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const scopeId = useId();
   if (count === 0) return null;
   const quiet = !outcome || ['checked', ...ended].includes(outcome.status);
   return (
     <div className="context-updates">
-      <button
-        className="secondary-button"
-        onClick={checking ? updates.stop : () => void updates.start()}
+      <div className="context-updates-bar">
+        <button
+          className="secondary-button"
+          onClick={checking ? updates.stop : () => void updates.start()}
+        >
+          {checking ? 'Stop check' : 'Check for updates'}
+        </button>
+        <button
+          type="button"
+          className="context-details-toggle"
+          aria-expanded={scopeOpen}
+          aria-controls={scopeId}
+          onClick={() => setScopeOpen((open) => !open)}
+        >
+          {scopeOpen ? (
+            <ChevronDown size={14} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={14} aria-hidden="true" />
+          )}
+          What this sends
+        </button>
+      </div>
+      <p
+        id={scopeId}
+        className="muted small context-inline-copy"
+        hidden={!scopeOpen}
       >
-        {checking ? 'Stop check' : 'Check for updates'}
-      </button>
-      <p className="muted small">
         Asks Granola about the {notes(count)} selected here, only when you press
         this button. Only their identifiers are sent; nothing is written back,
         saved to disk, or repeated automatically.
       </p>
       {/* Mounted before its text changes, so the change can be announced. */}
-      <p className="small" role="status">
+      <p className="small context-updates-status" role="status">
         {checking
           ? `Checking ${notes(count)}… You can stop, disconnect, or remove a note while you wait.`
           : outcome && quiet
@@ -194,7 +217,7 @@ export function GranolaUpdateCheck({
             : ''}
       </p>
       {outcome && !quiet && (
-        <p className="small" role="alert">
+        <p className="small context-updates-alert" role="alert">
           {summary(outcome, freshness)}
         </p>
       )}
@@ -241,10 +264,14 @@ export function GranolaNoteFreshness({
   if (!freshness) return null;
   const { state, reason, verifiedAtMs, providerUpdatedAtMs } = freshness;
   return (
-    <span className="muted small context-freshness">
+    <div
+      className={`context-freshness${
+        state === 'notVerified' ? ' is-unverified' : ''
+      }`}
+    >
       {state === 'notVerified' ? (
         <>
-          Not verified.{' '}
+          <strong className="context-freshness-lead">Not verified.</strong>{' '}
           {(reason && unverified[reason]) ||
             'The last check could not confirm this copy; it was kept.'}
           {!(reason && withheld.includes(reason)) &&
@@ -272,6 +299,6 @@ export function GranolaNoteFreshness({
           Granola’s update time: <Moment ms={providerUpdatedAtMs} />.
         </>
       )}
-    </span>
+    </div>
   );
 }

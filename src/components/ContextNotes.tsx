@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { FileText, History, Link2, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  History,
+  Link2,
+  X,
+} from 'lucide-react';
 import * as bridge from '../lib/bridge';
 import { setKeptMeetingArchived } from '../lib/meetingHistory';
 import {
@@ -46,6 +53,8 @@ export function ContextNotes({
   onOpenSettings?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
   const savedNotes = usePriorContextAvailability(
     expanded && items.length === 0,
   );
@@ -345,15 +354,6 @@ export function ContextNotes({
           />
         )}
         <div className="context-heading">
-          <div>
-            <span className="muted small">
-              Use your written notes or kept meeting notes from past meetings,
-              files, or Granola. Transcripts are not used as prior context.
-              Imported notes stay in memory for this session and are excluded
-              from Markdown exports. Review and approve them separately before
-              sending them to a cue provider.
-            </span>
-          </div>
           <div className="context-controls">
             <div className="context-actions">
               <button
@@ -504,17 +504,9 @@ export function ContextNotes({
             </div>
           </form>
         )}
-        {granola.connected && (
+        {granola.connected && !granola.tools.includes('get_meetings') && (
           <p className="muted small connection-terms" role="status">
-            Granola connected.{' '}
-            {granola.tools.includes('get_meetings')
-              ? 'Reads only notes you select (last 30 days)'
-              : 'No note access on this account'}
-            {granola.tools.includes('query_granola_meetings')
-              ? ' and answers Suggest from Granola'
-              : ''}
-            ; no transcripts or writeback. Disconnect forgets sign-in; imported
-            notes stay until removed.
+            Granola connected: no note access on this account.
           </p>
         )}
         {signingIn && (
@@ -551,7 +543,7 @@ export function ContextNotes({
                       </span>
                     )}
                   </div>
-                  <span className="muted small">
+                  <span className="muted small context-provenance">
                     {item.sourceDate || 'Unknown date'} ·{' '}
                     {item.provider === 'granola'
                       ? 'From Granola'
@@ -561,6 +553,7 @@ export function ContextNotes({
                           : 'From a kept meeting'
                         : 'From a file'}
                   </span>
+                  <p className="context-item-excerpt">{item.excerpt}</p>
                   {item.provider === 'granola' && (
                     <GranolaNoteFreshness
                       freshness={updates.freshness.find(
@@ -568,9 +561,8 @@ export function ContextNotes({
                       )}
                     />
                   )}
-                  <p>{item.excerpt}</p>
                   {item.originalChars && (
-                    <p className="muted small">
+                    <p className="context-excerpt-note">
                       Excerpt only: kept first 2,000 of{' '}
                       {item.originalChars.toLocaleString()} characters. The rest
                       of the original note was not imported.
@@ -619,6 +611,44 @@ export function ContextNotes({
             ))}
           </ul>
         )}
+        <div className="context-info-disclosure">
+          <button
+            type="button"
+            className="context-details-toggle"
+            aria-expanded={infoOpen}
+            aria-controls={infoId}
+            onClick={() => setInfoOpen((open) => !open)}
+          >
+            {infoOpen ? (
+              <ChevronDown size={14} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={14} aria-hidden="true" />
+            )}
+            Privacy &amp; source details
+          </button>
+          <div id={infoId} className="context-info-body" hidden={!infoOpen}>
+            <p className="muted small">
+              Use your written notes or kept meeting notes from past meetings,
+              files, or Granola. Transcripts are not used as prior context.
+              Imported notes stay in memory for this session and are excluded
+              from Markdown exports. Review and approve them separately before
+              sending them to a cue provider.
+            </p>
+            {granola.connected && (
+              <p className="muted small connection-terms">
+                Granola connected.{' '}
+                {granola.tools.includes('get_meetings')
+                  ? 'Reads only notes you select (last 30 days)'
+                  : 'No note access on this account'}
+                {granola.tools.includes('query_granola_meetings')
+                  ? ' and answers Suggest from Granola'
+                  : ''}
+                ; no transcripts or writeback. Disconnect forgets sign-in;
+                imported notes stay until removed.
+              </p>
+            )}
+          </div>
+        </div>
       </details>
       <dialog
         ref={dialog}
