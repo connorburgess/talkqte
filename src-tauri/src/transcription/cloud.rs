@@ -271,7 +271,7 @@ pub struct CloudFeed {
     /// `DROP_WINDOW_MS`: (window start on the session clock, ms dropped).
     drops: (u64, u64),
     /// The current stream has said its connection is open. Until then the
-    /// socket thread may still be waiting on the Keychain or the handshake:
+    /// socket thread may still be waiting on the token or the handshake:
     /// audio that does not fit is dropped and reported, but that is not a
     /// stalled connection, and a replacement would wait the same way.
     connected: bool,
@@ -1540,9 +1540,9 @@ mod tests {
 
     #[test]
     fn audio_refused_before_the_connection_opens_is_reported_but_is_not_a_stall() {
-        // The socket thread is still waiting on the Keychain prompt: the
+        // The socket thread is still waiting to connect: the
         // stream takes nothing, but the stream is not replaced (a new one
-        // would wait on the same prompt). The loss is still reported.
+        // would wait the same way). The loss is still reported.
         let script = Script {
             full: true,
             ..Script::default()

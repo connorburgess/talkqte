@@ -105,8 +105,8 @@ audio, counted in audio rather than in pushes, and sends it late, in order,
 once the socket thread drains again. Only audio beyond that is dropped and
 reported, as described under [what stops it](#what-stops-it). Dropped audio
 counts toward a stalled connection only once the stream has said it is
-connected: before that the thread is still waiting on the token, the Keychain
-or the handshake, and a replacement stream would wait the same way.
+connected: before that the thread is still waiting on the token or the
+handshake, and a replacement stream would wait the same way.
 
 After approval, each capture source opens one WebSocket stream to the chosen
 provider. Deepgram uses a local RMS energy gate on the stream's worker thread

@@ -1,12 +1,12 @@
 //! The audio waiting to go to a provider's socket thread.
 //!
 //! Each stream's socket thread drains a bounded channel of blocks. While the
-//! thread cannot drain it (the Keychain is still asking for a password before
-//! the key can be read, or the connection is still being made), the channel
-//! fills in about 12.8 seconds of 100 ms blocks. Audio that arrives after that
-//! is held here, in order, up to [`MAX_HELD_MS`], and sent late once the
-//! channel has room again, instead of being dropped at once. Only audio beyond
-//! that bound is refused, and the caller drops and reports it as before.
+//! thread cannot drain it (the connection is still being made, or a slow
+//! network is taking each frame late), the channel fills in about 12.8 seconds
+//! of 100 ms blocks. Audio that arrives after that is held here, in order, up
+//! to [`MAX_HELD_MS`], and sent late once the channel has room again, instead
+//! of being dropped at once. Only audio beyond that bound is refused, and the
+//! caller drops and reports it as before.
 //!
 //! The bound is on audio, not on pushes, so a source that pushes small blocks
 //! holds as much time as one that pushes 100 ms blocks.
