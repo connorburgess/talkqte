@@ -34,6 +34,7 @@ let kept: string | null = null;
 let hold = false;
 let release: (() => void) | undefined;
 let failNext: string | null = null;
+let partialNext: string | null = null;
 let refuseNext: string | null = null;
 let cancelled = false;
 let sentAttempts = 0;
@@ -170,7 +171,9 @@ export async function command(
       }
       sentAttempts++;
       if (failNext) {
-        validationFailed = failNext.includes('failed a check');
+        validationFailed =
+          failNext.includes('passed the checks') ||
+          failNext.includes('failed a check');
         failure = failNext;
         failNext = null;
         await publish({ meetingNotes: 'failed' });
@@ -184,6 +187,16 @@ export async function command(
         providerName,
         customModel,
       };
+      if (partialNext) {
+        // As Rust's checks return it: one item shortened, others left out.
+        draft.notice = partialNext;
+        draft.items[1].shortened = true;
+        draft.markdown = draft.markdown.replace(
+          'Return the keys to the blue tin.',
+          'Return the keys to the blue tin. (shortened)',
+        );
+        partialNext = null;
+      }
       await publish({ meetingNotes: 'draft' });
       return draft;
     }
@@ -232,6 +245,10 @@ export const meetingNotesTest = {
   },
   refuseNext: (text: string) => {
     refuseNext = text;
+  },
+  /** The next notes come back with some items left out or shortened. */
+  partialNext: (notice: string) => {
+    partialNext = notice;
   },
   /** A new session: the stand-in forgets this one's notes. */
   reset: () => {
