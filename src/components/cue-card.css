@@ -339,6 +339,9 @@
   gap: 5px;
   color: var(--cue-accent);
 }
+.cue-card .cue-answer > .cue-source > .cue-source-label {
+  margin-bottom: 4px;
+}
 .cue-card .cue-answer .cue-quote {
   color: var(--cue-ink);
 }
@@ -393,10 +396,18 @@
 .cue-card .cue-sources .cue-quote {
   white-space: pre-wrap;
 }
-.cue-card .cue-sources li + li,
+.cue-card .cue-sources li + li {
+  margin-top: 10px;
+}
+.cue-card .cue-source-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--cue-soft);
+}
 .cue-card .cue-source p + .cue-sources,
 .cue-card .cue-sources + p {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .cue-card .question-warning {
   display: block;
@@ -481,7 +492,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden auto;
-  padding: 11px 16px;
+  padding: 10px 15px;
 }
 /* In the companion a cue grows out of the bar above it and folds back into
    it. The window is already at the cue's size (the native side changes its
@@ -604,8 +615,8 @@
 .floating-surface .cue-card .cue-scroll > * {
   flex: none;
 }
-/* More to read beyond an edge: the words fade into the card there, so no
-   line is ever shown cut in half, and the rest is reached by scrolling. */
+/* More to read beyond an edge: a compact 20px edge fade softens genuinely
+   overflowing text without washing out short visible source quotes. */
 .floating-surface .cue-card::before,
 .floating-surface .cue-card::after {
   content: '';
@@ -613,18 +624,18 @@
   z-index: 1;
   left: 0;
   right: 0;
-  height: 48px;
+  height: 20px;
   pointer-events: none;
   opacity: 0;
   transition: opacity 160ms ease-out;
 }
 .floating-surface .cue-card::before {
   top: 0;
-  background: linear-gradient(var(--cue-bg) 22%, transparent);
+  background: linear-gradient(var(--cue-bg) 18%, transparent);
 }
 .floating-surface .cue-card::after {
   bottom: 0;
-  background: linear-gradient(transparent, var(--cue-bg) 78%);
+  background: linear-gradient(transparent, var(--cue-bg) 88%);
 }
 .floating-surface .cue-card.fades-start::before,
 .floating-surface .cue-card.fades-end::after {
@@ -685,6 +696,7 @@
 .floating-surface .cue-card .cue-source-label,
 .floating-surface .cue-card .question-warning {
   font-size: 10px;
+  line-height: 1.32;
   letter-spacing: 0.05em;
 }
 .floating-surface .cue-card .cue-source-label {

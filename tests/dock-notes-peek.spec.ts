@@ -224,8 +224,15 @@ for (const size of ['standard', 'large'] as const)
       'Billing queue retro',
     );
     await expect(peek.getByRole('list', { name: 'Prior notes' })).toContainText(
-      'Granola · 2026-11-04 · rev 2',
+      'Granola · 2026-11-04',
     );
+    await expect(
+      peek.getByRole('list', { name: 'Prior notes' }),
+    ).not.toContainText('rev 2');
+    const details = peek.locator('details.dock-notes-peek-details');
+    await expect(details).not.toHaveAttribute('open', '');
+    await details.locator('summary').click();
+    await expect(details).toContainText('Billing queue retro · rev 2');
     await expect(peek).toContainText(
       'Viewing does not share notes with providers or grant processing.',
     );
@@ -246,9 +253,10 @@ for (const size of ['standard', 'large'] as const)
     expect(
       await contrastAgainst(
         peek.locator('.dock-notes-peek-note'),
-        '.dock-notes-peek',
+        '.dock-notes-peek-details-body',
       ),
     ).toBeGreaterThanOrEqual(4.5);
+    await details.locator('summary').click();
     expect(
       await contrastAgainst(toggle, '.companion-shell'),
     ).toBeGreaterThanOrEqual(3);
@@ -314,8 +322,18 @@ test('long notes and undated unconfirmed prior notes scroll internally, Escape c
     name: 'Prepared notes text',
   });
   await expect(scrollRegion).toBeVisible();
-  await expect(peek).toContainText('File · Unknown date · rev 1');
-  await expect(peek).toContainText('Not verified');
+  await expect(peek.getByRole('list', { name: 'Prior notes' })).toContainText(
+    'File · Unknown date',
+  );
+  await expect(peek.getByRole('list', { name: 'Prior notes' })).toContainText(
+    'Not verified',
+  );
+  await expect(
+    peek.getByRole('list', { name: 'Prior notes' }),
+  ).not.toContainText('rev 1');
+  await expect(peek.locator('details.dock-notes-peek-details')).toContainText(
+    'Cutover runbook · rev 1',
+  );
   await expectFitsViewport(page, 'long peek');
 
   const overflowsInternally = await scrollRegion.evaluate(

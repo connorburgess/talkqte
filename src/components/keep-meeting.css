@@ -23,6 +23,11 @@
   accent-color: var(--ink);
   cursor: pointer;
 }
+.keep-meeting input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
 .keep-meeting label {
   display: block;
   font-size: 14px;
@@ -30,6 +35,16 @@
   line-height: 1.4;
   color: var(--ink);
   cursor: pointer;
+}
+@media (pointer: coarse), (max-width: 520px) {
+  .keep-meeting label {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .keep-meeting input {
+    margin-top: 12px;
+  }
 }
 .keep-meeting p {
   margin-top: var(--space-4);
