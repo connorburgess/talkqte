@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../lib/bridge';
 import { notMacos, usePlatform } from '../lib/platform';
 import {
@@ -19,6 +19,17 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const platform = usePlatform();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLButtonElement>(null);
+  // Keyboard focus follows the question: the safe choice when it opens, and
+  // back to Reset settings… when it closes without resetting.
+  const focusAfter = useRef<'keep' | 'ask' | null>(null);
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (target === 'keep') keepRef.current?.focus();
+    else if (target === 'ask') askRef.current?.focus();
+  }, [confirming]);
 
   useEffect(() => {
     let alive = true;
@@ -77,54 +88,58 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
           {notice}
         </p>
       </div>
-      <div className="setting-control">
-        {confirming ? (
-          <>
-            <p id="reset-settings-question">
-              Return every setting to its default?
-            </p>
-            <button
-              type="button"
-              className="secondary-button"
-              aria-describedby="reset-settings-question"
-              onClick={() => {
-                setError('');
-                resetSettings().then(
-                  () => {
-                    setConfirming(false);
-                    setNotice('Settings are back to their defaults.');
-                    onReset();
-                    void settingsStatus().then(setStatus);
-                  },
-                  (failure) =>
-                    setError(message(failure, 'Settings were not reset.')),
-                );
-              }}
-            >
-              Reset settings
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setConfirming(false)}
-            >
-              Keep them
-            </button>
-          </>
-        ) : (
+      {confirming ? (
+        <div className="setting-control">
+          <p id="reset-settings-question">
+            Return every setting to its default?
+          </p>
           <button
             type="button"
             className="secondary-button"
-            disabled={labRun}
+            aria-describedby="reset-settings-question"
             onClick={() => {
-              setNotice('');
-              setConfirming(true);
+              setError('');
+              resetSettings().then(
+                () => {
+                  setConfirming(false);
+                  setNotice('Settings are back to their defaults.');
+                  onReset();
+                  void settingsStatus().then(setStatus);
+                },
+                (failure) =>
+                  setError(message(failure, 'Settings were not reset.')),
+              );
             }}
           >
-            Reset settings…
+            Reset settings
           </button>
-        )}
-      </div>
+          <button
+            ref={keepRef}
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              focusAfter.current = 'ask';
+              setConfirming(false);
+            }}
+          >
+            Keep them
+          </button>
+        </div>
+      ) : (
+        <button
+          ref={askRef}
+          type="button"
+          className="secondary-button"
+          disabled={labRun}
+          onClick={() => {
+            setNotice('');
+            focusAfter.current = 'keep';
+            setConfirming(true);
+          }}
+        >
+          Reset settings…
+        </button>
+      )}
     </section>
   );
 }

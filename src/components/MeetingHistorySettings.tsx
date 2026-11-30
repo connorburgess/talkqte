@@ -95,9 +95,9 @@ export function MeetingHistorySettings({
               </select>
             </div>
             <p className="history-help" id={`${id}-offer`}>
-              Non-empty live sessions save to Meetings on stop (without the app
-              name). Ask each time confirms first; Don’t save leaves ended
-              sessions in memory until you quit or start another.
+              Live sessions with content save to Meetings when you stop. Ask
+              each time confirms first; Don’t save keeps an ended session only
+              until you quit or start another.
             </p>
             <label className="processing-option">
               <input
@@ -129,11 +129,18 @@ export function MeetingHistorySettings({
             </p>
             <p className="history-help">
               Saves title, date, length, sources, transcript, notes, cues, and
-              kept meeting notes—never audio or keys. Stored unencrypted in{' '}
-              <code>{where}</code>, readable only by your account (FileVault
-              encrypts the disk); earlier backups like Time Machine may keep
-              copies after deletion.
+              kept meeting notes, never audio or keys. Saved meetings are not
+              encrypted by TalkQTE, and backups such as Time Machine may keep
+              copies after you delete them.
             </p>
+            <details className="settings-more">
+              <summary>Where meetings are stored</summary>
+              <p className="history-help">
+                Stored unencrypted in <code>{where}</code>, readable only by
+                your account (FileVault encrypts the disk). The call app’s name
+                is not saved.
+              </p>
+            </details>
             {!confirming && (
               <div className="history-actions">
                 <button

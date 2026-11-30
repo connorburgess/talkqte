@@ -11,7 +11,7 @@ name = "talkqte_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [features]
 # Development-only lab transport; native selection is wired separately.
@@ -35,8 +35,12 @@ timing-log = []
 claude-cli = ["dep:regex"]
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
+tauri = { version = "2.13", features = [] }
+# Linux save dialogs through the desktop portal rather than the plugin's default
+# GTK 3 backend: that backend's rfd 0.17 links gtk-sys 0.18, which cannot share
+# a build with the gtk-sys 0.19 that Tauri 2.13 links (both claim `gtk-3`).
+# macOS and Windows dialogs are unaffected.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-process = "=2.4.0"
 tauri-plugin-updater = "=2.14.1"
 serde = { version = "1", features = ["derive"] }
@@ -109,7 +113,7 @@ dispatch2 = { version = "=0.3.1" }
 # The menu bar item (Tauri's status item, on the tray-icon crate already in
 # the lock file) and "Open at login" through SMAppService (macOS 13+; the
 # app's minimum is 14).
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 objc2-service-management = { version = "=0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
 objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMSync", "CMTime", "objc2-core-audio-types"] }
@@ -119,4 +123,4 @@ objc2-core-audio-types = { version = "=0.3.2", default-features = false, feature
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std"] }
 
 # Exercise the macOS import regression against the generated production ACL.
-tauri = { version = "2", features = ["test"] }
+tauri = { version = "2.13", features = ["test"] }
