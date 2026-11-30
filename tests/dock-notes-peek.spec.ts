@@ -126,7 +126,8 @@ test('absent or blank preparedNotes keeps the dock bar unchanged', async ({
   await expect(
     bar.getByRole('button', { name: 'Prepared notes', exact: true }),
   ).toHaveCount(0);
-  await expect(bar.getByRole('button')).toHaveCount(3);
+  // Pause, live transcript, notebook and hide.
+  await expect(bar.getByRole('button')).toHaveCount(4);
 
   await page.evaluate(() =>
     window.liveTest.setPreparedNotes({
@@ -138,10 +139,11 @@ test('absent or blank preparedNotes keeps the dock bar unchanged', async ({
   await expect(
     bar.getByRole('button', { name: 'Prepared notes', exact: true }),
   ).toHaveCount(0);
-  await expect(bar.getByRole('button')).toHaveCount(3);
+  // Pause, live transcript, notebook and hide.
+  await expect(bar.getByRole('button')).toHaveCount(4);
 });
 
-test('dense 4-control live bar with cloud processing and Prepared notes fits 320x76 with 44x44 targets', async ({
+test('dense 5-control live bar with cloud processing and Prepared notes fits 320x76 with 44x44 targets', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 76 });
@@ -155,12 +157,13 @@ test('dense 4-control live bar with cloud processing and Prepared notes fits 320
       }),
     samplePrepared,
   );
-  // Nothing in the dock ends the session, so the dense bar has four.
-  await expect(bar.getByRole('button')).toHaveCount(4);
+  // Nothing in the companion ends the session, so the dense bar has five.
+  await expect(bar.getByRole('button')).toHaveCount(5);
   for (const name of [
     'Pause cues',
     'Prepared notes',
     'Live transcript, nothing transcribed yet',
+    'Transcript and Ask',
     'Hide companion',
   ]) {
     const button = bar.getByRole('button', { name, exact: true });
@@ -169,7 +172,7 @@ test('dense 4-control live bar with cloud processing and Prepared notes fits 320
     expect(box.width, `${name} width`).toBeGreaterThanOrEqual(44);
     expect(box.height, `${name} height`).toBeGreaterThanOrEqual(44);
   }
-  await expectFitsViewport(page, 'dense 4-control bar');
+  await expectFitsViewport(page, 'dense 5-control bar');
 });
 
 for (const size of ['standard', 'large'] as const)

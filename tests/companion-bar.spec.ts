@@ -371,8 +371,9 @@ test('nothing in the dock ends the session or its transcription: no Stop, no Tur
     model: 'on',
   });
   await page.setViewportSize({ width: 320, height: 76 });
-  // Pause, notebook and hide, beside the model's indicator; nothing else.
-  await expect(bar.getByRole('button')).toHaveCount(3);
+  // Pause, live transcript, notebook and hide, beside the model's
+  // indicator; nothing else.
+  await expect(bar.getByRole('button')).toHaveCount(4);
   await expect(bar.getByRole('button', { name: /Stop|Turn off/ })).toHaveCount(
     0,
   );
