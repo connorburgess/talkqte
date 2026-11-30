@@ -68,6 +68,7 @@ struct Plan {
     account: &'static str,
     pages: VecDeque<Result<catalog::SyncPage, catalog::Failure>>,
     connect_gate: Option<Arc<Gate>>,
+    connect_error: Option<ff::Error>,
     page_gate: Option<Arc<Gate>>,
 }
 struct Script {
@@ -93,6 +94,9 @@ impl Factory for Arc<Script> {
             .expect("unexpected connection");
         if let Some(gate) = &plan.connect_gate {
             gate.block();
+        }
+        if let Some(error) = plan.connect_error {
+            return Err(error);
         }
         Ok(Box::new(ScriptSession {
             scope: scope(plan.account, selection, window),
@@ -177,6 +181,7 @@ fn plan(account: &'static str, pages: Vec<Result<catalog::SyncPage, catalog::Fai
         account,
         pages: pages.into(),
         connect_gate: None,
+        connect_error: None,
         page_gate: None,
     }
 }
@@ -528,4 +533,98 @@ fn terminal_catalog_refusal_turns_off_worker_scheduling() {
     assert!(!host.status().unwrap().auto_sync_opt_in);
     assert!(!host.tick(2000, || 2000));
     assert_eq!(f.script.fetches.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn retired_setup_refusal_cannot_replace_current_error_or_key_state() {
+    for disconnect in [false, true] {
+        let gate = Arc::new(Gate::default());
+        let mut p = plan("fictional-a", vec![]);
+        p.connect_gate = Some(gate.clone());
+        p.connect_error = Some(ff::Error::Authentication);
+        let f = Fixture::new(vec![p, plan("fictional-a", vec![])]);
+        let host = f.open();
+        let worker = host.clone();
+        let task = std::thread::spawn(move || connect(&worker, Some("fictional-key-a")));
+        gate.entered();
+        let retirement = if disconnect {
+            Some(host.retire_connection().unwrap())
+        } else {
+            host.pause().unwrap();
+            None
+        };
+        let before = host.status().unwrap();
+        gate.release();
+        assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+        let after = host.status().unwrap();
+        assert_eq!(after.error, before.error);
+        assert_eq!(after.key_state, before.key_state);
+        assert!(!after.credential_verified);
+        assert_eq!(f.store.writes.load(Ordering::SeqCst), 0);
+        assert_eq!(host.start(false, 1000), Err(Error::NotConnected));
+        if let Some(generation) = retirement {
+            host.forget_key(generation).unwrap();
+        }
+        // Settlement released the old attempt: an explicit new connect works.
+        connect(&host, Some("fictional-key-b")).unwrap();
+        assert!(host.status().unwrap().credential_verified);
+    }
+}
+
+#[test]
+fn current_setup_refusal_still_reports_rejected_credential() {
+    let mut p = plan("fictional-a", vec![]);
+    p.connect_error = Some(ff::Error::Authentication);
+    let f = Fixture::new(vec![p]);
+    let host = f.open();
+    assert_eq!(
+        connect(&host, Some("fictional-key-a")),
+        Err(Error::Authentication)
+    );
+    let status = host.status().unwrap();
+    assert_eq!(status.error, Some(Error::Authentication));
+    assert_eq!(status.key_state, KeyState::Rejected);
+    assert!(!status.credential_verified);
+    assert_eq!(f.store.writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn retired_setup_rate_limit_keeps_durable_deadline_without_stale_error() {
+    for disconnect in [false, true] {
+        let gate = Arc::new(Gate::default());
+        let mut p = plan("fictional-a", vec![]);
+        p.connect_gate = Some(gate.clone());
+        p.connect_error = Some(ff::Error::RateLimited { retry_at_ms: 61000 });
+        let f = Fixture::new(vec![p]);
+        let host = f.open();
+        let worker = host.clone();
+        let task = std::thread::spawn(move || connect(&worker, Some("fictional-key-a")));
+        gate.entered();
+        let retirement = if disconnect {
+            Some(host.retire_connection().unwrap())
+        } else {
+            host.pause().unwrap();
+            None
+        };
+        let before = host.status().unwrap();
+        gate.release();
+        assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+        let after = host.status().unwrap();
+        assert_eq!(after.error, before.error);
+        assert_eq!(after.key_state, before.key_state);
+        assert_eq!(after.retry_not_before_ms, 61000);
+        assert_eq!(f.store.writes.load(Ordering::SeqCst), 0);
+        if let Some(generation) = retirement {
+            host.forget_key(generation).unwrap();
+        }
+        assert_eq!(connect(&host, Some("fictional-key-b")), Err(Error::NotDue));
+        drop(host);
+        let restarted = f.open();
+        assert_eq!(restarted.status().unwrap().retry_not_before_ms, 61000);
+        assert_eq!(
+            connect(&restarted, Some("fictional-key-b")),
+            Err(Error::NotDue)
+        );
+        assert_eq!(f.script.calls.load(Ordering::SeqCst), 1);
+    }
 }
