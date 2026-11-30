@@ -996,7 +996,12 @@ fn selected_settings_and_ready_identity_fail_closed() {
         ("TALKQTE_DEV_LAB_EFFORT", "low"),
         ("TALKQTE_DEV_LAB_SPEND_CAP_MICRO_USD", "1000000"),
     ];
-    for mode in [SELECTED_CONTEXT, "bounded-history", "running-list", "unknown"] {
+    for mode in [
+        SELECTED_CONTEXT,
+        "bounded-history",
+        "running-list",
+        "unknown",
+    ] {
         let parsed = Settings::parse(|key| {
             if key == "TALKQTE_DEV_LAB_CONTEXT" {
                 Some(mode.into())
