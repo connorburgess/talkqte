@@ -1,0 +1,188 @@
+# Calendar sign-in setup (maintainer)
+
+TalkQTE signs in to Google Calendar and Microsoft Outlook with its own public
+OAuth client IDs, one per provider. Until a build has them, Settings shows both
+providers as **Not available yet** and points to **Use macOS Calendar for
+upcoming meetings** instead. This page is the one-time setup for the project
+owner. People who use TalkQTE never do this; they only sign in.
+
+You need two values at the end:
+
+| Provider          | Value to copy                      | Repository variable                     |
+| ----------------- | ---------------------------------- | --------------------------------------- |
+| Google Calendar   | OAuth **Client ID** (Desktop app)  | `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`     |
+| Microsoft Outlook | **Application (client) ID**        | `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID`  |
+
+Both are **public client IDs**, not secrets. The app uses authorization code
+with PKCE and a loopback redirect, and never sends a client secret. Do not
+create, download or share a client secret for either provider, and do not put
+either value in GitHub **Secrets**; they are ordinary repository **Variables**.
+
+## What the code requests
+
+Read from `src-tauri/src/direct_calendar/mod.rs` and `oauth.rs`:
+
+- Google scopes: `openid`, `email`,
+  `https://www.googleapis.com/auth/calendar.calendarlist.readonly`,
+  `https://www.googleapis.com/auth/calendar.events.readonly`, with
+  `access_type=offline`. Redirect: `http://127.0.0.1:<random port>/calendar/oauth`.
+- Microsoft scopes: `offline_access`, `https://graph.microsoft.com/User.Read`,
+  `https://graph.microsoft.com/Calendars.Read`, against the `common` authority.
+  Redirect: `http://localhost:<random port>/calendar/oauth`.
+
+## Google Calendar: create the Desktop client
+
+Use your own Google account at [console.cloud.google.com](https://console.cloud.google.com).
+
+1. **Project.** In the project picker at the top, choose **New project**, name
+   it (for example `TalkQTE calendar`), and **Create**. Make sure it is the
+   selected project for every step below.
+2. **Enable the API.** Open
+   [Enable the Google Calendar API](https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com)
+   (or **APIs & Services → Library**, search **Google Calendar API**) and click
+   **Enable**.
+3. **Branding.** Open **Menu → Google Auth platform → Branding** (on first use,
+   **Get started**). Enter the app name `TalkQTE`, your email as user support
+   email and developer contact, and save.
+4. **Audience.** Open **Google Auth platform → Audience**. User type:
+   **External**. Publishing status must stay **Testing**; do not press
+   **Publish app**. Under **Test users**, click **Add users**, enter your own
+   Google address (and any other fictional test accounts you use), and **Save**.
+   Up to 100 test users are allowed.
+5. **Data Access.** Open **Google Auth platform → Data Access → Add or Remove
+   Scopes**. Add exactly these four, then **Update** and **Save**:
+   - `openid`
+   - `.../auth/userinfo.email` (shown for `email`)
+   - `https://www.googleapis.com/auth/calendar.calendarlist.readonly`
+   - `https://www.googleapis.com/auth/calendar.events.readonly`
+
+   Add nothing else: no full `calendar` scope and nothing that writes.
+6. **Client.** Open **Google Auth platform → Clients → Create Client**.
+   **Application type: Desktop app**. Name it `TalkQTE desktop`, leave the
+   "AI-powered agent" box unticked, and click **Create**. A Desktop client has
+   no redirect URI to enter: the app listens on `http://127.0.0.1` on a random
+   port, which is how Google's installed-app flow works.
+7. The dialog shows a **Client ID** ending in `.apps.googleusercontent.com`
+   and a client secret. **Copy only the Client ID.** Do not download or keep
+   the JSON or the secret; TalkQTE does not use it (Google lists the secret as
+   optional for desktop apps, which "cannot keep secrets confidential", and
+   TalkQTE uses PKCE instead).
+
+**Copy this value and give it to the coordinator:** the Client ID. It goes in
+the repository variable `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`.
+
+### What Testing means for you
+
+- **Unverified-app screen.** Because the app is not verified by Google, signing
+  in first shows a warning that Google has not verified the app. As a listed
+  test user you can continue past it (the continue link sits under the
+  warning's advanced details; the exact wording is Google's and may change).
+  Anyone not on the test-user list cannot sign in at all. Showing TalkQTE to
+  the public needs Google's verification of the calendar scopes first; that is
+  a separate, later step.
+- **Seven-day limit.** In Testing, a test user's authorization, including the
+  refresh token, expires seven days after consent, because the calendar scopes
+  are more than name, email and profile. After that TalkQTE shows **Reconnect
+  Google Calendar**; signing in again restores the account with its selected
+  calendars. This is expected in Testing, not a bug.
+- Google also offers a **Personal** user type in which only the creating
+  account can sign in, without these limits. It cannot be changed later and
+  excludes every other user, so this guide uses External + Testing.
+
+## Microsoft Outlook: register a public desktop app
+
+Use your own Microsoft account at [entra.microsoft.com](https://entra.microsoft.com)
+(Application Developer role or higher in your tenant).
+
+1. **Register.** Go to **Entra ID → App registrations → New registration**.
+   - **Name:** `TalkQTE`.
+   - **Supported account types:** **Any Entra ID Tenant + Personal Microsoft
+     accounts**. TalkQTE signs in through the `common` endpoint, so work,
+     school and personal (Outlook.com) accounts must all be allowed; the
+     single-tenant default will not work.
+   - Leave **Redirect URI** empty for now and click **Register**.
+2. **Copy the ID.** The app's **Overview** page shows **Application (client)
+   ID**, a GUID. That is the value to hand over. Ignore the tenant ID.
+3. **Platform and redirect.** Under **Manage → Authentication → Add a platform
+   → Mobile and desktop applications**, enter this custom redirect URI exactly
+   (lower case, no port) and click **Configure**:
+
+   ```text
+   http://localhost/calendar/oauth
+   ```
+
+   Microsoft ignores the port when matching a `localhost` redirect, so this one
+   entry covers the random port the app opens. Do not add one entry per port,
+   and do not use `127.0.0.1`: the code uses `localhost` for Microsoft.
+4. **Public client.** On the same **Authentication** page, under **Advanced
+   settings**, set **Allow public client flows** to **Yes** and **Save**, as
+   Microsoft's redirect-URI page asks for public apps with redirect URIs.
+5. **Permissions.** Open **API permissions**. `User.Read` (Microsoft Graph,
+   delegated) is already there. Click **Add a permission → Microsoft Graph →
+   Delegated permissions**, tick **Calendars.Read** and, under OpenId
+   permissions, **offline_access**, then **Add permissions**. The list should
+   be exactly `Calendars.Read`, `offline_access`, `User.Read`, all
+   **Delegated**. Add no **Application** permissions. These are read-only
+   permissions people normally approve for themselves when they sign in; an
+   organization can still require its admin to approve.
+6. **No secret.** Do not open **Certificates & secrets**. A public desktop app
+   must not use a secret when redeeming a sign-in.
+
+**Copy this value and give it to the coordinator:** the Application (client)
+ID. It goes in the repository variable `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID`.
+
+## Hand-off and the next build
+
+Give both values to the coordinator. They go in GitHub at **Settings → Secrets
+and variables → Actions → Variables → New repository variable**, with the names
+in the table above. The hosted builds that produce an app (the macOS and
+Windows builds in `.github/workflows/checks.yml` and the release artifact in
+`.github/workflows/release.yml`) pass them to the compiler. An unset variable
+builds exactly as before. The build log prints one line per provider, such as
+`Google Calendar sign-in: configured (TALKQTE_GOOGLE_CALENDAR_CLIENT_ID from
+environment)`, and never the value. A changed variable rebuilds the app crate.
+
+After the variables are set, a new build is still needed: an app you already
+installed keeps the IDs it was built with.
+
+## Developer builds on your own Mac
+
+`npm run build:release` and `npm run release` take the two IDs from the
+environment, or, when a variable is unset or empty, from an untracked file
+`.env.calendar` at the repository root (ignored by Git through `.env.*`):
+
+```sh
+# .env.calendar — public client IDs only; never a client secret
+TALKQTE_GOOGLE_CALENDAR_CLIENT_ID=000000000000-example.apps.googleusercontent.com
+TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID=00000000-0000-0000-0000-000000000000
+```
+
+The values above are fictional placeholders. The environment wins over the
+file, a malformed value is ignored with a warning, and the file is never read
+in CI. `npm run desktop` (`tauri dev`) and plain `npm run tauri -- build` read
+only the environment, so export the variables first, for example
+`set -a; . ./.env.calendar; set +a; npm run desktop`.
+
+## Official pages checked 30 November 2026
+
+Google pages show no "last updated" date; Microsoft dates are the pages' own.
+
+- [Google: OAuth for desktop apps (loopback, PKCE, optional client secret)](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Google: Configure OAuth consent (Branding, Audience, Data Access)](https://developers.google.com/workspace/guides/configure-oauth-consent)
+- [Google: Create access credentials (Desktop app client)](https://developers.google.com/workspace/guides/create-credentials)
+- [Google: Audience, Testing status, 100 users, seven-day expiry](https://support.google.com/cloud/answer/15549945)
+- [Google: Personal user type](https://support.google.com/cloud/answer/15544987)
+- [Google: Unverified apps](https://support.google.com/cloud/answer/7454865)
+- [Google: Verification requirements](https://support.google.com/cloud/answer/13464321)
+- [Google: Calendar API quickstart (enable link)](https://developers.google.com/workspace/calendar/api/quickstart/python)
+- [Microsoft: Register an application (updated 15 June 2026)](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+- [Microsoft: Redirect URI rules and localhost port matching (updated 15 June 2026)](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+- [Microsoft: Desktop app registration (updated 15 June 2026)](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration)
+- [Microsoft: Authorization code flow, public clients and secrets (updated 15 June 2026)](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+- [Microsoft: Supported account types (updated 25 September 2026)](https://learn.microsoft.com/en-us/entra/identity-platform/supported-accounts-validation)
+
+Not confirmed from the pages and to watch on the live screens: the exact
+wording of Google's unverified-app continue link, which Data Access section
+Google lists the calendar scopes under, and the Microsoft **Add a permission**
+labels. A first real sign-in with each provider remains the release gate named
+in [direct calendars](direct-calendars.md).

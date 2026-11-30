@@ -111,8 +111,10 @@ first/last visible day. Tab enters the week strip once; shortcuts leave text
 editing and controls outside the calendar unchanged.
 
 Direct sign-in requires shipped OAuth client registrations. Until those are
-configured, the provider controls explain that setup is unavailable; normal
-users will sign in rather than create a Cloud project. Automatic sync starts
+configured, each provider shows as not available yet and Settings points to
+**Use macOS Calendar for upcoming meetings** instead; normal users will sign in
+rather than create a Cloud project. Maintainers create the two registrations
+with [calendar sign-in setup](docs/calendar-signin-setup.md). Automatic sync starts
 off and pauses after restarting TalkQTE. See [direct calendars](docs/direct-calendars.md)
 for scope, limits and outstanding real-account/native acceptance. Full guided
 onboarding remains planned.

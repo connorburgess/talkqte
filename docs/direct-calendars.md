@@ -60,6 +60,8 @@ call broad revokeSignInSessions or imply logout revokes Microsoft consent.
 
 Normal users sign in to a configured build; they should not create Cloud projects
 or OAuth clients. The following is maintainer setup, separate from end-user consent.
+The click-by-click steps, and how the two public client IDs reach a hosted or
+local build, are in [calendar sign-in setup](calendar-signin-setup.md).
 
 - Google: enable Calendar API in a Cloud project, configure consent/audience and
   test users, register application type **Desktop app**, and supply its public
@@ -112,7 +114,11 @@ The Settings connection controls and Notebook/Schedule glance integration are
 implemented alongside the host. The UI accepts ordered snapshots from one host
 lifetime, keeps concurrent account actions independent, and excludes events from
 missing, mismatched, disconnected or unselected account/calendar identities.
-Unconfigured providers remain visibly unavailable.
+Unconfigured providers remain visibly unavailable: each card says sign-in is
+not available in this version yet, its Connect button is a quiet disabled control
+described by that sentence, and on macOS a note points to **Use macOS Calendar for
+upcoming meetings** (Apple Calendar, which can include Google and Outlook
+calendars added to the Mac) in the same Settings page.
 
 The next blocker is configuring and verifying the shipped registrations, followed
 by authorized account-level and native UI tests.
