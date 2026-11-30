@@ -876,6 +876,7 @@ fn a_microphone_line_reaches_cue_requests_only_after_the_echo_hold_and_never_as_
     live.engine.set_sources(SessionSources::system_audio());
     let session = live.engine.session();
     let line = |id: &str, at_ms: u64, text: &str, speaker_id: Option<u32>| Segment {
+        end_ms: None,
         id: id.into(),
         at_ms,
         speaker: "Speaker".into(),
