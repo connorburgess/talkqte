@@ -6,6 +6,7 @@ import type {
   FirefliesDateWindow,
   FirefliesHostStatus,
   FirefliesSelection,
+  FirefliesVersionReceipt,
   IntegrationProviderSnapshot,
 } from './integrationCatalog';
 
@@ -80,11 +81,50 @@ export const GRANOLA_UNACTIVATED_SNAPSHOT: IntegrationProviderSnapshot = {
     'Official Granola manual CSV export covers your own summarized non-deleted notes and transcripts across full history even on Basic (>30 days; emailed within hours, 24h link, 1 export/24h). TalkQTE CSV importer is Designed, not built and cannot yet claim deduplication against MCP sync.',
 };
 
+export function extractFirefliesVersion(
+  value: unknown,
+): FirefliesVersionReceipt | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  if (
+    typeof v.lifetime === 'string' &&
+    v.lifetime.length > 0 &&
+    typeof v.revision === 'number' &&
+    Number.isSafeInteger(v.revision) &&
+    v.revision >= 0
+  ) {
+    return { lifetime: v.lifetime, revision: v.revision };
+  }
+  return null;
+}
+
+export type FirefliesVersionOrder = 'accept' | 'stale' | 'lifetime-changed';
+
+/**
+ * Compares an incoming host version receipt against the accepted baseline.
+ * - Equal revision in the same lifetime is accepted (safe for duplicate reads/events).
+ * - Lower revision in the same lifetime is stale and must be discarded.
+ * - A different lifetime is a reload boundary rather than silent adoption.
+ */
+export function compareFirefliesVersion(
+  current: FirefliesVersionReceipt | null,
+  incoming: FirefliesVersionReceipt | null,
+): FirefliesVersionOrder {
+  if (!incoming) return current ? 'stale' : 'accept';
+  if (!current) return 'accept';
+  if (incoming.lifetime !== current.lifetime) return 'lifetime-changed';
+  return incoming.revision >= current.revision ? 'accept' : 'stale';
+}
+
 export function isFirefliesHostStatus(
   value: unknown,
 ): value is FirefliesHostStatus {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
+  const hasLifetime = v.lifetime !== undefined;
+  const hasRevision = v.revision !== undefined;
+  if (hasLifetime !== hasRevision) return false;
+  if (hasLifetime && !extractFirefliesVersion(v)) return false;
   return (
     typeof v.backendActivated === 'boolean' &&
     typeof v.keyState === 'string' &&
@@ -186,7 +226,7 @@ export async function firefliesCatalogList(
 /** Subscribes to main-window-only Fireflies host status and catalog-change events. */
 export async function watchFirefliesHost(
   onStatus: (status: FirefliesHostStatus) => void,
-  onCatalogChanged?: () => void,
+  onCatalogChanged?: (receipt: FirefliesVersionReceipt | null) => void,
 ): Promise<() => void> {
   if (!isTauri()) return () => {};
   const unlistenStatus = await listen<unknown>(
@@ -197,8 +237,8 @@ export async function watchFirefliesHost(
   );
   try {
     const unlistenCatalog = onCatalogChanged
-      ? await listen<unknown>('fireflies:catalog_changed', () => {
-          onCatalogChanged();
+      ? await listen<unknown>('fireflies:catalog_changed', ({ payload }) => {
+          onCatalogChanged(extractFirefliesVersion(payload));
         })
       : () => {};
     return () => {

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   UNAVAILABLE_FIREFLIES_HOST_STATUS,
+  compareFirefliesVersion,
+  extractFirefliesVersion,
   firefliesCatalogList,
   firefliesStatus,
   watchFirefliesHost,
@@ -10,11 +12,14 @@ import {
   type CatalogScope,
   type FirefliesCatalogListing,
   type FirefliesHostStatus,
+  type FirefliesVersionReceipt,
 } from '../lib/integrationCatalog';
 import { ContextLibrary } from './ContextLibrary';
 import './context-integrations.css';
 
 const PAGE_SIZE = 25;
+const LIFETIME_RELOAD_NOTICE =
+  'The Fireflies host restarted or changed. Reload from page 1 to establish a fresh baseline.';
 
 function scopeKey(scope: CatalogScope | null | undefined): string {
   return scope
@@ -55,6 +60,7 @@ export function ImportedContextView({
   const requestSeq = useRef(0);
   const retainedScope = useRef('');
   const pendingRead = useRef(false);
+  const versionRef = useRef<FirefliesVersionReceipt | null>(null);
 
   const loadPage = useCallback(
     async (
@@ -74,6 +80,16 @@ export function ImportedContextView({
           snapshot,
         );
         if (seq !== requestSeq.current) return;
+        const incoming = extractFirefliesVersion(next);
+        const order = compareFirefliesVersion(versionRef.current, incoming);
+        if (order === 'stale') return;
+        if (order === 'lifetime-changed') {
+          setListing(null);
+          setOffset(0);
+          setStaleNotice(LIFETIME_RELOAD_NOTICE);
+          return;
+        }
+        if (incoming) versionRef.current = incoming;
         if (scopeKey(next.scope) !== scopeKey(scope)) {
           throw new Error('The archive changed. Restart the listing.');
         }
@@ -108,7 +124,18 @@ export function ImportedContextView({
     try {
       const nextStatus = await firefliesStatus();
       if (seq !== requestSeq.current) return;
-      if (retainedScope.current !== scopeKey(nextStatus.scope)) {
+      const incoming = extractFirefliesVersion(nextStatus);
+      const order = compareFirefliesVersion(versionRef.current, incoming);
+      if (order === 'stale') {
+        pendingRead.current = false;
+        setLoading(false);
+        return;
+      }
+      if (incoming) versionRef.current = incoming;
+      if (
+        order === 'lifetime-changed' ||
+        retainedScope.current !== scopeKey(nextStatus.scope)
+      ) {
         setListing(null);
         setOffset(0);
       }
@@ -139,6 +166,20 @@ export function ImportedContextView({
     void watchFirefliesHost(
       (next) => {
         if (!alive) return;
+        const incoming = extractFirefliesVersion(next);
+        const order = compareFirefliesVersion(versionRef.current, incoming);
+        if (order === 'stale') return;
+        if (order === 'lifetime-changed') {
+          ++requestSeq.current;
+          pendingRead.current = false;
+          setLoading(false);
+          setError('');
+          setListing(null);
+          setOffset(0);
+          setStaleNotice(LIFETIME_RELOAD_NOTICE);
+          return;
+        }
+        if (incoming) versionRef.current = incoming;
         const changedScope = retainedScope.current !== scopeKey(next.scope);
         const interruptedRead = pendingRead.current;
         ++requestSeq.current;
@@ -158,8 +199,21 @@ export function ImportedContextView({
           );
         }
       },
-      () => {
+      (receipt) => {
         if (!alive) return;
+        const order = compareFirefliesVersion(versionRef.current, receipt);
+        if (order === 'stale') return;
+        if (order === 'lifetime-changed') {
+          ++requestSeq.current;
+          pendingRead.current = false;
+          setLoading(false);
+          setError('');
+          setListing(null);
+          setOffset(0);
+          setStaleNotice(LIFETIME_RELOAD_NOTICE);
+          return;
+        }
+        if (receipt) versionRef.current = receipt;
         ++requestSeq.current;
         pendingRead.current = false;
         setLoading(false);

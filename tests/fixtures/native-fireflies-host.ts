@@ -9,6 +9,7 @@ import type {
   FirefliesDateWindow,
   FirefliesHostStatus,
   FirefliesSelection,
+  FirefliesVersionReceipt,
 } from '../../src/lib/integrationCatalog';
 import './native-microphone';
 
@@ -17,18 +18,30 @@ export interface FirefliesRecordedCall {
   args: Record<string, unknown>;
 }
 
+type HoldableFirefliesCommand =
+  | 'fireflies_status'
+  | 'fireflies_catalog_list'
+  | 'fireflies_connect'
+  | 'fireflies_set_auto_sync'
+  | 'fireflies_sync_now'
+  | 'fireflies_pause_sync'
+  | 'fireflies_disconnect';
+
 declare global {
   interface Window {
     firefliesHostTest?: {
       calls: () => FirefliesRecordedCall[];
       status: () => FirefliesHostStatus;
-      holdNext: (
-        command: 'fireflies_status' | 'fireflies_catalog_list',
-      ) => void;
+      holdNext: (command: HoldableFirefliesCommand) => void;
       heldCount: () => number;
       releaseHeld: (error?: string) => void;
       bumpSnapshot: () => Promise<void>;
       setStatus: (next: FirefliesHostStatus) => Promise<void>;
+      emitRawStatus: (payload: FirefliesHostStatus) => Promise<void>;
+      emitRawCatalogChanged: (
+        payload: FirefliesVersionReceipt | null,
+      ) => Promise<void>;
+      rotateLifetime: (nextLifetime?: string) => string;
     };
   }
 }
@@ -71,6 +84,10 @@ function makeMetadataEntries(count: number): FirefliesCatalogMetadata[] {
   }));
 }
 
+let lifetimeCounter = 1;
+let lifetime =
+  '1111111111111111111111111111111111111111111111111111111111111111';
+let revision = 1;
 let snapshot = 1;
 const entries = makeMetadataEntries(totalEntries);
 const calls: FirefliesRecordedCall[] = [];
@@ -93,6 +110,8 @@ async function deliver<T>(cmd: string, value: T): Promise<T> {
 let status: FirefliesHostStatus =
   mode === 'unsupportedPlatform'
     ? {
+        lifetime,
+        revision,
         backendActivated: true,
         keyState: 'notSet',
         keyStoreKind: 'unavailable',
@@ -106,6 +125,8 @@ let status: FirefliesHostStatus =
       }
     : mode === 'fresh'
       ? {
+          lifetime,
+          revision,
           backendActivated: true,
           keyState: 'notSet',
           keyStoreKind: 'keychain',
@@ -118,6 +139,8 @@ let status: FirefliesHostStatus =
           retryNotBeforeMs: 0,
         }
       : {
+          lifetime,
+          revision,
           backendActivated: true,
           keyState: 'saved',
           keyStoreKind: 'keychain',
@@ -194,8 +217,11 @@ if (tauri) {
           workspaceId: 'user_harbor_04',
           accessScope: access,
         };
+        revision += 1;
         status = {
           ...status,
+          lifetime,
+          revision,
           keyState: 'saved',
           credentialVerified: true,
           scope: nextScope,
@@ -219,15 +245,19 @@ if (tauri) {
             pagesInScan: 0,
           },
         };
-        await emit('fireflies:status_changed', status);
-        return structuredClone(status);
+        const captured = await deliver(cmd, status);
+        await emit('fireflies:status_changed', captured);
+        return captured;
       }
       case 'fireflies_sync_now': {
         if (!status.credentialVerified) {
           throw new Error('Connect Fireflies before starting a scan.');
         }
+        revision += 1;
         status = {
           ...status,
+          lifetime,
+          revision,
           status: {
             ...(status.status ?? {
               retainedCount: entries.length,
@@ -239,36 +269,48 @@ if (tauri) {
             pagesInScan: 1,
           },
         };
-        await emit('fireflies:status_changed', status);
-        return structuredClone(status);
+        const captured = await deliver(cmd, status);
+        await emit('fireflies:status_changed', captured);
+        return captured;
       }
       case 'fireflies_pause_sync': {
+        revision += 1;
         status = {
           ...status,
+          lifetime,
+          revision,
           autoSyncOptIn: false,
           status: status.status ? { ...status.status, state: 'paused' } : null,
         };
-        await emit('fireflies:status_changed', status);
-        return structuredClone(status);
+        const captured = await deliver(cmd, status);
+        await emit('fireflies:status_changed', captured);
+        return captured;
       }
       case 'fireflies_set_auto_sync': {
         const enabled = Boolean(args.enabled);
         if (enabled && !status.credentialVerified) {
           throw new Error('Connect Fireflies before starting a scan.');
         }
+        revision += 1;
         status = {
           ...status,
+          lifetime,
+          revision,
           autoSyncOptIn: enabled,
           status: status.status
             ? { ...status.status, state: enabled ? 'ready' : 'paused' }
             : null,
         };
-        await emit('fireflies:status_changed', status);
-        return structuredClone(status);
+        const captured = await deliver(cmd, status);
+        await emit('fireflies:status_changed', captured);
+        return captured;
       }
       case 'fireflies_disconnect': {
+        revision += 1;
         status = {
           ...status,
+          lifetime,
+          revision,
           keyState: 'notSet',
           credentialVerified: false,
           autoSyncOptIn: false,
@@ -277,8 +319,9 @@ if (tauri) {
             ? { ...status.status, state: 'disconnected' }
             : null,
         };
-        await emit('fireflies:status_changed', status);
-        return structuredClone(status);
+        const captured = await deliver(cmd, status);
+        await emit('fireflies:status_changed', captured);
+        return captured;
       }
       case 'fireflies_catalog_list': {
         const reqScope = args.scope as CatalogScope;
@@ -303,6 +346,8 @@ if (tauri) {
           throw new Error('The archive changed. Restart the listing.');
         }
         const listing: FirefliesCatalogListing = {
+          lifetime,
+          revision,
           scope: status.scope,
           snapshot,
           total: entries.length,
@@ -329,10 +374,30 @@ window.firefliesHostTest = {
   },
   bumpSnapshot: async () => {
     snapshot += 1;
-    await emit('fireflies:catalog_changed', null);
+    revision += 1;
+    status = { ...status, lifetime, revision };
+    await emit('fireflies:catalog_changed', { lifetime, revision });
   },
   setStatus: async (next: FirefliesHostStatus) => {
-    status = structuredClone(next);
+    revision += 1;
+    status = {
+      ...structuredClone(next),
+      lifetime: next.lifetime ?? lifetime,
+      revision,
+    };
     await emit('fireflies:status_changed', status);
+  },
+  emitRawStatus: async (payload: FirefliesHostStatus) => {
+    await emit('fireflies:status_changed', structuredClone(payload));
+  },
+  emitRawCatalogChanged: async (payload: FirefliesVersionReceipt | null) => {
+    await emit('fireflies:catalog_changed', structuredClone(payload));
+  },
+  rotateLifetime: (nextLifetime?: string) => {
+    lifetimeCounter += 1;
+    lifetime = nextLifetime ?? String(lifetimeCounter).repeat(64).slice(0, 64);
+    revision = 1;
+    status = { ...status, lifetime, revision };
+    return lifetime;
   },
 };
