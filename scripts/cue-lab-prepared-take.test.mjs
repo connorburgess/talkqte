@@ -1663,7 +1663,7 @@ test('a planned turn-off is asked once after the render start, and the run endin
   assert.equal(f.take.phase, 'stopped');
   assert.equal(f.take.failure, 'turned-off');
   assert.equal(f.take.turnOff.afterMs, 20);
-  assert.ok(f.take.turnOff.askedAfterRenderMs >= 19);
+  assert.ok(f.take.turnOff.askedAfterRenderMs >= 20);
   assert.equal(f.take.turnOff.outcome, 'done');
   assert.equal(f.counts.turnOff, 1);
   assert.ok(f.trace.indexOf('turn-off') < f.trace.indexOf('native-stop'));
@@ -1673,6 +1673,25 @@ test('a planned turn-off is asked once after the render start, and the run endin
   assert.equal(f.counts.recorderStop, 1);
   assert.equal(events.at(-1).stage, 'run.ended');
   assert.equal(events.at(-1).outcome, 'observed');
+});
+
+test('a turn-off timer that fires early waits for the planned time before asking', async (t) => {
+  // The render start is anchored and the timer armed; then the clock the
+  // take reads falls 25 ms behind, as when a Node timer fires before
+  // performance.now() reaches its due time.
+  const advance = shiftedClock(t);
+  const f = fixture({
+    turnOffAfterMs: 40,
+    playbackWait: new Promise(() => {}),
+  });
+  await waitForTrace(f, 'clock-sample');
+  advance(-25);
+  await assert.rejects(f.take.done, { category: 'turned-off' });
+  assert.equal(f.counts.turnOff, 1);
+  assert.ok(
+    f.take.turnOff.askedAfterRenderMs >= 40,
+    `asked ${f.take.turnOff.askedAfterRenderMs} ms after the render start`,
+  );
 });
 
 test('a turn-off native refuses stops the take as a failed check', async () => {

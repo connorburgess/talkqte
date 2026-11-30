@@ -219,8 +219,9 @@ direct API route only, whose cloud stream is what turning off withdraws.
    has not been observed. A `failed` or missing outcome stops
    the take with `turn-off-failed`. If nothing ends the run, the take plays
    on and completes. In every case `take.turnOff` (and the result) gives
-   `afterMs`, how long after the render start it was actually asked, and the
-   outcome. Ordinary Stop and cleanup are unchanged.
+   `afterMs`, how long after the render start it was actually asked (never
+   less than `afterMs`: a timer that fires early waits out the remainder),
+   and the outcome. Ordinary Stop and cleanup are unchanged.
 4. **Evidence.** The report imports the `dev_off` rows and places the take's
    request: its outcome, whether it was decided before the lab Stop latch,
    how many later signals changed nothing, and per session whether the
