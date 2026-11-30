@@ -8,10 +8,10 @@ owner. People who use TalkQTE never do this; they only sign in.
 
 You need two values at the end:
 
-| Provider          | Value to copy                      | Repository variable                     |
-| ----------------- | ---------------------------------- | --------------------------------------- |
-| Google Calendar   | OAuth **Client ID** (Desktop app)  | `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`     |
-| Microsoft Outlook | **Application (client) ID**        | `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID`  |
+| Provider          | Value to copy                     | Repository variable                    |
+| ----------------- | --------------------------------- | -------------------------------------- |
+| Google Calendar   | OAuth **Client ID** (Desktop app) | `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`    |
+| Microsoft Outlook | **Application (client) ID**       | `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID` |
 
 Both are **public client IDs**, not secrets. The app uses authorization code
 with PKCE and a loopback redirect, and never sends a client secret. Do not
@@ -57,6 +57,7 @@ Use your own Google account at [console.cloud.google.com](https://console.cloud.
    - `https://www.googleapis.com/auth/calendar.events.readonly`
 
    Add nothing else: no full `calendar` scope and nothing that writes.
+
 6. **Client.** Open **Google Auth platform → Clients → Create Client**.
    **Application type: Desktop app**. Name it `TalkQTE desktop`, leave the
    "AI-powered agent" box unticked, and click **Create**. A Desktop client has
@@ -114,6 +115,7 @@ Use your own Microsoft account at [entra.microsoft.com](https://entra.microsoft.
    Microsoft ignores the port when matching a `localhost` redirect, so this one
    entry covers the random port the app opens. Do not add one entry per port,
    and do not use `127.0.0.1`: the code uses `localhost` for Microsoft.
+
 4. **Public client.** On the same **Authentication** page, under **Advanced
    settings**, set **Allow public client flows** to **Yes** and **Save**, as
    Microsoft's redirect-URI page asks for public apps with redirect URIs.

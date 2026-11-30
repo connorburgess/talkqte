@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { formatClockTime } from '../lib/calendarAgenda';
+import { notMacos, usePlatform } from '../lib/platform';
 import {
   describeDirectAccountState,
   directProviderScopeSummary,
@@ -18,6 +19,17 @@ function formatSyncTime(epochMs: number | null): string {
   return `Last synced ${formatClockTime(epochMs)}`;
 }
 
+/** Moves to the Apple Calendar option in the "Calendar & call prompts"
+ * section further down the same Settings page, focusing its checkbox. */
+function showMacCalendarOption() {
+  const section = document
+    .getElementById('calendar-prompts-setting')
+    ?.closest('section');
+  if (!section) return;
+  section.scrollIntoView({ block: 'start' });
+  section.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+}
+
 function ProviderMark({ provider }: { provider: DirectCalendarProvider }) {
   return (
     <span className="dc-provider-mark" aria-hidden="true">
@@ -29,7 +41,7 @@ function ProviderMark({ provider }: { provider: DirectCalendarProvider }) {
 /** Settings panel for direct Google Calendar and Microsoft Outlook accounts.
  * Prominent connect choices across platforms; supports multiple accounts,
  * explicit per-account calendar selection (no hidden network fetches), honest
- * unconfigured/connecting/syncing/stale/reconnect/disconnect-failed states, and
+ * unavailable/connecting/syncing/stale/reconnect/disconnect-failed states, and
  * strict separation from capture and AI cue processing. */
 export function DirectCalendarSettings({
   status,
@@ -59,9 +71,13 @@ export function DirectCalendarSettings({
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(
     null,
   );
+  const platform = usePlatform();
 
   const atAccountCap = status.accounts.length >= status.limits.maxAccounts;
   const providers: DirectCalendarProvider[] = ['google', 'microsoft'];
+  const unavailable = providers.filter(
+    (provider) => !backendRegistered || !isProviderConfigured(status, provider),
+  );
 
   const toggleCalendar = (
     account: DirectCalendarAccount,
@@ -161,7 +177,7 @@ export function DirectCalendarSettings({
             ? { label: 'Waiting for browser', cls: 'dc-chip dc-chip-amber' }
             : !configured
               ? {
-                  label: 'Not configured in build',
+                  label: 'Not available yet',
                   cls: 'dc-chip dc-chip-band',
                 }
               : providerAccounts.length > 0
@@ -200,11 +216,16 @@ export function DirectCalendarSettings({
                 <button
                   type="button"
                   className={
-                    providerAccounts.length === 0
-                      ? 'primary-button'
-                      : 'secondary-button'
+                    !configured
+                      ? 'secondary-button dc-connect-unavailable'
+                      : providerAccounts.length === 0
+                        ? 'primary-button'
+                        : 'secondary-button'
                   }
                   disabled={connectDisabled}
+                  aria-describedby={
+                    !configured ? `dc-unavailable-${provider}` : undefined
+                  }
                   onClick={() => onConnect(provider)}
                 >
                   {providerAccounts.length > 0
@@ -212,8 +233,12 @@ export function DirectCalendarSettings({
                     : `Connect ${name}`}
                 </button>
                 {!configured && (
-                  <p className="dc-unconfigured-hint">
-                    {name} sign-in is not configured in this build yet.
+                  <p
+                    className="dc-unconfigured-hint"
+                    id={`dc-unavailable-${provider}`}
+                  >
+                    Signing in to {name} isn’t available in this version of
+                    TalkQTE yet.
                   </p>
                 )}
                 {configured && atAccountCap && (
@@ -228,6 +253,24 @@ export function DirectCalendarSettings({
           );
         })}
       </div>
+
+      {unavailable.length > 0 && !notMacos(platform) && (
+        <div className="dc-alternative" role="note">
+          <p>
+            <strong>You can still see upcoming meetings.</strong> Turn on “Use
+            macOS Calendar for upcoming meetings” below. It reads Apple Calendar
+            on this Mac, which can include Google and Outlook calendars you have
+            added there, and nothing is uploaded.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={showMacCalendarOption}
+          >
+            Go to the macOS Calendar option
+          </button>
+        </div>
+      )}
 
       {status.accounts.length > 0 && (
         <div

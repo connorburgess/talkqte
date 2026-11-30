@@ -65,7 +65,7 @@ impl Error {
         match self {
         Self::Revocation => "The local connection was removed, but Google grant revocation could not be confirmed. Remove TalkQTE access in your Google account if needed.",
         Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait. Sync is paused until the displayed retry time.",
-        Self::Setup => "This build is not configured for this calendar provider yet.",
+        Self::Setup => "Signing in to this calendar isn't available in this version of TalkQTE yet.",
         Self::Busy => "A calendar operation is still finishing. Try again shortly.",
         Self::Cancelled => "The calendar operation was cancelled or its selection changed.",
         Self::Invalid => "The calendar provider returned unsupported or invalid data. The previous copy was retained.",
