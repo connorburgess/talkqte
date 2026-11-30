@@ -1,0 +1,86 @@
+name: TEMPORARY glib dependency resolution
+
+# Temporary: resolves the Tauri 2.13 family lockfile on a hosted runner and
+# reports which glib versions remain on every target. Removed before review.
+
+on:
+  push:
+    branches: [cb/glib-advisory-dependency-update]
+    paths: [.github/workflows/tmp-glib-resolve.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [dialog-gtk3-default, dialog-xdg-portal]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Raise the Tauri requirements
+        run: |
+          set -eu
+          m=src-tauri/Cargo.toml
+          sed -i 's/^tauri-build = { version = "2",/tauri-build = { version = "2.8",/' $m
+          sed -i 's/^tauri = { version = "2",/tauri = { version = "2.13",/' $m
+          if [ "${{ matrix.variant }}" = dialog-xdg-portal ]; then
+            sed -i 's/^tauri-plugin-dialog = "2"$/tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }/' $m
+          fi
+          mkdir -p out
+          git diff -- $m | tee out/manifest.diff
+      - name: Resolve the lockfile
+        id: update
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo update --manifest-path src-tauri/Cargo.toml -p tauri -p tauri-build 2>&1 | tee out/cargo-update.log
+      - name: Reverse-dependency report on every target
+        if: steps.update.outcome == 'success'
+        run: |
+          set -u
+          cd src-tauri
+          r=../out/glib-report.txt
+          {
+            echo "== glib-family packages in Cargo.lock"
+            grep -A1 -E '^name = "(glib|glib-sys|gio|gio-sys|gobject-sys|gtk|gtk-sys|gdk|gdk-sys|webkit2gtk|soup3|javascriptcore-rs|cairo-rs|pango|atk)"$' Cargo.lock | grep -v '^--$' | paste - -
+            for spec in $(awk '/^name = "glib"$/{getline; gsub(/"/,"",$3); print "glib@"$3}' Cargo.lock); do
+              echo; echo "== cargo tree -i $spec --target all"
+              cargo tree --locked -i "$spec" --target all -e normal,build 2>&1
+            done
+            echo; echo "== cargo tree -i glib --target all (unqualified)"
+            cargo tree --locked -i glib --target all 2>&1
+            for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+              echo; echo "== target $t: glib-family packages resolved"
+              cargo tree --locked --target $t --prefix none -e normal,build 2>&1 | grep -E '^(glib|glib-sys|gtk|gtk-sys|gio|gobject-sys|webkit2gtk) ' | sort -u || echo "(none)"
+            done
+            echo; echo "== duplicate links check: gtk-sys / glib-sys versions"
+            grep -A1 -E '^name = "(gtk-sys|glib-sys|gobject-sys|gdk-sys)"$' Cargo.lock | grep -v '^--$' | paste - -
+          } | tee $r
+          git diff --stat -- Cargo.lock | tee ../out/lock-diffstat.txt
+          cp Cargo.lock Cargo.toml ../out/
+      - name: Matching JavaScript API and CLI, and regenerated notices
+        if: steps.update.outcome == 'success'
+        run: |
+          set -eu
+          npm install --package-lock-only --ignore-scripts @tauri-apps/api@^2.13.0 @tauri-apps/cli@^2.13.0
+          npm ci
+          npm run notices
+          cp package.json package-lock.json src-tauri/THIRD-PARTY-NOTICES.txt out/
+          git diff --stat | tee out/full-diffstat.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: resolution-${{ matrix.variant }}
+          path: out/
