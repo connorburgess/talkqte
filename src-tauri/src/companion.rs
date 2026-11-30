@@ -288,7 +288,8 @@ const DRAG_SAVE_MS: u64 = 600;
 /// window has stayed put for `DRAG_SAVE_MS`.
 pub fn moved(app: &tauri::AppHandle, position: (i32, i32)) {
     let save = {
-        let Ok(mut placement) = app.state::<WindowState>().0.lock() else {
+        let window = app.state::<WindowState>();
+        let Ok(mut placement) = window.0.lock() else {
             return;
         };
         if !placement.note_move(position, Instant::now()) {
