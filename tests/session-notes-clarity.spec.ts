@@ -35,6 +35,14 @@ test('after transcription stops, the header says the session ended, offers no Pa
   await expect(
     page.getByRole('button', { name: 'Stop live session', exact: true }),
   ).toBeVisible();
+  // The microphone is released a moment after the session ends; until then
+  // it says it is closing, never live signal beside "Live session ended".
+  const microphone = page.getByRole('region', {
+    name: 'Microphone',
+    exact: true,
+  });
+  await expect(microphone.getByRole('status').first()).toHaveText('Closing');
+  await expect(microphone).not.toContainText('Signal detected');
 
   const transcriptAlert = session.locator('.session-alert-row p[role="alert"]');
   const cueAlert = page.locator('.processing-message.is-issue');

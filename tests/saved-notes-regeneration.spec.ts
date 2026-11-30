@@ -471,7 +471,14 @@ test('first generation has effective-notes badge and never invents an original s
 
 test('source disclosure and citation use visible keyboard focus and shared citation treatment', async ({
   page,
+  browserName,
 }) => {
+  // Safari on macOS moves Tab only between text fields unless Option is
+  // held; Option+Tab is its key for reaching every control, buttons included.
+  const tabToControl =
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Tab'
+      : 'Tab';
   await setup(page);
   await draft(page);
   await expect(region(page).getByRole('textbox')).toBeFocused();
@@ -481,7 +488,7 @@ test('source disclosure and citation use visible keyboard focus and shared citat
   await expect(disclosure).toHaveCSS('outline-style', 'solid');
   await expect(disclosure).toHaveCSS('outline-width', '3px');
   await disclosure.press('Enter');
-  await disclosure.press('Tab');
+  await disclosure.press(tabToControl);
   const citation = region(page).getByRole('button', {
     name: 'transcript 00:01',
   });

@@ -119,6 +119,11 @@ export function MicrophoneControl({
       : ' Stop live session to release the microphone.';
     const retentionText =
       'Transcript saving follows Settings → Meetings, independently of cue processing. Save automatically requests a local save of non-empty sessions on stop. Ask each time waits for your choice; Don’t save leaves the session in memory. Check the status after Stop to confirm a save. Lab runs do not save meetings.';
+    // Transcription stopping ends the session; the microphone is released a
+    // moment later. Until then it is still on, so say it is closing rather
+    // than show live signal beside "Live session ended".
+    const closing =
+      !!transcription?.stopped && !preparing && state?.status === 'listening';
     if (unified)
       return (
         <section
@@ -128,9 +133,9 @@ export function MicrophoneControl({
           <div className="microphone-unified-bar">
             <div className="microphone-unified-status">
               <span className="microphone-status" role="status">
-                {microphoneLabel(state)}
+                {closing ? 'Closing' : microphoneLabel(state)}
               </span>
-              {state?.status === 'listening' && (
+              {state?.status === 'listening' && !closing && (
                 <>
                   <span className="status-sep" aria-hidden="true">
                     ·
