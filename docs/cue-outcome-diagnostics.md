@@ -18,6 +18,7 @@ remains separate and unchanged.
   actually accepted. Rule-based Asked you cues do not increment model outcomes.
 - `suppressed`: a validated current decision the engine did not apply, including
   copied-question, repeat (same words, or citing only an earlier cue's lines),
+  conflict wording (meeting mode),
   slot and fresh-anchor gates. It is not quiet or error.
 - `stale`: a ticket retired because its result/input was stale, not a quiet choice.
 - `cancelled`: tickets retired by controls/new speech, or cancelled/busy worker
