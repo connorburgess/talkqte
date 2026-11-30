@@ -103,6 +103,11 @@ struct Settings {
     selected_prior: bool,
     /// Selected before registration, never approval or a provider change.
     bounded_history: bool,
+    /// The running list of earlier key lines (`running-list`), on the API
+    /// backend only. Like bounded history it widens the reviewed
+    /// configuration and its disclosure, so only the in-app review can
+    /// approve it.
+    running_list: bool,
     attested: Option<(PathBuf, usize)>,
     backend: Backend,
     descriptor: PathBuf,
@@ -118,6 +123,7 @@ impl Settings {
             .ok_or(Failure::InvalidInput)?;
         let context = get("TALKQTE_DEV_LAB_CONTEXT");
         let bounded_history = context.as_deref() == Some("bounded-history");
+        let running_list = context.as_deref() == Some("running-list");
         let attested = if context.as_deref() == Some(crate::selected_attestation::CONTEXT) {
             let count = match get("TALKQTE_DEV_LAB_REQUIRED_NOTES").as_deref() {
                 Some("0") => 0,
@@ -133,7 +139,7 @@ impl Settings {
         };
         let selected_prior = match context.as_deref() {
             None => false,
-            Some("bounded-history") if backend == Backend::Api => false,
+            Some("bounded-history" | "running-list") if backend == Backend::Api => false,
             Some(SELECTED_CONTEXT | crate::selected_attestation::CONTEXT)
                 if backend == Backend::Api =>
             {
@@ -173,6 +179,7 @@ impl Settings {
         Ok(Self {
             selected_prior,
             bounded_history,
+            running_list,
             attested,
             backend,
             descriptor,
@@ -1510,6 +1517,8 @@ fn processor_configuration(
     };
     if settings.is_some_and(|s| s.bounded_history) {
         processor.with_bounded_transcript_history()
+    } else if settings.is_some_and(|s| s.running_list) {
+        processor.with_running_list()
     } else {
         Ok(processor)
     }

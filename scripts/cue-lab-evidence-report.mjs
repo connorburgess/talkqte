@@ -470,7 +470,8 @@ export function importNativeRows(rows, { runId, artifactId, clockId }) {
         if (
           !['review', 'launchSetting'].includes(r.approval) ||
           !['on', 'off'].includes(r.state) ||
-          !/^[A-Za-z0-9._-]{1,64}$/.test(r.backend ?? '')
+          !/^[A-Za-z0-9._-]{1,64}$/.test(r.backend ?? '') ||
+          (r.running_list !== undefined && r.running_list !== true)
         )
           fail('invalid native connection row');
         stage = 'evaluator.connection';
@@ -478,6 +479,7 @@ export function importNativeRows(rows, { runId, artifactId, clockId }) {
           approval: r.approval,
           connectionState: r.state,
           backend: r.backend,
+          ...(r.running_list === true ? { runningList: true } : {}),
         };
         break;
       case 'session':
@@ -750,6 +752,7 @@ function safePayload(payload, includeContent) {
     result.connectionState = payload.connectionState;
   if (/^[A-Za-z0-9._-]{1,64}$/.test(payload.backend ?? ''))
     result.backend = payload.backend;
+  if (payload.runningList === true) result.runningList = true;
   if (STT_STATES.has(payload.sttState)) result.sttState = payload.sttState;
   if (OFF_STEPS.has(payload.offStep)) result.offStep = payload.offStep;
   if (FIXED_LABEL.test(payload.sourceProblem ?? ''))

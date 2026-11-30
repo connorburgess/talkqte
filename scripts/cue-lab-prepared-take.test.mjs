@@ -58,6 +58,8 @@ function fixture({
   initialSignal,
   strictSource = false,
   preallocatedRunId,
+  // The plan's context; with the running list, native marks each request.
+  contextPolicy,
   playerRetirement = false,
   playerRetirementFails = false,
   playerRetirementUnconfirmed = false,
@@ -276,6 +278,9 @@ function fixture({
                       },
                     ],
                     existingCue: null,
+                    ...(contextPolicy === 'running-list'
+                      ? { runningList: true }
+                      : {}),
                   },
                 }),
               ) + '\n',
@@ -302,6 +307,9 @@ function fixture({
                     },
                   ],
                   existingCue: null,
+                  ...(contextPolicy === 'running-list'
+                    ? { runningList: true }
+                    : {}),
                 },
               }),
             ) + '\n',
@@ -534,6 +542,7 @@ function fixture({
       model: api ? 'claude-opus-5-5' : 'gpt-6.1-sol',
       effort,
       maxCalls: fixedModel ? (api ? 40 : 20) : 3,
+      ...(contextPolicy === undefined ? {} : { contextPolicy }),
       deadlineMs: 30000,
       execution: 'offline-stand-in',
       environment: {},
@@ -1316,6 +1325,7 @@ test('the API take plays only after the in-app approval and records the wait apa
     budgetMs: 180000,
     waitMs: approvals[1].waitMs,
     session: '7',
+    runningList: false,
   });
   // Approval sits between Listening and the recorder, before any playback.
   const at = (entry) => f.trace.indexOf(entry);
@@ -1335,6 +1345,33 @@ test('the API take plays only after the in-app approval and records the wait apa
   assert.equal(manifest.guards.length, 2);
   assert.equal(manifest.guards[1].approvalBudgetMs, 180000);
 });
+
+test('a running-list take needs a review that names the running list and records it', async (t) => {
+  const { f } = await apiTake(t, {
+    contextPolicy: 'running-list',
+    approvalRows: [{ ...reviewRow, runningList: true }],
+  });
+  const result = await f.take.done;
+  assert.equal(result.completed, true);
+  assert.equal(result.dispatchesUsed, 1);
+  assert.equal(result.approval.runningList, true);
+});
+
+for (const [contextPolicy, runningList] of [
+  ['running-list', false],
+  [undefined, true],
+])
+  test(`an approval whose running list differs from the plan is a fault (plan ${contextPolicy ?? 'fresh-only'})`, async (t) => {
+    const { f } = await apiTake(t, {
+      ...(contextPolicy ? { contextPolicy } : {}),
+      approvalRows: [
+        runningList ? { ...reviewRow, runningList: true } : reviewRow,
+      ],
+    });
+    await assert.rejects(f.take.done, { category: 'approval-fault' });
+    assert.equal(f.trace.includes('play'), false);
+    assert.equal(f.counts.requests, 0);
+  });
 
 test('a tail keeps the app running after the media and is counted in the source window', async (t) => {
   const guards = [];

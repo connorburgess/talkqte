@@ -294,7 +294,9 @@ export function assertLabLaunchOptions({
   );
   requireThat(
     contextPolicy === 'fresh-only' ||
-      (['bounded-history', 'selected-prior-v2'].includes(contextPolicy) &&
+      (['bounded-history', 'running-list', 'selected-prior-v2'].includes(
+        contextPolicy,
+      ) &&
         mode === 'model-enabled' &&
         selection?.provider === 'anthropic-api'),
   );
@@ -827,7 +829,9 @@ function launcher({
           ...(userName ? { TALKQTE_DEV_USER_NAME: userName } : {}),
           // Configuration only: the expanded scope still needs the native
           // session's explicit review. Never inherit this from caller env.
-          ...(['bounded-history', 'selected-prior-v2'].includes(contextPolicy)
+          ...(['bounded-history', 'running-list', 'selected-prior-v2'].includes(
+            contextPolicy,
+          )
             ? { TALKQTE_DEV_LAB_CONTEXT: contextPolicy }
             : {}),
           ...(fixtureCase ? { TALKQTE_FIXTURE_CASE: fixtureCase } : {}),

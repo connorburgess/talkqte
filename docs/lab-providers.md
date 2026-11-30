@@ -215,7 +215,8 @@ roadmap capability or production-readiness claim is closed by these controls.
 
 ### Explicit bounded-history lab configuration
 
-The owned launcher accepts `contextPolicy: 'bounded-history'` only for a
+The owned launcher accepts `contextPolicy: 'bounded-history'` (and, the same
+way, `'running-list'`, the optional running list of earlier key lines) only for a
 model-enabled direct Anthropic API run. Omission or `fresh-only` preserves the
 fresh-only configuration. Empty, unknown and non-API selections are refused.
 The launcher constructs `TALKQTE_DEV_LAB_CONTEXT=bounded-history` itself and

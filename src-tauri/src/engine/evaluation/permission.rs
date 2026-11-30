@@ -484,6 +484,7 @@ impl Engine {
             backend: processor.id.clone(),
             model: processor.model.clone(),
             effort: processor.effort.clone(),
+            running_list: processor.running_list,
             elapsed_ms: self.state.elapsed_ms,
         });
     }
