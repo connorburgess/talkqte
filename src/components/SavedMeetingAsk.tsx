@@ -27,11 +27,13 @@ export function SavedMeetingAsk({
           }),
         );
       }}
-      onViewTranscript={() =>
-        document
-          .getElementById('saved-meeting-transcript')
-          ?.scrollIntoView({ block: 'start' })
-      }
+      onViewTranscript={() => {
+        onRevealTranscript();
+        requestAnimationFrame(() => {
+          const section = document.getElementById('saved-meeting-transcript');
+          section?.scrollIntoView({ block: 'start' });
+        });
+      }}
     />
   );
 }

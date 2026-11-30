@@ -48,6 +48,7 @@ export function MeetingNotes({
   const [includeNotes, setIncludeNotes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
   const [result, setResult] = useState<MeetingNotesResult | null>(null);
   const [text, setText] = useState('');
   const [retryPlan, setRetryPlan] = useState<MeetingNotesPlan | null>(null);
@@ -66,7 +67,7 @@ export function MeetingNotes({
     mounted.current && activeSession.current === sessionId;
   const sectionRef = useRef<HTMLElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
-  const failureMessage = useRef<HTMLParagraphElement>(null);
+  const failureMessage = useRef<HTMLDivElement>(null);
   const writeButton = useRef<HTMLButtonElement>(null);
   const session = useRef(phase);
   const handledTrigger = useRef(0);
@@ -79,6 +80,7 @@ export function MeetingNotes({
       setResult(null);
       setText('');
       setError('');
+      setCopyStatus('');
       setIncludeNotes(false);
     }
     session.current = phase;
@@ -88,6 +90,7 @@ export function MeetingNotes({
     setRetryPlan(null);
     setBusy(false);
     setError('');
+    setCopyStatus('');
     setResult(null);
     setText('');
     setIncludeNotes(false);
@@ -235,12 +238,25 @@ export function MeetingNotes({
   const act = async (work: () => Promise<void>, fallback: string) => {
     setBusy(true);
     setError('');
+    setCopyStatus('');
     try {
       await work();
     } catch (failure) {
       setError(message(failure, fallback));
+      requestAnimationFrame(() => failureMessage.current?.focus());
     } finally {
       setBusy(false);
+    }
+  };
+
+  const copyContent = async (content: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopyStatus(`${label} copied to clipboard.`);
+    } catch {
+      setCopyStatus(
+        'Clipboard unavailable. Select and copy the text directly.',
+      );
     }
   };
 
@@ -411,6 +427,14 @@ export function MeetingNotes({
           <pre>{result?.kept ?? text}</pre>
           <div className="meeting-notes-actions">
             <button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => void copyContent(result?.kept ?? text, 'Notes')}
+            >
+              Copy notes
+            </button>
+            <button
               className="secondary-button meeting-notes-danger"
               disabled={busy}
               onClick={() =>
@@ -420,20 +444,25 @@ export function MeetingNotes({
               Remove kept notes
             </button>
           </div>
+          {copyStatus && (
+            <p className="meeting-notes-help" role="status">
+              {copyStatus}
+            </p>
+          )}
         </div>
       )}
 
       {phase === 'failed' && (
         <>
           {result?.failure && !error && (
-            <p
+            <div
               ref={failureMessage}
               tabIndex={-1}
               role="alert"
               className="meeting-notes-error"
             >
-              {result.failure}
-            </p>
+              <p>{result.failure}</p>
+            </div>
           )}
           {result?.retryAvailable && !retryPlan && (
             <>
@@ -476,36 +505,61 @@ export function MeetingNotes({
             <div
               className="meeting-notes-retry"
               aria-labelledby={`${id}-retry-title`}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !busy) {
+                  event.preventDefault();
+                  setRetryPlan(null);
+                  requestAnimationFrame(() => reviewButton.current?.focus());
+                }
+              }}
             >
               <h3 id={`${id}-retry-title`} ref={reviewHeading} tabIndex={-1}>
                 Review the final retry
               </h3>
-              <p>
-                Send {retryPlan.transcriptLines} transcript lines (
-                {retryPlan.kilobytes} kB),{' '}
-                {retryPlan.noteLines === undefined
-                  ? 'without your notes'
-                  : `with ${retryPlan.noteLines} lines of your notes`}
-                , to {retryPlan.destination} using {retryPlan.model}. Speaker
-                labels and assigned names are included. Imported prior context,
-                cues and audio are excluded.
-              </p>
-              <p>
-                Prior request reserved estimate:{' '}
-                {dollars(retryPlan.priorReservedMicroUsd ?? 0)}. This retry:
-                likely {dollars(retryPlan.likelyMicroUsd ?? 0)}, at most{' '}
-                {dollars(retryPlan.worstMicroUsd ?? 0)} estimated. Combined
-                worst-case estimate:{' '}
-                {dollars(
-                  (retryPlan.priorReservedMicroUsd ?? 0) +
-                    (retryPlan.worstMicroUsd ?? 0),
-                )}
-                , within the $1.00 limit. These are estimates, not a bill; prior
-                usage remains reserved even when its reported cost is missing.
-              </p>
-              <p>
-                The same citation checks apply. A failed retry is final for this
-                meeting.
+              <dl className="meeting-notes-review-meta">
+                <div>
+                  <dt>Destination</dt>
+                  <dd>
+                    {retryPlan.destination} · {retryPlan.model}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Request</dt>
+                  <dd>
+                    {retryPlan.transcriptLines} transcript lines (
+                    {retryPlan.kilobytes} kB),{' '}
+                    {retryPlan.noteLines === undefined
+                      ? 'without your notes'
+                      : `with ${retryPlan.noteLines} lines of your notes`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>This retry</dt>
+                  <dd>
+                    Likely {dollars(retryPlan.likelyMicroUsd ?? 0)}, at most{' '}
+                    {dollars(retryPlan.worstMicroUsd ?? 0)} estimated
+                  </dd>
+                </div>
+                <div>
+                  <dt>Combined cap</dt>
+                  <dd>
+                    Combined worst-case estimate:{' '}
+                    {dollars(
+                      (retryPlan.priorReservedMicroUsd ?? 0) +
+                        (retryPlan.worstMicroUsd ?? 0),
+                    )}{' '}
+                    (prior reserved:{' '}
+                    {dollars(retryPlan.priorReservedMicroUsd ?? 0)}; within the
+                    $1.00 limit)
+                  </dd>
+                </div>
+              </dl>
+              <p className="meeting-notes-help">
+                Speaker labels and assigned names are included. Imported prior
+                context, cues and audio are excluded. Estimates are not a bill;
+                prior usage remains reserved even when its reported cost is
+                missing. The same citation checks apply. A failed retry is final
+                for this meeting.
               </p>
               <div className="meeting-notes-actions">
                 <button
@@ -538,14 +592,30 @@ export function MeetingNotes({
       )}
 
       {error && (
-        <p
+        <div
           ref={failureMessage}
           tabIndex={-1}
           role="alert"
           className="meeting-notes-error"
         >
-          {error}
-        </p>
+          <p>{error}</p>
+          {phase === 'draft' && text.trim() && (
+            <div className="meeting-notes-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => void copyContent(text, 'Draft')}
+              >
+                Copy draft
+              </button>
+            </div>
+          )}
+          {copyStatus && phase === 'draft' && (
+            <p className="meeting-notes-help" role="status">
+              {copyStatus}
+            </p>
+          )}
+        </div>
       )}
     </section>
   );
