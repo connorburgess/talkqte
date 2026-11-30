@@ -17,6 +17,7 @@ import {
   Mic,
   Pause,
   Play,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Square,
@@ -49,6 +50,7 @@ import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
 import { PermissionCheck } from './components/PermissionCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { KeepInHistory } from './components/KeepInHistory';
+import { RecoveryOffer } from './components/RecoveryOffer';
 import { MeetingHistory } from './components/MeetingHistory';
 import { SpeakerChip } from './components/SpeakerChip';
 import {
@@ -1340,6 +1342,30 @@ function Notebook() {
       }
     });
   };
+  // Resume this meeting: a new session continuing the one that just ended,
+  // into the same saved meeting. It starts as Start does: keys are read
+  // again and the session's review is approved again.
+  const resumeLive = () => {
+    capture.clearError();
+    setStartInstalled(false);
+    setStartPending(true);
+    setScheduleGlanceOpen(false);
+    void run(async () => {
+      setNotice('');
+      if (dictation.active) await dictation.stop();
+      try {
+        await bridge.command('resume_live_session');
+      } catch (e) {
+        if (
+          (e instanceof Error ? e.message : String(e)) !==
+          'Live session start was cancelled.'
+        )
+          throw e;
+      } finally {
+        setStartPending(false);
+      }
+    });
+  };
   const [view, setView] = useState<'notebook' | 'meetings' | 'settings'>(
     'notebook',
   );
@@ -2298,6 +2324,12 @@ function Notebook() {
 
   const isActive = live || simulated || preparing || finishing;
   const isEnded = sessionLive && !live && !preparing && !finishing;
+  // An ended live session with something in it can be resumed into the
+  // same saved meeting.
+  const canResume =
+    isEnded &&
+    !!liveStatus?.available &&
+    ((state?.transcript.length ?? 0) > 0 || !!state?.notes.trim());
   const isReady = !isActive && !isEnded;
   const hasExportableContent =
     notes.trim().length > 0 ||
@@ -2997,6 +3029,18 @@ function Notebook() {
                             {exportLabel}
                           </button>
                         )}
+                        {canResume && (
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            disabled={busy || startPending || micCheckActive}
+                            aria-describedby="resume-meeting-help"
+                            onClick={resumeLive}
+                          >
+                            <RotateCcw size={15} aria-hidden="true" />
+                            Resume this meeting
+                          </button>
+                        )}
                         {liveStatus?.available ? (
                           <button
                             className="primary-button"
@@ -3027,6 +3071,18 @@ function Notebook() {
                           )
                         )}
                       </div>
+                      {canResume && (
+                        <p
+                          id="resume-meeting-help"
+                          className="session-start-disclosure"
+                        >
+                          Resume this meeting continues it in the same saved
+                          meeting, with a marker for the time not transcribed.
+                          It starts as a new session does: keys are read again,
+                          audio goes to transcription again, and earlier lines
+                          are never sent to a cue provider.
+                        </p>
+                      )}
                       {liveStatus?.available &&
                         startDisclosure(capturesSystemAudio, liveStatus) && (
                           <p className="session-start-disclosure">
@@ -3077,6 +3133,10 @@ function Notebook() {
             )}
 
             <div className="ended-outcomes">
+              <RecoveryOffer
+                historyRevision={historyRevision}
+                onAnswered={() => setHistoryRevision((r) => r + 1)}
+              />
               <MeetingNotes
                 snapshot={state}
                 openPlanTrigger={notesPlanTrigger}

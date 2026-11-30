@@ -53,18 +53,219 @@ pub(super) fn now_ms() -> u64 {
         })
 }
 
+/// The earlier part of a meeting that a new session continues.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resumed {
+    /// The meeting so far, as kept or as it would be kept.
+    pub earlier: Content,
+    /// The kept meeting the continuation updates, if the earlier part was kept.
+    pub kept_id: Option<String>,
+    pub include_application: bool,
+    /// Why the earlier session ended, as a fixed sentence.
+    pub reason: Option<String>,
+    pub title: Option<String>,
+}
+
+/// One meeting from an earlier part and the session that continued it. The
+/// later part's times move by the time since the meeting started, and a gap
+/// marker covers the stretch that was not transcribed. Remote speaker IDs of
+/// the later part are numbered after the earlier part's, because a new
+/// transcription stream numbers its speakers afresh.
+pub(crate) fn merge(
+    earlier: &Content,
+    later: Content,
+    later_started_at_ms: u64,
+    reason: Option<String>,
+) -> Content {
+    let offset = later_started_at_ms
+        .saturating_sub(earlier.started_at_ms)
+        .max(earlier.duration_ms);
+    let sources = if earlier.sources == later.sources {
+        earlier.sources
+    } else {
+        Sources::Both
+    };
+    let relabel = |part: Sources, mut line: Line| {
+        if sources == Sources::Both && part != Sources::Both {
+            if part == Sources::Application {
+                line.label = Some(Label::Them);
+            } else {
+                line.label = Some(Label::You);
+                line.speaker_id = None;
+            }
+            line.echo = false;
+        }
+        line
+    };
+    let base = earlier
+        .transcript
+        .iter()
+        .filter_map(|line| line.speaker_id)
+        .chain(earlier.speaker_names.keys().copied())
+        .max()
+        .map_or(0, |id| id.saturating_add(1));
+    let mut transcript: Vec<Line> = earlier
+        .transcript
+        .iter()
+        .cloned()
+        .map(|line| relabel(earlier.sources, line))
+        .collect();
+    transcript.extend(later.transcript.into_iter().map(|mut line| {
+        line.at_ms = line.at_ms.saturating_add(offset);
+        line.speaker_id = line.speaker_id.map(|id| id.saturating_add(base));
+        relabel(later.sources, line)
+    }));
+    let mut speaker_names = earlier.speaker_names.clone();
+    speaker_names.extend(
+        later
+            .speaker_names
+            .into_iter()
+            .map(|(id, name)| (id.saturating_add(base), name)),
+    );
+    let mut cues = earlier.cues.clone();
+    cues.extend(later.cues.into_iter().map(|mut cue| {
+        cue.at_ms = cue.at_ms.saturating_add(offset);
+        cue
+    }));
+    let mut gaps = earlier.gaps.clone();
+    gaps.push(crate::meeting_history::Gap {
+        at_ms: earlier.duration_ms,
+        until_ms: offset,
+        reason,
+    });
+    gaps.extend(later.gaps.into_iter().map(|mut gap| {
+        gap.at_ms = gap.at_ms.saturating_add(offset);
+        gap.until_ms = gap.until_ms.saturating_add(offset);
+        gap
+    }));
+    Content {
+        transcript_cut: Some(
+            earlier.transcript_cut.unwrap_or(false) || later.transcript_cut.unwrap_or(false),
+        ),
+        // Counts belong to one session; a meeting made of two has none.
+        cue_outcomes: None,
+        started_at_ms: earlier.started_at_ms,
+        duration_ms: offset.saturating_add(later.duration_ms),
+        sources,
+        application: later
+            .application
+            .or_else(|| earlier.application.clone())
+            .filter(|_| sources != Sources::Microphone),
+        transcribed_by: later
+            .transcribed_by
+            .or_else(|| earlier.transcribed_by.clone()),
+        transcript,
+        speaker_names,
+        notes: later.notes,
+        cues,
+        meeting_notes: later
+            .meeting_notes
+            .or_else(|| earlier.meeting_notes.clone()),
+        meeting_notes_edit: None,
+        meeting_notes_original_retained: false,
+        meeting_notes_generation: None,
+        ended_automatically: later.ended_automatically,
+        gaps,
+    }
+}
+
 impl Engine {
     /// The live session that just ended, ready to keep; `None` while it
     /// runs, outside live sessions and when nothing was transcribed and no
     /// manual notes were written. The application's name only with
     /// `include_application`.
     pub fn keepable_meeting(&self, include_application: bool) -> Option<Content> {
-        if !self.state.live
-            || self.state.status != Status::Ended
-            || (self.state.transcript.is_empty() && self.state.notes.trim().is_empty())
-        {
+        if self.state.status != Status::Ended {
             return None;
         }
+        self.meeting_so_far(include_application)
+    }
+
+    /// The meeting so far, running or ended: what the recovery file holds
+    /// while the session runs. A resumed session includes the earlier part
+    /// and the gap between them. `None` outside live sessions and while
+    /// nothing was transcribed and no manual notes were written.
+    pub fn meeting_so_far(&self, include_application: bool) -> Option<Content> {
+        if !self.state.live || matches!(self.state.status, Status::Ready) {
+            return None;
+        }
+        let part = self.own_part(include_application);
+        match &self.resumed {
+            Some(resumed) => Some(merge(
+                &resumed.earlier,
+                part,
+                self.started_at_ms,
+                resumed.reason.clone(),
+            )),
+            None => (!part.transcript.is_empty() || !part.notes.trim().is_empty()).then_some(part),
+        }
+    }
+
+    /// Where this ended session stands, to continue it in a new session:
+    /// the meeting so far (or `kept`, the kept meeting as saved, which holds
+    /// any renames and edits made since), the kept meeting it updates, and a
+    /// fixed sentence saying why it ended. `None` unless an ended live
+    /// session has something to continue.
+    pub fn resume_point(
+        &self,
+        kept: Option<(String, Content)>,
+        include_application: bool,
+    ) -> Option<Resumed> {
+        let so_far = self.keepable_meeting(include_application)?;
+        let (kept_id, earlier) = match kept {
+            Some((id, content)) => (Some(id), content),
+            None => (None, so_far),
+        };
+        Some(Resumed {
+            earlier,
+            kept_id,
+            include_application,
+            reason: self.end_reason(),
+            title: self.meeting_title().map(str::to_string),
+        })
+    }
+
+    /// Continues `resumed` in this session, which has just started.
+    pub fn continue_meeting(&mut self, resumed: Resumed) {
+        if let Some(title) = &resumed.title {
+            self.set_meeting_title(Some(title.clone()));
+        }
+        self.resumed = Some(resumed);
+        self.changed();
+    }
+
+    /// The kept meeting this resumed session updates, and whether it keeps
+    /// the application's name.
+    pub fn resumed_kept(&self) -> Option<(&str, bool)> {
+        self.resumed.as_ref().and_then(|resumed| {
+            resumed
+                .kept_id
+                .as_deref()
+                .map(|id| (id, resumed.include_application))
+        })
+    }
+
+    /// Why this session ended, as a fixed sentence for a gap marker.
+    fn end_reason(&self) -> Option<String> {
+        if self.ended_automatically.is_some() {
+            return Some("TalkQTE stopped it after a long stretch with no one heard.".into());
+        }
+        let code = self.state.transcription.as_ref()?.stopped.as_deref()?;
+        let reason = match code {
+            "auth" => "the transcription service refused the key.",
+            "key_unavailable" => "the transcription key could not be read from the Keychain.",
+            "quota" => "the transcription account could not pay for more audio.",
+            "rate_limited" => "the transcription service was limiting requests.",
+            "cap_reached" => "the session reached its transcription minute limit.",
+            "network" | "unavailable" | "closed" | "stalled" | "protocol" => {
+                "the connection to the transcription service failed."
+            }
+            _ => return None,
+        };
+        Some(reason.into())
+    }
+
+    fn own_part(&self, include_application: bool) -> Content {
         let declared = self.sources();
         let application = declared
             .and_then(|sources| sources.application.clone())
@@ -110,7 +311,7 @@ impl Engine {
                 }
             })
             .collect();
-        Some(Content {
+        Content {
             transcript_cut: Some(self.meeting_cut),
             cue_outcomes: Some(self.cue_outcomes()),
             started_at_ms: self.started_at_ms,
@@ -140,7 +341,8 @@ impl Engine {
             meeting_notes_original_retained: false,
             meeting_notes_generation: None,
             ended_automatically: self.ended_automatically.clone(),
-        })
+            gaps: Vec::new(),
+        }
     }
 
     /// Capture source and its shared account from the same immutable runtime
@@ -165,7 +367,11 @@ impl Engine {
         if !self.state.live || self.state.status != Status::Ended {
             return None;
         }
-        let transcript_lines = self.state.transcript.len();
+        let earlier = self
+            .resumed
+            .as_ref()
+            .map_or(0, |resumed| resumed.earlier.transcript.len());
+        let transcript_lines = self.state.transcript.len() + earlier;
         let has_notes = !self.state.notes.trim().is_empty();
         (transcript_lines > 0 || has_notes).then_some((transcript_lines, has_notes))
     }
@@ -292,5 +498,200 @@ mod tests {
         e.start().unwrap();
         assert!(e.keepable_meeting(false).is_none());
         assert_ne!(e.history_session(), before);
+    }
+
+    // ---- Resume this meeting: one meeting from two sessions ----
+
+    fn both() -> SessionSources {
+        SessionSources::both(Declared {
+            name: "Fictional Call",
+            selection: "selection-1",
+            bundle_id: None,
+        })
+    }
+
+    #[test]
+    fn a_resumed_part_moves_by_the_time_since_the_start_behind_a_gap_marker() {
+        let earlier = ended(None, &[("Speaker", "The fictional gate needs a latch.")])
+            .keepable_meeting(false)
+            .unwrap();
+        let mut later = ended(Some(both()), &[(YOU, "I can order it.")]);
+        later.state.transcript.push(Segment {
+            id: "t-them".into(),
+            at_ms: 2_000,
+            speaker: "Speaker 1".into(),
+            speaker_id: Some(0),
+            text: "Friday works for me.".into(),
+        });
+        later.shown_cues.push(super::super::ShownCue {
+            at_ms: 3_000,
+            kind: "Timing".into(),
+            question: "Which Friday?".into(),
+            evidence: "Friday works for me.".into(),
+        });
+        let later = later.own_part(false);
+        let merged = merge(
+            &earlier,
+            later,
+            earlier.started_at_ms + 120_000,
+            Some("the connection to the transcription service failed.".into()),
+        );
+        assert_eq!(merged.started_at_ms, earlier.started_at_ms);
+        assert_eq!(merged.duration_ms, 120_000 + 90_000);
+        assert_eq!(
+            merged.gaps,
+            vec![crate::meeting_history::Gap {
+                at_ms: 90_000,
+                until_ms: 120_000,
+                reason: Some("the connection to the transcription service failed.".into()),
+            }]
+        );
+        let lines: Vec<_> = merged
+            .transcript
+            .iter()
+            .map(|line| (line.at_ms, line.label, line.speaker_id))
+            .collect();
+        // Microphone then both sources: the meeting has both, and the earlier
+        // lines say they were heard by the microphone.
+        assert_eq!(merged.sources, Sources::Both);
+        assert_eq!(
+            lines,
+            vec![
+                (1_000, Some(Label::You), None),
+                (121_000, Some(Label::You), None),
+                (122_000, Some(Label::Them), Some(0)),
+            ]
+        );
+        assert_eq!(merged.cues[0].at_ms, 123_000);
+        assert_eq!(merged.cue_outcomes, None, "counts belong to one session");
+        assert_eq!(merged.notes, "Ask about the fictional greenhouse rota.");
+    }
+
+    #[test]
+    fn a_later_part_numbers_its_speakers_after_the_earlier_ones() {
+        let mut first = ended(Some(both()), &[]);
+        first.state.transcript.push(Segment {
+            id: "a".into(),
+            at_ms: 1_000,
+            speaker: "Speaker 2".into(),
+            speaker_id: Some(1),
+            text: "The fictional rota is full.".into(),
+        });
+        first.state.speaker_names.insert(1, "Priya".into());
+        let earlier = first.keepable_meeting(false).unwrap();
+        let mut second = ended(Some(both()), &[]);
+        second.state.transcript.push(Segment {
+            id: "b".into(),
+            at_ms: 1_000,
+            speaker: "Speaker 1".into(),
+            speaker_id: Some(0),
+            text: "A new voice after the resume.".into(),
+        });
+        second.state.speaker_names.insert(0, "Sam".into());
+        let merged = merge(
+            &earlier,
+            second.own_part(false),
+            earlier.started_at_ms,
+            None,
+        );
+        let ids: Vec<_> = merged.transcript.iter().map(|l| l.speaker_id).collect();
+        assert_eq!(ids, vec![Some(1), Some(2)]);
+        assert_eq!(
+            merged.speaker_names.get(&1).map(String::as_str),
+            Some("Priya")
+        );
+        assert_eq!(
+            merged.speaker_names.get(&2).map(String::as_str),
+            Some("Sam")
+        );
+        // A clock that went backwards never puts the later part first.
+        assert_eq!(merged.gaps[0].until_ms, earlier.duration_ms);
+    }
+
+    #[test]
+    fn resuming_continues_the_ended_meeting_and_only_an_ended_one_with_content() {
+        let mut running = Engine::live();
+        running.start().unwrap();
+        assert!(running.resume_point(None, false).is_none(), "still running");
+        let empty = {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.end();
+            e
+        };
+        assert!(
+            empty.resume_point(None, false).is_none(),
+            "nothing to continue"
+        );
+
+        let mut previous = ended(None, &[("Speaker", "The fictional gate needs a latch.")]);
+        previous.set_meeting_title(Some("Fictional orchard planning".into()));
+        previous.state.transcription = Some(super::super::CloudTranscription {
+            provider: "Deepgram".into(),
+            stopped: Some("auth".into()),
+            dropped_audio: false,
+            reconnects: 0,
+            lost_ms: 0,
+            minutes_left: None,
+            audio_approved: false,
+        });
+        let resumed = previous.resume_point(None, false).unwrap();
+        assert_eq!(resumed.title.as_deref(), Some("Fictional orchard planning"));
+        assert_eq!(
+            resumed.reason.as_deref(),
+            Some("the transcription service refused the key.")
+        );
+        assert_eq!(resumed.kept_id, None);
+
+        let mut next = Engine::live();
+        next.start().unwrap();
+        next.continue_meeting(resumed);
+        assert_eq!(next.meeting_title(), Some("Fictional orchard planning"));
+        // The earlier lines are kept for the meeting, never put back in the
+        // transcript a cue model reads.
+        assert!(next.state.transcript.is_empty());
+        let so_far = next.meeting_so_far(false).unwrap();
+        assert_eq!(so_far.transcript.len(), 1);
+        assert_eq!(so_far.gaps.len(), 1);
+        assert!(next.keepable_meeting(false).is_none(), "still running");
+        next.state.transcript.push(Segment {
+            id: "after".into(),
+            at_ms: 1_000,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: "After the resume.".into(),
+        });
+        next.end();
+        let kept = next.keepable_meeting(false).unwrap();
+        let texts: Vec<_> = kept.transcript.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            vec!["The fictional gate needs a latch.", "After the resume."]
+        );
+        assert_eq!(next.end_prompt_counts(), Some((2, false)));
+        // A new session starts clean.
+        next.start().unwrap();
+        assert!(next.meeting_so_far(false).is_none());
+    }
+
+    #[test]
+    fn a_resumed_kept_meeting_continues_from_the_kept_copy_and_updates_it() {
+        let previous = ended(None, &[("Speaker", "The engine's copy.")]);
+        let mut saved = previous.keepable_meeting(false).unwrap();
+        saved.speaker_names.insert(3, "Renamed after saving".into());
+        let resumed = previous
+            .resume_point(
+                Some(("0123456789abcdef0123456789abcdef".into(), saved.clone())),
+                false,
+            )
+            .unwrap();
+        assert_eq!(resumed.earlier, saved);
+        let mut next = Engine::live();
+        next.start().unwrap();
+        next.continue_meeting(resumed);
+        assert_eq!(
+            next.resumed_kept(),
+            Some(("0123456789abcdef0123456789abcdef", false))
+        );
     }
 }

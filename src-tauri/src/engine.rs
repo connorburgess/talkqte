@@ -13,7 +13,7 @@ pub use evaluation::{
     ProcessorDisclosure, ProcessorSummary, Scope, SourceCapture, SourcePhase, SourceProblem,
     StartupState, StopTarget,
 };
-pub use history::{EndPrompt, EndPromptAction, EndPromptState};
+pub use history::{EndPrompt, EndPromptAction, EndPromptState, Resumed};
 pub use sources::{Declared, SessionSources, SourcesStatus, SYSTEM_AUDIO, THEM, YOU};
 
 const CUE_MS: u64 = 18_000;
@@ -803,6 +803,9 @@ pub struct Engine {
     lines_heard: u64,
     /// Why the session ended by itself, for the saved meeting.
     ended_automatically: Option<String>,
+    /// The earlier part of the meeting this session continues, if it was
+    /// resumed. Kept only for the saved meeting: never sent to a cue model.
+    resumed: Option<history::Resumed>,
 }
 
 impl Default for Engine {
@@ -897,6 +900,7 @@ impl Engine {
             dismissed_sources: vec![],
             lines_heard: 0,
             ended_automatically: None,
+            resumed: None,
             #[cfg(test)]
             last_dropped: None,
             cues_after_ms: None,
@@ -1161,6 +1165,7 @@ impl Engine {
         self.dismissed_sources.clear();
         self.lines_heard = 0;
         self.ended_automatically = None;
+        self.resumed = None;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.state.speaker_names.clear();

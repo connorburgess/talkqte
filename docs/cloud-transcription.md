@@ -282,6 +282,17 @@ apply to all of them. Closing the notebook window does not end a session.
 | The connection drops, closes, or a reply cannot be read                                                                                                                                                                                                            | The stream is replaced, as described under [reconnecting](#reconnecting). If it cannot be, the session ends with a fixed reason.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | The connection stops keeping up: no reply of any kind for 10 s while audio is going out (after one `Finalize` / commit at 5–6 s asking for one), one 100 ms frame taking more than 3 s to send, or more than 1 s of audio dropped for a full send queue within 5 s | The stream is closed (code `stalled`) and replaced, as described under [reconnecting](#reconnecting). If it cannot be, the session ends with "the connection stopped responding". Audio is sent at most a second at a time between reads, so replies and a close are not left unread while audio is backed up, and at most two seconds wait on the socket thread beyond the send queue: audio a slow connection cannot take backs up in the queue, where it is dropped and disclosed, never collected without limit. Any reply counts, including partial/interim results.                                                    |
 
+### Resuming a meeting
+
+When a session has ended, **Resume this meeting** in the notebook starts a new
+session to continue it. That is a new stream under a new approval and a new
+minute budget, exactly as **Start live session** gives: the key is read again
+before capture and the review is approved again. No audio from before the new
+approval is sent, and nothing from the earlier part is sent to the
+transcription provider again. The time between the two parts is not
+transcribed and is marked as a gap in the kept meeting
+([meeting history](meeting-history.md#keeping-a-meeting)).
+
 ### Reconnecting
 
 A stream that fails for a network reason (lost, closed, `stalled`, a server

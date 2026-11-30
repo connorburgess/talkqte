@@ -2104,11 +2104,62 @@ async fn start_live_session(
     start_live_session_now(app, application, false, title).await
 }
 
+/// Resume this meeting: a new live session that continues the meeting that
+/// just ended, into the same kept meeting, with a gap marker for the time in
+/// between. It starts exactly as a new session does: keys are read again
+/// before capture and the session's review is approved again.
+#[tauri::command]
+async fn resume_live_session(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Resume the meeting from the notebook.".into());
+    }
+    let session = {
+        let state = app.state::<AppState>();
+        let runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+        if runtime.engine.keepable_meeting(false).is_none() {
+            return Err("There is no ended meeting to resume.".into());
+        }
+        runtime.engine.history_session()
+    };
+    let kept = meeting_history_commands::kept_for_session(&app, session);
+    let include_application = kept.as_ref().is_some_and(|(_, include)| *include);
+    let kept = match kept {
+        Some((id, _)) => meeting_history_commands::kept_content(&app, id.clone())
+            .await
+            .map(|content| (id, content)),
+        None => None,
+    };
+    start_live_session_with(
+        app,
+        None,
+        false,
+        None,
+        Some(live_control::ResumeRequest {
+            kept,
+            include_application,
+        }),
+    )
+    .await
+}
+
 pub(crate) async fn start_live_session_now(
     app: tauri::AppHandle,
     application: Option<String>,
     auto_started: bool,
     title: Option<String>,
+) -> Result<(), String> {
+    start_live_session_with(app, application, auto_started, title, None).await
+}
+
+async fn start_live_session_with(
+    app: tauri::AppHandle,
+    application: Option<String>,
+    auto_started: bool,
+    title: Option<String>,
+    resume: Option<live_control::ResumeRequest>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let microphone = app.state::<microphone::Controller>();
@@ -2153,7 +2204,8 @@ pub(crate) async fn start_live_session_now(
                     runtime
                         .begin_live_start()?
                         .with_sources(sources)
-                        .with_meeting_title(explicit_title.clone()),
+                        .with_meeting_title(explicit_title.clone())
+                        .with_resume(resume.clone()),
                     use_system_audio,
                 ));
                 break;
@@ -2684,6 +2736,7 @@ pub fn run() {
             meeting_history_commands::set_after_session_keep,
             meeting_history_commands::keep_meeting_in_history,
             meeting_history_commands::update_kept_session_meeting,
+            meeting_history_commands::answer_recovery,
             meeting_history_commands::kept_meetings,
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,
@@ -2756,6 +2809,7 @@ pub fn run() {
             stop_granola_update_check,
             start_live_session,
             stop_live_session,
+            resume_live_session,
             microphone::microphone_snapshot,
             microphone::start_microphone,
             stop_microphone,
@@ -2831,6 +2885,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             application_audio_host::install(app.handle())?;
             call_prompt_commands::install(app.handle());
+            meeting_history_commands::install_recovery_writer(app.handle());
             camera_check_commands::install(app.handle());
             calendar_commands::install(app.handle());
             calendar_agenda_commands::install(app.handle());
