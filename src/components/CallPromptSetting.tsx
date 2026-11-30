@@ -74,18 +74,9 @@ export function CallPromptSetting() {
       <div>
         <h2 id="call-prompt-setting">When a call starts</h2>
         <p>
-          While TalkQTE is open, it notices when another app uses your
-          microphone or camera (on by default; turn it off here or from the
-          offer). It reads only local mic/camera-active metadata and the app’s
-          bundle identifier, never audio, video, or what is on screen, and that
-          stays on this Mac. Offer in the dock shows a 1-click Start button
-          without starting capture; Start automatically (off by default) begins
-          listening once a known call app or browser uses your microphone (never
-          on a camera-only preview screen), sending your mic and macOS system
-          audio to Deepgram and recent lines to Anthropic until Stop, showing
-          Listening · Stop in the dock. While a live session runs, TalkQTE also
-          offers a Call ended dock prompt if your call’s camera and mic go
-          inactive. App preferences save by bundle identifier only.
+          While TalkQTE is open, it notices when another app starts using your
+          microphone or camera. It reads only which app is using them, never
+          audio, video, or what is on screen, and that stays on this Mac.
         </p>
         {settings && (
           <>
@@ -93,6 +84,7 @@ export function CallPromptSetting() {
               <input
                 type="checkbox"
                 checked={settings.enabled}
+                aria-describedby="call-prompt-offer-help"
                 onChange={(event) =>
                   void change('set_call_prompt', {
                     enabled: event.target.checked,
@@ -101,10 +93,15 @@ export function CallPromptSetting() {
               />
               <span>Offer in the dock when a call seems to start</span>
             </label>
+            <p id="call-prompt-offer-help" className="small muted">
+              On by default. The offer shows a Start button; nothing is captured
+              until you press it.
+            </p>
             <label className="processing-option call-prompt-setting-option">
               <input
                 type="checkbox"
                 checked={settings.autoStart}
+                aria-describedby="call-prompt-auto-help"
                 onChange={(event) =>
                   void change('set_call_prompt', {
                     autoStart: event.target.checked,
@@ -113,8 +110,26 @@ export function CallPromptSetting() {
               />
               <span>Start automatically when a call begins</span>
             </label>
+            <p id="call-prompt-auto-help" className="small muted">
+              Off by default. When a known call app or browser uses your
+              microphone, TalkQTE starts listening and sends your mic and macOS
+              system audio to Deepgram and recent lines to Anthropic until you
+              press Stop.
+            </p>
           </>
         )}
+        <details className="settings-more">
+          <summary>More about call detection</summary>
+          <p>
+            TalkQTE reads only local microphone and camera activity and the
+            app’s bundle identifier. A camera-only preview screen never starts a
+            session. While starting automatically, the dock shows Listening ·
+            Stop. During a live session, TalkQTE also offers a Call ended prompt
+            if your call’s camera and microphone go inactive. Choosing Not for
+            an app saves only its bundle identifier. You can also turn the offer
+            off from the offer itself.
+          </p>
+        </details>
         {!!settings?.notFor.length && (
           <p className="small muted call-prompt-not-for">
             <span>Not offered for: {settings.notFor.join(', ')}.</span>

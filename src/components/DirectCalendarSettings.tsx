@@ -98,10 +98,9 @@ export function DirectCalendarSettings({
           Connected calendars
         </h2>
         <p className="dc-copy">
-          Connect Google Calendar or Microsoft Outlook directly in your browser
-          using read-only access—no Apple Calendar setup required. Add multiple
-          work or personal accounts (up to {status.limits.maxAccounts}) and
-          choose exactly which calendars appear on Notebook Home.
+          Sign in to Google Calendar or Microsoft Outlook in your browser with
+          read-only access. Add up to {status.limits.maxAccounts} work or
+          personal accounts and choose which calendars appear on Notebook Home.
         </p>
         <p className="dc-boundary-note">
           <strong>Read-only schedule metadata only.</strong> TalkQTE reads
@@ -124,9 +123,8 @@ export function DirectCalendarSettings({
                 sign-in in your browser…
               </p>
               <p>
-                Complete read-only approval in your system browser, or cancel
-                here at any time. OAuth tokens remain in TalkQTE’s native
-                keychain and never enter the interface.
+                Finish the read-only approval in your browser, or cancel here at
+                any time. Sign-in tokens stay in this Mac’s keychain.
               </p>
             </div>
             <button
@@ -189,8 +187,13 @@ export function DirectCalendarSettings({
                   <span className={chip.cls}>{chip.label}</span>
                 </div>
                 <p className="dc-provider-scope">
-                  {directProviderScopeSummary(provider)}
+                  Read-only. Never reads attendees or descriptions, and never
+                  changes your calendar.
                 </p>
+                <details className="settings-more dc-provider-permissions">
+                  <summary>Permissions requested</summary>
+                  <p>{directProviderScopeSummary(provider)}</p>
+                </details>
               </div>
 
               <div className="dc-provider-actions">
@@ -454,7 +457,7 @@ export function DirectCalendarSettings({
                         ? account.nextSyncAt != null
                           ? `Auto-sync on · next check at ${formatClockTime(account.nextSyncAt)}. Resets to off on app restart; never starts capture or AI processing.`
                           : 'Auto-sync on (every 5 minutes while TalkQTE is open). Resets to off on app restart; never starts capture or AI processing.'
-                        : 'Off by default and paused after restart while preserving your selected calendars. Manual Sync now honors provider retry delays.'}
+                        : 'Off by default, and turns off again when TalkQTE restarts. Your selected calendars are kept.'}
                     </p>
                   </div>
 
@@ -521,8 +524,8 @@ export function DirectCalendarSettings({
                         </p>
                       ) : (
                         <p className="dc-cal-hint">
-                          Changing selections saves locally without automatic
-                          network sync. Press Sync now to refresh events.
+                          Selections save on this Mac. Press Sync now to refresh
+                          events.
                         </p>
                       )}
                     </fieldset>
