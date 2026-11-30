@@ -149,6 +149,14 @@ export function ContextIntegrations({
               item.keyStoreKind != null &&
               item.keyStoreKind !== 'keychain' &&
               item.authKind === 'api_key';
+            // Why the continual-sync switch cannot be used, said at the switch.
+            const syncToggleReason = !providerActive
+              ? `Not available for ${item.displayName} in this version of TalkQTE.`
+              : !isConnected
+                ? `Connect ${item.displayName} first.`
+                : item.credentialVerified === false && !!onConnectFireflies
+                  ? `Reconnect ${item.displayName} first.`
+                  : '';
             const showFirefliesConnectForm =
               item.provider === 'fireflies' &&
               providerActive &&
@@ -439,47 +447,63 @@ export function ContextIntegrations({
                       </div>
                     )}
 
-                    <div className="ci-field">
-                      <label htmlFor={`${headingId}-ff-apikey`}>
-                        {savedUnverifiedRestart
-                          ? 'Or enter a replacement Fireflies API key'
-                          : 'Fireflies API key'}
-                      </label>
-                      <input
-                        id={`${headingId}-ff-apikey`}
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder="Paste your Fireflies API key"
-                        disabled={isBusy}
-                        value={ffApiKeyDraft}
-                        onChange={(event) =>
-                          setFfApiKeyDraft(event.target.value)
-                        }
-                      />
-                      <span className="ci-help">
-                        Saved in your macOS login Keychain once verified, and
-                        cleared from this field right away.
-                      </span>
-                    </div>
+                    {(() => {
+                      const keyEntry = (
+                        <>
+                          <div className="ci-field">
+                            <label htmlFor={`${headingId}-ff-apikey`}>
+                              {savedUnverifiedRestart
+                                ? 'Replacement Fireflies API key'
+                                : 'Fireflies API key'}
+                            </label>
+                            <input
+                              id={`${headingId}-ff-apikey`}
+                              type="password"
+                              autoComplete="off"
+                              spellCheck={false}
+                              placeholder="Paste your Fireflies API key"
+                              disabled={isBusy}
+                              value={ffApiKeyDraft}
+                              onChange={(event) =>
+                                setFfApiKeyDraft(event.target.value)
+                              }
+                            />
+                            <span className="ci-help">
+                              Saved in your macOS login Keychain once verified,
+                              and cleared from this field right away.
+                            </span>
+                          </div>
 
-                    <div className="ci-actions">
-                      <button
-                        type="submit"
-                        className={
-                          savedUnverifiedRestart
-                            ? 'secondary-button'
-                            : 'primary-button'
-                        }
-                        disabled={isBusy || !ffApiKeyDraft.trim()}
-                      >
-                        {isBusy
-                          ? 'Verifying…'
-                          : savedUnverifiedRestart
-                            ? 'Verify & save replacement key'
-                            : 'Verify & connect Fireflies'}
-                      </button>
-                    </div>
+                          <div className="ci-actions">
+                            <button
+                              type="submit"
+                              className={
+                                savedUnverifiedRestart
+                                  ? 'secondary-button'
+                                  : 'primary-button'
+                              }
+                              disabled={isBusy || !ffApiKeyDraft.trim()}
+                            >
+                              {isBusy
+                                ? 'Verifying…'
+                                : savedUnverifiedRestart
+                                  ? 'Verify & save replacement key'
+                                  : 'Verify & connect Fireflies'}
+                            </button>
+                          </div>
+                        </>
+                      );
+                      // With a saved key, reconnecting with it is the main
+                      // path; a different key is one step away.
+                      return savedUnverifiedRestart ? (
+                        <details className="settings-more ci-key-replace">
+                          <summary>Use a different key</summary>
+                          {keyEntry}
+                        </details>
+                      ) : (
+                        keyEntry
+                      );
+                    })()}
                   </form>
                 )}
 
@@ -619,9 +643,17 @@ export function ContextIntegrations({
                       Off by default. Periodically updates your local archive
                       only; never sends notes or transcripts to a cue model.
                     </span>
+                    {syncToggleReason && (
+                      <span id={`${switchId}-reason`} className="ci-help">
+                        {syncToggleReason}
+                      </span>
+                    )}
                   </div>
                   <input
                     id={switchId}
+                    aria-describedby={
+                      syncToggleReason ? `${switchId}-reason` : undefined
+                    }
                     type="checkbox"
                     role="switch"
                     className="ci-switch"

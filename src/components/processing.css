@@ -187,6 +187,16 @@
 .processing-message {
   color: var(--danger);
 }
+/* A stopped or unavailable cue connection reads like the transcription
+ * alert beside it: one error style in the live header. */
+.processing-panel p.processing-message.is-issue {
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--danger-surface);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .processing-dev {
   margin-top: var(--space-24);
   font-size: 14px;

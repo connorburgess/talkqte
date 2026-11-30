@@ -2406,6 +2406,9 @@ function Notebook() {
           )}
         </header>
         {(() => {
+          // The backend ends the session after transcription stops; until
+          // it finishes, the header must not still read as running.
+          const transcriptionEnded = live && !!state.transcription?.stopped;
           const unifiedLiveHeader =
             view === 'notebook' &&
             !showOnboarding &&
@@ -2492,9 +2495,11 @@ function Notebook() {
                                 : 'Preparing live session'
                               : finishing
                                 ? 'Finishing live session'
-                                : state.cuesPaused
-                                  ? 'Cues paused · session continues'
-                                  : 'Live session in progress'}
+                                : transcriptionEnded
+                                  ? 'Live session ended'
+                                  : state.cuesPaused
+                                    ? 'Cues paused · session continues'
+                                    : 'Live session in progress'}
                           </h1>
                           {(live || simulated) && !preparing && (
                             <span className="session-clock">
@@ -2510,16 +2515,18 @@ function Notebook() {
                                 microphoneNotCapturing(microphone.state)
                                 ? 'Ending live session. See Cue processing above.'
                                 : 'Releasing microphone and finishing transcription…'
-                              : state.cuesPaused
-                                ? sourceApp
-                                  ? 'App audio and transcript continue. Stop live session when done.'
-                                  : 'Microphone and transcript continue. Stop live session when done.'
-                                : sourceApp
-                                  ? `Audio from ${sourceApp} · audio not recorded`
-                                  : bothSources(state.sources) &&
-                                      !state.sources?.applicationEnded
-                                    ? 'Your microphone and system audio · audio not recorded'
-                                    : 'Your microphone · audio not recorded'}
+                              : transcriptionEnded
+                                ? 'Transcription stopped; see the message below.'
+                                : state.cuesPaused
+                                  ? sourceApp
+                                    ? 'App audio and transcript continue. Stop live session when done.'
+                                    : 'Microphone and transcript continue. Stop live session when done.'
+                                  : sourceApp
+                                    ? `Audio from ${sourceApp} · audio not recorded`
+                                    : bothSources(state.sources) &&
+                                        !state.sources?.applicationEnded
+                                      ? 'Your microphone and system audio · audio not recorded'
+                                      : 'Your microphone · audio not recorded'}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -2545,7 +2552,7 @@ function Notebook() {
                             Schedule glance
                           </button>
                         )}
-                        {!capture.state?.processor && (
+                        {!capture.state?.processor && !transcriptionEnded && (
                           <button
                             className="secondary-button"
                             disabled={busy}
