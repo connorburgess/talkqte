@@ -670,3 +670,12 @@
   font-size: 13px;
   color: var(--muted);
 }
+/* Where a resumed meeting was not transcribed: said in words, set apart. */
+.transcript-gap {
+  margin: var(--space-8) 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--band);
+  border-radius: var(--radius-control);
+}
