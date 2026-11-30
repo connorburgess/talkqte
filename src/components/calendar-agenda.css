@@ -127,6 +127,83 @@
   min-width: 0;
 }
 
+.calendar-agenda-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Pre-call CalendarPrompt dock title wrapping so start timing is never clipped. */
+.call-prompt.calendar-prompt .calendar-prompt-head {
+  align-items: flex-start;
+}
+
+.call-prompt.calendar-prompt .calendar-prompt-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.24;
+}
+
+.call-prompt.calendar-prompt.is-large .calendar-prompt-title {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* Compact collapsible Calendar privacy disclosure. */
+.calendar-privacy-disclosure {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.calendar-privacy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.calendar-privacy-toggle:hover {
+  color: var(--ink);
+}
+
+.calendar-privacy-toggle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.calendar-privacy-body {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  max-width: 68ch;
+}
+
+.calendar-privacy-body[hidden] {
+  display: none;
+}
+
 .calendar-freshness {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -734,6 +811,17 @@
 }
 
 @media (pointer: coarse), (max-width: 520px) {
+  .calendar-agenda-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .calendar-agenda-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .calendar-freshness {
+    flex: 1 1 auto;
+  }
   .calendar-nav-btn {
     min-width: 44px;
     min-height: 44px;
@@ -743,8 +831,19 @@
   .text-button.calendar-settings-link,
   .calendar-allday-chip,
   .calendar-event-row,
-  .secondary-button.live-glance-btn {
+  .secondary-button.live-glance-btn,
+  .calendar-privacy-toggle {
     min-height: 44px;
+  }
+  .calendar-agenda-alert .calendar-compact-btn,
+  .calendar-stale-bar .calendar-compact-btn {
+    width: 100%;
+  }
+  .calendar-empty-actions {
+    width: 100%;
+  }
+  .calendar-empty-actions .calendar-compact-btn {
+    flex: 1 1 140px;
   }
   .live-header-primary .session-strip.is-unified .session-actions {
     width: 100%;
