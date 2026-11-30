@@ -47,6 +47,7 @@ import { MicrophoneControl } from './components/MicrophoneControl';
 import { CameraCheck } from './components/CameraCheck';
 import { ContextNotes } from './components/ContextNotes';
 import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
+import { PermissionCheck } from './components/PermissionCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { KeepInHistory } from './components/KeepInHistory';
 import { MeetingHistory } from './components/MeetingHistory';
@@ -4224,6 +4225,7 @@ function Notebook() {
                 onPreferencesChange={refreshLiveStatus}
                 onKeysChanged={refreshLiveStatus}
               />
+              <PermissionCheck key={`permissions-${settingsEpoch}`} />
               <section className="setting">
                 <div>
                   <h2 id="live-transcription" tabIndex={-1}>

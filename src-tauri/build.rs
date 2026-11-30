@@ -115,6 +115,7 @@ fn main() {
             "set_provider_key",
             "test_provider_key",
             "remove_provider_key",
+            "check_permissions",
             "cue_usage",
             "transcription_provider",
             "set_transcription_provider",
