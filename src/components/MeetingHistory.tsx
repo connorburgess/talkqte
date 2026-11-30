@@ -867,6 +867,26 @@ export function MeetingHistory({
         <SavedMeetingNotes
           key={selected.id}
           meeting={selected}
+          canCite={(time) =>
+            selected.transcript.some((line) => clockTime(line.atMs) === time)
+          }
+          onCite={(time) => {
+            const index = selected.transcript.findIndex(
+              (line) => clockTime(line.atMs) === time,
+            );
+            if (index < 0) return;
+            setShowEchoes(true);
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const line =
+                  document.getElementById(
+                    `saved-transcript-${selected.id}-${selected.revision}-saved-line-${index}`,
+                  ) ?? document.getElementById('saved-meeting-transcript');
+                line?.scrollIntoView({ block: 'center' });
+                line?.focus({ preventScroll: true });
+              }),
+            );
+          }}
           sourceGeneration={openRequestRef.current}
           isCurrentSource={(generation) =>
             generation === openRequestRef.current

@@ -51,7 +51,9 @@ test('save, reopen and revert preserve original notes and transcript with explic
   expect(after.transcript).toEqual(before.transcript);
   expect(after.revision).toBe(before.revision + 1);
   await section(page).getByText('Original kept notes', { exact: true }).click();
-  await expect(section(page).locator('details pre')).toHaveText(original);
+  await expect(
+    section(page).locator('details .notes-markdown'),
+  ).toHaveAttribute('data-markdown', original);
   await page
     .getByRole('button', { name: 'Back to meetings', exact: true })
     .click();
@@ -76,7 +78,9 @@ test('save, reopen and revert preserve original notes and transcript with explic
   await expect(section(page).getByText('Showing your local edit.')).toHaveCount(
     0,
   );
-  await expect(section(page).locator(':scope > pre')).toHaveText(original);
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute('data-markdown', original);
   expect(
     (await page.evaluate(() => window.historyTest.meetings()[0]))
       .meetingNotesEdit,
@@ -166,7 +170,9 @@ test('navigation during held save cannot display its result in another meeting',
     .click();
   await page.getByRole('button', { name: /^Orchard review/ }).click();
   await page.evaluate(() => window.historyTest.releaseEdit());
-  await expect(section(page).locator(':scope > pre')).toHaveText(original);
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute('data-markdown', original);
   await expect(
     page.getByText('Meeting notes saved locally.', { exact: true }),
   ).toHaveCount(0);
@@ -266,7 +272,9 @@ test('narrow editor, cancel and original disclosure remain accessible without ov
       exact: true,
     }),
   ).toBeFocused();
-  await expect(section(page).locator(':scope > pre')).toHaveText(original);
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute('data-markdown', original);
 });
 
 async function renameOpenMeeting(page: Page, title: string) {
@@ -299,9 +307,9 @@ test('rename preserves a dirty draft and requires explicit latest-revision recon
   await section(page)
     .getByRole('button', { name: 'Save edit', exact: true })
     .click();
-  await expect(section(page).locator(':scope > pre')).toHaveText(
-    'Keep this unsaved correction.',
-  );
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute('data-markdown', 'Keep this unsaved correction.');
   const saved = (await page.evaluate(() => window.historyTest.meetings())).find(
     (m) => m.title === 'Garden renamed while editing',
   )!;
@@ -339,7 +347,9 @@ test('archive after failed save preserves draft and error until explicit reconci
   await page
     .getByRole('button', { name: 'Use saved notes and close editor' })
     .click();
-  await expect(section(page).locator(':scope > pre')).toHaveText(original);
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute('data-markdown', original);
   await expect(
     page.getByRole('textbox', { name: 'Edit saved meeting notes' }),
   ).toHaveCount(0);
@@ -369,10 +379,16 @@ test('committed edit with held response and faster rename refetches full notes w
   await expect(
     page
       .getByRole('group', { name: 'Reconcile changed meeting' })
-      .locator('pre'),
-  ).toHaveText('This correction committed before rename.');
+      .locator('.notes-markdown'),
+  ).toHaveAttribute(
+    'data-markdown',
+    'This correction committed before rename.',
+  );
   await page.evaluate(() => window.historyTest.releaseEdit());
-  await expect(section(page).locator(':scope > pre')).toHaveText(
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute(
+    'data-markdown',
     'This correction committed before rename.',
   );
   await expect(
@@ -425,9 +441,9 @@ for (const action of ['rename-after-error', 'archive-while-dirty'] as const) {
     await section(page)
       .getByRole('button', { name: 'Save edit', exact: true })
       .click();
-    await expect(section(page).locator(':scope > pre')).toHaveText(
-      'Draft survives metadata changes.',
-    );
+    await expect(
+      section(page).locator(':scope > .notes-markdown'),
+    ).toHaveAttribute('data-markdown', 'Draft survives metadata changes.');
   });
 }
 
@@ -477,7 +493,10 @@ for (const destination of ['other', 'same', 'deleted'] as const) {
           exact: true,
         }),
       ).toBeVisible();
-      await expect(section(page).locator(':scope > pre')).toHaveText(
+      await expect(
+        section(page).locator(':scope > .notes-markdown'),
+      ).toHaveAttribute(
+        'data-markdown',
         destination === 'same'
           ? 'Committed correction before delayed full read.'
           : original,
@@ -516,7 +535,9 @@ for (const action of ['rename', 'archive'] as const) {
     await expect(
       page.getByRole('heading', { name: 'Orchard review', exact: true }),
     ).toBeVisible();
-    await expect(section(page).locator(':scope > pre')).toHaveText(original);
+    await expect(
+      section(page).locator(':scope > .notes-markdown'),
+    ).toHaveAttribute('data-markdown', original);
   });
 }
 
@@ -583,9 +604,9 @@ for (const held of ['write', 'full-read'] as const) {
       ).toBeDisabled();
       await expect(editor).toBeDisabled();
       await page.evaluate(() => window.historyTest.releaseEdit());
-      await expect(section(page).locator(':scope > pre')).toHaveText(
-        'New explicitly reconciled draft.',
-      );
+      await expect(
+        section(page).locator(':scope > .notes-markdown'),
+      ).toHaveAttribute('data-markdown', 'New explicitly reconciled draft.');
     } else {
       await page.evaluate(() => window.historyTest.releaseEdit());
       await expect(editor).toBeEnabled();
@@ -624,7 +645,7 @@ test('direct saved meeting event mounts an openable editor from Notebook', async
   await section(page)
     .getByRole('button', { name: 'Save edit', exact: true })
     .click();
-  await expect(section(page).locator(':scope > pre')).toHaveText(
-    'Direct-open draft remains usable.',
-  );
+  await expect(
+    section(page).locator(':scope > .notes-markdown'),
+  ).toHaveAttribute('data-markdown', 'Direct-open draft remains usable.');
 });
