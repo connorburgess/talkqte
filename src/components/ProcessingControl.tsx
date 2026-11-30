@@ -178,6 +178,7 @@ export function ProcessingControl({
   status,
   transcriptionProvider,
   unified = false,
+  hasCue = false,
 }: {
   status?: {
     snapshot: ProcessingSnapshot | null;
@@ -187,6 +188,8 @@ export function ProcessingControl({
   transcriptionProvider?: string;
   /** Composed inside the unified Notebook live session header. */
   unified?: boolean;
+  /** Whether a live cue card is currently shown in the Notebook. */
+  hasCue?: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<ProcessingSnapshot | null>(null);
   const current = useRef<ProcessingSnapshot | null>(null);
@@ -505,8 +508,21 @@ export function ProcessingControl({
     !status.failed &&
     !showDevGroup &&
     !sourceOperation &&
-    !canReview &&
+    (!canReview || canUpdateNotes) &&
     (active || paused || (!snapshot?.processor && !!snapshot));
+  const compactOwnKeyDetails = unifiedQuiet && !!approved;
+  const providerSummaryLabel = snapshot?.processor
+    ? isOwnKeyProcessor(snapshot.processor.id)
+      ? ownKeyAccountName(snapshot.processor.name).name
+      : snapshot.processor.name
+    : '';
+  const transcriptionServiceName =
+    transcriptionProvider ??
+    (snapshot?.processor?.audioDestination?.startsWith('ElevenLabs')
+      ? 'ElevenLabs'
+      : snapshot?.processor?.audioDestination?.startsWith('Deepgram')
+        ? 'Deepgram'
+        : 'the transcription service');
 
   return (
     <section
@@ -588,12 +604,17 @@ export function ProcessingControl({
               : 'Live startup status is unavailable. You can still request Stop capture.'}
         </p>
       )}
-      {snapshot?.processor && (
-        <p>
-          <strong>{snapshot.processor.name}</strong> · {location}
-        </p>
-      )}
-      {!snapshot?.processor && snapshot && (
+      {snapshot?.processor &&
+        (compactOwnKeyDetails ? (
+          <p className="processing-provider-summary">
+            <strong>{providerSummaryLabel}</strong>
+          </p>
+        ) : (
+          <p>
+            <strong>{snapshot.processor.name}</strong> · {location}
+          </p>
+        ))}
+      {!snapshot?.processor && snapshot && !snapshot.issue && (
         <p>No model cues: this build has no model connection.</p>
       )}
       {status?.failed && (
@@ -630,12 +651,17 @@ export function ProcessingControl({
                   : 'Sending recent lines to the model…'}
         </p>
       )}
-      {active && snapshot?.lastDecision === 'quiet' && (
+      {active && snapshot?.lastDecision === 'quiet' && !hasCue && (
         <p className="processing-muted">No cue needed for the latest lines.</p>
       )}
       {approved && (
         <details className="processing-approved">
           <summary>Approved sources for this session</summary>
+          {compactOwnKeyDetails && snapshot?.processor && (
+            <p>
+              <strong>{snapshot.processor.name}</strong> · {location}
+            </p>
+          )}
           <p>{conversationLabel(approved)}</p>
           {approved.notes.length ? (
             <ul>
@@ -653,6 +679,21 @@ export function ProcessingControl({
             </ul>
           ) : (
             <p>No prior notes approved.</p>
+          )}
+          {compactOwnKeyDetails &&
+            isOwnKeyProcessor(snapshot?.processor?.id) && (
+              <p className="processing-muted" id="own-key-pause-help">
+                Pause cues stops cue requests only: the session&apos;s audio
+                still goes to {transcriptionServiceName} and is billed to your
+                account. Turn off processing or Stop ends that.
+              </p>
+            )}
+          {compactOwnKeyDetails && (
+            <p className="processing-muted">
+              Pause and Turn off processing leave the microphone on until Stop.
+              {status &&
+                ' Use Stop live session above to release the microphone.'}
+            </p>
           )}
         </details>
       )}
@@ -732,20 +773,16 @@ export function ProcessingControl({
           </button>
         )}
       </div>
-      {approved && isOwnKeyProcessor(snapshot?.processor?.id) && (
-        <p className="processing-muted" id="own-key-pause-help">
-          Pause cues stops cue requests only: the session&apos;s audio still
-          goes to{' '}
-          {transcriptionProvider ??
-            (snapshot?.processor?.audioDestination?.startsWith('ElevenLabs')
-              ? 'ElevenLabs'
-              : snapshot?.processor?.audioDestination?.startsWith('Deepgram')
-                ? 'Deepgram'
-                : 'the transcription service')}{' '}
-          and is billed to your account. Turn off processing or Stop ends that.
-        </p>
-      )}
-      {approved && (
+      {approved &&
+        !compactOwnKeyDetails &&
+        isOwnKeyProcessor(snapshot?.processor?.id) && (
+          <p className="processing-muted" id="own-key-pause-help">
+            Pause cues stops cue requests only: the session&apos;s audio still
+            goes to {transcriptionServiceName} and is billed to your account.
+            Turn off processing or Stop ends that.
+          </p>
+        )}
+      {approved && !compactOwnKeyDetails && (
         <p className="processing-muted">
           Pause and Turn off processing leave the microphone on until Stop.
           {status && ' Use Stop live session above to release the microphone.'}
