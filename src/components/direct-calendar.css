@@ -138,17 +138,7 @@
   color: var(--muted);
 }
 
-/* A provider this version cannot sign in to yet: a quiet, settled control
-   rather than a faded primary button that looks broken. */
-.dc-provider-actions .dc-connect-unavailable:disabled {
-  opacity: 1;
-  cursor: default;
-  border-color: var(--line);
-  background: var(--band);
-  color: var(--muted);
-}
-
-/* The working alternative while direct sign-in is unavailable. Uniform
+/* The working alternative when no calendar sign-in is available. Uniform
    all-round border, like every other note in this section. */
 .dc-alternative {
   display: flex;

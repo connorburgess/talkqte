@@ -38,7 +38,17 @@ async function openCaptureSettings(page: Page) {
     .click();
 }
 
-test('shows unconfigured Google and Microsoft sign-in as plainly unavailable, pointing macOS to Apple Calendar', async ({
+function directSection(page: Page) {
+  return page.getByRole('region', { name: 'Connected calendars' });
+}
+
+function providerCard(page: Page, provider: 'google' | 'microsoft') {
+  return directSection(page).locator(
+    `article[data-direct-provider="${provider}"]`,
+  );
+}
+
+test('with no calendar client ID, Settings shows one plain line and no provider cards', async ({
   page,
 }) => {
   for (const query of [
@@ -49,57 +59,28 @@ test('shows unconfigured Google and Microsoft sign-in as plainly unavailable, po
     await openDirectApp(page, query);
     await openCaptureSettings(page);
 
-    const directSection = page.getByRole('region', {
-      name: 'Connected calendars',
-    });
-    await expect(directSection).toBeVisible();
-    await expect(directSection).toContainText(
-      'Connecting a calendar never starts audio capture or shares calendar data with AI cue models.',
+    const section = directSection(page);
+    await expect(section).toBeVisible();
+    await expect(section.locator('article[data-direct-provider]')).toHaveCount(
+      0,
     );
-    await expect(directSection).toContainText(
-      'Read-only schedule metadata only.',
+    await expect(
+      section.getByRole('button', { name: /^Connect / }),
+    ).toHaveCount(0);
+    await expect(section).not.toContainText('Not available yet');
+    await expect(section).not.toContainText(/\bbuild\b/i);
+    const line = section.getByRole('note');
+    await expect(line).toContainText(
+      'Calendar sign-in isn’t available in this version of TalkQTE yet.',
     );
-    // No build jargon for an ordinary person.
-    await expect(directSection).not.toContainText(/configured/i);
-    await expect(directSection).not.toContainText(/\bbuild\b/i);
-
-    for (const [provider, name] of [
-      ['google', 'Google Calendar'],
-      ['microsoft', 'Microsoft Outlook'],
-    ] as const) {
-      const card = directSection.locator(
-        `article[data-direct-provider="${provider}"]`,
-      );
-      await expect(card.locator('.dc-chip')).toHaveText('Not available yet');
-      await expect(card).toContainText(
-        `Signing in to ${name} isn’t available in this version of TalkQTE yet.`,
-      );
-      await expect(card).toContainText('Read-only.');
-      await expect(card).not.toContainText('Cloud Console');
-      const connect = card.getByRole('button', { name: `Connect ${name}` });
-      await expect(connect).toBeDisabled();
-      await expect(connect).toHaveAccessibleDescription(
-        `Signing in to ${name} isn’t available in this version of TalkQTE yet.`,
-      );
-      // A settled, quiet control rather than a faded primary button.
-      await expect(connect).toHaveClass(/secondary-button/);
-      await expect(connect).not.toHaveClass(/primary-button/);
-      await expect(connect).toHaveCSS('opacity', '1');
-      await expect(connect).toHaveCSS('cursor', 'default');
-    }
-
-    const alternative = directSection.getByRole('note');
     if (windows) {
-      await expect(alternative).toHaveCount(0);
-      await expect(directSection).not.toContainText('macOS Calendar');
+      await expect(line).not.toContainText('macOS Calendar');
+      await expect(line.getByRole('button')).toHaveCount(0);
     } else {
-      await expect(alternative).toContainText(
-        'You can still see upcoming meetings.',
-      );
-      await expect(alternative).toContainText(
+      await expect(line).toContainText(
         'Use macOS Calendar for upcoming meetings',
       );
-      await alternative
+      await line
         .getByRole('button', { name: 'Go to the macOS Calendar option' })
         .click();
       await expect(
@@ -112,26 +93,106 @@ test('shows unconfigured Google and Microsoft sign-in as plainly unavailable, po
   }
 });
 
-test('a configured provider keeps its primary Connect button and no unavailable note', async ({
+test('with only Google configured, Outlook is hidden everywhere it would be offered', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=readyEmpty&dcConfigured=google');
+  const agendaOptIn = page.getByRole('region', {
+    name: 'Apple Calendar agenda',
+  });
+  await expect(agendaOptIn).toContainText(
+    'Connect Google Calendar directly, or see upcoming Apple Calendar meetings',
+  );
+  await expect(agendaOptIn).not.toContainText(/Outlook|Microsoft/);
+
+  await openCaptureSettings(page);
+  const section = directSection(page);
+  await expect(section).toContainText(
+    'Sign in to Google Calendar in your browser with read-only access.',
+  );
+  await expect(section).toContainText('Read-only schedule metadata only.');
+  await expect(section).not.toContainText(/Outlook|Microsoft/);
+  await expect(section.locator('article[data-direct-provider]')).toHaveCount(1);
+  await expect(providerCard(page, 'microsoft')).toHaveCount(0);
+  const connect = providerCard(page, 'google').getByRole('button', {
+    name: 'Connect Google Calendar',
+  });
+  await expect(connect).toBeEnabled();
+  await expect(connect).toHaveClass(/primary-button/);
+  await expect(section.getByRole('note')).toHaveCount(0);
+  await expect(
+    page.getByText(
+      'For direct Google Calendar accounts, use Connected calendars above.',
+    ),
+  ).toBeAttached();
+  expect(await axeViolations(page)).toEqual([]);
+
+  // Windows (no Apple Calendar): the Notebook Home prompt names Google only.
+  await openDirectApp(
+    page,
+    'dcMode=readyEmpty&dcConfigured=google&platform=windows',
+  );
+  const optIn = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(optIn).toContainText(
+    'Connect Google Calendar directly to see upcoming meetings before you start.',
+  );
+  await expect(optIn).not.toContainText(/Outlook|Microsoft/);
+});
+
+test('with both configured, both provider cards are offered as before', async ({
   page,
 }) => {
   await openDirectApp(page, 'dcMode=readyEmpty');
+  await expect(
+    page.getByRole('region', { name: 'Apple Calendar agenda' }),
+  ).toContainText('Connect Google Calendar or Microsoft Outlook directly');
   await openCaptureSettings(page);
-  const directSection = page.getByRole('region', {
-    name: 'Connected calendars',
-  });
+  const section = directSection(page);
+  await expect(section).toContainText(
+    'Sign in to Google Calendar or Microsoft Outlook in your browser',
+  );
   for (const name of ['Google Calendar', 'Microsoft Outlook']) {
-    const connect = directSection.getByRole('button', {
-      name: `Connect ${name}`,
-    });
+    const connect = section.getByRole('button', { name: `Connect ${name}` });
     await expect(connect).toBeEnabled();
     await expect(connect).toHaveClass(/primary-button/);
   }
-  await expect(directSection.locator('.dc-chip').first()).toHaveText(
+  await expect(section.locator('.dc-chip').first()).toHaveText(
     'Ready to connect',
   );
-  await expect(directSection.getByRole('note')).toHaveCount(0);
-  await expect(directSection).not.toContainText('isn’t available');
+  await expect(section.getByRole('note')).toHaveCount(0);
+});
+
+test('a stored Outlook account stays listed and removable when Outlook is hidden', async ({
+  page,
+}) => {
+  await openDirectApp(
+    page,
+    'dcMode=connected&dcConfigured=google&dcAccountState=reconnectRequired',
+  );
+  await openCaptureSettings(page);
+  const section = directSection(page);
+  await expect(providerCard(page, 'microsoft')).toHaveCount(0);
+  const outlook = section.locator('article[data-account-provider="microsoft"]');
+  await expect(outlook).toHaveCount(1);
+  await expect(outlook).toContainText(
+    'Signing in to Microsoft Outlook again isn’t available in this version of TalkQTE.',
+  );
+  await expect(
+    outlook.getByRole('button', { name: 'Reconnect Microsoft Outlook' }),
+  ).toHaveCount(0);
+  // The Google account, whose provider is configured, can still reconnect.
+  await expect(
+    section
+      .locator('article[data-account-provider="google"]')
+      .first()
+      .getByRole('button', { name: 'Reconnect Google Calendar' }),
+  ).toBeEnabled();
+
+  await outlook.getByRole('button', { name: 'Disconnect…' }).click();
+  await outlook.getByRole('button', { name: 'Disconnect account' }).click();
+  await expect(
+    section.locator('article[data-account-provider="microsoft"]'),
+  ).toHaveCount(0);
 });
 
 test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts, explicit calendar selection with 10-calendar cap, and merged Notebook Home preparation with zero capture/model sharing', async ({

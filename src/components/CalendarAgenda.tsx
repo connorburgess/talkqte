@@ -33,6 +33,8 @@ import {
   type CalendarAgendaSnapshot,
 } from '../lib/calendarAgenda';
 import {
+  configuredDirectProviders,
+  connectableProvidersPhrase,
   formatDirectProviderName,
   formatDirectProviderShort,
   mergeAgendaEvents,
@@ -143,9 +145,10 @@ export function CalendarAgenda({
 }) {
   const fallbackToday = localTodayIso();
   const hasDirectAccounts = (directStatus?.accounts.length ?? 0) > 0;
-  const hasConfiguredDirect =
-    directBackendRegistered &&
-    !!directStatus?.providers.some((p) => p.configured);
+  const connectable = connectableProvidersPhrase(
+    configuredDirectProviders(directStatus, directBackendRegistered),
+  );
+  const hasConfiguredDirect = connectable !== '';
   const appleAvailable = !!snapshot && snapshot.permission !== 'unavailable';
   const appleEnabled = appleAvailable && snapshot.agendaEnabled;
 
@@ -221,9 +224,8 @@ export function CalendarAgenda({
               className="calendar-optin-icon"
             />
             <span>
-              <strong>Calendar agenda is off.</strong> Connect Google Calendar
-              or Microsoft Outlook directly to see upcoming meetings before you
-              start.
+              <strong>Calendar agenda is off.</strong> Connect {connectable}{' '}
+              directly to see upcoming meetings before you start.
             </span>
           </div>
           <div className="calendar-optin-actions">
@@ -253,7 +255,7 @@ export function CalendarAgenda({
           <span>
             <strong>Calendar agenda is off.</strong>{' '}
             {hasConfiguredDirect
-              ? 'Connect Google Calendar or Microsoft Outlook directly, or see upcoming Apple Calendar meetings (local Mac cache) before you start.'
+              ? `Connect ${connectable} directly, or see upcoming Apple Calendar meetings (local Mac cache) before you start.`
               : 'See upcoming Apple Calendar meetings (local Mac cache) before you start.'}
           </span>
         </div>

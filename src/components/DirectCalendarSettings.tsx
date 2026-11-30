@@ -3,10 +3,11 @@ import { RefreshCw } from 'lucide-react';
 import { formatClockTime } from '../lib/calendarAgenda';
 import { notMacos, usePlatform } from '../lib/platform';
 import {
+  configuredDirectProviders,
+  connectableProvidersPhrase,
   describeDirectAccountState,
   directProviderScopeSummary,
   formatDirectProviderName,
-  isProviderConfigured,
   selectedCalendarCount,
   type DirectCalendarAccount,
   type DirectCalendarProvider,
@@ -74,10 +75,10 @@ export function DirectCalendarSettings({
   const platform = usePlatform();
 
   const atAccountCap = status.accounts.length >= status.limits.maxAccounts;
-  const providers: DirectCalendarProvider[] = ['google', 'microsoft'];
-  const unavailable = providers.filter(
-    (provider) => !backendRegistered || !isProviderConfigured(status, provider),
-  );
+  // Only providers this build can sign in to are offered; one without a
+  // client ID is hidden. Accounts already stored stay listed below.
+  const providers = configuredDirectProviders(status, backendRegistered);
+  const anyConfigured = providers.length > 0;
 
   const toggleCalendar = (
     account: DirectCalendarAccount,
@@ -113,18 +114,44 @@ export function DirectCalendarSettings({
         <h2 id="direct-calendars-heading" tabIndex={-1}>
           Connected calendars
         </h2>
-        <p className="dc-copy">
-          Sign in to Google Calendar or Microsoft Outlook in your browser with
-          read-only access. Add up to {status.limits.maxAccounts} work or
-          personal accounts and choose which calendars appear on Notebook Home.
-        </p>
-        <p className="dc-boundary-note">
-          <strong>Read-only schedule metadata only.</strong> TalkQTE reads
-          upcoming titles, times, and recognized meeting links across a{' '}
-          {status.limits.windowDays}-day window—never attendees or descriptions.
-          Connecting a calendar never starts audio capture or shares calendar
-          data with AI cue models.
-        </p>
+        {anyConfigured ? (
+          <p className="dc-copy">
+            Sign in to {connectableProvidersPhrase(providers)} in your browser
+            with read-only access. Add up to {status.limits.maxAccounts} work or
+            personal accounts and choose which calendars appear on Notebook
+            Home.
+          </p>
+        ) : notMacos(platform) ? (
+          <p className="dc-copy dc-unavailable-line" role="note">
+            Calendar sign-in isn’t available in this version of TalkQTE yet.
+          </p>
+        ) : (
+          <div className="dc-alternative" role="note">
+            <p>
+              Calendar sign-in isn’t available in this version of TalkQTE yet.
+              To see upcoming meetings, turn on “Use macOS Calendar for upcoming
+              meetings” below. It reads Apple Calendar on this Mac, which can
+              include Google and Outlook calendars you have added there, and
+              nothing is uploaded.
+            </p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={showMacCalendarOption}
+            >
+              Go to the macOS Calendar option
+            </button>
+          </div>
+        )}
+        {(anyConfigured || status.accounts.length > 0) && (
+          <p className="dc-boundary-note">
+            <strong>Read-only schedule metadata only.</strong> TalkQTE reads
+            upcoming titles, times, and recognized meeting links across a{' '}
+            {status.limits.windowDays}-day window—never attendees or
+            descriptions. Connecting a calendar never starts audio capture or
+            shares calendar data with AI cue models.
+          </p>
+        )}
       </div>
 
       {status.connecting && (
@@ -160,26 +187,22 @@ export function DirectCalendarSettings({
         </div>
       )}
 
-      <div className="dc-provider-grid" aria-label="Direct calendar providers">
-        {providers.map((provider) => {
-          const name = formatDirectProviderName(provider);
-          const configured =
-            backendRegistered && isProviderConfigured(status, provider);
-          const providerAccounts = status.accounts.filter(
-            (account) => account.provider === provider,
-          );
-          const isThisConnecting =
-            status.connecting && status.connectingProvider === provider;
-          const connectDisabled =
-            !configured || status.connecting || atAccountCap;
+      {anyConfigured && (
+        <div
+          className="dc-provider-grid"
+          aria-label="Direct calendar providers"
+        >
+          {providers.map((provider) => {
+            const name = formatDirectProviderName(provider);
+            const providerAccounts = status.accounts.filter(
+              (account) => account.provider === provider,
+            );
+            const isThisConnecting =
+              status.connecting && status.connectingProvider === provider;
+            const connectDisabled = status.connecting || atAccountCap;
 
-          const chip = isThisConnecting
-            ? { label: 'Waiting for browser', cls: 'dc-chip dc-chip-amber' }
-            : !configured
-              ? {
-                  label: 'Not available yet',
-                  cls: 'dc-chip dc-chip-band',
-                }
+            const chip = isThisConnecting
+              ? { label: 'Waiting for browser', cls: 'dc-chip dc-chip-amber' }
               : providerAccounts.length > 0
                 ? {
                     label: `${providerAccounts.length} ${providerAccounts.length === 1 ? 'account' : 'accounts'}`,
@@ -187,88 +210,57 @@ export function DirectCalendarSettings({
                   }
                 : { label: 'Ready to connect', cls: 'dc-chip dc-chip-band' };
 
-          return (
-            <article
-              key={provider}
-              className="dc-provider-card"
-              data-direct-provider={provider}
-              aria-label={name}
-            >
-              <div className="dc-provider-top">
-                <div className="dc-provider-title-row">
-                  <div className="dc-provider-brand">
-                    <ProviderMark provider={provider} />
-                    <h3>{name}</h3>
+            return (
+              <article
+                key={provider}
+                className="dc-provider-card"
+                data-direct-provider={provider}
+                aria-label={name}
+              >
+                <div className="dc-provider-top">
+                  <div className="dc-provider-title-row">
+                    <div className="dc-provider-brand">
+                      <ProviderMark provider={provider} />
+                      <h3>{name}</h3>
+                    </div>
+                    <span className={chip.cls}>{chip.label}</span>
                   </div>
-                  <span className={chip.cls}>{chip.label}</span>
+                  <p className="dc-provider-scope">
+                    Read-only. Never reads attendees or descriptions, and never
+                    changes your calendar.
+                  </p>
+                  <details className="settings-more dc-provider-permissions">
+                    <summary>Permissions requested</summary>
+                    <p>{directProviderScopeSummary(provider)}</p>
+                  </details>
                 </div>
-                <p className="dc-provider-scope">
-                  Read-only. Never reads attendees or descriptions, and never
-                  changes your calendar.
-                </p>
-                <details className="settings-more dc-provider-permissions">
-                  <summary>Permissions requested</summary>
-                  <p>{directProviderScopeSummary(provider)}</p>
-                </details>
-              </div>
 
-              <div className="dc-provider-actions">
-                <button
-                  type="button"
-                  className={
-                    !configured
-                      ? 'secondary-button dc-connect-unavailable'
-                      : providerAccounts.length === 0
+                <div className="dc-provider-actions">
+                  <button
+                    type="button"
+                    className={
+                      providerAccounts.length === 0
                         ? 'primary-button'
                         : 'secondary-button'
-                  }
-                  disabled={connectDisabled}
-                  aria-describedby={
-                    !configured ? `dc-unavailable-${provider}` : undefined
-                  }
-                  onClick={() => onConnect(provider)}
-                >
-                  {providerAccounts.length > 0
-                    ? `Add another ${provider === 'google' ? 'Google' : 'Microsoft'} account`
-                    : `Connect ${name}`}
-                </button>
-                {!configured && (
-                  <p
-                    className="dc-unconfigured-hint"
-                    id={`dc-unavailable-${provider}`}
+                    }
+                    disabled={connectDisabled}
+                    onClick={() => onConnect(provider)}
                   >
-                    Signing in to {name} isn’t available in this version of
-                    TalkQTE yet.
-                  </p>
-                )}
-                {configured && atAccountCap && (
-                  <p className="dc-unconfigured-hint">
-                    Account limit reached ({status.accounts.length} of{' '}
-                    {status.limits.maxAccounts}). Disconnect an account to add
-                    another.
-                  </p>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-
-      {unavailable.length > 0 && !notMacos(platform) && (
-        <div className="dc-alternative" role="note">
-          <p>
-            <strong>You can still see upcoming meetings.</strong> Turn on “Use
-            macOS Calendar for upcoming meetings” below. It reads Apple Calendar
-            on this Mac, which can include Google and Outlook calendars you have
-            added there, and nothing is uploaded.
-          </p>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={showMacCalendarOption}
-          >
-            Go to the macOS Calendar option
-          </button>
+                    {providerAccounts.length > 0
+                      ? `Add another ${provider === 'google' ? 'Google' : 'Microsoft'} account`
+                      : `Connect ${name}`}
+                  </button>
+                  {atAccountCap && (
+                    <p className="dc-unconfigured-hint">
+                      Account limit reached ({status.accounts.length} of{' '}
+                      {status.limits.maxAccounts}). Disconnect an account to add
+                      another.
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -333,18 +325,16 @@ export function DirectCalendarSettings({
 
                     <div className="dc-account-actions">
                       {account.state === 'reconnectRequired' ? (
-                        <button
-                          type="button"
-                          className="primary-button"
-                          disabled={
-                            !backendRegistered ||
-                            !isProviderConfigured(status, account.provider) ||
-                            status.connecting
-                          }
-                          onClick={() => onConnect(account.provider)}
-                        >
-                          Reconnect {providerName}
-                        </button>
+                        providers.includes(account.provider) && (
+                          <button
+                            type="button"
+                            className="primary-button"
+                            disabled={status.connecting}
+                            onClick={() => onConnect(account.provider)}
+                          >
+                            Reconnect {providerName}
+                          </button>
+                        )
                       ) : account.state === 'disconnectFailed' ? (
                         <button
                           type="button"
@@ -396,8 +386,10 @@ export function DirectCalendarSettings({
                         {providerName} needs reconnection
                       </p>
                       <p>
-                        {account.lastIssue ||
-                          'Access expired or was revoked. Reconnecting with the same verified account keeps your selected calendars and leaves any new calendars unselected.'}
+                        {providers.includes(account.provider)
+                          ? account.lastIssue ||
+                            'Access expired or was revoked. Reconnecting with the same verified account keeps your selected calendars and leaves any new calendars unselected.'
+                          : `Signing in to ${providerName} again isn’t available in this version of TalkQTE. Disconnect removes this account and its saved calendars from this computer.`}
                       </p>
                     </div>
                   )}

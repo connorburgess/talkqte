@@ -1,12 +1,16 @@
 # Calendar sign-in setup (maintainer)
 
 TalkQTE signs in to Google Calendar and Microsoft Outlook with its own public
-OAuth client IDs, one per provider. Until a build has them, Settings shows both
-providers as **Not available yet** and points to **Use macOS Calendar for
+OAuth client IDs, one per provider. The app offers only the providers whose ID
+the build has: a provider without one is hidden. With neither, Settings says
+calendar sign-in is not available yet and points to **Use macOS Calendar for
 upcoming meetings** instead. This page is the one-time setup for the project
 owner. People who use TalkQTE never do this; they only sign in.
 
-You need two values at the end:
+**Google is set up first. The Microsoft half is optional:** until its ID is set,
+the app hides Microsoft Outlook entirely, and Google works on its own.
+
+You need one value per provider you set up:
 
 | Provider          | Value to copy                     | Repository variable                    |
 | ----------------- | --------------------------------- | -------------------------------------- |
@@ -90,7 +94,10 @@ the repository variable `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`.
   account can sign in, without these limits. It cannot be changed later and
   excludes every other user, so this guide uses External + Testing.
 
-## Microsoft Outlook: register a public desktop app
+## Microsoft Outlook: register a public desktop app (optional)
+
+Skip this section to ship Google only; TalkQTE hides Outlook until
+`TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID` is set.
 
 Use your own Microsoft account at [entra.microsoft.com](https://entra.microsoft.com)
 (Application Developer role or higher in your tenant).
