@@ -154,6 +154,7 @@ fn main() {
             "fireflies_pause_sync",
             "fireflies_disconnect",
             "fireflies_catalog_list",
+            "fireflies_body_read",
             "download_model",
             "cancel_model_download",
             "remove_model",
