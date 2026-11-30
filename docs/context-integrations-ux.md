@@ -91,3 +91,16 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 - **Settings → Integrations** (`IntegrationsSettingsSection.tsx`) and **Meetings → Imported context** (`ImportedContextView.tsx`, with a quiet **Browse imported context** link from Notebook → Prior context) mount cleanly in `src/App.tsx` with zero edits to `FloatingQuestion`, `src/components/MeetingHistory.tsx`, `src/styles.css`, `src/lib/types.ts`, or `scripts/check-one-sided-borders.mjs`.
 - **Wired Fireflies commands only (`src/lib/firefliesHost.ts`):** Wires only the 7 implemented PR #503 (`e8a5a56`) commands (`fireflies_status`, `fireflies_connect`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`, metadata-only `fireflies_catalog_list` with snapshot pagination) and main-window events (`fireflies:status_changed`, `fireflies:catalog_changed`).
 - **Preserved unbuilt gates:** Granola continual sync stays explicitly disabled pending verified workspace binding; Fireflies detail-body reads, local summary edit/revert IPC, local archive deletion, transcript-grounded regeneration, outbound cues, and embedded display remain visibly unavailable / **Designed, not built**; restart stays paused with zero automatic credential reads until explicit reconnect.
+
+### Metadata read retirement
+
+The production listing subscribes before its first status read. Received status
+and catalog events retire pending reads, and leaving the view retires its read
+ownership. An account/workspace/acquisition-scope change clears the old rows;
+a same-scope disconnect retains the archive. A retired success or failure cannot
+replace newer rows, erase a reload notice, or unlock a newer read. Reload remains
+explicit and uses only the existing metadata commands.
+
+This is a frontend receipt guard, not native event ordering: the Fireflies host
+still needs an immutable lifetime and monotonic revision contract before imported
+body reads are enabled. Real-account and native webview acceptance remain open.

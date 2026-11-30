@@ -16,6 +16,17 @@ import './context-integrations.css';
 
 const PAGE_SIZE = 25;
 
+function scopeKey(scope: CatalogScope | null | undefined): string {
+  return scope
+    ? JSON.stringify([
+        scope.provider,
+        scope.accountId,
+        scope.workspaceId,
+        scope.accessScope,
+      ])
+    : '';
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;
@@ -42,6 +53,8 @@ export function ImportedContextView({
   const [staleNotice, setStaleNotice] = useState('');
   const [error, setError] = useState('');
   const requestSeq = useRef(0);
+  const retainedScope = useRef('');
+  const pendingRead = useRef(false);
 
   const loadPage = useCallback(
     async (
@@ -50,6 +63,7 @@ export function ImportedContextView({
       snapshot: number | null,
     ) => {
       const seq = ++requestSeq.current;
+      pendingRead.current = true;
       setLoading(true);
       setError('');
       try {
@@ -60,6 +74,9 @@ export function ImportedContextView({
           snapshot,
         );
         if (seq !== requestSeq.current) return;
+        if (scopeKey(next.scope) !== scopeKey(scope)) {
+          throw new Error('The archive changed. Restart the listing.');
+        }
         setListing(next);
         setOffset(nextOffset);
         setStaleNotice('');
@@ -74,7 +91,10 @@ export function ImportedContextView({
           setError(msg);
         }
       } finally {
-        if (seq === requestSeq.current) setLoading(false);
+        if (seq === requestSeq.current) {
+          pendingRead.current = false;
+          setLoading(false);
+        }
       }
     },
     [],
@@ -82,11 +102,17 @@ export function ImportedContextView({
 
   const refreshFromPageOne = useCallback(async () => {
     const seq = ++requestSeq.current;
+    pendingRead.current = true;
     setLoading(true);
     setError('');
     try {
       const nextStatus = await firefliesStatus();
       if (seq !== requestSeq.current) return;
+      if (retainedScope.current !== scopeKey(nextStatus.scope)) {
+        setListing(null);
+        setOffset(0);
+      }
+      retainedScope.current = scopeKey(nextStatus.scope);
       setHostStatus(nextStatus);
       if (nextStatus.scope) {
         await loadPage(nextStatus.scope, 0, null);
@@ -94,10 +120,12 @@ export function ImportedContextView({
         setListing(null);
         setOffset(0);
         setStaleNotice('');
+        pendingRead.current = false;
         setLoading(false);
       }
     } catch (err) {
       if (seq !== requestSeq.current) return;
+      pendingRead.current = false;
       setError(errorMessage(err, 'Imported context status is unavailable.'));
       setLoading(false);
     }
@@ -107,30 +135,58 @@ export function ImportedContextView({
     let alive = true;
     let stopWatch: (() => void) | undefined;
 
-    void refreshFromPageOne();
-
+    // Subscribe before reading so changes during the first read retire it too.
     void watchFirefliesHost(
       (next) => {
         if (!alive) return;
+        const changedScope = retainedScope.current !== scopeKey(next.scope);
+        const interruptedRead = pendingRead.current;
+        ++requestSeq.current;
+        pendingRead.current = false;
+        retainedScope.current = scopeKey(next.scope);
         setHostStatus(next);
-        if (!next.scope) {
+        setLoading(false);
+        setError('');
+        if (changedScope || !next.scope) {
           setListing(null);
           setOffset(0);
+        }
+        if (!next.scope) setStaleNotice('');
+        else if (changedScope || interruptedRead) {
+          setStaleNotice(
+            'The local Fireflies archive updated. Reload from page 1 to view the latest snapshot.',
+          );
         }
       },
       () => {
         if (!alive) return;
+        ++requestSeq.current;
+        pendingRead.current = false;
+        setLoading(false);
+        setError('');
         setStaleNotice(
           'The local Fireflies archive updated. Reload from page 1 to view the latest snapshot.',
         );
       },
-    ).then((unlisten) => {
-      if (alive) stopWatch = unlisten;
-      else unlisten();
-    });
+    )
+      .then((unlisten) => {
+        if (alive) {
+          stopWatch = unlisten;
+          void refreshFromPageOne();
+        } else unlisten();
+      })
+      .catch(() => {
+        if (!alive) return;
+        setError(
+          'Imported context updates are unavailable. Reopen this view to try again.',
+        );
+        setLoading(false);
+      });
 
     return () => {
       alive = false;
+      ++requestSeq.current;
+      pendingRead.current = false;
       stopWatch?.();
     };
   }, [refreshFromPageOne]);
@@ -144,7 +200,7 @@ export function ImportedContextView({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="ci-root">
+    <div className="ci-root" aria-busy={loading}>
       <h1 className="ci-page-title">Imported context</h1>
       {staleNotice && (
         <div className="ci-banner is-amber" role="status">
@@ -202,31 +258,39 @@ export function ImportedContextView({
         </section>
       ) : (
         <>
-          <ContextLibrary
-            entries={entries}
-            metadataPage
-            backendActivated={hostStatus.backendActivated}
-          />
+          {listing ? (
+            <ContextLibrary
+              entries={entries}
+              metadataPage
+              backendActivated={hostStatus.backendActivated}
+            />
+          ) : loading ? (
+            <p className="ci-copy" role="status">
+              Loading imported context…
+            </p>
+          ) : null}
 
           <div
             className="ci-provider-head"
             role="navigation"
             aria-label="Imported context pagination"
           >
-            <span className="ci-meta-line">
-              <span>
-                Page <strong>{currentPage}</strong> of{' '}
-                <strong>{totalPages}</strong>
-              </span>
-              <span>
-                Total retained in scope: <strong>{total}</strong>
-              </span>
-              {listing && (
+            {listing && (
+              <span className="ci-meta-line">
                 <span>
-                  Snapshot: <strong>#{listing.snapshot}</strong>
+                  Page <strong>{currentPage}</strong> of{' '}
+                  <strong>{totalPages}</strong>
                 </span>
-              )}
-            </span>
+                <span>
+                  Total retained in scope: <strong>{total}</strong>
+                </span>
+                {listing && (
+                  <span>
+                    Snapshot: <strong>#{listing.snapshot}</strong>
+                  </span>
+                )}
+              </span>
+            )}
             <div className="ci-actions">
               <button
                 type="button"

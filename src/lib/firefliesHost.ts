@@ -195,13 +195,18 @@ export async function watchFirefliesHost(
       if (isFirefliesHostStatus(payload)) onStatus(payload);
     },
   );
-  const unlistenCatalog = onCatalogChanged
-    ? await listen<unknown>('fireflies:catalog_changed', () => {
-        onCatalogChanged();
-      })
-    : () => {};
-  return () => {
+  try {
+    const unlistenCatalog = onCatalogChanged
+      ? await listen<unknown>('fireflies:catalog_changed', () => {
+          onCatalogChanged();
+        })
+      : () => {};
+    return () => {
+      unlistenStatus();
+      unlistenCatalog();
+    };
+  } catch (error) {
     unlistenStatus();
-    unlistenCatalog();
-  };
+    throw error;
+  }
 }
