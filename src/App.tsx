@@ -3542,7 +3542,7 @@ function Notebook() {
                     <div className="editor-footer">
                       <span className="editor-footer-label">
                         {preparedCalendarEvent && !sessionLive
-                          ? `Kept for ${preparedCalendarEvent.title}`
+                          ? 'Kept for this meeting'
                           : 'Working copy'}
                       </span>
                       <div className="editor-footer-actions">
@@ -4381,7 +4381,9 @@ function Notebook() {
                     ? sessionHistory?.kept
                       ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
                       : 'In memory until you quit or start another session, unless you save or export it.'
-                    : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
+                    : preparedCalendarEvent
+                      ? 'Notes and focus for this meeting stay on this Mac until its session is saved to Meetings, or for 30 days after it.'
+                      : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
               </p>
             </footer>
           </div>

@@ -48,7 +48,10 @@ test('notes typed while a meeting is selected are kept for it, restored on resel
   await row(page, NORTHWIND).click();
   await expect(notes(page)).toHaveValue('');
   await expect(page.locator('.editor-footer-label')).toHaveText(
-    `Kept for ${NORTHWIND}`,
+    'Kept for this meeting',
+  );
+  await expect(page.locator('.notebook-footer')).toContainText(
+    'stay on this Mac until its session is saved to Meetings',
   );
   await notes(page).fill('Fictional: ask who owns the launch checklist.');
   await expect

@@ -182,8 +182,9 @@ export function MeetingHistorySettings({
             aria-labelledby={`${id}-confirm`}
           >
             <p id={`${id}-confirm`}>
-              Delete all saved meetings from this Mac? This cannot be undone.
-              Export any you want to keep first.
+              Delete all saved meetings from this Mac? Notes prepared for
+              calendar meetings go too. This cannot be undone. Export any you
+              want to keep first.
             </p>
             <div className="history-actions">
               <button
