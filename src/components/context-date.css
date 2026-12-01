@@ -10,13 +10,13 @@
 .context-availability .context-empty {
   margin: 0;
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 .context-availability-title {
   display: block;
   margin-bottom: 4px;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--ink);
 }
@@ -35,7 +35,7 @@
    readable sentence-case Manrope rather than shouting uppercase monospace. */
 .context-list li .context-item-excerpt {
   margin: 6px 0 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--ink);
   white-space: pre-wrap;
@@ -44,7 +44,7 @@
   display: block;
   margin-top: 8px;
   font-family: var(--font);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   letter-spacing: 0;
   text-transform: none;
@@ -66,7 +66,7 @@
 .context-list li .context-excerpt-note {
   margin: 6px 0 0;
   font-family: var(--font);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   letter-spacing: 0;
   text-transform: none;
@@ -90,7 +90,7 @@
   background: transparent;
   color: var(--muted);
   font-family: var(--font);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.35;
   text-decoration: underline;
@@ -161,7 +161,7 @@
   background: var(--paper);
   color: var(--ink);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .context-file-results {
@@ -195,7 +195,7 @@
   }
   .export-dialog.context-dialog > p {
     margin: 6px 0 8px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.45;
   }
 }

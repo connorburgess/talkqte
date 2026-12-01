@@ -36,7 +36,7 @@
 
 .camera-check-title-row h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -45,7 +45,7 @@
 
 .camera-check-copy {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.48;
   color: var(--muted);
   max-width: 62ch;
@@ -68,7 +68,7 @@
   background: var(--band);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -111,7 +111,7 @@
 }
 
 .camera-device-field label {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
 }
@@ -125,7 +125,7 @@
   border-radius: var(--radius-control);
   background: var(--paper);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* Mirrored local preview frame */
@@ -166,7 +166,7 @@
 
 .camera-preview-overlay p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--companion-muted);
 }
@@ -186,7 +186,7 @@
   background: rgba(13, 16, 20, 0.86);
   color: var(--companion-fg);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -199,7 +199,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--band);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink);
 }
@@ -225,7 +225,7 @@
 
 .camera-check-footnote {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--muted);
 }
