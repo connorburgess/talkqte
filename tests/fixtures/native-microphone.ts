@@ -1152,11 +1152,35 @@ mockIPC(
         const stt = providerKeysFixture.providerKeysTest.provider();
         const provider = stt === 'elevenlabs' ? 'ElevenLabs' : 'Deepgram';
         const keyStatus = providerKeysFixture.providerKeysTest.status();
+        const sttState = keyStatus[stt]?.state ?? 'notSet';
         const available =
           liveAvailable ||
           (liveFromKeys &&
-            keyStatus[stt]?.state === 'set' &&
+            sttState === 'set' &&
             keyStatus.anthropic.state === 'set');
+        let reason: string | null = null;
+        if (!available) {
+          if (liveFromKeys) {
+            if (keyStatus.anthropic.state === 'rejected') {
+              reason =
+                'Anthropic rejected your API key. Replace it in Settings to start a live session.';
+            } else if (keyStatus.anthropic.state === 'unreadable') {
+              reason =
+                'Your Anthropic key could not be read from the Keychain. Check it in Settings.';
+            } else if (keyStatus.anthropic.state === 'notSet') {
+              reason =
+                'Add your Anthropic API key in Settings to start a live session.';
+            } else if (sttState === 'rejected') {
+              reason = `${provider} rejected your API key. Replace it in Settings to start a live session.`;
+            } else if (sttState === 'unreadable') {
+              reason = `Your ${provider} key could not be read from the Keychain. Check it in Settings.`;
+            } else {
+              reason = `Add your ${provider} API key in Settings to start a live session.`;
+            }
+          } else {
+            reason = 'This build has no live transcription.';
+          }
+        }
         const value: LiveStatus = available
           ? {
               available: true,
@@ -1166,7 +1190,7 @@ mockIPC(
             }
           : {
               available: false,
-              reason: 'This build has no live transcription.',
+              reason,
             };
         return value;
       }

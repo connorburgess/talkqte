@@ -459,16 +459,12 @@ export function ImportedContextView({
               <span className="ci-meta-line">
                 <span>
                   Page <strong>{currentPage}</strong> of{' '}
-                  <strong>{totalPages}</strong>
+                  <strong>{totalPages}</strong> · <strong>{total}</strong>{' '}
+                  {total === 1 ? 'meeting' : 'meetings'} stored
                 </span>
-                <span>
-                  Total retained in scope: <strong>{total}</strong>
+                <span className="ci-meta-tail">
+                  Snapshot #{listing.snapshot}
                 </span>
-                {listing && (
-                  <span>
-                    Snapshot: <strong>#{listing.snapshot}</strong>
-                  </span>
-                )}
               </span>
             )}
             <div className="ci-actions">

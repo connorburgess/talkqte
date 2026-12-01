@@ -183,7 +183,7 @@ const dollars = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(2)}`;
 
 function useProviderKeysData(
   includeUsage: boolean,
-  onKeysChanged?: () => void,
+  onKeysChanged?: (status?: KeysStatus) => void,
 ) {
   const [status, setStatus] = useState<KeysStatus>();
   const [unavailable, setUnavailable] = useState(false);
@@ -199,7 +199,7 @@ function useProviderKeysData(
       if (isKeysStatus(next)) {
         setStatus(next);
         setUnavailable(false);
-        if (fromWatch) onKeysChangedRef.current?.();
+        if (fromWatch) onKeysChangedRef.current?.(next);
       } else setUnavailable(true);
     };
     keysStatus().then(
@@ -232,8 +232,8 @@ export function ProviderKeys({
   onPreferencesChange,
   onKeysChanged,
 }: {
-  onPreferencesChange?: () => void;
-  onKeysChanged?: () => void;
+  onPreferencesChange?: (provider?: TranscriptionProvider) => void;
+  onKeysChanged?: (status?: KeysStatus) => void;
 }) {
   const { status, setStatus, unavailable, setUnavailable, usage } =
     useProviderKeysData(true, onKeysChanged);
@@ -303,7 +303,7 @@ export function ProviderKeys({
           <ProviderChoice
             onChanged={(next) => {
               setSelectedSttProvider(next);
-              onPreferencesChange?.();
+              onPreferencesChange?.(next);
             }}
           />
           <LanguageChoice provider={selectedSttProvider} />
@@ -340,7 +340,7 @@ export function ProviderKeys({
               onStatus={(next) => {
                 setStatus(next);
                 setUnavailable(false);
-                onKeysChanged?.();
+                onKeysChanged?.(next);
                 onPreferencesChange?.();
               }}
             />
@@ -622,7 +622,7 @@ export function ProviderKeysRows({
   onKeysChanged,
 }: {
   showWhereToGet?: boolean;
-  onKeysChanged?: () => void;
+  onKeysChanged?: (status?: KeysStatus) => void;
 }) {
   const { status, setStatus, unavailable, setUnavailable } =
     useProviderKeysData(false, onKeysChanged);
@@ -648,7 +648,7 @@ export function ProviderKeysRows({
           onStatus={(next) => {
             setStatus(next);
             setUnavailable(false);
-            onKeysChanged?.();
+            onKeysChanged?.(next);
           }}
         />
       ))}

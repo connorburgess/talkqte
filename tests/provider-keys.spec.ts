@@ -625,3 +625,60 @@ test('Settings category keyboard nav, hash deep link, and compact vs rejected/un
   await expect(deepgram).toContainText('Could not be read from the Keychain');
   await expect(deepgram.getByLabel('Replace Deepgram key')).toBeVisible();
 });
+
+test('Live transcription status reflects rejected, missing, unreadable, and ready key states for the selected provider', async ({
+  page,
+}) => {
+  await openNative(page, '/?live&keys=set');
+  const liveSection = page.locator('#live-transcription').locator('..');
+  const liveStatus = liveSection.getByRole('status');
+  await expect(liveStatus).toHaveText('Ready.');
+
+  // Rejected selected transcription key must never say Ready.
+  await page.evaluate(() =>
+    window.providerKeysTest.setTestOutcome('deepgram', 'rejected'),
+  );
+  const deepgram = row(page, 'Deepgram');
+  await deepgram
+    .getByRole('button', { name: 'Configure Deepgram key' })
+    .click();
+  await deepgram.getByRole('button', { name: 'Test key' }).click();
+  await expect(liveStatus).toHaveText(
+    'Deepgram rejected your API key. Replace it above to start a live session.',
+  );
+
+  // Removing the selected transcription key reflects the missing key plainly.
+  await deepgram.getByRole('button', { name: 'Remove key' }).click();
+  await expect(liveStatus).toHaveText(
+    'Add your Deepgram API key above to start a live session.',
+  );
+
+  // Saving a replacement key restores Ready.
+  await deepgram.getByLabel('Deepgram API key').fill(DEEPGRAM);
+  await deepgram.getByRole('button', { name: 'Save key' }).click();
+  await expect(liveStatus).toHaveText('Ready.');
+
+  // Switching to ElevenLabs when its key is missing stops saying Ready.
+  const elevenlabs = row(page, 'ElevenLabs');
+  await elevenlabs
+    .getByRole('button', { name: 'Configure ElevenLabs key' })
+    .click();
+  await elevenlabs.getByRole('button', { name: 'Remove key' }).click();
+  await page.getByLabel('Transcription provider').selectOption('elevenlabs');
+  await expect(liveStatus).toHaveText(
+    'Add your ElevenLabs API key above to start a live session.',
+  );
+
+  // Saving the ElevenLabs key restores Ready.
+  await elevenlabs.getByLabel('ElevenLabs API key').fill(ELEVENLABS);
+  await elevenlabs.getByRole('button', { name: 'Save key' }).click();
+  await expect(liveStatus).toHaveText('Ready.');
+
+  // Unreadable key state is reported plainly.
+  await openNative(page, '/?live&keys=unreadable-one');
+  await expect(
+    page.locator('#live-transcription').locator('..').getByRole('status'),
+  ).toHaveText(
+    'Your Deepgram key could not be read from the Keychain. Check it above.',
+  );
+});

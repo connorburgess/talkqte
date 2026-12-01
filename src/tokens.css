@@ -68,6 +68,15 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-48: 48px;
+  --text-micro: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-body: 16px;
+  --text-h3: 18px;
+  --text-h2: 20px;
+  --text-h1: 28px;
   --radius-control: 2px;
   --radius-panel: 8px;
   --radius-question: 8px;

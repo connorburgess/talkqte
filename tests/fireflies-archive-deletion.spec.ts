@@ -103,7 +103,7 @@ test('the confirmation says what goes and what stays, and deleting empties the l
   // Meetings -> Imported context now lists nothing.
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await page.getByRole('button', { name: 'Imported context' }).click();
-  await expect(page.getByText('Total retained in scope: 0')).toBeVisible();
+  await expect(page.getByText('Page 1 of 1 · 0 meetings stored')).toBeVisible();
   await expect(page.getByText('Fictional Fireflies meeting 1')).toHaveCount(0);
 });
 
@@ -218,5 +218,5 @@ test('a summary read pending when the archive is deleted is retired', async ({
   await expect(page.getByText(/Fictional overview 1/)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Reload from page 1' }).click();
-  await expect(page.getByText('Total retained in scope: 0')).toBeVisible();
+  await expect(page.getByText('Page 1 of 1 · 0 meetings stored')).toBeVisible();
 });
