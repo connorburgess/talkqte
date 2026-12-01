@@ -47,6 +47,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 ## Calendars
 
 - [Local calendar agenda core](calendar-agenda.md)
+- [Prepared meetings](prepared-meetings.md)
 - [Calendar pre-call prompts](calendar-prompts.md)
 - [Direct Google and Microsoft calendars](direct-calendars.md)
 - [Calendar sign-in setup (maintainer)](calendar-signin-setup.md)
@@ -115,6 +116,8 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Desktop stack decision](architecture.md)
 - [Frontend guidance and legacy-pattern review](frontend-review.md)
 - [UI Simplification Decision Record](ui-simplification-decisions.md)
+- [Brand guide (Direction C)](brand/BRAND_GUIDE.md)
+- [Website artwork provenance and license](assets/README.md)
 - [Repository setup and review](repository-setup.md)
 - [Contribution baseline](contribution-baseline.md)
 
