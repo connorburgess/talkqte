@@ -466,16 +466,22 @@ fn run(
         match reply {
             Ok(Some(text)) => match parse_message(&text) {
                 Ok(Message::Ignored) => {}
-                Ok(Message::Partial) => {
+                Ok(Message::Partial { interim }) => {
                     unfinalized.get_or_insert_with(|| timing.now());
-                    if events.send(SttEvent::Partial).is_err() {
+                    events.interim = Some(interim);
+                    if events.send(SttEvent::Partial).is_err() || events.forming().is_err() {
                         socket.close();
                         return;
                     }
                 }
                 Ok(Message::Final { piece, ends_turn }) => {
                     events.turns.add(piece);
+                    events.interim = None;
                     events.turn_since.get_or_insert_with(|| timing.now());
+                    if !ends_turn && events.forming().is_err() {
+                        socket.close();
+                        return;
+                    }
                     if ends_turn {
                         unfinalized = None;
                         if events.end_turn().is_err() {
@@ -526,6 +532,11 @@ struct Out {
     timeline: StreamTimeline,
     /// When the turn in progress took its first final result.
     turn_since: Option<Instant>,
+    /// The latest interim result, until a final settles it.
+    interim: Option<(String, u64, Option<u32>)>,
+    /// A forming line is showing, so a turn that ends with no line must
+    /// take it away.
+    forming_shown: bool,
 }
 
 impl Out {
@@ -536,7 +547,24 @@ impl Out {
             seq: 0,
             timeline: StreamTimeline::default(),
             turn_since: None,
+            interim: None,
+            forming_shown: false,
         }
+    }
+
+    /// Sends the turn in progress as the forming line.
+    fn forming(&mut self) -> Result<(), mpsc::SendError<SttEvent>> {
+        let Some((text, start_ms, untrusted_speaker)) = self.turns.so_far(self.interim.as_ref())
+        else {
+            return Ok(());
+        };
+        self.forming_shown = true;
+        let event = SttEvent::Forming {
+            text,
+            start_ms,
+            untrusted_speaker,
+        };
+        self.tx.send(self.timeline.remap_event(event))
     }
 
     fn send(&mut self, event: SttEvent) -> Result<(), mpsc::SendError<SttEvent>> {
@@ -548,7 +576,18 @@ impl Out {
 
     fn end_turn(&mut self) -> Result<(), mpsc::SendError<SttEvent>> {
         self.turn_since = None;
-        for event in self.turns.end_turn(&mut self.seq) {
+        self.interim = None;
+        let lines = self.turns.end_turn(&mut self.seq);
+        // The final line replaces the forming one; with no line, it goes.
+        if lines.is_empty() && self.forming_shown {
+            self.tx.send(SttEvent::Forming {
+                text: String::new(),
+                start_ms: 0,
+                untrusted_speaker: None,
+            })?;
+        }
+        self.forming_shown = false;
+        for event in lines {
             self.tx.send(self.timeline.remap_event(event))?;
         }
         Ok(())
@@ -566,8 +605,9 @@ impl Drop for Out {
 pub(crate) enum Message {
     /// Metadata, speech-started and anything unknown.
     Ignored,
-    /// An interim result: speech is being heard.
-    Partial,
+    /// An interim result: speech is being heard, with its text so far,
+    /// when it began (stream ms) and its most common speaker label.
+    Partial { interim: (String, u64, Option<u32>) },
     /// A final result. `ends_turn` when Deepgram's endpointing heard the
     /// speaker pause (`speech_final`) or it answers a `Finalize`.
     Final { piece: Piece, ends_turn: bool },
@@ -602,7 +642,30 @@ pub(crate) fn parse_message(text: &str) -> Result<Message, SttFailure> {
         });
     }
     if !is_final {
-        return Ok(Message::Partial);
+        let words = alternative["words"].as_array();
+        let start = words
+            .and_then(|w| w.first())
+            .and_then(|w| w["start"].as_f64())
+            .or_else(|| value["start"].as_f64())
+            .filter(|t| t.is_finite() && *t >= 0.0)
+            .unwrap_or(0.0);
+        let mut counts = std::collections::BTreeMap::new();
+        for word in words.into_iter().flatten() {
+            if let Some(speaker) = word["speaker"].as_u64().and_then(|s| u32::try_from(s).ok()) {
+                *counts.entry(speaker).or_insert(0u32) += 1;
+            }
+        }
+        let speaker = counts
+            .into_iter()
+            .max_by_key(|&(speaker, count)| (count, std::cmp::Reverse(speaker)))
+            .map(|(speaker, _)| speaker);
+        return Ok(Message::Partial {
+            interim: (
+                transcript.chars().take(1_000).collect(),
+                (start * 1_000.0) as u64,
+                speaker,
+            ),
+        });
     }
     let start = value["start"].as_f64().ok_or(SttFailure::Protocol)?;
     let duration = value["duration"].as_f64().ok_or(SttFailure::Protocol)?;
@@ -664,7 +727,7 @@ pub(crate) fn parse_message(text: &str) -> Result<Message, SttFailure> {
 #[cfg(test)]
 pub(crate) fn parse(text: &str, seq: &mut u64) -> Result<Option<SttEvent>, SttFailure> {
     Ok(match parse_message(text)? {
-        Message::Partial => Some(SttEvent::Partial),
+        Message::Partial { .. } => Some(SttEvent::Partial),
         Message::Final { piece, .. } => {
             let mut turns = TurnAssembler::default();
             turns.add(piece);
@@ -1429,7 +1492,7 @@ mod tests {
     }
 
     #[test]
-    fn finals_carry_audio_times_and_an_untrusted_speaker_and_partials_carry_nothing() {
+    fn finals_carry_audio_times_and_an_untrusted_speaker_and_partials_only_form_a_line() {
         let fake = Fake::default();
         fake.0.lock().unwrap().replies.extend([
             Ok(Some(r#"{"type":"Metadata"}"#.into())),
@@ -1443,11 +1506,20 @@ mod tests {
             "t".repeat(24),
             Duration::from_secs(60),
         );
-        let events = wait_for(&mut stream, |e| e.len() >= 3);
+        let events = wait_for(&mut stream, |e| e.len() >= 4);
         assert!(matches!(events[0], SttEvent::Connected { .. }));
         assert_eq!(events[1], SttEvent::Partial);
+        // The interim words become the forming line, never a final.
         assert_eq!(
             events[2],
+            SttEvent::Forming {
+                text: "Fictional partial".into(),
+                start_ms: 0,
+                untrusted_speaker: Some(0),
+            }
+        );
+        assert_eq!(
+            events[3],
             SttEvent::Final {
                 seq: 1,
                 text: "Fictional final line.".into(),
@@ -1540,6 +1612,57 @@ mod tests {
             })
             .collect();
         assert_eq!(numbers, vec![100_000, 203_000]);
+        stream.abort();
+    }
+
+    #[test]
+    fn the_turn_so_far_is_sent_as_it_forms_and_the_final_line_follows() {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().replies.extend([
+            Ok(Some(result("The fictional", false, 0.0, &[0]))),
+            Ok(Some(piece(
+                &[("The", 0.0, 0), ("fictional", 0.35, 0), ("depot", 0.7, 0)],
+                false,
+            ))),
+            Ok(Some(result("count moves", false, 1.05, &[0]))),
+            Ok(Some(piece(&[("count", 1.05, 0), ("moves.", 1.4, 0)], true))),
+        ]);
+        let mut stream = DeepgramStream::start(
+            fake,
+            ListenRequest::lab(),
+            "t".repeat(24),
+            Duration::from_secs(60),
+        );
+        let events = wait_for(&mut stream, |e| !finals(e).is_empty());
+        let forming: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                SttEvent::Forming { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            forming,
+            vec![
+                "The fictional",
+                "The fictional depot",
+                "The fictional depot count moves",
+            ]
+        );
+        assert_eq!(
+            finals(&events),
+            vec![("The fictional depot count moves.".into(), Some(0))]
+        );
+        // Every forming event comes before the line that settles it.
+        let last_forming = events
+            .iter()
+            .rposition(|e| matches!(e, SttEvent::Forming { .. }))
+            .unwrap();
+        let line = events
+            .iter()
+            .position(|e| matches!(e, SttEvent::Final { .. }))
+            .unwrap();
+        assert!(last_forming < line);
         stream.abort();
     }
 

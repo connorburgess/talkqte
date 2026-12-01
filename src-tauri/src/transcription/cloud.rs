@@ -156,6 +156,15 @@ pub enum SttEvent {
         /// The provider's guess at who spoke. Untrusted: logged only.
         untrusted_speaker: Option<u32>,
     },
+    /// What the speaker has said so far in the turn in progress, before the
+    /// provider settles it: shown as a forming line, never kept. `start_ms`
+    /// is on the stream's clock; an empty `text` takes the forming line away.
+    Forming {
+        text: String,
+        start_ms: u64,
+        /// The provider's guess at who is speaking. Untrusted.
+        untrusted_speaker: Option<u32>,
+    },
     /// The connection is open. `query` is the query string of the URL it
     /// used, without the token.
     Connected {
@@ -244,6 +253,11 @@ pub struct CloudStats {
 
 type Sink = Box<dyn FnMut(u64, Segment) -> Result<(), String> + Send>;
 
+/// The turn in progress for one source, or `None` when there is none: the
+/// session time it began, its text so far and the provider's speaker guess.
+pub type Forming = Option<(u64, String, Option<u32>)>;
+type FormingSink = Box<dyn FnMut(u64, Forming) + Send>;
+
 /// Audio dropped for a full send queue within this window...
 const DROP_WINDOW_MS: u64 = 5_000;
 /// ...that ends the stream as `stalled`.
@@ -266,6 +280,7 @@ pub struct CloudFeed {
     failure: Option<SttFailure>,
     on_failure: Option<Box<dyn FnMut(SttFailure) + Send>>,
     on_dropped: Option<Box<dyn FnMut() + Send>>,
+    on_forming: Option<FormingSink>,
     keep: Option<Box<dyn FnMut() -> Option<SttFailure> + Send>>,
     /// Audio dropped for a full queue within the current window of
     /// `DROP_WINDOW_MS`: (window start on the session clock, ms dropped).
@@ -312,6 +327,7 @@ impl CloudFeed {
             failure: None,
             on_failure: None,
             on_dropped: None,
+            on_forming: None,
             keep: None,
             drops: (0, 0),
             connected: false,
@@ -361,6 +377,14 @@ impl CloudFeed {
 
     /// Called once, from the feeding thread, the first time audio is
     /// dropped because the send queue is full, so the session can say so.
+    /// Called with the turn in progress, as the provider hears it, so a
+    /// forming line can be shown. Never called with audio captured before
+    /// the approval, and never kept here.
+    pub fn on_forming(mut self, notify: impl FnMut(u64, Forming) + Send + 'static) -> Self {
+        self.on_forming = Some(Box::new(notify));
+        self
+    }
+
     pub fn on_dropped(mut self, notify: impl FnMut() + Send + 'static) -> Self {
         self.on_dropped = Some(Box::new(notify));
         self
@@ -510,6 +534,38 @@ impl CloudFeed {
         for event in events {
             match event {
                 SttEvent::Partial => {}
+                SttEvent::Forming {
+                    text,
+                    start_ms,
+                    untrusted_speaker,
+                } => {
+                    let Some(notify) = self.on_forming.as_mut() else {
+                        continue;
+                    };
+                    let text = text.trim();
+                    if text.is_empty() {
+                        notify(self.session, None);
+                        continue;
+                    }
+                    // Timed like a final; a time before the audio pushed so
+                    // far is unknown, and then the forming line is left as is.
+                    let Some(at) = self.clock.session_ms(start_ms) else {
+                        continue;
+                    };
+                    let speaker = if self.reconnects == 0 {
+                        untrusted_speaker
+                    } else {
+                        None
+                    };
+                    notify(
+                        self.session,
+                        Some((
+                            at.max(self.last_at),
+                            text.chars().take(1_000).collect(),
+                            speaker,
+                        )),
+                    );
+                }
                 SttEvent::Connected { query } => {
                     self.connected = true;
                     if let Some(gap_ms) = self.pending_reconnect_gap.take() {

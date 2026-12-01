@@ -427,6 +427,15 @@ impl StreamTimeline {
                     untrusted_speaker,
                 }
             }
+            super::cloud::SttEvent::Forming {
+                text,
+                start_ms,
+                untrusted_speaker,
+            } => super::cloud::SttEvent::Forming {
+                text,
+                start_ms: self.to_input_ms(start_ms),
+                untrusted_speaker,
+            },
             other => other,
         }
     }

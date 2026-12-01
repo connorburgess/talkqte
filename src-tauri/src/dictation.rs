@@ -697,7 +697,7 @@ fn run_transcriber(
                     stream_failure = Some(failure);
                     break;
                 }
-                SttEvent::Partial | SttEvent::Connected { .. } => {}
+                SttEvent::Partial | SttEvent::Forming { .. } | SttEvent::Connected { .. } => {}
             }
         }
         if stream_failure.is_some() {
@@ -748,7 +748,7 @@ fn run_transcriber(
                     }
                     flush_failure = Some(failure);
                 }
-                SttEvent::Partial | SttEvent::Connected { .. } => {}
+                SttEvent::Partial | SttEvent::Forming { .. } | SttEvent::Connected { .. } => {}
             }
         }
         let outcome = match flush_failure {
@@ -782,7 +782,7 @@ fn run_transcriber(
                 }
                 flush_failure = Some(failure);
             }
-            SttEvent::Partial | SttEvent::Connected { .. } => {}
+            SttEvent::Partial | SttEvent::Forming { .. } | SttEvent::Connected { .. } => {}
         }
     }
     match flush_failure {

@@ -342,6 +342,8 @@ fn run(
     let mut sent_since_heard = false;
     let mut probed = false;
     let mut unfinalized: Option<Instant> = None;
+    // Audio sent when the uncommitted text now forming began.
+    let mut forming_since: Option<u64> = None;
     let mut seq = 0u64;
     let mut closing: Option<Instant> = None;
     let mut cap_reached = false;
@@ -458,20 +460,41 @@ fn run(
             Ok(Some(text)) => match parse(&text, &mut seq, fallback_ms) {
                 Ok(Some(event)) => {
                     let is_final = matches!(event, SttEvent::Final { .. });
+                    let partial = matches!(event, SttEvent::Partial);
                     match &event {
                         SttEvent::Final { .. } => {
                             unfinalized = None;
                             awaiting_commit = false;
+                            forming_since = None;
                         }
                         SttEvent::Partial => {
                             awaiting_commit = true;
                             unfinalized.get_or_insert_with(|| timing.now());
                         }
-                        SttEvent::Failed(_) | SttEvent::Connected { .. } => {}
+                        SttEvent::Failed(_)
+                        | SttEvent::Connected { .. }
+                        | SttEvent::Forming { .. } => {}
                     }
                     if events.send(event).is_err() {
                         socket.close();
                         return;
+                    }
+                    // The uncommitted text so far, as a forming line. A partial
+                    // carries no times: it is dated from the audio sent when
+                    // the first partial after a commit arrived.
+                    if let Some(forming) = partial.then(|| partial_text(&text)).flatten() {
+                        let start_ms = *forming_since.get_or_insert(fallback_ms);
+                        if events
+                            .send(SttEvent::Forming {
+                                text: forming,
+                                start_ms,
+                                untrusted_speaker: None,
+                            })
+                            .is_err()
+                        {
+                            socket.close();
+                            return;
+                        }
                     }
                     if closing.is_some() && is_final {
                         // Drain any remaining immediate messages and close.
@@ -521,6 +544,16 @@ fn run(
 /// and `committed_transcript_with_timestamps` for the same segment; only
 /// `committed_transcript_with_timestamps` emits `SttEvent::Final` so lines are
 /// never duplicated. Provider error text is never echoed.
+/// The text of a `partial_transcript`, when it has any.
+fn partial_text(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if value.get("message_type").and_then(|t| t.as_str()) != Some("partial_transcript") {
+        return None;
+    }
+    let text = value.get("text")?.as_str()?.trim();
+    (!text.is_empty()).then(|| text.chars().take(1_000).collect())
+}
+
 pub(crate) fn parse(
     text: &str,
     seq: &mut u64,
@@ -803,6 +836,25 @@ impl Socket for NetworkSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_partial_transcript_gives_forming_text() {
+        assert_eq!(
+            partial_text(
+                r#"{"message_type":"partial_transcript","text":" Fictional words so far "}"#
+            ),
+            Some("Fictional words so far".into())
+        );
+        assert_eq!(
+            partial_text(r#"{"message_type":"partial_transcript","text":"  "}"#),
+            None
+        );
+        assert_eq!(
+            partial_text(r#"{"message_type":"committed_transcript","text":"Fictional."}"#),
+            None
+        );
+        assert_eq!(partial_text("not json"), None);
+    }
     use std::sync::Mutex;
 
     const FICTIONAL_KEY: &str = "sk_fictional0123456789abcdef0123456789abcdef01234567";

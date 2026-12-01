@@ -202,7 +202,18 @@ automatic language detection)"`.
   only in HTTP headers (`Authorization` or `xi-api-key`). Notes, names, focus
   lines, meeting titles and the transcript are never sent to either provider.
 
-Only final results become transcript lines. Partial/interim results are dropped.
+Only final results become transcript lines. Interim results (Deepgram's
+`is_final: false` results, ElevenLabs' `partial_transcript`) never do: they
+become the source's forming line, the turn so far (for Deepgram, the turn's
+settled pieces followed by the latest interim), which the engine holds in
+memory for the companion's transcript peek alone and shows there, marked as
+still forming, only while the peek is open in a running session. A final line
+from that source replaces it in place; a forming line not updated for 10
+seconds is not shown. With both the microphone and call audio, the
+microphone's forming line is never shown, since until its final line and the
+call's arrive it cannot be told from the call heard through the speakers.
+Forming text is never in the transcript, a kept meeting, an export, a cue
+request, the running list or notes.
 
 **One line per turn (Deepgram).** Deepgram marks a result final (`is_final`)
 each time it settles a stretch of audio, which on continuous speech is every
