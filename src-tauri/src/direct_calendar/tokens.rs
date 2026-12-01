@@ -1,5 +1,5 @@
 //! OAuth refresh tokens only, separate OS service. No plaintext fallback.
-use super::{oauth, Error, Provider};
+use super::{oauth, Error};
 #[cfg(all(not(test), any(windows, target_os = "linux")))]
 use crate::provider_keys::{Secret, SecretStore};
 use serde_json::Value;

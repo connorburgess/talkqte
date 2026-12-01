@@ -1414,7 +1414,9 @@ fn error_fields_keep_only_a_short_code_and_a_bounded_printable_description() {
 fn a_refresh_refused_for_the_client_is_named_and_an_expired_grant_asks_to_reconnect() {
     let refresh = |body: &str| {
         let s = scripted(vec![(400, oauth::error_fields(body))]);
-        tokens::refresh(&s, &registration(Provider::Google), "fictional-refresh", 0).unwrap_err()
+        tokens::refresh(&s, &registration(Provider::Google), "fictional-refresh", 0)
+            .err()
+            .expect("the refresh is refused")
     };
     assert_eq!(
         refresh(r#"{"error":"invalid_request","error_description":"client_secret is missing."}"#),
