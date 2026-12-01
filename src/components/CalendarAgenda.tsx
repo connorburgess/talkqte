@@ -41,6 +41,7 @@ import {
   type DirectCalendarStatus,
   type MergedAgendaEvent,
 } from '../lib/directCalendar';
+import { CalendarAccessHelp } from './CalendarAccessHelp';
 import './calendar-agenda.css';
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -98,12 +99,12 @@ function freshnessLabel(snapshot: CalendarAgendaSnapshot): string {
   if (snapshot.stale) {
     return snapshot.lastUpdatedEpochMs
       ? `Stale · last updated ${formatClockTime(snapshot.lastUpdatedEpochMs)}`
-      : 'Stale · Apple Calendar (local cache)';
+      : 'Stale · Apple Calendar · on this Mac';
   }
   if (snapshot.lastUpdatedEpochMs) {
-    return `Apple Calendar (local cache) · Updated ${formatClockTime(snapshot.lastUpdatedEpochMs)}`;
+    return `Apple Calendar · on this Mac · Updated ${formatClockTime(snapshot.lastUpdatedEpochMs)}`;
   }
-  return 'Apple Calendar (local cache)';
+  return 'Apple Calendar · on this Mac';
 }
 
 /** Compact Ready-state Calendar Home band. Adapts to TalkQTE's simplified
@@ -259,8 +260,8 @@ export function CalendarAgenda({
           <span>
             <strong>Calendar agenda is off.</strong>{' '}
             {hasConfiguredDirect
-              ? `Connect ${connectable} directly, or see upcoming Apple Calendar meetings (local Mac cache) before you start.`
-              : 'See upcoming Apple Calendar meetings (local Mac cache) before you start.'}
+              ? `Connect ${connectable} directly, or see upcoming Apple Calendar meetings on this Mac before you start.`
+              : 'See upcoming Apple Calendar meetings on this Mac before you start.'}
           </span>
         </div>
         {/* One bordered action at a time: Connect when a direct calendar can
@@ -639,10 +640,12 @@ export function CalendarAgenda({
       {showAppleDenied ? (
         <div className="calendar-agenda-empty">
           <p>
-            Calendar access is off or was revoked in macOS System Settings →
-            Privacy &amp; Security → Calendars. Cached events are cleared; you
-            can still start an ad-hoc session above.
+            macOS is not letting TalkQTE read Apple Calendar, so the meetings
+            shown here are cleared. In System Settings → Privacy &amp; Security
+            → Calendars, set TalkQTE to Full Access, then come back to TalkQTE;
+            it checks again on its own. You can still start a session above.
           </p>
+          <CalendarAccessHelp />
           <div className="calendar-empty-actions">
             <button
               type="button"
@@ -665,8 +668,8 @@ export function CalendarAgenda({
       ) : waitingForPermission ? (
         <div className="calendar-agenda-empty">
           <p>
-            Apple Calendar access has not been granted yet. Allow access to see
-            upcoming meetings, or start an ad-hoc session above.
+            TalkQTE can’t read Apple Calendar yet. Allow access to see upcoming
+            meetings, or start a session above.
           </p>
           <div className="calendar-empty-actions">
             <button
@@ -675,7 +678,7 @@ export function CalendarAgenda({
               disabled={busy}
               onClick={onEnable}
             >
-              Request access again
+              Allow Calendar access
             </button>
             <button
               type="button"
@@ -1112,8 +1115,8 @@ export function LiveScheduleGlance({
       {showAppleDenied ? (
         <div className="calendar-agenda-empty">
           <p>
-            Calendar access was revoked in macOS System Settings. Cached events
-            are cleared, and your live session continues unaffected.
+            macOS is not letting TalkQTE read Apple Calendar, so cached events
+            are cleared. Your live session continues unaffected.
           </p>
           <div className="calendar-empty-actions">
             <button
@@ -1146,8 +1149,8 @@ export function LiveScheduleGlance({
       ) : waitingForPermission ? (
         <div className="calendar-agenda-empty">
           <p>
-            Apple Calendar permission has not been granted yet. Your live
-            session continues unaffected.
+            TalkQTE can’t read Apple Calendar yet. Your live session continues
+            unaffected.
           </p>
           <div className="calendar-empty-actions">
             <button

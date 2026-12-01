@@ -11,9 +11,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   const optIn = page.getByRole('region', { name: 'Apple Calendar agenda' });
   await expect(optIn).toBeVisible();
   await expect(optIn).toContainText('Calendar agenda is off.');
-  await expect(optIn).toContainText(
-    'Apple Calendar meetings (local Mac cache)',
-  );
+  await expect(optIn).toContainText('Apple Calendar meetings on this Mac');
   await expect(
     page.getByRole('button', { name: 'Start live session', exact: true }),
   ).toBeEnabled();
@@ -39,7 +37,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   await expect(promptsCheck).not.toBeChecked();
   await expect(agendaCheck).not.toBeChecked();
   await expect(agendaSettingsRegion).toContainText(
-    'Apple Calendar’s local Mac cache',
+    'Reads titles, times, and local calendar names from Apple Calendar on this Mac',
   );
   await expect(agendaSettingsRegion).toContainText(
     'can save to Meetings or Markdown export',
@@ -61,7 +59,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   // Agenda renders Today with ongoing NOW event, overlapping tags, all-day chip, and video link badge.
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toBeVisible();
-  await expect(agenda).toContainText('Apple Calendar (local cache)');
+  await expect(agenda).toContainText('Apple Calendar · on this Mac');
   await expect(agenda).toContainText('Autumn catalog print freeze');
   await expect(agenda).toContainText('Garden supply planning');
   await expect(agenda).toContainText('NOW');
@@ -443,7 +441,7 @@ test('Live session keeps Stop/consent primary, shows paused-while-live Schedule 
     }),
   );
   await expect(glance).toContainText(
-    'Apple Calendar permission has not been granted yet. Your live session continues unaffected.',
+    'TalkQTE can’t read Apple Calendar yet. Your live session continues unaffected.',
   );
 
   await glance.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -459,7 +457,7 @@ test('Live session keeps Stop/consent primary, shows paused-while-live Schedule 
   await page.evaluate(() => window.calendarTest.setGrantResult('denied'));
   await glanceBtn.click();
   await expect(glance).toContainText(
-    'Calendar access was revoked in macOS System Settings. Cached events are cleared, and your live session continues unaffected.',
+    'macOS is not letting TalkQTE read Apple Calendar, so cached events are cleared. Your live session continues unaffected.',
   );
   await expect(glance).not.toContainText('Garden supply planning');
   await expect(
@@ -576,7 +574,7 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
 
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toContainText(
-    'Calendar access is off or was revoked in macOS System Settings',
+    'macOS is not letting TalkQTE read Apple Calendar',
   );
   await agenda
     .getByRole('button', { name: 'Open Calendar privacy settings' })
@@ -594,7 +592,7 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
   await expect(agenda).toContainText('Garden supply planning');
 
   // Unresolved permission request (OS stays Off) reports an explicit error and
-  // exposes Open Calendar privacy settings alongside Request access again and Check again.
+  // exposes Open Calendar privacy settings alongside Allow Calendar access and Check again.
   await page.evaluate(() => window.calendarTest.setGrantResult('off'));
   await page.evaluate(() =>
     window.calendarTest.emitAgenda({
@@ -605,9 +603,9 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
       events: [],
     }),
   );
-  await agenda.getByRole('button', { name: 'Request access again' }).click();
+  await agenda.getByRole('button', { name: 'Allow Calendar access' }).click();
   await expect(agenda.getByRole('alert')).toContainText(
-    'macOS did not grant Calendar access.',
+    'macOS did not give TalkQTE access to Calendar.',
   );
   // While waiting for permission, alert should not show a misleading Retry wired to refresh.
   await expect(agenda.getByRole('button', { name: 'Retry' })).toHaveCount(0);
@@ -629,7 +627,7 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
     'Waiting for macOS Calendar permission',
   );
   await expect(agendaSettings.getByRole('alert')).toContainText(
-    'macOS did not grant Calendar access.',
+    'macOS did not give TalkQTE access to Calendar.',
   );
   await agendaSettings
     .getByRole('button', { name: 'Open Calendar privacy settings' })
@@ -639,7 +637,7 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
   );
   await page.evaluate(() => window.calendarTest.setGrantResult('connected'));
   await agendaSettings
-    .getByRole('button', { name: 'Request access again' })
+    .getByRole('button', { name: 'Allow Calendar access' })
     .click();
   await expect(agendaSettings.getByRole('status').first()).toContainText(
     'Connected · 3 of 3 calendars shown',
@@ -927,3 +925,52 @@ test('Calendar week strip uses roving tabindex, scoped Left/Right/Home/End, boun
   );
   await expect(startBtn).toBeFocused();
 });
+
+test('coming back to TalkQTE re-checks Calendar access, so a switch turned on in System Settings applies without a restart', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await page.evaluate(() => window.calendarTest.setGrantResult('denied'));
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(agenda).toContainText(
+    'macOS is not letting TalkQTE read Apple Calendar',
+  );
+  await expect(agenda).toContainText('Still not working?');
+
+  // The person turns TalkQTE on in System Settings, then returns.
+  await page.evaluate(() => window.calendarTest.setGrantResult('connected'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(agenda).toContainText('Garden supply planning');
+  await expect(agenda).toContainText('Apple Calendar · on this Mac');
+  await expect(agenda).not.toContainText('local cache');
+});
+
+for (const [width, height] of [
+  [1320, 880],
+  [880, 640],
+] as const) {
+  test(`Calendar settings lands on the Calendars heading, at the top and focused (${width}x${height})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await standIn(page, '/?live&keys=set');
+    await page.evaluate(() => window.calendarTest.setGrantResult('connected'));
+    await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
+    const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+    await expect(agenda).toContainText('Garden supply planning');
+    await agenda
+      .getByRole('button', { name: 'Calendar settings', exact: true })
+      .click();
+    const heading = page.getByRole('heading', {
+      name: 'Calendars',
+      exact: true,
+    });
+    await expect(heading).toBeFocused();
+    const top = await heading.evaluate(
+      (node) => node.getBoundingClientRect().top,
+    );
+    expect(top).toBeGreaterThanOrEqual(8);
+    expect(top).toBeLessThanOrEqual(64);
+  });
+}

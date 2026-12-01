@@ -62,7 +62,7 @@ test('Settings → Calendar & call prompts is off by default and shows clear per
   await page.evaluate(() => window.calendarTest.setGrantResult('off'));
   await toggle.check();
   await expect(section.getByRole('alert')).toContainText(
-    'macOS did not grant Calendar access.',
+    'macOS did not give TalkQTE access to Calendar.',
   );
   await section
     .getByRole('button', { name: 'Open Calendar privacy settings' })

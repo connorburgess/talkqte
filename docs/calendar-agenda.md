@@ -51,7 +51,19 @@ builds require `com.apple.security.personal-information.calendars` in
 in `src-tauri/Info.plist`. If macOS does not grant access and leaves authorization
 undetermined after an explicit request, the snapshot records a fixed recovery error
 (preserved across status rechecks until retry or grant) and offers System Settings
-recovery alongside **Request access again** and **Check again**.
+recovery alongside **Allow Calendar access** and **Check again**.
+
+EventKit's class-level authorization status can keep the value it had at launch
+after the person changes TalkQTE's switch in System Settings while TalkQTE runs
+(seen 1 December 2026: access on, status "not determined" until a restart). So
+without confirmed access, **Allow Calendar access**, **Check again** and returning
+to the TalkQTE window (focus or visibility) all make an explicit request, which
+also runs while the status reads Denied. Once the person has decided, macOS
+answers that request without a prompt; while EventKit's raw status still reads
+what it read when the request ran, the request's answer wins
+(`calendar::effective_status`). No restart is needed. Turning access off while
+TalkQTE runs is not detected until the next explicit request or restart, because
+nothing re-asks while access reads as granted.
 
 Store changes, day/timezone changes and wake notifications debounce for 500 ms.
 A five-minute fallback poll and 15/30/60/120/300-second error backoff provide

@@ -19,7 +19,7 @@ for (const width of [320, 390, 1320]) {
     await expect(start).toBeInViewport();
     await expect(start).toBeEnabled();
     await expect(session).toContainText(
-      'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you press Stop.',
+      'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
     );
     await expect(session.getByRole('button', { name: /Export/ })).toHaveCount(
       0,

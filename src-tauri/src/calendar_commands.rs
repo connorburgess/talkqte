@@ -48,7 +48,7 @@ fn current_settings(enabled: bool, backend: &dyn CalendarSource) -> Settings {
     }
 }
 
-const PROMPT_PERMISSION_ERROR: &str = "macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then try again.";
+const PROMPT_PERMISSION_ERROR: &str = "macOS did not give TalkQTE access to Calendar. In System Settings → Privacy & Security → Calendars, set TalkQTE to Full Access, then come back to TalkQTE.";
 
 fn settings_after_enable(before: PermissionStatus, backend: &dyn CalendarSource) -> Settings {
     let mut settings = current_settings(true, backend);
