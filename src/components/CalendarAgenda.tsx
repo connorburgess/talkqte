@@ -39,6 +39,7 @@ import {
   connectableProvidersPhrase,
   directEventRef,
   formatDirectProviderName,
+  isJoinableMeetingUrl,
   formatDirectProviderShort,
   mergeAgendaEvents,
   type DirectCalendarStatus,
@@ -75,7 +76,7 @@ function PreparedMeeting({
   const joinable =
     !!onJoin &&
     !!direct &&
-    !!merged.meetingUrl &&
+    isJoinableMeetingUrl(merged.meetingUrl) &&
     !!directEventRef(event.occurrenceKey);
   const source = direct ? formatDirectProviderName(direct) : 'Apple Calendar';
   return (

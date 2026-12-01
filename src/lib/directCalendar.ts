@@ -348,6 +348,33 @@ export function directCalendarIdentity(
 }
 
 /** Collision-free JSON-tuple occurrence key for opaque provider/account/calendar/event IDs. */
+/** Meeting hosts Join opens; the native sync and `open_meeting_link` apply
+ * the same list (direct_calendar::sync::meeting_url). */
+const JOINABLE_HOSTS = new Set([
+  'meet.google.com',
+  'teams.microsoft.com',
+  'teams.live.com',
+  'zoom.us',
+]);
+
+/** Whether Join can open this link: https, an allowed host, no port or
+ * credentials. Shown only then; the native side checks again. */
+export function isJoinableMeetingUrl(url: string | null | undefined): boolean {
+  if (!url || url.length > 4096) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.port &&
+      !parsed.username &&
+      !parsed.password &&
+      JOINABLE_HOSTS.has(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Opens a synced meeting's link by naming the event; the native side
  * looks the link up and checks its host again. */
 export function openMeetingLink(ref: DirectEventRef): Promise<void> {

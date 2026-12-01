@@ -463,6 +463,11 @@
   align-items: center;
   gap: 6px;
 }
+/* The design system's control height: 34px with a mouse, 44px on touch or
+   a narrow screen (tokens.css). */
+.calendar-prepared .calendar-prepared-actions > button {
+  min-height: var(--control-h);
+}
 
 .calendar-event-time {
   display: flex;
