@@ -12,9 +12,10 @@
   color: var(--ink);
   min-width: 0;
 }
+/* A plain confirmation: the warm tint and amber border belong to the
+   "Asked you" cue alone (DESIGN.md), so a save never looks like one. */
 .keep-history.is-kept {
-  background: var(--cue-asked-surface);
-  border: 1px solid var(--accent-ink);
+  background: var(--band);
 }
 .keep-history h2 {
   font-size: 17px;

@@ -780,6 +780,9 @@ svg {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-8);
+  /* Keeps Start (and Resume) at the right edge when the strip wraps them
+     under the heading, as in a narrow window, instead of mid-column. */
+  margin-left: auto;
 }
 .session-start-group {
   display: flex;
@@ -800,7 +803,9 @@ svg {
   line-height: 1.45;
   color: var(--muted);
   max-width: 44ch;
-  text-align: right;
+  /* The column sits at the right; its lines start flush, so several lines
+     read as a paragraph rather than a ragged-left block. */
+  text-align: left;
 }
 @media (max-width: 760px) {
   .session-start-group {
@@ -808,9 +813,6 @@ svg {
   }
   .session-start-buttons {
     justify-content: flex-start;
-  }
-  .session-start-disclosure {
-    text-align: left;
   }
 }
 .session-clock {
