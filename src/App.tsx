@@ -122,10 +122,12 @@ import {
 import {
   cancelDirectCalendarConnect,
   connectDirectCalendar,
+  directEventRef,
   disconnectDirectCalendarAccount,
   formatDirectProviderName,
   isDirectOccurrenceKey,
   mergeAgendaEvents,
+  openMeetingLink,
   readDirectCalendarStatus,
   selectDirectCalendars,
   setDirectCalendarAutoSync,
@@ -1276,6 +1278,30 @@ function Notebook() {
     setPendingTitle(event.title, 'agenda');
     setNotice(
       'Calendar meeting prepared. Press Start live session when ready.',
+    );
+  };
+  // The selected meeting's title reaches the engine before Start, so prior
+  // context can rank earlier saved meetings by it. Only before a session:
+  // an ended session's title belongs to its saved meeting.
+  const preparedTitle = preparedCalendarEvent?.title ?? null;
+  const canPrepareTitle = state?.status === 'ready' && !state.live;
+  useEffect(() => {
+    if (!canPrepareTitle) return;
+    void bridge
+      .command('set_prepared_meeting_title', { title: preparedTitle })
+      .catch(() => {});
+  }, [preparedTitle, canPrepareTitle]);
+  // Join: the native side opens the event's own link after checking its
+  // host; the window only names the event.
+  const joinCalendarMeeting = (event: MergedAgendaEvent) => {
+    const ref = directEventRef(event.occurrenceKey);
+    if (!ref) return;
+    void openMeetingLink(ref).catch((problem: unknown) =>
+      setError(
+        typeof problem === 'string' && problem
+          ? problem
+          : 'The meeting link could not be opened.',
+      ),
     );
   };
   const clearPreparedMeeting = () => {
@@ -3221,7 +3247,14 @@ function Notebook() {
                         )}
                         {liveStatus?.available ? (
                           <button
-                            className="primary-button"
+                            // One primary Start at a time: while a calendar
+                            // meeting is open in the agenda, its own Start is
+                            // the primary one; this starts the same meeting.
+                            className={
+                              preparedCalendarEvent
+                                ? 'secondary-button'
+                                : 'primary-button'
+                            }
                             ref={startButton}
                             disabled={busy || startPending || micCheckActive}
                             title={
@@ -3315,6 +3348,18 @@ function Notebook() {
                 onOpenSystemSettings={openSystemCalendarSettings}
                 onPrepare={prepareCalendarMeeting}
                 onClearPrepared={clearPreparedMeeting}
+                preparedStart={
+                  liveStatus?.available && !live && !preparing && !finishing
+                    ? {
+                        onStart: startLive,
+                        disabled: busy || startPending || micCheckActive,
+                        disabledReason: micCheckActive
+                          ? 'Stop the microphone check first.'
+                          : undefined,
+                      }
+                    : undefined
+                }
+                onJoin={joinCalendarMeeting}
               />
             )}
 

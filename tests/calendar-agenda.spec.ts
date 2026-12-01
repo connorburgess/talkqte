@@ -913,10 +913,10 @@ test('Calendar week strip uses roving tabindex, scoped Left/Right/Home/End, boun
   await expect(notesArea).toBeFocused();
 
   // Outside the calendar controls (e.g. Start live session button), ArrowRight/ArrowLeft must NOT navigate calendar days.
-  const startBtn = page.getByRole('button', {
-    name: 'Start live session',
-    exact: true,
-  });
+  // The header's Start: a selected meeting has its own Start in the agenda.
+  const startBtn = page
+    .getByRole('region', { name: 'Session' })
+    .getByRole('button', { name: 'Start live session', exact: true });
   await startBtn.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowLeft');

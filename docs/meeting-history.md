@@ -345,3 +345,9 @@ write check remains authoritative. Fictional browser regressions cover dirty
 and failed drafts, edit/rename response ordering, and held full-record reads
 across navigation and deletion. Native filesystem recovery and webview focus
 remain manual acceptance gaps.
+
+## In brief: names and organization
+
+**Names within one meeting.** Rename Deepgram remote speaker labels in live or saved transcripts. These are provider guesses, not verified identities; names stay scoped to that meeting and appear in its transcript export and confirmed meeting-note requests. [Speaker names and limits](meeting-history.md#remote-speaker-names).
+
+**Optional meeting organization.** Non-empty sessions save to Meetings by default; choose ask-each-time or off in Settings. Search, filter by date or notes, read, rename, archive, export, delete, or drag meetings into collapsible folders and arrange their order. Folder selectors and Move up/down controls work without dragging. [Kept meetings](meeting-history.md).

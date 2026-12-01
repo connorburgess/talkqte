@@ -348,6 +348,70 @@ export function directCalendarIdentity(
 }
 
 /** Collision-free JSON-tuple occurrence key for opaque provider/account/calendar/event IDs. */
+/** Meeting hosts Join opens; the native sync and `open_meeting_link` apply
+ * the same list (direct_calendar::sync::meeting_url). */
+const JOINABLE_HOSTS = new Set([
+  'meet.google.com',
+  'teams.microsoft.com',
+  'teams.live.com',
+  'zoom.us',
+]);
+
+/** Whether Join can open this link: https, an allowed host, no port or
+ * credentials. Shown only then; the native side checks again. */
+export function isJoinableMeetingUrl(url: string | null | undefined): boolean {
+  if (!url || url.length > 4096) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.port &&
+      !parsed.username &&
+      !parsed.password &&
+      JOINABLE_HOSTS.has(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Opens a synced meeting's link by naming the event; the native side
+ * looks the link up and checks its host again. */
+export function openMeetingLink(ref: DirectEventRef): Promise<void> {
+  return invoke<void>('open_meeting_link', { ...ref });
+}
+
+export interface DirectEventRef {
+  provider: DirectCalendarProvider;
+  accountId: string;
+  calendarId: string;
+  eventId: string;
+}
+
+/** The provider, account, calendar and event ids inside a direct
+ * occurrence key, or null for an Apple Calendar or malformed key. */
+export function directEventRef(occurrenceKey: string): DirectEventRef | null {
+  if (!occurrenceKey.startsWith('direct:')) return null;
+  try {
+    const parts: unknown = JSON.parse(occurrenceKey.slice('direct:'.length));
+    if (
+      Array.isArray(parts) &&
+      parts.length === 4 &&
+      (parts[0] === 'google' || parts[0] === 'microsoft') &&
+      parts.slice(1).every((part) => typeof part === 'string' && part)
+    )
+      return {
+        provider: parts[0],
+        accountId: parts[1] as string,
+        calendarId: parts[2] as string,
+        eventId: parts[3] as string,
+      };
+  } catch {
+    // Not a key this build wrote.
+  }
+  return null;
+}
+
 export function directOccurrenceKey(
   event: Pick<
     DirectCalendarEvent,

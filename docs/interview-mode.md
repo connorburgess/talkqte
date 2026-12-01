@@ -21,3 +21,7 @@ Rust unit/privacy/geometry tests and Playwright browser stand-in tests verify th
 ## Acceptance and remaining blocker
 
 Offline command, lifecycle, serialization and browser checks cover mode selection and boundaries. Authored examples and synthetic previews are not evidence that a live model follows the policy. The next readiness blocker is useful timing with ambiguous speakers. A bounded, separately approved fictional interview evaluation should measure interruptions during developing answers, unsupported nudges, repeated questions, and helpful recovery of explicit unanswered requests across human-led and AI-led scenarios. Do not describe this mode as validated interview coaching until that evidence exists.
+
+## In brief
+
+**Interview nudges.** Open This meeting and choose Session type → Interview before starting an own-key session for brief reminders of relevant details already supplied about an example, contribution, reasoning or outcome. The mode adds no context sources and is instructed to use supplied evidence; it can still produce unsupported cues, and usefulness remains unvalidated. [Interview mode](interview-mode.md).
