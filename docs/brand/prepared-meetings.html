@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Prepare Meeting in Place &amp; Per-Meeting Notes/Focus · TalkQTE Direction
+      C
+    </title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      p,
+      ul {
+        margin: 0;
+      }
+
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: var(--space-24);
+        display: grid;
+        gap: var(--space-24);
+      }
+
+      .spec-header,
+      .sheet {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .spec-header-top,
+      .sheet-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8) var(--space-12);
+      }
+
+      .spec-header h1 {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.22;
+      }
+
+      .spec-header a {
+        color: var(--accent-ink);
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+      }
+
+      .spec-copy {
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 78ch;
+      }
+
+      .sheet h2 {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .sheet h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: var(--space-16);
+      }
+
+      .card {
+        display: grid;
+        align-content: start;
+        gap: var(--space-12);
+        padding: var(--space-16);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .session-strip-mock {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-12);
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .agenda-list {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+      }
+
+      .agenda-item {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .agenda-item.is-selected {
+        border-color: var(--border);
+        background: var(--band);
+      }
+
+      .agenda-row {
+        display: grid;
+        grid-template-columns: 96px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 12px;
+      }
+
+      .agenda-time {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .agenda-title {
+        font-size: 13.5px;
+        font-weight: 600;
+      }
+
+      .agenda-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 8px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .prepared-panel {
+        display: grid;
+        gap: 8px;
+        padding: 0 12px 12px calc(96px + 12px + 12px);
+      }
+
+      .prepared-panel.is-allday {
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--band);
+      }
+
+      .prepared-note {
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .prepared-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+
+      .btn {
+        min-height: 34px;
+        padding: 5px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .btn.is-primary {
+        border-color: var(--btn-primary-bg);
+        background: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
+        font-weight: 600;
+      }
+
+      .btn-text {
+        min-height: 34px;
+        padding: 4px 6px;
+        border: 0;
+        background: transparent;
+        color: var(--accent-ink);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+        cursor: pointer;
+      }
+
+      .editor-mock {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .editor-mock textarea {
+        width: 100%;
+        min-height: 74px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        font-size: 14px;
+        resize: vertical;
+      }
+
+      .editor-footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      @media (max-width: 600px) {
+        .wrap {
+          padding: var(--space-12);
+        }
+        .spec-header,
+        .sheet {
+          padding: var(--space-16);
+        }
+        .agenda-row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .prepared-panel {
+          padding-left: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="spec-header">
+        <div class="spec-header-top">
+          <h1>Prepare Meeting in Place &amp; Per-Meeting Notes/Focus</h1>
+          <a href="index.html">Back to Direction C specimen index</a>
+        </div>
+        <p class="spec-copy">
+          Fictional Direction C specimen for selecting a Home agenda meeting in
+          place, keeping one primary Start live session button at a time, and
+          storing per-meeting notes and focus locally on this Mac until its
+          saved meeting holds them.
+        </p>
+      </header>
+
+      <!-- State 1: Unselected Home agenda vs selected preparation -->
+      <section class="sheet" aria-labelledby="state-selection">
+        <div class="sheet-head">
+          <h2 id="state-selection">
+            1. Unselected agenda vs in-place preparation (one primary Start)
+          </h2>
+          <span class="chip">Built on Notebook Home</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>No meeting selected</h3>
+            <div class="session-strip-mock">
+              <div>
+                <strong>Ready for a meeting</strong>
+                <p class="prepared-note">
+                  Nothing is captured until you start a live session.
+                </p>
+              </div>
+              <button type="button" class="btn is-primary">
+                Start live session
+              </button>
+            </div>
+            <ul class="agenda-list">
+              <li class="agenda-item">
+                <div class="agenda-row">
+                  <span class="agenda-time">10:00 – 10:45</span>
+                  <div>
+                    <p class="agenda-title">Northwind Q4 launch readiness</p>
+                    <p class="agenda-meta">
+                      <span>Primary</span>
+                      <span>Google</span>
+                    </p>
+                  </div>
+                  <span class="chip">Prepared</span>
+                </div>
+              </li>
+              <li class="agenda-item">
+                <div class="agenda-row">
+                  <span class="agenda-time">14:30 – 15:15</span>
+                  <div>
+                    <p class="agenda-title">
+                      Solstice partner architecture review
+                    </p>
+                    <p class="agenda-meta">
+                      <span>Calendar</span>
+                      <span>Outlook</span>
+                    </p>
+                  </div>
+                  <span></span>
+                </div>
+              </li>
+            </ul>
+            <div class="editor-mock">
+              <textarea aria-label="Meeting notes (free working copy)" readonly>
+Fictional free working note set aside while a meeting is selected.</textarea
+              >
+              <div class="editor-footer">
+                <span>Working copy</span>
+                <span>0 / 20,000</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Meeting selected in place</h3>
+            <div class="session-strip-mock">
+              <div>
+                <strong>Prepared for Northwind Q4 launch readiness</strong>
+                <p class="prepared-note">Prepared from Google Calendar.</p>
+              </div>
+              <button type="button" class="btn">Start live session</button>
+            </div>
+            <ul class="agenda-list">
+              <li class="agenda-item is-selected">
+                <div class="agenda-row">
+                  <span class="agenda-time">10:00 – 10:45</span>
+                  <div>
+                    <p class="agenda-title">Northwind Q4 launch readiness</p>
+                    <p class="agenda-meta">
+                      <span>Primary</span>
+                      <span>Google</span>
+                    </p>
+                  </div>
+                  <span class="chip">Prepared</span>
+                </div>
+                <div
+                  class="prepared-panel"
+                  role="group"
+                  aria-label="Preparing Northwind Q4 launch readiness"
+                >
+                  <p class="prepared-note">Today · Google Calendar</p>
+                  <p class="prepared-note">
+                    Notes and focus you write now are kept for this meeting on
+                    this Mac.
+                  </p>
+                  <p class="prepared-note">
+                    An earlier meeting like this is in Prior context.
+                    <button type="button" class="btn-text">Review</button>
+                  </p>
+                  <div class="prepared-actions">
+                    <button type="button" class="btn">Join</button>
+                    <button type="button" class="btn is-primary">
+                      Start live session
+                    </button>
+                    <button type="button" class="btn-text">Unselect</button>
+                  </div>
+                </div>
+              </li>
+            </ul>
+            <div class="editor-mock">
+              <textarea aria-label="Meeting notes (kept for this meeting)" readonly>
+Fictional: ask who owns the launch checklist.</textarea
+              >
+              <div class="editor-footer">
+                <span>Kept for this meeting</span>
+                <span>
+                  Notes and focus for this meeting stay on this Mac until its
+                  session is saved to Meetings.
+                </span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- State 2: Link handling & All-day preparation -->
+      <section class="sheet" aria-labelledby="state-links">
+        <div class="sheet-head">
+          <h2 id="state-links">
+            2. Link availability &amp; all-day preparation states
+          </h2>
+          <span class="chip">Fail-closed link check</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Synced link outside Join allowlist</h3>
+            <div
+              class="prepared-panel is-allday"
+              role="group"
+              aria-label="Preparing Harbor summit planning"
+            >
+              <p class="prepared-note">Today · Microsoft Outlook</p>
+              <p class="prepared-note">
+                This meeting’s link isn’t one TalkQTE can open. Join from your
+                calendar.
+              </p>
+              <p class="prepared-note">
+                Notes and focus you write now are kept for this meeting on this
+                Mac.
+              </p>
+              <div class="prepared-actions">
+                <button type="button" class="btn is-primary">
+                  Start live session
+                </button>
+                <button type="button" class="btn-text">Unselect</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>All-day Apple Calendar meeting with link</h3>
+            <div
+              class="prepared-panel is-allday"
+              role="group"
+              aria-label="Preparing Harbor release freeze"
+            >
+              <p class="prepared-note">Today · All day · Apple Calendar</p>
+              <p class="prepared-note">
+                Join from Apple Calendar; TalkQTE doesn’t open Apple Calendar
+                links yet.
+              </p>
+              <p class="prepared-note">
+                Notes and focus you write now are kept for this meeting on this
+                Mac.
+              </p>
+              <div class="prepared-actions">
+                <button type="button" class="btn is-primary">
+                  Start live session
+                </button>
+                <button type="button" class="btn-text">Unselect</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
