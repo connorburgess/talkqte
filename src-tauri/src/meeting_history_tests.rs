@@ -2249,7 +2249,9 @@ fn unkept_recordings_are_deleted_and_delete_all_takes_every_one() {
         store.attach_audio("0123456789abcdef0123456789abcdef", &recovered, 0),
         Err(Error::Missing)
     ));
-    let kept = store.keep("Fictional sync", content(1_000, "Latch.")).unwrap();
+    let kept = store
+        .keep("Fictional sync", content(1_000, "Latch."))
+        .unwrap();
     store.attach_audio(&kept.id, &recovered, 0).unwrap();
     let live = fictional_recording(&store);
     store.delete_all().unwrap();

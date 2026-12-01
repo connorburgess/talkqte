@@ -79,6 +79,7 @@ export function MicrophoneControl({
   sourceMayBeCapturing = false,
   sourceSession = null,
   transcription,
+  recording = false,
 }: {
   microphone: Microphone;
   live?: boolean;
@@ -101,19 +102,24 @@ export function MicrophoneControl({
   sourceSession?: string | null;
   /** Development builds that selected cloud transcription only. */
   transcription?: CloudTranscription;
+  /** This session's audio is being recorded on this Mac. */
+  recording?: boolean;
 }) {
   const { state, error, busy, active, start, stop } = microphone;
   // Every live session names its transcription service.
   const provider = transcription?.provider ?? 'the transcription service';
   if (live || preparing) {
+    const kept = recording
+      ? 'TalkQTE keeps a recording of it on this Mac only.'
+      : 'TalkQTE does not record audio.';
     const routingLine =
       processingConfigured && !processingApproved
         ? sourceSession
-          ? `Audio from ${sourceSession} is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. The microphone is not used. TalkQTE does not record audio.`
-          : `Your microphone is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. TalkQTE does not record audio.`
+          ? `Audio from ${sourceSession} is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. The microphone is not used. ${kept}`
+          : `Your microphone is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. ${kept}`
         : sourceSession
-          ? `Audio from ${sourceSession} is sent to ${provider} for transcription. The microphone is not used. TalkQTE does not record audio.`
-          : `Your microphone is sent to ${provider} for transcription. TalkQTE does not record audio.`;
+          ? `Audio from ${sourceSession} is sent to ${provider} for transcription. The microphone is not used. ${kept}`
+          : `Your microphone is sent to ${provider} for transcription. ${kept}`;
     const stopTail = sourceSession
       ? ' Stop live session to end it.'
       : ' Stop live session to release the microphone.';

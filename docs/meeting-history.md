@@ -88,7 +88,41 @@ meetings/                 mode 700
                           folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
                           optional folder)
+  <id>/audio/<part>/      mode 700, only with the local audio recording on:
+    microphone.aac        mode 600, AAC-LC mono 16 kHz in ADTS
+    call.aac              mode 600, the same, for system or application audio
+    audio.json            mode 600, timing and format only (see below)
+  .recording/<id>/        a live session's recording, the same three files,
+                          until it is kept or deleted
+  recovery.json           mode 600, the running session so far
 ```
+
+**Local audio recording** (`src-tauri/src/audio_recording.rs`,
+`recording_lifecycle.rs`). Off by default (**Settings → Capture & prompts**),
+macOS only, never in a lab run. The layout is stable so the lab can read it:
+
+- `microphone.aac` and `call.aac`: AAC-LC, mono, 16 kHz, about 24 kbit/s (about
+  11 MB an hour per track), in ADTS so every frame stands alone and a crash
+  keeps what was written. Each track starts at the part's session time 0;
+  silence fills any stretch without audio, so a file's time is the
+  transcript's time within that part. A track exists once it had audio.
+- `audio.json`: `{"version":1,"format":"aac-adts","sampleRate":16000,
+"channels":1,"offsetMs":0,"tracks":{"microphone":{"file":"microphone.aac",
+"durationMs":…},"call":{…}}}`. `offsetMs` is where the part starts in the
+  meeting; a resumed meeting's later part has the same offset its lines were
+  moved by, so meeting time = `offsetMs` + file time. Nothing else is in it.
+- Part folders are numbered `0`, `1`, … in meeting order.
+
+The recorder takes each 16 kHz chunk on the transcription workers' threads
+through a bounded queue (`try_send`, never waiting; a full queue drops the
+chunk, later filled with silence) and encodes on its own thread with macOS's
+AudioToolbox. A write failure stops the recording, says "Audio recording
+stopped: … The transcript continues." in the notebook, and never ends the
+session. It is kept with the meeting when the session is kept (auto-save,
+**Keep meeting**, a Resume update, or a recovered transcript), and deleted when
+it is not (**Don't keep**, the next session starting, a discarded recovery),
+with the meeting, and by **Delete all meetings**. No export, prior context, Ask
+or notes path, provider or the companion reads it.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a
@@ -149,7 +183,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `meeting_history_status`         | Availability, persisted `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting and whether it changed |
 | `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                      |
 | `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                                   |
-| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                              |
+| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                                   |
 | `keep_meeting_in_history`        | Keeps the ended session under a title, optionally with the application's name                                                              |
 | `update_kept_session_meeting`    | Writes the same session's later changes to its kept meeting                                                                                |
 | `kept_meetings`                  | The list in saved organization order, optionally filtered by a search                                                                      |

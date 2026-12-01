@@ -81,7 +81,7 @@ During or after the current session, open **Ask**, or open one saved meeting in 
 ## Where your meeting goes
 
 - **Cloud processing:** audio goes to the selected transcription provider; approved transcript context goes to the selected cue provider. Meeting-note requests send the transcript only after their separate confirmation. There is no on-device transcription or silent fallback to another service.
-- **On your Mac:** TalkQTE does not save audio. Saved meetings contain transcripts, notes, and shown conversation cues in unencrypted local files, until you delete them. Change the default auto-save behavior in Settings; exports and backups have their own lifecycle.
+- **On your Mac:** TalkQTE does not save audio unless you turn on **Keep a local audio recording of each session** (off by default), which keeps each session's audio with its meeting on this Mac only. Saved meetings contain transcripts, notes, and shown conversation cues in unencrypted local files, until you delete them. Change the default auto-save behavior in Settings; exports and backups have their own lifecycle.
 - **Still to validate:** real-call capture, native Stop/recovery and focus, latency, accessibility, and whether cues help without distracting. Automated fictional checks do not establish those outcomes. Start with synthetic material rather than sensitive meetings.
 
 Read [Privacy](PRIVACY.md), [native validation](docs/native-validation.md), and the [product readiness plan](docs/product-readiness.md) for the full boundaries and open acceptance checks. [Troubleshooting](docs/troubleshooting.md) covers setup and recovery.

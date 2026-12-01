@@ -2482,6 +2482,10 @@ function Notebook() {
 
   const isActive = live || simulated || preparing || finishing;
   const isEnded = sessionLive && !live && !preparing && !finishing;
+  // Said beside the capture source: whether this session's audio is kept.
+  const audioKept = state?.recording?.on
+    ? 'audio recorded on this Mac'
+    : 'audio not recorded';
   // An ended live session with something in it can be resumed into the
   // same saved meeting.
   const canResume =
@@ -2724,11 +2728,11 @@ function Notebook() {
                                     ? 'App audio and transcript continue. Stop live session when done.'
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
-                                    ? `Audio from ${sourceApp} · audio not recorded`
+                                    ? `Audio from ${sourceApp} · ${audioKept}`
                                     : bothSources(state.sources) &&
                                         !state.sources?.applicationEnded
-                                      ? 'Your microphone and system audio · audio not recorded'
-                                      : 'Your microphone · audio not recorded'}
+                                      ? `Your microphone and system audio · ${audioKept}`
+                                      : `Your microphone · ${audioKept}`}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -2846,6 +2850,7 @@ function Notebook() {
                       }
                       sourceSession={sourceApp}
                       transcription={state?.transcription}
+                      recording={!!state?.recording?.on}
                       action={liveCaptureAction}
                     />
                   )}
@@ -2866,6 +2871,7 @@ function Notebook() {
                     }
                     sourceSession={sourceApp}
                     transcription={state?.transcription}
+                    recording={!!state?.recording?.on}
                     action={liveCaptureAction}
                   />
                 )
@@ -3009,11 +3015,11 @@ function Notebook() {
                                   ? 'App audio and transcript continue. Stop live session when done.'
                                   : 'Microphone and transcript continue. Stop live session when done.'
                                 : sourceApp
-                                  ? `Audio from ${sourceApp} · audio not recorded`
+                                  ? `Audio from ${sourceApp} · ${audioKept}`
                                   : bothSources(state.sources) &&
                                       !state.sources?.applicationEnded
-                                    ? 'Your microphone and system audio · audio not recorded'
-                                    : 'Your microphone · audio not recorded'
+                                    ? `Your microphone and system audio · ${audioKept}`
+                                    : `Your microphone · ${audioKept}`
                               : sessionHistory?.kept
                                 ? 'Notes stay here until you start another session or quit.'
                                 : 'Not saved. Transcript clears on next session or quit; notes stay until you quit.'

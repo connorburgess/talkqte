@@ -929,3 +929,32 @@ fn global_system_audio_tap_keeps_no_app_name_or_private_data_in_companion_or_kep
         ]
     );
 }
+
+#[test]
+fn the_companion_learns_only_that_audio_is_recorded_never_where_or_what() {
+    use talkqte_lib::engine::RecordingState;
+    let mut engine = Engine::live();
+    engine.start().unwrap();
+    engine.set_record_audio(true);
+    engine.set_recording(Some(RecordingState {
+        on: true,
+        stopped: None,
+    }));
+    let sent = serde_json::to_value(engine.cue_snapshot()).unwrap();
+    assert_eq!(sent["recordingAudio"], true);
+    assert!(sent.get("recording").is_none());
+    assert!(sent.get("recordAudio").is_none());
+    // A stop reason is the notebook's; the dock only stops showing the dot.
+    engine.set_recording(Some(RecordingState {
+        on: false,
+        stopped: Some("the recording could not be written to this Mac's disk.".into()),
+    }));
+    let sent = serde_json::to_value(engine.cue_snapshot()).unwrap();
+    assert!(sent.get("recordingAudio").is_none());
+    assert!(!sent.to_string().contains("disk"));
+    // The notebook hears whether it records and why it stopped: no path.
+    let notebook = serde_json::to_value(&engine.state).unwrap();
+    assert_eq!(notebook["recording"]["on"], false);
+    assert!(!notebook.to_string().contains(".recording"));
+    assert!(!notebook.to_string().contains(".aac"));
+}
