@@ -542,14 +542,15 @@
   color: var(--ink);
 }
 
+/* Quiet: a meeting with notes or focus saved for it. */
 .calendar-prepared-tag {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border: 1px solid var(--accent-ink);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--paper);
-  color: var(--accent-ink);
+  color: var(--muted);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;

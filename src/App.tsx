@@ -3540,7 +3540,11 @@ function Notebook() {
                       }}
                     />
                     <div className="editor-footer">
-                      <span>Working copy</span>
+                      <span className="editor-footer-label">
+                        {preparedCalendarEvent && !sessionLive
+                          ? `Kept for ${preparedCalendarEvent.title}`
+                          : 'Working copy'}
+                      </span>
                       <div className="editor-footer-actions">
                         <span>{notes.length.toLocaleString()} / 20,000</span>
                         {!isEnded && showExport && (

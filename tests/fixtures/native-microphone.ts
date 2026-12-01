@@ -742,12 +742,28 @@ mockIPC(
       }
       return result;
     }
+    if (command === 'prepared_meeting_markers')
+      return preparedFixture.handle(command, args);
     if (
       command === 'select_prepared_meeting' ||
-      command === 'unselect_prepared_meeting' ||
-      command === 'prepared_meeting_markers'
-    )
-      return preparedFixture.handle(command, args);
+      command === 'unselect_prepared_meeting'
+    ) {
+      const copy = preparedFixture.handle(command, args) as {
+        focus: string[];
+      };
+      // Like the native commands: prior context is ranked again, by the
+      // selected meeting's title.
+      const title =
+        command === 'select_prepared_meeting'
+          ? (args as Commands['select_prepared_meeting']).title
+          : null;
+      if (historyFixture.refreshAutoContext(copy.focus, title, 'ready', false))
+        await emit('context:changed', [
+          ...(await preview.contextItemsNow()),
+          ...historyFixture.selectedContextItems(),
+        ]);
+      return copy;
+    }
     switch (command) {
       case 'platform_capabilities': {
         // The macOS build unless a test names Windows or Linux.
