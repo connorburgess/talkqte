@@ -114,9 +114,7 @@ export function MeetingAudioPlayer({
       }
       current.current = { part: part.part, tracks };
       setPositionMs(part.offsetMs + at * 1000);
-      await Promise.all(
-        tracks.map((track) => elements.current[track]!.play()),
-      );
+      await Promise.all(tracks.map((track) => elements.current[track]!.play()));
       setPlaying(true);
     } catch (e) {
       setPlaying(false);
@@ -141,7 +139,9 @@ export function MeetingAudioPlayer({
         if (Math.abs(other.currentTime - lead.currentTime) > 0.1)
           other.currentTime = lead.currentTime;
       if (lead.ended) {
-        const next = parts.find((candidate) => candidate.offsetMs > part.offsetMs);
+        const next = parts.find(
+          (candidate) => candidate.offsetMs > part.offsetMs,
+        );
         if (next) void playAt(next.offsetMs);
         else setPlaying(false);
       }
@@ -211,7 +211,9 @@ export function MeetingAudioPlayer({
               if (playing) void playAt(positionMs, next);
             }}
           >
-            {has('microphone') && <option value="microphone">Microphone</option>}
+            {has('microphone') && (
+              <option value="microphone">Microphone</option>
+            )}
             {has('call') && <option value="call">Call</option>}
             {both && <option value="both">Both, mixed</option>}
           </select>
