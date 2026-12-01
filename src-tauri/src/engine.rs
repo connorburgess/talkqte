@@ -664,6 +664,33 @@ pub struct DockPreparedNotes {
 
 /// The most recent transcript lines the companion's transcript peek shows.
 pub const TRANSCRIPT_PEEK_LINES: usize = 24;
+/// A forming line not updated for this long is not shown: its stream
+/// stopped, or its turn ended without a line.
+pub const FORMING_STALE_MS: u64 = 10_000;
+
+/// A line of the companion's transcript peek: a transcript line, or the turn
+/// a source is still speaking, marked `partial`, which is shown only there.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekLine {
+    #[serde(flatten)]
+    pub line: Segment,
+    /// Still forming: not a transcript line, and replaced by one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
+}
+
+/// What a source has said so far in the turn in progress. Held only to be
+/// shown in the companion's transcript peek: never in the transcript, the
+/// meeting, an export, a cue request, the running list or notes.
+#[derive(Clone)]
+struct Forming {
+    at_ms: u64,
+    text: String,
+    speaker_id: Option<u32>,
+    /// Session time it was last updated.
+    updated_ms: u64,
+}
 
 // The floating window never receives the full transcript or notebook by
 // default; only an explicit native-validated peek opens `prepared_notes`, and
@@ -726,7 +753,7 @@ pub struct CueSnapshot {
     /// The last `TRANSCRIPT_PEEK_LINES` transcript lines, as the notebook
     /// shows them, serialized only while `transcript_peek_open` is true.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub transcript_peek: Option<Vec<Segment>>,
+    pub transcript_peek: Option<Vec<PeekLine>>,
     /// Whether conversation lines may leave the device for a model, and
     /// whether a request is being sent. Absent without a model connection.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -855,6 +882,8 @@ pub struct Engine {
     /// rules as the notes peek. The two never stay open together.
     transcript_peek_open: bool,
     transcript_peek_cue_id: Option<String>,
+    /// The turn in progress for each source, by `LineOrigin`.
+    forming: [Option<Forming>; 2],
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
@@ -974,6 +1003,7 @@ impl Engine {
             notes_peek_cue_id: None,
             transcript_peek_open: false,
             transcript_peek_cue_id: None,
+            forming: [None, None],
         }
     }
 
@@ -1071,7 +1101,7 @@ impl Engine {
         self.state.live && self.state.status == Status::Running && !self.live_stopping
     }
 
-    fn transcript_peek_projection(&self) -> Option<Vec<Segment>> {
+    fn transcript_peek_projection(&self) -> Option<Vec<PeekLine>> {
         if !self.transcript_peek_open || !self.live_running() {
             return None;
         }
@@ -1080,7 +1110,89 @@ impl Engine {
             .transcript
             .len()
             .saturating_sub(TRANSCRIPT_PEEK_LINES);
-        Some(self.state.transcript[start..].to_vec())
+        let mut lines: Vec<PeekLine> = self.state.transcript[start..]
+            .iter()
+            .map(|line| PeekLine {
+                line: line.clone(),
+                partial: false,
+            })
+            .collect();
+        let mut forming: Vec<PeekLine> = [LineOrigin::Microphone, LineOrigin::Application]
+            .into_iter()
+            .filter_map(|origin| self.forming_line(origin))
+            .collect();
+        forming.sort_by_key(|line| line.line.at_ms);
+        lines.extend(forming);
+        Some(lines)
+    }
+
+    /// The forming line of `origin` as the peek shows it, labelled as its
+    /// final line will be. With both sources, the microphone's is never
+    /// shown: until its final line and the application's arrive, it cannot
+    /// be told from the call's sound heard through the speakers.
+    fn forming_line(&self, origin: LineOrigin) -> Option<PeekLine> {
+        let forming = self.forming[origin as usize].as_ref()?;
+        if self.state.elapsed_ms.saturating_sub(forming.updated_ms) > FORMING_STALE_MS {
+            return None;
+        }
+        let sources = self.sources();
+        let both = sources.is_some_and(SessionSources::both_sources);
+        let has_app = sources.is_some_and(|sources| sources.application.is_some());
+        let (speaker, speaker_id) = match (origin, both, has_app, forming.speaker_id) {
+            (LineOrigin::Microphone, true, _, _) => return None,
+            (LineOrigin::Microphone, false, _, _) => ("Speaker".to_string(), None),
+            (LineOrigin::Application, _, true, Some(id)) => {
+                (self.resolved_remote_speaker(id), Some(id))
+            }
+            (LineOrigin::Application, _, true, None) => (THEM.to_string(), None),
+            (LineOrigin::Application, false, false, _) => ("Speaker".to_string(), None),
+            (LineOrigin::Application, true, false, _) => (THEM.to_string(), None),
+        };
+        Some(PeekLine {
+            line: Segment {
+                end_ms: None,
+                id: format!("forming-{}", origin as usize),
+                at_ms: forming.at_ms,
+                speaker,
+                speaker_id,
+                text: forming.text.clone(),
+            },
+            partial: true,
+        })
+    }
+
+    /// What `origin` has said so far in the turn in progress, or `None` when
+    /// that turn is over. Kept only for the companion's transcript peek; a
+    /// final line from the same source replaces it. Returns whether the peek
+    /// shows something new, so the caller publishes only then.
+    pub fn forming_from(
+        &mut self,
+        session: u64,
+        origin: LineOrigin,
+        forming: Option<(u64, String, Option<u32>)>,
+    ) -> bool {
+        if session != self.generation || !self.live_running() {
+            self.forming[origin as usize] = None;
+            return false;
+        }
+        let now = self.state.elapsed_ms;
+        self.forming[origin as usize] = forming
+            .map(|(at_ms, text, speaker_id)| {
+                let text: String = text.trim().chars().take(MAX_SEGMENT_CHARS).collect();
+                (at_ms.min(now), text, speaker_id)
+            })
+            .filter(|(_, text, _)| !text.is_empty())
+            .map(|(at_ms, text, speaker_id)| Forming {
+                at_ms,
+                text,
+                speaker_id,
+                updated_ms: now,
+            });
+        if !self.transcript_peek_open {
+            return false;
+        }
+        self.changed();
+        true
     }
 
     /// Validated native open/close control for the companion transcript
@@ -1300,6 +1412,7 @@ impl Engine {
         self.resumed = None;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
+        self.forming = [None, None];
         self.unconfirmed.clear();
         self.state.speaker_names.clear();
         self.speaker_suggestions = Default::default();
@@ -1783,6 +1896,9 @@ impl Engine {
         if self.state.status != Status::Running {
             return Err("Transcript input is accepted only while a session is running.".into());
         }
+        // A final line from this source replaces its forming line, whether
+        // it is kept, held from cues or refused as an echo.
+        self.forming[origin as usize] = None;
         let text = segment.text.trim();
         let speaker = segment.speaker.trim();
         if text.is_empty() || text.chars().count() > MAX_SEGMENT_CHARS {
@@ -7292,7 +7408,119 @@ mod tests {
         assert!(payload.get("notes").is_none());
         assert!(payload.get("transcript").is_none());
         assert!(payload.get("userName").is_none());
+        assert!(payload.get("transcriptPeek").is_none());
         assert!(payload["cue"]["question"].is_string());
+    }
+
+    #[test]
+    fn a_forming_line_is_shown_only_in_the_open_peek_and_settles_into_its_final_line() {
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.advance(5_000);
+        let session = e.session();
+        let forming = |text: &str, at_ms: u64| Some((at_ms, text.to_string(), None));
+        // With the peek closed it is held for the peek only: nothing is
+        // published, and it is in neither window's state.
+        assert!(!e.forming_from(
+            session,
+            LineOrigin::Microphone,
+            forming("The fictional seedlings arrive", 4_000)
+        ));
+        assert!(e.state.transcript.is_empty());
+        assert!(e.cue_snapshot().transcript_peek.is_none());
+        let closed = serde_json::to_string(&e.cue_snapshot()).unwrap();
+        assert!(!closed.contains("seedlings"), "{closed}");
+        assert!(!serde_json::to_string(&e.state)
+            .unwrap()
+            .contains("seedlings"));
+        // Open, it follows the transcript lines, marked as still forming.
+        e.set_companion_transcript_peek(true).unwrap();
+        let peek = e.cue_snapshot().transcript_peek.unwrap();
+        assert_eq!(peek.len(), 1);
+        assert!(peek[0].partial);
+        assert_eq!(peek[0].line.text, "The fictional seedlings arrive");
+        let payload = serde_json::to_value(e.cue_snapshot()).unwrap();
+        assert_eq!(payload["transcriptPeek"][0]["partial"], true);
+        // It grows in place.
+        assert!(e.forming_from(
+            session,
+            LineOrigin::Microphone,
+            forming("The fictional seedlings arrive on Tuesday", 4_000)
+        ));
+        let peek = e.cue_snapshot().transcript_peek.unwrap();
+        assert_eq!(peek.len(), 1);
+        assert_eq!(
+            peek[0].line.text,
+            "The fictional seedlings arrive on Tuesday"
+        );
+        // The final line takes its place: one line, settled, no duplicate.
+        e.ingest(
+            session,
+            live("t1", 4_000, "The fictional seedlings arrive on Tuesday."),
+        )
+        .unwrap();
+        let peek = e.cue_snapshot().transcript_peek.unwrap();
+        assert_eq!(peek.len(), 1);
+        assert!(!peek[0].partial);
+        assert_eq!(peek[0].line.id, "t1");
+        // Never kept: not in the transcript, the notebook or the export.
+        e.forming_from(
+            session,
+            LineOrigin::Microphone,
+            forming("Then the fictional greenhouse", 6_000),
+        );
+        assert_eq!(e.cue_snapshot().transcript_peek.unwrap().len(), 2);
+        assert_eq!(e.state.transcript.len(), 1);
+        assert!(!serde_json::to_string(&e.state)
+            .unwrap()
+            .contains("greenhouse"));
+        assert!(!e.markdown().contains("greenhouse"));
+        // Another session's is ignored, and a stale one is not shown.
+        assert!(!e.forming_from(
+            session + 1,
+            LineOrigin::Microphone,
+            forming("Fictional late words", 6_000)
+        ));
+        e.advance(FORMING_STALE_MS + 1_000);
+        assert_eq!(e.cue_snapshot().transcript_peek.unwrap().len(), 1);
+        // A session that is not running shows none.
+        e.end();
+        assert!(e.cue_snapshot().transcript_peek.is_none());
+    }
+
+    #[test]
+    fn with_both_sources_only_the_calls_forming_line_is_shown() {
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.set_sources(SessionSources::system_audio());
+        e.advance(5_000);
+        let session = e.session();
+        e.set_companion_transcript_peek(true).unwrap();
+        // The microphone's could be the call heard through the speakers.
+        e.forming_from(
+            session,
+            LineOrigin::Microphone,
+            Some((4_000, "the fictional depot count".into(), None)),
+        );
+        e.forming_from(
+            session,
+            LineOrigin::Application,
+            Some((3_900, "The fictional depot count".into(), Some(0))),
+        );
+        let peek = e.cue_snapshot().transcript_peek.unwrap();
+        assert_eq!(peek.len(), 1);
+        assert!(peek[0].partial);
+        assert_eq!(peek[0].line.speaker, "Speaker 1");
+        assert_eq!(peek[0].line.speaker_id, Some(0));
+        // The call's final line replaces it in place.
+        let mut final_line = live("a1", 3_900, "The fictional depot count moves to Thursday.");
+        final_line.speaker_id = Some(0);
+        e.ingest_from(session, LineOrigin::Application, final_line)
+            .unwrap();
+        let peek = e.cue_snapshot().transcript_peek.unwrap();
+        assert_eq!(peek.len(), 1);
+        assert!(!peek[0].partial);
+        assert_eq!(peek[0].line.id, "a1");
     }
 
     #[test]

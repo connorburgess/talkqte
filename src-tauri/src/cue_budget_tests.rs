@@ -944,3 +944,38 @@ fn a_microphone_line_reaches_cue_requests_only_after_the_echo_hold_and_never_as_
     live.until(arrived + crate::engine::ECHO_HOLD_MS + 100);
     assert_eq!(newest(&live.request()), "transcript:line-3");
 }
+
+#[test]
+fn a_forming_line_never_starts_or_enters_a_cue_request() {
+    let mut live = production(true);
+    let session = live.engine.session();
+    live.until(5_000);
+    live.engine.set_companion_transcript_peek(true).unwrap();
+    assert!(live.engine.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((
+            4_000,
+            "Can the fictional depot take the totals on Monday".into(),
+            None
+        )),
+    ));
+    live.until(9_000);
+    assert!(
+        live.requests
+            .recv_timeout(Duration::from_millis(300))
+            .is_err(),
+        "a forming line asks for nothing"
+    );
+    let id = live.said(
+        8_000,
+        9_000,
+        "Can the fictional depot take the totals on Monday?",
+    );
+    let request = live.request();
+    assert!(request
+        .sources()
+        .iter()
+        .all(|source| !source.id.contains("forming")));
+    assert_eq!(newest(&request), id);
+}

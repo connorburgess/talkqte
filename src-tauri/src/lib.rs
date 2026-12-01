@@ -569,6 +569,24 @@ fn live_engine_backend(sources: &engine::SessionSources) -> Engine {
     }
 }
 
+/// Hands a source's turn in progress to the engine, and the companion's
+/// transcript peek only while it is open. Nothing is kept or sent.
+fn publish_forming(
+    app: &tauri::AppHandle,
+    session: u64,
+    origin: engine::LineOrigin,
+    forming: transcription::cloud::Forming,
+) {
+    let state = app.state::<AppState>();
+    let Ok(mut runtime) = state.0.lock() else {
+        return;
+    };
+    runtime.sync();
+    if runtime.engine.forming_from(session, origin, forming) {
+        publish(app, &mut runtime);
+    }
+}
+
 /// A fresh engine that keeps the person's display choices and notes.
 fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     let state = &previous.state;
@@ -2318,6 +2336,7 @@ async fn start_live_session_with(
             let keep_app = handle.clone();
             let dropped_app = handle.clone();
             let reconnect_app = handle.clone();
+            let forming_app = handle.clone();
             let sink_app = handle.clone();
             let sink = move |session, segment| {
                 let state = sink_app.state::<AppState>();
@@ -2399,6 +2418,14 @@ async fn start_live_session_with(
                                     .cloud_transcription_reconnected(session, lost_ms);
                                 publish(&reconnect_app, &mut runtime);
                             };
+                        })
+                        .on_forming(move |session, forming| {
+                            publish_forming(
+                                &forming_app,
+                                session,
+                                engine::LineOrigin::Microphone,
+                                forming,
+                            )
                         })
                         .with_reopener(reopener),
                     ));
@@ -2499,6 +2526,7 @@ fn start_system_audio_tap(
     let keep_app = app.clone();
     let dropped_app = app.clone();
     let reconnect_app = app.clone();
+    let forming_app = app.clone();
     let failure_app = app.clone();
     let sink_app = app.clone();
     let attached_app = app.clone();
@@ -2555,6 +2583,14 @@ fn start_system_audio_tap(
                 .cloud_transcription_reconnected(session, lost_ms);
             publish(&reconnect_app, &mut runtime);
         }
+    })
+    .on_forming(move |session, forming| {
+        publish_forming(
+            &forming_app,
+            session,
+            engine::LineOrigin::Application,
+            forming,
+        )
     })
     .with_reopener(reopener);
 
