@@ -53,7 +53,7 @@ function agendaStatusLabel(snapshot: CalendarAgendaSnapshot): string {
   }
   if (!snapshot.agendaEnabled) return 'Off';
   if (snapshot.syncState === 'loading' || snapshot.syncState === 'refreshing') {
-    return 'Reading Apple Calendar (local Mac cache)…';
+    return 'Reading Apple Calendar on this Mac…';
   }
   if (snapshot.permission === 'off') {
     return 'Waiting for macOS Calendar permission';
@@ -197,6 +197,15 @@ export function CalendarSettings({
   }
 
   async function refreshAgenda() {
+    // Without access, ask macOS again: a request returns the current decision
+    // without a prompt, where a refresh can read a status macOS has not
+    // updated since TalkQTE started.
+    if (
+      agenda?.agendaEnabled &&
+      (agenda.permission === 'off' || agenda.permission === 'denied')
+    ) {
+      return toggleAgenda(true);
+    }
     setAgendaBusy(true);
     setAgendaError('');
     try {
@@ -313,7 +322,7 @@ export function CalendarSettings({
             <h2 id="calendar-agenda-setting">Notebook Calendar agenda</h2>
             <p>
               Not available on {osName} yet. On a Mac, TalkQTE can show upcoming
-              meetings from Apple Calendar’s local cache on Notebook Home.
+              meetings from Apple Calendar on this Mac on Notebook Home.
             </p>
           </div>
         </section>
@@ -401,10 +410,10 @@ export function CalendarSettings({
               <summary>Agenda details and limits</summary>
               <p>
                 Reads titles, times, and local calendar names from Apple
-                Calendar’s local Mac cache, from yesterday through 14 days
-                ahead, up to 100 calendars, 10,000 scanned items, and 250 shown
-                events. The calendars you choose to show are saved in Settings
-                on this Mac.
+                Calendar on this Mac, from yesterday through 14 days ahead, up
+                to 100 calendars, 10,000 scanned items, and 250 shown events.
+                The calendars you choose to show are saved in Settings on this
+                Mac.
                 {directConnectable &&
                   ` For direct ${directConnectable} accounts, use Connected calendars above.`}
               </p>
@@ -462,7 +471,7 @@ export function CalendarSettings({
                       disabled={agendaBusy}
                       onClick={() => void toggleAgenda(true)}
                     >
-                      Request access again
+                      Allow Calendar access
                     </button>
                     <button
                       type="button"

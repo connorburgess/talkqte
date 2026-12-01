@@ -113,8 +113,8 @@ export function CallPromptSetting() {
             <p id="call-prompt-auto-help" className="small muted">
               Off by default. When a known call app or browser uses your
               microphone, TalkQTE starts listening and sends your mic and macOS
-              system audio to Deepgram and recent lines to Anthropic until you
-              press Stop.
+              system audio to Deepgram and recent lines to Anthropic until the
+              call ends or you stop the session in the notebook or the menu bar.
             </p>
           </>
         )}

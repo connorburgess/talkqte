@@ -175,7 +175,7 @@ let nextError: string | null = null;
 let liveRunning = false;
 const agendaCalls: { command: string; args?: unknown }[] = [];
 const PERMISSION_PROMPT_ERROR =
-  'macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then choose Check again.';
+  'macOS did not give TalkQTE access to Calendar. In System Settings → Privacy & Security → Calendars, set TalkQTE to Full Access, then come back to TalkQTE.';
 
 let state: CalendarAgendaSnapshot = {
   revision: 1,

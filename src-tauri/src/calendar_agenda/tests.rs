@@ -537,3 +537,22 @@ fn grant_after_unresolved_or_revoked_status_schedules_immediate_refresh_without_
         .expect("re-grant after revocation must not wait for prior POLL window");
     assert!(!regranted.request_permission);
 }
+
+#[test]
+fn an_explicit_request_may_run_while_denied_so_a_regrant_needs_no_restart() {
+    let now = Instant::now();
+    let mut a = Agenda::default();
+    a.clock(Horizon::utc(1_800_000_000));
+    a.set_enabled(true);
+    a.permission(PermissionStatus::Denied);
+    // A background poll never runs without access.
+    a.request(false, now);
+    assert!(a.begin(now, false).is_none());
+    // "Allow Calendar access", "Check again" or returning to TalkQTE asks
+    // macOS again: that request runs even while the status reads Denied.
+    a.request(true, now);
+    let ticket = a
+        .begin(now, false)
+        .expect("an explicit request runs while denied");
+    assert!(ticket.request_permission);
+}

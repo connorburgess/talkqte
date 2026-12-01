@@ -55,7 +55,7 @@ for (const [size, width, height] of [
         name: 'Start automatically when a call begins',
       });
       await expect(autoStart).toHaveAccessibleDescription(
-        /sends your mic and macOS system audio to Deepgram and recent lines to Anthropic until you press Stop/,
+        /sends your mic and macOS system audio to Deepgram and recent lines to Anthropic until the call ends or you stop the session in the notebook or the menu bar/,
       );
       await expect(
         setting.getByRole('checkbox', {

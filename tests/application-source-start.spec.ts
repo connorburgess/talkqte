@@ -38,7 +38,7 @@ test('macOS has no app picker and Start live session discloses mic + system audi
     page.getByRole('button', { name: 'List applications' }),
   ).toHaveCount(0);
   await expect(page.locator('.session-start-disclosure')).toHaveText(
-    'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you press Stop.',
+    'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
   );
   await expect(page.getByRole('region', { name: 'Session' })).toContainText(
     'Use headphones if you can',
@@ -55,7 +55,7 @@ test('Windows and Linux disclose microphone-only start with no app picker', asyn
   await notebook(page, '/?platform=windows&live&keys=set');
   await expect(page.getByRole('region', { name: 'Listen to' })).toHaveCount(0);
   await expect(page.locator('.session-start-disclosure')).toHaveText(
-    'Starts immediately: sends your microphone to Deepgram and recent lines to Anthropic until you press Stop.',
+    'Starts immediately: sends your microphone to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
   );
   await start(page).click();
   await expect.poll(() => liveStarts(page)).toEqual([{}]);
