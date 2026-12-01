@@ -499,6 +499,7 @@ function withOverrides(base: DirectCalendarStatus): DirectCalendarStatus {
 }
 
 let status: DirectCalendarStatus = withOverrides(makeInitialStatus());
+let refusedOnce = false;
 let disconnectShouldFail = false;
 let holdNextSyncFlag = false;
 let heldSyncRelease: (() => void) | null = null;
@@ -559,6 +560,16 @@ tauriInternals.invoke = async (
       if (!providerInfo?.configured) {
         throw new Error(
           "Signing in to this calendar isn't available in this version of TalkQTE yet.",
+        );
+      }
+
+      // `dcConnectRefusal=once`: the first sign-in ends with the message the
+      // host gives when Google's token endpoint answers 400
+      // {"error":"invalid_request","error_description":"client_secret is missing."}.
+      if (params.get('dcConnectRefusal') === 'once' && !refusedOnce) {
+        refusedOnce = true;
+        throw new Error(
+          'Google refused the sign-in: this version of TalkQTE is missing the client secret Google needs (invalid_request). Nothing was connected; a TalkQTE update fixes this.',
         );
       }
 

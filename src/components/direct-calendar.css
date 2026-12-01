@@ -512,3 +512,12 @@
   color: var(--muted);
   max-width: 62ch;
 }
+
+/* A sign-in that failed: the provider's own reason, under Retry. */
+.dc-connect-failure {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--danger);
+}

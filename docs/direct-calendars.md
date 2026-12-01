@@ -16,7 +16,9 @@ PKCE verifier, access/refresh tokens and provider response bodies never cross IP
 Connecting opens the system browser only after an explicit action; a random-state,
 S256 PKCE flow binds a loopback callback to one pending operation for at most five
 minutes. Cancel, disconnect or replacement retires the operation. No embedded
-browser, pasted token, client secret or automatic sign-in is used.
+browser, pasted token or automatic sign-in is used. The only client secret is
+Google's Desktop-client secret, compiled in at build time because Google's token
+endpoint requires it (see below); it is never logged, shown or put in an error.
 
 Main-only commands: direct_calendar_status, direct_calendar_connect
 (provider), direct_calendar_cancel_connect, direct_calendar_select(accountId,
@@ -65,11 +67,17 @@ local build, are in [calendar sign-in setup](calendar-signin-setup.md).
 
 - Google: enable Calendar API in a Cloud project, configure consent/audience and
   test users, register application type **Desktop app**, and supply its public
-  client ID at build time through TALKQTE_GOOGLE_CALENDAR_CLIENT_ID. Do not ship the generated client secret. The current official desktop exchange
-  describes client_secret as optional: this implementation deliberately omits it
-  and uses PKCE. Successful code exchange/refresh with the actual registered
-  Desktop client remains a release gate; a provider rejection must be surfaced,
-  not worked around with an embedded secret or silent flow change. Public use of
+  client ID at build time through TALKQTE_GOOGLE_CALENDAR_CLIENT_ID and its client
+  secret through the repository secret TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET.
+  Google's installed-app page lists client_secret as optional, but on 1 December
+  2026 the token endpoint answered a PKCE exchange without it with `400
+{"error":"invalid_request","error_description":"client_secret is missing."}`.
+  Google documents an installed app's secret as embedded and not treated as a
+  secret; TalkQTE sends it on the code exchange and refresh to Google's token
+  endpoint only, and a build without it hides Google. A token-endpoint OAuth
+  error is named in the message ("Google refused the sign-in: …", with its
+  code) and the card shows Sign-in failed with Retry; provider text is never
+  shown or stored. Public use of
   sensitive scopes needs the applicable verification; testing refresh grants may
   expire after seven days. Workspace policy can prevent consent.
 - Microsoft: register a public **Mobile and desktop application**, choose intended

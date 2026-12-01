@@ -663,13 +663,7 @@ impl Host {
                 current(&mut s, op)?;
                 self.store.get(&op.account)?.ok_or(Error::Authentication)?
             };
-            let fresh = super::tokens::refresh(
-                &transport,
-                p,
-                &self.registration(p)?.client_id,
-                &refresh,
-                now,
-            )?;
+            let fresh = super::tokens::refresh(&transport, &self.registration(p)?, &refresh, now)?;
             let (subject, _) = sync::identity(&transport, p, &fresh.access, &op.cancel)?;
             if account_id(p, &subject) != op.account {
                 return Err(Error::Authentication);

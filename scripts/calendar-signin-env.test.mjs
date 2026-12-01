@@ -16,6 +16,9 @@ const GOOGLE = '000000000000-fictionalclientid.apps.googleusercontent.com';
 const MICROSOFT = '00000000-0000-4000-8000-000000000000';
 const G = 'TALKQTE_GOOGLE_CALENDAR_CLIENT_ID';
 const M = 'TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID';
+const S = 'TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET';
+// Fictional; shaped like a Google Desktop client secret.
+const SECRET = 'GOCSPX-fictional-secret-0000';
 
 test('accepts only the public client ID shape oauth.rs accepts', () => {
   assert.ok(validClientId(GOOGLE));
@@ -59,7 +62,7 @@ test('empty repository variables behave exactly like unset ones', () => {
 test('the environment wins over the local file and values are never reported', () => {
   const local = `# fictional developer file\n${G}=${'1'.repeat(12)}-other.apps.googleusercontent.com\nexport ${M}="${MICROSOFT}"\nOTHER=ignored\n`;
   const { env: next, report } = calendarSignInEnvironment(
-    { [G]: ` ${GOOGLE} ` },
+    { [G]: ` ${GOOGLE} `, [S]: SECRET },
     local,
   );
   assert.equal(next[G], GOOGLE);
@@ -116,4 +119,36 @@ test('the local file is read for developer builds only, never in CI', () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('Google needs its client secret too, and the log says only set or not set', () => {
+  const without = calendarSignInEnvironment({ [G]: GOOGLE }, null);
+  assert.equal(without.report[0].configured, false);
+  assert.deepEqual(describeReport(without.report, without.secret), [
+    `Google Calendar sign-in: not available in this build (${S} not set)`,
+    `Microsoft Outlook sign-in: not available in this build (${M} not set)`,
+    'Google Calendar client secret: not set',
+  ]);
+  const withSecret = calendarSignInEnvironment(
+    { [G]: GOOGLE },
+    `${S}="${SECRET}"\n`,
+  );
+  assert.equal(withSecret.env[S], SECRET);
+  assert.equal(withSecret.report[0].configured, true);
+  const lines = describeReport(withSecret.report, withSecret.secret);
+  assert.equal(
+    lines.at(-1),
+    'Google Calendar client secret: set (from local file)',
+  );
+  assert.ok(!lines.join('\n').includes(SECRET));
+  const bad = calendarSignInEnvironment(
+    { [G]: GOOGLE, [S]: 'bad secret' },
+    null,
+  );
+  assert.equal(bad.report[0].configured, false);
+  assert.equal(bad.env[S], 'bad secret');
+  assert.match(
+    describeReport(bad.report, bad.secret).at(-1),
+    /not set \(the value from environment is not valid\)/,
+  );
 });

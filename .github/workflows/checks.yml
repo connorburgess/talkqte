@@ -215,7 +215,7 @@ jobs:
           TALKQTE_GOOGLE_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_GOOGLE_CALENDAR_CLIENT_ID }}
           TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID }}
         run: |
-          node --input-type=module -e "const m = await import('./scripts/calendar-signin-env.mjs'); for (const line of m.describeReport(m.calendarSignInEnvironment(process.env, null).report)) console.log(line);"
+          node --input-type=module -e "const m = await import('./scripts/calendar-signin-env.mjs'); for (const line of (({report, secret}) => m.describeReport(report, secret))(m.calendarSignInEnvironment(process.env, null))) console.log(line);"
           npm run tauri -- build --debug --ci
 
   lab-artifact:
