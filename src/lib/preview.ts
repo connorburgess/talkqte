@@ -146,6 +146,8 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
     case 'cancel_granola_sign_in':
     case 'stop_granola_update_check':
       break;
+    case 'set_prepared_meeting_title':
+      break;
     case 'set_sensitivity':
       state.sensitivity = (args as Commands['set_sensitivity']).value;
       break;

@@ -155,3 +155,97 @@ pub(crate) fn direct_calendar_set_auto_sync(
         .map_err(message)?;
     changed(&app, &h)
 }
+/// Join: opens a synced meeting's own link in the default browser. The window
+/// names the event, never a URL; the link is taken from the synced events and
+/// checked again against the allowed meeting hosts before it is opened.
+#[tauri::command]
+pub(crate) fn open_meeting_link(
+    window: tauri::WebviewWindow,
+    state: tauri::State<Controller>,
+    provider: Provider,
+    account_id: String,
+    calendar_id: String,
+    event_id: String,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let status = host(&state)?.status().map_err(message)?;
+    let url = joinable_link(
+        &status.events,
+        provider,
+        &account_id,
+        &calendar_id,
+        &event_id,
+    )
+    .ok_or_else(|| "This meeting has no link TalkQTE can open.".to_string())?;
+    open::that(url).map_err(|_| "The meeting link could not be opened.".to_string())
+}
+/// The event's meeting link, only if it still passes the host check.
+pub(crate) fn joinable_link(
+    events: &[crate::direct_calendar::Event],
+    provider: Provider,
+    account_id: &str,
+    calendar_id: &str,
+    event_id: &str,
+) -> Option<String> {
+    events
+        .iter()
+        .find(|e| {
+            e.provider == provider
+                && e.account_id == account_id
+                && e.calendar_id == calendar_id
+                && e.id == event_id
+        })
+        .and_then(|e| e.meeting_url.as_deref())
+        .and_then(crate::direct_calendar::sync::meeting_url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::joinable_link;
+    use crate::direct_calendar::{Event, EventTime, Provider};
+
+    fn event(id: &str, url: Option<&str>) -> Event {
+        let at = |t: &str| EventTime::DateTime {
+            date_time: t.into(),
+        };
+        Event {
+            account_id: "acct-fictional".into(),
+            provider: Provider::Google,
+            calendar_id: "primary".into(),
+            id: id.into(),
+            title: "Fictional rota check-in".into(),
+            start: at("2026-12-01T10:00:00Z"),
+            end: at("2026-12-01T10:30:00Z"),
+            meeting_url: url.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn join_opens_only_the_named_events_own_allowed_link() {
+        let events = vec![
+            event("a", Some("https://meet.google.com/abc-defg-hij")),
+            event("b", Some("https://example.com/not-a-meeting")),
+            event("c", None),
+        ];
+        let join =
+            |id: &str| joinable_link(&events, Provider::Google, "acct-fictional", "primary", id);
+        assert_eq!(
+            join("a").as_deref(),
+            Some("https://meet.google.com/abc-defg-hij")
+        );
+        // A stored link that fails the host check, no link, or no such event.
+        assert_eq!(join("b"), None);
+        assert_eq!(join("c"), None);
+        assert_eq!(join("missing"), None);
+        assert_eq!(
+            joinable_link(
+                &events,
+                Provider::Microsoft,
+                "acct-fictional",
+                "primary",
+                "a"
+            ),
+            None
+        );
+    }
+}
