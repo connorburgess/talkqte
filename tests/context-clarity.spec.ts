@@ -25,7 +25,13 @@ async function openLibrary(page: Page) {
   await openFireflies(page);
   await page.getByText('Prior context', { exact: true }).click();
   await page.getByRole('button', { name: 'Browse imported context' }).click();
-  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await expect(
+    page.getByText('Page 1 of 2 · 30 meetings stored'),
+  ).toBeVisible();
+  await expect(page.getByText('Snapshot #1')).toBeVisible();
+  await expect(page.locator('.ci-root').first()).not.toContainText(
+    'Total retained in scope',
+  );
 }
 
 async function openIntegrations(page: Page) {

@@ -152,8 +152,10 @@ test('Prior context link opens Meetings -> Imported context with snapshot pagina
   await expect(
     page.getByRole('heading', { name: 'Imported Context Library' }),
   ).toBeVisible();
-  await expect(page.getByText('Page 1 of 2')).toBeVisible();
-  await expect(page.getByText('Snapshot: #1')).toBeVisible();
+  await expect(
+    page.getByText('Page 1 of 2 · 30 meetings stored'),
+  ).toBeVisible();
+  await expect(page.getByText('Snapshot #1')).toBeVisible();
 
   // Page 2 passes exact snapshot #1 returned from page 1
   await page.getByRole('button', { name: 'Next page' }).click();
@@ -193,8 +195,10 @@ test('Prior context link opens Meetings -> Imported context with snapshot pagina
   await page.evaluate(() => window.firefliesHostTest!.bumpSnapshot());
   await expect(page.getByText('Archive snapshot updated')).toBeVisible();
   await page.getByRole('button', { name: 'Reload from page 1' }).click();
-  await expect(page.getByText('Page 1 of 2')).toBeVisible();
-  await expect(page.getByText('Snapshot: #2')).toBeVisible();
+  await expect(
+    page.getByText('Page 1 of 2 · 30 meetings stored'),
+  ).toBeVisible();
+  await expect(page.getByText('Snapshot #2')).toBeVisible();
 });
 
 test('mounted Settings -> Integrations and Meetings -> Imported context pass axe-core and have zero overflow at 1280px and 390px', async ({
@@ -320,7 +324,7 @@ for (const transition of ['scope', 'clear', 'catalog'] as const) {
     } else {
       if (transition === 'scope') {
         await expect(
-          page.getByText('Total retained in scope:', { exact: false }),
+          page.getByText('meetings stored', { exact: false }),
         ).toHaveCount(0);
       }
       await expect(page.getByText('Archive snapshot updated')).toBeVisible();
@@ -400,7 +404,7 @@ test('retired listing errors cannot unlock or replace a newer reload', async ({
     page.getByRole('button', { name: 'Refresh list' }),
   ).toBeDisabled();
   await page.evaluate(() => window.firefliesHostTest!.releaseHeld());
-  await expect(page.getByText('Snapshot: #2')).toBeVisible();
+  await expect(page.getByText('Snapshot #2')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Refresh list' }),
   ).toBeEnabled();
