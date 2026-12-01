@@ -48,6 +48,7 @@ import { MicrophoneControl } from './components/MicrophoneControl';
 import { CameraCheck } from './components/CameraCheck';
 import { ContextNotes } from './components/ContextNotes';
 import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
+import { useRecheckOnReturn } from './lib/useRecheckOnReturn';
 import { PermissionCheck } from './components/PermissionCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { KeepInHistory } from './components/KeepInHistory';
@@ -823,12 +824,12 @@ function startDisclosure(
   const stt = liveStatus.transcription;
   const cueProvider = liveStatus.cueProvider;
   if (stt && cueProvider)
-    return `Starts immediately: sends ${sourceLabel} to ${stt} and recent lines to ${cueProvider} until you press Stop.`;
+    return `Starts immediately: sends ${sourceLabel} to ${stt} and recent lines to ${cueProvider} until you stop the session in the notebook or the menu bar.`;
   if (stt)
-    return `Starts immediately: sends ${sourceLabel} to ${stt} until you press Stop.`;
+    return `Starts immediately: sends ${sourceLabel} to ${stt} until you stop the session in the notebook or the menu bar.`;
   if (cueProvider)
-    return `Starts immediately: sends recent lines to ${cueProvider} until you press Stop.`;
-  return `Starts immediately with ${sourceLabel} until you press Stop.`;
+    return `Starts immediately: sends recent lines to ${cueProvider} until you stop the session in the notebook or the menu bar.`;
+  return `Starts immediately with ${sourceLabel} until you stop the session in the notebook or the menu bar.`;
 }
 
 const defaultNotesRatio = 1 / 1.95;
@@ -1178,6 +1179,17 @@ function Notebook() {
       .finally(() => setCalendarBusy(false));
   };
   const refreshAgendaNow = () => {
+    // Without access, ask macOS again: a request returns the current decision
+    // without a prompt, where a refresh can read a status macOS has not
+    // updated since TalkQTE started (src-tauri/src/calendar.rs).
+    if (
+      calendarSnap?.agendaEnabled &&
+      (calendarSnap.permission === 'off' ||
+        calendarSnap.permission === 'denied')
+    ) {
+      enableCalendarAgenda();
+      return;
+    }
     setCalendarBusy(true);
     setCalendarError('');
     void refreshCalendarAgenda()
@@ -1189,6 +1201,18 @@ function Notebook() {
       })
       .finally(() => setCalendarBusy(false));
   };
+  // Coming back to TalkQTE (for example from System Settings) while Calendar
+  // access is missing asks macOS again, so a switch turned on there applies
+  // without a restart.
+  useRecheckOnReturn(
+    !!calendarSnap &&
+      calendarSnap.agendaEnabled &&
+      (calendarSnap.permission === 'off' ||
+        calendarSnap.permission === 'denied') &&
+      !calendarBusy,
+    enableCalendarAgenda,
+    2000,
+  );
   const openSystemCalendarSettings = () => {
     setCalendarError('');
     void openCalendarSettings().catch(() => {
@@ -1498,10 +1522,13 @@ function Notebook() {
     setMeetingsTab('imported');
     setView('meetings');
   };
+  // Home's "Calendar settings" lands on the start of the Calendars group
+  // (Connected calendars, Apple Calendar prompts and agenda), with its heading
+  // at the top and focused, rather than mid-page on the agenda block.
   const openCalendarSettingsSection = () => {
     openSettingsSection('capture');
     requestAnimationFrame(() => {
-      const heading = document.getElementById('calendar-agenda-setting');
+      const heading = document.getElementById('settings-calendars');
       heading?.scrollIntoView({ block: 'start' });
       heading?.focus({ preventScroll: true });
     });
@@ -4625,7 +4652,13 @@ function Notebook() {
               <p className="settings-subgroup-label">Call detection</p>
               <CallPromptSetting key={settingsEpoch} />
 
-              <p className="settings-subgroup-label">Calendars</p>
+              <h2
+                id="settings-calendars"
+                className="settings-subgroup-label"
+                tabIndex={-1}
+              >
+                Calendars
+              </h2>
               <CalendarSettings
                 key={`calendar-${settingsEpoch}`}
                 agendaSnapshot={calendarSnap}

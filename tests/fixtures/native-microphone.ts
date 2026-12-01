@@ -1345,7 +1345,7 @@ mockIPC(
           ...(enabled && status === 'off'
             ? {
                 error:
-                  'macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then try again.',
+                  'macOS did not give TalkQTE access to Calendar. In System Settings → Privacy & Security → Calendars, set TalkQTE to Full Access, then come back to TalkQTE.',
               }
             : {}),
         });

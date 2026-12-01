@@ -152,7 +152,14 @@ fn read(
         return (PermissionStatus::Off, Err(agenda::ReadError::Cancelled));
     }
     let mut auth = backend.refresh_authorization_status();
-    if auth == PermissionStatus::Off && ticket.request_permission && !ticket.cancelled() {
+    // An explicit request asks macOS whenever access is not confirmed: after
+    // the person has decided, macOS answers without a prompt, so a switch
+    // turned on in System Settings while TalkQTE runs applies without a
+    // restart, even when EventKit still reports the old status.
+    if matches!(auth, PermissionStatus::Off | PermissionStatus::Denied)
+        && ticket.request_permission
+        && !ticket.cancelled()
+    {
         auth = backend.request_access();
     }
     if ticket.cancelled() {

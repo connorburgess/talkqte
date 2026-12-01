@@ -16,7 +16,9 @@ pub const POLL: Duration = Duration::from_secs(300);
 pub const STALE_AFTER: Duration = Duration::from_secs(600);
 pub const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
 const READ_ERROR: &str = "Could not refresh Apple Calendar. Try again.";
-pub(crate) const PERMISSION_PROMPT_ERROR: &str = "macOS did not grant Calendar access. Allow TalkQTE in System Settings → Privacy & Security → Calendars, then choose Check again.";
+/// A request ran and macOS still did not answer with access (no prompt, a
+/// prompt left unanswered, or Add Events Only). Names where to fix it.
+pub(crate) const PERMISSION_PROMPT_ERROR: &str = "macOS did not give TalkQTE access to Calendar. In System Settings → Privacy & Security → Calendars, set TalkQTE to Full Access, then come back to TalkQTE.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Horizon {
@@ -427,8 +429,15 @@ impl Agenda {
         {
             return None;
         }
+        // Without access, only an explicit request may run: it asks macOS for
+        // the current decision, which also corrects a status EventKit has not
+        // updated since launch (src/calendar.rs `effective_status`).
         if self.snapshot.permission != PermissionStatus::Connected
-            && !(self.allow_permission && self.snapshot.permission == PermissionStatus::Off)
+            && !(self.allow_permission
+                && matches!(
+                    self.snapshot.permission,
+                    PermissionStatus::Off | PermissionStatus::Denied
+                ))
         {
             return None;
         }

@@ -178,6 +178,42 @@ pub enum PermissionStatus {
     Unavailable,
 }
 
+/// The status TalkQTE acts on, from EventKit's raw `EKAuthorizationStatus`
+/// and the last explicit request. EventKit's class-level
+/// `authorizationStatusForEntityType:` can keep an old value while TalkQTE is
+/// running after the person changes TalkQTE's switch in System Settings →
+/// Privacy & Security → Calendars (seen on the owner's Mac on 1 December 2026:
+/// access on, status still "not determined" until TalkQTE was restarted). A
+/// request asks the system directly, and once the person has decided it
+/// answers without a prompt. So while the raw status still reads what it read
+/// when that request ran, the request's answer wins; once the raw status
+/// changes, it is current again. Returns the status and whether the request's
+/// answer is still in force. `None` as the answer means no answer arrived.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn effective_status(
+    raw: isize,
+    last_request: Option<(Option<bool>, isize)>,
+) -> (PermissionStatus, bool) {
+    match last_request {
+        Some((Some(granted), at)) if at == raw => (
+            if granted {
+                PermissionStatus::Connected
+            } else {
+                PermissionStatus::Denied
+            },
+            true,
+        ),
+        _ => (
+            match raw {
+                0 => PermissionStatus::Off,       // NotDetermined
+                3 => PermissionStatus::Connected, // FullAccess / Authorized
+                _ => PermissionStatus::Denied,    // Restricted, Denied, WriteOnly
+            },
+            false,
+        ),
+    }
+}
+
 /// Minimal metadata extracted from one calendar event in the tight window.
 /// Contains no raw URLs, notes, locations, attendees, or calendar identifiers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -711,7 +747,7 @@ mod macos {
         sel,
     };
     use objc2_foundation::{NSArray, NSString};
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Mutex, PoisonError};
     use std::time::Duration;
 
     #[link(name = "EventKit", kind = "framework")]
@@ -739,6 +775,9 @@ mod macos {
     pub struct EventKitSource {
         state: AuthStoreState<StoreHandle>,
         changes: crate::calendar_agenda_macos::Changes,
+        /// The last request's answer and the raw status when it ran
+        /// (see [`super::effective_status`]).
+        last_request: Mutex<Option<(Option<bool>, isize)>>,
     }
 
     impl EventKitSource {
@@ -746,16 +785,8 @@ mod macos {
             Self {
                 state: AuthStoreState::new(),
                 changes: crate::calendar_agenda_macos::Changes::default(),
+                last_request: Mutex::new(None),
             }
-        }
-    }
-
-    fn map_auth_status(raw: isize) -> Option<PermissionStatus> {
-        match raw {
-            0 => None,                                   // EKAuthorizationStatusNotDetermined
-            1 | 2 | 4 => Some(PermissionStatus::Denied), // Restricted, Denied, WriteOnly
-            3 => Some(PermissionStatus::Connected), // EKAuthorizationStatusFullAccess / Authorized
-            _ => Some(PermissionStatus::Denied),
         }
     }
 
@@ -769,12 +800,60 @@ mod macos {
         })
     }
 
-    fn query_os_status() -> PermissionStatus {
-        map_auth_status(current_raw_status()).unwrap_or(PermissionStatus::Off)
+    /// Asks for full access to events and waits up to 60 s for the answer.
+    /// Shows a prompt only while the person has not decided; afterwards
+    /// macOS answers at once with the current decision. A fresh store is
+    /// used and dropped inside the pool, so waiting never holds a lock and no
+    /// unauthorized connection stays alive.
+    fn ask_for_full_access() -> Option<bool> {
+        autoreleasepool(|_| {
+            let store: Option<Retained<AnyObject>> =
+                unsafe { msg_send![class!(EKEventStore), new] };
+            let store = store?;
+            let (tx, rx) = mpsc::channel::<bool>();
+            let block = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
+                let _ = tx.send(granted.as_bool());
+            });
+            unsafe {
+                let responds_full: Bool = msg_send![
+                    &*store,
+                    respondsToSelector: sel!(requestFullAccessToEventsWithCompletion:)
+                ];
+                if responds_full.as_bool() {
+                    let _: () =
+                        msg_send![&*store, requestFullAccessToEventsWithCompletion: &*block];
+                } else {
+                    let _: () = msg_send![
+                        &*store,
+                        requestAccessToEntityType: EK_ENTITY_TYPE_EVENT,
+                        completion: &*block
+                    ];
+                }
+            }
+            rx.recv_timeout(Duration::from_secs(60)).ok()
+        })
     }
 
     fn nsstring_to_string(value: Option<Retained<NSString>>) -> Option<String> {
         value.map(|s| s.to_string())
+    }
+
+    impl EventKitSource {
+        /// The OS status, corrected by the last request while EventKit's
+        /// class-level status has not moved since (see
+        /// [`super::effective_status`]).
+        fn effective_status(&self) -> PermissionStatus {
+            let raw = current_raw_status();
+            let mut last = self
+                .last_request
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let (status, in_force) = super::effective_status(raw, *last);
+            if !in_force {
+                *last = None;
+            }
+            status
+        }
     }
 
     impl CalendarSource for EventKitSource {
@@ -803,64 +882,43 @@ mod macos {
                 .unwrap_or(Err(ReadError::Failed))
         }
         fn authorization_status(&self) -> PermissionStatus {
-            self.state.authorization_status(query_os_status, drop_store)
+            self.state
+                .authorization_status(|| self.effective_status(), drop_store)
         }
 
         fn refresh_authorization_status(&self) -> PermissionStatus {
-            self.state
-                .refresh_authorization_status(query_os_status, make_store, drop_store)
+            self.state.refresh_authorization_status(
+                || self.effective_status(),
+                make_store,
+                drop_store,
+            )
         }
 
         fn verify_authorization_after_read(&self) -> PermissionStatus {
-            self.state
-                .verify_authorization_after_read(query_os_status, make_store, drop_store)
+            self.state.verify_authorization_after_read(
+                || self.effective_status(),
+                make_store,
+                drop_store,
+            )
         }
 
         fn request_access(&self) -> PermissionStatus {
-            let current = self
-                .state
-                .clear_and_query_blocking(query_os_status, drop_store);
-            if current != PermissionStatus::Off {
-                return current;
-            }
-            // Create and prompt with a fresh EKEventStore outside `self.state`
-            // so waiting on macOS TCC never holds a lock for up to 60 s. Drop
-            // the temporary store inside the autoreleasepool before re-querying
-            // OS status so an unauthorized EKDaemonConnection never stays live.
-            autoreleasepool(|_| {
-                let store: Option<Retained<AnyObject>> =
-                    unsafe { msg_send![class!(EKEventStore), new] };
-                let Some(store) = store else {
-                    return;
-                };
-                let (tx, rx) = mpsc::channel::<bool>();
-                let block = RcBlock::new(move |granted: Bool, _error: *mut AnyObject| {
-                    let _ = tx.send(granted.as_bool());
-                });
-                unsafe {
-                    let responds_full: Bool = msg_send![
-                        &*store,
-                        respondsToSelector: sel!(requestFullAccessToEventsWithCompletion:)
-                    ];
-                    if responds_full.as_bool() {
-                        let _: () =
-                            msg_send![&*store, requestFullAccessToEventsWithCompletion: &*block];
-                    } else {
-                        let _: () = msg_send![
-                            &*store,
-                            requestAccessToEntityType: EK_ENTITY_TYPE_EVENT,
-                            completion: &*block
-                        ];
-                    }
-                }
-                let _ = rx.recv_timeout(Duration::from_secs(60));
-            });
-            // Return the actual OS status instead of fabricating Connected or
-            // Denied when macOS leaves authorization NotDetermined (e.g.
-            // missing entitlement or prompt timeout); callers surface an
-            // explicit recovery error.
+            // Always ask: after the person has decided, macOS answers without
+            // a prompt, and that answer is current even when EventKit's
+            // class-level status is not (a switch changed in System Settings
+            // while TalkQTE runs). "Allow Calendar access" and the re-check
+            // when the person returns to TalkQTE both come here.
+            let raw = current_raw_status();
+            let answer = ask_for_full_access();
+            *self
+                .last_request
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some((answer, raw));
+            // Return the resulting status rather than fabricating one when
+            // no answer arrived (missing entitlement or prompt timeout);
+            // callers surface an explicit recovery error.
             self.state
-                .clear_and_query_blocking(query_os_status, drop_store)
+                .clear_and_query_blocking(|| self.effective_status(), drop_store)
         }
 
         fn upcoming_events(
@@ -1038,6 +1096,34 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::{fake::FakeSource, *};
+
+    #[test]
+    fn a_request_answer_wins_while_eventkit_status_is_stale() {
+        use PermissionStatus::*;
+        // No request yet: the raw EKAuthorizationStatus decides.
+        assert_eq!(effective_status(0, None), (Off, false));
+        assert_eq!(effective_status(3, None), (Connected, false));
+        for denied in [1, 2, 4, 9] {
+            assert_eq!(effective_status(denied, None), (Denied, false));
+        }
+        // Switched on in System Settings while running: status still reads
+        // "not determined" (0), but the request answered yes.
+        assert_eq!(
+            effective_status(0, Some((Some(true), 0))),
+            (Connected, true)
+        );
+        // Switched off while running: status still reads full access (3),
+        // but the request answered no.
+        assert_eq!(effective_status(3, Some((Some(false), 3))), (Denied, true));
+        // Once EventKit's status moves, it is current again.
+        assert_eq!(
+            effective_status(3, Some((Some(true), 0))),
+            (Connected, false)
+        );
+        assert_eq!(effective_status(2, Some((Some(true), 0))), (Denied, false));
+        // No answer (timeout): the raw status stands.
+        assert_eq!(effective_status(0, Some((None, 0))), (Off, false));
+    }
 
     fn event(id: &str, title: &str, start: i64, end: i64, link: bool) -> CalendarEvent {
         CalendarEvent {
