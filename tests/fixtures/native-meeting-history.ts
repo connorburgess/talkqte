@@ -1195,6 +1195,11 @@ export function command(
         '',
         meeting.notes.trim() ? meeting.notes : 'None.',
       ];
+      // Like meeting_history::Meeting::markdown: focus follows the notes.
+      if (meeting.focus?.length) {
+        lines.push('', '## Focus', '');
+        for (const line of meeting.focus) lines.push(`- ${flat(line)}`);
+      }
       if (meeting.meetingNotes !== undefined) {
         lines.push('', meeting.meetingNotesEdit ?? meeting.meetingNotes);
       }
