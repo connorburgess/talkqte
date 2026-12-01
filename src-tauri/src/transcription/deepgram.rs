@@ -1027,6 +1027,9 @@ mod tests {
         send_delay: Duration,
         /// How many binary frames had been sent when the first reply was read.
         binary_at_first_reply: Option<usize>,
+        /// The connection is not made until this is cleared, so a test can
+        /// queue audio and replies first and every run starts the same.
+        hold_connect: bool,
     }
 
     #[derive(Clone, Default)]
@@ -1036,6 +1039,9 @@ mod tests {
         fn connect(&self, url: &str, token: &str) -> Result<Box<dyn Socket>, SttFailure> {
             if let Some(failure) = self.1 {
                 return Err(failure);
+            }
+            while self.0.lock().unwrap().hold_connect {
+                std::thread::sleep(Duration::from_millis(1));
             }
             let mut wire = self.0.lock().unwrap();
             wire.url = Some(url.into());
@@ -2087,6 +2093,10 @@ mod tests {
     fn frames_before_reply(frames_per_read: usize) -> usize {
         let fake = Fake::default();
         fake.0.lock().unwrap().send_delay = Duration::from_millis(5);
+        // The connection waits until three seconds of audio and the reply
+        // are queued, so the socket thread never reads before the backlog
+        // is there, however the threads are scheduled.
+        fake.0.lock().unwrap().hold_connect = true;
         let mut stream = DeepgramStream::start_with(
             fake.clone(),
             ListenRequest::lab(),
@@ -2106,6 +2116,7 @@ mod tests {
             0.0,
             &[0],
         ))));
+        fake.0.lock().unwrap().hold_connect = false;
         wait_for(&mut stream, |e| {
             e.iter().any(|e| matches!(e, SttEvent::Final { .. }))
         });
