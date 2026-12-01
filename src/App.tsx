@@ -130,7 +130,6 @@ import {
   openMeetingLink,
   readDirectCalendarStatus,
   selectDirectCalendars,
-  setDirectCalendarAutoSync,
   shouldAcceptDirectCalendarStatus,
   syncDirectCalendarAccount,
   UNAVAILABLE_DIRECT_CALENDAR_STATUS,
@@ -141,6 +140,12 @@ import {
   type MergedAgendaEvent,
 } from './lib/directCalendar';
 import { SavedSettings } from './components/SavedSettings';
+import {
+  preparedMeetingMarkers,
+  selectPreparedMeeting,
+  unselectPreparedMeeting,
+  type WorkingCopy,
+} from './lib/preparedMeetings';
 import { MenuBarSettings } from './components/MenuBarSettings';
 import { UpdateSettings } from './components/UpdateSettings';
 import { savedPanelSizes, savePanelSizes } from './lib/savedSettings';
@@ -827,6 +832,39 @@ function FloatingQuestion() {
 
 /** The transcript as shown: its lines and any microphone lines suppressed
  * as a likely echo, in time order. */
+/** Whether a saved meeting carries the same title as a calendar meeting:
+ * case, spacing and punctuation aside. */
+function sameMeetingTitle(a: string, b: string) {
+  const norm = (text: string) =>
+    text
+      .toLocaleLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  return norm(a) !== '' && norm(a) === norm(b);
+}
+
+/** Opens Prior context, where earlier meetings are reviewed before any of
+ * their notes can be sent. */
+function reviewPriorContext() {
+  const details = document.querySelector<HTMLDetailsElement>(
+    'section.context-panel details.context-disclosure',
+  );
+  if (!details) return;
+  details.open = true;
+  const summary = details.querySelector('summary');
+  summary?.scrollIntoView({ block: 'nearest' });
+  summary?.focus();
+}
+
+/** The Home agenda meeting being prepared. */
+interface PreparedCalendarEvent {
+  occurrenceKey: string;
+  title: string;
+  sourceLabel?: string;
+  startEpochS: number;
+  endEpochS: number;
+}
+
 function transcriptLines(state: Snapshot) {
   const lines: { segment: Segment; echo?: EchoLine }[] = state.transcript.map(
     (segment) => ({ segment }),
@@ -979,24 +1017,14 @@ function Notebook() {
     },
     [],
   );
-  const [preparedCalendarEvent, setPreparedCalendarEvent] = useState<{
-    occurrenceKey: string;
-    title: string;
-    sourceLabel?: string;
-  } | null>(null);
-  const preparedCalendarEventRef = useRef<{
-    occurrenceKey: string;
-    title: string;
-    sourceLabel?: string;
-  } | null>(null);
+  const [preparedCalendarEvent, setPreparedCalendarEvent] =
+    useState<PreparedCalendarEvent | null>(null);
+  const preparedCalendarEventRef = useRef<PreparedCalendarEvent | null>(null);
+  // Bumped when a meeting's saved notes or focus may have changed, so the
+  // agenda's markers are read again.
+  const [preparedMarkersRevision, setPreparedMarkersRevision] = useState(0);
   const setPreparedCalendar = useCallback(
-    (
-      next: {
-        occurrenceKey: string;
-        title: string;
-        sourceLabel?: string;
-      } | null,
-    ) => {
+    (next: PreparedCalendarEvent | null) => {
       preparedCalendarEventRef.current = next;
       setPreparedCalendarEvent(next);
     },
@@ -1031,8 +1059,6 @@ function Notebook() {
     provider: DirectCalendarProvider;
     message: string;
   } | null>(null);
-  const [directSelectionSavedAccountId, setDirectSelectionSavedAccountId] =
-    useState<string | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [calendarError, setCalendarError] = useState('');
   const [scheduleGlanceOpen, setScheduleGlanceOpen] = useState(false);
@@ -1135,13 +1161,8 @@ function Notebook() {
         else stop = unlisten;
       })
       .catch(() => {});
-    void readDirectCalendarStatus()
-      .then(({ status: next, backendRegistered }) => {
-        if (disposed) return;
-        setDirectBackendRegistered(backendRegistered);
-        if (backendRegistered) applyDirectCalendarStatus(next);
-      })
-      .catch(() => {});
+    // Subscribe before reading the initial snapshot so an event emitted while
+    // startup is in flight is never missed, and stale reads still lose on cursor.
     void watchDirectCalendar((next) => {
       if (!disposed) {
         setDirectBackendRegistered(true);
@@ -1149,8 +1170,23 @@ function Notebook() {
       }
     })
       .then((unlisten) => {
-        if (disposed) unlisten();
-        else stopDirect = unlisten;
+        if (disposed) {
+          unlisten();
+          return;
+        }
+        stopDirect = unlisten;
+        void readDirectCalendarStatus()
+          .then(({ status: next, backendRegistered }) => {
+            if (disposed) return;
+            if (
+              backendRegistered ||
+              directCalendarCursor.current.lifetime === null
+            ) {
+              setDirectBackendRegistered(backendRegistered);
+            }
+            if (backendRegistered) applyDirectCalendarStatus(next);
+          })
+          .catch(() => {});
       })
       .catch(() => {});
     return () => {
@@ -1274,23 +1310,40 @@ function Notebook() {
       occurrenceKey: event.occurrenceKey,
       title: event.title,
       sourceLabel,
+      startEpochS: event.startEpochS,
+      endEpochS: event.endEpochS,
     });
     setPendingTitle(event.title, 'agenda');
     setNotice(
       'Calendar meeting prepared. Press Start live session when ready.',
     );
   };
-  // The selected meeting's title reaches the engine before Start, so prior
-  // context can rank earlier saved meetings by it. Only before a session:
-  // an ended session's title belongs to its saved meeting.
-  const preparedTitle = preparedCalendarEvent?.title ?? null;
-  const canPrepareTitle = state?.status === 'ready' && !state.live;
+  // Selecting a meeting makes its saved notes and focus the notebook's (and
+  // gives the engine its title for prior context); unselecting, by any
+  // route, brings the free working copy back. Only before a session; the
+  // native side refuses otherwise and Start takes the selection itself.
+  const preparedKey = preparedCalendarEvent?.occurrenceKey ?? null;
+  const lastPreparedKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!canPrepareTitle) return;
-    void bridge
-      .command('set_prepared_meeting_title', { title: preparedTitle })
-      .catch(() => {});
-  }, [preparedTitle, canPrepareTitle]);
+    if (preparedKey === lastPreparedKey.current) return;
+    lastPreparedKey.current = preparedKey;
+    const selected = preparedCalendarEventRef.current;
+    const request = selected
+      ? selectPreparedMeeting({
+          occurrenceKey: selected.occurrenceKey,
+          startEpochS: selected.startEpochS,
+          endEpochS: selected.endEpochS,
+          title: selected.title,
+        })
+      : unselectPreparedMeeting();
+    void request
+      .then((copy) => {
+        if (!copy || lastPreparedKey.current !== preparedKey) return;
+        applyWorkingCopy(copy);
+      })
+      .catch(() => {})
+      .finally(() => setPreparedMarkersRevision((n) => n + 1));
+  }, [preparedKey]);
   // Join: the native side opens the event's own link after checking its
   // host; the window only names the event.
   const joinCalendarMeeting = (event: MergedAgendaEvent) => {
@@ -1317,7 +1370,6 @@ function Notebook() {
   const handleConnectDirectCalendar = (provider: DirectCalendarProvider) => {
     setDirectActionError('');
     setDirectConnectFailure(null);
-    setDirectSelectionSavedAccountId(null);
     void connectDirectCalendar(provider)
       .then((next) => {
         if (!directMountedRef.current) return;
@@ -1358,9 +1410,7 @@ function Notebook() {
     void selectDirectCalendars(accountId, calendarIds)
       .then((next) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        if (applyDirectCalendarStatus(next)) {
-          setDirectSelectionSavedAccountId(accountId);
-        }
+        applyDirectCalendarStatus(next);
       })
       .catch((err) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
@@ -1378,7 +1428,6 @@ function Notebook() {
     const seq = nextDirectAccountSeq(accountId);
     setDirectAccountBusy(accountId, true);
     setDirectActionError('');
-    setDirectSelectionSavedAccountId(null);
     void syncDirectCalendarAccount(accountId)
       .then((next) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
@@ -1396,30 +1445,27 @@ function Notebook() {
         }
       });
   };
-  const handleSetDirectAutoSync = (accountId: string, enabled: boolean) => {
-    const seq = nextDirectAccountSeq(accountId);
-    setDirectAccountBusy(accountId, true);
-    setDirectActionError('');
-    void setDirectCalendarAutoSync(accountId, enabled)
-      .then((next) => {
-        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        applyDirectCalendarStatus(next);
-      })
-      .catch((err) => {
-        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        setDirectActionError(
-          directErrorText(
-            err,
-            'Could not update automatic calendar sync. Try again.',
-          ),
-        );
-      })
-      .finally(() => {
-        if (isCurrentDirectAccountSeq(accountId, seq)) {
-          setDirectAccountBusy(accountId, false);
-        }
-      });
-  };
+  // Connected calendars just sync: coming back to TalkQTE refreshes any
+  // account not synced in the last five minutes (the host also syncs on
+  // launch, on connect, on a selection change and every five minutes).
+  useRecheckOnReturn(
+    directCalendarStatus.accounts.length > 0,
+    () => {
+      const staleBefore = Date.now() - 5 * 60 * 1000;
+      for (const account of directCalendarStatus.accounts) {
+        if (
+          account.state === 'syncing' ||
+          account.state === 'reconnectRequired' ||
+          account.state === 'disconnectFailed' ||
+          directBusyAccountIds[account.id]
+        )
+          continue;
+        if (account.lastSyncedAt == null || account.lastSyncedAt < staleBefore)
+          handleSyncDirectAccount(account.id);
+      }
+    },
+    5000,
+  );
   const handleSyncAllDirectAccounts = () => {
     const syncable = directCalendarStatus.accounts.filter(
       (a) =>
@@ -1454,7 +1500,6 @@ function Notebook() {
     const seq = nextDirectAccountSeq(accountId);
     setDirectAccountBusy(accountId, true);
     setDirectActionError('');
-    setDirectSelectionSavedAccountId(null);
     void disconnectDirectCalendarAccount(accountId)
       .then((next) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
@@ -2070,6 +2115,24 @@ function Notebook() {
   // change the editor takes from a snapshot; a snapshot that lags typing is
   // ignored, and nothing typed meanwhile is lost.
   const engineNotes = useRef('');
+  /** Shows the notes and focus the native side now holds, after a meeting
+   * is selected or unselected. */
+  const applyWorkingCopy = (copy: WorkingCopy) => {
+    engineNotes.current = copy.notes;
+    setNotes(copy.notes);
+    const lines = copy.focus.join('\n');
+    confirmedFocus.current = lines;
+    setFocus(lines);
+  };
+  // While a meeting is selected, its markers follow what is typed.
+  useEffect(() => {
+    if (!preparedCalendarEvent) return;
+    const timer = window.setTimeout(
+      () => setPreparedMarkersRevision((n) => n + 1),
+      600,
+    );
+    return () => window.clearTimeout(timer);
+  }, [notes, focus, preparedCalendarEvent]);
   const dictation = useDictation((event) => {
     if (event.target === 'notes') {
       setNotes((current) => {
@@ -3117,10 +3180,11 @@ function Notebook() {
                               maxLength={120}
                               value={meetingTitle}
                               disabled={busy}
-                              onChange={(e) => {
-                                setPreparedCalendar(null);
-                                setPendingTitle(e.target.value, 'manual');
-                              }}
+                              onChange={(e) =>
+                                // Renaming keeps the selected meeting and
+                                // its notes; Clear or Ad-hoc session ends it.
+                                setPendingTitle(e.target.value, 'manual')
+                              }
                             />
                             <button
                               type="button"
@@ -3362,6 +3426,25 @@ function Notebook() {
                     : undefined
                 }
                 onJoin={joinCalendarMeeting}
+                loadMarkers={
+                  bridge.desktop ? preparedMeetingMarkers : undefined
+                }
+                markersRevision={preparedMarkersRevision}
+                priorContext={
+                  preparedCalendarEvent
+                    ? {
+                        count: contextItems.filter(
+                          (item) =>
+                            item.provider === 'history' &&
+                            sameMeetingTitle(
+                              item.title,
+                              preparedCalendarEvent.title,
+                            ),
+                        ).length,
+                        onReview: reviewPriorContext,
+                      }
+                    : undefined
+                }
               />
             )}
 
@@ -3510,7 +3593,11 @@ function Notebook() {
                       }}
                     />
                     <div className="editor-footer">
-                      <span>Working copy</span>
+                      <span className="editor-footer-label">
+                        {preparedCalendarEvent && !sessionLive
+                          ? 'Kept for this meeting'
+                          : 'Working copy'}
+                      </span>
                       <div className="editor-footer-actions">
                         <span>{notes.length.toLocaleString()} / 20,000</span>
                         {!isEnded && showExport && (
@@ -4347,7 +4434,9 @@ function Notebook() {
                     ? sessionHistory?.kept
                       ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
                       : 'In memory until you quit or start another session, unless you save or export it.'
-                    : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
+                    : preparedCalendarEvent
+                      ? 'Notes and focus for this meeting stay on this Mac until its session is saved to Meetings, or for 30 days after it.'
+                      : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
               </p>
             </footer>
           </div>
@@ -4802,12 +4891,10 @@ function Notebook() {
                 directBusyAccountIds={directBusyAccountIds}
                 directActionError={directActionError}
                 directConnectFailure={directConnectFailure}
-                directSelectionSavedAccountId={directSelectionSavedAccountId}
                 onConnectDirect={handleConnectDirectCalendar}
                 onCancelDirectConnect={handleCancelDirectConnect}
                 onSelectDirectCalendars={handleSelectDirectCalendars}
                 onSyncDirectAccount={handleSyncDirectAccount}
-                onSetDirectAutoSync={handleSetDirectAutoSync}
                 onDisconnectDirectAccount={handleDisconnectDirectAccount}
               />
 

@@ -1025,6 +1025,10 @@ svg {
 .note-editor:focus-visible {
   outline-offset: 3px;
 }
+.editor-footer-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .editor-footer {
   display: flex;
   align-items: center;
