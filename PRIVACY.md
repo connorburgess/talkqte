@@ -123,3 +123,11 @@ The [Granola privacy checks](docs/granola-import-validation.md#privacy-boundary-
 ## Explicit meeting questions
 
 Ask sends only after **Send**: the question, whole available current/selected saved transcript IDs/timestamps/text, and up to three accepted prior Q&A pairs for conversational reference. Prior answers are not independent evidence. Imported notes, saved notes and other meetings are excluded. Over-limit/truncated transcripts are refused; there is no silent tail or automatic chunking. Q&A stays in memory and is not saved/exported. Clearing chat/navigation cannot reset reserved-cost allowances; saved-meeting allowances span all saved meetings until the app restarts. See [Ask limits and cancellation](docs/live-questions.md).
+
+## Where your meeting goes, in brief
+
+- **Cloud processing:** audio goes to the selected transcription provider; approved transcript context goes to the selected cue provider. Meeting-note requests send the transcript only after their separate confirmation. There is no on-device transcription or silent fallback to another service.
+- **On your Mac:** TalkQTE does not save audio. Saved meetings contain transcripts, notes, and shown conversation cues in unencrypted local files, until you delete them. Change the default auto-save behavior in Settings; exports and backups have their own lifecycle.
+- **Still to validate:** real-call capture, native Stop/recovery and focus, latency, accessibility, and whether cues help without distracting. Automated fictional checks do not establish those outcomes. Start with synthetic material rather than sensitive meetings.
+
+Read [Privacy](PRIVACY.md), [native validation](docs/native-validation.md), and the [product readiness plan](docs/product-readiness.md) for the full boundaries and open acceptance checks. [Troubleshooting](docs/troubleshooting.md) covers setup and recovery.

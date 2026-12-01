@@ -235,3 +235,7 @@ a dialog is open, so status reads and other providers are not blocked.
 read for every saved key, and asks for microphone access, in one go outside a
 meeting. Cancelled or expired work is still checked before a key is used, and
 external removal is still detected by subsequent status/use checks.
+
+## In brief
+
+**Live transcription and model cues.** Choose Deepgram or ElevenLabs for transcription, and Anthropic, OpenAI, or Gemini for cue decisions and meeting notes. The app calls your chosen services directly with your keys; each provider bills your account. [Provider setup](provider-keys.md).

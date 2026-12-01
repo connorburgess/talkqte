@@ -86,3 +86,23 @@ Actual eye correction changes outgoing video and is a separate opt-in capability
 For a broader update, use the [reusable deep research prompt](research-prompt.md). It covers participation, timing, accessibility, gaze, speech recognition, trust, privacy, and supported integrations, with evidence-quality and scope checks.
 
 The [broader review summary](research.md#what-the-broader-review-adds) records the participation/listening tradeoff, maps recommendations to the current code, and prioritizes a human-cued comparison before automatic detection.
+
+## One cue, with its source
+
+A context reminder, a question you could ask, a key line just said, or a question asked of you: one cue at a time, quoting where it came from. Hold it, dismiss it, or let it pass. **Pause cues** keeps the conversation transcribing without new cues; **Stop live session**, in the notebook, ends capture after asking first; the companion has no Stop.
+
+This fictional exchange illustrates the intended experience, not a measured result:
+
+| In the conversation        | TalkQTE could surface                        |
+| -------------------------- | -------------------------------------------- |
+| “Can we commit to Friday?” | “Earlier, legal said review takes two days.” |
+| You need to respond        | “Will the draft be ready Wednesday?”         |
+| The timing is settled      | Clear the cue and stay quiet.                |
+
+The goal is relevant help while you keep listening. Accuracy, semantic understanding, and participation benefits remain unproven; phrase-based rules still run alongside model cues. See the [design and research notes](research.md).
+
+The live model policy favors useful sourced context over repeated questions, treats brainstorming as exploration, and stays quiet without an evidenced reason to interrupt. A narrow local check also suppresses copied questions without new cited speech. These checks do not establish live model quality; see [cue policy and limits](own-key-cues.md#usefulness-policy-and-limits).
+
+## What the companion and notebook include
+
+**A floating companion and live notebook.** Source quotes, Hold, Dismiss, Pause cues, your own notes, an explicit read-only **Live transcript** peek of the last lines (with a line count on the bar), an explicit read-only **Prepared notes** peek for local working notes, Focus lines, and eligible selected prior notes during a live session (local only; never sends notes to providers or grants processing; native macOS focus, Spaces, and VoiceOver checks still pending), and the transcript. [Controls and limits](glance-mode.md).
