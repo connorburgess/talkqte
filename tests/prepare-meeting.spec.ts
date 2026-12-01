@@ -73,8 +73,8 @@ for (const [size, width, height] of [
 
     // The engine has the title before Start, for prior-context ranking.
     await expect
-      .poll(() => calls(page, 'set_prepared_meeting_title'))
-      .toContainEqual({ title });
+      .poll(() => calls(page, 'select_prepared_meeting'))
+      .toContainEqual(expect.objectContaining({ title }));
 
     // Join names the event, never a URL.
     await panel.getByRole('button', { name: 'Join' }).click();
@@ -101,10 +101,8 @@ for (const [size, width, height] of [
     await expect(panel).toHaveCount(0);
     await expect(headerStart(page)).toHaveClass(/primary-button/);
     await expect
-      .poll(async () =>
-        (await calls(page, 'set_prepared_meeting_title')).at(-1),
-      )
-      .toEqual({ title: null });
+      .poll(async () => (await calls(page, 'unselect_prepared_meeting')).length)
+      .toBe(1);
   });
 }
 

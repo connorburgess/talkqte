@@ -13,7 +13,9 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   await expect(optIn).toContainText('Calendar agenda is off.');
   await expect(optIn).toContainText('Apple Calendar meetings on this Mac');
   await expect(
-    page.getByRole('button', { name: 'Start live session', exact: true }),
+    page
+      .getByRole('region', { name: 'Session' })
+      .getByRole('button', { name: 'Start live session', exact: true }),
   ).toBeEnabled();
 
   // Verify Settings keeps Calendar & call prompts and Notebook Calendar agenda as separate default-off toggles.
@@ -74,7 +76,11 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   await agenda.getByRole('button', { name: /Garden supply planning/ }).click();
   const titleInput = page.getByRole('textbox', { name: 'Meeting title' });
   await expect(titleInput).toHaveValue('Garden supply planning');
-  await expect(agenda.getByText('Prepared')).toBeVisible();
+  // It opens in place; "Prepared" waits until notes or focus are saved.
+  await expect(
+    agenda.getByRole('group', { name: 'Preparing Garden supply planning' }),
+  ).toBeVisible();
+  await expect(agenda.getByText('Prepared', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.captureTest.liveStarts)).toEqual([]);
   await expect(page.locator('.context-disclosure')).toContainText(
     '0 notes selected',
@@ -83,7 +89,9 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   // Ad-hoc session action clears prepared state cleanly and leaves no event title in status live regions.
   await page.getByRole('button', { name: 'Ad-hoc session' }).click();
   await expect(titleInput).toHaveCount(0);
-  await expect(agenda.getByText('Prepared')).toHaveCount(0);
+  await expect(
+    agenda.getByRole('group', { name: 'Preparing Garden supply planning' }),
+  ).toHaveCount(0);
   expect(
     await page
       .locator('[role="status"]')
@@ -139,6 +147,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
     await page.evaluate(() => document.body.textContent ?? ''),
   ).not.toContain('Garden supply planning');
   await page
+    .getByRole('region', { name: 'Session' })
     .getByRole('button', { name: 'Start live session', exact: true })
     .click();
   await expect
@@ -193,6 +202,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   await agenda.getByRole('button', { name: /Signage wording review/ }).click();
   await titleInput.fill('Signage review — north gate');
   await page
+    .getByRole('region', { name: 'Session' })
     .getByRole('button', { name: 'Start live session', exact: true })
     .click();
   await expect
@@ -357,6 +367,7 @@ test('Live session keeps Stop/consent primary, shows paused-while-live Schedule 
   ).toBeVisible();
 
   await page
+    .getByRole('region', { name: 'Session' })
     .getByRole('button', { name: 'Start live session', exact: true })
     .click();
   await expect(
@@ -517,7 +528,9 @@ test('Settings included-calendars exact filter, empty-all-hidden recovery, and f
     agenda.locator('.calendar-agenda-skeleton[aria-busy="true"]'),
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Start live session', exact: true }),
+    page
+      .getByRole('region', { name: 'Session' })
+      .getByRole('button', { name: 'Start live session', exact: true }),
   ).toBeEnabled();
 
   // Stale cache bar renders on Home Agenda and Settings with direct Refresh recovery.
@@ -583,7 +596,9 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
     1,
   );
   await expect(
-    page.getByRole('button', { name: 'Start live session', exact: true }),
+    page
+      .getByRole('region', { name: 'Session' })
+      .getByRole('button', { name: 'Start live session', exact: true }),
   ).toBeEnabled();
 
   // Granting permission and clicking Check again recovers smoothly.
@@ -708,6 +723,7 @@ for (const width of [320, 390, 1320]) {
 
     // Start live session, open Schedule glance, verify zero overflow + axe.
     await page
+      .getByRole('region', { name: 'Session' })
       .getByRole('button', { name: 'Start live session', exact: true })
       .click();
     await page

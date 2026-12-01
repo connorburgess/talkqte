@@ -146,7 +146,10 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
     case 'cancel_granola_sign_in':
     case 'stop_granola_update_check':
       break;
-    case 'set_prepared_meeting_title':
+    case 'select_prepared_meeting':
+    case 'unselect_prepared_meeting':
+    case 'prepared_meeting_markers':
+      // The browser preview has no calendar, so nothing is prepared.
       break;
     case 'set_sensitivity':
       state.sensitivity = (args as Commands['set_sensitivity']).value;

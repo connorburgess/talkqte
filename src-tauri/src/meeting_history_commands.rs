@@ -273,6 +273,9 @@ pub(crate) async fn keep_meeting_in_history(
             content,
         });
     }
+    // The saved meeting holds the session's notes now; only then does
+    // a prepared calendar meeting drop them.
+    drop_prepared_after_keep(&app, session);
     clear_recovery_unless_live(&app);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         if runtime
@@ -613,6 +616,8 @@ pub(crate) async fn delete_all_kept_meetings(
         keeping.kept = None;
         keeping.export = None;
     }
+    // Notes prepared for calendar meetings go with the saved meetings.
+    let _ = crate::clear_prepared_meetings(&app);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         let auto_ids: Vec<String> = runtime.auto_context_ids.drain().collect();
         runtime.dismissed_auto_context_ids.clear();
@@ -719,6 +724,22 @@ pub(crate) async fn list_kept_meetings_for_context(
 /// keeping any application name) and shows `Meeting saved` in the dock.
 /// Under `"ask"`, shows `Meeting ended` in the dock. Lab runs and `"off"`
 /// never save or prompt.
+/// After a session's saved meeting is recorded: hands its notes, as saved,
+/// to the meeting preparation, which drops its own notes only if they are
+/// there.
+fn drop_prepared_after_keep(app: &tauri::AppHandle, session: u64) {
+    let saved = app.state::<Keeping>().0.lock().ok().and_then(|keeping| {
+        keeping
+            .kept
+            .as_ref()
+            .filter(|kept| kept.session == session)
+            .map(|kept| kept.content.notes.clone())
+    });
+    if let Some(notes) = saved {
+        crate::prepared_session_kept(app, session, &notes);
+    }
+}
+
 pub(crate) fn on_live_session_ended(app: &tauri::AppHandle, session: u64) {
     on_live_session_ended_with(app, session, false);
 }
@@ -820,6 +841,9 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
                     content,
                 });
             }
+            // The saved meeting holds the session's notes now; only then does
+            // a prepared calendar meeting drop them.
+            drop_prepared_after_keep(&app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -898,6 +922,9 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
                     content,
                 });
             }
+            // The saved meeting holds the session's notes now; only then does
+            // a prepared calendar meeting drop them.
+            drop_prepared_after_keep(&app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1200,6 +1227,9 @@ pub(crate) async fn respond_to_end_prompt(
                             content,
                         });
                     }
+                    // The saved meeting holds the session's notes now; only then does
+                    // a prepared calendar meeting drop them.
+                    drop_prepared_after_keep(&app, session);
                     if let Ok(mut runtime) = state.0.lock() {
                         if runtime
                             .end_prompt
