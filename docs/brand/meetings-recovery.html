@@ -303,6 +303,40 @@
         white-space: pre-wrap;
       }
 
+      .focus-list {
+        margin: 0;
+        padding-left: 1.2em;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--ink);
+      }
+
+      .keep-card {
+        display: grid;
+        gap: 10px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .keep-help {
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      .keep-input {
+        min-height: 44px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 14px;
+      }
+
       @media (max-width: 600px) {
         .wrap {
           padding: var(--space-12);
@@ -473,6 +507,61 @@
               <button type="button" class="btn">Try again</button>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="spec-saved-focus">
+        <div class="sheet-head">
+          <h2 id="spec-saved-focus">
+            4. Saved-meeting Focus lines (read-only) &amp; Keep this meeting?
+          </h2>
+          <span class="chip">Built in Meetings</span>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Your notes &amp; Focus (read-only)</h3>
+            <div class="latest-preview">
+              <span class="mono-label">Your notes</span>
+              <pre>Fictional: thank the volunteers.</pre>
+            </div>
+            <div class="latest-preview" role="region" aria-label="Focus">
+              <span class="mono-label">Focus</span>
+              <ul class="focus-list">
+                <li>Agree the weekend rota</li>
+                <li>Seed order owner</li>
+              </ul>
+            </div>
+            <p class="spec-copy">
+              Read-only in Meetings, exported under Notes as
+              <code>## Focus</code>, never sent as prior context, and omitted on
+              older meetings saved without Focus lines.
+            </p>
+          </article>
+
+          <article class="keep-card" aria-label="Keep this meeting?">
+            <h3>Keep this meeting? (Ask mode)</h3>
+            <p class="keep-help">
+              Saves the transcript, your notes and Focus lines, the cues shown,
+              and meeting notes on this Mac. Note reminders are left out.
+            </p>
+            <p class="keep-help">
+              With local audio recording captured: “Saves the transcript, your
+              notes and Focus lines, the cues shown, meeting notes, and this
+              session’s audio recording on this Mac. Note reminders are left
+              out.”
+            </p>
+            <input
+              type="text"
+              class="keep-input"
+              aria-label="Title"
+              value="Northwind Q4 launch readiness"
+              readonly
+            />
+            <div class="actions">
+              <button type="button" class="btn is-primary">Keep meeting</button>
+              <button type="button" class="btn">Not this one</button>
+            </div>
+          </article>
         </div>
       </section>
     </main>

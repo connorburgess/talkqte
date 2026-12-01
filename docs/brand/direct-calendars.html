@@ -328,11 +328,46 @@
         font-size: 13px;
       }
 
+      .dc-sync-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .dc-sync-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 28px;
+        min-height: 28px;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--muted);
+        cursor: pointer;
+      }
+
       .dc-agenda-list {
         list-style: none;
         padding: 0;
         display: grid;
         gap: 8px;
+      }
+
+      .dc-agenda-item {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .dc-agenda-item.is-selected {
+        border-color: var(--border);
+        background: var(--band);
       }
 
       .dc-agenda-row {
@@ -341,14 +376,38 @@
         align-items: center;
         gap: 12px;
         padding: 9px 12px;
-        border: 1px solid var(--line);
-        border-radius: var(--radius-control);
-        background: var(--paper);
       }
 
-      .dc-agenda-row.is-prepared {
-        border-color: var(--accent-ink);
-        background: var(--cue-asked-surface);
+      .dc-prepared {
+        display: grid;
+        gap: 8px;
+        padding: 0 12px 12px calc(112px + 12px + 12px);
+      }
+
+      .dc-prepared-note {
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .dc-prepared-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+
+      .btn-text {
+        min-height: 34px;
+        padding: 4px 6px;
+        border: 0;
+        background: transparent;
+        color: var(--accent-ink);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+        cursor: pointer;
       }
 
       .dc-agenda-meta {
@@ -377,6 +436,9 @@
         .dc-agenda-row {
           grid-template-columns: minmax(0, 1fr);
         }
+        .dc-prepared {
+          padding-left: 12px;
+        }
       }
     </style>
   </head>
@@ -390,10 +452,11 @@
         <p class="spec-copy">
           Fictional Direction C specimen covering direct Google Calendar and
           Microsoft Outlook connections, optional Calendars on this Mac,
-          multiple accounts, explicit calendar selection (up to 10 per account),
-          browser PKCE connect/cancel, merged Notebook Home agenda, and honest
-          unconfigured, stale/results-limited, reconnect-required, and
-          disconnect-failed states. Calendar access never starts capture or
+          multiple accounts, automatic background sync with quiet refresh
+          icon, explicit calendar selection (up to 10 per account), browser PKCE
+          connect/cancel, merged Notebook Home agenda with in-place preparation,
+          and honest unconfigured, stale/results-limited, reconnect-required,
+          and disconnect-failed states. Calendar access never starts capture or
           shares data with AI cue models.
         </p>
       </header>
@@ -488,13 +551,13 @@
         </div>
       </section>
 
-      <!-- State 3: Multi-account connected + explicit selection + merged Notebook Home -->
+      <!-- State 3: Multi-account connected + automatic sync + merged Notebook Home -->
       <section class="sheet" aria-labelledby="state-connected">
         <div class="sheet-head">
           <h2 id="state-connected">
-            3. Multi-account connected, explicit selection &amp; merged agenda
+            3. Multi-account connected, automatic sync &amp; merged agenda
           </h2>
-          <span class="dc-chip">2 of 8 accounts</span>
+          <span class="dc-chip">TalkQTE keeps them up to date by itself</span>
         </div>
 
         <div class="dc-grid">
@@ -506,27 +569,19 @@
               </div>
               <span class="dc-chip">Connected</span>
             </div>
-            <p class="dc-mono">
-              Last synced 10:12 · 2 of 3 calendars selected (max 10) · Next sync
-              10:17
+            <p class="dc-sync-line">
+              <span>Synced 10:12</span>
+              <button
+                type="button"
+                class="dc-sync-icon"
+                aria-label="Sync alex@northwind.example now"
+                title="Sync now"
+              >
+                ↻
+              </button>
             </p>
             <div class="dc-cal-box">
-              <label class="dc-cal-item">
-                <input type="checkbox" checked disabled />
-                <span>
-                  Keep calendar synced automatically (every 5 min while open)
-                </span>
-              </label>
-              <p class="dc-mono">
-                Auto-sync on · next check at 10:17. Resets to off on app
-                restart; never starts capture or AI processing.
-              </p>
-            </div>
-            <div class="dc-cal-box">
-              <div class="dc-row">
-                <h4>Selected calendars</h4>
-                <span class="dc-mono">2 of 10 selected</span>
-              </div>
+              <h4>Calendars</h4>
               <label class="dc-cal-item">
                 <input type="checkbox" checked disabled />
                 <span>Primary</span>
@@ -539,14 +594,9 @@
                 <input type="checkbox" disabled />
                 <span>Team PTO</span>
               </label>
-              <p class="dc-mono">
-                Selection saves locally without automatic network sync. Press
-                Sync now to refresh.
-              </p>
             </div>
             <div class="dc-row">
-              <button type="button" class="btn-secondary">Sync now</button>
-              <button type="button" class="btn-secondary">Disconnect…</button>
+              <button type="button" class="btn-text">Disconnect…</button>
             </div>
           </article>
 
@@ -558,14 +608,19 @@
               </div>
               <span class="dc-chip">Connected</span>
             </div>
-            <p class="dc-mono">
-              Last synced 10:14 · 2 of 3 calendars selected (max 10)
+            <p class="dc-sync-line">
+              <span>Synced 10:14</span>
+              <button
+                type="button"
+                class="dc-sync-icon"
+                aria-label="Sync alex@solstice-ops.example now"
+                title="Sync now"
+              >
+                ↻
+              </button>
             </p>
             <div class="dc-cal-box">
-              <div class="dc-row">
-                <h4>Selected calendars</h4>
-                <span class="dc-mono">2 of 10 selected</span>
-              </div>
+              <h4>Calendars</h4>
               <label class="dc-cal-item">
                 <input type="checkbox" checked disabled />
                 <span>Calendar</span>
@@ -580,37 +635,58 @@
               </label>
             </div>
             <div class="dc-row">
-              <button type="button" class="btn-secondary">Sync now</button>
-              <button type="button" class="btn-secondary">Disconnect…</button>
+              <button type="button" class="btn-text">Disconnect…</button>
             </div>
           </article>
         </div>
 
         <h3>Merged Notebook Home agenda (Today)</h3>
         <ul class="dc-agenda-list">
-          <li class="dc-agenda-row is-prepared">
-            <span class="dc-mono">10:00 – 10:45</span>
-            <div>
-              <strong>Northwind Q4 launch readiness</strong>
-              <div class="dc-agenda-meta">
-                <span>Primary</span>
-                <span class="dc-chip dc-chip-band">Google</span>
-                <span class="dc-chip dc-chip-band">Video link</span>
+          <li class="dc-agenda-item is-selected">
+            <div class="dc-agenda-row">
+              <span class="dc-mono">10:00 – 10:45</span>
+              <div>
+                <strong>Northwind Q4 launch readiness</strong>
+                <div class="dc-agenda-meta">
+                  <span>Primary</span>
+                  <span class="dc-chip dc-chip-band">Google</span>
+                  <span class="dc-chip dc-chip-band">Video link</span>
+                </div>
+              </div>
+              <span class="dc-chip dc-chip-band">Prepared</span>
+            </div>
+            <div
+              class="dc-prepared"
+              role="group"
+              aria-label="Preparing Northwind Q4 launch readiness"
+            >
+              <p class="dc-prepared-note">Today · Google Calendar</p>
+              <p class="dc-prepared-note">
+                Notes and focus you write now are kept for this meeting on this
+                Mac.
+              </p>
+              <div class="dc-prepared-actions">
+                <button type="button" class="btn-secondary">Join</button>
+                <button type="button" class="btn-primary">
+                  Start live session
+                </button>
+                <button type="button" class="btn-text">Unselect</button>
               </div>
             </div>
-            <span class="dc-chip dc-chip-amber">Prepared</span>
           </li>
-          <li class="dc-agenda-row">
-            <span class="dc-mono">14:30 – 15:15</span>
-            <div>
-              <strong>Solstice partner architecture review</strong>
-              <div class="dc-agenda-meta">
-                <span>Calendar</span>
-                <span class="dc-chip dc-chip-band">Outlook</span>
-                <span class="dc-chip dc-chip-band">Video link</span>
+          <li class="dc-agenda-item">
+            <div class="dc-agenda-row">
+              <span class="dc-mono">14:30 – 15:15</span>
+              <div>
+                <strong>Solstice partner architecture review</strong>
+                <div class="dc-agenda-meta">
+                  <span>Calendar</span>
+                  <span class="dc-chip dc-chip-band">Outlook</span>
+                  <span class="dc-chip dc-chip-band">Video link</span>
+                </div>
               </div>
+              <span></span>
             </div>
-            <span class="dc-mono">Prepare</span>
           </li>
         </ul>
       </section>
