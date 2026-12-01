@@ -58,6 +58,42 @@ impl TurnAssembler {
         self.pending.push(piece);
     }
 
+    /// The turn in progress so far, with `interim` (text, start, speaker)
+    /// after its settled pieces: its text, when it began and the most common
+    /// speaker label. `None` when nothing has been heard.
+    pub fn so_far(
+        &self,
+        interim: Option<&(String, u64, Option<u32>)>,
+    ) -> Option<(String, u64, Option<u32>)> {
+        let mut parts: Vec<&str> = self
+            .pending
+            .iter()
+            .map(|piece| piece.transcript.trim())
+            .filter(|text| !text.is_empty())
+            .collect();
+        if let Some((text, _, _)) = interim {
+            if !text.trim().is_empty() {
+                parts.push(text.trim());
+            }
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        let start = self
+            .pending
+            .first()
+            .map(|piece| piece.start_ms)
+            .or(interim.map(|(_, start, _)| *start))
+            .unwrap_or(0);
+        let words: Vec<&Word> = self.pending.iter().flat_map(|p| p.words.iter()).collect();
+        let speaker = majority(&words).or(interim.and_then(|(_, _, speaker)| *speaker));
+        Some((
+            parts.join(" ").chars().take(1_000).collect(),
+            start,
+            speaker,
+        ))
+    }
+
     #[cfg(test)]
     pub fn has_pending(&self) -> bool {
         !self.pending.is_empty()
