@@ -1150,9 +1150,9 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
+        gap: 3px;
         min-height: 44px;
-        padding: 2px 2px 2px 12px;
+        padding: 0 4px 0 10px;
         color: var(--d-comp-muted);
       }
 
@@ -1160,6 +1160,7 @@
         display: inline-flex;
         align-items: center;
         gap: 7px;
+        flex: 1;
         min-width: 0;
         overflow: hidden;
         white-space: nowrap;
@@ -1195,20 +1196,50 @@
       .comp-icons {
         display: inline-flex;
         align-items: center;
-        gap: 0;
+        gap: 3px;
         color: var(--d-comp-muted);
         flex-shrink: 0;
       }
 
       .comp-icon-btn {
+        position: relative;
         width: 44px;
         height: 44px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        border-radius: 6px;
+        border-radius: 8px;
         color: var(--d-comp-muted);
         flex-shrink: 0;
+      }
+
+      .comp-icon-btn.has-lines {
+        color: var(--d-comp-fg);
+      }
+
+      .comp-transcript-count {
+        position: absolute;
+        top: 4px;
+        right: 2px;
+        min-width: 16px;
+        height: 14px;
+        padding: 0 3px;
+        border: 1px solid #252c36;
+        border-radius: 7px;
+        background: #181f28;
+        color: var(--d-comp-muted);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .comp-icon-btn.has-lines .comp-transcript-count {
+        color: var(--d-comp-fg);
       }
 
       .dock-2x-box {
@@ -3595,8 +3626,9 @@
           <div class="dock-matrix-head">
             <h3>1. Resting Bar &amp; Status States (320 × 76px)</h3>
             <span class="mono-label" style="color: var(--g-muted)"
-              >44 × 44px controls (Lucide Pause, Square, EyeOff) · detail text
-              in visually-hidden while capturing</span
+              >44 × 44px controls (Pause/Play, Live transcript + 0–99+ count
+              pill, Notebook BookOpen, EyeOff) · detail text in visually-hidden
+              while capturing</span
             >
           </div>
           <div class="dock-grid">
@@ -3638,20 +3670,37 @@
                     ></span>
                     <span class="comp-icon-btn"
                       ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="1.75"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <rect
-                          x="3"
-                          y="3"
-                          width="10"
-                          height="10"
-                          rx="1.5"
+                        <path
+                          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                        />
+                        <path d="M7 11h10" />
+                        <path d="M7 15h6" />
+                        <path d="M7 7h8" /></svg
+                      ><span class="comp-transcript-count">0</span></span
+                    >
+                    <span class="comp-icon-btn"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 5v16" />
+                        <path
+                          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
                         /></svg
                     ></span>
                     <span class="comp-icon-btn"
@@ -3681,7 +3730,7 @@
 
             <div class="comp-col">
               <span class="mono-label comp-label"
-                >02 · Active signal + cloud processing on</span
+                >02 · Active signal + cloud processing + 99+ lines</span
               >
               <div class="comp-window is-bar-only">
                 <div class="comp-bar">
@@ -3729,22 +3778,39 @@
                         <rect x="14" y="4" width="4" height="16" rx="1" />
                         <rect x="6" y="4" width="4" height="16" rx="1" /></svg
                     ></span>
-                    <span class="comp-icon-btn"
+                    <span class="comp-icon-btn has-lines"
                       ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="1.75"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <rect
-                          x="3"
-                          y="3"
-                          width="10"
-                          height="10"
-                          rx="1.5"
+                        <path
+                          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                        />
+                        <path d="M7 11h10" />
+                        <path d="M7 15h6" />
+                        <path d="M7 7h8" /></svg
+                      ><span class="comp-transcript-count">99+</span></span
+                    >
+                    <span class="comp-icon-btn"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 5v16" />
+                        <path
+                          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
                         /></svg
                     ></span>
                     <span class="comp-icon-btn"
@@ -3804,22 +3870,39 @@
                       >
                         <path d="M5 3.5v9l7-4.5-7-4.5Z" /></svg
                     ></span>
-                    <span class="comp-icon-btn"
+                    <span class="comp-icon-btn has-lines"
                       ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="1.75"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <rect
-                          x="3"
-                          y="3"
-                          width="10"
-                          height="10"
-                          rx="1.5"
+                        <path
+                          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                        />
+                        <path d="M7 11h10" />
+                        <path d="M7 15h6" />
+                        <path d="M7 7h8" /></svg
+                      ><span class="comp-transcript-count">24</span></span
+                    >
+                    <span class="comp-icon-btn"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 5v16" />
+                        <path
+                          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
                         /></svg
                     ></span>
                     <span class="comp-icon-btn"
@@ -3950,22 +4033,39 @@
                         <rect x="14" y="4" width="4" height="16" rx="1" />
                         <rect x="6" y="4" width="4" height="16" rx="1" /></svg
                     ></span>
-                    <span class="comp-icon-btn"
+                    <span class="comp-icon-btn has-lines"
                       ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="1.75"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <rect
-                          x="3"
-                          y="3"
-                          width="10"
-                          height="10"
-                          rx="1.5"
+                        <path
+                          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                        />
+                        <path d="M7 11h10" />
+                        <path d="M7 15h6" />
+                        <path d="M7 7h8" /></svg
+                      ><span class="comp-transcript-count">14</span></span
+                    >
+                    <span class="comp-icon-btn"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 5v16" />
+                        <path
+                          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
                         /></svg
                     ></span>
                     <span class="comp-icon-btn"
@@ -4029,22 +4129,39 @@
                         <rect x="14" y="4" width="4" height="16" rx="1" />
                         <rect x="6" y="4" width="4" height="16" rx="1" /></svg
                     ></span>
-                    <span class="comp-icon-btn"
+                    <span class="comp-icon-btn has-lines"
                       ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="1.75"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <rect
-                          x="3"
-                          y="3"
-                          width="10"
-                          height="10"
-                          rx="1.5"
+                        <path
+                          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                        />
+                        <path d="M7 11h10" />
+                        <path d="M7 15h6" />
+                        <path d="M7 7h8" /></svg
+                      ><span class="comp-transcript-count">12</span></span
+                    >
+                    <span class="comp-icon-btn"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 5v16" />
+                        <path
+                          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
                         /></svg
                     ></span>
                     <span class="comp-icon-btn"
@@ -4110,20 +4227,37 @@
                     ></span>
                     <span class="comp-icon-btn"
                       ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="1.75"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <rect
-                          x="3"
-                          y="3"
-                          width="10"
-                          height="10"
-                          rx="1.5"
+                        <path
+                          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                        />
+                        <path d="M7 11h10" />
+                        <path d="M7 15h6" />
+                        <path d="M7 7h8" /></svg
+                      ><span class="comp-transcript-count">0</span></span
+                    >
+                    <span class="comp-icon-btn"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 5v16" />
+                        <path
+                          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
                         /></svg
                     ></span>
                     <span class="comp-icon-btn"
@@ -6021,9 +6155,10 @@
               in <code>FloatingQuestion</code> while a live session is running
               when macOS call-end detection attaches
               <code>callEndPrompt</code> after a previously active call’s camera
-              and non-TalkQTE mic go inactive for 12 seconds (and stops &amp; saves
-              automatically after 45 seconds unless resumed). Two controls:
-              <code>Stop &amp; save</code> (stops and saves the session) and
+              and non-TalkQTE mic go inactive for 12 seconds (and stops &amp;
+              saves automatically after 45 seconds unless resumed). Two
+              controls: <code>Stop &amp; save</code> (stops and saves the
+              session) and
               <code>Keep recording</code>
               (dismisses the prompt and continues recording).
             </div>
@@ -10305,23 +10440,29 @@ Date: 2026-11-23 · Length: 06:42
 
       <section class="sheet" id="dock-notes-peek-states">
         <div class="wrap">
-          <h2>Companion · prepared-notes peek</h2>
+          <h2>Companion · prepared-notes &amp; live transcript peeks</h2>
           <p>
-            Read-only prepared-notes glance inside the floating companion
-            companion (resting toggle, dense 6-control bar, Interview
-            standard/large peek, live-cue-waiting return, and bottom-anchored
-            layout with eligible prior notes). Validated native
-            <code>set_companion_notes_peek</code> projects local working notes,
-            Focus lines, and eligible non-withheld prior notes only while open,
-            expanding <code>companion.rs</code> height and restoring 320 × 76 on
-            close, new cue, hide, Stop, or session replacement. Viewing notes is
-            strictly local and never grants provider processing; native macOS
-            focus, Spaces, and VoiceOver checks remain separate.
+            Read-only prepared-notes and scrollable live-transcript peeks inside
+            the floating companion dock. All bar buttons keep uniform 44 × 44 px
+            geometry (<code>gap: 3px</code> at 4 controls, tighter
+            <code>has-peek-dense</code> chrome at 5 controls), with a uniform 1
+            px bordered corner pill (<code>0</code>–<code>99+</code>) on the
+            <code>Live transcript</code> toggle. Validated native
+            <code>set_companion_notes_peek</code> and
+            <code>set_companion_transcript_peek</code> /
+            <code>set_companion_transcript_peek_height</code> resize
+            <code>companion.rs</code> cleanly while open (compact 232 / 276 px
+            up to tall 392 px toggle or 232–520 px drag grip, projecting up to
+            120 recent lines locally with <code>Open in notebook</code> jump)
+            and restore 320 × 76 on close, new cue, hide, or session
+            replacement. Viewing peeks is strictly local and never grants
+            provider processing; native macOS focus, Spaces, and VoiceOver
+            checks remain separate.
           </p>
           <iframe
-            title="Dock prepared-notes peek states"
+            title="Dock prepared-notes and live transcript peek states"
             src="dock-notes-peek.html"
-            style="width: 100%; height: 960px; border: 1px solid var(--g-line)"
+            style="width: 100%; height: 1720px; border: 1px solid var(--g-line)"
           ></iframe>
         </div>
       </section>
