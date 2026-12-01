@@ -90,6 +90,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         // Turning "Mentioned you" cues on or off is a notebook setting.
         "allow-set-mention-cues",
         "allow-set-focus",
+        // Preparing a calendar meeting and joining its link are the notebook's.
+        "allow-set-prepared-meeting-title",
+        "allow-open-meeting-link",
         "allow-set-session-mode",
         "allow-start-microphone",
         "allow-camera-check-snapshot",

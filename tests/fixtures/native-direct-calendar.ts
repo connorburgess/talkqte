@@ -540,6 +540,33 @@ tauriInternals.invoke = async (
   cmd: string,
   args: Record<string, unknown> = {},
 ) => {
+  // Join: like the native command, the link comes from the synced events
+  // and must be on an allowed meeting host; nothing is opened in tests.
+  if (cmd === 'open_meeting_link') {
+    calls.push({ cmd, args: structuredClone(args) });
+    const event = status.events.find(
+      (e) =>
+        e.provider === args.provider &&
+        e.accountId === args.accountId &&
+        e.calendarId === args.calendarId &&
+        e.id === args.eventId,
+    );
+    const host = event?.meetingUrl ? new URL(event.meetingUrl).host : '';
+    if (
+      ![
+        'meet.google.com',
+        'teams.microsoft.com',
+        'teams.live.com',
+        'zoom.us',
+      ].includes(host)
+    )
+      throw 'This meeting has no link TalkQTE can open.';
+    return null;
+  }
+  if (cmd === 'set_prepared_meeting_title') {
+    calls.push({ cmd, args: structuredClone(args) });
+    return previousInvoke(cmd, args);
+  }
   if (!cmd.startsWith('direct_calendar_')) {
     return previousInvoke(cmd, args);
   }
