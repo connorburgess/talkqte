@@ -167,7 +167,11 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     ['Microphone', code(microphone?.status)],
     [
       'Cue requests',
-      usage ? `${count(usage.requests)} of ${count(usage.requestCap)}` : '-',
+      !usage
+        ? '-'
+        : usage.requestCap !== null && usage.requestCap !== undefined
+          ? `${count(usage.requests)} of ${count(usage.requestCap)}`
+          : count(usage.requests),
     ],
     ['Estimated cue spend (USD)', spend],
     ['Meeting notes', code(session?.meetingNotes)],

@@ -1,4 +1,4 @@
-//! The own-key session's request cap and a cue's time on screen, measured on
+//! The own-key session's cue pacing and a cue's time on screen, measured on
 //! the production registration (`llm_provider::register_cue_engine`) against
 //! fictional scripted meetings on the session clock. A scripted evaluator
 //! stands in for the provider: no key, network, audio or real meeting is used.
@@ -7,7 +7,7 @@ use crate::{
     engine::{
         Engine, EvaluationOutcome, EvaluationStatus, LineOrigin, Segment, SessionSources, YOU,
     },
-    llm_provider::{self, CueProvider, REQUEST_CAP},
+    llm_provider::{self, CueProvider},
     own_key_selected_tests::approve,
 };
 use serde_json::json;
@@ -203,7 +203,7 @@ struct Run {
 }
 
 /// Plays the fictional minute on repeat, answering every request quiet
-/// `MODEL_MS` after it went out, until the request cap stops cues or
+/// `MODEL_MS` after it went out, until `requestLimit` stops cues or
 /// `minutes` have passed.
 fn busy_meeting(short_skip: bool, minutes: u64) -> Run {
     let mut live = production(short_skip);
@@ -257,37 +257,67 @@ fn busy_meeting(short_skip: bool, minutes: u64) -> Run {
 }
 
 #[test]
-fn short_turns_no_longer_spend_the_request_cap_in_a_busy_meeting() {
-    let minutes = |run: &Run| run.cap_reached_ms.map(|ms| ms as f64 / 60_000.0);
+fn short_turns_reduce_requests_and_own_key_sessions_have_no_request_cap_in_a_busy_meeting() {
     let before = busy_meeting(false, 60);
     let after = busy_meeting(true, 60);
     eprintln!(
-        "busy meeting, 18 turns a minute: before, {} requests ({} on a short newest line), \
-         cap reached at {:?} min; after, {} requests ({} on a short newest line), \
-         cap reached at {:?} min",
+        "busy meeting, 18 turns a minute over 60 min: before, {} requests ({} on a short newest line), \
+         after, {} requests ({} on a short newest line)",
         before.requests,
         before.short_newest,
-        minutes(&before),
         after.requests,
         after.short_newest,
-        minutes(&after),
     );
-    // Before: every turn that is not on the filler list starts a request,
-    // about 14 a minute, and the cap ends cues before half an hour.
-    assert_eq!(before.requests, REQUEST_CAP);
-    let before_min = minutes(&before).expect("the cap ends cues within the hour");
-    assert!((27.5..=30.0).contains(&before_min), "{before_min}");
+    // Own-key live sessions have no fixed per-session request cap, so both
+    // runs continue past 400 requests for the full 60 minutes without stopping.
+    assert_eq!(before.cap_reached_ms, None);
+    assert_eq!(after.cap_reached_ms, None);
+    assert!(before.requests > 400, "before: {}", before.requests);
+    assert!(after.requests > 400, "after: {}", after.requests);
     assert!(
-        (130..=155).contains(&before.short_newest),
-        "about a third of requests went out for a turn of two words or fewer: {}",
+        before.short_newest >= 250,
+        "roughly a third of requests went out for a turn of two words or fewer: {}",
         before.short_newest
     );
-    // After: only the nine longer turns a minute do. The cap, unchanged,
-    // now lasts about three quarters of an hour.
-    assert_eq!(after.requests, REQUEST_CAP);
-    let after_min = minutes(&after).expect("the cap still ends cues within the hour");
-    assert!((43.5..=46.0).contains(&after_min), "{after_min}");
+    // Short-turn skipping still drops short-newest requests to zero and cuts total volume.
     assert_eq!(after.short_newest, 0);
+    assert!(
+        after.requests < before.requests,
+        "after={} should be less than before={}",
+        after.requests,
+        before.requests
+    );
+}
+
+#[test]
+fn explicit_model_call_limit_still_stops_cues_with_request_limit() {
+    let mut live = production(true);
+    live.engine.set_model_call_limit(2);
+    for n in 1..=2 {
+        let now = (n - 1) * 5_000 + 3_000;
+        let _ = live.said(
+            now - 500,
+            now,
+            "We still need someone to check the cold room.",
+        );
+        let req = live.request();
+        live.until(now + MODEL_MS);
+        assert!(live
+            .answer(decision("quiet", None, &[newest(&req).as_str()]))
+            .is_none());
+    }
+    let third = 13_000;
+    let _ = live.said(
+        third - 500,
+        third,
+        "Let's book an extra person for that shift.",
+    );
+    live.until(third + 3_000);
+    assert!(live.requests.try_recv().is_err());
+    assert_eq!(
+        serde_json::to_value(live.engine.processing_issue()).unwrap(),
+        "requestLimit"
+    );
 }
 
 #[test]

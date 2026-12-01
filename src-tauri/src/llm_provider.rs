@@ -17,8 +17,6 @@ use std::{
     time::Duration,
 };
 
-/// Most cue requests one session may send, across all providers and models.
-pub const REQUEST_CAP: u64 = 400;
 /// Most estimated spend one session may reach for built-in models ($0.50).
 pub const SPEND_CAP_MICRO_USD: u64 = 500_000;
 /// Each cue request's deadline.
@@ -877,7 +875,7 @@ impl CueUsageTracker {
             provider: self.provider,
             model: self.model.clone(),
             requests: self.requests.load(Ordering::Acquire),
-            request_cap: REQUEST_CAP,
+            request_cap: None,
             spent_micro_usd: (!self.custom_model)
                 .then(|| self.spent_micro_usd.load(Ordering::Acquire)),
             spend_cap_micro_usd: (!self.custom_model).then_some(SPEND_CAP_MICRO_USD),
@@ -902,7 +900,7 @@ pub struct CueUsageSnapshot {
     pub provider: CueProvider,
     pub model: String,
     pub requests: u64,
-    pub request_cap: u64,
+    pub request_cap: Option<u64>,
     pub spent_micro_usd: Option<u64>,
     pub spend_cap_micro_usd: Option<u64>,
     pub custom_model: bool,
@@ -956,12 +954,11 @@ pub fn cue_data_policy_for(
     audio_provider: &str,
 ) -> String {
     let cap_text = if custom_model {
-        format!(
-            "At most {REQUEST_CAP} requests per session. Estimated spend unavailable for custom model; there is no daily cap."
-        )
+        "No fixed per-session request or spend cap; estimated spend unavailable for custom model, and there is no daily cap."
+            .to_string()
     } else {
         format!(
-            "At most {REQUEST_CAP} requests and an estimated ${:.2} per session (an estimate, not your bill; there is no daily cap).",
+            "No fixed per-session request limit; up to an estimated ${:.2} per session (an estimate, not your bill; there is no daily cap).",
             SPEND_CAP_MICRO_USD as f64 / 1_000_000.0
         )
     };
@@ -976,7 +973,7 @@ pub fn cue_data_policy_for(
     )
 }
 
-/// Registers any provider evaluator into an `Engine` under the shared caps and settlement rules.
+/// Registers any provider evaluator into an `Engine` under the shared spacing, spend cap, and settlement rules.
 pub fn register_cue_engine<E: Evaluator>(
     adapter: E,
     provider: CueProvider,
@@ -1028,12 +1025,10 @@ pub fn register_cue_engine<E: Evaluator>(
     }
     let worker =
         Worker::start(adapter, DEADLINE).expect("the deadline is within the worker's ceiling");
-    let mut engine = crate::engine::Engine::live_with_evaluator(worker, config)
+    crate::engine::Engine::live_with_evaluator(worker, config)
         .with_lab_lifecycle(Arc::new(InApp))
         .with_min_gap_ms(MIN_GAP_MS)
-        .with_short_trigger_skip(true);
-    engine.set_model_call_limit(REQUEST_CAP);
-    engine
+        .with_short_trigger_skip(true)
 }
 
 /// Evaluates whether `body_bytes` would exceed the session spend cap for a built-in model.
@@ -1275,15 +1270,25 @@ mod tests {
         tracker.charge(999); // ignored for custom models
         let snap = tracker.snapshot();
         assert_eq!(snap.requests, 1);
-        assert_eq!(snap.request_cap, REQUEST_CAP);
+        assert_eq!(snap.request_cap, None);
         assert_eq!(snap.spent_micro_usd, None);
         assert_eq!(snap.spend_cap_micro_usd, None);
         assert!(snap.custom_model);
 
         let policy = cue_data_policy(CueProvider::OpenAi, &custom.id, true);
-        assert!(policy.contains("Estimated spend unavailable for custom model"));
-        assert!(policy.contains("400 requests"));
+        assert!(policy.contains("estimated spend unavailable for custom model"));
+        assert!(policy.contains("No fixed per-session request or spend cap"));
+        assert!(!policy.contains("400 requests"));
         assert!(policy.contains("OpenAI"));
+
+        let curated_tracker = CueUsageTracker::new(CueProvider::OpenAi, &curated.id, false);
+        let curated_snap = curated_tracker.snapshot();
+        assert_eq!(curated_snap.request_cap, None);
+        assert_eq!(curated_snap.spend_cap_micro_usd, Some(SPEND_CAP_MICRO_USD));
+        let curated_policy = cue_data_policy(CueProvider::OpenAi, &curated.id, false);
+        assert!(curated_policy.contains("No fixed per-session request limit"));
+        assert!(curated_policy.contains("$0.50 per session"));
+        assert!(!curated_policy.contains("400 requests"));
     }
 
     #[test]

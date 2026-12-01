@@ -3,7 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TalkQTE / Adopted Brand Guide, Companion &amp; Panel Specimens</title>
+    <title>
+      TalkQTE / Adopted Brand Guide, Companion &amp; Panel Specimens
+    </title>
     <style>
       @font-face {
         font-family: 'Manrope Variable';
@@ -2825,7 +2827,8 @@
             >Adopted 23 November 2026 · White and Studio Amber</span
           >
           <h1>
-            TalkQTE visual identity, floating companion, and desktop panel system.
+            TalkQTE visual identity, floating companion, and desktop panel
+            system.
           </h1>
           <p class="cover-lead">
             Direction C (White and studio amber) is TalkQTE's adopted identity.
@@ -5983,8 +5986,8 @@
               title, and rounded minutes until start; never raw calendar URLs,
               notes, or attendees. Settings live in
               <code>src/components/CalendarSettings.tsx</code> (Panel 15).
-              Standard and large text share the companion's existing card rules. The
-              label changes to <code>starting now</code> at start and
+              Standard and large text share the companion's existing card rules.
+              The label changes to <code>starting now</code> at start and
               <code>started 1 min ago</code> afterwards. Both actions disable
               while submitting. No card is present while off or in a session. In
               the notebook, Prepare session reveals an editable
@@ -7453,7 +7456,7 @@ Cue processing stopped: -</pre>
                     font-size: 13px;
                   "
                 >
-                  This session: 12 of 400 cue requests, about $0.03 of $0.50 (an
+                  This session: 12 cue requests, about $0.03 of $0.50 (an
                   estimate, not your bill).
                 </p>
                 <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
@@ -7641,8 +7644,8 @@ Cue processing stopped: -</pre>
                       color: var(--g-ink);
                     "
                   >
-                    This session: 12 of 400 cue requests, about $0.03 of $0.50
-                    (an estimate, not your bill), model claude-haiku-5-5.
+                    This session: 12 cue requests, about $0.03 of $0.50 (an
+                    estimate, not your bill), model claude-haiku-5-5.
                   </p>
                   <p
                     class="panel-muted"
@@ -7653,7 +7656,7 @@ Cue processing stopped: -</pre>
                       margin-top: 6px;
                     "
                   >
-                    Custom model state: 7 of 400 cue requests. Estimated spend
+                    Custom model state: 7 cue requests. Estimated spend
                     unavailable for custom model gpt-5.4-codex.
                   </p>
                 </div>
@@ -9211,8 +9214,8 @@ Cue processing stopped: -</pre>
                       >
                         <li>
                           <strong>Start live session</strong> opens the floating
-                          companion and starts local capture only. Audio captured
-                          before approval is discarded.
+                          companion and starts local capture only. Audio
+                          captured before approval is discarded.
                         </li>
                         <li>
                           <strong
@@ -10010,8 +10013,8 @@ Date: 2026-11-23 · Length: 06:42
                 </li>
                 <li>
                   You pay Deepgram and Anthropic directly for what you use; the
-                  app shows per-session caps (400 requests and est. $0.50) and a
-                  local spend estimate.
+                  app shows the per-session estimate cap (est. $0.50 for curated
+                  models) and a local spend estimate.
                 </li>
                 <li>
                   Build from source on macOS; no signed release or installer
@@ -10224,9 +10227,10 @@ Date: 2026-11-23 · Length: 06:42
                 <code>KeepInHistory.tsx</code> (after a non-empty live session
                 ends: kept confirmation or Update kept meeting under default
                 <code>auto</code>, or keep offer under <code>ask</code>; a
-                failed keep), <code>EndPrompt.tsx</code> (floating companion card on
-                non-empty live session stop: <code>Meeting saved</code> /
-                <code>Meeting ended</code> / <code>Kept</code>),
+                failed keep), <code>EndPrompt.tsx</code> (floating companion
+                card on non-empty live session stop:
+                <code>Meeting saved</code> / <code>Meeting ended</code> /
+                <code>Kept</code>),
                 <code>MeetingHistory.tsx</code> (**Meetings** page: newest-first
                 unfiled list, optional collapsible folder sections, search,
                 empty/unreadable/lab-run/newer states, saved meeting detail with
@@ -10302,10 +10306,10 @@ Date: 2026-11-23 · Length: 06:42
         <div class="wrap">
           <h2>Companion · prepared-notes peek</h2>
           <p>
-            Read-only prepared-notes glance inside the floating companion companion
-            (resting toggle, dense 6-control bar, Interview standard/large peek,
-            live-cue-waiting return, and bottom-anchored layout with eligible
-            prior notes). Validated native
+            Read-only prepared-notes glance inside the floating companion
+            companion (resting toggle, dense 6-control bar, Interview
+            standard/large peek, live-cue-waiting return, and bottom-anchored
+            layout with eligible prior notes). Validated native
             <code>set_companion_notes_peek</code> projects local working notes,
             Focus lines, and eligible non-withheld prior notes only while open,
             expanding <code>companion.rs</code> height and restoring 320 × 76 on

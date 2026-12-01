@@ -245,7 +245,7 @@ test('native fixture: the session spend estimate is shown as an estimate', async
     window.providerKeysTest.setUsage({
       model: 'claude-haiku-5-5',
       requests: 12,
-      requestCap: 400,
+      requestCap: null,
       spentMicroUsd: 31_000,
       spendCapMicroUsd: 500_000,
     }),
@@ -255,7 +255,25 @@ test('native fixture: the session spend estimate is shown as an estimate', async
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(
     page.getByText(
-      'This session: 12 of 400 cue requests, about $0.03 of $0.50 (an estimate, not your bill), model claude-haiku-5-5.',
+      'This session: 12 cue requests, about $0.03 of $0.50 (an estimate, not your bill), model claude-haiku-5-5.',
+    ),
+  ).toBeVisible();
+
+  // If a dev/lab session reports an explicit numeric request cap, keep formatting it.
+  await page.evaluate(() =>
+    window.providerKeysTest.setUsage({
+      model: 'claude-haiku-5-5',
+      requests: 12,
+      requestCap: 100,
+      spentMicroUsd: 31_000,
+      spendCapMicroUsd: 500_000,
+    }),
+  );
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(
+    page.getByText(
+      'This session: 12 of 100 cue requests, about $0.03 of $0.50 (an estimate, not your bill), model claude-haiku-5-5.',
     ),
   ).toBeVisible();
 });
@@ -505,13 +523,13 @@ test('native fixture: cue provider switching, custom model validation, and hones
     page.getByText('Custom cue model saved: gpt-5.4-codex.'),
   ).toBeVisible();
 
-  // Usage for custom model omits fabricated dollar spend.
+  // Usage for custom model omits request cap and fabricated dollar spend.
   await page.evaluate(() =>
     window.providerKeysTest.setUsage({
       provider: 'openai',
       model: 'gpt-5.4-codex',
       requests: 7,
-      requestCap: 400,
+      requestCap: null,
       spentMicroUsd: null,
       spendCapMicroUsd: null,
       customModel: true,
@@ -521,7 +539,7 @@ test('native fixture: cue provider switching, custom model validation, and hones
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(
     page.getByText(
-      'This session: 7 of 400 cue requests. Estimated spend unavailable for custom model gpt-5.4-codex.',
+      'This session: 7 cue requests. Estimated spend unavailable for custom model gpt-5.4-codex.',
     ),
   ).toBeVisible();
 

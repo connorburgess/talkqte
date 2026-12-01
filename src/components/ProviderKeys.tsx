@@ -263,6 +263,10 @@ export function ProviderKeys({
     if (!usage) {
       return `No session has used your ${activeProviderName} key yet.`;
     }
+    const requestsLabel =
+      usage.requestCap === null || usage.requestCap === undefined
+        ? `${usage.requests} cue requests`
+        : `${usage.requests} of ${usage.requestCap} cue requests`;
     if (
       usage.customModel ||
       usage.spentMicroUsd === null ||
@@ -270,9 +274,9 @@ export function ProviderKeys({
       usage.spendCapMicroUsd === null ||
       usage.spendCapMicroUsd === undefined
     ) {
-      return `This session: ${usage.requests} of ${usage.requestCap} cue requests. Estimated spend unavailable for custom model ${usage.model}.`;
+      return `This session: ${requestsLabel}. Estimated spend unavailable for custom model ${usage.model}.`;
     }
-    return `This session: ${usage.requests} of ${usage.requestCap} cue requests, about ${dollars(usage.spentMicroUsd)} of ${dollars(usage.spendCapMicroUsd)} (an estimate, not your bill), model ${usage.model}.`;
+    return `This session: ${requestsLabel}, about ${dollars(usage.spentMicroUsd)} of ${dollars(usage.spendCapMicroUsd)} (an estimate, not your bill), model ${usage.model}.`;
   };
 
   const applyPrefs = (next: ProviderPreferences) => {
@@ -528,8 +532,8 @@ function CueProviderAndModelChoice({
             />
             <p id={`${id}-custom-cue-help`} className="provider-key-role">
               Leave blank to use the tested default ({testedDefault}). Custom
-              model IDs keep the 400-request cap; estimated dollar spend is
-              unavailable for models outside the built-in price table.
+              model IDs have no fixed request or spend cap; estimated dollar
+              spend is unavailable for models outside the built-in price table.
             </p>
             <div className="provider-key-actions">
               <button

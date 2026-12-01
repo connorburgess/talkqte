@@ -333,6 +333,17 @@ impl Engine {
     }
 
     /// A session-wide ceiling; turning permission off/on never resets it.
+    #[cfg_attr(
+        not(any(
+            test,
+            all(
+                debug_assertions,
+                any(feature = "claude-cli", feature = "lab-evaluator"),
+                feature = "native-audio-spike"
+            )
+        )),
+        allow(dead_code)
+    )]
     pub(crate) fn set_model_call_limit(&mut self, limit: u64) {
         if let Some(state) = &mut self.evaluation {
             state.call_limit = Some(limit);

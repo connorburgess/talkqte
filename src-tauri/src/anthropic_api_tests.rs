@@ -645,7 +645,7 @@ fn the_review_names_the_provider_key_billing_caps_and_both_destinations() {
     for part in [
         "Anthropic API (US), with your own Anthropic API key",
         "billed to your Anthropic account per token",
-        "At most 400 requests and an estimated $0.50 per session",
+        "No fixed per-session request limit; up to an estimated $0.50 per session",
         "Model claude-haiku-5-5",
         "never sends Anthropic audio",
         "no other service is used",
@@ -951,7 +951,7 @@ fn usage_is_reported_only_for_a_registered_session() {
     let snapshot = Usage::default().snapshot(haiku());
     assert_eq!(
         serde_json::to_value(snapshot).unwrap(),
-        json!({"model":"claude-haiku-5-5","requests":0,"requestCap":400,"spentMicroUsd":0,"spendCapMicroUsd":500_000})
+        json!({"model":"claude-haiku-5-5","requests":0,"requestCap":null,"spentMicroUsd":0,"spendCapMicroUsd":500_000})
     );
 }
 

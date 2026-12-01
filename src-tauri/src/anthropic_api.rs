@@ -35,8 +35,6 @@ use std::{
 pub const PROCESSOR_ID: &str = "anthropic-api";
 /// The model used unless the owner decides otherwise.
 pub const MODEL: &str = "claude-haiku-5-5";
-/// Most requests one session may send.
-pub const REQUEST_CAP: u64 = 400;
 /// Most estimated spend one session may reach, in micro-dollars ($0.50).
 pub const SPEND_CAP_MICRO_USD: u64 = 500_000;
 /// Each request's deadline, as in the lab.
@@ -334,7 +332,7 @@ pub struct Usage {
 pub struct UsageSnapshot {
     pub model: &'static str,
     pub requests: u64,
-    pub request_cap: u64,
+    pub request_cap: Option<u64>,
     pub spent_micro_usd: u64,
     pub spend_cap_micro_usd: u64,
 }
@@ -344,7 +342,7 @@ impl Usage {
         UsageSnapshot {
             model: model.id,
             requests: self.requests.load(Ordering::Acquire),
-            request_cap: REQUEST_CAP,
+            request_cap: None,
             spent_micro_usd: self.spent_micro_usd.load(Ordering::Acquire),
             spend_cap_micro_usd: SPEND_CAP_MICRO_USD,
         }
@@ -494,8 +492,8 @@ impl<T: Transport> Evaluator for AnthropicApi<T> {
             return Err(Failure::InvalidInput);
         }
         // Refuse before sending if this call's worst case could pass the
-        // session's estimate cap (for built-in models); custom models enforce
-        // the 400-request cap without fabricating dollar spend.
+        // session's estimate cap (for built-in models); custom models have no
+        // fixed request or spend cap and never fabricate dollar spend.
         let worst = if let Some(p) = price {
             let w = worst_case_for_price(p, &input, on_screen);
             if self.usage.spent_micro_usd.load(Ordering::Acquire) + w > self.spend_cap {
@@ -828,7 +826,7 @@ fn data_policy(model: Model) -> String {
 #[cfg(test)]
 fn data_policy_for(model: Model, audio_provider: &str) -> String {
     format!(
-        "Sends to the Anthropic API (US), with your own Anthropic API key, billed to your Anthropic account per token: up to six recent transcript lines and any lines the cue on screen cites, the cue on screen, up to four earlier cues with how each ended, and your session name if you set one. It sends after new lines, at most once every two seconds and one request at a time, until you turn this off, stop the session, or a failure stops it, so nearly every transcript line is sent, a few at a time. At most {REQUEST_CAP} requests and an estimated ${:.2} per session (an estimate, not your bill; there is no daily cap). Pause and Off stop these requests but not the audio to {audio_provider}; only ending the session ends both. Model {}. It never sends Anthropic audio, the full transcript, your notes, imported notes or focus lines. Anthropic handles what is sent under your API account's terms (https://www.anthropic.com/legal/commercial-terms); lines already sent cannot be recalled. If it fails, no other service is used.",
+        "Sends to the Anthropic API (US), with your own Anthropic API key, billed to your Anthropic account per token: up to six recent transcript lines and any lines the cue on screen cites, the cue on screen, up to four earlier cues with how each ended, and your session name if you set one. It sends after new lines, at most once every two seconds and one request at a time, until you turn this off, stop the session, or a failure stops it, so nearly every transcript line is sent, a few at a time. No fixed per-session request limit; up to an estimated ${:.2} per session (an estimate, not your bill; there is no daily cap). Pause and Off stop these requests but not the audio to {audio_provider}; only ending the session ends both. Model {}. It never sends Anthropic audio, the full transcript, your notes, imported notes or focus lines. Anthropic handles what is sent under your API account's terms (https://www.anthropic.com/legal/commercial-terms); lines already sent cannot be recalled. If it fails, no other service is used.",
         SPEND_CAP_MICRO_USD as f64 / 1_000_000.0,
         model.id
     )
@@ -886,7 +884,7 @@ pub fn connected_engine_for(
 }
 
 /// The engine with an adapter registered under this connection's reviewed
-/// configuration, request cap, gap and settlement rules (kept for existing tests).
+/// configuration, gap and settlement rules (kept for existing tests).
 #[cfg(test)]
 fn registered<T: Transport>(
     adapter: AnthropicApi<T>,
@@ -940,12 +938,10 @@ fn registered_with<T: Transport>(
     };
     let worker = crate::cue_evaluator::Worker::start(adapter, DEADLINE)
         .expect("the deadline is within the worker's ceiling");
-    let mut engine = crate::engine::Engine::live_with_evaluator(worker, config)
+    crate::engine::Engine::live_with_evaluator(worker, config)
         .with_lab_lifecycle(Arc::new(crate::llm_provider::InApp))
         .with_min_gap_ms(MIN_GAP_MS)
-        .with_short_trigger_skip(true);
-    engine.set_model_call_limit(REQUEST_CAP);
-    engine
+        .with_short_trigger_skip(true)
 }
 
 #[cfg(test)]

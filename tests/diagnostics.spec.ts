@@ -156,7 +156,7 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
         provider: 'anthropic',
         model: 'claude-haiku-5-5',
         requests: 12,
-        requestCap: 400,
+        requestCap: null,
         spentMicroUsd: 1_000,
         spendCapMicroUsd: 500_000,
         customModel: false,
@@ -171,9 +171,11 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
       processor: string | null,
       live = true,
       status = 'running',
+      requestCap: number | null = null,
     ) =>
       diagnosticsReport({
         ...base,
+        usage: { ...base.usage, requestCap },
         session: { ...base.session, live, simulated: !live, status },
         processing: {
           ...base.processing,
@@ -187,6 +189,7 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
       simulated: report('anthropic-api', false),
       current: report('anthropic-api'),
       ended: report('anthropic-api', true, 'ended'),
+      capped: report('anthropic-api', true, 'running', 100),
     };
   });
   for (const name of [
@@ -199,9 +202,10 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
     expect(reports[name], name).toContain('Estimated cue spend (USD): -\n');
   }
   for (const name of ['current', 'ended'] as const) {
-    expect(reports[name], name).toContain('Cue requests: 12 of 400\n');
+    expect(reports[name], name).toContain('Cue requests: 12\n');
     expect(reports[name], name).toContain(
       'Estimated cue spend (USD): 0.001 of 0.50\n',
     );
   }
+  expect(reports.capped).toContain('Cue requests: 12 of 100\n');
 });
