@@ -10,6 +10,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  Play,
   RefreshCw,
   Video,
   X,
@@ -35,6 +37,7 @@ import {
 import {
   configuredDirectProviders,
   connectableProvidersPhrase,
+  directEventRef,
   formatDirectProviderName,
   formatDirectProviderShort,
   mergeAgendaEvents,
@@ -42,6 +45,97 @@ import {
   type MergedAgendaEvent,
 } from '../lib/directCalendar';
 import './calendar-agenda.css';
+
+/** The selected meeting, opened in place under its row: when and where it
+ * is, Join when the app holds a link it can open, and Start live session
+ * for it. Titles, times, calendars and links only; never descriptions or
+ * attendees. */
+function PreparedMeeting({
+  event,
+  dayLabel,
+  timeLabel,
+  start,
+  onJoin,
+  onUnselect,
+}: {
+  event: CalendarAgendaEvent | MergedAgendaEvent;
+  dayLabel: string;
+  timeLabel: string;
+  start?: PreparedStart;
+  onJoin?: (event: MergedAgendaEvent) => void;
+  onUnselect: () => void;
+}) {
+  const merged = event as Partial<MergedAgendaEvent>;
+  const direct =
+    merged.sourceProvider === 'google' || merged.sourceProvider === 'microsoft'
+      ? merged.sourceProvider
+      : null;
+  // Join only for a synced event whose link the native side can look up.
+  const joinable =
+    !!onJoin &&
+    !!direct &&
+    !!merged.meetingUrl &&
+    !!directEventRef(event.occurrenceKey);
+  const source = direct ? formatDirectProviderName(direct) : 'Apple Calendar';
+  return (
+    <div
+      className="calendar-prepared"
+      role="group"
+      aria-label={`Preparing ${event.title}`}
+    >
+      <p className="calendar-prepared-when">
+        {dayLabel} · {timeLabel} · {event.calendarTitle || source}
+        {event.calendarTitle && ` (${source})`}
+      </p>
+      {event.hasMeetingLink && !joinable && (
+        <p className="calendar-prepared-note">
+          {direct
+            ? 'This meeting’s link isn’t one TalkQTE can open. Join from your calendar.'
+            : 'Join from Apple Calendar; TalkQTE doesn’t open Apple Calendar links yet.'}
+        </p>
+      )}
+      <div className="calendar-prepared-actions">
+        {joinable && (
+          <button
+            type="button"
+            className="secondary-button calendar-compact-btn"
+            onClick={() => onJoin!(event as MergedAgendaEvent)}
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+            Join
+          </button>
+        )}
+        {start && (
+          <button
+            type="button"
+            className="primary-button calendar-prepared-start"
+            disabled={start.disabled}
+            title={start.disabledReason}
+            onClick={start.onStart}
+          >
+            <Play size={15} aria-hidden="true" />
+            Start live session
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-button calendar-settings-link"
+          onClick={onUnselect}
+        >
+          Unselect
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Start live session for the selected meeting; absent when the notebook
+ * cannot start one (keys or capture unavailable). */
+export interface PreparedStart {
+  onStart: () => void;
+  disabled: boolean;
+  disabledReason?: string;
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -126,6 +220,8 @@ export function CalendarAgenda({
   onOpenSystemSettings,
   onPrepare,
   onClearPrepared,
+  preparedStart,
+  onJoin,
 }: {
   snapshot: CalendarAgendaSnapshot | null;
   directStatus?: DirectCalendarStatus | null;
@@ -142,6 +238,8 @@ export function CalendarAgenda({
   onOpenSystemSettings: () => void;
   onPrepare: (event: CalendarAgendaEvent | MergedAgendaEvent) => void;
   onClearPrepared: () => void;
+  preparedStart?: PreparedStart;
+  onJoin?: (event: MergedAgendaEvent) => void;
 }) {
   const fallbackToday = localTodayIso();
   const hasDirectAccounts = (directStatus?.accounts.length ?? 0) > 0;
@@ -793,6 +891,21 @@ export function CalendarAgenda({
                       );
                     })}
                   </div>
+                  {(() => {
+                    const selected = allDay.find(
+                      (event) => event.occurrenceKey === preparedKey,
+                    );
+                    return selected ? (
+                      <PreparedMeeting
+                        event={selected}
+                        dayLabel={formatDayHeading(activeDate, todayLocalDate)}
+                        timeLabel="All day"
+                        start={preparedStart}
+                        onJoin={onJoin}
+                        onUnselect={onClearPrepared}
+                      />
+                    ) : null;
+                  })()}
                 </div>
               )}
 
@@ -884,6 +997,27 @@ export function CalendarAgenda({
                               )}
                             </span>
                           </button>
+                          {prepared && (
+                            <PreparedMeeting
+                              event={mergedEvent}
+                              dayLabel={formatDayHeading(
+                                activeDate,
+                                todayLocalDate,
+                              )}
+                              timeLabel={formatEventTimeRange(
+                                event.startEpochS,
+                                event.endEpochS,
+                                {
+                                  isoDate: activeDate,
+                                  localDate: event.localDate,
+                                  endLocalDate: event.endLocalDate,
+                                },
+                              )}
+                              start={preparedStart}
+                              onJoin={onJoin}
+                              onUnselect={onClearPrepared}
+                            />
+                          )}
                         </li>
                       );
                     })}

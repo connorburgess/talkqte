@@ -364,8 +364,8 @@
 }
 
 .calendar-allday-chip.is-prepared {
-  border-color: var(--accent-ink);
-  background: var(--cue-asked-surface);
+  border-color: var(--border);
+  background: var(--band);
 }
 
 /* Chronological timed event list */
@@ -413,9 +413,55 @@
   border: 1.5px solid var(--accent-ink);
 }
 
+/* The selected meeting and its preparation read as one neutral card: the
+   warm tint and amber border belong to the "Asked you" cue alone. */
+.calendar-event-list > li:has(.calendar-prepared) {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--band);
+}
 .calendar-event-row.is-prepared {
-  border-color: var(--accent-ink);
-  background: var(--cue-asked-surface);
+  border-color: transparent;
+  background: transparent;
+}
+/* Room for the open preparation without clipping it. */
+.calendar-event-list:has(.calendar-prepared) {
+  max-height: 360px;
+}
+
+.calendar-prepared {
+  display: grid;
+  gap: var(--space-8);
+  padding: 0 10px 10px calc(96px + 10px + var(--space-12));
+  min-width: 0;
+}
+.calendar-allday-strip .calendar-prepared {
+  flex-basis: 100%;
+  margin-top: var(--space-4);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--band);
+}
+.calendar-prepared-when,
+.calendar-prepared-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.calendar-prepared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+}
+.calendar-prepared-actions .secondary-button,
+.calendar-prepared-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .calendar-event-time {
@@ -798,6 +844,9 @@
 @media (max-width: 640px) {
   .calendar-event-row {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .calendar-prepared {
+    padding-left: 10px;
   }
   .calendar-event-time {
     grid-column: 1 / -1;
