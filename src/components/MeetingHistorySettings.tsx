@@ -129,7 +129,9 @@ export function MeetingHistorySettings({
             </p>
             <p className="history-help">
               Saves title, date, length, sources, transcript, notes, cues, and
-              kept meeting notes, never audio or keys. Saved meetings are not
+              kept meeting notes, never keys. Audio is saved only when Keep a
+              local audio recording of each session is on (Settings, Capture
+              &amp; prompts), and then only on this Mac. Saved meetings are not
               encrypted by TalkQTE, and backups such as Time Machine may keep
               copies after you delete them.
             </p>

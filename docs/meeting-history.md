@@ -50,7 +50,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **Appended:** the new session's transcript lines, cues and gaps, with times counted from the meeting's original start; one **gap marker** (`gaps` in the meeting file: where transcription stopped, where it resumed, and a fixed reason such as "the transcription service refused the key.") shown between the two parts in Meetings and in an export ("Not transcribed for 02:10: … The meeting was resumed."). Remote speakers of the new part are numbered after the earlier ones, because a new transcription stream numbers them afresh.
   - **Not appended:** nothing of the earlier part is sent anywhere again. Its lines stay out of the live transcript a cue model reads, so cues use only new speech. Cue outcome counts are left out of a meeting made of two sessions (`cueOutcomes` absent), since they belong to one session.
   - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If that meeting was deleted meanwhile, the whole meeting is kept as a new one. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
-- **Recovery after a crash.** While a live session runs, TalkQTE keeps `recovery.json` in the same `meetings` folder (mode 600 in the mode-700 folder, written atomically, replaced at most every 15 seconds when lines or notes changed) holding the session so far in the same form as a kept meeting, plus its title and the kept meeting it continues. It is never written in a lab run, without a history folder, or when **After a live session ends** is **Don't keep automatically or ask**. It is removed once the meeting is kept or updated, and when a session ends under **Don't keep**. Under **Ask each time** it holds the whole session until the person decides. When TalkQTE starts and finds one, from a crash or a quit mid-meeting, the notebook shows **Unsaved meeting found** with its date, length and line count only: **Keep in Meetings** keeps it (updating the kept meeting it continued, if that is still there), and **Discard** asks **Discard this transcript for good?** with **Keep it for now** focused. A damaged file, one written by another version or one over the meeting size limit is not offered. **Delete all meetings** removes it with the folder.
+- **Recovery after a crash.** While a live session runs, TalkQTE keeps `recovery.json` in the same `meetings` folder (mode 600 in the mode-700 folder, written atomically, replaced at most every 15 seconds when lines or notes changed) holding the session so far in the same form as a kept meeting, plus its title, the kept meeting it continues, and the name of its recording folder if the session is recorded (never audio itself). It is never written in a lab run, without a history folder, or when **After a live session ends** is **Don't keep automatically or ask**. It is removed once the meeting is kept or updated, and when a session ends under **Don't keep**. Under **Ask each time** it holds the whole session until the person decides. When TalkQTE starts and finds one, from a crash or a quit mid-meeting, the notebook shows **Unsaved meeting found** with its date, length and line count only: **Keep in Meetings** keeps it (updating the kept meeting it continued, if that is still there), and **Discard** asks **Discard this transcript for good?** with **Keep it for now** focused. A damaged file, one written by another version or one over the meeting size limit is not offered. **Delete all meetings** removes it with the folder.
 - **Don’t save (`off`).** Neither auto-saves nor shows a post-session companion card or notebook offer. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - Once saved (whether auto-saved or manually saved), notes typed afterwards, meeting notes kept afterwards, or echo answers change nothing on disk until the person chooses **Update saved meeting**, which appears only when the session differs from what was saved. A new session ends that link: a saved meeting is only ever updated from the session it came from.
 - **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them` and echo labels), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog.
@@ -61,7 +61,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 
 | Kept                                                                  | Never kept                                         |
 | --------------------------------------------------------------------- | -------------------------------------------------- |
-| Title (editable)                                                      | Audio                                              |
+| Title (editable)                                                      | Audio, when local audio recording is off           |
 | Start date and time, and length                                       | Provider keys or tokens                            |
 | Sources used: microphone, application or both                         | The application's name, unless the person ticks it |
 | Transcript, times from the start                                      | The person's name setting and focus lines          |
@@ -71,6 +71,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Cues shown from the conversation, with the line each quoted           | Cue usage, spend or provider replies               |
 | Meeting notes, only if the person kept them, as edited                | Anything from a lab run                            |
 | The transcription service's name (Deepgram)                           |                                                    |
+| Local audio recording (only when turned on in Settings; Mac only)     |                                                    |
 
 The engine builds this (`Engine::keepable_meeting`, `src-tauri/src/engine/history.rs`)
 with the same exclusions as an export that keeps the meeting.
@@ -88,7 +89,41 @@ meetings/                 mode 700
                           folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
                           optional folder)
+  <id>/audio/<part>/      mode 700, only with the local audio recording on:
+    microphone.aac        mode 600, AAC-LC mono 16 kHz in ADTS
+    call.aac              mode 600, the same, for system or application audio
+    audio.json            mode 600, timing and format only (see below)
+  .recording/<id>/        a live session's recording, the same three files,
+                          until it is kept or deleted
+  recovery.json           mode 600, the running session so far
 ```
+
+**Local audio recording** (`src-tauri/src/audio_recording.rs`,
+`recording_lifecycle.rs`). Off by default (**Settings → Capture & prompts**),
+macOS only, never in a lab run. The layout is stable so the lab can read it:
+
+- `microphone.aac` and `call.aac`: AAC-LC, mono, 16 kHz, about 24 kbit/s (about
+  11 MB an hour per track), in ADTS so every frame stands alone and a crash
+  keeps what was written. Each track starts at the part's session time 0;
+  silence fills any stretch without audio, so a file's time is the
+  transcript's time within that part. A track exists once it had audio.
+- `audio.json`: `{"version":1,"format":"aac-adts","sampleRate":16000,
+"channels":1,"offsetMs":0,"tracks":{"microphone":{"file":"microphone.aac",
+"durationMs":…},"call":{…}}}`. `offsetMs` is where the part starts in the
+  meeting; a resumed meeting's later part has the same offset its lines were
+  moved by, so meeting time = `offsetMs` + file time. Nothing else is in it.
+- Part folders are numbered `0`, `1`, … in meeting order.
+
+The recorder takes each 16 kHz chunk on the transcription workers' threads
+through a bounded queue (`try_send`, never waiting; a full queue drops the
+chunk, later filled with silence) and encodes on its own thread with macOS's
+AudioToolbox. A write failure stops the recording, says "Audio recording
+stopped: … The transcript continues." in the notebook, and never ends the
+session. It is kept with the meeting when the session is kept (auto-save,
+**Keep meeting**, a Resume update, or a recovered transcript), and deleted when
+it is not (**Don't keep**, the next session starting, a discarded recovery),
+with the meeting, and by **Delete all meetings**. No export, prior context, Ask
+or notes path, provider or the companion reads it.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a
@@ -149,7 +184,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `meeting_history_status`         | Availability, persisted `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting and whether it changed |
 | `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                      |
 | `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                                   |
-| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                              |
+| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                                   |
 | `keep_meeting_in_history`        | Keeps the ended session under a title, optionally with the application's name                                                              |
 | `update_kept_session_meeting`    | Writes the same session's later changes to its kept meeting                                                                                |
 | `kept_meetings`                  | The list in saved organization order, optionally filtered by a search                                                                      |

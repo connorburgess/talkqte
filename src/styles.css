@@ -2858,3 +2858,35 @@ svg {
   font-size: 13px;
   line-height: 1.45;
 }
+/* The session's audio is kept on this Mac: a red dot and a short word,
+   in the notebook's strip and the dock's bar alike. */
+.session-recording {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+}
+.session-recording-dot,
+.status-dot.is-recording {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  background: var(--danger);
+  border-radius: 50%;
+}
+.companion-recording {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.companion-status .companion-recording-label {
+  font-size: 12px;
+  font-weight: 700;
+}
+/* On the dock's dark bar the notebook's red is too dark to see. */
+.companion-status .status-dot.is-recording {
+  background: #ff6b5e;
+}

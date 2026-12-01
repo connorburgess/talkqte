@@ -1,0 +1,148 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import type {} from './fixtures/native-microphone';
+import type {} from './fixtures/native-meeting-history';
+
+// The local audio recording setting and what says it is on. Fictional
+// stand-in only: nothing is captured, recorded or written. The recorder
+// itself is tested in Rust with synthetic audio.
+
+async function openNative(page: Page, query = '/?live&keys=set') {
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace(
+        '/src/main.tsx',
+        '/tests/fixtures/native-microphone.ts',
+      ),
+    });
+  });
+  await page.goto(query);
+}
+
+const CONSENT =
+  'recording other people can require their consent, and telling them is your responsibility';
+
+test('the setting is off by default, says where audio is kept and whose responsibility consent is', async ({
+  page,
+}) => {
+  await openNative(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Capture & prompts' })
+    .click();
+  const toggle = page.getByRole('switch', {
+    name: 'Keep a local audio recording of each session',
+  });
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(new RegExp(CONSENT));
+  await expect(toggle).toHaveAccessibleDescription(
+    /only on this Mac, never uploaded by TalkQTE, and deleted with the meeting/,
+  );
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+  // No dialog and no acknowledgement: the choice is the person's, once.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  const axe = await new AxeBuilder({ page })
+    .include('#settings-capture')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .disableRules(['color-contrast'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await toggle.uncheck();
+  await expect(toggle).not.toBeChecked();
+});
+
+test('with recording on, Start says so quietly, and a live session shows it is recording', async ({
+  page,
+}) => {
+  await openNative(page);
+  const line = page.getByText(
+    'Audio is being kept on this Mac. Let the others know.',
+  );
+  await expect(line).toHaveCount(0);
+  await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
+  await expect(line).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      live: true,
+      status: 'running',
+      recordAudio: true,
+      recording: { on: true },
+    }),
+  );
+  await expect(
+    page.getByText('Recording audio', { exact: true }),
+  ).toBeVisible();
+  // A write failure is said once, and the session carries on.
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      recording: {
+        on: false,
+        stopped: "the recording could not be written to this Mac's disk.",
+      },
+    }),
+  );
+  await expect(
+    page.getByText(
+      "Audio recording stopped: the recording could not be written to this Mac's disk. The transcript continues.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('Recording audio', { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.locator('.session-strip')).toContainText(
+    'Live session in progress',
+  );
+});
+
+test('the dock shows a recording dot and label only while it records', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 76 });
+  await openNative(page, '/?window=cue&live');
+  await page.evaluate(() => window.liveTest.start());
+  const dot = page.getByRole('img', { name: 'Recording audio on this Mac' });
+  await expect(dot).toHaveCount(0);
+  await page.evaluate(() => window.liveTest.publish({ recordingAudio: true }));
+  await expect(dot).toBeVisible();
+  await expect(page.locator('.companion-recording-label')).toHaveText('Rec');
+  await page.evaluate(() => window.liveTest.publish({ recordingAudio: false }));
+  await expect(dot).toHaveCount(0);
+});
+
+test('in Ask mode, the Keep card notes when this session recorded audio', async ({
+  page,
+}) => {
+  await openNative(page, '/');
+  await page.evaluate(async () => {
+    window.historyTest.setAfterSessionKeep('ask');
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      recordAudio: true,
+      recording: { on: true, captured: true },
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 60_000,
+      transcript: [
+        { id: 't1-0-0', atMs: 1_000, speaker: 'You', text: 'Fictional line.' },
+      ],
+      sources: { microphone: true },
+      recording: { on: false, captured: true },
+      cue: null,
+    });
+  });
+  const offer = page.getByRole('region', { name: 'Keep this meeting?' });
+  await expect(offer).toContainText(
+    'this session’s audio recording on this Mac',
+  );
+  await expect(offer).not.toContainText('never audio');
+});

@@ -457,6 +457,28 @@ function FloatingQuestion() {
                     )}
                   </span>
                 )}
+                {/* The session's audio is kept on this Mac: always said. */}
+                {live && state.recordingAudio && (
+                  <span
+                    className="companion-recording"
+                    title="Recording audio on this Mac"
+                    data-tauri-drag-region
+                  >
+                    <span
+                      className="status-dot is-recording"
+                      role="img"
+                      aria-label="Recording audio on this Mac"
+                      data-tauri-drag-region
+                    />
+                    <strong
+                      className="companion-title companion-recording-label"
+                      aria-hidden="true"
+                      data-tauri-drag-region
+                    >
+                      Rec
+                    </strong>
+                  </span>
+                )}
                 {/* Conversation lines may leave the device while this
                     shows; the arrow means a request is on its way. */}
                 {state?.model === 'stopped' && !state.cuesPaused && (
@@ -2549,6 +2571,10 @@ function Notebook() {
 
   const isActive = live || simulated || preparing || finishing;
   const isEnded = sessionLive && !live && !preparing && !finishing;
+  // Said beside the capture source: whether this session's audio is kept.
+  const audioKept = state?.recording?.on
+    ? 'audio recorded on this Mac'
+    : 'audio not recorded';
   // An ended live session with something in it can be resumed into the
   // same saved meeting.
   const canResume =
@@ -2715,6 +2741,7 @@ function Notebook() {
           const hasUnifiedAlerts =
             unifiedLiveHeader &&
             !!(
+              state.recording?.stopped ||
               transcriptionStopText(state.transcription) ||
               applicationEndedText(state.sources) ||
               echoText(state.sources) ||
@@ -2762,13 +2789,24 @@ function Notebook() {
                               {clockTime(state.elapsedMs)}
                             </span>
                           )}
+                          {live && state.recording?.on && (
+                            <span className="session-recording">
+                              <span
+                                className="session-recording-dot"
+                                aria-hidden="true"
+                              />
+                              Recording audio
+                            </span>
+                          )}
                         </div>
                         <p>
                           {preparing
-                            ? // The microphone row says how to cancel and the
-                              // Cues panel says it is starting; the sources are
-                              // not declared yet, so only this is certain.
-                              'Audio is not recorded.'
+                            ? state.recordAudio
+                              ? 'Audio will be recorded on this Mac once started.'
+                              : // The microphone row says how to cancel and the
+                                // Cues panel says it is starting; the sources are
+                                // not declared yet, so only this is certain.
+                                'Audio is not recorded.'
                             : finishing
                               ? capture.state?.source?.mayBeCapturing &&
                                 microphoneNotCapturing(microphone.state)
@@ -2781,11 +2819,11 @@ function Notebook() {
                                     ? 'App audio and transcript continue. Stop live session when done.'
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
-                                    ? `Audio from ${sourceApp} · audio not recorded`
+                                    ? `Audio from ${sourceApp} · ${audioKept}`
                                     : bothSources(state.sources) &&
                                         !state.sources?.applicationEnded
-                                      ? 'Your microphone and system audio · audio not recorded'
-                                      : 'Your microphone · audio not recorded'}
+                                      ? `Your microphone and system audio · ${audioKept}`
+                                      : `Your microphone · ${audioKept}`}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -2869,6 +2907,12 @@ function Notebook() {
                             {transcriptionDropText(state.transcription)}
                           </p>
                         )}
+                        {state.recording?.stopped && (
+                          <p className="live-header-notice-line" role="status">
+                            Audio recording stopped: {state.recording.stopped}{' '}
+                            The transcript continues.
+                          </p>
+                        )}
                         {transcriptionLowText(state.transcription) && (
                           <p className="live-header-notice-line">
                             {transcriptionLowText(state.transcription)}
@@ -2897,6 +2941,7 @@ function Notebook() {
                       }
                       sourceSession={sourceApp}
                       transcription={state?.transcription}
+                      recording={!!state?.recording?.on}
                       action={liveCaptureAction}
                     />
                   )}
@@ -2917,6 +2962,7 @@ function Notebook() {
                     }
                     sourceSession={sourceApp}
                     transcription={state?.transcription}
+                    recording={!!state?.recording?.on}
                     action={liveCaptureAction}
                   />
                 )
@@ -3060,11 +3106,11 @@ function Notebook() {
                                   ? 'App audio and transcript continue. Stop live session when done.'
                                   : 'Microphone and transcript continue. Stop live session when done.'
                                 : sourceApp
-                                  ? `Audio from ${sourceApp} · audio not recorded`
+                                  ? `Audio from ${sourceApp} · ${audioKept}`
                                   : bothSources(state.sources) &&
                                       !state.sources?.applicationEnded
-                                    ? 'Your microphone and system audio · audio not recorded'
-                                    : 'Your microphone · audio not recorded'
+                                    ? `Your microphone and system audio · ${audioKept}`
+                                    : `Your microphone · ${audioKept}`
                               : sessionHistory?.kept
                                 ? 'Notes stay here until you start another session or quit.'
                                 : 'Not saved. Transcript clears on next session or quit; notes stay until you quit.'
@@ -3318,6 +3364,14 @@ function Notebook() {
                         startDisclosure(capturesSystemAudio, liveStatus) && (
                           <p className="session-start-disclosure">
                             {startDisclosure(capturesSystemAudio, liveStatus)}
+                          </p>
+                        )}
+                      {liveStatus?.available &&
+                        state.recordAudio &&
+                        platform?.os === 'macos' && (
+                          <p className="session-start-disclosure">
+                            Audio is being kept on this Mac. Let the others
+                            know.
                           </p>
                         )}
                     </div>
@@ -4783,6 +4837,41 @@ function Notebook() {
                 </div>
               </div>
 
+              <p className="settings-subgroup-label">Audio recording</p>
+              <section className="setting" aria-labelledby="record-audio-title">
+                <div>
+                  <h2 id="record-audio-title">
+                    Keep a local audio recording of each session
+                  </h2>
+                  <p id="record-audio-help">
+                    Off unless you turn it on. Each session&apos;s microphone
+                    and call audio is kept with its meeting, only on this Mac,
+                    never uploaded by TalkQTE, and deleted with the meeting. The
+                    other people on the call are recorded too: recording other
+                    people can require their consent, and telling them is your
+                    responsibility. Applies from the next session.
+                    {platform &&
+                      platform.os !== 'macos' &&
+                      ' Available in the macOS app only.'}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-labelledby="record-audio-title"
+                  aria-describedby="record-audio-help"
+                  checked={state.recordAudio === true}
+                  disabled={busy || (!!platform && platform.os !== 'macos')}
+                  onChange={(e) =>
+                    void run(() =>
+                      bridge.command('set_record_audio', {
+                        enabled: e.target.checked,
+                      }),
+                    )
+                  }
+                />
+              </section>
+
               <p className="settings-subgroup-label">Call detection</p>
               <CallPromptSetting key={settingsEpoch} />
 
@@ -4920,8 +5009,9 @@ function Notebook() {
                     sends images to providers. During a live session, audio and
                     recent lines go only to your chosen providers until you
                     stop. Transcripts and notes stay in memory unless saved to
-                    Meetings or exported. Exports contain only the text you
-                    review.
+                    Meetings or exported, and audio is kept on this Mac only
+                    when local audio recording is turned on. Exports contain
+                    only the text you review.
                   </p>
                 </div>
                 <ShieldCheck size={24} />

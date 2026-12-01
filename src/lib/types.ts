@@ -117,6 +117,8 @@ export interface CueSnapshot {
   sensitivity: 'balanced' | 'quiet' | 'focused';
   /** Whether "Mentioned you" cues show (Settings; experimental, off unless turned on). */
   mentionCues?: boolean;
+  /** The session's audio is being recorded on this Mac (the dock says so). */
+  recordingAudio?: boolean;
   /** Present while a model connection may send conversation lines off the
    * device: `sending` while a request is on its way. */
   model?: 'on' | 'sending' | 'stopped';
@@ -154,6 +156,12 @@ export interface SpeakerNameList {
   proposals: SpeakerNameProposal[];
 }
 export interface Snapshot extends CueSnapshot {
+  /** Settings: keep a local audio recording of each session (off unless
+   * turned on; macOS only). */
+  recordAudio?: boolean;
+  /** This session's local audio recording, while it records or after it
+   * stopped. */
+  recording?: { on: boolean; captured?: boolean; stopped?: string };
   /** Main-only invalidation; proposal bodies are queried separately. */
   speakerNameRevision?: number;
   session: string;
@@ -198,6 +206,7 @@ export type Commands = {
   update_notes: { notes: string };
   set_sensitivity: { value: Snapshot['sensitivity'] };
   set_mention_cues: { enabled: boolean };
+  set_record_audio: { enabled: boolean };
   set_user_name: { name: string | null };
   set_focus: { lines: string[] };
   /** Makes a Home agenda meeting's saved notes and focus the notebook's;

@@ -2052,6 +2052,7 @@ fn the_recovery_file_round_trips_owner_only_and_is_removed() {
         title: Some("Fictional orchard planning".into()),
         kept_id: None,
         content: content(5_000, "The fictional gate needs a latch."),
+        recording: None,
     };
     store.write_recovery(&recovery).unwrap();
     let path = folder.root().join(RECOVERY);
@@ -2098,7 +2099,8 @@ fn a_damaged_foreign_or_invalid_recovery_file_is_not_offered_and_a_lab_run_write
         store.write_recovery(&Recovery {
             title: None,
             kept_id: None,
-            content: bad
+            content: bad,
+            recording: None,
         }),
         Err(Error::Invalid)
     ));
@@ -2107,7 +2109,8 @@ fn a_damaged_foreign_or_invalid_recovery_file_is_not_offered_and_a_lab_run_write
         lab.write_recovery(&Recovery {
             title: None,
             kept_id: None,
-            content: content(1, "fine")
+            content: content(1, "fine"),
+            recording: None,
         }),
         Err(Error::Off)
     ));
@@ -2157,4 +2160,104 @@ fn gap_markers_are_kept_exported_between_the_lines_and_bounded() {
         store.keep("Controls", controls),
         Err(Error::Invalid)
     ));
+}
+
+fn fictional_recording(store: &Store) -> PathBuf {
+    use crate::audio_recording::{Manifest, Track, TrackInfo};
+    let dir = store.new_recording_dir().unwrap();
+    fs::write(dir.join(Track::Microphone.file()), b"synthetic").unwrap();
+    let mut tracks = std::collections::BTreeMap::new();
+    tracks.insert(
+        Track::Microphone,
+        TrackInfo {
+            file: Track::Microphone.file().into(),
+            duration_ms: 1_000,
+        },
+    );
+    Manifest {
+        version: 1,
+        format: "aac-adts".into(),
+        sample_rate: 16_000,
+        channels: 1,
+        offset_ms: 0,
+        tracks,
+    }
+    .write(&dir)
+    .unwrap();
+    dir
+}
+
+#[test]
+fn a_recording_joins_its_kept_meeting_as_parts_and_goes_with_it() {
+    let folder = Folder::new("audio-attach");
+    let store = folder.store();
+    let kept = store
+        .keep("Fictional allotment sync", content(1_000, "Gate bolts."))
+        .unwrap();
+    let first = fictional_recording(&store);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&first).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    store.attach_audio(&kept.id, &first, 0).unwrap();
+    assert!(!first.exists());
+    // A resumed part follows, noting where it starts in the meeting.
+    let second = fictional_recording(&store);
+    store.attach_audio(&kept.id, &second, 720_000).unwrap();
+    let parts = store.audio_parts(&kept.id);
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].1.offset_ms, 0);
+    assert_eq!(parts[1].1.offset_ms, 720_000);
+    assert!(parts[1].0.ends_with("audio/1"));
+    // Not part of the meeting file, its listing or its export.
+    let meeting = store.open_meeting(&kept.id).unwrap();
+    assert!(!meeting.markdown().contains("aac"));
+    assert!(!serde_json::to_string(&meeting).unwrap().contains("audio"));
+    // Deleting the meeting deletes its recording.
+    store.delete(&kept.id).unwrap();
+    assert!(!folder.root().join(&kept.id).exists());
+    assert!(store.audio_parts(&kept.id).is_empty());
+}
+
+#[test]
+fn unkept_recordings_are_deleted_and_delete_all_takes_every_one() {
+    let folder = Folder::new("audio-clean");
+    let store = folder.store();
+    let left = fictional_recording(&store);
+    let recovered = fictional_recording(&store);
+    let name = recovered.file_name().unwrap().to_str().unwrap().to_string();
+    // At launch, only the one the recovery file names stays.
+    store.clean_recordings(Some(&name));
+    assert!(!left.exists());
+    assert!(recovered.exists());
+    assert_eq!(store.recording_dir(&name), Some(recovered.clone()));
+    // A path outside the recordings folder is never removed or attached.
+    let outside = folder.root().join("not-a-recording");
+    fs::create_dir_all(&outside).unwrap();
+    store.discard_recording(&outside);
+    assert!(outside.exists());
+    assert!(matches!(
+        store.attach_audio("0123456789abcdef0123456789abcdef", &outside, 0),
+        Err(Error::Missing)
+    ));
+    // No kept meeting to join: refused, and the caller deletes it.
+    assert!(matches!(
+        store.attach_audio("0123456789abcdef0123456789abcdef", &recovered, 0),
+        Err(Error::Missing)
+    ));
+    let kept = store
+        .keep("Fictional sync", content(1_000, "Latch."))
+        .unwrap();
+    store.attach_audio(&kept.id, &recovered, 0).unwrap();
+    let live = fictional_recording(&store);
+    store.delete_all().unwrap();
+    assert!(!live.exists());
+    assert!(!folder.root().exists());
+    // A lab run never records.
+    let lab = Store::open(Some(folder.root()), true);
+    assert!(matches!(lab.new_recording_dir(), Err(Error::Off)));
 }

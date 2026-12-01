@@ -15,6 +15,7 @@ pub mod anthropic_api;
 pub mod application_audio;
 #[cfg(target_os = "macos")]
 mod application_audio_host;
+pub mod audio_recording;
 pub mod audio_tap;
 pub mod build_info;
 pub mod calendar;
@@ -127,6 +128,7 @@ mod processing_commands;
 pub mod processing_reviews;
 mod provider_key_commands;
 pub mod provider_keys;
+mod recording_lifecycle;
 mod saved_meeting_notes;
 #[cfg(any(
     test,
@@ -610,6 +612,7 @@ fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     next.set_companion_position(state.companion_position);
     next.set_question_size(state.question_size);
     next.set_mention_cues(state.mention_cues);
+    next.set_record_audio(state.record_audio);
     next.state.notes = state.notes.clone();
     next.state.user_name = state.user_name.clone();
     next.copy_focus_from(previous);
@@ -902,6 +905,29 @@ fn set_mention_cues(
             Ok(())
         },
         |s, saved| saved.mention_cues = s.mention_cues,
+    )
+}
+
+/// Keep a local audio recording of each live session, on this Mac only.
+/// Saved in Settings; it applies from the next session that starts.
+#[tauri::command]
+fn set_record_audio(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Change audio recording in the notebook's Settings.".into());
+    }
+    change_setting(
+        &app,
+        &state,
+        |e| {
+            e.set_record_audio(enabled);
+            Ok(())
+        },
+        |s, saved| saved.record_audio = s.record_audio,
     )
 }
 
@@ -2283,6 +2309,8 @@ fn finish_live_with(app: &tauri::AppHandle, live: Live, flush: bool, force_save:
             runner.end();
         }
     }
+    // Capture has stopped: the local recording writes its last audio.
+    recording_lifecycle::finish(app, live.session);
     let state = app.state::<AppState>();
     let mut ended = false;
     let finished = change(app, &state, |e| {
@@ -2510,6 +2538,9 @@ async fn start_live_session_with(
             publish(&app, &mut runtime);
             (session, started_at)
         };
+        // Before capture, so every transcription feed of the session can
+        // hand its audio to the local recording, when the person keeps one.
+        recording_lifecycle::start(&app, session);
         companion::refresh(&app);
         let handle = app.clone();
         let controller = microphone.inner().clone();
@@ -2585,6 +2616,10 @@ async fn start_live_session_with(
                                     .and_then(|runtime| runtime.engine.audio_approval(session))
                             },
                             sink,
+                        )
+                        .with_recording(
+                            audio_recording::tee_for(session),
+                            audio_recording::Track::Microphone,
                         )
                         .stop_sending_when(move || {
                             keep_app.state::<AppState>().0.lock().map_or(
@@ -2749,6 +2784,10 @@ fn start_system_audio_tap(
             publish(&sink_app, &mut runtime);
             result
         },
+    )
+    .with_recording(
+        audio_recording::tee_for(session),
+        audio_recording::Track::Call,
     )
     .stop_sending_when(move || {
         keep_app.state::<AppState>().0.lock().map_or(
@@ -2998,6 +3037,7 @@ pub fn run() {
             update_notes,
             set_sensitivity,
             set_mention_cues,
+            set_record_audio,
             set_user_name,
             set_focus,
             select_prepared_meeting,

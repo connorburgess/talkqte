@@ -24,6 +24,7 @@
     "allow-update-notes",
     "allow-set-sensitivity",
     "allow-set-mention-cues",
+    "allow-set-record-audio",
     "allow-set-user-name",
     "allow-set-focus",
     "allow-select-prepared-meeting",
