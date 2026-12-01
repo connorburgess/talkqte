@@ -91,6 +91,7 @@ import {
   keysStatus,
   transcriptionProvider,
   watchKeys,
+  type KeyStoreKind,
   type KeysStatus,
   type TranscriptionProvider,
 } from './lib/providerKeys';
@@ -892,6 +893,45 @@ function startDisclosure(
   if (cueProvider)
     return `Starts immediately: sends recent lines to ${cueProvider} until you stop the session in the notebook or the menu bar.`;
   return `Starts immediately with ${sourceLabel} until you stop the session in the notebook or the menu bar.`;
+}
+
+function keyStorePhrase(kind: KeyStoreKind | undefined): string {
+  if (kind === 'credentialManager') return 'Windows Credential Manager';
+  if (kind === 'secretService') return 'the keyring';
+  return 'the Keychain';
+}
+
+/**
+ * Plain status shown under Settings -> Providers & keys -> Live transcription.
+ * Checks the selected transcription provider's key state directly so a stale
+ * or simulated `liveStatus.available` flag never reports "Ready." when that
+ * key is missing, rejected, or unreadable.
+ */
+function liveTranscriptionStatusText(
+  desktop: boolean,
+  liveStatus: LiveStatus | null,
+  sttProvider: TranscriptionProvider,
+  keys: KeysStatus | null,
+): string {
+  if (!liveStatus) return 'Checking…';
+  if (!liveStatus.available) {
+    return liveStatus.reason ?? 'Live transcription is unavailable.';
+  }
+  if (desktop && keys) {
+    const sttName = sttProvider === 'elevenlabs' ? 'ElevenLabs' : 'Deepgram';
+    const sttKey =
+      sttProvider === 'elevenlabs' ? keys.elevenlabs : keys.deepgram;
+    if (sttKey?.state === 'rejected') {
+      return `${sttName} rejected your API key. Replace it above to start a live session.`;
+    }
+    if (sttKey?.state === 'unreadable') {
+      return `Your ${sttName} key could not be read from ${keyStorePhrase(keys.store?.kind)}. Check it above.`;
+    }
+    if (sttKey?.state === 'notSet') {
+      return `Add your ${sttName} API key above to start a live session.`;
+    }
+  }
+  return 'Ready.';
 }
 
 const defaultNotesRatio = 1 / 1.95;
@@ -4534,8 +4574,17 @@ function Notebook() {
               </div>
               <ProviderKeys
                 key={settingsEpoch}
-                onPreferencesChange={refreshLiveStatus}
-                onKeysChanged={refreshLiveStatus}
+                onPreferencesChange={(nextStt) => {
+                  if (nextStt) setSttProvider(nextStt);
+                  refreshLiveStatus();
+                }}
+                onKeysChanged={(nextKeys) => {
+                  if (nextKeys) {
+                    setKeysAvailable(true);
+                    setInitialKeys(nextKeys);
+                  }
+                  refreshLiveStatus();
+                }}
               />
               <PermissionCheck key={`permissions-${settingsEpoch}`} />
               <section className="setting">
@@ -4555,12 +4604,12 @@ function Notebook() {
                     never written to disk.
                   </p>
                   <p className="small muted" role="status">
-                    {!liveStatus
-                      ? 'Checking…'
-                      : liveStatus.available
-                        ? // The paragraph above already says what Start sends where.
-                          'Ready.'
-                        : liveStatus.reason}
+                    {liveTranscriptionStatusText(
+                      bridge.desktop,
+                      liveStatus,
+                      sttProvider,
+                      keysAvailable ? initialKeys : null,
+                    )}
                   </p>
                 </div>
               </section>

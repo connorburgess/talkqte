@@ -12,7 +12,7 @@
   min-width: 0;
 }
 .provider-keys h2 {
-  font-size: 19px;
+  font-size: var(--text-h2);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.3;
@@ -20,7 +20,7 @@
 }
 .provider-keys-intro > p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.55;
   max-width: 68ch;
   margin-top: var(--space-8);
@@ -52,7 +52,7 @@
 }
 .provider-active-heading {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -64,7 +64,7 @@
   gap: 4px;
 }
 .provider-active-card .provider-key-role {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 .provider-advanced {
@@ -72,7 +72,7 @@
 }
 .provider-advanced > summary {
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   padding: 4px 0;
@@ -107,7 +107,7 @@
   min-width: 0;
 }
 .provider-key-role-tag {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .provider-key-active-tag {
@@ -119,9 +119,9 @@
   background: var(--cue-asked-surface);
   color: var(--accent-ink);
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .provider-key-head-right {
@@ -133,7 +133,7 @@
 .provider-key-toggle {
   min-height: var(--control-h-sm);
   padding: 3px 9px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   gap: 4px;
 }
 .provider-key-toggle svg {
@@ -148,7 +148,7 @@
   padding-top: 4px;
 }
 .provider-key :is(h2, h3) {
-  font-size: 16px;
+  font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.015em;
@@ -164,7 +164,7 @@
   background: var(--paper);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -192,7 +192,7 @@
   background: var(--danger-surface);
   color: var(--danger);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -206,7 +206,7 @@
 .provider-key-role,
 .provider-key-where {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.55;
   max-width: 64ch;
   overflow-wrap: anywhere;
@@ -218,7 +218,7 @@
 .provider-key label {
   margin-top: var(--space-4);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -235,13 +235,13 @@
   border-radius: var(--radius-control);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
 }
 /* Choices such as provider and language read as words, not code. */
 .provider-key select {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .provider-key .provider-running-list {
   display: flex;
@@ -249,7 +249,7 @@
   gap: var(--space-12);
   margin-top: 0;
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   letter-spacing: normal;
   text-transform: none;
@@ -284,7 +284,7 @@
 }
 .provider-key-mask {
   font-family: var(--font-mono);
-  font-size: 14px;
+  font-size: var(--text-base);
   letter-spacing: 0.08em;
   line-height: 1.2;
   color: var(--ink);
@@ -295,7 +295,7 @@
 }
 .provider-key-stored-note {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -310,7 +310,7 @@
 .provider-key-btn {
   min-height: var(--control-h);
   padding: 5px 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .provider-key-btn:disabled {
   opacity: 1;
@@ -332,13 +332,13 @@
   border: 1px solid var(--danger);
   border-radius: var(--radius-control);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .provider-key-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   min-height: 1.4em;
   overflow-wrap: anywhere;
@@ -350,7 +350,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -375,7 +375,7 @@
 .settings-more > summary {
   cursor: pointer;
   width: fit-content;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   padding: 4px 0;
