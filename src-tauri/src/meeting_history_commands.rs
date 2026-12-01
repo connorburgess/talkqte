@@ -273,6 +273,9 @@ pub(crate) async fn keep_meeting_in_history(
             content,
         });
     }
+    // The saved meeting holds the session's notes now; only then does
+    // a prepared calendar meeting drop them.
+    crate::prepared_session_kept(&app, session);
     clear_recovery_unless_live(&app);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         if runtime
@@ -613,6 +616,8 @@ pub(crate) async fn delete_all_kept_meetings(
         keeping.kept = None;
         keeping.export = None;
     }
+    // Notes prepared for calendar meetings go with the saved meetings.
+    let _ = crate::clear_prepared_meetings(&app);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         let auto_ids: Vec<String> = runtime.auto_context_ids.drain().collect();
         runtime.dismissed_auto_context_ids.clear();
@@ -820,6 +825,9 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
                     content,
                 });
             }
+            // The saved meeting holds the session's notes now; only then does
+            // a prepared calendar meeting drop them.
+            crate::prepared_session_kept(&app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -898,6 +906,9 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
                     content,
                 });
             }
+            // The saved meeting holds the session's notes now; only then does
+            // a prepared calendar meeting drop them.
+            crate::prepared_session_kept(&app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1200,6 +1211,9 @@ pub(crate) async fn respond_to_end_prompt(
                             content,
                         });
                     }
+                    // The saved meeting holds the session's notes now; only then does
+                    // a prepared calendar meeting drop them.
+                    crate::prepared_session_kept(&app, session);
                     if let Ok(mut runtime) = state.0.lock() {
                         if runtime
                             .end_prompt

@@ -122,6 +122,7 @@ pub mod openai_api;
 mod own_key_selected_tests;
 mod permission_check;
 pub mod platform;
+pub mod prepared_meetings;
 mod processing_commands;
 pub mod processing_reviews;
 mod provider_key_commands;
@@ -198,6 +199,13 @@ struct Runtime {
     calendar_agenda: calendar_agenda::Agenda,
     /// Matched calendar event title passed to the next live session start.
     pending_calendar_title: Option<String>,
+    /// The Home agenda meeting being prepared: while set, the notebook's
+    /// notes and focus are that meeting's and are saved for it.
+    prepared: Option<prepared_meetings::Selected>,
+    /// The free working copy of notes and focus, set aside while a meeting
+    /// is prepared; restored on Unselect, or at the next session that does
+    /// not start from a prepared meeting.
+    free_copy: Option<(String, Vec<String>)>,
     /// End-of-call prompt for the floating companion when a non-empty live
     /// session ends.
     end_prompt: Option<engine::EndPrompt>,
@@ -252,6 +260,8 @@ impl Default for Runtime {
             calendar: calendar::Watcher::default(),
             calendar_agenda: calendar_agenda::Agenda::default(),
             pending_calendar_title: None,
+            prepared: None,
+            free_copy: None,
             end_prompt: None,
             ended_source_session: None,
             processing_reviews: processing_reviews::Reviews::default(),
@@ -676,7 +686,9 @@ fn update_notes(
     state: tauri::State<AppState>,
     notes: String,
 ) -> Result<(), String> {
-    change(&app, &state, |e| e.update_notes(notes))
+    change(&app, &state, |e| e.update_notes(notes))?;
+    save_prepared(&app);
+    Ok(())
 }
 #[tauri::command]
 fn set_user_name(
@@ -709,8 +721,170 @@ async fn set_focus(
     lines: Vec<String>,
 ) -> Result<(), String> {
     change(&app, &state, |e| e.set_focus(lines))?;
+    save_prepared(&app);
     refresh_auto_prior_context(&app).await;
     Ok(())
+}
+
+/// The notebook's notes and focus, after a prepared meeting is selected or
+/// unselected, for the window to show.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkingCopy {
+    notes: String,
+    focus: Vec<String>,
+}
+
+fn working_copy(engine: &Engine) -> WorkingCopy {
+    WorkingCopy {
+        notes: engine.state.notes.clone(),
+        focus: engine.state.focus.clone(),
+    }
+}
+
+/// Saves the notebook's notes and focus for the prepared meeting, if one is
+/// selected and no session exists. Written outside the session lock.
+fn save_prepared(app: &tauri::AppHandle) {
+    let pending = {
+        let state = app.state::<AppState>();
+        let Ok(runtime) = state.0.lock() else {
+            return;
+        };
+        if runtime.engine.state.live || runtime.engine.state.status != engine::Status::Ready {
+            return;
+        }
+        runtime.prepared.clone().map(|selected| {
+            let entry = prepared_meetings::Entry {
+                notes: runtime.engine.state.notes.clone(),
+                focus: runtime.engine.state.focus.clone(),
+                end_epoch_s: selected.end_epoch_s,
+                description: None,
+            };
+            (selected.key, entry)
+        })
+    };
+    if let (Some((key, entry)), Some(store)) =
+        (pending, app.try_state::<prepared_meetings::Store>())
+    {
+        let _ = store.put(&key, entry, prepared_meetings::now_s());
+    }
+}
+
+/// Selecting a Home agenda meeting: its saved notes and focus become the
+/// notebook's, and the free working copy is set aside (once; switching
+/// between meetings keeps the first free copy). Before a session only.
+#[tauri::command]
+async fn select_prepared_meeting(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    occurrence_key: String,
+    start_epoch_s: i64,
+    end_epoch_s: i64,
+    title: String,
+) -> Result<WorkingCopy, String> {
+    if occurrence_key.is_empty() || occurrence_key.len() > 2048 {
+        return Err("That meeting could not be prepared.".into());
+    }
+    let key = prepared_meetings::key(&occurrence_key, start_epoch_s);
+    let saved = app
+        .try_state::<prepared_meetings::Store>()
+        .and_then(|store| store.get(&key, prepared_meetings::now_s()).ok().flatten())
+        .unwrap_or_default();
+    let copy = {
+        let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+        runtime.sync();
+        if runtime.engine.state.live || runtime.engine.state.status != engine::Status::Ready {
+            return Err("A meeting can be prepared only before a session starts.".into());
+        }
+        if runtime.prepared.is_none() {
+            let free = (
+                runtime.engine.state.notes.clone(),
+                runtime.engine.state.focus.clone(),
+            );
+            runtime.free_copy = Some(free);
+        }
+        runtime.engine.update_notes(saved.notes)?;
+        // A stored focus that no longer passes the engine's checks is left out.
+        if runtime.engine.set_focus(saved.focus).is_err() {
+            let _ = runtime.engine.set_focus(Vec::new());
+        }
+        runtime.engine.set_meeting_title(Some(title));
+        runtime.prepared = Some(prepared_meetings::Selected { key, end_epoch_s });
+        publish(&app, &mut runtime);
+        working_copy(&runtime.engine)
+    };
+    refresh_auto_prior_context(&app).await;
+    Ok(copy)
+}
+
+/// Unselect, Ad-hoc session or Clear: the free working copy comes back,
+/// unchanged. The meeting's notes stay saved for it.
+#[tauri::command]
+async fn unselect_prepared_meeting(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<WorkingCopy, String> {
+    let copy = {
+        let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+        runtime.sync();
+        if runtime.prepared.take().is_some()
+            && !runtime.engine.state.live
+            && runtime.engine.state.status == engine::Status::Ready
+        {
+            if let Some((notes, focus)) = runtime.free_copy.take() {
+                runtime.engine.update_notes(notes)?;
+                let _ = runtime.engine.set_focus(focus);
+            }
+            runtime.engine.set_meeting_title(None);
+            publish(&app, &mut runtime);
+        }
+        working_copy(&runtime.engine)
+    };
+    refresh_auto_prior_context(&app).await;
+    Ok(copy)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MeetingRef {
+    occurrence_key: String,
+    start_epoch_s: i64,
+}
+
+/// Which agenda meetings have notes or focus saved, for the quiet markers.
+#[tauri::command]
+fn prepared_meeting_markers(
+    app: tauri::AppHandle,
+    meetings: Vec<MeetingRef>,
+) -> Result<Vec<prepared_meetings::Marker>, String> {
+    if meetings.len() > 500 {
+        return Err("Too many meetings.".into());
+    }
+    let Some(store) = app.try_state::<prepared_meetings::Store>() else {
+        return Ok(vec![prepared_meetings::Marker::default(); meetings.len()]);
+    };
+    let keys: Vec<String> = meetings
+        .iter()
+        .map(|m| prepared_meetings::key(&m.occurrence_key, m.start_epoch_s))
+        .collect();
+    store.markers(&keys, prepared_meetings::now_s())
+}
+
+/// A session saved to Meetings: if it started from a prepared meeting, that
+/// meeting's notes are in the saved meeting now, so the preparation drops
+/// them. Called only after the saved meeting is written.
+pub(crate) fn prepared_session_kept(app: &tauri::AppHandle, session: u64) {
+    if let Some(store) = app.try_state::<prepared_meetings::Store>() {
+        let _ = store.session_kept(session, prepared_meetings::now_s());
+    }
+}
+
+/// "Delete all saved meetings" and Reset settings clear every preparation.
+pub(crate) fn clear_prepared_meetings(app: &tauri::AppHandle) -> Result<(), String> {
+    match app.try_state::<prepared_meetings::Store>() {
+        Some(store) => store.clear(),
+        None => Ok(()),
+    }
 }
 /// The meeting the person selected on the Home agenda, before Start: its
 /// title ranks earlier saved meetings for prior context. Only while no
@@ -2336,6 +2510,20 @@ async fn start_live_session_with(
             let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
             runtime.sync();
             let session = runtime.install_live_start_with(&start, auto_started)?;
+            // A prepared meeting's session carries its notes and focus; its
+            // preparation drops the notes once the session is saved. Any
+            // other new session gets the free working copy back.
+            if let Some(selected) = runtime.prepared.take() {
+                let history = runtime.engine.history_session();
+                if let Some(store) = app.try_state::<prepared_meetings::Store>() {
+                    store.started(history, selected.key);
+                }
+            } else if resume.is_none() {
+                if let Some((notes, focus)) = runtime.free_copy.take() {
+                    let _ = runtime.engine.update_notes(notes);
+                    let _ = runtime.engine.set_focus(focus);
+                }
+            }
             let started_at = runtime.engine.state.elapsed_ms;
             // An application joining this session spends the same budget.
             runtime.live_budget = budget.clone().map(|budget| (session, budget));
@@ -2833,6 +3021,9 @@ pub fn run() {
             set_user_name,
             set_focus,
             set_prepared_meeting_title,
+            select_prepared_meeting,
+            unselect_prepared_meeting,
+            prepared_meeting_markers,
             set_session_mode,
             set_overlay,
             set_companion_notes_peek,
@@ -2970,6 +3161,14 @@ pub fn run() {
             update_commands::schedule_launch_check(app.handle());
             // Kept meetings: off in a lab run, read only when asked.
             meeting_history_commands::manage(app);
+            // Notes and focus prepared for calendar meetings; memory only in
+            // a lab run.
+            app.manage(prepared_meetings::Store::open(
+                (!settings::lab_run())
+                    .then(|| app.path().app_data_dir().ok())
+                    .flatten()
+                    .map(|dir| dir.join("prepared-meetings.json")),
+            ));
             app.manage(meeting_qa::SavedQuestions::default());
             direct_calendar_commands::manage(app);
             fireflies_commands::manage(app);

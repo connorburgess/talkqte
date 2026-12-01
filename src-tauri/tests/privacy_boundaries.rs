@@ -92,6 +92,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-set-focus",
         // Preparing a calendar meeting and joining its link are the notebook's.
         "allow-set-prepared-meeting-title",
+        "allow-select-prepared-meeting",
+        "allow-unselect-prepared-meeting",
+        "allow-prepared-meeting-markers",
         "allow-open-meeting-link",
         "allow-set-session-mode",
         "allow-start-microphone",
