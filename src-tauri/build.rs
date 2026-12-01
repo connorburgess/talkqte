@@ -55,6 +55,7 @@ fn main() {
             "set_overlay",
             "set_companion_notes_peek",
             "set_companion_transcript_peek",
+            "set_companion_transcript_height",
             "export_markdown",
             "export_preview",
             "set_keep_meeting",

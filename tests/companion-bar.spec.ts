@@ -412,3 +412,47 @@ test('nothing in the dock ends the session or its transcription: no Stop, no Tur
     ),
   ).toBe(true);
 });
+
+test('all action icons stay evenly spaced with uniform 44px controls when transcript count reaches 99+', async ({
+  page,
+}) => {
+  const bar = await companion(page);
+  await microphone(page, { status: 'listening', activity: 'active' });
+  const transcript = Array.from({ length: 140 }, (_, i) => ({
+    id: `line-${i}`,
+    atMs: i * 1_000,
+    speaker: i % 2 ? 'You' : 'Speaker 1',
+    text: `Fictional line ${i}.`,
+  }));
+  await page.evaluate(
+    (lines) =>
+      window.liveTest.publish({
+        transcription: { provider: 'Deepgram', audioApproved: true },
+        model: 'on',
+        preparedNotes: { notes: 'Fictional point.' },
+        transcript: lines,
+      } as never),
+    transcript,
+  );
+  await page.setViewportSize({ width: 320, height: 76 });
+  await expect(bar.locator('.companion-transcript-count')).toHaveText('99+');
+  const controls = await bar.locator('button').evaluateAll((buttons) =>
+    buttons.map((b) => {
+      const r = b.getBoundingClientRect();
+      return {
+        width: Math.round(r.width),
+        center: Math.round((r.left + r.right) / 2),
+        right: r.right,
+      };
+    }),
+  );
+  expect(controls.length).toBe(5);
+  for (const control of controls) {
+    expect(control.width).toBe(44);
+    expect(control.right).toBeLessThanOrEqual(320);
+  }
+  const steps = controls
+    .slice(1)
+    .map((control, index) => control.center - controls[index].center);
+  expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(2);
+});

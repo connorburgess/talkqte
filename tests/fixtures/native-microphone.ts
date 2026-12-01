@@ -448,8 +448,10 @@ let notesPeekOpen = false;
 let notesPeekCueId: string | null = null;
 let transcriptPeekOpen = false;
 let transcriptPeekCueId: string | null = null;
+let companionTranscriptHeight: number | null = null;
+const transcriptHeightCalls: number[] = [];
 /** Mirrors engine::TRANSCRIPT_PEEK_LINES. */
-const TRANSCRIPT_PEEK_LINES = 24;
+const TRANSCRIPT_PEEK_LINES = 120;
 
 function hasPreparedContent(prepared: DockPreparedNotes | null): boolean {
   if (!prepared) return false;
@@ -899,8 +901,39 @@ mockIPC(
           transcriptPeekOpen = true;
           transcriptPeekCueId = session.cue?.id ?? null;
           await publish({});
+          if (companionTranscriptHeight !== null) {
+            await emit(
+              'companion:transcript_height',
+              companionTranscriptHeight,
+            );
+          }
         }
         return;
+      }
+      case 'set_companion_transcript_height': {
+        const { height } = args as { height: number };
+        if (
+          typeof height !== 'number' ||
+          !Number.isFinite(height) ||
+          height <= 0
+        ) {
+          throw new Error('Choose a valid transcript height.');
+        }
+        const workMax = (
+          window as typeof window & { standInTranscriptMaxHeight?: number }
+        ).standInTranscriptMaxHeight;
+        const upper =
+          typeof workMax === 'number' && Number.isFinite(workMax)
+            ? Math.min(520, workMax)
+            : 520;
+        const clamped =
+          upper <= 232
+            ? Math.max(1, upper)
+            : Math.min(upper, Math.max(232, Math.round(height)));
+        companionTranscriptHeight = clamped;
+        transcriptHeightCalls.push(clamped);
+        await emit('companion:transcript_height', clamped);
+        return clamped;
       }
       case 'build_info': {
         const mode = new URLSearchParams(location.search).get('build-info');
@@ -1733,6 +1766,8 @@ declare global {
       releaseEdge: (edge: 'top' | 'bottom') => void;
       setSourceSession: (sourceSession: boolean) => Promise<void>;
       rejectNextPause: () => void;
+      transcriptHeight: () => number | null;
+      transcriptHeightCalls: () => number[];
     };
     microphoneTest: {
       send: typeof send;
@@ -1896,6 +1931,8 @@ window.liveTest = {
   rejectNextPause: () => {
     rejectCuePause = true;
   },
+  transcriptHeight: () => companionTranscriptHeight,
+  transcriptHeightCalls: () => [...transcriptHeightCalls],
 };
 window.microphoneTest = {
   send,

@@ -235,3 +235,80 @@ test('a new cue closes the peek, and the notebook is one step away', async ({
     page.getByRole('heading', { name: 'Who will take the first draft?' }),
   ).toBeVisible();
 });
+
+test('transcript peek keeps up to 120 lines and supports height toggle, keyboard arrows, and pointer drag resizing', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (
+      window as typeof window & { standInTranscriptMaxHeight?: number }
+    ).standInTranscriptMaxHeight = 460;
+  });
+  await openCompanion(page, 232);
+  const many = Array.from({ length: 130 }, (_, i) =>
+    line(
+      `l${i}`,
+      (i + 1) * 20_000,
+      i % 2 ? 'You' : 'Speaker 1',
+      `Fictional line ${i}.`,
+    ),
+  );
+  await setLines(page, many);
+  await expect(toggle(page).locator('.companion-transcript-count')).toHaveText(
+    '99+',
+  );
+  await toggle(page).click();
+  const view = peek(page);
+  await expect(view).toBeVisible();
+  // Only the last 120 lines are projected into the peek (turns 0..9 dropped).
+  await expect(view).not.toContainText('Fictional line 9.');
+  await expect(view).toContainText('Fictional line 10.');
+  await expect(view).toContainText('Fictional line 129.');
+
+  // Header height toggle expands from 232 to 392 and back cleanly.
+  const expand = view.getByRole('button', { name: 'Expand transcript height' });
+  await expect(expand).toHaveAttribute('aria-pressed', 'false');
+  await expand.click();
+  await page.setViewportSize({ width: 320, height: 392 });
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBe(392);
+  const compact = view.getByRole('button', {
+    name: 'Compact transcript height',
+  });
+  await expect(compact).toHaveAttribute('aria-pressed', 'true');
+  await compact.click();
+  await page.setViewportSize({ width: 320, height: 232 });
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBe(232);
+
+  // Separator supports keyboard arrows and clamps to the work-area cap (460).
+  const resize = view.getByRole('separator', {
+    name: 'Resize live transcript height',
+  });
+  await resize.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBe(256);
+  await page.keyboard.press('End');
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBe(460);
+  await page.keyboard.press('Home');
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBe(232);
+
+  // When anchored at bottom, dragging the top edge upward grows height cleanly.
+  await page.evaluate(() => window.liveTest.anchor('bottom'));
+  const box = (await resize.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 120);
+  await page.mouse.up();
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBeGreaterThanOrEqual(340);
+});

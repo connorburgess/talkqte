@@ -701,7 +701,7 @@ pub struct DockPreparedNotes {
 }
 
 /// The most recent transcript lines the companion's transcript peek shows.
-pub const TRANSCRIPT_PEEK_LINES: usize = 24;
+pub const TRANSCRIPT_PEEK_LINES: usize = 120;
 /// A forming line not updated for this long is not shown: its stream
 /// stopped, or its turn ended without a line.
 pub const FORMING_STALE_MS: u64 = 10_000;

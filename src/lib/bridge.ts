@@ -39,6 +39,10 @@ export async function connect<T extends CueSnapshot>(
   return unlisten;
 }
 
+export const TRANSCRIPT_PEEK_MIN_HEIGHT = 232;
+export const TRANSCRIPT_PEEK_TALL_HEIGHT = 392;
+export const TRANSCRIPT_PEEK_MAX_HEIGHT = 520;
+
 export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
   const result = queue.then(async () => {
     if (preview) return (await preview).command(name, args);
@@ -46,6 +50,29 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
   });
   queue = result.catch(() => {});
   return result;
+}
+
+/** Validates and stores the companion transcript peek window height (clamped
+ * in Rust to `[232, 520]` and the monitor's work area). */
+export async function setCompanionTranscriptHeight(
+  height: number,
+): Promise<number> {
+  const clamped = Math.min(
+    TRANSCRIPT_PEEK_MAX_HEIGHT,
+    Math.max(TRANSCRIPT_PEEK_MIN_HEIGHT, Math.round(height)),
+  );
+  if (preview) return clamped;
+  return invoke<number>('set_companion_transcript_height', { height: clamped });
+}
+
+/** Notifies the companion when Rust applies or clamps transcript peek height. */
+export async function watchTranscriptHeight(receive: (height: number) => void) {
+  if (preview) return () => {};
+  return listen<unknown>('companion:transcript_height', ({ payload }) => {
+    if (typeof payload === 'number' && Number.isFinite(payload)) {
+      receive(payload);
+    }
+  });
 }
 
 export async function liveStatus() {

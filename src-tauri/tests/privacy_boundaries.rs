@@ -263,6 +263,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         // receives the last TRANSCRIPT_PEEK_LINES lines, inside the app. It
         // writes and sends nothing (PRIVACY.md, companion transcript peek).
         "allow-set-companion-transcript-peek",
+        // Clamped window-height placement adjustment for the transcript peek
+        // in WindowState; touches no notes, transcripts, or provider data.
+        "allow-set-companion-transcript-height",
     ]);
     assert!(
         cue.is_subset(&companion),

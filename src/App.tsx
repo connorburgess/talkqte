@@ -218,6 +218,7 @@ function FloatingQuestion() {
   // it without the bar moving on screen: the bottom one for the default
   // bottom-right placement. The native side says which, before each move.
   const [edge, setEdge] = useState<'top' | 'bottom'>('top');
+  const [transcriptHeight, setTranscriptHeight] = useState<number | null>(null);
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
@@ -228,6 +229,23 @@ function FloatingQuestion() {
         else stop = unlisten;
       })
       // If the page cannot listen at all, the bar stays on top.
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, []);
+  useEffect(() => {
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    bridge
+      .watchTranscriptHeight((nextHeight) => {
+        setTranscriptHeight(nextHeight);
+      })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      })
       .catch(() => {});
     return () => {
       disposed = true;
@@ -364,8 +382,7 @@ function FloatingQuestion() {
       restoreTranscriptPeekFocus.current = false;
     }
   }, [showTranscriptPeek, busy]);
-  const densePeekBar =
-    hasPreparedNotes && (state?.model === 'on' || state?.model === 'sending');
+  const densePeekBar = live && hasPreparedNotes;
   const setNotesPeek = (open: boolean, restoreFocus = false) => {
     if (!open && restoreFocus) {
       restorePeekFocus.current = true;
@@ -650,8 +667,8 @@ function FloatingQuestion() {
                   ref={transcriptPeekButtonRef}
                   type="button"
                   className={`companion-control companion-transcript-toggle${
-                    showTranscriptPeek ? ' is-active' : ''
-                  }`}
+                    transcriptCount > 0 ? ' has-lines' : ''
+                  }${showTranscriptPeek ? ' is-active' : ''}`}
                   aria-label={
                     transcriptCount > 0
                       ? `Live transcript, ${transcriptCount} ${transcriptCount === 1 ? 'line' : 'lines'}`
@@ -732,6 +749,13 @@ function FloatingQuestion() {
                 <CompanionTranscriptPeek
                   lines={state.transcriptPeek ?? []}
                   size={state.questionSize}
+                  edge={edge}
+                  height={
+                    transcriptHeight ??
+                    (state.questionSize === 'large'
+                      ? 276
+                      : bridge.TRANSCRIPT_PEEK_MIN_HEIGHT)
+                  }
                   transcriptionStopped={!!state.transcription?.stopped}
                   hasLiveCue={!!state.cue}
                   onClose={() => setTranscriptPeek(false, true)}
@@ -739,6 +763,19 @@ function FloatingQuestion() {
                   onOpenNotebook={() =>
                     void run(() => openMeetingPanel('transcript'))
                   }
+                  onChangeHeight={(nextHeight) => {
+                    void bridge
+                      .setCompanionTranscriptHeight(nextHeight)
+                      .then((applied) => {
+                        if (
+                          typeof applied === 'number' &&
+                          Number.isFinite(applied)
+                        ) {
+                          setTranscriptHeight(applied);
+                        }
+                      })
+                      .catch(() => {});
+                  }}
                 />
               ) : showNotesPeek && state.preparedNotes ? (
                 <DockNotesPeek

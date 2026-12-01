@@ -1033,6 +1033,14 @@ fn set_companion_transcript_peek(
     result
 }
 
+/// Validates and stores the user-adjusted companion transcript peek height
+/// (clamped to `[232, 520]` logical px and the active monitor's work area).
+/// Never exposes or alters notes, transcripts, or capture settings.
+#[tauri::command]
+fn set_companion_transcript_height(app: tauri::AppHandle, height: f64) -> Result<f64, String> {
+    companion::set_transcript_height(&app, height)
+}
+
 #[tauri::command]
 fn export_preview(state: tauri::State<AppState>) -> Result<String, String> {
     state
@@ -3057,6 +3065,7 @@ pub fn run() {
             set_overlay,
             set_companion_notes_peek,
             set_companion_transcript_peek,
+            set_companion_transcript_height,
             export_preview,
             export_markdown,
             set_keep_meeting,
