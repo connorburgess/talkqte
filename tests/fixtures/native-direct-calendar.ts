@@ -553,7 +553,12 @@ tauriInternals.invoke = async (
     );
     const host = event?.meetingUrl ? new URL(event.meetingUrl).host : '';
     if (
-      !['meet.google.com', 'teams.microsoft.com', 'teams.live.com', 'zoom.us'].includes(host)
+      ![
+        'meet.google.com',
+        'teams.microsoft.com',
+        'teams.live.com',
+        'zoom.us',
+      ].includes(host)
     )
       throw 'This meeting has no link TalkQTE can open.';
     return null;
