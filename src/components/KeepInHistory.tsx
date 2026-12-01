@@ -19,11 +19,14 @@ export function KeepInHistory({
   historyRevision = 0,
   onKept,
   onStatus,
+  onOpenKept,
 }: {
   snapshot: Snapshot;
   historyRevision?: number;
   onKept?: () => void;
   onStatus?: (status: HistoryStatus | null) => void;
+  /** Opens the kept meeting in Meetings. */
+  onOpenKept?: (id: string) => void;
 }) {
   const id = useId();
   const ended =
@@ -115,9 +118,22 @@ export function KeepInHistory({
   if (kept)
     return (
       <section className="keep-history is-kept" aria-labelledby={`${id}-kept`}>
-        <p id={`${id}-kept`} ref={keptHeading} tabIndex={-1}>
-          Saved to Meetings as “{kept.title}”.
-        </p>
+        {/* The one place the notebook says where the meeting was saved,
+            with its name and the way to it. */}
+        <div className="keep-history-row">
+          <p id={`${id}-kept`} ref={keptHeading} tabIndex={-1}>
+            Saved to Meetings as “{kept.title}”.
+          </p>
+          {onOpenKept && (
+            <button
+              type="button"
+              className="text-button keep-history-open"
+              onClick={() => onOpenKept(kept.id)}
+            >
+              Open in Meetings
+            </button>
+          )}
+        </div>
         {kept.changed && (
           <div className="keep-history-row">
             <p className="keep-history-help">

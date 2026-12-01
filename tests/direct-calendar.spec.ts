@@ -203,10 +203,11 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
     page,
     'dcMode=readyEmpty&dcHoldConnect=true&platform=windows',
   );
-  // Even on Windows (no Apple Calendar), Notebook Home offers Connect calendars when configured.
+  // Even on Windows (no Apple Calendar), Notebook Home offers Connect when
+  // configured; with two providers it says "a calendar" rather than both.
   const optIn = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(optIn).toBeVisible();
-  await optIn.getByRole('button', { name: 'Connect calendars' }).click();
+  await optIn.getByRole('button', { name: 'Connect a calendar' }).click();
 
   const directSection = page.getByRole('region', {
     name: 'Connected calendars',

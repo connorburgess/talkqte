@@ -2917,9 +2917,7 @@ function Notebook() {
                         <span
                           className={`session-badge${sessionHistory?.kept ? ' is-saved' : ''}`}
                         >
-                          {sessionHistory?.kept
-                            ? 'Saved to Meetings'
-                            : 'In memory'}
+                          {sessionHistory?.kept ? 'Saved' : 'In memory'}
                         </span>
                       )}
                     </div>
@@ -2944,7 +2942,7 @@ function Notebook() {
                                     ? 'Your microphone and system audio · audio not recorded'
                                     : 'Your microphone · audio not recorded'
                               : sessionHistory?.kept
-                                ? 'Saved to Meetings. Notes stay here until you start another session or quit.'
+                                ? 'Notes stay here until you start another session or quit.'
                                 : 'Not saved. Transcript clears on next session or quit; notes stay until you quit.'
                             : simulated
                               ? 'Fictional replay · nothing is captured'
@@ -3247,6 +3245,14 @@ function Notebook() {
                 historyRevision={historyRevision}
                 onKept={() => setHistoryRevision((r) => r + 1)}
                 onStatus={setSessionHistory}
+                onOpenKept={(id) => {
+                  setMeetingsTab('saved');
+                  setOpenMeetingRequest((prev) => ({
+                    id,
+                    seq: (prev?.seq ?? 0) + 1,
+                  }));
+                  setView('meetings');
+                }}
               />
             </div>
 
@@ -4205,7 +4211,7 @@ function Notebook() {
                   ? 'In memory while running; non-empty live sessions save to Meetings on stop unless changed in Settings.'
                   : sessionLive
                     ? sessionHistory?.kept
-                      ? 'Saved to Meetings on this computer until you delete it. Exports and backups have their own lifecycle.'
+                      ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
                       : 'In memory until you quit or start another session, unless you save or export it.'
                     : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
               </p>
