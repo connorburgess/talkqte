@@ -4413,8 +4413,9 @@ function Notebook() {
                 <div>
                   <h2 id="mention-cues-title">Mentioned you</h2>
                   <p id="mention-cues-help">
-                    Shows the line when someone names you, at most once every 3
-                    minutes.{' '}
+                    Experimental, and often noisy: shows the line when someone
+                    says something to you by name, at most once every 3 minutes.
+                    Questions put to you by name show either way.{' '}
                     {state.userName
                       ? 'Uses your name above.'
                       : 'Add your name above to use it.'}
@@ -4425,7 +4426,7 @@ function Notebook() {
                   role="switch"
                   aria-labelledby="mention-cues-title"
                   aria-describedby="mention-cues-help"
-                  checked={state.mentionCues !== false}
+                  checked={state.mentionCues === true}
                   disabled={busy}
                   onChange={(e) =>
                     void run(() =>

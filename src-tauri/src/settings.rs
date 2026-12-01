@@ -108,8 +108,12 @@ pub struct Settings {
     /// (confirmation still required). Off until turned on. No reader exists
     /// yet, so in this build it has no effect and no control.
     pub meet_speaker_names: bool,
-    /// "Mentioned you" cues: a line that names the person, at most once
-    /// every three minutes. On unless turned off.
+    /// "Mentioned you" cues: a line said to the person by name, at most
+    /// once every three minutes. Experimental and off unless turned on.
+    /// Saved as `mentionCuesOn`; the earlier `mentionCues` key is ignored,
+    /// because it was written on every save while the default was on, so a
+    /// saved `true` could not be told from a choice. An earlier choice to
+    /// turn it off stays off.
     pub mention_cues: bool,
     /// Where the person last dragged the companion, as the window's top-left
     /// corner in physical pixels; `None` follows `companion_position`. The
@@ -167,7 +171,7 @@ impl Default for Settings {
             check_for_updates_at_launch: true,
             auto_prior_context: true,
             meet_speaker_names: false,
-            mention_cues: true,
+            mention_cues: false,
             companion_dragged: None,
         }
     }
@@ -306,7 +310,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         ),
         auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
         meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
-        mention_cues: field(&object, "mentionCues", defaults.mention_cues),
+        mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
         companion_dragged: companion_dragged(object.get("companionDragged")),
     }
 }
@@ -326,7 +330,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "companionPosition": settings.companion_position,
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
         "sensitivity": settings.sensitivity,
-        "mentionCues": settings.mention_cues,
+        "mentionCuesOn": settings.mention_cues,
         "floatingWindow": settings.overlay_enabled,
         "panels": settings.panels,
         "userName": settings.user_name,
@@ -653,7 +657,7 @@ mod tests {
             check_for_updates_at_launch: false,
             auto_prior_context: false,
             meet_speaker_names: true,
-            mention_cues: false,
+            mention_cues: true,
             companion_dragged: Some((1_180, 640)),
         }
     }
@@ -741,7 +745,7 @@ mod tests {
                 "floatingWindow",
                 "keepRunningInMenuBar",
                 "meetSpeakerNames",
-                "mentionCues",
+                "mentionCuesOn",
                 "notesModel",
                 "notesModelOverride",
                 "panels",
@@ -1010,15 +1014,19 @@ mod tests {
     }
 
     #[test]
-    fn mention_cues_default_on_and_parse_safely() {
-        assert!(Settings::default().mention_cues);
-        assert!(parse(br#"{"version": 1}"#).mention_cues);
-        let off = Settings {
-            mention_cues: false,
+    fn mention_cues_default_off_and_parse_safely() {
+        assert!(!Settings::default().mention_cues);
+        assert!(!parse(br#"{"version": 1}"#).mention_cues);
+        let on = Settings {
+            mention_cues: true,
             ..Default::default()
         };
-        assert!(!parse(&render(&off)).mention_cues);
-        assert!(parse(br#"{"version": 1, "mentionCues": "no"}"#).mention_cues);
+        assert!(parse(&render(&on)).mention_cues);
+        assert!(!parse(br#"{"version": 1, "mentionCuesOn": "yes"}"#).mention_cues);
+        // The earlier key was saved on every write while the default was
+        // on: neither value is read as a choice to turn it on.
+        assert!(!parse(br#"{"version": 1, "mentionCues": true}"#).mention_cues);
+        assert!(!parse(br#"{"version": 1, "mentionCues": false}"#).mention_cues);
     }
 
     #[test]
