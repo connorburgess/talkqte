@@ -149,6 +149,10 @@ export function CalendarAgenda({
     configuredDirectProviders(directStatus, directBackendRegistered),
   );
   const hasConfiguredDirect = connectable !== '';
+  // Names what Connect opens: one provider by name, otherwise "a calendar".
+  const connectLabel = connectable.includes(' or ')
+    ? 'Connect a calendar'
+    : `Connect ${connectable}`;
   const appleAvailable = !!snapshot && snapshot.permission !== 'unavailable';
   const appleEnabled = appleAvailable && snapshot.agendaEnabled;
 
@@ -234,7 +238,7 @@ export function CalendarAgenda({
               className="secondary-button calendar-compact-btn"
               onClick={onOpenDirectCalendars ?? onOpenSettings}
             >
-              Connect calendars
+              {connectLabel}
             </button>
           </div>
         </section>
@@ -259,6 +263,9 @@ export function CalendarAgenda({
               : 'See upcoming Apple Calendar meetings (local Mac cache) before you start.'}
           </span>
         </div>
+        {/* One bordered action at a time: Connect when a direct calendar can
+            be connected, with Apple Calendar as the quieter alternative;
+            otherwise Apple Calendar is the action. */}
         <div className="calendar-optin-actions">
           {hasConfiguredDirect && (
             <button
@@ -266,16 +273,20 @@ export function CalendarAgenda({
               className="secondary-button calendar-compact-btn"
               onClick={onOpenDirectCalendars ?? onOpenSettings}
             >
-              Connect calendars
+              {connectLabel}
             </button>
           )}
           <button
             type="button"
-            className="secondary-button calendar-compact-btn"
+            className={
+              hasConfiguredDirect
+                ? 'text-button calendar-settings-link'
+                : 'secondary-button calendar-compact-btn'
+            }
             disabled={busy}
             onClick={onEnable}
           >
-            Turn on agenda
+            Use Apple Calendar
           </button>
           <button
             type="button"

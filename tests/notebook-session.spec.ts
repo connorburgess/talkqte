@@ -176,7 +176,7 @@ test('a session runs from Start to Stop, and what remains afterwards is stated',
   await expect(page.locator('.session-clock')).toHaveCount(0);
   await expect(session(page)).not.toContainText('Length ');
   await expect(session(page)).toContainText(
-    'Saved to Meetings. Notes stay here until you start another session or quit.',
+    'Notes stay here until you start another session or quit.',
   );
   await expect(page.getByRole('heading', { name: firstCue })).toHaveCount(0);
   await expect(
@@ -203,7 +203,7 @@ test('a session runs from Start to Stop, and what remains afterwards is stated',
   await expect(review).not.toContainText('first draft');
   await page.keyboard.press('Escape');
   await expect(page.locator('.notebook-footer')).toHaveText(
-    'Saved to Meetings on this computer until you delete it. Exports and backups have their own lifecycle.',
+    'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.',
   );
   // A new session can be started.
   await expect(

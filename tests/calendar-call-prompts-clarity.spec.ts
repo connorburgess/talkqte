@@ -18,7 +18,7 @@ test('CalendarAgenda exposes a collapsible keyboard-accessible Calendar privacy 
   await page.setViewportSize({ width: 390, height: 844 });
   await standIn(page, '/?live&keys=set');
 
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toBeVisible();
 

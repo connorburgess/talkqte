@@ -111,7 +111,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   ).not.toContain('Garden supply planning');
 
   // Turning the agenda back on: prepare, then revoke permission -> retires agenda-derived title before Start.
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
   await expect(agenda).toBeVisible();
   await agenda.getByRole('button', { name: /Garden supply planning/ }).click();
   await expect(titleInput).toHaveValue('Garden supply planning');
@@ -177,7 +177,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
 
   // Turning the agenda off does not erase a separate pre-call prompt pending title.
   await page.getByRole('button', { name: 'Ad-hoc session' }).click();
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
   await page.evaluate(() =>
     window.calendarTest.triggerStart('Pre-call Weekly Sync'),
   );
@@ -188,7 +188,7 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
   await agendaCheck.uncheck();
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   await expect(titleInput).toHaveValue('Pre-call Weekly Sync');
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
   await expect(agenda).toBeVisible();
 
   // Prepare another meeting, edit its title, start live session -> collapses calendar Home and keeps started title even if revoked mid-session.
@@ -220,7 +220,7 @@ test('date navigation, week strip keyboard nav, empty day, and truncated disclos
   page,
 }) => {
   await standIn(page, '/?live&keys=set');
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
 
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toBeVisible();
@@ -353,7 +353,7 @@ test('Live session keeps Stop/consent primary, shows paused-while-live Schedule 
   page,
 }) => {
   await standIn(page, '/?live&processor&keys=set');
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
   await expect(
     page.getByRole('region', { name: 'Calendar agenda' }),
   ).toBeVisible();
@@ -471,7 +471,7 @@ test('Settings included-calendars exact filter, empty-all-hidden recovery, and f
   page,
 }) => {
   await standIn(page, '/?live&keys=set');
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toContainText('Signage wording review');
 
@@ -572,7 +572,7 @@ test('denied permission recovery and non-macOS / lab unavailable states stay hon
 }) => {
   await standIn(page, '/?live&keys=set');
   await page.evaluate(() => window.calendarTest.setGrantResult('denied'));
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
 
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toContainText(
@@ -687,7 +687,7 @@ for (const width of [320, 390, 1320]) {
     await page.setViewportSize({ width, height: 880 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await standIn(page, '/?live&processor&keys=set');
-    await page.getByRole('button', { name: 'Turn on agenda' }).click();
+    await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
 
     const agenda = page.getByRole('region', { name: 'Calendar agenda' });
     await expect(agenda).toBeVisible();
@@ -734,7 +734,7 @@ test('Calendar week strip uses roving tabindex, scoped Left/Right/Home/End, boun
   page,
 }) => {
   await standIn(page, '/?live&keys=set');
-  await page.getByRole('button', { name: 'Turn on agenda' }).click();
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
 
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toBeVisible();
