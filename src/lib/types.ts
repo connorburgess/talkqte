@@ -203,6 +203,20 @@ export type Commands = {
   /** The Home agenda meeting being prepared, before Start; ranks prior
    * context by its title. */
   set_prepared_meeting_title: { title: string | null };
+  /** Makes a Home agenda meeting's saved notes and focus the notebook's;
+   * returns them. */
+  select_prepared_meeting: {
+    occurrenceKey: string;
+    startEpochS: number;
+    endEpochS: number;
+    title: string;
+  };
+  /** Brings back the free working copy; returns it. */
+  unselect_prepared_meeting: undefined;
+  /** Which agenda meetings have notes or focus saved for them. */
+  prepared_meeting_markers: {
+    meetings: { occurrenceKey: string; startEpochS: number }[];
+  };
   set_session_mode: { mode: SessionMode };
   set_overlay: { enabled: boolean };
   set_companion_notes_peek: { open: boolean };
