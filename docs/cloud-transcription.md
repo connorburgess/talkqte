@@ -304,7 +304,14 @@ A likely echo is never silent: it is hidden by default in the transcript behind
 a `Show N likely echo lines` toggle (marked "Likely an echo of Them · not used for cues",
 with **It was me** and **Remove** when expanded), and is
 kept in the meeting marked "You (likely an echo of Them)" unless the person
-removes it. It is never sent to a cue model or meeting notes, even after **It was me**. The
+removes it. It is never sent to a cue model or meeting notes, even after **It was me**. Because a copy is often recognized only when the
+application's line holding the same words arrives, a few seconds later, a
+microphone line in a session with both sources is shown at once but held from
+the cue engine for 6 seconds (`ECHO_HOLD_MS`): until then it neither starts a
+cue request nor goes in one. A line marked as an echo meanwhile never reaches
+the cue engine; any other line is then treated as usual, so a cue raised by
+the listener's own words comes up to 6 seconds later than in a microphone-only
+session. The
 guard cannot catch every copy (copies of three words or fewer, or with
 several words heard differently, stay the person's); headphones avoid the
 problem. If the application's stream fails, or the application stops or

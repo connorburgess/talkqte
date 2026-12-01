@@ -843,18 +843,23 @@ fn a_call_on_laptop_speakers_no_longer_doubles_its_lines_or_its_requests() {
     ]
     .join("\n");
     eprintln!("{table}");
-    // Measured on hosted CI (macOS, run 46499114107):
-    // | before: fragments, one-line guard   | 570 | 24.0 | 0 | 240 | 80 | 150 | 0 | 210 |
-    // | guard only: fragments, pooled guard | 570 | 24.0 | 0 | 240 | 70 | 160 | 0 | 210 |
-    // | after: turns, pooled guard          | 160 | 10.0 | 0 | 100 |  0 |  60 | 0 |   0 |
-    // Before: about 24 requests a minute, as in the real call, and most
-    // requests carry a microphone copy presented as the listener's.
+    // Measured on hosted CI (macOS, run 46530061698), with microphone lines
+    // held from the cue engine for ECHO_HOLD_MS:
+    // | before: fragments, one-line guard   | 570 | 24.9 | 0 | 249 | 80 | 150 | 0 | 118 |
+    // | guard only: fragments, pooled guard | 570 | 21.9 | 0 | 219 | 10 | 220 | 0 |  20 |
+    // | after: turns, pooled guard          | 160 |  9.9 | 0 |  99 |  0 |  60 | 0 |   0 |
+    // Before: about 24 requests a minute, as in the real call, and copies
+    // left as the listener's still reach requests once their hold passes.
     assert!(before.per_minute() >= 20.0, "{table}");
     assert!(before.copies_as_you >= 60, "{table}");
-    assert!(before.requests_with_copies * 2 > before.requests, "{table}");
+    assert!(before.requests_with_copies > 0, "{table}");
     // The pooled guard alone catches some fragments; most fragments the two
     // streams cut differently are too short or misheard to match safely.
     assert!(guard_only.copies_as_you < before.copies_as_you, "{table}");
+    assert!(
+        guard_only.requests_with_copies < before.requests_with_copies,
+        "{table}"
+    );
     // After: one request per turn, no copy left as the listener's, none sent.
     assert!(after.per_minute() <= 11.0, "{table}");
     assert_eq!(after.copies_as_you, 0, "{table}");
@@ -863,4 +868,79 @@ fn a_call_on_laptop_speakers_no_longer_doubles_its_lines_or_its_requests() {
     for run in [&before, &guard_only, &after] {
         assert_eq!(run.listener_marked, 0, "{table}");
     }
+}
+
+#[test]
+fn a_microphone_line_reaches_cue_requests_only_after_the_echo_hold_and_never_as_an_echo() {
+    let mut live = production(true);
+    live.engine.set_sources(SessionSources::system_audio());
+    let session = live.engine.session();
+    let line = |id: &str, at_ms: u64, text: &str, speaker_id: Option<u32>| Segment {
+        end_ms: None,
+        id: id.into(),
+        at_ms,
+        speaker: "Speaker".into(),
+        speaker_id,
+        text: text.into(),
+    };
+    let copy = "The fictional depot count moves to Thursday this month.";
+    // The microphone's copy of the call arrives before the call's own line.
+    live.until(10_000);
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Microphone,
+            line("line-1", 9_000, copy, None),
+        )
+        .unwrap();
+    live.until(11_000);
+    assert!(
+        live.requests
+            .recv_timeout(Duration::from_millis(300))
+            .is_err(),
+        "a microphone line is held from the cue engine"
+    );
+    // The original arrives: the copy is marked, and the request that goes
+    // out carries the original only.
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Application,
+            line("line-2", 8_900, copy, Some(0)),
+        )
+        .unwrap();
+    let request = live.request();
+    let ids: Vec<&str> = request.sources().iter().map(|s| s.id.as_str()).collect();
+    assert!(ids.contains(&"transcript:line-2"), "{ids:?}");
+    assert!(!ids.contains(&"transcript:line-1"), "{ids:?}");
+    let _ = live.answer(decision("quiet", None, &["transcript:line-2"]));
+    // Past its hold, the marked copy never asks.
+    live.until(10_000 + crate::engine::ECHO_HOLD_MS + 2_000);
+    assert!(live
+        .requests
+        .recv_timeout(Duration::from_millis(300))
+        .is_err());
+    // What the listener says asks for a cue once its hold has passed.
+    let arrived = live.engine.state.elapsed_ms;
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Microphone,
+            line(
+                "line-3",
+                arrived - 500,
+                "Can the regional office take the totals on Monday?",
+                None,
+            ),
+        )
+        .unwrap();
+    live.until(arrived + 2_000);
+    assert!(
+        live.requests
+            .recv_timeout(Duration::from_millis(300))
+            .is_err(),
+        "still held"
+    );
+    live.until(arrived + crate::engine::ECHO_HOLD_MS + 100);
+    assert_eq!(newest(&live.request()), "transcript:line-3");
 }
