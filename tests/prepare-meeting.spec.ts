@@ -22,6 +22,11 @@ async function open(page: Page, mode = 'connected') {
   });
   await page.goto(`/?dcMode=${mode}&live&keys=set`);
   await page.waitForFunction(() => !!window.directCalendarTest);
+  if (mode === 'connected') {
+    // Wait until the initial status read (after listener registration) has rendered
+    // so subsequent pushStatus() calls cannot race ahead of watchDirectCalendar.
+    await expect(row(page, 'Northwind Q4 launch readiness')).toBeVisible();
+  }
 }
 
 const row = (page: Page, title: string) =>

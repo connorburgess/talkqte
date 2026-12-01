@@ -1139,13 +1139,8 @@ function Notebook() {
         else stop = unlisten;
       })
       .catch(() => {});
-    void readDirectCalendarStatus()
-      .then(({ status: next, backendRegistered }) => {
-        if (disposed) return;
-        setDirectBackendRegistered(backendRegistered);
-        if (backendRegistered) applyDirectCalendarStatus(next);
-      })
-      .catch(() => {});
+    // Subscribe before reading the initial snapshot so an event emitted while
+    // startup is in flight is never missed, and stale reads still lose on cursor.
     void watchDirectCalendar((next) => {
       if (!disposed) {
         setDirectBackendRegistered(true);
@@ -1153,8 +1148,23 @@ function Notebook() {
       }
     })
       .then((unlisten) => {
-        if (disposed) unlisten();
-        else stopDirect = unlisten;
+        if (disposed) {
+          unlisten();
+          return;
+        }
+        stopDirect = unlisten;
+        void readDirectCalendarStatus()
+          .then(({ status: next, backendRegistered }) => {
+            if (disposed) return;
+            if (
+              backendRegistered ||
+              directCalendarCursor.current.lifetime === null
+            ) {
+              setDirectBackendRegistered(backendRegistered);
+            }
+            if (backendRegistered) applyDirectCalendarStatus(next);
+          })
+          .catch(() => {});
       })
       .catch(() => {});
     return () => {
