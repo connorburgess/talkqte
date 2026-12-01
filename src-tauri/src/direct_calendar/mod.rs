@@ -59,12 +59,64 @@ pub enum Error {
     ExpiredCursor,
     Revocation,
     RateLimited(u64),
+    /// The provider's token endpoint refused the request with an OAuth
+    /// error (RFC 6749 §5.2). Only the error code is kept, as a fixed kind.
+    Refused(Provider, Refusal),
+}
+/// Why a provider refused a token request, from its OAuth `error` code and,
+/// for a missing client secret, its `error_description`. Fixed kinds only:
+/// provider text is never shown or stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// `invalid_request` naming `client_secret`: the build has no secret for
+    /// a client type that needs one.
+    ClientSecretMissing,
+    /// `invalid_client` or `unauthorized_client`.
+    InvalidClient,
+    /// `invalid_grant`: the approval expired, was already used, or the code
+    /// verifier did not match.
+    InvalidGrant,
+    /// `redirect_uri_mismatch`.
+    RedirectMismatch,
+    /// Any other `error` code, or none.
+    Other,
+}
+impl Refusal {
+    /// From a sanitized token-error body (`error`, `error_description`).
+    pub fn from_body(body: &serde_json::Value) -> Self {
+        let code = body.get("error").and_then(|v| v.as_str()).unwrap_or("");
+        let description = body
+            .get("error_description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        match code {
+            "invalid_request" if description.contains("client_secret") => Self::ClientSecretMissing,
+            "invalid_client" | "unauthorized_client" => Self::InvalidClient,
+            "invalid_grant" => Self::InvalidGrant,
+            "redirect_uri_mismatch" => Self::RedirectMismatch,
+            _ => Self::Other,
+        }
+    }
+    fn message(self, provider: Provider) -> &'static str {
+        match (provider, self) {
+            (Provider::Google, Self::ClientSecretMissing) => "Google refused the sign-in: this version of TalkQTE is missing the client secret Google needs (invalid_request). Nothing was connected; a TalkQTE update fixes this.",
+            (Provider::Google, Self::InvalidClient) => "Google refused the sign-in: it did not accept TalkQTE's Google client (invalid_client). Nothing was connected; a TalkQTE update fixes this.",
+            (Provider::Google, Self::InvalidGrant) => "Google refused the sign-in: the approval expired or was already used (invalid_grant). Nothing was connected; choose Retry to sign in again.",
+            (Provider::Google, Self::RedirectMismatch) => "Google refused the sign-in: the return address did not match TalkQTE's Google client (redirect_uri_mismatch). Nothing was connected.",
+            (Provider::Google, Self::Other) => "Google refused the sign-in. Nothing was connected; choose Retry to try again.",
+            (Provider::Microsoft, Self::ClientSecretMissing | Self::InvalidClient) => "Microsoft refused the sign-in: it did not accept TalkQTE's Microsoft app registration (invalid_client). Nothing was connected; a TalkQTE update fixes this.",
+            (Provider::Microsoft, Self::InvalidGrant) => "Microsoft refused the sign-in: the approval expired or was already used (invalid_grant). Nothing was connected; choose Retry to sign in again.",
+            (Provider::Microsoft, Self::RedirectMismatch) => "Microsoft refused the sign-in: the return address did not match TalkQTE's Microsoft app registration. Nothing was connected.",
+            (Provider::Microsoft, Self::Other) => "Microsoft refused the sign-in. Nothing was connected; choose Retry to try again.",
+        }
+    }
 }
 impl Error {
     pub fn message(self) -> &'static str {
         match self {
         Self::Revocation => "The local connection was removed, but Google grant revocation could not be confirmed. Remove TalkQTE access in your Google account if needed.",
         Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait. Sync is paused until the displayed retry time.",
+        Self::Refused(provider, refusal) => refusal.message(provider),
         Self::Setup => "Signing in to this calendar isn't available in this version of TalkQTE yet.",
         Self::Busy => "A calendar operation is still finishing. Try again shortly.",
         Self::Cancelled => "The calendar operation was cancelled or its selection changed.",

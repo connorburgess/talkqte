@@ -114,6 +114,13 @@ jobs:
           # the value. docs/calendar-signin-setup.md
           TALKQTE_GOOGLE_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_GOOGLE_CALENDAR_CLIENT_ID }}
           TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID }}
+          # Google's Desktop client also needs its client secret (Google answers
+          # 400 "client_secret is missing." without it). Google documents an
+          # installed app's secret as embedded, not confidential; it is still a
+          # repository secret so it never appears in logs. release-build logs
+          # only "set" or "not set". Never passed to pull-request builds; a
+          # build without it hides Google sign-in.
+          TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET: ${{ github.event_name != 'pull_request' && secrets.TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET || '' }}
         run: |
           set -euo pipefail
           if [ "$CAN_SIGN" = true ] && [ "$CAN_NOTARIZE" = true ]; then mode=

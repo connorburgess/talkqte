@@ -1,5 +1,5 @@
 //! Browser PKCE and fixed-origin HTTPS. Nothing in this module logs response text.
-use super::{Cancel, Error, Provider, MAX_BODY};
+use super::{Cancel, Error, Provider, Refusal, MAX_BODY};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -81,9 +81,19 @@ fn response(mut r: ureq::http::Response<ureq::Body>) -> Result<Response, Error> 
         .and_then(|v| v.to_str().ok())
         .and_then(retry_seconds);
     if !(200..=299).contains(&status) {
+        // Keep only the OAuth error fields, so a refusal can be named.
+        let text = r
+            .body_mut()
+            .with_config()
+            .limit(MAX_BODY)
+            .read_to_string()
+            .map(Zeroizing::new)
+            .ok();
         return Ok(Response {
             status,
-            body: Value::Null,
+            body: text
+                .as_deref()
+                .map_or(Value::Null, |t| error_fields(t.as_str())),
             retry_after,
         });
     }
@@ -259,6 +269,40 @@ pub fn success(r: Response) -> Result<Value, Error> {
         _ => Err(Error::Invalid),
     }
 }
+/// A token-endpoint reply: OAuth errors (RFC 6749 §5.2, HTTP 400 or 401 with
+/// an `error` code) become [`Error::Refused`] with the provider named, never
+/// "invalid data".
+pub fn token_success(provider: Provider, r: Response) -> Result<Value, Error> {
+    if matches!(r.status, 400 | 401) && r.body.get("error").is_some() {
+        return Err(Error::Refused(provider, Refusal::from_body(&r.body)));
+    }
+    success(r)
+}
+/// The OAuth error fields of a failed reply, sanitized: `error` must be a
+/// short lowercase code; `error_description` is printable ASCII, cut to 200
+/// characters. Anything else in the body is dropped, and nothing here is
+/// logged. Not JSON, or no `error`: `Null`.
+pub fn error_fields(text: &str) -> Value {
+    let Ok(parsed) = serde_json::from_str::<Value>(text) else {
+        return Value::Null;
+    };
+    let Some(code) = parsed.get("error").and_then(Value::as_str).filter(|c| {
+        !c.is_empty() && c.len() <= 64 && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    }) else {
+        return Value::Null;
+    };
+    let mut fields = serde_json::Map::new();
+    fields.insert("error".into(), Value::String(code.to_owned()));
+    if let Some(description) = parsed.get("error_description").and_then(Value::as_str) {
+        let clean: String = description
+            .chars()
+            .filter(|c| c.is_ascii() && !c.is_ascii_control())
+            .take(200)
+            .collect();
+        fields.insert("error_description".into(), Value::String(clean));
+    }
+    Value::Object(fields)
+}
 pub fn random() -> Result<String, Error> {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).map_err(|_| Error::Invalid)?;
@@ -285,26 +329,61 @@ fn base64(bytes: &[u8]) -> String {
 pub fn challenge(verifier: &str) -> String {
     base64(&Sha256::digest(verifier.as_bytes()))
 }
-/// Public client ID only. Client secrets are deliberately not accepted.
+/// A provider's client registration. Microsoft's is a public client ID only
+/// and never carries a secret. Google's "Desktop app" client also needs its
+/// client secret at the token endpoint even with PKCE (without it Google
+/// answers 400 `invalid_request`, "client_secret is missing."). Google
+/// documents that an installed app's secret is embedded in the app and "is
+/// obviously not treated as a secret"; TalkQTE still never logs it, never
+/// puts it in an error or status, and never sends it anywhere but Google's
+/// token endpoint. No `Debug`, so it cannot be formatted by accident.
 #[derive(Clone)]
 pub struct Registration {
     pub provider: Provider,
     pub client_id: String,
+    pub client_secret: Option<Zeroizing<String>>,
 }
 impl Registration {
     /// The public client ID compiled into this build, if any. Hosted builds
     /// set it from a repository variable; an unset or empty variable leaves
     /// the provider unavailable. See docs/calendar-signin-setup.md.
+    /// Google also needs `TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET` (a
+    /// repository secret); a build with the ID but no secret leaves Google
+    /// unavailable rather than offering a sign-in Google will refuse.
     pub fn shipped(provider: Provider) -> Option<Self> {
-        Self::from_value(
-            provider,
-            match provider {
-                Provider::Google => option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_ID"),
-                Provider::Microsoft => option_env!("TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID"),
-            },
-        )
+        match provider {
+            Provider::Google => Self::from_values(
+                provider,
+                option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_ID"),
+                option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET"),
+            ),
+            Provider::Microsoft => Self::from_values(
+                provider,
+                option_env!("TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID"),
+                None,
+            ),
+        }
     }
-    /// A registration for a well-formed public client ID; `None` for a
+    /// A complete registration: a well-formed client ID and, for Google, a
+    /// well-formed client secret. Microsoft never takes a secret.
+    pub fn from_values(provider: Provider, id: Option<&str>, secret: Option<&str>) -> Option<Self> {
+        let mut registration = Self::from_value(provider, id)?;
+        if provider == Provider::Google {
+            let secret = secret?;
+            if secret.len() < 8
+                || secret.len() > 256
+                || !secret
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+            {
+                return None;
+            }
+            registration.client_secret = Some(Zeroizing::new(secret.to_owned()));
+        }
+        Some(registration)
+    }
+    /// The client ID part only (a Google registration from this alone has
+    /// no secret and is not usable; see [`Self::from_values`]). `None` for a
     /// missing, empty, oversized or malformed value, so the provider stays
     /// unavailable rather than starting a sign-in that cannot succeed.
     pub fn from_value(provider: Provider, value: Option<&str>) -> Option<Self> {
@@ -320,6 +399,7 @@ impl Registration {
         Some(Self {
             provider,
             client_id: s.to_owned(),
+            client_secret: None,
         })
     }
 }
@@ -509,16 +589,23 @@ impl BrowserFlow {
         Ok(Zeroizing::new(code.to_owned()))
     }
     pub fn exchange(&self, t: &dyn Transport, code: &str) -> Result<Value, Error> {
-        success(t.post(
+        let mut form: Vec<(&str, &str)> = vec![
+            ("client_id", &self.registration.client_id),
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &self.redirect),
+            ("code_verifier", &self.verifier),
+        ];
+        if let Some(secret) = &self.registration.client_secret {
+            form.push(("client_secret", secret.as_str()));
+        }
+        token_success(
             self.registration.provider,
-            self.registration.provider.token_url(),
-            &[
-                ("client_id", &self.registration.client_id),
-                ("grant_type", "authorization_code"),
-                ("code", code),
-                ("redirect_uri", &self.redirect),
-                ("code_verifier", &self.verifier),
-            ],
-        )?)
+            t.post(
+                self.registration.provider,
+                self.registration.provider.token_url(),
+                &form,
+            )?,
+        )
     }
 }

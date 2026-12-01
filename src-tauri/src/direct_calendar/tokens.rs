@@ -128,25 +128,32 @@ impl Tokens {
 }
 pub fn refresh(
     t: &dyn oauth::Transport,
-    p: Provider,
-    client: &str,
+    registration: &oauth::Registration,
     prior: &str,
     now: u64,
 ) -> Result<Tokens, Error> {
     if prior.is_empty() || prior.len() > 16_384 || prior.chars().any(char::is_control) {
         return Err(Error::CredentialStore);
     }
-    let response = t.post(
-        p,
-        p.token_url(),
-        &[
-            ("client_id", client),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", prior),
-        ],
-    )?;
+    let p = registration.provider;
+    let mut form: Vec<(&str, &str)> = vec![
+        ("client_id", &registration.client_id),
+        ("grant_type", "refresh_token"),
+        ("refresh_token", prior),
+    ];
+    if let Some(secret) = &registration.client_secret {
+        form.push(("client_secret", secret.as_str()));
+    }
+    let response = t.post(p, p.token_url(), &form)?;
     if response.status == 400 {
-        return Err(Error::Authentication);
+        // An expired or revoked grant asks the person to sign in again; a
+        // refusal of TalkQTE's own client is named instead.
+        return Err(match super::Refusal::from_body(&response.body) {
+            super::Refusal::ClientSecretMissing | super::Refusal::InvalidClient => {
+                Error::Refused(p, super::Refusal::from_body(&response.body))
+            }
+            _ => Error::Authentication,
+        });
     }
     Tokens::parse(oauth::success(response)?, Some(prior), now)
 }

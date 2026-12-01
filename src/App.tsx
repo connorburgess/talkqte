@@ -1001,6 +1001,11 @@ function Notebook() {
     [],
   );
   const [directActionError, setDirectActionError] = useState('');
+  /** The last sign-in that failed, shown on that provider's card with Retry. */
+  const [directConnectFailure, setDirectConnectFailure] = useState<{
+    provider: DirectCalendarProvider;
+    message: string;
+  } | null>(null);
   const [directSelectionSavedAccountId, setDirectSelectionSavedAccountId] =
     useState<string | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
@@ -1239,6 +1244,7 @@ function Notebook() {
         : fallback;
   const handleConnectDirectCalendar = (provider: DirectCalendarProvider) => {
     setDirectActionError('');
+    setDirectConnectFailure(null);
     setDirectSelectionSavedAccountId(null);
     void connectDirectCalendar(provider)
       .then((next) => {
@@ -1248,12 +1254,14 @@ function Notebook() {
       })
       .catch((err) => {
         if (!directMountedRef.current) return;
-        setDirectActionError(
-          directErrorText(
-            err,
-            `Could not connect ${formatDirectProviderName(provider)}.`,
-          ),
+        const message = directErrorText(
+          err,
+          `Could not connect ${formatDirectProviderName(provider)}.`,
         );
+        // A cancelled sign-in is not a failure; anything else stays on the
+        // provider's card with Retry until the next attempt.
+        if (/cancelled/i.test(message)) setDirectActionError(message);
+        else setDirectConnectFailure({ provider, message });
       });
   };
   const handleCancelDirectConnect = () => {
@@ -4626,6 +4634,7 @@ function Notebook() {
                 directBackendRegistered={directBackendRegistered}
                 directBusyAccountIds={directBusyAccountIds}
                 directActionError={directActionError}
+                directConnectFailure={directConnectFailure}
                 directSelectionSavedAccountId={directSelectionSavedAccountId}
                 onConnectDirect={handleConnectDirectCalendar}
                 onCancelDirectConnect={handleCancelDirectConnect}

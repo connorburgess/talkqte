@@ -207,7 +207,7 @@ if (isMain(import.meta.url)) {
     process.env,
     readLocalCalendarFile(REPOSITORY),
   );
-  for (const line of describeReport(calendar.report))
+  for (const line of describeReport(calendar.report, calendar.secret))
     console.log(`release-build: ${line}`);
   run('npm', ['run', 'tauri', '--', 'build', ...args], {
     env: buildEnvironment(calendar.env, remaps),

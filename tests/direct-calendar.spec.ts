@@ -581,3 +581,27 @@ test('direct calendar Settings and merged Notebook Home pass axe-core with zero 
     expect(await axeViolations(page)).toEqual([]);
   }
 });
+
+test('a refused Google sign-in shows Google\u2019s reason on the card with Retry, not invalid data', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=readyEmpty&dcConnectRefusal=once');
+  await openCaptureSettings(page);
+  const section = page.getByRole('region', { name: 'Connected calendars' });
+  const google = section.locator('article[data-direct-provider="google"]');
+  await google.getByRole('button', { name: 'Connect Google Calendar' }).click();
+
+  await expect(google.locator('.dc-chip').first()).toHaveText('Sign-in failed');
+  await expect(google.getByRole('alert')).toHaveText(
+    'Google refused the sign-in: this version of TalkQTE is missing the client secret Google needs (invalid_request). Nothing was connected; a TalkQTE update fixes this.',
+  );
+  await expect(section).not.toContainText('invalid data');
+  await expect(google).not.toContainText('Ready to connect');
+
+  // Retry signs in again; success clears the failure.
+  await google
+    .getByRole('button', { name: 'Retry Google Calendar sign-in' })
+    .click();
+  await expect(google.getByRole('alert')).toHaveCount(0);
+  await expect(google.locator('.dc-chip').first()).toHaveText('1 account');
+});

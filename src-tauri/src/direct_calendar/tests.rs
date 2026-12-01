@@ -126,11 +126,22 @@ impl Persistence for Arc<DiskMemory> {
         Ok(())
     }
 }
+/// Fictional values only. Google's Desktop client carries a secret;
+/// Microsoft's public client never does.
+const FICTIONAL_GOOGLE_SECRET: &str = "GOCSPX-fictional-secret-0000";
 fn registration(p: Provider) -> Registration {
-    Registration {
-        provider: p,
-        client_id: "fictional-public-client".into(),
-    }
+    Registration::from_values(
+        p,
+        Some("fictional-public-client"),
+        (p == Provider::Google).then_some(FICTIONAL_GOOGLE_SECRET),
+    )
+    .unwrap()
+}
+fn scripted(responses: Vec<(u16, Value)>) -> Arc<Script> {
+    Arc::new(Script {
+        responses: Mutex::new(responses.into_iter().collect()),
+        ..Script::default()
+    })
 }
 fn tokens(now: u64) -> tokens::Tokens {
     tokens::Tokens::parse(json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600}),None,now).unwrap()
@@ -480,7 +491,7 @@ fn tokens_require_bearer_expiry_refresh_and_rotation_reuses_old_only_when_omitte
     let s = Script::with(vec![
         json!({"token_type":"Bearer","access_token":"fresh","refresh_token":"rotated","expires_in":60}),
     ]);
-    let t = tokens::refresh(&s, Provider::Microsoft, "public-client", "old", 0).unwrap();
+    let t = tokens::refresh(&s, &registration(Provider::Microsoft), "old", 0).unwrap();
     assert_eq!(&*t.refresh, "rotated");
     let forms = s.forms.lock().unwrap();
     assert!(forms[0].iter().all(|(k, _)| k != "client_secret"));
@@ -613,23 +624,29 @@ fn public_client_ids_are_validated_before_a_provider_counts_as_configured() {
 fn compiled_registration_matches_the_build_environment_either_way() {
     // Hosted CI may build with or without the repository variables; both
     // must hold. An unset or empty variable leaves the provider unavailable.
-    for (p, value) in [
+    for (p, value, secret) in [
         (
             Provider::Google,
             option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_ID"),
+            option_env!("TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET"),
         ),
         (
             Provider::Microsoft,
             option_env!("TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID"),
+            None,
         ),
     ] {
         let shipped = Registration::shipped(p);
         assert_eq!(
             shipped.as_ref().map(|r| r.client_id.as_str()),
-            Registration::from_value(p, value)
+            Registration::from_values(p, value, secret)
                 .as_ref()
                 .map(|r| r.client_id.as_str())
         );
+        // Google is offered only with its client secret too.
+        if p == Provider::Google && secret.is_none_or(str::is_empty) {
+            assert!(shipped.is_none());
+        }
         if value.is_none_or(str::is_empty) {
             assert!(shipped.is_none());
         }
@@ -1270,4 +1287,142 @@ fn retired_snapshot_orders_before_disconnect_notification_and_final_status() {
     assert_eq!(script.forms.lock().unwrap().len(), 1);
     let other = fixture(Script::with(vec![])).0;
     assert_ne!(other.status().unwrap().lifetime, final_status.lifetime);
+}
+
+#[test]
+fn google_needs_its_client_secret_and_microsoft_never_takes_one() {
+    let id = Some("000000000000-fictional.apps.googleusercontent.com");
+    // An ID without a secret is not a usable Google registration.
+    assert!(Registration::from_values(Provider::Google, id, None).is_none());
+    for bad in ["", "short", "has space-0000000", "semi;colon-000000"] {
+        assert!(Registration::from_values(Provider::Google, id, Some(bad)).is_none());
+    }
+    let google =
+        Registration::from_values(Provider::Google, id, Some(FICTIONAL_GOOGLE_SECRET)).unwrap();
+    assert_eq!(
+        google.client_secret.as_deref().map(String::as_str),
+        Some(FICTIONAL_GOOGLE_SECRET)
+    );
+    let microsoft = Registration::from_values(
+        Provider::Microsoft,
+        Some("00000000-0000-4000-8000-000000000000"),
+        Some(FICTIONAL_GOOGLE_SECRET),
+    )
+    .unwrap();
+    assert!(microsoft.client_secret.is_none());
+}
+#[test]
+fn google_exchange_and_refresh_send_the_secret_and_microsoft_never_does() {
+    let ok = json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600});
+    for p in [Provider::Google, Provider::Microsoft] {
+        let s = scripted(vec![(200, ok.clone()), (200, ok.clone())]);
+        let flow = BrowserFlow::bind(registration(p)).unwrap();
+        flow.exchange(&s, "fictional-code").unwrap();
+        tokens::refresh(&s, &registration(p), "fictional-refresh", 0).unwrap();
+        let forms = s.forms.lock().unwrap();
+        for form in forms.iter() {
+            let secret = form.iter().find(|(k, _)| k == "client_secret");
+            if p == Provider::Google {
+                assert_eq!(
+                    secret.map(|(_, v)| v.as_str()),
+                    Some(FICTIONAL_GOOGLE_SECRET)
+                );
+            } else {
+                assert!(secret.is_none());
+            }
+        }
+    }
+}
+#[test]
+fn token_endpoint_refusals_are_named_and_never_reported_as_invalid_data() {
+    let exchange = |status: u16, body: Value| {
+        let s = scripted(vec![(status, body)]);
+        BrowserFlow::bind(registration(Provider::Google))
+            .unwrap()
+            .exchange(&s, "fictional-code")
+            .unwrap_err()
+    };
+    // The body Google returned for this Desktop client without a secret.
+    let missing = exchange(
+        400,
+        oauth::error_fields(
+            r#"{"error":"invalid_request","error_description":"client_secret is missing."}"#,
+        ),
+    );
+    assert_eq!(
+        missing,
+        Error::Refused(Provider::Google, Refusal::ClientSecretMissing)
+    );
+    assert!(missing.message().starts_with("Google refused the sign-in:"));
+    assert!(!missing.message().contains("invalid data"));
+    assert_eq!(
+        exchange(
+            401,
+            oauth::error_fields(r#"{"error":"invalid_client","error_description":"Unauthorized"}"#)
+        ),
+        Error::Refused(Provider::Google, Refusal::InvalidClient)
+    );
+    let grant = exchange(
+        400,
+        oauth::error_fields(r#"{"error":"invalid_grant","error_description":"Bad Request"}"#),
+    );
+    assert_eq!(
+        grant,
+        Error::Refused(Provider::Google, Refusal::InvalidGrant)
+    );
+    assert!(grant.message().contains("Retry"));
+    // Not JSON, or JSON without an OAuth error: still not a named refusal,
+    // and the body is never kept.
+    assert_eq!(oauth::error_fields("<html>Bad Request</html>"), Value::Null);
+    assert_eq!(
+        exchange(400, oauth::error_fields("<html>Bad Request</html>")),
+        Error::Invalid
+    );
+    assert_eq!(
+        exchange(400, oauth::error_fields(r#"{"message":"x"}"#)),
+        Error::Invalid
+    );
+    // Messages never carry provider text or the secret.
+    for refusal in [
+        Refusal::ClientSecretMissing,
+        Refusal::InvalidClient,
+        Refusal::InvalidGrant,
+        Refusal::RedirectMismatch,
+        Refusal::Other,
+    ] {
+        for p in [Provider::Google, Provider::Microsoft] {
+            let text = Error::Refused(p, refusal).message();
+            assert!(!text.contains(FICTIONAL_GOOGLE_SECRET) && !text.contains("Bad Request"));
+        }
+    }
+}
+#[test]
+fn error_fields_keep_only_a_short_code_and_a_bounded_printable_description() {
+    let long = "x".repeat(500);
+    let value = oauth::error_fields(&format!(
+        r#"{{"error":"invalid_request","error_description":"{long}\u0007","extra":"dropped"}}"#
+    ));
+    assert_eq!(value["error"], "invalid_request");
+    assert_eq!(value["error_description"].as_str().unwrap().len(), 200);
+    assert!(value.get("extra").is_none());
+    assert_eq!(
+        oauth::error_fields(r#"{"error":"Not-A-Code"}"#),
+        Value::Null
+    );
+}
+#[test]
+fn a_refresh_refused_for_the_client_is_named_and_an_expired_grant_asks_to_reconnect() {
+    let refresh = |body: &str| {
+        let s = scripted(vec![(400, oauth::error_fields(body))]);
+        tokens::refresh(&s, &registration(Provider::Google), "fictional-refresh", 0).unwrap_err()
+    };
+    assert_eq!(
+        refresh(r#"{"error":"invalid_request","error_description":"client_secret is missing."}"#),
+        Error::Refused(Provider::Google, Refusal::ClientSecretMissing)
+    );
+    assert_eq!(
+        refresh(r#"{"error":"invalid_grant"}"#),
+        Error::Authentication
+    );
+    assert_eq!(refresh("not json"), Error::Authentication);
 }

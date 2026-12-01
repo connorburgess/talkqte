@@ -10,17 +10,25 @@ owner. People who use TalkQTE never do this; they only sign in.
 **Google is set up first. The Microsoft half is optional:** until its ID is set,
 the app hides Microsoft Outlook entirely, and Google works on its own.
 
-You need one value per provider you set up:
+You need these values:
 
-| Provider          | Value to copy                     | Repository variable                    |
-| ----------------- | --------------------------------- | -------------------------------------- |
-| Google Calendar   | OAuth **Client ID** (Desktop app) | `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`    |
-| Microsoft Outlook | **Application (client) ID**       | `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID` |
+| Provider          | Value to copy                         | Where it goes in GitHub                                        |
+| ----------------- | ------------------------------------- | -------------------------------------------------------------- |
+| Google Calendar   | OAuth **Client ID** (Desktop app)     | repository **variable** `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`    |
+| Google Calendar   | OAuth **Client secret** (same client) | repository **secret** `TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET`  |
+| Microsoft Outlook | **Application (client) ID**           | repository **variable** `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID` |
 
-Both are **public client IDs**, not secrets. The app uses authorization code
-with PKCE and a loopback redirect, and never sends a client secret. Do not
-create, download or share a client secret for either provider, and do not put
-either value in GitHub **Secrets**; they are ordinary repository **Variables**.
+The client IDs are public. Google's **Desktop app** client also needs its client
+secret at the token endpoint, even with PKCE: without it Google answers
+`400 {"error":"invalid_request","error_description":"client_secret is missing."}`
+(observed 1 December 2026; Google's installed-app page lists the parameter as
+optional, but the endpoint requires it for this client type). Google's
+[OAuth overview](https://developers.google.com/identity/protocols/oauth2)
+says an installed app's secret is embedded in the app and "is obviously not
+treated as a secret". TalkQTE still keeps it as a GitHub **secret**, never
+logs it, never puts it in an error, and sends it only to Google's token
+endpoint. A build with the Google ID but no secret hides Google. Microsoft's
+public client never uses a secret; do not create one there.
 
 ## What the code requests
 
@@ -68,13 +76,15 @@ Use your own Google account at [console.cloud.google.com](https://console.cloud.
    no redirect URI to enter: the app listens on `http://127.0.0.1` on a random
    port, which is how Google's installed-app flow works.
 7. The dialog shows a **Client ID** ending in `.apps.googleusercontent.com`
-   and a client secret. **Copy only the Client ID.** Do not download or keep
-   the JSON or the secret; TalkQTE does not use it (Google lists the secret as
-   optional for desktop apps, which "cannot keep secrets confidential", and
-   TalkQTE uses PKCE instead).
+   and a **Client secret** (it begins `GOCSPX-`). Copy both. If the client
+   already exists and its secret was not saved, open it under **Clients** and
+   choose **Add secret**, then copy the new one.
 
-**Copy this value and give it to the coordinator:** the Client ID. It goes in
-the repository variable `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`.
+**Give these to the coordinator:** the Client ID goes in the repository
+variable `TALKQTE_GOOGLE_CALENDAR_CLIENT_ID`; the client secret goes in the
+repository **secret** `TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET` (**Settings →
+Secrets and variables → Actions → Secrets → New repository secret**). Send the
+secret privately, not in an issue, PR or chat log.
 
 ### What Testing means for you
 
@@ -142,9 +152,12 @@ ID. It goes in the repository variable `TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID`.
 
 ## Hand-off and the next build
 
-Give both values to the coordinator. They go in GitHub at **Settings → Secrets
-and variables → Actions → Variables → New repository variable**, with the names
-in the table above. The hosted builds that produce an app (the macOS and
+Give the values to the coordinator. The IDs go in GitHub at **Settings → Secrets
+and variables → Actions → Variables → New repository variable**, and the Google
+client secret under **Secrets → New repository secret**, with the names in the
+table above. Only the release workflow's non-pull-request builds receive the
+secret; the build log says only `Google Calendar client secret: set` or `not
+set`. The hosted builds that produce an app (the macOS and
 Windows builds in `.github/workflows/checks.yml` and the release artifact in
 `.github/workflows/release.yml`) pass them to the compiler. An unset variable
 builds exactly as before. The build log prints one line per provider, such as
@@ -161,8 +174,9 @@ environment, or, when a variable is unset or empty, from an untracked file
 `.env.calendar` at the repository root (ignored by Git through `.env.*`):
 
 ```sh
-# .env.calendar — public client IDs only; never a client secret
+# .env.calendar — untracked; the Google secret line is Google's only
 TALKQTE_GOOGLE_CALENDAR_CLIENT_ID=000000000000-example.apps.googleusercontent.com
+TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET=GOCSPX-example-not-a-real-secret
 TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID=00000000-0000-0000-0000-000000000000
 ```
 
@@ -176,7 +190,7 @@ only the environment, so export the variables first, for example
 
 Google pages show no "last updated" date; Microsoft dates are the pages' own.
 
-- [Google: OAuth for desktop apps (loopback, PKCE, optional client secret)](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Google: OAuth for desktop apps (loopback, PKCE; lists the client secret as optional, which the token endpoint does not accept for a Desktop client)](https://developers.google.com/identity/protocols/oauth2/native-app)
 - [Google: Configure OAuth consent (Branding, Audience, Data Access)](https://developers.google.com/workspace/guides/configure-oauth-consent)
 - [Google: Create access credentials (Desktop app client)](https://developers.google.com/workspace/guides/create-credentials)
 - [Google: Audience, Testing status, 100 users, seven-day expiry](https://support.google.com/cloud/answer/15549945)

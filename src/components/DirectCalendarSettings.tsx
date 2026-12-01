@@ -55,6 +55,7 @@ export function DirectCalendarSettings({
   backendRegistered,
   busyAccountIds,
   actionError,
+  connectFailure = null,
   selectionSavedAccountId,
   onConnect,
   onCancelConnect,
@@ -67,6 +68,8 @@ export function DirectCalendarSettings({
   backendRegistered: boolean;
   busyAccountIds: Readonly<Record<string, boolean>>;
   actionError: string;
+  /** The last sign-in that failed, shown on that provider's card. */
+  connectFailure?: { provider: DirectCalendarProvider; message: string } | null;
   selectionSavedAccountId: string | null;
   onConnect: (provider: DirectCalendarProvider) => void;
   onCancelConnect: () => void;
@@ -206,15 +209,21 @@ export function DirectCalendarSettings({
             const isThisConnecting =
               status.connecting && status.connectingProvider === provider;
             const connectDisabled = status.connecting || atAccountCap;
+            const failed =
+              !isThisConnecting && connectFailure?.provider === provider
+                ? connectFailure.message
+                : null;
 
             const chip = isThisConnecting
               ? { label: 'Waiting for browser', cls: 'dc-chip dc-chip-amber' }
-              : providerAccounts.length > 0
-                ? {
-                    label: `${providerAccounts.length} ${providerAccounts.length === 1 ? 'account' : 'accounts'}`,
-                    cls: 'dc-chip',
-                  }
-                : { label: 'Ready to connect', cls: 'dc-chip dc-chip-band' };
+              : failed
+                ? { label: 'Sign-in failed', cls: 'dc-chip dc-chip-danger' }
+                : providerAccounts.length > 0
+                  ? {
+                      label: `${providerAccounts.length} ${providerAccounts.length === 1 ? 'account' : 'accounts'}`,
+                      cls: 'dc-chip',
+                    }
+                  : { label: 'Ready to connect', cls: 'dc-chip dc-chip-band' };
 
             return (
               <article
@@ -266,10 +275,21 @@ export function DirectCalendarSettings({
                     disabled={connectDisabled}
                     onClick={() => onConnect(provider)}
                   >
-                    {providerAccounts.length > 0
-                      ? `Add another ${provider === 'google' ? 'Google' : 'Microsoft'} account`
-                      : `Connect ${name}`}
+                    {failed
+                      ? `Retry ${name} sign-in`
+                      : providerAccounts.length > 0
+                        ? `Add another ${provider === 'google' ? 'Google' : 'Microsoft'} account`
+                        : `Connect ${name}`}
                   </button>
+                  {failed && (
+                    <p
+                      className="dc-connect-failure"
+                      role="alert"
+                      id={`dc-failure-${provider}`}
+                    >
+                      {failed}
+                    </p>
+                  )}
                   {atAccountCap && (
                     <p className="dc-unconfigured-hint">
                       Account limit reached ({status.accounts.length} of{' '}

@@ -79,6 +79,7 @@ pub fn emit() {
         "SOURCE_DATE_EPOCH",
         "TALKQTE_GOOGLE_CALENDAR_CLIENT_ID",
         "TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID",
+        "TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET",
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
