@@ -256,7 +256,7 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
         LineOrigin::Microphone,
         "s1",
         10_000,
-        "Mara did the posters last year.",
+        "Mara, the posters are in the hall.",
     )
     .unwrap();
     assert_eq!(kind(&e), Some(MENTIONED));
@@ -271,7 +271,7 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
         LineOrigin::Microphone,
         "s2",
         60_000,
-        "The posters Mara made are in the hall.",
+        "Mara, I printed more posters.",
     )
     .unwrap();
     assert_eq!(kind(&e), None);
@@ -282,7 +282,7 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
         LineOrigin::Microphone,
         "s3",
         200_000,
-        "Mara has the keys to the hall.",
+        "Mara I have the keys to the hall.",
     )
     .unwrap();
     assert_eq!(kind(&e), Some(MENTIONED));
@@ -301,7 +301,10 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
 #[test]
 fn a_question_replaces_an_unread_mention_of_the_listener() {
     let e = spoken(
-        &["Mara did the posters last year.", "Mara can you print more"],
+        &[
+            "Mara, the posters are in the hall.",
+            "Mara can you print more",
+        ],
         true,
     );
     assert_eq!(kind(&e), Some(ASKED));
@@ -365,4 +368,400 @@ fn a_question_already_asked_in_one_fragment_is_not_asked_again_from_the_next() {
     )
     .unwrap();
     assert_ne!(kind(&e), Some(ASKED));
+}
+
+// ---------------------------------------------------------------------------
+// After blind judging on real transcripts (December 2026): fewer, better
+// cards. All lines fictional.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn greetings_presence_checks_and_imagined_speech_are_not_asked() {
+    for line in [
+        "Hi Mara, how are you?",
+        "Hey Mara how's it going",
+        "Mara, are you there?",
+        "Mara are you on",
+        "Mara can you hear us",
+        "Good morning Mara",
+        "Is Mara here yet?",
+        "For example Mara, can you send the deck?",
+        "He wrote \"Mara, can you send the deck?\" in the chat.",
+        "If Mara wanted to, could she send the deck?",
+    ] {
+        for mentions in [false, true] {
+            let e = spoken(&[line], mentions);
+            assert_ne!(kind(&e), Some(ASKED), "{line}");
+            assert_ne!(kind(&e), Some(MENTIONED), "{line}");
+        }
+    }
+    // A real question after the greeting still counts.
+    let e = spoken(&["Hi Mara, can you send the deck before noon?"], false);
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn a_question_to_the_listener_and_one_other_person_is_asked() {
+    for line in [
+        "Mara and Dana, can you check the van?",
+        "Dana and Mara can you check the van",
+    ] {
+        let e = spoken(&[line], false);
+        assert_eq!(kind(&e), Some(ASKED), "{line}");
+    }
+    // Two people named in a statement, then a question to no one, is not.
+    let e = spoken(
+        &["Mara and Dana were both at the site visit. Can you tell us how it went?"],
+        false,
+    );
+    assert_ne!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn a_mention_never_keeps_a_question_off_the_screen() {
+    // An opened mention card gives way to a question.
+    let (mut e, session) = start(false, true);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Mara, the posters are in the hall.",
+    )
+    .unwrap();
+    let mention = e.state.cue.clone().expect("mentioned");
+    e.inspect_cue(&mention.id).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s2",
+        12_000,
+        "Mara can you print more",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    // Nor does the mention limit: a question a minute after a mention shows.
+    let (mut e, session) = start(false, true);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Mara, the posters are in the hall.",
+    )
+    .unwrap();
+    e.advance(MENTION_MS);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s2",
+        70_000,
+        "Mara can you print more",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn no_card_while_the_listener_is_talking_and_their_answer_clears_one() {
+    // The listener was speaking just before the question: no card.
+    let (mut e, session) = start(true, true);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        10_000,
+        "Yes that sounds fine to me.",
+    )
+    .unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        11_000,
+        "Mara can you send the deck",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), None);
+    // Nor a mention.
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m2",
+        20_000,
+        "Sounds fine to me as well.",
+    )
+    .unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a2",
+        21_000,
+        "Mara, the projector is booked.",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), None);
+    // Asked while quiet: the card shows, and their answer clears it once
+    // the cue engine sees their line.
+    let (mut e, session) = start(true, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        10_000,
+        "Mara can you send the deck",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        12_000,
+        "Yes, I will send it after this.",
+    )
+    .unwrap();
+    assert_eq!(
+        kind(&e),
+        Some(ASKED),
+        "still on screen while the line is held"
+    );
+    e.advance(ECHO_HOLD_MS + 100);
+    assert_eq!(kind(&e), None, "answered");
+}
+
+#[test]
+fn mentioned_you_is_only_for_a_statement_put_to_the_listener() {
+    for line in [
+        "Mara, the supplier is busy with other work.",
+        "Mara I am still chasing the figures",
+        "I'll send you the deck later Mara",
+    ] {
+        let e = spoken(&[line], true);
+        assert_eq!(kind(&e), Some(MENTIONED), "{line}");
+    }
+    for line in [
+        "Mara did that last week",
+        "As Mara said, the hall is booked from ten",
+        "Thanks to Mara the posters are done",
+        "Great job Mara",
+        "Mara, great work on the deck",
+        "Thank you Mara.",
+        "Say Mara books the hall, then what?",
+        "The slides are Mara's",
+    ] {
+        let e = spoken(&[line], true);
+        assert_ne!(kind(&e), Some(MENTIONED), "{line}");
+    }
+}
+
+/// The call's line `id`, said from `at_ms` to `end_ms`, reaching the engine
+/// at `arrives_ms`.
+fn call_line(
+    e: &mut Engine,
+    session: u64,
+    id: &str,
+    (at_ms, end_ms, arrives_ms): (u64, u64, u64),
+    text: &str,
+) {
+    let now = e.state.elapsed_ms;
+    e.advance(arrives_ms.saturating_sub(now));
+    e.ingest_from(
+        session,
+        LineOrigin::Application,
+        Segment {
+            end_ms: Some(end_ms),
+            id: id.into(),
+            at_ms,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: text.into(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_answer_already_under_way_keeps_the_card_off() {
+    // The question ends at 12.0 s and its final line arrives at 13.5 s; the
+    // listener's microphone began a turn at 12.4 s and is still forming.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    assert!(!e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "Yes I can".into(), None))
+    ));
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 13_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), None, "answer under way");
+
+    // A microphone turn that began before the question ended is more likely
+    // its echo: the card shows.
+    let (mut e, session) = start(true, false);
+    e.advance(11_000);
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((10_200, "Mara can you".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 12_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+
+    // One that the call is forming a turn beside is too.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    e.forming_from(
+        session,
+        LineOrigin::Application,
+        Some((12_300, "And another thing".into(), None)),
+    );
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "And another thing here".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 13_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+
+    // A stale microphone turn (no update for over two seconds) does not count.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "Yes".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 15_000),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+// ---------------------------------------------------------------------------
+// Shapes from the blind-judged re-count (December 2026). Every line is
+// invented; only the shape of the judged moment is kept.
+// ---------------------------------------------------------------------------
+
+const A1: &str = "Um, Mara, it would be great if you asked Dana for a quote to get the van in before she leaves. I know we can do that. Yeah. Um,";
+const A2: &str = "Mara, you can share your list of suppliers here. We'll sort the stall plan after, but also as a backup for the fair.";
+const A3: &str =
+    "… then I'd like you to check the hall with me. Anyway, Mara, you you brought the keys.";
+const A4: &str = "You know, Mara, that kind of stall we saw at the fair, just that we're, you know, keeping the budget on the posters, don't you think she wants the bigger banner, is that a";
+const A5: &str = "Oh, yeah. So, sort the tables. I had this plan for the hall. So, Mara, what we'll want to do is the posters.";
+const A6: &str = "Yeah. I think this is ready, we could start at ten, but I'm passing it to Mara and Dana, you could take this banner. How far along are we on the posters?";
+
+#[test]
+fn tasks_put_to_the_listener_in_the_judged_shapes_are_asked() {
+    // A1 indirect request, A2 "you can", A3 a request to "you" earlier in a
+    // line that then turns to the listener by name, A4 "you know" before the
+    // name and a "don't you" later, A5 "what we'll want to do", A6 the
+    // listener and another person named mid-sentence, then "you could".
+    for line in [A1, A2, A3, A4, A5, A6] {
+        let e = spoken(&[line], false);
+        assert_eq!(kind(&e), Some(ASKED), "{line}");
+    }
+}
+
+#[test]
+fn a_backchannel_just_before_is_not_the_listener_talking() {
+    // A2's moment: the listener said "yeah" 0.3 s before the question.
+    let (mut e, session) = start(true, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        9_700,
+        "Yeah.",
+    )
+    .unwrap();
+    say(&mut e, session, LineOrigin::Application, "a1", 10_000, A2).unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    // A real turn just before still holds the card back.
+    let (mut e, session) = start(true, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        9_700,
+        "Yes I can look at that later.",
+    )
+    .unwrap();
+    say(&mut e, session, LineOrigin::Application, "a1", 10_000, A2).unwrap();
+    assert_eq!(kind(&e), None);
+    // A one-word turn in progress is not an answer under way either.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "Yeah".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 13_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn thanks_or_a_bare_question_word_beside_the_name_is_not_asked() {
+    for line in [
+        "Yeah. Yeah, okay, cool. Thanks again for what, Mara? Yes.",
+        "Well, yeah. I don't know. I saw the bill and I'm like, 'what the …?' Dana, what now, Mara?",
+    ] {
+        let e = spoken(&[line], false);
+        assert_ne!(kind(&e), Some(ASKED), "{line}");
+    }
+}
+
+#[test]
+fn shapes_left_to_other_rules_stay_quiet() {
+    // A7 and A8 put a task to someone else with the listener as its object;
+    // A9 names the listener between commas mid-sentence, the same shape as
+    // an appositive ("the new lead, Mara, who starts Monday"). Not covered.
+    for line in [
+        "So, about that, Dana. I tried it for a week. So, follow up with Mara to get it set up on the projector.",
+        "I need a plan so that we can get this Mara to have our banner on Saturday's stall.",
+        "But that's the part I think the printer would be the one place Dana needs to check, Mara, to make sure it's sorted at the hall,",
+    ] {
+        let e = spoken(&[line], false);
+        assert_ne!(kind(&e), Some(ASKED), "{line}");
+    }
 }

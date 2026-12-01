@@ -22,7 +22,7 @@ async function openNotebook(page: Page) {
   await page.waitForFunction(() => !!window.liveTest);
 }
 
-test('Mentioned you is on by default, says what it does, and turns off', async ({
+test('Mentioned you is off by default, says it is experimental, and turns on', async ({
   page,
 }) => {
   await openNotebook(page);
@@ -34,9 +34,9 @@ test('Mentioned you is on by default, says what it does, and turns off', async (
 
   const setting = page.getByRole('region', { name: 'Mentioned you' });
   const toggle = setting.getByRole('switch', { name: 'Mentioned you' });
-  await expect(toggle).toBeChecked();
+  await expect(toggle).not.toBeChecked();
   await expect(toggle).toHaveAccessibleDescription(
-    'Shows the line when someone names you, at most once every 3 minutes. Add your name above to use it.',
+    'Experimental, and often noisy: shows the line when someone says something to you by name, at most once every 3 minutes. Questions put to you by name show either way. Add your name above to use it.',
   );
 
   await page.getByLabel('Name', { exact: true }).fill('Robin Vale');
@@ -45,9 +45,9 @@ test('Mentioned you is on by default, says what it does, and turns off', async (
 
   await toggle.focus();
   await page.keyboard.press('Space');
-  await expect(toggle).not.toBeChecked();
-  await page.keyboard.press('Space');
   await expect(toggle).toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(toggle).not.toBeChecked();
 });
 
 const line = (

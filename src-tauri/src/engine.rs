@@ -31,6 +31,19 @@ const MENTION_MS: u64 = 10_000;
 /// At most one "Mentioned you" cue in this long, so a meeting about the
 /// listener does not fill the companion with their name.
 const MENTION_GAP_MS: u64 = 180_000;
+/// With both sources, a question or mention put to the listener raises no
+/// card when their own line ended less than this before it began: they are
+/// already talking, and a card would land mid-sentence.
+const LISTENER_NEAR_MS: u64 = 3_000;
+/// The listener's own line counts as them talking only with at least this
+/// many words: "yeah" or "mm-hmm" while someone else speaks is not a turn.
+const LISTENER_TURN_WORDS: usize = 3;
+/// A microphone turn in progress counts as the listener answering only if
+/// its stream updated within this.
+const FORMING_FRESH_MS: u64 = 2_000;
+/// A microphone turn in progress that began within this of a turn the call
+/// is also forming is more likely the call heard through the speakers.
+const FORMING_PAIR_MS: u64 = 1_500;
 /// A question type shown within this window is not asked again.
 const REPEAT_MS: u64 = 120_000;
 const MAX_NOTE_CHARS: usize = 20_000;
@@ -884,6 +897,10 @@ pub struct Engine {
     transcript_peek_cue_id: Option<String>,
     /// The turn in progress for each source, by `LineOrigin`.
     forming: [Option<Forming>; 2],
+    /// When the call's latest turn in progress began, kept after its final
+    /// line replaces it: a microphone turn starting then is more likely the
+    /// call heard through the speakers than the listener answering.
+    call_forming_at: Option<u64>,
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
@@ -1004,6 +1021,7 @@ impl Engine {
             transcript_peek_open: false,
             transcript_peek_cue_id: None,
             forming: [None, None],
+            call_forming_at: None,
         }
     }
 
@@ -1188,6 +1206,11 @@ impl Engine {
                 speaker_id,
                 updated_ms: now,
             });
+        if origin == LineOrigin::Application {
+            if let Some(call) = &self.forming[origin as usize] {
+                self.call_forming_at = Some(call.at_ms);
+            }
+        }
         if !self.transcript_peek_open {
             return false;
         }
@@ -1413,6 +1436,7 @@ impl Engine {
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.forming = [None, None];
+        self.call_forming_at = None;
         self.unconfirmed.clear();
         self.state.speaker_names.clear();
         self.speaker_suggestions = Default::default();
@@ -2102,6 +2126,27 @@ impl Engine {
 
     /// What a line does once the cue engine sees it: cues, answers, requests.
     fn react(&mut self, segment: Segment, now: u64) {
+        // The listener speaking after a card put to them by name was raised
+        // has answered or taken it up: an unread "Asked you" or "Mentioned
+        // you" card goes, with no pause after it.
+        if segment.speaker == YOU {
+            let raised_at = self
+                .state
+                .cue
+                .as_ref()
+                .filter(|cue| !cue.held && (cue.kind == ASKED || cue.kind == MENTIONED))
+                .and_then(|cue| {
+                    self.state
+                        .transcript
+                        .iter()
+                        .find(|line| line.id == cue.source_id)
+                        .map(|line| line.at_ms)
+                });
+            if raised_at.is_some_and(|at| segment.at_ms >= at) {
+                self.state.cue = None;
+                self.evaluated_cue = None;
+            }
+        }
         // Any mention counts as the conversation touching a focus line, even
         // one put to someone else or taken back: it was raised.
         if let Some(touched) = self
@@ -2574,7 +2619,30 @@ impl Engine {
         else {
             return false;
         };
-        if !self.state.cue.as_ref().is_some_and(|cue| cue.held) && now - segment.at_ms < CUE_MS {
+        let name = self.state.user_name.clone().unwrap_or_default();
+        // A greeting, small talk, a check that they are there or can hear,
+        // or the name in an example or quoted speech asks nothing of them.
+        if addressed::small_talk(&name, &asked)
+            || addressed::imagined(&name, &evidence)
+            || addressed::empty_ask(&name, &asked)
+        {
+            return false;
+        }
+        // Already talking, or already answering: the question reached them;
+        // no card mid-sentence.
+        if self.listener_spoke_near(&segment.id, segment.at_ms)
+            || self.listener_began_answering(segment)
+        {
+            return true;
+        }
+        // An opened "Mentioned you" card does not keep a question off the
+        // screen; any other opened card does.
+        let held = self
+            .state
+            .cue
+            .as_ref()
+            .is_some_and(|cue| cue.held && cue.kind != MENTIONED);
+        if !held && now - segment.at_ms < CUE_MS {
             // Only displayed questions suppress model duplicates. A joined
             // question was read from both lines, so either citation counts.
             if let Some(id) = carried_id {
@@ -2654,6 +2722,48 @@ impl Engine {
             })
     }
 
+    /// With both sources: whether the listener's own line (a "You" line other
+    /// than `id`, of at least `LISTENER_TURN_WORDS` words, so not a
+    /// backchannel) ended less than `LISTENER_NEAR_MS` before `at_ms`, or after.
+    /// Microphone lines still on hold count: they are in the transcript, and
+    /// copies of the call are removed from it once recognized.
+    fn listener_spoke_near(&self, id: &str, at_ms: u64) -> bool {
+        self.sources().is_some_and(SessionSources::both_sources)
+            && self.state.transcript.iter().rev().take(32).any(|line| {
+                line.speaker == YOU
+                    && line.id != id
+                    && line.text.split_whitespace().count() >= LISTENER_TURN_WORDS
+                    && line
+                        .end_ms
+                        .unwrap_or(line.at_ms)
+                        .saturating_add(LISTENER_NEAR_MS)
+                        >= at_ms
+            })
+    }
+
+    /// With both sources: the listener's microphone has a turn in progress,
+    /// updated just now, that began after `segment` ended: their answer has
+    /// started before the question's final line reached the engine. Only the
+    /// turn's timing is read, never its words. A turn the call began at the
+    /// same moment makes it more likely an echo, and then it does not count;
+    /// a line without an end time is not checked.
+    fn listener_began_answering(&self, segment: &Segment) -> bool {
+        let Some(ended) = segment.end_ms else {
+            return false;
+        };
+        let Some(mic) = self.forming[LineOrigin::Microphone as usize].as_ref() else {
+            return false;
+        };
+        let call_too = self
+            .call_forming_at
+            .is_some_and(|call| call.abs_diff(mic.at_ms) <= FORMING_PAIR_MS);
+        self.sources().is_some_and(SessionSources::both_sources)
+            && mic.updated_ms.saturating_add(FORMING_FRESH_MS) >= self.state.elapsed_ms
+            && mic.at_ms.saturating_add(250) >= ended
+            && mic.text.split_whitespace().count() >= LISTENER_TURN_WORDS
+            && !call_too
+    }
+
     /// Turns "Mentioned you" cues on or off for this engine's sessions.
     pub fn set_mention_cues(&mut self, on: bool) {
         self.state.mention_cues = on;
@@ -2677,7 +2787,8 @@ impl Engine {
             || self
                 .last_mention_ms
                 .is_some_and(|last| now < last.saturating_add(MENTION_GAP_MS))
-            || !addressed::mentions(name, text)
+            || !addressed::told(name, text)
+            || self.listener_spoke_near(id, at_ms)
         {
             return;
         }

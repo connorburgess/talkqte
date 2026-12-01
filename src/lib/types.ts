@@ -115,7 +115,7 @@ export interface CueSnapshot {
   companionPosition: 'bottomRight' | 'topCenter' | 'topLeft' | 'topRight';
   questionSize: 'standard' | 'large';
   sensitivity: 'balanced' | 'quiet' | 'focused';
-  /** Whether "Mentioned you" cues show (Settings; on unless turned off). */
+  /** Whether "Mentioned you" cues show (Settings; experimental, off unless turned on). */
   mentionCues?: boolean;
   /** Present while a model connection may send conversation lines off the
    * device: `sending` while a request is on its way. */
