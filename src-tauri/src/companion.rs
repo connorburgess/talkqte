@@ -494,16 +494,14 @@ pub fn refresh(app: &tauri::AppHandle) {
         };
         if result.is_ok() {
             placement.applied = Some((mode, layout));
-            if mode == Mode::TranscriptPeek {
-                if let Some(frame) = layout {
-                    let eff_scale = if scale.is_finite() && scale > 0.0 {
-                        scale
-                    } else {
-                        1.0
-                    };
-                    let effective = (f64::from(frame.height) / eff_scale).round();
-                    let _ = window.emit("companion:transcript_height", effective);
-                }
+            if let (Mode::TranscriptPeek, Some(frame)) = (mode, layout) {
+                let eff_scale = if scale.is_finite() && scale > 0.0 {
+                    scale
+                } else {
+                    1.0
+                };
+                let effective = (f64::from(frame.height) / eff_scale).round();
+                let _ = window.emit("companion:transcript_height", effective);
             }
         }
     });
@@ -1120,10 +1118,8 @@ mod tests {
         };
         let mut placement = Placement {
             applied: Some((Mode::Question, Some(frame))),
-            dragged: None,
-            drag_saves: 0,
             expected: Some(((1160, 640), start)),
-            leaving: None,
+            ..Placement::default()
         };
         // A resize moves the corner first; then the move lands. Neither is a drag.
         assert!(!placement.note_move((1160, 904), start));
