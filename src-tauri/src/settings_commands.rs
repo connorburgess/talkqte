@@ -34,6 +34,7 @@ pub(crate) fn apply(runtime: &mut crate::Runtime, settings: &Settings) {
     engine.set_companion_position(settings.companion_position);
     engine.set_sensitivity(settings.sensitivity);
     engine.set_mention_cues(settings.mention_cues);
+    engine.set_record_audio(settings.record_audio);
     engine.set_overlay(settings.overlay_enabled);
     if engine.set_user_name(settings.user_name.clone()).is_err() {
         let _ = engine.set_user_name(None);

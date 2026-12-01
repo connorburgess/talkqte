@@ -323,6 +323,10 @@ fn cloud_feed<A: Access>(
         },
         source_sink(runtime, control),
     )
+    .with_recording(
+        crate::audio_recording::tee_for(session),
+        crate::audio_recording::Track::Call,
+    )
     .stop_sending_when(move || {
         keep.with(|runtime| {
             crate::transcription::cloud::withdrawal(runtime.engine.audio_withdrawal(session))

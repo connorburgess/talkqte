@@ -281,6 +281,9 @@ pub struct CloudFeed {
     on_failure: Option<Box<dyn FnMut(SttFailure) + Send>>,
     on_dropped: Option<Box<dyn FnMut() + Send>>,
     on_forming: Option<FormingSink>,
+    /// The session's local audio recording, when the person turned it on:
+    /// every chunk is handed to it first, whatever the stream does.
+    recording: Option<(crate::audio_recording::Tee, crate::audio_recording::Track)>,
     keep: Option<Box<dyn FnMut() -> Option<SttFailure> + Send>>,
     /// Audio dropped for a full queue within the current window of
     /// `DROP_WINDOW_MS`: (window start on the session clock, ms dropped).
@@ -328,6 +331,7 @@ impl CloudFeed {
             on_failure: None,
             on_dropped: None,
             on_forming: None,
+            recording: None,
             keep: None,
             drops: (0, 0),
             connected: false,
@@ -385,6 +389,18 @@ impl CloudFeed {
         self
     }
 
+    /// Hands every chunk to the session's local audio recording as `track`,
+    /// before anything else and without waiting. Nothing about the
+    /// recording reaches the stream or the provider.
+    pub fn with_recording(
+        mut self,
+        tee: Option<crate::audio_recording::Tee>,
+        track: crate::audio_recording::Track,
+    ) -> Self {
+        self.recording = tee.map(|tee| (tee, track));
+        self
+    }
+
     pub fn on_dropped(mut self, notify: impl FnMut() + Send + 'static) -> Self {
         self.on_dropped = Some(Box::new(notify));
         self
@@ -409,6 +425,9 @@ impl CloudFeed {
     /// Audio captured from `start_ms` to `end_ms` on the session clock.
     /// Nothing captured before the approval is sent, whenever it arrives.
     pub fn push(&mut self, start_ms: u64, end_ms: u64, samples: &[f32]) -> Result<(), SttFailure> {
+        if let Some((tee, track)) = &self.recording {
+            tee.send(*track, start_ms, samples);
+        }
         if let Some(failure) = self.failure {
             return Err(failure);
         }

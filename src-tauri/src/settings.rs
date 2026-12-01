@@ -115,6 +115,9 @@ pub struct Settings {
     /// saved `true` could not be told from a choice. An earlier choice to
     /// turn it off stays off.
     pub mention_cues: bool,
+    /// Keep a local audio recording of each live session, on this Mac only.
+    /// Off unless the person turns it on; read when a session starts.
+    pub record_audio: bool,
     /// Where the person last dragged the companion, as the window's top-left
     /// corner in physical pixels; `None` follows `companion_position`. The
     /// window is pulled back onto the display when it is restored.
@@ -172,6 +175,7 @@ impl Default for Settings {
             auto_prior_context: true,
             meet_speaker_names: false,
             mention_cues: false,
+            record_audio: false,
             companion_dragged: None,
         }
     }
@@ -311,6 +315,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
         meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
         mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
+        record_audio: field(&object, "recordAudio", defaults.record_audio),
         companion_dragged: companion_dragged(object.get("companionDragged")),
     }
 }
@@ -331,6 +336,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
         "sensitivity": settings.sensitivity,
         "mentionCuesOn": settings.mention_cues,
+        "recordAudio": settings.record_audio,
         "floatingWindow": settings.overlay_enabled,
         "panels": settings.panels,
         "userName": settings.user_name,
@@ -658,6 +664,7 @@ mod tests {
             auto_prior_context: false,
             meet_speaker_names: true,
             mention_cues: true,
+            record_audio: true,
             companion_dragged: Some((1_180, 640)),
         }
     }
@@ -750,6 +757,7 @@ mod tests {
                 "notesModelOverride",
                 "panels",
                 "questionSize",
+                "recordAudio",
                 "sensitivity",
                 "transcriptionLanguage",
                 "transcriptionProvider",
@@ -1011,6 +1019,18 @@ mod tests {
         };
         assert!(parse(&render(&on)).meet_speaker_names);
         assert!(!parse(br#"{"version": 1, "meetSpeakerNames": "yes"}"#).meet_speaker_names);
+    }
+
+    #[test]
+    fn audio_recording_defaults_off_and_parses_safely() {
+        assert!(!Settings::default().record_audio);
+        assert!(!parse(br#"{"version": 1}"#).record_audio);
+        let on = Settings {
+            record_audio: true,
+            ..Default::default()
+        };
+        assert!(parse(&render(&on)).record_audio);
+        assert!(!parse(br#"{"version": 1, "recordAudio": "yes"}"#).record_audio);
     }
 
     #[test]

@@ -529,6 +529,13 @@ pub struct Snapshot {
     /// Whether "Mentioned you" cues show: the person's choice in Settings,
     /// on unless they turn it off. Off on an engine no setting has reached.
     pub mention_cues: bool,
+    /// The person's setting: keep a local audio recording of each live
+    /// session, on this Mac only. Off unless they turn it on.
+    pub record_audio: bool,
+    /// This session's local audio recording, while it records or after it
+    /// stopped. Absent when the session is not recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording: Option<RecordingState>,
     /// True for a live session fed by transcription.
     pub live: bool,
     /// True when the live session was started automatically when a call began.
@@ -589,6 +596,18 @@ struct ShownCue {
 
 /// The most cues one session's record keeps.
 const MAX_SHOWN_CUES: usize = 1_000;
+
+/// A live session's local audio recording, for the notebook and the dock.
+/// Says only whether it records and why it stopped: never where or what.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingState {
+    /// Audio is being written now.
+    pub on: bool,
+    /// Why recording stopped before the session did, as a fixed sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+}
 
 /// Where a live session's audio is transcribed, when that is not this device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -715,6 +734,9 @@ pub struct CueSnapshot {
     pub revision: u64,
     pub status: Status,
     pub live: bool,
+    /// The session's audio is being recorded on this Mac: the dock says so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recording: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub auto_started: bool,
     pub cues_paused: bool,
@@ -960,6 +982,8 @@ impl Engine {
                 companion_position: CompanionPosition::BottomRight,
                 question_size: QuestionSize::Standard,
                 mention_cues: false,
+                record_audio: false,
+                recording: None,
                 live: script.segments.is_empty() && script.duration_ms == u64::MAX,
                 auto_started: false,
                 cues_paused: false,
@@ -1298,6 +1322,13 @@ impl Engine {
             model_provider: self.model_provider(),
             model_lab: self.is_lab_evaluator(),
             transcription: self.state.transcription.clone(),
+            recording: self.state.live
+                && self.state.status == Status::Running
+                && self
+                    .state
+                    .recording
+                    .as_ref()
+                    .is_some_and(|recording| recording.on),
         }
     }
 
@@ -1432,6 +1463,7 @@ impl Engine {
         self.dismissed_sources.clear();
         self.lines_heard = 0;
         self.ended_automatically = None;
+        self.state.recording = None;
         self.resumed = None;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
@@ -2768,6 +2800,21 @@ impl Engine {
     pub fn set_mention_cues(&mut self, on: bool) {
         self.state.mention_cues = on;
         self.changed();
+    }
+
+    /// The person's local audio recording setting. It applies from the next
+    /// session that starts.
+    pub fn set_record_audio(&mut self, on: bool) {
+        self.state.record_audio = on;
+        self.changed();
+    }
+
+    /// This session's local audio recording state, as the recorder reports it.
+    pub fn set_recording(&mut self, recording: Option<RecordingState>) {
+        if self.state.recording != recording {
+            self.state.recording = recording;
+            self.changed();
+        }
     }
 
     /// A short "Mentioned you" cue when a line names the listener without

@@ -89,6 +89,7 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-set-user-name",
         // Turning "Mentioned you" cues on or off is a notebook setting.
         "allow-set-mention-cues",
+        "allow-set-record-audio",
         "allow-set-focus",
         "allow-set-session-mode",
         "allow-start-microphone",
