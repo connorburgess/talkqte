@@ -73,3 +73,7 @@ Nothing is ticked or imported automatically. Tick up to 20 file notes, then **Im
 An undated file is reference material with an unknown source date, never recent-meeting evidence. Stored known dates, insertion order, revision comparison and exact processing review remain unchanged. The explicit selected-prior v2 lab wire uses `date: null` only for unknown file dates and retains `freshness: not_verified`; v1 and other providers remain date-strict. Import time is never substituted. Fresh-only provider requests do not gain access to prior notes from this change. Import/select and processing approval are still separate actions.
 
 Next acceptance: native macOS/Windows picker selection, cancel/reopen, mixed readable/unreadable fictional files and keyboard/VoiceOver review. Browser fixtures and Rust file tests do not establish the native picker or accessibility behavior. No real notes or provider calls are needed for those checks.
+
+## Importing reference notes in brief
+
+**Prior context → Add notes from files** supports a reviewed batch of up to 20 Markdown, text or TalkQTE JSON files (1 MB each, 4 MB total). Readable notes remain reviewable when another file fails. Undated file references can stay **Unknown date**; source dates are optional and never replaced by import time. Nothing is selected, imported or approved for provider processing automatically. See [file formats and limits](note-file-formats.md#multiple-files-and-review). Native multi-file picker/accessibility acceptance remains separate from browser fixtures.

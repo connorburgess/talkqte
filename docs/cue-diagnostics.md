@@ -75,3 +75,7 @@ The current report guard remains unchanged. The UI renders a separate allowliste
 session summary; neither this summary nor the usage guard establishes live model
 quality. Consented exact-session native acceptance is still needed. Investigate the actual route and safe
 counts before changing policy, scope, settings or provider behavior.
+
+## In brief
+
+**Local diagnostics.** Review settings, fixed error codes and applicable cue-request counts without meeting text. No saved cues does not prove model quiet; newly kept meetings retain content-free session outcome counts in native metadata; older meetings remain unknown. Diagnostics and saved meeting details explain those outcomes separately from process-global usage. [Investigating missing cues](cue-diagnostics.md).
