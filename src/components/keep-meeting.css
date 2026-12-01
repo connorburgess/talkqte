@@ -30,7 +30,7 @@
 }
 .keep-meeting label {
   display: block;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 1.4;
   color: var(--ink);
@@ -48,7 +48,7 @@
 }
 .keep-meeting p {
   margin-top: var(--space-4);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--muted);
 }
@@ -59,7 +59,7 @@
   border: 1px solid var(--danger);
   border-radius: var(--radius-control);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 @media (prefers-reduced-motion: reduce) {

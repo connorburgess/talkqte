@@ -150,7 +150,7 @@
   margin-bottom: 8px;
   padding-right: 32px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   line-height: 1.35;
   letter-spacing: 0.06em;
@@ -205,7 +205,7 @@
   letter-spacing: inherit;
 }
 .question-large.cue-card .cue-line {
-  font-size: 28px;
+  font-size: var(--text-h1);
 }
 /* A long cue steps down in size so it is never cut off by the card. */
 .cue-card.cue-long .cue-line {
@@ -274,7 +274,7 @@
 .cue-card .cue-stays {
   flex: 1;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   letter-spacing: 0.04em;
 }
 /* The word sits over the end of the line: shown when held, and when the
@@ -287,7 +287,7 @@
   padding-left: 10px;
   background: var(--cue-bg);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -309,7 +309,7 @@
 
 /* Where it came from: always in view, never behind a click. */
 .cue-card .cue-source {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.45;
   color: var(--cue-soft);
   overflow-wrap: anywhere;
@@ -377,7 +377,7 @@
 .cue-card .cue-source-label {
   display: block;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -401,7 +401,7 @@
 }
 .cue-card .cue-source-note {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
   color: var(--cue-soft);
 }
@@ -412,16 +412,16 @@
 .cue-card .question-warning {
   display: block;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: 500;
   color: var(--danger);
 }
 .question-large.cue-card .cue-source {
-  font-size: 16px;
+  font-size: var(--text-body);
 }
 .question-large.cue-card .cue-source-label,
 .question-large.cue-card .question-warning {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 /* A light corner control: the cue is the focus, not the way out. */
 .cue-card .dismiss-question {
@@ -663,10 +663,10 @@
   font-weight: 600;
 }
 .floating-surface .cue-card.cue-long .cue-line {
-  font-size: 16px;
+  font-size: var(--text-body);
 }
 .floating-surface .cue-card.cue-longer .cue-line {
-  font-size: 15px;
+  font-size: var(--text-md);
 }
 .floating-surface .question-large.cue-card .cue-line {
   font-size: 21px;
@@ -676,7 +676,7 @@
   font-size: 19px;
 }
 .floating-surface .question-large.cue-card.cue-longer .cue-line {
-  font-size: 18px;
+  font-size: var(--text-h3);
 }
 /* Below 18.66 px bold is not large text, so waiting words keep 4.6:1. */
 .floating-surface .question-standard.cue-card .cue-word,
@@ -690,7 +690,7 @@
   font-size: 10px;
 }
 .floating-surface .cue-card .cue-source {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.42;
 }
 .floating-surface .cue-card .cue-source-label,
@@ -706,11 +706,11 @@
   font-weight: 500;
 }
 .floating-surface .question-large.cue-card .cue-source {
-  font-size: 15px;
+  font-size: var(--text-md);
 }
 .floating-surface .question-large.cue-card .cue-source-label,
 .floating-surface .question-large.cue-card .question-warning {
-  font-size: 11px;
+  font-size: var(--text-micro);
 }
 .floating-surface .cue-card .cue-quote {
   margin-top: 3px;
