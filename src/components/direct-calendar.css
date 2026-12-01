@@ -324,11 +324,23 @@
 }
 
 .dc-account-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin: 0;
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* The quiet refresh beside "Synced 13:25": syncing is automatic. */
+.dc-sync-icon {
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border-radius: var(--radius-control);
+  color: var(--muted);
 }
 
 .dc-account-actions {

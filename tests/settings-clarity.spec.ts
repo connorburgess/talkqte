@@ -95,15 +95,18 @@ for (const [size, width, height] of [
       await noHorizontalOverflow(page);
     });
 
-    test('connected calendar cards say read-only plainly and keep requested scopes one step away', async ({
+    test('connected calendars say read-only once, at the top, and keep requested scopes one step away', async ({
       page,
     }) => {
       await openDirectCalendar(page);
       await openSection(page, 'Capture & prompts');
+      const section = page.getByRole('region', { name: 'Connected calendars' });
+      await expect(
+        section.getByText('Read-only schedule metadata only.'),
+      ).toHaveCount(1);
       const google = page.locator('[data-direct-provider="google"]');
-      await expect(google).toContainText(
-        'Read-only. Never reads attendees or descriptions, and never changes your calendar.',
-      );
+      // The privacy line is not repeated on each provider card.
+      await expect(google.locator('.dc-provider-scope')).toHaveCount(0);
       await expect(google.getByText(/openid, email/)).toBeHidden();
       const summary = google.getByText('Permissions requested', {
         exact: true,

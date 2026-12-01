@@ -261,7 +261,8 @@ impl Host {
                 operation: None,
                 access: None,
                 copies: BTreeMap::new(),
-                auto_sync: false,
+                // Connected calendars just sync: on at launch, due at once.
+                auto_sync: true,
                 next_due: 0,
             })
             .collect();
@@ -485,7 +486,8 @@ impl Host {
             operation: None,
             access: Some(tokens),
             copies: BTreeMap::new(),
-            auto_sync: false,
+            // A new connection syncs at once, then on the interval.
+            auto_sync: true,
             next_due: 0,
         };
         if let Some(i) = existing {
@@ -536,6 +538,8 @@ impl Host {
         a.copies.retain(|id, _| ids.contains(id));
         a.status = AccountState::Stale;
         a.issue = None;
+        // A changed selection is fetched at once.
+        a.next_due = 0;
         // A failed selection write is fail-closed for this launch; no access is widened.
         s.touch()?;
         if self.disk.save(&disk_of(&s)).is_err() {

@@ -17,7 +17,7 @@ import './direct-calendar.css';
 
 function formatSyncTime(epochMs: number | null): string {
   if (epochMs == null) return 'Not synced yet';
-  return `Last synced ${formatClockTime(epochMs)}`;
+  return `Synced ${formatClockTime(epochMs)}`;
 }
 
 /** Moves to the Apple Calendar option in the "Calendar & call prompts"
@@ -56,12 +56,10 @@ export function DirectCalendarSettings({
   busyAccountIds,
   actionError,
   connectFailure = null,
-  selectionSavedAccountId,
   onConnect,
   onCancelConnect,
   onSelectCalendars,
   onSyncAccount,
-  onSetAutoSync,
   onDisconnectAccount,
 }: {
   status: DirectCalendarStatus;
@@ -70,12 +68,10 @@ export function DirectCalendarSettings({
   actionError: string;
   /** The last sign-in that failed, shown on that provider's card. */
   connectFailure?: { provider: DirectCalendarProvider; message: string } | null;
-  selectionSavedAccountId: string | null;
   onConnect: (provider: DirectCalendarProvider) => void;
   onCancelConnect: () => void;
   onSelectCalendars: (accountId: string, calendarIds: string[]) => void;
   onSyncAccount: (accountId: string) => void;
-  onSetAutoSync: (accountId: string, enabled: boolean) => void;
   onDisconnectAccount: (accountId: string) => void;
 }) {
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(
@@ -128,7 +124,7 @@ export function DirectCalendarSettings({
             Sign in to {connectableProvidersPhrase(providers)} in your browser
             with read-only access. Add up to {status.limits.maxAccounts} work or
             personal accounts and choose which calendars appear on Notebook
-            Home.
+            Home. TalkQTE keeps them up to date by itself.
           </p>
         ) : notMacos(platform) ? (
           <p className="dc-copy dc-unavailable-line" role="note">
@@ -240,10 +236,6 @@ export function DirectCalendarSettings({
                     </div>
                     <span className={chip.cls}>{chip.label}</span>
                   </div>
-                  <p className="dc-provider-scope">
-                    Read-only. Never reads attendees or descriptions, and never
-                    changes your calendar.
-                  </p>
                   <details className="settings-more dc-provider-permissions">
                     <summary>Permissions requested</summary>
                     <p>{directProviderScopeSummary(provider)}</p>
@@ -311,10 +303,6 @@ export function DirectCalendarSettings({
         >
           <div className="dc-accounts-head">
             <h3>Connected accounts</h3>
-            <span className="dc-accounts-meta">
-              {status.accounts.length} of {status.limits.maxAccounts} accounts ·
-              up to {status.limits.maxSelectedCalendars} calendars per account
-            </span>
           </div>
 
           <div className="dc-account-list">
@@ -355,11 +343,32 @@ export function DirectCalendarSettings({
                         <span className={chipClass}>{stateMeta.label}</span>
                       </div>
                       <p className="dc-account-sub">
-                        {formatSyncTime(account.lastSyncedAt)} · {selectedCount}{' '}
-                        of {account.calendars.length} calendars selected (max{' '}
-                        {status.limits.maxSelectedCalendars})
-                        {account.nextSyncAt != null &&
-                          ` · ${account.autoSyncEnabled ? 'Next sync' : 'Next allowed sync'} ${formatClockTime(account.nextSyncAt)}`}
+                        <span>
+                          {account.state === 'syncing'
+                            ? 'Syncing…'
+                            : formatSyncTime(account.lastSyncedAt)}
+                        </span>
+                        {account.state !== 'reconnectRequired' &&
+                          account.state !== 'disconnectFailed' && (
+                            <button
+                              type="button"
+                              className="icon-button dc-sync-icon"
+                              aria-label={`Sync ${account.label} now`}
+                              title="Sync now"
+                              disabled={accountBusy}
+                              onClick={() => onSyncAccount(account.id)}
+                            >
+                              <RefreshCw
+                                size={13}
+                                aria-hidden="true"
+                                className={
+                                  account.state === 'syncing'
+                                    ? 'is-spinning'
+                                    : undefined
+                                }
+                              />
+                            </button>
+                          )}
                       </p>
                     </div>
 
@@ -384,27 +393,7 @@ export function DirectCalendarSettings({
                         >
                           Retry disconnect
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          disabled={accountBusy || selectedCount === 0}
-                          onClick={() => onSyncAccount(account.id)}
-                        >
-                          <RefreshCw
-                            size={13}
-                            aria-hidden="true"
-                            className={
-                              account.state === 'syncing'
-                                ? 'is-spinning'
-                                : undefined
-                            }
-                          />
-                          {account.state === 'syncing'
-                            ? 'Syncing…'
-                            : 'Sync now'}
-                        </button>
-                      )}
+                      ) : null}
 
                       {account.state !== 'disconnectFailed' &&
                         !confirmingDisconnect && (
@@ -507,43 +496,10 @@ export function DirectCalendarSettings({
                     </div>
                   )}
 
-                  <div className="dc-autosync-row">
-                    <label className="dc-autosync-label">
-                      <input
-                        type="checkbox"
-                        checked={account.autoSyncEnabled}
-                        disabled={
-                          accountBusy ||
-                          account.state === 'reconnectRequired' ||
-                          account.state === 'disconnectFailed' ||
-                          selectedCount === 0
-                        }
-                        onChange={(event) =>
-                          onSetAutoSync(account.id, event.target.checked)
-                        }
-                      />
-                      <span>
-                        Keep calendar synced automatically (every 5 min while
-                        open)
-                      </span>
-                    </label>
-                    <p className="dc-cal-hint">
-                      {account.autoSyncEnabled
-                        ? account.nextSyncAt != null
-                          ? `Auto-sync on · next check at ${formatClockTime(account.nextSyncAt)}. Resets to off on app restart; never starts capture or AI processing.`
-                          : 'Auto-sync on (every 5 minutes while TalkQTE is open). Resets to off on app restart; never starts capture or AI processing.'
-                        : 'Off by default, and turns off again when TalkQTE restarts. Your selected calendars are kept.'}
-                    </p>
-                  </div>
-
                   {account.calendars.length > 0 && (
                     <fieldset className="dc-cal-fieldset">
                       <div className="dc-cal-legend-row">
-                        <legend>Selected calendars</legend>
-                        <span className="dc-cal-cap">
-                          {selectedCount} of{' '}
-                          {status.limits.maxSelectedCalendars} selected
-                        </span>
+                        <legend>Calendars</legend>
                       </div>
 
                       <div className="dc-cal-list">
@@ -581,28 +537,15 @@ export function DirectCalendarSettings({
 
                       {selectedCount === 0 ? (
                         <p className="dc-cal-hint" role="status">
-                          No calendars selected. Choose up to{' '}
-                          {status.limits.maxSelectedCalendars} calendars, then
-                          press Sync now.
+                          Tick the calendars to show on Notebook Home.
                         </p>
                       ) : atSelectedCap ? (
                         <p className="dc-cal-hint" role="status">
-                          Maximum of {status.limits.maxSelectedCalendars}{' '}
-                          selected calendars reached for this account. Uncheck
-                          one to select another.
+                          That’s the most for one account (
+                          {status.limits.maxSelectedCalendars}). Untick one to
+                          choose another.
                         </p>
-                      ) : selectionSavedAccountId === account.id ? (
-                        <p className="dc-cal-hint" role="status">
-                          Calendar selection saved locally without a network
-                          call. Press Sync now to fetch newly selected
-                          calendars.
-                        </p>
-                      ) : (
-                        <p className="dc-cal-hint">
-                          Selections save on this Mac. Press Sync now to refresh
-                          events.
-                        </p>
-                      )}
+                      ) : null}
                     </fieldset>
                   )}
                 </article>

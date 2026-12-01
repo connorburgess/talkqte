@@ -18,7 +18,7 @@ TalkQTE keeps meetings on target. It is a quiet companion beside a live call on 
 - **Cited notes and questions after the call:** request meeting notes that cite the transcript, then edit, keep or discard them; ask about a meeting and get answers that cite its lines. [Meeting notes](docs/meeting-notes.md) · [Ask](docs/live-questions.md)
 - **Meetings kept on your Mac** to search, organize, export or delete; turn auto-save off in Settings. [Kept meetings](docs/meeting-history.md)
 - **Prior context you choose:** notes from files, or notes from your saved meetings. Nothing from them is sent to a provider unless you approve it for the session. [Prior context](docs/run-the-prototype.md)
-- **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar, or a direct calendar sign-in where the build includes one, and prepare a session without starting capture. [Calendar agenda](docs/calendar-agenda.md)
+- **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar, or a direct calendar sign-in where the build includes one (connected accounts sync automatically while TalkQTE is open), and prepare a session without starting capture. [Calendar agenda](docs/calendar-agenda.md) · [Direct calendars](docs/direct-calendars.md)
 - **Speaker names within a meeting:** rename remote speakers, and confirm a name suggested when someone introduces themselves. [Speaker names](docs/speaker-name-suggestions.md)
 
 ## Quick start
