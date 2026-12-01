@@ -11,9 +11,44 @@
 /// Greetings and fillers said before a name ("Hey Mara", "So Mara",
 /// "Thanks Mara").
 const LEAD_INS: &[&str] = &[
-    "hey", "hi", "hello", "so", "ok", "okay", "alright", "and", "um", "uh", "er", "oh", "well",
-    "right", "yeah", "yes", "thanks", "cool", "great", "sorry", "actually", "also", "then", "now",
-    "but", "perfect", "nice", "good", "yo", "listen", "look",
+    "hey",
+    "hi",
+    "hello",
+    "so",
+    "ok",
+    "okay",
+    "alright",
+    "and",
+    "um",
+    "uh",
+    "er",
+    "oh",
+    "well",
+    "right",
+    "yeah",
+    "yes",
+    "thanks",
+    "cool",
+    "great",
+    "sorry",
+    "actually",
+    "also",
+    "then",
+    "now",
+    "but",
+    "perfect",
+    "nice",
+    "good",
+    "yo",
+    "listen",
+    "look",
+    "anyway",
+    "anyways",
+    "plus",
+    "meanwhile",
+    "besides",
+    "basically",
+    "like",
 ];
 
 /// Words that, just before the name, make it the object or the subject of
@@ -119,6 +154,30 @@ const REQUESTS: &[&[&str]] = &[
     &["your", "thoughts"],
     &["your", "take"],
 ];
+
+/// Requests put indirectly, at the start of what follows the name or
+/// anywhere in a line that opens a sentence with the name: "I'd like you
+/// to…", "it would be great if you…", "if you could…".
+const INDIRECT: &[&[&str]] = &[
+    &["i'd", "like", "you"],
+    &["i", "would", "like", "you"],
+    &["i'd", "love", "you"],
+    &["i", "want", "you"],
+    &["i", "need", "you"],
+    &["we", "need", "you"],
+    &["we'd", "like", "you"],
+    &["if", "you", "could"],
+    &["if", "you", "can"],
+];
+
+/// "It would be great if you…", "it'd be good if you…", "would be nice if
+/// you…": a request with "you" in its first few words.
+fn would_be_if_you(words: &[&str]) -> bool {
+    let opens = starts_with(words, &["it", "would", "be"])
+        || starts_with(words, &["it'd", "be"])
+        || starts_with(words, &["would", "be"]);
+    opens && words.iter().take(8).any(|word| *word == "you")
+}
 
 /// Base-form verbs that, straight after the name, tell the person to do
 /// something ("Mara send me the deck"). "Mara sent", "Mara takes" and
@@ -355,6 +414,16 @@ fn asks(after: &[&str]) -> bool {
             true
         }
         [first, second, ..] if WH.contains(first) && AFTER_WH.contains(second) => true,
+        // "Mara, what we'll want to do is…": a task, not a relative clause.
+        [first, second, ..]
+            if *first == "what"
+                && matches!(*second, "we'll" | "we" | "we'd" | "we're" | "i'd" | "i'll") =>
+        {
+            true
+        }
+        _ if would_be_if_you(words) || INDIRECT.iter().any(|phrase| starts_with(words, phrase)) => {
+            true
+        }
         [first, ..] if IMPERATIVES.contains(first) => true,
         _ => REQUESTS.iter().any(|phrase| starts_with(words, phrase)),
     }
@@ -383,7 +452,10 @@ fn asks_before(before: &[&str]) -> bool {
 fn lead_in_count(words: &[&str]) -> usize {
     let mut index = 0;
     loop {
-        if starts_with(&words[index..], &["thank", "you"]) {
+        if starts_with(&words[index..], &["thank", "you"])
+            || starts_with(&words[index..], &["you", "know"])
+            || starts_with(&words[index..], &["i", "mean"])
+        {
             index += 2;
         } else if words.get(index).is_some_and(|word| LEAD_INS.contains(word)) {
             index += 1;
@@ -452,51 +524,149 @@ pub(super) fn asked(name: &str, text: &str) -> Option<String> {
     if WORD_NAMES.contains(&listener.first.as_str()) {
         return None;
     }
-    sentences(&listener, text).into_iter().find_map(|sentence| {
-        let all = words(&sentence);
+    sentences(&listener, text)
+        .into_iter()
+        .find_map(|sentence| {
+            let all = words(&sentence);
+            let norms: Vec<&str> = all.iter().map(|word| word.norm.as_str()).collect();
+            let question = sentence.trim_end().ends_with('?');
+            let lead = lead_in_count(&norms);
+            listener
+                .spans(&all)
+                .into_iter()
+                .filter(|&span| !listener.someone_else(&all, span))
+                .any(|(start, end)| {
+                    let after = &norms[end..];
+                    let before_word = start.checked_sub(1).map(|index| norms[index]);
+                    // The listener and one other person, by name: "Mara and Dana
+                    // can you…", "Dana and Mara, can you…".
+                    let with_other = |at: usize| {
+                        all.get(at).is_some_and(|word| word.capital)
+                            && !NOT_SURNAMES.contains(&norms[at])
+                    };
+                    if start == lead {
+                        // "Mara can you send that over", "Hey Mara what's the status".
+                        if after.first() == Some(&"and") && with_other(end + 1) {
+                            return asks(&norms[end + 2..]);
+                        }
+                        return asks(after);
+                    }
+                    if start == lead + 2 && before_word == Some("and") && with_other(lead) {
+                        return asks(after);
+                    }
+                    // The pair later in the sentence, then a pause and a request
+                    // to "you": "…but I'm passing it to Mara and Dana, you could
+                    // take this banner."
+                    let pair_end = if after.first() == Some(&"and") && with_other(end + 1) {
+                        Some(end + 2)
+                    } else if start >= 2 && before_word == Some("and") && with_other(start - 2) {
+                        Some(end)
+                    } else {
+                        None
+                    };
+                    if let Some(pair_end) = pair_end {
+                        if all[pair_end - 1].pause_after && asks(&norms[pair_end..]) {
+                            return true;
+                        }
+                    }
+                    if before_word.is_some_and(|word| NOT_VOCATIVE_BEFORE.contains(&word)) {
+                        return false;
+                    }
+                    // Another capitalized name straight before: that person is
+                    // the one spoken to ("Alex Mara can…" is too unclear).
+                    if start > 0 && all[start - 1].capital && start - 1 > lead {
+                        return false;
+                    }
+                    if end == all.len() {
+                        // "What do you think Mara", "Any thoughts Mara?"
+                        return question || asks_before(&norms[lead.min(start)..start]);
+                    }
+                    // "The deadline moved Mara can you confirm it".
+                    asks(after)
+                })
+                .then(|| quoted(&sentence))
+        })
+        .or_else(|| asked_in_line(&listener, text))
+}
+
+/// A line with a sentence that opens on the listener's name and a pause
+/// ("Anyway, Mara, …", "You know, Mara, …") and, anywhere in the line, a
+/// request to "you": an opener with "you" ("can you", "don't you"), "I'd
+/// like you to…", "it would be great if you…". The whole line is quoted.
+fn asked_in_line(listener: &Listener, text: &str) -> Option<String> {
+    let spoken_to = sentences(listener, text).iter().any(|sentence| {
+        let all = words(sentence);
         let norms: Vec<&str> = all.iter().map(|word| word.norm.as_str()).collect();
-        let question = sentence.trim_end().ends_with('?');
         let lead = lead_in_count(&norms);
         listener
             .spans(&all)
             .into_iter()
             .filter(|&span| !listener.someone_else(&all, span))
-            .any(|(start, end)| {
-                let after = &norms[end..];
-                let before_word = start.checked_sub(1).map(|index| norms[index]);
-                // The listener and one other person, by name: "Mara and Dana
-                // can you…", "Dana and Mara, can you…".
-                let with_other = |at: usize| {
-                    all.get(at).is_some_and(|word| word.capital)
-                        && !NOT_SURNAMES.contains(&norms[at])
-                };
-                if start == lead {
-                    // "Mara can you send that over", "Hey Mara what's the status".
-                    if after.first() == Some(&"and") && with_other(end + 1) {
-                        return asks(&norms[end + 2..]);
-                    }
-                    return asks(after);
-                }
-                if start == lead + 2 && before_word == Some("and") && with_other(lead) {
-                    return asks(after);
-                }
-                if before_word.is_some_and(|word| NOT_VOCATIVE_BEFORE.contains(&word)) {
-                    return false;
-                }
-                // Another capitalized name straight before: that person is
-                // the one spoken to ("Alex Mara can…" is too unclear).
-                if start > 0 && all[start - 1].capital && start - 1 > lead {
-                    return false;
-                }
-                if end == all.len() {
-                    // "What do you think Mara", "Any thoughts Mara?"
-                    return question || asks_before(&norms[lead.min(start)..start]);
-                }
-                // "The deadline moved Mara can you confirm it".
-                asks(after)
-            })
-            .then(|| quoted(&sentence))
-    })
+            .any(|(start, end)| start == lead && end < all.len() && all[end - 1].pause_after)
+    });
+    if !spoken_to {
+        return None;
+    }
+    let all = words(text);
+    let norms: Vec<&str> = all.iter().map(|word| word.norm.as_str()).collect();
+    (0..norms.len())
+        .any(|at| {
+            let rest = &norms[at..];
+            matches!(rest, [first, second, ..]
+                if OPENERS.contains(first) && (*second == "you" || *second == "your"))
+                || would_be_if_you(rest)
+                || INDIRECT.iter().any(|phrase| starts_with(rest, phrase))
+        })
+        .then(|| quoted(text.trim()))
+}
+
+/// Whether the sentence asks nothing of substance: thanks with only a
+/// short fragment ("Thanks again for what, Mara?") or a bare question word
+/// ("Dana, what now, Mara?"), and no "you" in it.
+pub(super) fn empty_ask(name: &str, sentence: &str) -> bool {
+    let Some(listener) = Listener::new(name) else {
+        return false;
+    };
+    let all = words(sentence);
+    let spans = listener.spans(&all);
+    let rest: Vec<&Word> = all
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            !spans
+                .iter()
+                .any(|&(start, end)| (start..end).contains(index))
+        })
+        .map(|(_, word)| word)
+        .collect();
+    if rest.iter().any(|word| {
+        matches!(
+            word.norm.as_str(),
+            "you" | "your" | "you're" | "you'll" | "you've" | "you'd"
+        )
+    }) {
+        return false;
+    }
+    let content: Vec<&str> = rest
+        .iter()
+        .map(|word| (word.norm.as_str(), word.capital))
+        .skip_while(|(word, capital)| {
+            LEAD_INS.contains(word) || (*capital && !NOT_SURNAMES.contains(word))
+        })
+        .map(|(word, _)| word)
+        .filter(|word| *word != "again")
+        .collect();
+    let thanked = rest
+        .iter()
+        .any(|word| word.norm == "thanks" || word.norm == "thank");
+    match content.as_slice() {
+        _ if thanked && content.len() <= 3 => true,
+        [first] => WH.contains(first),
+        [first, second] => {
+            WH.contains(first) && matches!(*second, "now" | "then" | "else" | "next" | "so")
+        }
+        _ => false,
+    }
 }
 
 /// Greetings, small talk and checks that someone is there or can hear: put
@@ -956,5 +1126,37 @@ mod tests {
             assert!(!told(NAME, text), "{text}");
         }
         assert!(!told("Will", "Will, I am still chasing the figures"));
+    }
+
+    #[test]
+    fn indirect_requests_lead_ins_and_the_pair_mid_sentence() {
+        for line in [
+            "Um, Mara, it would be great if you asked Dana for a quote.",
+            "Mara, I'd like you to check the hall.",
+            "Anyway, Mara, what we'll want to do is the posters.",
+            "You know, Mara, don't you think the banner is too big",
+            "but I'm passing it to Mara and Dana, you could take this banner.",
+            "Then I'd like you to check the hall. Anyway, Mara, you brought the keys.",
+        ] {
+            assert!(asks_mara(line), "{line}");
+        }
+        // The request elsewhere in the line needs the name opening a sentence
+        // with a pause after it, not a list or an appositive.
+        assert!(!asks_mara(
+            "Mara and Dana were both at the site visit. Can you tell us how it went?"
+        ));
+        assert!(!asks_mara(
+            "Did you meet the new lead, Mara, who starts Monday?"
+        ));
+    }
+
+    #[test]
+    fn empty_asks_are_thanks_or_a_bare_question_word() {
+        assert!(empty_ask(NAME, "Thanks again for what, Mara?"));
+        assert!(empty_ask(NAME, "Dana, what now, Mara?"));
+        assert!(empty_ask(NAME, "Mara, why?"));
+        assert!(!empty_ask(NAME, "Thanks Mara, how many came to the party?"));
+        assert!(!empty_ask(NAME, "Mara, what's the plan?"));
+        assert!(!empty_ask(NAME, "Thanks Mara. Could you share the deck?"));
     }
 }

@@ -35,6 +35,9 @@ const MENTION_GAP_MS: u64 = 180_000;
 /// card when their own line ended less than this before it began: they are
 /// already talking, and a card would land mid-sentence.
 const LISTENER_NEAR_MS: u64 = 3_000;
+/// The listener's own line counts as them talking only with at least this
+/// many words: "yeah" or "mm-hmm" while someone else speaks is not a turn.
+const LISTENER_TURN_WORDS: usize = 3;
 /// A microphone turn in progress counts as the listener answering only if
 /// its stream updated within this.
 const FORMING_FRESH_MS: u64 = 2_000;
@@ -2619,7 +2622,10 @@ impl Engine {
         let name = self.state.user_name.clone().unwrap_or_default();
         // A greeting, small talk, a check that they are there or can hear,
         // or the name in an example or quoted speech asks nothing of them.
-        if addressed::small_talk(&name, &asked) || addressed::imagined(&name, &evidence) {
+        if addressed::small_talk(&name, &asked)
+            || addressed::imagined(&name, &evidence)
+            || addressed::empty_ask(&name, &asked)
+        {
             return false;
         }
         // Already talking, or already answering: the question reached them;
@@ -2717,7 +2723,8 @@ impl Engine {
     }
 
     /// With both sources: whether the listener's own line (a "You" line other
-    /// than `id`) ended less than `LISTENER_NEAR_MS` before `at_ms`, or after.
+    /// than `id`, of at least `LISTENER_TURN_WORDS` words, so not a
+    /// backchannel) ended less than `LISTENER_NEAR_MS` before `at_ms`, or after.
     /// Microphone lines still on hold count: they are in the transcript, and
     /// copies of the call are removed from it once recognized.
     fn listener_spoke_near(&self, id: &str, at_ms: u64) -> bool {
@@ -2725,6 +2732,7 @@ impl Engine {
             && self.state.transcript.iter().rev().take(32).any(|line| {
                 line.speaker == YOU
                     && line.id != id
+                    && line.text.split_whitespace().count() >= LISTENER_TURN_WORDS
                     && line
                         .end_ms
                         .unwrap_or(line.at_ms)
@@ -2752,6 +2760,7 @@ impl Engine {
         self.sources().is_some_and(SessionSources::both_sources)
             && mic.updated_ms.saturating_add(FORMING_FRESH_MS) >= self.state.elapsed_ms
             && mic.at_ms.saturating_add(250) >= ended
+            && mic.text.split_whitespace().count() >= LISTENER_TURN_WORDS
             && !call_too
     }
 

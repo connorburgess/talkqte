@@ -640,7 +640,7 @@ fn an_answer_already_under_way_keeps_the_card_off() {
     e.forming_from(
         session,
         LineOrigin::Microphone,
-        Some((12_400, "And another".into(), None)),
+        Some((12_400, "And another thing here".into(), None)),
     );
     call_line(
         &mut e,
@@ -667,4 +667,101 @@ fn an_answer_already_under_way_keeps_the_card_off() {
         "Mara can you send the deck",
     );
     assert_eq!(kind(&e), Some(ASKED));
+}
+
+// ---------------------------------------------------------------------------
+// Shapes from the blind-judged re-count (December 2026). Every line is
+// invented; only the shape of the judged moment is kept.
+// ---------------------------------------------------------------------------
+
+const A1: &str = "Um, Mara, it would be great if you asked Dana for a quote to get the van in before she leaves. I know we can do that. Yeah. Um,";
+const A2: &str = "Mara, you can share your list of suppliers here. We'll sort the stall plan after, but also as a backup for the fair.";
+const A3: &str =
+    "… then I'd like you to check the hall with me. Anyway, Mara, you you brought the keys.";
+const A4: &str = "You know, Mara, that kind of stall we saw at the fair, just that we're, you know, keeping the budget on the posters, don't you think she wants the bigger banner, is that a";
+const A5: &str = "Oh, yeah. So, sort the tables. I had this plan for the hall. So, Mara, what we'll want to do is the posters.";
+const A6: &str = "Yeah. I think this is ready, we could start at ten, but I'm passing it to Mara and Dana, you could take this banner. How far along are we on the posters?";
+
+#[test]
+fn tasks_put_to_the_listener_in_the_judged_shapes_are_asked() {
+    // A1 indirect request, A2 "you can", A3 a request to "you" earlier in a
+    // line that then turns to the listener by name, A4 "you know" before the
+    // name and a "don't you" later, A5 "what we'll want to do", A6 the
+    // listener and another person named mid-sentence, then "you could".
+    for line in [A1, A2, A3, A4, A5, A6] {
+        let e = spoken(&[line], false);
+        assert_eq!(kind(&e), Some(ASKED), "{line}");
+    }
+}
+
+#[test]
+fn a_backchannel_just_before_is_not_the_listener_talking() {
+    // A2's moment: the listener said "yeah" 0.3 s before the question.
+    let (mut e, session) = start(true, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        9_700,
+        "Yeah.",
+    )
+    .unwrap();
+    say(&mut e, session, LineOrigin::Application, "a1", 10_000, A2).unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    // A real turn just before still holds the card back.
+    let (mut e, session) = start(true, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        9_700,
+        "Yes I can look at that later.",
+    )
+    .unwrap();
+    say(&mut e, session, LineOrigin::Application, "a1", 10_000, A2).unwrap();
+    assert_eq!(kind(&e), None);
+    // A one-word turn in progress is not an answer under way either.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "Yeah".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 13_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn thanks_or_a_bare_question_word_beside_the_name_is_not_asked() {
+    for line in [
+        "Yeah. Yeah, okay, cool. Thanks again for what, Mara? Yes.",
+        "Well, yeah. I don't know. I saw the bill and I'm like, 'what the …?' Dana, what now, Mara?",
+    ] {
+        let e = spoken(&[line], false);
+        assert_ne!(kind(&e), Some(ASKED), "{line}");
+    }
+}
+
+#[test]
+fn shapes_left_to_other_rules_stay_quiet() {
+    // A7 and A8 put a task to someone else with the listener as its object;
+    // A9 names the listener between commas mid-sentence, the same shape as
+    // an appositive ("the new lead, Mara, who starts Monday"). Not covered.
+    for line in [
+        "So, about that, Dana. I tried it for a week. So, follow up with Mara to get it set up on the projector.",
+        "I need a plan so that we can get this Mara to have our banner on Saturday's stall.",
+        "But that's the part I think the printer would be the one place Dana needs to check, Mara, to make sure it's sorted at the hall,",
+    ] {
+        let e = spoken(&[line], false);
+        assert_ne!(kind(&e), Some(ASKED), "{line}");
+    }
 }
