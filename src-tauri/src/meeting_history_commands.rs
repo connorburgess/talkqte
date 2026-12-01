@@ -843,7 +843,7 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
             }
             // The saved meeting holds the session's notes now; only then does
             // a prepared calendar meeting drop them.
-            drop_prepared_after_keep(&app, session);
+            drop_prepared_after_keep(app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -924,7 +924,7 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
             }
             // The saved meeting holds the session's notes now; only then does
             // a prepared calendar meeting drop them.
-            drop_prepared_after_keep(&app, session);
+            drop_prepared_after_keep(app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
