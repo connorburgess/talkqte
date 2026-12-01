@@ -31,6 +31,10 @@ const MENTION_MS: u64 = 10_000;
 /// At most one "Mentioned you" cue in this long, so a meeting about the
 /// listener does not fill the companion with their name.
 const MENTION_GAP_MS: u64 = 180_000;
+/// With both sources, a question or mention put to the listener raises no
+/// card when their own line ended less than this before it began: they are
+/// already talking, and a card would land mid-sentence.
+const LISTENER_NEAR_MS: u64 = 3_000;
 /// A question type shown within this window is not asked again.
 const REPEAT_MS: u64 = 120_000;
 const MAX_NOTE_CHARS: usize = 20_000;
@@ -2102,6 +2106,27 @@ impl Engine {
 
     /// What a line does once the cue engine sees it: cues, answers, requests.
     fn react(&mut self, segment: Segment, now: u64) {
+        // The listener speaking after a card put to them by name was raised
+        // has answered or taken it up: an unread "Asked you" or "Mentioned
+        // you" card goes, with no pause after it.
+        if segment.speaker == YOU {
+            let raised_at = self
+                .state
+                .cue
+                .as_ref()
+                .filter(|cue| !cue.held && (cue.kind == ASKED || cue.kind == MENTIONED))
+                .and_then(|cue| {
+                    self.state
+                        .transcript
+                        .iter()
+                        .find(|line| line.id == cue.source_id)
+                        .map(|line| line.at_ms)
+                });
+            if raised_at.is_some_and(|at| segment.at_ms >= at) {
+                self.state.cue = None;
+                self.evaluated_cue = None;
+            }
+        }
         // Any mention counts as the conversation touching a focus line, even
         // one put to someone else or taken back: it was raised.
         if let Some(touched) = self
@@ -2574,7 +2599,24 @@ impl Engine {
         else {
             return false;
         };
-        if !self.state.cue.as_ref().is_some_and(|cue| cue.held) && now - segment.at_ms < CUE_MS {
+        let name = self.state.user_name.clone().unwrap_or_default();
+        // A greeting, small talk, a check that they are there or can hear,
+        // or the name in an example or quoted speech asks nothing of them.
+        if addressed::small_talk(&name, &asked) || addressed::imagined(&name, &evidence) {
+            return false;
+        }
+        // Already talking: the question reached them; no card mid-sentence.
+        if self.listener_spoke_near(&segment.id, segment.at_ms) {
+            return true;
+        }
+        // An opened "Mentioned you" card does not keep a question off the
+        // screen; any other opened card does.
+        let held = self
+            .state
+            .cue
+            .as_ref()
+            .is_some_and(|cue| cue.held && cue.kind != MENTIONED);
+        if !held && now - segment.at_ms < CUE_MS {
             // Only displayed questions suppress model duplicates. A joined
             // question was read from both lines, so either citation counts.
             if let Some(id) = carried_id {
@@ -2654,6 +2696,23 @@ impl Engine {
             })
     }
 
+    /// With both sources: whether the listener's own line (a "You" line other
+    /// than `id`) ended less than `LISTENER_NEAR_MS` before `at_ms`, or after.
+    /// Microphone lines still on hold count: they are in the transcript, and
+    /// copies of the call are removed from it once recognized.
+    fn listener_spoke_near(&self, id: &str, at_ms: u64) -> bool {
+        self.sources().is_some_and(SessionSources::both_sources)
+            && self.state.transcript.iter().rev().take(32).any(|line| {
+                line.speaker == YOU
+                    && line.id != id
+                    && line
+                        .end_ms
+                        .unwrap_or(line.at_ms)
+                        .saturating_add(LISTENER_NEAR_MS)
+                        >= at_ms
+            })
+    }
+
     /// Turns "Mentioned you" cues on or off for this engine's sessions.
     pub fn set_mention_cues(&mut self, on: bool) {
         self.state.mention_cues = on;
@@ -2677,7 +2736,8 @@ impl Engine {
             || self
                 .last_mention_ms
                 .is_some_and(|last| now < last.saturating_add(MENTION_GAP_MS))
-            || !addressed::mentions(name, text)
+            || !addressed::told(name, text)
+            || self.listener_spoke_near(id, at_ms)
         {
             return;
         }

@@ -26,7 +26,7 @@ const state: Snapshot = {
   cue: null,
   notes: '',
   sensitivity: 'balanced',
-  mentionCues: true,
+  mentionCues: false,
   userName: null,
   focus: [],
   sessionMode: 'meeting',

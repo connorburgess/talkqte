@@ -256,7 +256,7 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
         LineOrigin::Microphone,
         "s1",
         10_000,
-        "Mara did the posters last year.",
+        "Mara, the posters are in the hall.",
     )
     .unwrap();
     assert_eq!(kind(&e), Some(MENTIONED));
@@ -271,7 +271,7 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
         LineOrigin::Microphone,
         "s2",
         60_000,
-        "The posters Mara made are in the hall.",
+        "Mara, I printed more posters.",
     )
     .unwrap();
     assert_eq!(kind(&e), None);
@@ -282,7 +282,7 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
         LineOrigin::Microphone,
         "s3",
         200_000,
-        "Mara has the keys to the hall.",
+        "Mara I have the keys to the hall.",
     )
     .unwrap();
     assert_eq!(kind(&e), Some(MENTIONED));
@@ -301,7 +301,10 @@ fn mentioned_you_is_short_rate_limited_and_leaves_no_pause() {
 #[test]
 fn a_question_replaces_an_unread_mention_of_the_listener() {
     let e = spoken(
-        &["Mara did the posters last year.", "Mara can you print more"],
+        &[
+            "Mara, the posters are in the hall.",
+            "Mara can you print more",
+        ],
         true,
     );
     assert_eq!(kind(&e), Some(ASKED));
@@ -365,4 +368,199 @@ fn a_question_already_asked_in_one_fragment_is_not_asked_again_from_the_next() {
     )
     .unwrap();
     assert_ne!(kind(&e), Some(ASKED));
+}
+
+// ---------------------------------------------------------------------------
+// After blind judging on real transcripts (December 2026): fewer, better
+// cards. All lines fictional.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn greetings_presence_checks_and_imagined_speech_are_not_asked() {
+    for line in [
+        "Hi Mara, how are you?",
+        "Hey Mara how's it going",
+        "Mara, are you there?",
+        "Mara are you on",
+        "Mara can you hear us",
+        "Good morning Mara",
+        "Is Mara here yet?",
+        "For example Mara, can you send the deck?",
+        "He wrote \"Mara, can you send the deck?\" in the chat.",
+        "If Mara wanted to, could she send the deck?",
+    ] {
+        for mentions in [false, true] {
+            let e = spoken(&[line], mentions);
+            assert_ne!(kind(&e), Some(ASKED), "{line}");
+            assert_ne!(kind(&e), Some(MENTIONED), "{line}");
+        }
+    }
+    // A real question after the greeting still counts.
+    let e = spoken(&["Hi Mara, can you send the deck before noon?"], false);
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn a_question_to_the_listener_and_one_other_person_is_asked() {
+    for line in [
+        "Mara and Dana, can you check the van?",
+        "Dana and Mara can you check the van",
+    ] {
+        let e = spoken(&[line], false);
+        assert_eq!(kind(&e), Some(ASKED), "{line}");
+    }
+    // Two people named in a statement, then a question to no one, is not.
+    let e = spoken(
+        &["Mara and Dana were both at the site visit. Can you tell us how it went?"],
+        false,
+    );
+    assert_ne!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn a_mention_never_keeps_a_question_off_the_screen() {
+    // An opened mention card gives way to a question.
+    let (mut e, session) = start(false, true);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Mara, the posters are in the hall.",
+    )
+    .unwrap();
+    let mention = e.state.cue.clone().expect("mentioned");
+    e.inspect_cue(&mention.id).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s2",
+        12_000,
+        "Mara can you print more",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    // Nor does the mention limit: a question a minute after a mention shows.
+    let (mut e, session) = start(false, true);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s1",
+        10_000,
+        "Mara, the posters are in the hall.",
+    )
+    .unwrap();
+    e.advance(MENTION_MS);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "s2",
+        70_000,
+        "Mara can you print more",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn no_card_while_the_listener_is_talking_and_their_answer_clears_one() {
+    // The listener was speaking just before the question: no card.
+    let (mut e, session) = start(true, true);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        10_000,
+        "Yes that sounds fine to me.",
+    )
+    .unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        11_000,
+        "Mara can you send the deck",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), None);
+    // Nor a mention.
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m2",
+        20_000,
+        "Sounds fine to me as well.",
+    )
+    .unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a2",
+        21_000,
+        "Mara, the projector is booked.",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), None);
+    // Asked while quiet: the card shows, and their answer clears it once
+    // the cue engine sees their line.
+    let (mut e, session) = start(true, false);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        10_000,
+        "Mara can you send the deck",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        12_000,
+        "Yes, I will send it after this.",
+    )
+    .unwrap();
+    assert_eq!(
+        kind(&e),
+        Some(ASKED),
+        "still on screen while the line is held"
+    );
+    e.advance(ECHO_HOLD_MS + 100);
+    assert_eq!(kind(&e), None, "answered");
+}
+
+#[test]
+fn mentioned_you_is_only_for_a_statement_put_to_the_listener() {
+    for line in [
+        "Mara, the supplier is busy with other work.",
+        "Mara I am still chasing the figures",
+        "I'll send you the deck later Mara",
+    ] {
+        let e = spoken(&[line], true);
+        assert_eq!(kind(&e), Some(MENTIONED), "{line}");
+    }
+    for line in [
+        "Mara did that last week",
+        "As Mara said, the hall is booked from ten",
+        "Thanks to Mara the posters are done",
+        "Great job Mara",
+        "Mara, great work on the deck",
+        "Thank you Mara.",
+        "Say Mara books the hall, then what?",
+        "The slides are Mara's",
+    ] {
+        let e = spoken(&[line], true);
+        assert_ne!(kind(&e), Some(MENTIONED), "{line}");
+    }
 }

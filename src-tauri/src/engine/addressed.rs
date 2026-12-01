@@ -157,6 +157,8 @@ const WORD_NAMES: &[&str] = &[
 struct Word {
     norm: String,
     capital: bool,
+    /// A comma, semicolon, colon or dash straight after it: a pause.
+    pause_after: bool,
 }
 
 fn normal(word: &str) -> String {
@@ -167,17 +169,33 @@ fn normal(word: &str) -> String {
 }
 
 fn words(text: &str) -> Vec<Word> {
-    text.split(|c: char| c.is_whitespace() || c == ',' || c == ';' || c == ':' || c == '—')
-        .filter_map(|raw| {
-            let norm = normal(raw);
-            let capital = raw
+    let mut out: Vec<Word> = Vec::new();
+    for raw in text.split_whitespace() {
+        let pieces: Vec<&str> = raw.split([',', ';', ':', '—']).collect();
+        let count = pieces.len();
+        for (index, piece) in pieces.into_iter().enumerate() {
+            let norm = normal(piece);
+            if norm.is_empty() {
+                if count > 1 || piece == "-" || piece == "–" {
+                    if let Some(last) = out.last_mut() {
+                        last.pause_after = true;
+                    }
+                }
+                continue;
+            }
+            let capital = piece
                 .trim_start_matches(|c: char| !c.is_alphanumeric())
                 .chars()
                 .next()
                 .is_some_and(char::is_uppercase);
-            (!norm.is_empty()).then_some(Word { norm, capital })
-        })
-        .collect()
+            out.push(Word {
+                norm,
+                capital,
+                pause_after: index + 1 < count,
+            });
+        }
+    }
+    out
 }
 
 /// A spelling-tolerant key for a name, so the respellings a transcriber
@@ -446,8 +464,20 @@ pub(super) fn asked(name: &str, text: &str) -> Option<String> {
             .any(|(start, end)| {
                 let after = &norms[end..];
                 let before_word = start.checked_sub(1).map(|index| norms[index]);
+                // The listener and one other person, by name: "Mara and Dana
+                // can you…", "Dana and Mara, can you…".
+                let with_other = |at: usize| {
+                    all.get(at).is_some_and(|word| word.capital)
+                        && !NOT_SURNAMES.contains(&norms[at])
+                };
                 if start == lead {
                     // "Mara can you send that over", "Hey Mara what's the status".
+                    if after.first() == Some(&"and") && with_other(end + 1) {
+                        return asks(&norms[end + 2..]);
+                    }
+                    return asks(after);
+                }
+                if start == lead + 2 && before_word == Some("and") && with_other(lead) {
                     return asks(after);
                 }
                 if before_word.is_some_and(|word| NOT_VOCATIVE_BEFORE.contains(&word)) {
@@ -466,6 +496,275 @@ pub(super) fn asked(name: &str, text: &str) -> Option<String> {
                 asks(after)
             })
             .then(|| quoted(&sentence))
+    })
+}
+
+/// Greetings, small talk and checks that someone is there or can hear: put
+/// to the listener by name, but not a question for a card ("Hi Mara, how
+/// are you?", "Mara, are you there?", "Mara can you hear us").
+const SMALL_TALK: &[&[&str]] = &[
+    &["how", "are", "you"],
+    &["how", "are", "you", "doing"],
+    &["how", "you", "doing"],
+    &["how's", "it", "going"],
+    &["how", "is", "it", "going"],
+    &["how", "are", "things"],
+    &["how's", "things"],
+    &["how", "have", "you", "been"],
+    &["how", "was", "your", "weekend"],
+    &["how", "was", "the", "weekend"],
+    &["how", "was", "your", "holiday"],
+    &["how", "was", "your", "trip"],
+    &["how", "was", "your", "break"],
+    &["how", "was", "your", "day"],
+    &["good", "morning"],
+    &["good", "afternoon"],
+    &["welcome"],
+    &["welcome", "back"],
+    &["nice", "to", "see", "you"],
+    &["good", "to", "see", "you"],
+    &["good", "to", "have", "you"],
+    &["you", "good"],
+    &["you", "alright"],
+    &["you", "okay"],
+    &["you", "ok"],
+    &["are", "you", "there"],
+    &["are", "you", "here"],
+    &["are", "you", "on"],
+    &["are", "you", "with", "us"],
+    &["are", "you", "back"],
+    &["are", "you", "around"],
+    &["are", "you", "joining"],
+    &["are", "you", "muted"],
+    &["you", "there"],
+    &["you", "here"],
+    &["you", "on"],
+    &["you", "with", "us"],
+    &["you", "back"],
+    &["you", "joining"],
+    &["have", "you", "joined"],
+    &["did", "you", "join"],
+    &["can", "you", "hear"],
+    &["could", "you", "hear"],
+    &["can", "you", "see", "my", "screen"],
+    &["can", "you", "see", "the", "screen"],
+    &["you're", "on", "mute"],
+    &["you're", "muted"],
+    &["you", "are", "muted"],
+    &["is", "that", "you"],
+];
+
+/// Words that may follow small talk without making it a real question.
+const SMALL_TALK_TAIL: &[&str] = &[
+    "me",
+    "us",
+    "ok",
+    "okay",
+    "alright",
+    "now",
+    "there",
+    "here",
+    "fine",
+    "well",
+    "today",
+    "doing",
+    "this",
+    "morning",
+    "afternoon",
+    "then",
+    "mate",
+    "all",
+    "everyone",
+    "guys",
+    "yet",
+    "still",
+    "again",
+    "too",
+    "properly",
+    "ok?",
+    "at",
+];
+
+/// Words that, just before the name, put it in an example or imagined
+/// speech ("say Mara asks…", "if Mara wanted…", "for example Mara").
+const IMAGINED: &[&str] = &[
+    "say",
+    "imagine",
+    "suppose",
+    "supposing",
+    "pretend",
+    "hypothetically",
+    "if",
+    "example",
+    "instance",
+    "e.g",
+    "eg",
+];
+
+/// Words that open praise or thanks rather than tell the person something.
+const CREDIT: &[&str] = &[
+    "thanks",
+    "thank",
+    "great",
+    "nice",
+    "good",
+    "perfect",
+    "cool",
+    "well",
+    "awesome",
+    "amazing",
+    "brilliant",
+    "congrats",
+    "congratulations",
+    "love",
+    "lovely",
+    "cheers",
+    "bravo",
+    "kudos",
+];
+
+/// After a name opening a statement, words that show it is said to them
+/// ("Mara I'm still chasing the supplier", "Mara you'll have it Friday").
+const TO_YOU: &[&str] = &[
+    "i",
+    "i'm",
+    "i've",
+    "i'll",
+    "i'd",
+    "we",
+    "we're",
+    "we've",
+    "we'll",
+    "we'd",
+    "you",
+    "you're",
+    "you've",
+    "you'll",
+    "you'd",
+    "your",
+    "just",
+    "quick",
+    "fyi",
+    "heads",
+    "sorry",
+    "listen",
+    "honestly",
+    "basically",
+];
+
+fn without_name(listener: &Listener, all: &[Word]) -> Vec<String> {
+    let spans = listener.spans(all);
+    all.iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            !spans
+                .iter()
+                .any(|&(start, end)| (start..end).contains(index))
+        })
+        .map(|(_, word)| word.norm.clone())
+        .collect()
+}
+
+/// Whether a sentence put to the listener is only a greeting, small talk,
+/// or a check that they are there or can hear.
+pub(super) fn small_talk(name: &str, sentence: &str) -> bool {
+    let Some(listener) = Listener::new(name) else {
+        return false;
+    };
+    let rest = without_name(&listener, &words(sentence));
+    let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let rest = &rest[lead_in_count(&rest)..];
+    rest.is_empty()
+        || (0..rest.len()).any(|at| {
+            SMALL_TALK.iter().any(|phrase| {
+                starts_with(&rest[at..], phrase)
+                    && rest[at + phrase.len()..]
+                        .iter()
+                        .all(|word| SMALL_TALK_TAIL.contains(word) || LEAD_INS.contains(word))
+            })
+        })
+}
+
+/// Whether the listener's name stands in an example or imagined speech in
+/// this sentence: just after "say", "imagine", "if", "for example"…, or
+/// inside quotation marks that do not take in the whole sentence.
+pub(super) fn imagined(name: &str, sentence: &str) -> bool {
+    let Some(listener) = Listener::new(name) else {
+        return false;
+    };
+    let all = words(sentence);
+    let norms: Vec<&str> = all.iter().map(|word| word.norm.as_str()).collect();
+    let marked = listener.spans(&all).iter().any(|&(start, _)| {
+        norms[start.saturating_sub(2)..start]
+            .iter()
+            .any(|word| IMAGINED.contains(word))
+    });
+    let parts: Vec<&str> = sentence.split(['"', '“', '”']).collect();
+    let quoted = parts.len() >= 3
+        && parts
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .any(|inside| !listener.spans(&words(inside)).is_empty())
+        && parts
+            .iter()
+            .step_by(2)
+            .any(|outside| !words(outside).is_empty());
+    marked || quoted
+}
+
+/// Whether `text` says something to the listener by name without asking:
+/// the name opens a sentence (after a greeting, not after thanks or praise)
+/// and a pause or "I", "we", "you"… follows ("Mara, the supplier is late",
+/// "Mara I'm still chasing it"), or the name closes a sentence that speaks
+/// to "you" ("I'll send you the deck later Mara"). Not a third-person
+/// mention ("Mara did that", "as Mara said"), credit or thanks ("great job
+/// Mara", "Mara, great work"), small talk, an example or quoted speech,
+/// someone else with the same first name, or an everyday-word name.
+pub(super) fn told(name: &str, text: &str) -> bool {
+    let Some(listener) = Listener::new(name) else {
+        return false;
+    };
+    if WORD_NAMES.contains(&listener.first.as_str()) {
+        return false;
+    }
+    sentences(&listener, text).into_iter().any(|sentence| {
+        if small_talk(name, &sentence) || imagined(name, &sentence) {
+            return false;
+        }
+        let all = words(&sentence);
+        let norms: Vec<&str> = all.iter().map(|word| word.norm.as_str()).collect();
+        let lead = lead_in_count(&norms);
+        let second_person = |part: &[&str]| {
+            part.iter().any(|word| {
+                matches!(
+                    *word,
+                    "you" | "your" | "you're" | "you'll" | "you've" | "you'd"
+                )
+            })
+        };
+        listener
+            .spans(&all)
+            .into_iter()
+            .filter(|&span| !listener.someone_else(&all, span))
+            .any(|(start, end)| {
+                if norms[..start].iter().any(|word| CREDIT.contains(word)) {
+                    return false;
+                }
+                if start == lead && end < all.len() {
+                    let next = norms[end..]
+                        .iter()
+                        .find(|word| !AFTER_NAME_FILLERS.contains(*word));
+                    return next.is_some_and(|next| {
+                        !CREDIT.contains(next)
+                            && (all[end - 1].pause_after || TO_YOU.contains(next))
+                    });
+                }
+                end == all.len()
+                    && start > lead
+                    && !NOT_VOCATIVE_BEFORE.contains(&norms[start - 1])
+                    && second_person(&norms[lead..start])
+            })
     })
 }
 
@@ -598,5 +897,64 @@ mod tests {
         for (a, b) in [("Mara", "Maya"), ("Mara", "Mark"), ("Mara", "Tamara")] {
             assert_ne!(name_key(a), name_key(b), "{a} {b}");
         }
+    }
+
+    #[test]
+    fn small_talk_presence_and_imagined_speech() {
+        for sentence in [
+            "Hi Mara, how are you?",
+            "Mara, are you there?",
+            "Mara can you hear us",
+            "Welcome back Mara",
+            "Hey Mara",
+        ] {
+            assert!(small_talk(NAME, sentence), "{sentence}");
+        }
+        for sentence in [
+            "Mara, how are you getting on with the budget?",
+            "Mara can you hear the difference in the two mixes",
+            "Mara can you send that over",
+        ] {
+            assert!(!small_talk(NAME, sentence), "{sentence}");
+        }
+        assert!(imagined(NAME, "For example Mara, can you send the deck?"));
+        assert!(imagined(NAME, "If Mara wanted to, could she send it?"));
+        assert!(imagined(
+            NAME,
+            "He wrote \"Mara, can you send the deck?\" in the chat."
+        ));
+        assert!(!imagined(NAME, "\"Mara, can you send the deck?\""));
+        assert!(!imagined(NAME, "If you get a chance Mara can you send it"));
+    }
+
+    #[test]
+    fn the_listener_and_one_other_person_are_asked_together() {
+        assert!(asks_mara("Mara and Dana, can you check the van?"));
+        assert!(asks_mara("Dana and Mara can you check the van"));
+        assert!(!asks_mara("Mara and Dana were both at the site visit."));
+    }
+
+    #[test]
+    fn told_is_a_statement_put_to_the_listener() {
+        for text in [
+            "Mara, the supplier is busy with other work.",
+            "Mara I am still chasing the figures",
+            "I'll send you the deck later Mara",
+        ] {
+            assert!(told(NAME, text), "{text}");
+        }
+        for text in [
+            "Mara did that last week",
+            "Great job Mara",
+            "Mara, great work on the deck",
+            "Thank you Mara.",
+            "Say Mara books the hall, then what?",
+            "Hi Mara",
+            "Mara, are you there?",
+            "Marathon training is fun.",
+        ] {
+            assert!(!told(NAME, text), "{text}");
+        }
+        assert!(!told("Will", "Will, I am still chasing the figures"));
     }
 }
