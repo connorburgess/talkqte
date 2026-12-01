@@ -208,3 +208,7 @@ separately authorized account's entitlement/history. Test installed Stop/restart
 behavior and privacy before claiming continual import is supported. Outbound
 Knowledge Base/MCP options and embedded presentation remain separate, unbuilt
 capabilities described in the adapter guide.
+
+## In brief
+
+**Fireflies integration in development.** Native setup and scoped archive-sync commands with macOS Keychain storage, metadata-only listing, **Settings → Integrations**, and **Meetings → Imported context** are wired. Search matches titles on the current page only; filters also apply only to that page. Transcript, summary and note text are not searched. Changes received while browsing retire pending reads; an account/scope change clears the old listing and offers a reload. Stop or Disconnect retires pending setup replies; late rate limits still apply. Archive import grants no model access, and live Fireflies account and native macOS acceptance remain pending. [Implementation and limits](fireflies-app-sync.md) · [Integration UX](context-integrations-ux.md).

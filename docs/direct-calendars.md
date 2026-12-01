@@ -190,3 +190,26 @@ older event/command replies, including replies captured before disconnect. Accou
 selection/navigation request guards remain necessary; status ordering does not
 authorize any capture or provider send. No capture provenance is relabeled by this
 metadata-only addition.
+
+## Connecting calendars in brief
+
+**Settings → Capture & prompts** includes direct **Google Calendar** and
+**Microsoft Outlook** connections for each provider the build has a client ID
+for, explicit per-account calendar selection,
+manual sync, optional five-minute sync, and disconnect. Selected events appear
+in the Notebook calendar and Schedule glance; preparing a meeting stays local
+and does not start capture or approve calendar data for model processing.
+**Calendars on this Mac** remains an optional separate connection. In the calendar
+date controls or week strip, Left/Right move by one day and Home/End select the
+first/last visible day. Tab enters the week strip once; shortcuts leave text
+editing and controls outside the calendar unchanged.
+
+Direct sign-in requires shipped OAuth client registrations. A provider without
+one is not shown at all; with neither, Settings says calendar sign-in is not
+available yet and points to **Use macOS Calendar for upcoming meetings**. Normal
+users will sign in rather than create a Cloud project. Maintainers create the
+registrations with [calendar sign-in setup](calendar-signin-setup.md);
+Google comes first and Microsoft is optional. Automatic sync starts
+off and pauses after restarting TalkQTE. See [direct calendars](direct-calendars.md)
+for scope, limits and outstanding real-account/native acceptance. Full guided
+onboarding remains planned.

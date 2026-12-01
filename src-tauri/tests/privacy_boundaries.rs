@@ -94,6 +94,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-kept-meeting-audio-parts",
         "allow-kept-meeting-audio",
         "allow-set-focus",
+        // Preparing a calendar meeting and joining its link are the notebook's.
+        "allow-set-prepared-meeting-title",
+        "allow-open-meeting-link",
         "allow-set-session-mode",
         "allow-start-microphone",
         "allow-camera-check-snapshot",
@@ -941,6 +944,7 @@ fn the_companion_learns_only_that_audio_is_recorded_never_where_or_what() {
     engine.set_record_audio(true);
     engine.set_recording(Some(RecordingState {
         on: true,
+        captured: true,
         stopped: None,
     }));
     let sent = serde_json::to_value(engine.cue_snapshot()).unwrap();
@@ -950,6 +954,7 @@ fn the_companion_learns_only_that_audio_is_recorded_never_where_or_what() {
     // A stop reason is the notebook's; the dock only stops showing the dot.
     engine.set_recording(Some(RecordingState {
         on: false,
+        captured: true,
         stopped: Some("the recording could not be written to this Mac's disk.".into()),
     }));
     let sent = serde_json::to_value(engine.cue_snapshot()).unwrap();

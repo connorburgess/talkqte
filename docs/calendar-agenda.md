@@ -84,9 +84,32 @@ All four require the main window both in command validation and ACL.
 frontend to discard stale replies. Neither engine nor companion snapshots gain
 agenda events; the existing companion pre-call payload stays narrow.
 
-Preparation is local frontend state using the existing editable session title and
+Selecting a meeting opens its preparation in place, under its row: the day and
+source, **Join** when the event carries a link the app can open, **Start live
+session** for that meeting, and **Unselect**. While a meeting is selected, its own
+Start is the primary button and the header's Start drops to the secondary style;
+both start the same meeting with its title. **Join** is offered only for a synced
+Google or Microsoft event whose link is an `https` Google Meet, Teams or Zoom link.
+The window sends `open_meeting_link` with the provider, account, calendar and event
+ids, never a URL; Rust finds that event among its synced events, checks the link
+again with the sync's own host rules, and opens it in the default browser. Apple
+Calendar events show where to join instead: this projection carries only a
+meeting-link boolean for them (see below).
+
+The selected title also reaches the engine before Start
+(`set_prepared_meeting_title`, accepted only while no session exists), so
+automatic prior context can rank earlier saved meetings by it; Start still takes
+the title it is given. Preparation uses the existing editable session title and
 start command. It must remain tied to the intended next session and must never
-implicitly start capture or approve prior notes. Agenda disable does not erase an
+implicitly start capture or approve prior notes.
+
+Join for Apple Calendar events needs the link itself, which this projection does
+not carry. The change would be in `calendar_agenda_macos.rs`: keep the URL that
+`event_has_meeting_link` already inspects when it passes
+`direct_calendar::sync::meeting_url`, add it to `calendar_agenda::Event` as
+`meeting_url: Option<String>` (bounded, main window only), and either send it in
+the agenda snapshot or, better, look it up by occurrence key in a native
+`open_meeting_link` for Apple events, so the window still never hands over a URL. Agenda disable does not erase an
 independently prepared native pre-call title.
 
 ## Evidence and next acceptance

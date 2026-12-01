@@ -161,7 +161,7 @@ export interface Snapshot extends CueSnapshot {
   recordAudio?: boolean;
   /** This session's local audio recording, while it records or after it
    * stopped. */
-  recording?: { on: boolean; stopped?: string };
+  recording?: { on: boolean; captured?: boolean; stopped?: string };
   /** Main-only invalidation; proposal bodies are queried separately. */
   speakerNameRevision?: number;
   session: string;
@@ -209,6 +209,9 @@ export type Commands = {
   set_record_audio: { enabled: boolean };
   set_user_name: { name: string | null };
   set_focus: { lines: string[] };
+  /** The Home agenda meeting being prepared, before Start; ranks prior
+   * context by its title. */
+  set_prepared_meeting_title: { title: string | null };
   set_session_mode: { mode: SessionMode };
   set_overlay: { enabled: boolean };
   set_companion_notes_peek: { open: boolean };

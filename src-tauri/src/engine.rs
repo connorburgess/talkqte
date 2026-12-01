@@ -604,6 +604,10 @@ const MAX_SHOWN_CUES: usize = 1_000;
 pub struct RecordingState {
     /// Audio is being written now.
     pub on: bool,
+    /// This session's audio was recorded at some point, so a kept meeting
+    /// keeps a recording with it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub captured: bool,
     /// Why recording stopped before the session did, as a fixed sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
