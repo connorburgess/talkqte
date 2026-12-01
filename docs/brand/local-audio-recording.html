@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Local Audio Recording &amp; Playback · TalkQTE Direction C
+    </title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: var(--space-24);
+        display: grid;
+        gap: var(--space-24);
+      }
+
+      .spec-header,
+      .sheet {
+        display: grid;
+        gap: var(--space-16);
+        padding: var(--space-24);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .spec-header-top,
+      .sheet-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8) var(--space-12);
+      }
+
+      .spec-header h1 {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.22;
+      }
+
+      .spec-header a {
+        color: var(--accent-ink);
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+      }
+
+      .spec-copy {
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 78ch;
+      }
+
+      .sheet h2 {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .sheet h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: var(--space-16);
+      }
+
+      .card {
+        display: grid;
+        align-content: start;
+        gap: var(--space-12);
+        padding: var(--space-16);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--paper);
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .setting-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-16);
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .setting-help {
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+
+      .switch-input {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        accent-color: var(--ink);
+      }
+
+      .btn {
+        min-height: 34px;
+        padding: 5px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .btn.is-primary {
+        border-color: var(--btn-primary-bg);
+        background: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
+        font-weight: 600;
+      }
+
+      .recording-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #9c3418;
+      }
+
+      .recording-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #9c3418;
+      }
+
+      .companion-bar-mock {
+        width: 320px;
+        max-width: 100%;
+        min-height: 76px;
+        padding: 14px 16px;
+        border: 1px solid #252c36;
+        border-radius: 18px;
+        background: var(--companion-bg);
+        color: var(--companion-fg);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .companion-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .companion-rec {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .companion-rec-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #ff6b5e;
+      }
+
+      .companion-muted {
+        font-size: 12px;
+        color: var(--companion-muted);
+      }
+
+      .alert-box {
+        padding: 10px 12px;
+        border: 1px solid var(--error-border);
+        border-radius: var(--radius-control);
+        background: var(--error-surface);
+        color: var(--error-ink);
+        font-size: 13.5px;
+      }
+
+      .audio-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--band);
+      }
+
+      .audio-controls input[type='range'] {
+        flex: 1 1 150px;
+        min-width: 110px;
+        min-height: 44px;
+      }
+
+      .audio-time {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .audio-track {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+      }
+
+      .audio-track select {
+        min-height: 36px;
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .transcript-line {
+        display: grid;
+        gap: 4px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--paper);
+      }
+
+      .transcript-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+
+      .play-time {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+      }
+
+      @media (max-width: 600px) {
+        .wrap {
+          padding: var(--space-12);
+        }
+        .spec-header,
+        .sheet {
+          padding: var(--space-16);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="spec-header">
+        <div class="spec-header-top">
+          <h1>Local Audio Recording &amp; Playback</h1>
+          <a href="index.html">Back to Direction C specimen index</a>
+        </div>
+        <p class="spec-copy">
+          Fictional Direction C specimen for off-by-default local macOS audio
+          recording (Settings toggle, Start panel disclosure, live Notebook
+          and Companion indicators, write-failure fallback) and saved-meeting
+          playback in Meetings detail. Recordings stay on this Mac and are never
+          uploaded by TalkQTE.
+        </p>
+      </header>
+
+      <!-- State 1: Settings toggle & Start panel disclosure -->
+      <section class="sheet" aria-labelledby="state-settings">
+        <div class="sheet-head">
+          <h2 id="state-settings">
+            1. Settings → Capture &amp; prompts &amp; Notebook Start disclosure
+          </h2>
+          <span class="chip">Off by default · macOS</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Audio recording setting (macOS)</h3>
+            <div class="setting-row">
+              <div>
+                <p>
+                  <strong>Keep a local audio recording of each session</strong>
+                </p>
+                <p class="setting-help">
+                  Off unless you turn it on. Each session’s microphone and call
+                  audio is kept with its meeting, only on this Mac, never
+                  uploaded by TalkQTE, and deleted with the meeting. The other
+                  people on the call are recorded too: recording other people
+                  can require their consent, and telling them is your
+                  responsibility. Applies from the next session.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                class="switch-input"
+                aria-label="Keep a local audio recording of each session"
+              />
+            </div>
+            <p class="setting-help">
+              Non-macOS builds disable the switch and append: “Available in the
+              macOS app only.”
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Start panel &amp; Preparing disclosures (when enabled)</h3>
+            <div class="setting-row">
+              <div>
+                <button type="button" class="btn is-primary">
+                  Start live session
+                </button>
+                <p class="setting-help">
+                  Audio is being kept on this Mac. Let the others know.
+                </p>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <p><strong>Preparing live session…</strong></p>
+                <p class="setting-help">
+                  Audio will be recorded on this Mac once started.
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- State 2: Live indicators & write-failure fallback -->
+      <section class="sheet" aria-labelledby="state-live">
+        <div class="sheet-head">
+          <h2 id="state-live">
+            2. Live Notebook &amp; Companion indicators + write-failure fallback
+          </h2>
+          <span class="chip">Live session</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Notebook header &amp; Companion bar</h3>
+            <div class="setting-row">
+              <div>
+                <strong>Live session in progress</strong>
+                <span class="audio-time">04:12</span>
+              </div>
+              <span class="recording-chip">
+                <span class="recording-dot" aria-hidden="true"></span>
+                Recording audio
+              </span>
+            </div>
+            <div
+              class="companion-bar-mock"
+              role="group"
+              aria-label="Companion bar recording indicator"
+            >
+              <div class="companion-left">
+                <span class="companion-rec">
+                  <span class="companion-rec-dot" aria-hidden="true"></span>
+                  <span>Rec</span>
+                </span>
+                <span class="companion-muted">Live · Cues on</span>
+              </div>
+              <span class="companion-muted">Pause · Stop · Hide</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Disk write failure leaves session running</h3>
+            <div class="alert-box" role="alert">
+              Audio recording stopped: the recording could not be written to
+              this Mac’s disk. The transcript continues.
+            </div>
+            <p class="setting-help">
+              The live Recording audio chip clears while capture and
+              transcription continue.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- State 3: Saved-meeting Audio player & Keep card -->
+      <section class="sheet" aria-labelledby="state-playback">
+        <div class="sheet-head">
+          <h2 id="state-playback">
+            3. Saved-meeting Audio player, line-time seek &amp; Keep card
+          </h2>
+          <span class="chip">Meetings detail</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Audio player &amp; clickable line timestamp</h3>
+            <p class="setting-help">
+              Kept only on this Mac. Click a line’s time to play from there.
+            </p>
+            <div class="audio-controls">
+              <button type="button" class="btn">Play</button>
+              <input
+                type="range"
+                aria-label="Position"
+                aria-valuetext="00:42 of 14:15"
+                min="0"
+                max="855000"
+                value="42000"
+              />
+              <span class="audio-time">00:42 / 14:15</span>
+              <label class="audio-track">
+                Track
+                <select aria-label="Track">
+                  <option value="microphone">Microphone</option>
+                  <option value="call">Call</option>
+                  <option value="both" selected>Both, mixed</option>
+                </select>
+              </label>
+            </div>
+            <div class="transcript-line">
+              <div class="transcript-head">
+                <strong>You</strong>
+                <button type="button" class="play-time">00:42</button>
+              </div>
+              <p class="setting-help">
+                Fictional: let’s confirm the Thursday deployment checklist.
+              </p>
+            </div>
+            <div class="alert-box" role="alert">
+              This audio could not be played.
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Without audio &amp; Keep this meeting? variants</h3>
+            <p class="setting-help">
+              Meetings saved without audio omit the Audio section and show plain
+              <code>00:42</code> timestamps instead of buttons.
+            </p>
+            <div class="setting-row">
+              <div>
+                <p><strong>Keep this meeting? (recorded)</strong></p>
+                <p class="setting-help">
+                  Saves the transcript, your notes and Focus lines, the cues
+                  shown, meeting notes, and this session’s audio recording on
+                  this Mac. Note reminders are left out.
+                </p>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <p><strong>Keep this meeting? (not recorded)</strong></p>
+                <p class="setting-help">
+                  Saves the transcript, your notes and Focus lines, the cues
+                  shown, and meeting notes on this Mac. Note reminders are left
+                  out.
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
