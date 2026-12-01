@@ -7,9 +7,10 @@
 //! - Only notes and focus lines are kept: never titles, times, links,
 //!   descriptions or attendees. `description` is reserved for event notes the
 //!   owner may later choose to read; nothing writes it today.
-//! - An entry goes when its session is saved to Meetings (after the saved
-//!   meeting holds the notes), 30 days after the meeting ends, on "Delete all
-//!   saved meetings" and on Reset settings.
+//! - An entry's notes and focus go when its session is saved to Meetings,
+//!   each only once the saved meeting holds it; entries also go 30 days
+//!   after the meeting ends, on "Delete all saved meetings" and on Reset
+//!   settings.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -171,11 +172,16 @@ impl Store {
     }
 
     /// Called once the session's saved meeting is written, with the notes
-    /// that saved meeting holds. The preparation's notes go only if they are
-    /// in it; notes deleted during the meeting leave the preparation to
-    /// expire instead. Focus lines stay until the entry expires, because
-    /// saved meetings leave Focus out.
-    pub fn session_kept(&self, session: u64, saved_notes: &str, now: i64) -> Result<(), String> {
+    /// and focus lines that saved meeting holds. Each goes from the
+    /// preparation only if the saved meeting holds it; what was deleted
+    /// during the meeting stays in the preparation until it expires.
+    pub fn session_kept(
+        &self,
+        session: u64,
+        saved_notes: &str,
+        saved_focus: &[String],
+        now: i64,
+    ) -> Result<(), String> {
         let key = {
             let mut inner = self
                 .inner
@@ -193,15 +199,21 @@ impl Store {
             let Some(entry) = file.entries.get_mut(&key) else {
                 return ((), false);
             };
+            let mut changed = false;
             let prepared = entry.notes.trim();
-            if !prepared.is_empty() && !saved_notes.contains(prepared) {
-                return ((), false);
+            if !prepared.is_empty() && saved_notes.contains(prepared) {
+                entry.notes.clear();
+                changed = true;
             }
-            entry.notes.clear();
+            if !entry.focus.is_empty() && entry.focus.iter().all(|line| saved_focus.contains(line))
+            {
+                entry.focus.clear();
+                changed = true;
+            }
             if entry.is_empty() {
                 file.entries.remove(&key);
             }
-            ((), true)
+            ((), changed)
         })
     }
 

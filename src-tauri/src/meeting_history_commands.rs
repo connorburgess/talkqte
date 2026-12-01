@@ -724,19 +724,19 @@ pub(crate) async fn list_kept_meetings_for_context(
 /// keeping any application name) and shows `Meeting saved` in the dock.
 /// Under `"ask"`, shows `Meeting ended` in the dock. Lab runs and `"off"`
 /// never save or prompt.
-/// After a session's saved meeting is recorded: hands its notes, as saved,
-/// to the meeting preparation, which drops its own notes only if they are
-/// there.
+/// After a session's saved meeting is recorded: hands its notes and focus,
+/// as saved, to the meeting preparation, which drops its own only if they
+/// are there.
 fn drop_prepared_after_keep(app: &tauri::AppHandle, session: u64) {
     let saved = app.state::<Keeping>().0.lock().ok().and_then(|keeping| {
         keeping
             .kept
             .as_ref()
             .filter(|kept| kept.session == session)
-            .map(|kept| kept.content.notes.clone())
+            .map(|kept| (kept.content.notes.clone(), kept.content.focus.clone()))
     });
-    if let Some(notes) = saved {
-        crate::prepared_session_kept(app, session, &notes);
+    if let Some((notes, focus)) = saved {
+        crate::prepared_session_kept(app, session, &notes, &focus);
     }
 }
 
