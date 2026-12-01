@@ -1520,6 +1520,12 @@ mockIPC(
           });
         }
         return;
+      case 'set_record_audio':
+        // Saved and published as the native side does; nothing is captured.
+        await publish({
+          recordAudio: (args as Commands['set_record_audio']).enabled,
+        });
+        return;
       case 'update_notes':
       case 'save_notes':
         if (session && session.revision >= 1_000) {

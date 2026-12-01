@@ -60,6 +60,34 @@ const cases: Case[] = [
     count: 1_234,
   },
   {
+    name: 'recording audio on this Mac, both sources, sending, auto-started',
+    mic: { status: 'listening', activity: 'active' },
+    publish: {
+      autoStarted: true,
+      recordingAudio: true,
+      transcription: { provider: 'Deepgram', audioApproved: true },
+      sources: { microphone: true, application: 'System audio' },
+      model: 'sending',
+      modelProvider: 'Anthropic',
+      preparedNotes: prepared,
+    },
+    count: 12_345,
+  },
+  {
+    name: 'recording audio with cue processing off and an issue',
+    mic: { status: 'listening', activity: 'active' },
+    publish: {
+      autoStarted: true,
+      recordingAudio: true,
+      transcription: { provider: 'Deepgram', audioApproved: true },
+      model: 'stopped',
+      modelIssue: 'keyRejected',
+      modelProvider: 'Anthropic',
+      preparedNotes: prepared,
+    },
+    count: 9_999,
+  },
+  {
     name: 'cue processing off with an issue',
     mic: { status: 'listening', activity: 'active' },
     publish: {
