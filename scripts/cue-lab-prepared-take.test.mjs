@@ -1564,14 +1564,15 @@ test('an approval after 181 s is not given: no marker, no provider opened, nothi
 });
 
 test('a real wait longer than the startup budget does not fail the run', async (t) => {
-  // A 2 s startup budget, and the owner approves after 2.5 s. The rest of
-  // startup after approval keeps a full 2 s on a busy test host.
+  // A 2 s startup budget, and the owner approves after ~2.6 s (leaving margin
+  // above 2.5 s for libuv whole-ms timer rounding and Math.floor). The rest
+  // of startup after approval keeps a full 2 s on a busy test host.
   const { f, approvals } = await apiTake(t, {
     owned: false,
     startupMs: 2000,
     onApproval(event) {
       if (event.state === 'waiting')
-        setTimeout(() => f.deliverEvaluator(reviewRow), 2500);
+        setTimeout(() => f.deliverEvaluator(reviewRow), 2600);
     },
   });
   const result = await f.take.done;
