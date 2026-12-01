@@ -622,8 +622,10 @@ fn set_companion_position(
     state: tauri::State<AppState>,
     value: CompanionPosition,
 ) -> Result<(), String> {
-    // A preset replaces wherever the person dragged the window to.
+    // A preset replaces wherever the person dragged the window to, now and
+    // at the next launch.
     companion::reset_drag(&app);
+    settings_commands::record(&app, |settings| settings.companion_dragged = None);
     change_setting(
         &app,
         &state,
