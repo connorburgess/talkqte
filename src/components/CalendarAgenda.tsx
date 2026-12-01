@@ -62,7 +62,8 @@ function PreparedMeeting({
 }: {
   event: CalendarAgendaEvent | MergedAgendaEvent;
   dayLabel: string;
-  timeLabel: string;
+  /** Only where the row does not show it (all-day meetings). */
+  timeLabel: string | null;
   start?: PreparedStart;
   onJoin?: (event: MergedAgendaEvent) => void;
   onUnselect: () => void;
@@ -85,9 +86,11 @@ function PreparedMeeting({
       role="group"
       aria-label={`Preparing ${event.title}`}
     >
+      {/* The row already shows the time and calendar; this says the day
+          and where the meeting comes from. */}
       <p className="calendar-prepared-when">
-        {dayLabel} · {timeLabel} · {event.calendarTitle || source}
-        {event.calendarTitle && ` (${source})`}
+        {dayLabel} · {timeLabel === null ? '' : `${timeLabel} · `}
+        {source}
       </p>
       {event.hasMeetingLink && !joinable && (
         <p className="calendar-prepared-note">
@@ -1008,15 +1011,7 @@ export function CalendarAgenda({
                                 activeDate,
                                 todayLocalDate,
                               )}
-                              timeLabel={formatEventTimeRange(
-                                event.startEpochS,
-                                event.endEpochS,
-                                {
-                                  isoDate: activeDate,
-                                  localDate: event.localDate,
-                                  endLocalDate: event.endLocalDate,
-                                },
-                              )}
+                              timeLabel={null}
                               start={preparedStart}
                               onJoin={onJoin}
                               onUnselect={onClearPrepared}

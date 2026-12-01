@@ -58,8 +58,11 @@ for (const [size, width, height] of [
 
     const panel = preparing(page, title);
     await expect(panel).toBeVisible();
-    await expect(panel).toContainText(/10:00\s*[–-]\s*10:45/);
-    await expect(panel).toContainText('Google Calendar');
+    // The row keeps the time and calendar; the panel adds the day and source.
+    await expect(row(page, title)).toContainText(/10:00\s*[–-]\s*10:45/);
+    await expect(panel.locator('.calendar-prepared-when')).toHaveText(
+      /^Today · .+ · Google Calendar$/,
+    );
     const panelStart = panel.getByRole('button', {
       name: 'Start live session',
     });
