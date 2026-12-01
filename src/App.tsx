@@ -128,7 +128,6 @@ import {
   mergeAgendaEvents,
   readDirectCalendarStatus,
   selectDirectCalendars,
-  setDirectCalendarAutoSync,
   shouldAcceptDirectCalendarStatus,
   syncDirectCalendarAccount,
   UNAVAILABLE_DIRECT_CALENDAR_STATUS,
@@ -1007,8 +1006,6 @@ function Notebook() {
     provider: DirectCalendarProvider;
     message: string;
   } | null>(null);
-  const [directSelectionSavedAccountId, setDirectSelectionSavedAccountId] =
-    useState<string | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [calendarError, setCalendarError] = useState('');
   const [scheduleGlanceOpen, setScheduleGlanceOpen] = useState(false);
@@ -1269,7 +1266,6 @@ function Notebook() {
   const handleConnectDirectCalendar = (provider: DirectCalendarProvider) => {
     setDirectActionError('');
     setDirectConnectFailure(null);
-    setDirectSelectionSavedAccountId(null);
     void connectDirectCalendar(provider)
       .then((next) => {
         if (!directMountedRef.current) return;
@@ -1310,9 +1306,7 @@ function Notebook() {
     void selectDirectCalendars(accountId, calendarIds)
       .then((next) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        if (applyDirectCalendarStatus(next)) {
-          setDirectSelectionSavedAccountId(accountId);
-        }
+        applyDirectCalendarStatus(next);
       })
       .catch((err) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
@@ -1330,7 +1324,6 @@ function Notebook() {
     const seq = nextDirectAccountSeq(accountId);
     setDirectAccountBusy(accountId, true);
     setDirectActionError('');
-    setDirectSelectionSavedAccountId(null);
     void syncDirectCalendarAccount(accountId)
       .then((next) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
@@ -1348,30 +1341,27 @@ function Notebook() {
         }
       });
   };
-  const handleSetDirectAutoSync = (accountId: string, enabled: boolean) => {
-    const seq = nextDirectAccountSeq(accountId);
-    setDirectAccountBusy(accountId, true);
-    setDirectActionError('');
-    void setDirectCalendarAutoSync(accountId, enabled)
-      .then((next) => {
-        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        applyDirectCalendarStatus(next);
-      })
-      .catch((err) => {
-        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        setDirectActionError(
-          directErrorText(
-            err,
-            'Could not update automatic calendar sync. Try again.',
-          ),
-        );
-      })
-      .finally(() => {
-        if (isCurrentDirectAccountSeq(accountId, seq)) {
-          setDirectAccountBusy(accountId, false);
-        }
-      });
-  };
+  // Connected calendars just sync: coming back to TalkQTE refreshes any
+  // account not synced in the last five minutes (the host also syncs on
+  // launch, on connect, on a selection change and every five minutes).
+  useRecheckOnReturn(
+    directCalendarStatus.accounts.length > 0,
+    () => {
+      const staleBefore = Date.now() - 5 * 60 * 1000;
+      for (const account of directCalendarStatus.accounts) {
+        if (
+          account.state === 'syncing' ||
+          account.state === 'reconnectRequired' ||
+          account.state === 'disconnectFailed' ||
+          directBusyAccountIds[account.id]
+        )
+          continue;
+        if (account.lastSyncedAt == null || account.lastSyncedAt < staleBefore)
+          handleSyncDirectAccount(account.id);
+      }
+    },
+    5000,
+  );
   const handleSyncAllDirectAccounts = () => {
     const syncable = directCalendarStatus.accounts.filter(
       (a) =>
@@ -1406,7 +1396,6 @@ function Notebook() {
     const seq = nextDirectAccountSeq(accountId);
     setDirectAccountBusy(accountId, true);
     setDirectActionError('');
-    setDirectSelectionSavedAccountId(null);
     void disconnectDirectCalendarAccount(accountId)
       .then((next) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
@@ -4668,12 +4657,10 @@ function Notebook() {
                 directBusyAccountIds={directBusyAccountIds}
                 directActionError={directActionError}
                 directConnectFailure={directConnectFailure}
-                directSelectionSavedAccountId={directSelectionSavedAccountId}
                 onConnectDirect={handleConnectDirectCalendar}
                 onCancelDirectConnect={handleCancelDirectConnect}
                 onSelectDirectCalendars={handleSelectDirectCalendars}
                 onSyncDirectAccount={handleSyncDirectAccount}
-                onSetDirectAutoSync={handleSetDirectAutoSync}
                 onDisconnectDirectAccount={handleDisconnectDirectAccount}
               />
 

@@ -140,14 +140,21 @@ Microsoft non-primary updates use complete-window reconciliation, not delta.
 
 ## Ongoing sync and quota behavior
 
-The person can enable automatic sync separately for each account with
-`direct_calendar_set_auto_sync(accountId, enabled)`. It is off after sign-in and
-paused on every app restart; calendar selection survives. While explicitly on,
-a Rust worker refreshes due accounts about every five minutes while the app is
-running, including during a live session without touching capture or model scope.
-A suspended machine resumes due work when the worker next runs; no background
-OS service or closed-app sync is installed. Turning it off retires pending results.
-Manual sync remains available and does not silently enable the schedule.
+**Changed 1 December 2026: connected calendars just sync.** Every connected
+account syncs automatically; there is no per-account opt-in in Settings, and
+nothing resets on restart. A Rust worker syncs an account when it becomes due:
+at connect and at launch (due at once), at once after the calendar selection
+changes (`direct_calendar_select` saves, replies, then syncs in the
+background), and about every five minutes afterwards, including during a live
+session without touching capture or model scope. Returning to the window syncs
+any account not synced in the last five minutes. A suspended machine resumes
+due work when the worker next runs; no background OS service or closed-app
+sync is installed. An account that needs reconnecting stops syncing until it
+is reconnected. The card shows only "Synced HH:MM" with a small refresh button
+for an immediate sync. `direct_calendar_set_auto_sync` remains in the host but
+Settings no longer offers it. What sync reads is unchanged: calendar lists,
+and upcoming titles, times and recognised meeting links for ticked calendars;
+a new connection still has no calendar ticked.
 
 `autoSyncEnabled` and `nextSyncAt` expose that policy to Settings. HTTP429 captures
 Retry-After (seconds or HTTP date; absent header means 60 seconds). A conservative
@@ -173,9 +180,9 @@ deleted or changed response is removed or refused; unknown/custom/header-unsafe
 zones refuse the update. These rereads consume the same operation request/time
 budget. Real service recurrence/DST/zone acceptance remains open.
 
-Scheduling rechecks the account's current opt-in under the same lock that reserves
-an automatic request; a previously collected due ID cannot authorize work after
-the person disables it. The two-minute dispatch budget plus the single in-flight
+Scheduling rechecks the account's automatic-sync flag under the same lock that
+reserves an automatic request; a previously collected due ID cannot authorize
+work after the account is disabled or disconnected. The two-minute dispatch budget plus the single in-flight
 30-second request gives a maximum transport window of 150 seconds, not a hard
 120-second wall-clock promise. Deadline/cancel checks reject an over-budget reply
 before content acceptance; fictional clock tests exercise that boundary without
