@@ -125,12 +125,16 @@ fn a_saved_session_drops_only_its_own_notes_and_keeps_focus_until_expiry() {
         .unwrap();
     store.started(7, "mine".into());
     // A different session being saved changes nothing.
-    store.session_kept(8, NOW).unwrap();
+    store
+        .session_kept(8, "Fictional: the agenda.", NOW)
+        .unwrap();
     assert_eq!(
         store.get("mine", NOW).unwrap().unwrap().notes,
         "Fictional: the agenda."
     );
-    store.session_kept(7, NOW).unwrap();
+    store
+        .session_kept(7, "Fictional: the agenda.\nMore from the meeting.", NOW)
+        .unwrap();
     assert_eq!(
         store.get("mine", NOW).unwrap(),
         Some(entry("", &["Budget"]))
@@ -142,7 +146,7 @@ fn a_saved_session_drops_only_its_own_notes_and_keeps_focus_until_expiry() {
         .put("bare", entry("Fictional only notes.", &[]), NOW)
         .unwrap();
     store.started(9, "bare".into());
-    store.session_kept(9, NOW).unwrap();
+    store.session_kept(9, "Fictional only notes.", NOW).unwrap();
     assert_eq!(store.get("bare", NOW).unwrap(), None);
 }
 
@@ -166,4 +170,32 @@ fn clearing_removes_the_file_and_damage_reads_as_empty() {
         Store::open(Some(folder.file())).get("k", NOW).unwrap(),
         None
     );
+}
+
+#[test]
+fn notes_are_dropped_only_once_the_saved_meeting_holds_them() {
+    let folder = Folder::new();
+    let store = Store::open(Some(folder.file()));
+    store
+        .put("k", entry("Fictional: ask about the rota.", &[]), NOW)
+        .unwrap();
+    store.started(3, "k".into());
+    // The saved meeting does not hold them (they were deleted mid-meeting,
+    // or nothing was saved yet): the preparation stays until it expires.
+    store.session_kept(3, "", NOW).unwrap();
+    assert_eq!(
+        store.get("k", NOW).unwrap().unwrap().notes,
+        "Fictional: ask about the rota."
+    );
+    // The same session cannot drop them later by another route.
+    store
+        .session_kept(3, "Fictional: ask about the rota.", NOW)
+        .unwrap();
+    assert!(store.get("k", NOW).unwrap().is_some());
+
+    store.started(4, "k".into());
+    store
+        .session_kept(4, "Fictional: ask about the rota.\nAgreed.", NOW)
+        .unwrap();
+    assert_eq!(store.get("k", NOW).unwrap(), None);
 }

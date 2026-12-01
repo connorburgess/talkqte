@@ -170,10 +170,12 @@ impl Store {
         }
     }
 
-    /// Called once the session's saved meeting is written: its notes are in
-    /// that meeting now, so the preparation's notes go. Focus lines stay
-    /// until the entry expires, because saved meetings leave Focus out.
-    pub fn session_kept(&self, session: u64, now: i64) -> Result<(), String> {
+    /// Called once the session's saved meeting is written, with the notes
+    /// that saved meeting holds. The preparation's notes go only if they are
+    /// in it; notes deleted during the meeting leave the preparation to
+    /// expire instead. Focus lines stay until the entry expires, because
+    /// saved meetings leave Focus out.
+    pub fn session_kept(&self, session: u64, saved_notes: &str, now: i64) -> Result<(), String> {
         let key = {
             let mut inner = self
                 .inner
@@ -191,6 +193,10 @@ impl Store {
             let Some(entry) = file.entries.get_mut(&key) else {
                 return ((), false);
             };
+            let prepared = entry.notes.trim();
+            if !prepared.is_empty() && !saved_notes.contains(prepared) {
+                return ((), false);
+            }
             entry.notes.clear();
             if entry.is_empty() {
                 file.entries.remove(&key);

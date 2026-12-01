@@ -870,12 +870,12 @@ fn prepared_meeting_markers(
     store.markers(&keys, prepared_meetings::now_s())
 }
 
-/// A session saved to Meetings: if it started from a prepared meeting, that
-/// meeting's notes are in the saved meeting now, so the preparation drops
-/// them. Called only after the saved meeting is written.
-pub(crate) fn prepared_session_kept(app: &tauri::AppHandle, session: u64) {
+/// A session saved to Meetings, with the notes its saved meeting holds: if
+/// it started from a prepared meeting, that meeting's notes are dropped once
+/// they are in the saved meeting.
+pub(crate) fn prepared_session_kept(app: &tauri::AppHandle, session: u64, saved_notes: &str) {
     if let Some(store) = app.try_state::<prepared_meetings::Store>() {
-        let _ = store.session_kept(session, prepared_meetings::now_s());
+        let _ = store.session_kept(session, saved_notes, prepared_meetings::now_s());
     }
 }
 
