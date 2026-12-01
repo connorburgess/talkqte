@@ -54,3 +54,7 @@ and recurring occurrences, focus-preserving companion presentation at standard a
 large sizes, and the title in a local kept meeting. Check macOS 14+ full access
 and the legacy authorization fallback on a supported older OS. No roadmap
 capability is marked complete by this implementation or its browser fixtures.
+
+## In brief
+
+**Prepare before a call.** Opt-in macOS Calendar prompts offer an editable meeting title before a linked event. **Prepare session** opens the notebook without starting capture; Calendar titles stay out of provider requests. [Calendar prompts](calendar-prompts.md).

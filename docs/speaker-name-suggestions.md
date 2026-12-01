@@ -113,3 +113,11 @@ source/tests existing are not proof they passed.
 Native command/webview accessibility and actual transcription/diarization accuracy
 remain separate acceptance gates. No real transcript or provider call is needed for
 these offline tests, and they do not establish semantic identity accuracy.
+
+## In brief
+
+In the live transcript, a remote speaker's explicit **My name is …** introduction
+can offer a name with its original quote and timestamp. **Use name** requires your
+confirmation; transcription and speaker attribution may be wrong. Manual rename
+and reset always take precedence. Suggestions are local, live-only and introduce
+no provider calls or calendar/voice identity inference. See [scope and limits](speaker-name-suggestions.md).
