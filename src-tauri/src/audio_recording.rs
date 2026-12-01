@@ -263,27 +263,24 @@ fn run(
         if failed {
             continue;
         }
-        if !writers.contains_key(&track) {
-            match open(&dir.join(track.file())) {
-                Ok(encoder) => {
-                    writers.insert(
-                        track,
-                        Writer {
-                            encoder: Some(encoder),
-                            written: 0,
-                        },
-                    );
-                }
-                Err(_) => {
-                    fail(
-                        "the recording file could not be created.".into(),
-                        &mut failed,
-                    );
-                    continue;
+        let writer = match writers.entry(track) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                match open(&dir.join(track.file())) {
+                    Ok(encoder) => entry.insert(Writer {
+                        encoder: Some(encoder),
+                        written: 0,
+                    }),
+                    Err(_) => {
+                        fail(
+                            "the recording file could not be created.".into(),
+                            &mut failed,
+                        );
+                        continue;
+                    }
                 }
             }
-        }
-        let writer = writers.get_mut(&track).expect("just inserted");
+        };
         if let Err(reason) = place(writer, start_ms, &samples) {
             fail(reason, &mut failed);
             continue;
