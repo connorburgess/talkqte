@@ -686,7 +686,6 @@ mod tests {
             &[],
         );
         assert!(left.is_empty(), "VAD wrote files: {left:?}");
-        assert!(!printed.contains(&sample_val), "{printed}");
         assert!(!printed.contains("VadGate"), "{printed}");
         let non_harness_lines: Vec<&str> = printed
             .lines()
@@ -698,6 +697,14 @@ mod tests {
                     && !line.starts_with("test result:")
             })
             .collect();
+        // The harness's own lines carry test counts ("1408 filtered out"),
+        // which can equal a sample's value by chance; only the rest counts.
+        assert!(
+            !non_harness_lines
+                .iter()
+                .any(|line| line.contains(&sample_val)),
+            "{printed}"
+        );
         assert!(
             non_harness_lines.is_empty(),
             "VAD printed unexpected output: {non_harness_lines:?}"
