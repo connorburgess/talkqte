@@ -22,6 +22,8 @@ import {
   exportKeptMeeting,
   failure,
   gapText,
+  keptMeetingAudioParts,
+  type AudioPart,
   historyStatus,
   keptMeetingExportPreview,
   keptMeetings,
@@ -41,6 +43,7 @@ import {
   type KeptSummary,
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
+import { MeetingAudioPlayer } from './MeetingAudioPlayer';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
@@ -160,6 +163,32 @@ export function MeetingHistory({
   useEffect(() => {
     setShowEchoes(false);
   }, [selected?.id]);
+
+  // The meeting's local audio recording, if it has one: parts and lengths
+  // only; the bytes are fetched by the player when played.
+  const [audioParts, setAudioParts] = useState<AudioPart[]>([]);
+  const [audioSeek, setAudioSeek] = useState<{
+    atMs: number;
+    request: number;
+  } | null>(null);
+  useEffect(() => {
+    setAudioParts([]);
+    setAudioSeek(null);
+    if (!selected?.id) return;
+    let live = true;
+    keptMeetingAudioParts(selected.id)
+      .then((parts) => {
+        if (live) setAudioParts(parts.filter((part) => part.tracks.length > 0));
+      })
+      .catch(() => {
+        if (live) setAudioParts([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [selected?.id]);
+  const playFrom = (atMs: number) =>
+    setAudioSeek((last) => ({ atMs, request: (last?.request ?? 0) + 1 }));
 
   const listRequest = useRef(0);
   const openRequestRef = useRef(0);
@@ -976,6 +1005,15 @@ export function MeetingHistory({
           onRevealTranscript={() => setShowEchoes(true)}
         />
 
+        {audioParts.length > 0 && (
+          <MeetingAudioPlayer
+            key={selected.id}
+            meetingId={selected.id}
+            parts={audioParts}
+            seek={audioSeek}
+          />
+        )}
+
         {(() => {
           const originalIndices = new Map(
             selected.transcript.map((line, index) => [line, index]),
@@ -1084,7 +1122,22 @@ export function MeetingHistory({
                         <strong>{displaySpeaker || 'Unknown speaker'}</strong>
                       )
                     )}
-                    <time>{formatTurnTime(turn.startAtMs, turn.endAtMs)}</time>
+                    {audioParts.length > 0 ? (
+                      <button
+                        type="button"
+                        className="transcript-play-time"
+                        aria-label={`Play from ${clockTime(turn.startAtMs)}`}
+                        onClick={() => playFrom(turn.startAtMs)}
+                      >
+                        <time>
+                          {formatTurnTime(turn.startAtMs, turn.endAtMs)}
+                        </time>
+                      </button>
+                    ) : (
+                      <time>
+                        {formatTurnTime(turn.startAtMs, turn.endAtMs)}
+                      </time>
+                    )}
                   </div>
                   <div className="transcript-turn-body">
                     {turn.paragraphs.map((paragraph, pIndex) => (

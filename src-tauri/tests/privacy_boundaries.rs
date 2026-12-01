@@ -90,6 +90,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         // Turning "Mentioned you" cues on or off is a notebook setting.
         "allow-set-mention-cues",
         "allow-set-record-audio",
+        // A kept meeting's local audio plays in the notebook only.
+        "allow-kept-meeting-audio-parts",
+        "allow-kept-meeting-audio",
         "allow-set-focus",
         // Preparing a calendar meeting and joining its link are the notebook's.
         "allow-select-prepared-meeting",

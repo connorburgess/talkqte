@@ -78,6 +78,8 @@ fn main() {
             "keep_meeting_in_history",
             "update_kept_session_meeting",
             "answer_recovery",
+            "kept_meeting_audio_parts",
+            "kept_meeting_audio",
             "kept_meetings",
             "open_kept_meeting",
             "rename_kept_meeting",

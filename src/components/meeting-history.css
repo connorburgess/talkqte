@@ -685,3 +685,43 @@
   background: var(--band);
   border-radius: var(--radius-control);
 }
+/* A kept meeting's local audio: a plain player above the transcript. */
+.meeting-audio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+}
+.meeting-audio-controls input[type='range'] {
+  flex: 1 1 160px;
+  min-width: 120px;
+  min-height: 44px;
+}
+.meeting-audio-time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.meeting-audio-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.meeting-audio-track select {
+  min-height: 44px;
+}
+/* A turn's time plays the audio from there. */
+.transcript-play-time {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.transcript-play-time:hover {
+  color: var(--accent-ink);
+}

@@ -11,8 +11,10 @@ import {
   type PickedNotes,
   type Snapshot,
 } from '../../src/lib/types';
+import fictionalTone from './audio/fictional-tone.aac?url';
 import type {
   AfterSessionKeep,
+  AudioPart,
   HistoryAvailability,
   KeptMeeting,
   KeptSummary,
@@ -40,6 +42,8 @@ export const commands = [
   'keep_meeting_in_history',
   'update_kept_session_meeting',
   'answer_recovery',
+  'kept_meeting_audio_parts',
+  'kept_meeting_audio',
   'kept_meetings',
   'open_kept_meeting',
   'rename_kept_meeting',
@@ -64,6 +68,8 @@ export const commands = [
 const preloaded = window as typeof window & {
   standInMeetings?: Omit<KeptMeeting, 'id' | 'revision'>[];
   standInRecovery?: Omit<KeptMeeting, 'id' | 'revision'>;
+  /** Fictional audio parts, by meeting title. */
+  standInAudio?: Record<string, AudioPart[]>;
   standInAutoPriorContext?: boolean;
 };
 
@@ -698,6 +704,18 @@ export function command(
           continuesKept: false,
         },
       };
+    }
+    case 'kept_meeting_audio_parts': {
+      const meeting = meetings.find(
+        (item) => item.id === (args as { id: string }).id,
+      );
+      return structuredClone(
+        (meeting && preloaded.standInAudio?.[meeting.title]) ?? [],
+      );
+    }
+    case 'kept_meeting_audio': {
+      // A synthetic tone, whichever part or track: no recording is used.
+      return fetch(fictionalTone).then((response) => response.arrayBuffer());
     }
     case 'answer_recovery': {
       const { keep } = args as { keep: boolean };
