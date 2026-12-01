@@ -363,6 +363,81 @@ pub(crate) async fn open_kept_meeting(
         .map_err(message)
 }
 
+/// One part of a kept meeting's local audio recording, for the player:
+/// where it starts in the meeting and how long each track is. No path.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AudioPart {
+    part: usize,
+    offset_ms: u64,
+    tracks: Vec<AudioTrack>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AudioTrack {
+    track: crate::audio_recording::Track,
+    duration_ms: u64,
+}
+
+/// The parts of kept meeting `id`'s local audio recording; empty without one.
+#[tauri::command]
+pub(crate) async fn kept_meeting_audio_parts(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<Vec<AudioPart>, String> {
+    main_only(&window)?;
+    blocking(&app, move |store| {
+        store
+            .audio_parts(&id)
+            .into_iter()
+            .enumerate()
+            .map(|(part, (dir, manifest))| AudioPart {
+                part,
+                offset_ms: manifest.offset_ms,
+                tracks: manifest
+                    .tracks
+                    .into_iter()
+                    .filter(|(track, _)| dir.join(track.file()).is_file())
+                    .map(|(track, info)| AudioTrack {
+                        track,
+                        duration_ms: info.duration_ms,
+                    })
+                    .collect(),
+            })
+            .collect()
+    })
+    .await
+}
+
+/// The largest track the player is handed at once: far beyond a long
+/// meeting at about 11 MB an hour.
+const MAX_TRACK_BYTES: u64 = 256 * 1024 * 1024;
+
+/// One track of one part of kept meeting `id`'s local audio recording, as
+/// bytes for the notebook's player only. Never a path, a URL or an export.
+#[tauri::command]
+pub(crate) async fn kept_meeting_audio(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    part: usize,
+    track: crate::audio_recording::Track,
+) -> Result<tauri::ipc::Response, String> {
+    main_only(&window)?;
+    let bytes = blocking(&app, move |store| {
+        let (dir, manifest) = store.audio_parts(&id).into_iter().nth(part)?;
+        manifest.tracks.get(&track)?;
+        let path = dir.join(track.file());
+        let size = std::fs::metadata(&path).ok()?.len();
+        (size <= MAX_TRACK_BYTES).then(|| std::fs::read(path).ok())?
+    })
+    .await?
+    .ok_or("This meeting's audio is not on this Mac.")?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Explicit local-only edit, scoped to the revision the person reviewed.
 #[tauri::command]
 pub(crate) async fn edit_kept_meeting_notes(
@@ -732,19 +807,19 @@ pub(crate) async fn list_kept_meetings_for_context(
 /// keeping any application name) and shows `Meeting saved` in the dock.
 /// Under `"ask"`, shows `Meeting ended` in the dock. Lab runs and `"off"`
 /// never save or prompt.
-/// After a session's saved meeting is recorded: hands its notes, as saved,
-/// to the meeting preparation, which drops its own notes only if they are
-/// there.
+/// After a session's saved meeting is recorded: hands its notes and focus,
+/// as saved, to the meeting preparation, which drops its own only if they
+/// are there.
 fn drop_prepared_after_keep(app: &tauri::AppHandle, session: u64) {
     let saved = app.state::<Keeping>().0.lock().ok().and_then(|keeping| {
         keeping
             .kept
             .as_ref()
             .filter(|kept| kept.session == session)
-            .map(|kept| kept.content.notes.clone())
+            .map(|kept| (kept.content.notes.clone(), kept.content.focus.clone()))
     });
-    if let Some(notes) = saved {
-        crate::prepared_session_kept(app, session, &notes);
+    if let Some((notes, focus)) = saved {
+        crate::prepared_session_kept(app, session, &notes, &focus);
     }
 }
 

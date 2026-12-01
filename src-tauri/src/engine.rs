@@ -210,7 +210,7 @@ const TERMS_NEEDED: usize = 2;
 /// common words then co-occur too easily in ordinary speech.
 const LONG_TITLE_TERMS: usize = 6;
 /// A focus line is short, and there are few of them.
-const MAX_FOCUS_CHARS: usize = 80;
+pub const MAX_FOCUS_CHARS: usize = 80;
 pub const MAX_FOCUS_LINES: usize = 5;
 /// Note reminders a session shows at most, so ten selected notes cannot
 /// become ten interruptions.
@@ -549,8 +549,8 @@ pub struct Snapshot {
     /// What matters in this meeting, as short lines the user typed, for this
     /// session only: questions about them come through sooner, Focused mode
     /// shows nothing else, and the ones never touched are listed once near
-    /// the end. Never saved with a meeting; focus written for a prepared
-    /// calendar meeting stays on this Mac until it expires
+    /// the end. Saved with the meeting when it is kept (read-only there),
+    /// and kept for a prepared calendar meeting until then
     /// (`prepared_meetings.rs`). The companion sees a line only inside that
     /// Still open list.
     pub focus: Vec<String>,

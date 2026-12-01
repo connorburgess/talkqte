@@ -163,6 +163,13 @@ pub(crate) fn merge(
         transcript,
         speaker_names,
         notes: later.notes,
+        // A resumed meeting keeps the focus it was resumed with, or else
+        // the earlier part's.
+        focus: if later.focus.is_empty() {
+            earlier.focus.clone()
+        } else {
+            later.focus
+        },
         cues,
         meeting_notes: later
             .meeting_notes
@@ -340,6 +347,7 @@ impl Engine {
             transcript,
             speaker_names: self.state.speaker_names.clone(),
             notes: self.state.notes.clone(),
+            focus: self.state.focus.clone(),
             cues: self
                 .shown_cues
                 .iter()

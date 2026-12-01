@@ -22,10 +22,11 @@ carries them into its session.
 
 ## When it goes
 
-- **When the session is saved to Meetings.** The notes are dropped only after the
-  saved meeting is written, and only if that saved meeting holds them. Notes
-  deleted during the meeting therefore leave the preparation to expire instead.
-  Focus lines stay until expiry, because saved meetings leave Focus out.
+- **When the session is saved to Meetings.** The notes and the focus lines are each
+  dropped only after the saved meeting is written, and only if that saved meeting
+  holds them (saved meetings keep focus lines in an optional `focus` field). What
+  was deleted during the meeting therefore stays in the preparation until it
+  expires.
 - **30 days after the meeting ends**, checked whenever the file is read or written.
   At most 200 meetings are kept; beyond that the oldest go first.
 - **On Delete all meetings** (Settings → Meetings & storage).

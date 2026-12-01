@@ -64,10 +64,10 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Title (editable)                                                      | Audio, when local audio recording is off           |
 | Start date and time, and length                                       | Provider keys or tokens                            |
 | Sources used: microphone, application or both                         | The application's name, unless the person ticks it |
-| Transcript, times from the start                                      | The person's name setting and focus lines          |
+| Transcript, times from the start                                      | The person's name setting                          |
 | You/Them labels, 0-based remote speaker IDs, and custom speaker names | Imported notes and note reminders                  |
 | Likely-echo marks, for lines neither removed nor kept as their own    |                                                    |
-| The person's notes                                                    | The Still open list                                |
+| The person's notes, and the meeting's focus lines (read-only)         | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted           | Cue usage, spend or provider replies               |
 | Meeting notes, only if the person kept them, as edited                | Anything from a lab run                            |
 | The transcription service's name (Deepgram)                           |                                                    |
@@ -124,6 +124,20 @@ session. It is kept with the meeting when the session is kept (auto-save,
 it is not (**Don't keep**, the next session starting, a discarded recovery),
 with the meeting, and by **Delete all meetings**. No export, prior context, Ask
 or notes path, provider or the companion reads it.
+
+**Playback** (`src/components/MeetingAudioPlayer.tsx`). A kept meeting with a
+recording shows **Audio** above its transcript: Play/Pause, a position slider,
+and **Track**: Microphone, Call, or Both, mixed (the default when both exist).
+Each turn's time becomes **Play from m:ss**, which plays from there, in the part
+of a resumed meeting it belongs to. The notebook alone asks for a track's bytes
+(`kept_meeting_audio`, notebook-only; never a path, file URL or the asset
+protocol) and plays each through its own streaming `<audio>` element; Both plays
+the two together and keeps them within 0.1 s. Nothing is decoded whole. In
+WebKit, measured with a synthetic one-hour 16 kHz ADTS track (10.7 MB): metadata
+in 65 ms, its duration exact, and a seek to 58 minutes in 35 ms; decoding the
+same hour with `decodeAudioData` took about 1 s and held 691 MB of samples (48
+kHz float), 1.4 GB for two tracks. Lengths come from `audio.json`, since
+Chromium misreads an ADTS file's duration.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a

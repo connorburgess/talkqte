@@ -873,12 +873,22 @@ fn prepared_meeting_markers(
     store.markers(&keys, prepared_meetings::now_s())
 }
 
-/// A session saved to Meetings, with the notes its saved meeting holds: if
-/// it started from a prepared meeting, that meeting's notes are dropped once
-/// they are in the saved meeting.
-pub(crate) fn prepared_session_kept(app: &tauri::AppHandle, session: u64, saved_notes: &str) {
+/// A session saved to Meetings, with the notes and focus its saved meeting
+/// holds: if it started from a prepared meeting, that meeting's notes and
+/// focus are dropped once they are in the saved meeting.
+pub(crate) fn prepared_session_kept(
+    app: &tauri::AppHandle,
+    session: u64,
+    saved_notes: &str,
+    saved_focus: &[String],
+) {
     if let Some(store) = app.try_state::<prepared_meetings::Store>() {
-        let _ = store.session_kept(session, saved_notes, prepared_meetings::now_s());
+        let _ = store.session_kept(
+            session,
+            saved_notes,
+            saved_focus,
+            prepared_meetings::now_s(),
+        );
     }
 }
 
@@ -3072,6 +3082,8 @@ pub fn run() {
             meeting_history_commands::keep_meeting_in_history,
             meeting_history_commands::update_kept_session_meeting,
             meeting_history_commands::answer_recovery,
+            meeting_history_commands::kept_meeting_audio_parts,
+            meeting_history_commands::kept_meeting_audio,
             meeting_history_commands::kept_meetings,
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,
