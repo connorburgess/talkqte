@@ -289,6 +289,11 @@ pub struct Content {
     )]
     pub speaker_names: BTreeMap<u32, String>,
     pub notes: String,
+    /// The focus lines set for the meeting, shown read-only with it and
+    /// exported beside its notes. Absent in meetings saved before this
+    /// field and in meetings without focus; never sent as prior context.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub focus: Vec<String>,
     pub cues: Vec<Cue>,
     /// Model-written meeting notes, as the person kept and edited them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -447,6 +452,12 @@ impl Meeting {
             out.push_str(&self.content.notes);
             if !self.content.notes.ends_with('\n') {
                 out.push('\n');
+            }
+        }
+        if !self.content.focus.is_empty() {
+            out.push_str("\n## Focus\n\n");
+            for line in &self.content.focus {
+                out.push_str(&format!("- {}\n", flat(line)));
             }
         }
         if let Some(kept) = self.content.effective_meeting_notes() {
@@ -837,6 +848,12 @@ impl Content {
             && self.cues.len() <= MAX_CUES
             && self.cues.iter().all(cue_ok)
             && chars(&self.notes) <= MAX_NOTES_CHARS
+            && self.focus.len() <= crate::engine::MAX_FOCUS_LINES
+            && self.focus.iter().all(|line| {
+                !line.trim().is_empty()
+                    && chars(line) <= crate::engine::MAX_FOCUS_CHARS
+                    && !has_controls(line)
+            })
             && self
                 .meeting_notes
                 .as_deref()

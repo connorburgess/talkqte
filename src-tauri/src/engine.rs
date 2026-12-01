@@ -210,7 +210,7 @@ const TERMS_NEEDED: usize = 2;
 /// common words then co-occur too easily in ordinary speech.
 const LONG_TITLE_TERMS: usize = 6;
 /// A focus line is short, and there are few of them.
-const MAX_FOCUS_CHARS: usize = 80;
+pub const MAX_FOCUS_CHARS: usize = 80;
 pub const MAX_FOCUS_LINES: usize = 5;
 /// Note reminders a session shows at most, so ten selected notes cannot
 /// become ten interruptions.
