@@ -35,6 +35,12 @@ const MENTION_GAP_MS: u64 = 180_000;
 /// card when their own line ended less than this before it began: they are
 /// already talking, and a card would land mid-sentence.
 const LISTENER_NEAR_MS: u64 = 3_000;
+/// A microphone turn in progress counts as the listener answering only if
+/// its stream updated within this.
+const FORMING_FRESH_MS: u64 = 2_000;
+/// A microphone turn in progress that began within this of a turn the call
+/// is also forming is more likely the call heard through the speakers.
+const FORMING_PAIR_MS: u64 = 1_500;
 /// A question type shown within this window is not asked again.
 const REPEAT_MS: u64 = 120_000;
 const MAX_NOTE_CHARS: usize = 20_000;
@@ -888,6 +894,10 @@ pub struct Engine {
     transcript_peek_cue_id: Option<String>,
     /// The turn in progress for each source, by `LineOrigin`.
     forming: [Option<Forming>; 2],
+    /// When the call's latest turn in progress began, kept after its final
+    /// line replaces it: a microphone turn starting then is more likely the
+    /// call heard through the speakers than the listener answering.
+    call_forming_at: Option<u64>,
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
@@ -1008,6 +1018,7 @@ impl Engine {
             transcript_peek_open: false,
             transcript_peek_cue_id: None,
             forming: [None, None],
+            call_forming_at: None,
         }
     }
 
@@ -1192,6 +1203,11 @@ impl Engine {
                 speaker_id,
                 updated_ms: now,
             });
+        if origin == LineOrigin::Application {
+            if let Some(call) = &self.forming[origin as usize] {
+                self.call_forming_at = Some(call.at_ms);
+            }
+        }
         if !self.transcript_peek_open {
             return false;
         }
@@ -1417,6 +1433,7 @@ impl Engine {
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.forming = [None, None];
+        self.call_forming_at = None;
         self.unconfirmed.clear();
         self.state.speaker_names.clear();
         self.speaker_suggestions = Default::default();
@@ -2605,8 +2622,11 @@ impl Engine {
         if addressed::small_talk(&name, &asked) || addressed::imagined(&name, &evidence) {
             return false;
         }
-        // Already talking: the question reached them; no card mid-sentence.
-        if self.listener_spoke_near(&segment.id, segment.at_ms) {
+        // Already talking, or already answering: the question reached them;
+        // no card mid-sentence.
+        if self.listener_spoke_near(&segment.id, segment.at_ms)
+            || self.listener_began_answering(segment)
+        {
             return true;
         }
         // An opened "Mentioned you" card does not keep a question off the
@@ -2711,6 +2731,28 @@ impl Engine {
                         .saturating_add(LISTENER_NEAR_MS)
                         >= at_ms
             })
+    }
+
+    /// With both sources: the listener's microphone has a turn in progress,
+    /// updated just now, that began after `segment` ended: their answer has
+    /// started before the question's final line reached the engine. Only the
+    /// turn's timing is read, never its words. A turn the call began at the
+    /// same moment makes it more likely an echo, and then it does not count;
+    /// a line without an end time is not checked.
+    fn listener_began_answering(&self, segment: &Segment) -> bool {
+        let Some(ended) = segment.end_ms else {
+            return false;
+        };
+        let Some(mic) = self.forming[LineOrigin::Microphone as usize].as_ref() else {
+            return false;
+        };
+        let call_too = self
+            .call_forming_at
+            .is_some_and(|call| call.abs_diff(mic.at_ms) <= FORMING_PAIR_MS);
+        self.sources().is_some_and(SessionSources::both_sources)
+            && mic.updated_ms.saturating_add(FORMING_FRESH_MS) >= self.state.elapsed_ms
+            && mic.at_ms.saturating_add(250) >= ended
+            && !call_too
     }
 
     /// Turns "Mentioned you" cues on or off for this engine's sessions.

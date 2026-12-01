@@ -564,3 +564,107 @@ fn mentioned_you_is_only_for_a_statement_put_to_the_listener() {
         assert_ne!(kind(&e), Some(MENTIONED), "{line}");
     }
 }
+
+/// The call's line `id`, said from `at_ms` to `end_ms`, reaching the engine
+/// at `arrives_ms`.
+fn call_line(
+    e: &mut Engine,
+    session: u64,
+    id: &str,
+    (at_ms, end_ms, arrives_ms): (u64, u64, u64),
+    text: &str,
+) {
+    let now = e.state.elapsed_ms;
+    e.advance(arrives_ms.saturating_sub(now));
+    e.ingest_from(
+        session,
+        LineOrigin::Application,
+        Segment {
+            end_ms: Some(end_ms),
+            id: id.into(),
+            at_ms,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: text.into(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_answer_already_under_way_keeps_the_card_off() {
+    // The question ends at 12.0 s and its final line arrives at 13.5 s; the
+    // listener's microphone began a turn at 12.4 s and is still forming.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    assert!(!e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "Yes I can".into(), None))
+    ));
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 13_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), None, "answer under way");
+
+    // A microphone turn that began before the question ended is more likely
+    // its echo: the card shows.
+    let (mut e, session) = start(true, false);
+    e.advance(11_000);
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((10_200, "Mara can you".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 12_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+
+    // One that the call is forming a turn beside is too.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    e.forming_from(
+        session,
+        LineOrigin::Application,
+        Some((12_300, "And another thing".into(), None)),
+    );
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "And another".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 13_500),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+
+    // A stale microphone turn (no update for over two seconds) does not count.
+    let (mut e, session) = start(true, false);
+    e.advance(12_400);
+    e.forming_from(
+        session,
+        LineOrigin::Microphone,
+        Some((12_400, "Yes".into(), None)),
+    );
+    call_line(
+        &mut e,
+        session,
+        "a1",
+        (10_000, 12_000, 15_000),
+        "Mara can you send the deck",
+    );
+    assert_eq!(kind(&e), Some(ASKED));
+}
