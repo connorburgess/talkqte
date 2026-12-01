@@ -712,6 +712,26 @@ async fn set_focus(
     refresh_auto_prior_context(&app).await;
     Ok(())
 }
+/// The meeting the person selected on the Home agenda, before Start: its
+/// title ranks earlier saved meetings for prior context. Only while no
+/// session exists (an ended session's title belongs to its saved meeting);
+/// Start still takes the title it is given.
+#[tauri::command]
+async fn set_prepared_meeting_title(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    title: Option<String>,
+) -> Result<(), String> {
+    change(&app, &state, |e| {
+        if e.state.live || e.state.status != engine::Status::Ready {
+            return Err("A meeting can be prepared only before a session starts.".into());
+        }
+        e.set_meeting_title(title);
+        Ok(())
+    })?;
+    refresh_auto_prior_context(&app).await;
+    Ok(())
+}
 /// "Mentioned you" cues on or off: a line that names the person shows at
 /// most once every three minutes. Saved in Settings.
 #[tauri::command]
@@ -1353,6 +1373,16 @@ impl Runtime {
     }
 }
 
+/// The title that ranks earlier saved meetings: a scripted replay's title,
+/// otherwise the meeting prepared from the Home agenda.
+fn prior_context_title(engine: &Engine) -> Option<String> {
+    let title = engine.state.title.trim();
+    if !title.is_empty() {
+        return Some(title.to_owned());
+    }
+    engine.meeting_title().map(str::to_owned)
+}
+
 pub(crate) fn refresh_auto_prior_context_sync(app: &tauri::AppHandle) {
     if settings::lab_run() {
         return;
@@ -1370,8 +1400,7 @@ pub(crate) fn refresh_auto_prior_context_sync(app: &tauri::AppHandle) {
         };
         let ready =
             runtime.engine.state.status == engine::Status::Ready && !runtime.engine.state.live;
-        let title = (!runtime.engine.state.title.trim().is_empty())
-            .then(|| runtime.engine.state.title.clone());
+        let title = prior_context_title(&runtime.engine);
         (
             enabled && ready,
             runtime.engine.state.focus.clone(),
@@ -1425,8 +1454,7 @@ pub(crate) async fn refresh_auto_prior_context(app: &tauri::AppHandle) {
         };
         let ready =
             runtime.engine.state.status == engine::Status::Ready && !runtime.engine.state.live;
-        let title = (!runtime.engine.state.title.trim().is_empty())
-            .then(|| runtime.engine.state.title.clone());
+        let title = prior_context_title(&runtime.engine);
         (
             ready,
             runtime.engine.state.focus.clone(),
@@ -2804,6 +2832,7 @@ pub fn run() {
             set_mention_cues,
             set_user_name,
             set_focus,
+            set_prepared_meeting_title,
             set_session_mode,
             set_overlay,
             set_companion_notes_peek,
@@ -2857,6 +2886,7 @@ pub fn run() {
             meeting_history_commands::respond_to_end_prompt,
             live_status,
             direct_calendar_commands::direct_calendar_status,
+            direct_calendar_commands::open_meeting_link,
             direct_calendar_commands::direct_calendar_connect,
             direct_calendar_commands::direct_calendar_cancel_connect,
             direct_calendar_commands::direct_calendar_select,
