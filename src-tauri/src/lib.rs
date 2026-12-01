@@ -2873,6 +2873,8 @@ pub fn run() {
             meeting_history_commands::keep_meeting_in_history,
             meeting_history_commands::update_kept_session_meeting,
             meeting_history_commands::answer_recovery,
+            meeting_history_commands::kept_meeting_audio_parts,
+            meeting_history_commands::kept_meeting_audio,
             meeting_history_commands::kept_meetings,
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,

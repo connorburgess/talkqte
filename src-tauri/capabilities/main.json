@@ -132,6 +132,8 @@
     "allow-start-live-session",
     "allow-resume-live-session",
     "allow-answer-recovery",
+    "allow-kept-meeting-audio-parts",
+    "allow-kept-meeting-audio",
     "allow-stop-live-session",
     "allow-call-prompt-settings",
     "allow-set-call-prompt",

@@ -153,6 +153,30 @@ export function keepMeeting(title: string, includeApplication: boolean) {
   });
 }
 
+/** A part of a kept meeting's local audio recording: where it starts in the
+ * meeting and how long each of its tracks is. */
+export interface AudioPart {
+  part: number;
+  offsetMs: number;
+  tracks: { track: AudioTrackName; durationMs: number }[];
+}
+export type AudioTrackName = 'microphone' | 'call';
+
+export function keptMeetingAudioParts(id: string): Promise<AudioPart[]> {
+  if (!desktop) return Promise.resolve([]);
+  return invoke<AudioPart[]>('kept_meeting_audio_parts', { id });
+}
+
+/** One track of one part, as bytes for the player only. */
+export function keptMeetingAudio(
+  id: string,
+  part: number,
+  track: AudioTrackName,
+): Promise<ArrayBuffer> {
+  if (!desktop) return browserOnly();
+  return invoke<ArrayBuffer>('kept_meeting_audio', { id, part, track });
+}
+
 /** Keep the unsaved transcript found at launch, or discard it. */
 export function answerRecovery(keep: boolean) {
   if (!desktop) return browserOnly();
