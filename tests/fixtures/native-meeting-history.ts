@@ -424,6 +424,7 @@ function fromSession(current: Snapshot, includeApplication: boolean) {
     })),
     ...(speakerNames ? { speakerNames } : {}),
     notes: current.notes,
+    ...(current.focus.length ? { focus: [...current.focus] } : {}),
     cues: [],
   } satisfies Omit<KeptMeeting, 'id' | 'title' | 'revision'>;
 }
@@ -473,7 +474,7 @@ function saveSessionMeeting(
   };
   // Like the native keep paths: only after the saved meeting is recorded,
   // with the notes it holds.
-  preparedFixture.sessionKept(session, meeting.notes);
+  preparedFixture.sessionKept(session, meeting.notes, meeting.focus ?? []);
   return meeting;
 }
 
@@ -1212,6 +1213,11 @@ export function command(
         '',
         meeting.notes.trim() ? meeting.notes : 'None.',
       ];
+      // Like meeting_history::Meeting::markdown: focus follows the notes.
+      if (meeting.focus?.length) {
+        lines.push('', '## Focus', '');
+        for (const line of meeting.focus) lines.push(`- ${flat(line)}`);
+      }
       if (meeting.meetingNotes !== undefined) {
         lines.push('', meeting.meetingNotesEdit ?? meeting.meetingNotes);
       }

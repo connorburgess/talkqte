@@ -50,6 +50,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         }],
         speaker_names: BTreeMap::new(),
         notes: "Bring the fictional ladder.".into(),
+        focus: Vec::new(),
         cues: vec![Cue {
             at_ms: 5_000,
             kind: "Timing".into(),
@@ -159,7 +160,7 @@ fn files_and_folders_are_owner_only_and_no_temporary_file_is_left() {
 }
 
 #[test]
-fn a_stored_meeting_holds_no_audio_key_name_or_focus_fields() {
+fn a_stored_meeting_holds_no_audio_key_or_name_and_no_focus_field_when_none_was_set() {
     let folder = Folder::new("fields");
     let store = folder.store();
     let kept = store.keep("Fictional sync", content(1, "Hello.")).unwrap();
@@ -191,6 +192,48 @@ fn a_stored_meeting_holds_no_audio_key_name_or_focus_fields() {
         .into_iter()
         .collect()
     );
+}
+
+#[test]
+fn focus_lines_are_kept_shown_and_exported_beside_the_notes_and_older_meetings_read_as_before() {
+    let folder = Folder::new("focus");
+    let store = folder.store();
+    let mut with_focus = content(1, "Hello.");
+    with_focus.focus = vec!["Agree the fictional rota".into(), "Seed order owner".into()];
+    let kept = store.keep("Fictional rota", with_focus).unwrap();
+    let opened = store.open_meeting(&kept.id).unwrap();
+    assert_eq!(
+        opened.content.focus,
+        vec![
+            "Agree the fictional rota".to_string(),
+            "Seed order owner".to_string()
+        ]
+    );
+    let md = opened.markdown();
+    let notes_at = md.find("## Notes").unwrap();
+    let focus_at = md
+        .find("## Focus\n\n- Agree the fictional rota\n- Seed order owner\n")
+        .unwrap();
+    assert!(focus_at > notes_at, "focus follows the notes");
+    // Never part of prior context.
+    let item = opened.context_item().unwrap();
+    assert!(!item.excerpt.contains("Seed order owner"));
+
+    // A meeting saved before the field, or without focus, is unchanged.
+    let plain = store.keep("Fictional plain", content(2, "Hi.")).unwrap();
+    let opened = store.open_meeting(&plain.id).unwrap();
+    assert!(opened.content.focus.is_empty());
+    assert!(!opened.markdown().contains("## Focus"));
+
+    // Out-of-bounds focus is refused like other out-of-bounds content.
+    let mut too_many = content(3, "Hey.");
+    too_many.focus = (0..=crate::engine::MAX_FOCUS_LINES)
+        .map(|i| format!("Fictional line {i}"))
+        .collect();
+    assert!(store.keep("Fictional too many", too_many).is_err());
+    let mut control = content(4, "Hey.");
+    control.focus = vec!["Fictional\u{7}bell".into()];
+    assert!(store.keep("Fictional control", control).is_err());
 }
 
 #[test]

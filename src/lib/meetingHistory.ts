@@ -60,6 +60,8 @@ export interface KeptMeeting {
   transcript: KeptLine[];
   speakerNames?: Record<number, string>;
   notes: string;
+  /** Focus lines set for the meeting; absent in older meetings. */
+  focus?: string[];
   cues: KeptCue[];
   meetingNotes?: string;
   /** Local override; meetingNotes retains the original kept text. */

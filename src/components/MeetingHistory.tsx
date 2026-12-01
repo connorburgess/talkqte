@@ -899,6 +899,20 @@ export function MeetingHistory({
           )}
         </section>
 
+        {(selected.focus?.length ?? 0) > 0 && (
+          <section
+            className="history-section"
+            aria-labelledby={`${id}-focus-heading`}
+          >
+            <h2 id={`${id}-focus-heading`}>Focus</h2>
+            <ul className="history-focus">
+              {selected.focus!.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <SavedMeetingNotes
           key={selected.id}
           meeting={selected}

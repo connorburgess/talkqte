@@ -114,7 +114,7 @@ fn entries_expire_thirty_days_after_the_meeting_and_are_capped() {
 }
 
 #[test]
-fn a_saved_session_drops_only_its_own_notes_and_keeps_focus_until_expiry() {
+fn a_saved_session_drops_only_its_own_notes_and_keeps_focus_the_saved_meeting_lacks() {
     let folder = Folder::new();
     let store = Store::open(Some(folder.file()));
     store
@@ -126,14 +126,19 @@ fn a_saved_session_drops_only_its_own_notes_and_keeps_focus_until_expiry() {
     store.started(7, "mine".into());
     // A different session being saved changes nothing.
     store
-        .session_kept(8, "Fictional: the agenda.", NOW)
+        .session_kept(8, "Fictional: the agenda.", &[], NOW)
         .unwrap();
     assert_eq!(
         store.get("mine", NOW).unwrap().unwrap().notes,
         "Fictional: the agenda."
     );
     store
-        .session_kept(7, "Fictional: the agenda.\nMore from the meeting.", NOW)
+        .session_kept(
+            7,
+            "Fictional: the agenda.\nMore from the meeting.",
+            &[],
+            NOW,
+        )
         .unwrap();
     assert_eq!(
         store.get("mine", NOW).unwrap(),
@@ -146,7 +151,9 @@ fn a_saved_session_drops_only_its_own_notes_and_keeps_focus_until_expiry() {
         .put("bare", entry("Fictional only notes.", &[]), NOW)
         .unwrap();
     store.started(9, "bare".into());
-    store.session_kept(9, "Fictional only notes.", NOW).unwrap();
+    store
+        .session_kept(9, "Fictional only notes.", &[], NOW)
+        .unwrap();
     assert_eq!(store.get("bare", NOW).unwrap(), None);
 }
 
@@ -182,20 +189,39 @@ fn notes_are_dropped_only_once_the_saved_meeting_holds_them() {
     store.started(3, "k".into());
     // The saved meeting does not hold them (they were deleted mid-meeting,
     // or nothing was saved yet): the preparation stays until it expires.
-    store.session_kept(3, "", NOW).unwrap();
+    store.session_kept(3, "", &[], NOW).unwrap();
     assert_eq!(
         store.get("k", NOW).unwrap().unwrap().notes,
         "Fictional: ask about the rota."
     );
     // The same session cannot drop them later by another route.
     store
-        .session_kept(3, "Fictional: ask about the rota.", NOW)
+        .session_kept(3, "Fictional: ask about the rota.", &[], NOW)
         .unwrap();
     assert!(store.get("k", NOW).unwrap().is_some());
 
     store.started(4, "k".into());
     store
-        .session_kept(4, "Fictional: ask about the rota.\nAgreed.", NOW)
+        .session_kept(4, "Fictional: ask about the rota.\nAgreed.", &[], NOW)
+        .unwrap();
+    assert_eq!(store.get("k", NOW).unwrap(), None);
+}
+
+#[test]
+fn focus_goes_once_the_saved_meeting_holds_every_line() {
+    let folder = Folder::new();
+    let store = Store::open(Some(folder.file()));
+    store.put("k", entry("", &["Budget", "Rota"]), NOW).unwrap();
+    store.started(5, "k".into());
+    // One line was removed during the meeting: the preparation keeps it.
+    store.session_kept(5, "", &["Budget".into()], NOW).unwrap();
+    assert_eq!(
+        store.get("k", NOW).unwrap(),
+        Some(entry("", &["Budget", "Rota"]))
+    );
+    store.started(6, "k".into());
+    store
+        .session_kept(6, "", &["Budget".into(), "Rota".into()], NOW)
         .unwrap();
     assert_eq!(store.get("k", NOW).unwrap(), None);
 }

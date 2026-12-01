@@ -64,10 +64,10 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Title (editable)                                                      | Audio, when local audio recording is off           |
 | Start date and time, and length                                       | Provider keys or tokens                            |
 | Sources used: microphone, application or both                         | The application's name, unless the person ticks it |
-| Transcript, times from the start                                      | The person's name setting and focus lines          |
+| Transcript, times from the start                                      | The person's name setting                          |
 | You/Them labels, 0-based remote speaker IDs, and custom speaker names | Imported notes and note reminders                  |
 | Likely-echo marks, for lines neither removed nor kept as their own    |                                                    |
-| The person's notes                                                    | The Still open list                                |
+| The person's notes, and the meeting's focus lines (read-only)         | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted           | Cue usage, spend or provider replies               |
 | Meeting notes, only if the person kept them, as edited                | Anything from a lab run                            |
 | The transcription service's name (Deepgram)                           |                                                    |

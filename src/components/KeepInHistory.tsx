@@ -162,8 +162,8 @@ export function KeepInHistory({
       <h2 id={`${id}-title`}>Keep this meeting?</h2>
       <p className="keep-history-help" id={`${id}-help`}>
         {snapshot.recording?.captured
-          ? 'Saves transcript, notes, cues, meeting notes, and this session’s audio recording on this Mac. Note reminders and Focus lines are left out.'
-          : 'Saves transcript, notes, cues, and meeting notes on this Mac. Note reminders and Focus lines are left out.'}
+          ? 'Saves the transcript, your notes and Focus lines, the cues shown, meeting notes, and this session’s audio recording on this Mac. Note reminders are left out.'
+          : 'Saves the transcript, your notes and Focus lines, the cues shown, and meeting notes on this Mac. Note reminders are left out.'}
       </p>
       <label className="keep-history-field" htmlFor={`${id}-name`}>
         Title
