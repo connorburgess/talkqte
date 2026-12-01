@@ -2087,20 +2087,21 @@ svg {
 .companion-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   min-height: 44px;
-  padding: 0 2px 0 8px;
+  padding: 0 4px 0 10px;
   color: var(--companion-muted);
 }
-/* When six 44×44 controls sit on the 320px bar (Pause, Turn off, Stop,
-   Prepared notes, Transcript/Ask, Hide), tighten status chrome spacing so
-   every control stays >= 44×44 without horizontal overflow. */
+/* When five 44×44 controls sit on the 320px bar (Pause, Prepared notes,
+   Live transcript, Transcript/Ask, Hide), tighten chrome spacing cleanly so
+   every control keeps uniform 44×44 geometry without horizontal overflow. */
 .companion-bar.has-peek-dense {
-  gap: 0;
-  padding: 0 0 0 2px;
+  gap: 1px;
+  padding: 0 2px 0 6px;
 }
 .companion-bar.has-peek-dense .companion-status {
   gap: 4px;
+  padding-right: 2px;
 }
 .companion-bar.has-peek-dense .companion-capture {
   gap: 3px;
@@ -2125,9 +2126,10 @@ svg {
 .companion-status {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
+  padding-right: 4px;
   /* The status gives way, never the controls: it shrinks, its words end
      in an ellipsis, and anything that still does not fit is clipped here
      instead of being drawn under a control. */
@@ -2138,7 +2140,7 @@ svg {
 .companion-status {
   container-type: inline-size;
 }
-@container (max-width: 111px) {
+@container (max-width: 96px) {
   .companion-status strong {
     position: absolute;
     width: 1px;
@@ -2193,6 +2195,7 @@ svg {
   text-overflow: ellipsis;
 }
 .companion-control {
+  width: 44px;
   min-width: 44px;
   min-height: 44px;
   display: inline-flex;
@@ -2213,18 +2216,38 @@ svg {
   color: var(--companion-fg);
   background: var(--companion-hover);
 }
-/* The transcript toggle carries a visible line count, so a person can see
- * at a glance that transcription is working without opening anything. */
+/* Keep every action icon evenly spaced on 44×44 geometry while holding the
+ * live transcript line count as a compact corner pill on the toggle. */
 .companion-control.companion-transcript-toggle {
-  gap: 4px;
-  padding: 0 8px;
+  position: relative;
 }
 .companion-transcript-count {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 16px;
+  height: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--companion-border);
+  border-radius: 7px;
+  background: #181f28;
+  color: var(--companion-muted);
   font-family: var(--font-mono);
-  font-size: var(--text-micro);
+  font-size: 10px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.companion-control.companion-transcript-toggle.has-lines
+  .companion-transcript-count {
+  color: var(--companion-fg);
+}
+.companion-control.companion-transcript-toggle.is-active
+  .companion-transcript-count {
+  border-color: var(--companion-live);
+  color: var(--companion-live);
 }
 .companion-control.is-active {
   color: var(--companion-live);

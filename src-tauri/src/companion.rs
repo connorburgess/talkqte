@@ -17,8 +17,11 @@ pub enum Mode {
     Compact,
     /// A compact call-starting offer when no session is running.
     Prompt,
-    /// A cue is showing. The window is one size for it, held or answered.
+    /// A cue, prepared-notes peek, or prompt is showing at question height.
     Question,
+    /// Read-only live transcript peek; starts at question height and can be
+    /// adjusted up to `TRANSCRIPT_PEEK_MAX_HEIGHT`, clamped to the work area.
+    TranscriptPeek,
 }
 
 impl Mode {
@@ -27,12 +30,13 @@ impl Mode {
             Self::Hidden
         } else if state.cue.is_some()
             || state.notes_peek_open
-            || state.transcript_peek_open
             || state.calendar_prompt.is_some()
             || state.end_prompt.is_some()
             || state.call_end_prompt.is_some()
         {
             Self::Question
+        } else if state.transcript_peek_open {
+            Self::TranscriptPeek
         } else if state.call_prompt.is_some() {
             Self::Prompt
         } else if microphone == MicrophoneStatus::Off
@@ -65,7 +69,7 @@ fn frame(
     position: CompanionPosition,
     text_size: QuestionSize,
 ) -> Frame {
-    frame_at(origin, area, scale, mode, position, text_size, None)
+    frame_at(origin, area, scale, mode, position, text_size, None, None)
 }
 
 /// The companion's width in logical pixels, the bar's and a cue's alike, so
@@ -78,15 +82,42 @@ const COMPACT_WIDTH: f64 = 320.0;
 /// A cue's height in logical pixels: an ordinary cue and the one line it
 /// cites fit without scrolling. Large text adds `LARGE_EXTRA`.
 const QUESTION_HEIGHT: f64 = 232.0;
+const TRANSCRIPT_PEEK_MIN_HEIGHT: f64 = QUESTION_HEIGHT;
+const TRANSCRIPT_PEEK_MAX_HEIGHT: f64 = 520.0;
 /// Compact height of the call-starting offer in logical pixels. Large text
 /// adds `LARGE_EXTRA`.
 const PROMPT_HEIGHT: f64 = 160.0;
 const LARGE_EXTRA: f64 = 44.0;
 
+fn max_logical_transcript_height(area_height: u32, scale: f64) -> f64 {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let margin = (20.0 * scale).round() as u32;
+    let usable = area_height.saturating_sub(2 * margin).max(1);
+    (f64::from(usable) / scale)
+        .floor()
+        .clamp(1.0, TRANSCRIPT_PEEK_MAX_HEIGHT)
+}
+
+fn clamp_transcript_height(height: f64, work_max: Option<f64>) -> f64 {
+    let upper = work_max
+        .map(|limit| limit.min(TRANSCRIPT_PEEK_MAX_HEIGHT))
+        .unwrap_or(TRANSCRIPT_PEEK_MAX_HEIGHT);
+    if upper <= TRANSCRIPT_PEEK_MIN_HEIGHT {
+        height.clamp(1.0, upper.max(1.0))
+    } else {
+        height.clamp(TRANSCRIPT_PEEK_MIN_HEIGHT, upper)
+    }
+}
+
 /// The companion's frame for a mode. A position the person dragged the
 /// window to wins over the Settings preset: its top-left corner is kept,
 /// pulled back inside the work area when the window grows or the display
 /// changes.
+#[allow(clippy::too_many_arguments)]
 fn frame_at(
     origin: (i32, i32),
     area: (u32, u32),
@@ -95,6 +126,7 @@ fn frame_at(
     position: CompanionPosition,
     text_size: QuestionSize,
     dragged: Option<(i32, i32)>,
+    transcript_height: Option<f64>,
 ) -> Frame {
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
@@ -102,12 +134,16 @@ fn frame_at(
         1.0
     };
     let margin = (20.0 * scale).round() as u32;
-    let question = matches!(mode, Mode::Question | Mode::Prompt);
+    let question = matches!(mode, Mode::Question | Mode::Prompt)
+        || (mode == Mode::TranscriptPeek && transcript_height.is_none());
     let logical_width = COMPACT_WIDTH;
     let width =
         ((logical_width * scale).round() as u32).min(area.0.saturating_sub(2 * margin).max(1));
     let logical_height = match mode {
         Mode::Question => QUESTION_HEIGHT,
+        Mode::TranscriptPeek => transcript_height
+            .map(|custom| custom.clamp(TRANSCRIPT_PEEK_MIN_HEIGHT, TRANSCRIPT_PEEK_MAX_HEIGHT))
+            .unwrap_or(QUESTION_HEIGHT),
         Mode::Prompt => PROMPT_HEIGHT,
         _ => 76.0,
     } + if question && text_size == QuestionSize::Large {
@@ -215,6 +251,12 @@ pub struct Placement {
     /// When a cue was first seen gone while the window was still at its
     /// size, until the window returns to the bar.
     leaving: Option<Instant>,
+    /// Logical height stored for the read-only live transcript peek during
+    /// this launch, clamped between `TRANSCRIPT_PEEK_MIN_HEIGHT` and
+    /// `TRANSCRIPT_PEEK_MAX_HEIGHT` (and to the work area when applied).
+    transcript_height: Option<f64>,
+    /// Upper logical height allowed by the active monitor's work area.
+    transcript_max_height: Option<f64>,
 }
 
 /// How long the app's own move may take to land.
@@ -336,6 +378,26 @@ pub fn reset_drag(app: &tauri::AppHandle) {
     }
 }
 
+/// Validates and stores the user-adjusted companion transcript peek height
+/// (logical px) in `WindowState`, clamped to `[232, 520]` and the active
+/// monitor's work area, and refreshes the companion window.
+pub fn set_transcript_height(app: &tauri::AppHandle, height: f64) -> Result<f64, String> {
+    if !height.is_finite() || height <= 0.0 {
+        return Err("Choose a valid transcript height.".into());
+    }
+    let applied = {
+        let window = app.state::<WindowState>();
+        let Ok(mut placement) = window.0.lock() else {
+            return Err("The companion is unavailable.".into());
+        };
+        let clamped = clamp_transcript_height(height, placement.transcript_max_height);
+        placement.transcript_height = Some(clamped);
+        clamped
+    };
+    refresh(app);
+    Ok(applied)
+}
+
 /// Whether the system asks for reduced motion. Only macOS is asked; other
 /// platforms resize at once, as they did before the leaving animation.
 #[cfg(target_os = "macos")]
@@ -396,14 +458,17 @@ pub fn refresh(app: &tauri::AppHandle) {
             };
             let area = monitor.work_area();
             scale = monitor.scale_factor();
+            placement.transcript_max_height =
+                Some(max_logical_transcript_height(area.size.height, scale));
             Some(frame_at(
                 (area.position.x, area.position.y),
                 (area.size.width, area.size.height),
-                monitor.scale_factor(),
+                scale,
                 mode,
                 cue.companion_position,
                 cue.question_size,
                 placement.dragged,
+                placement.transcript_height,
             ))
         };
         let currently_visible = window.is_visible().unwrap_or(false);
@@ -429,6 +494,15 @@ pub fn refresh(app: &tauri::AppHandle) {
         };
         if result.is_ok() {
             placement.applied = Some((mode, layout));
+            if let (Mode::TranscriptPeek, Some(frame)) = (mode, layout) {
+                let eff_scale = if scale.is_finite() && scale > 0.0 {
+                    scale
+                } else {
+                    1.0
+                };
+                let effective = (f64::from(frame.height) / eff_scale).round();
+                let _ = window.emit("companion:transcript_height", effective);
+            }
         }
     });
 }
@@ -981,6 +1055,7 @@ mod tests {
                 CompanionPosition::BottomRight,
                 QuestionSize::Standard,
                 dragged,
+                None,
             )
         };
         let (bar, cue) = (at(Mode::Compact, None), at(Mode::Question, None));
@@ -1000,6 +1075,7 @@ mod tests {
                 CompanionPosition::BottomRight,
                 QuestionSize::Standard,
                 dragged,
+                None,
             )
         };
         // Where the person put it, not the preset corner.
@@ -1026,6 +1102,7 @@ mod tests {
             CompanionPosition::TopLeft,
             QuestionSize::Standard,
             Some((-1700, -950)),
+            None,
         );
         assert_eq!((left.x, left.y), (-1600, -900));
     }
@@ -1041,10 +1118,8 @@ mod tests {
         };
         let mut placement = Placement {
             applied: Some((Mode::Question, Some(frame))),
-            dragged: None,
-            drag_saves: 0,
             expected: Some(((1160, 640), start)),
-            leaving: None,
+            ..Placement::default()
         };
         // A resize moves the corner first; then the move lands. Neither is a drag.
         assert!(!placement.note_move((1160, 904), start));
@@ -1523,8 +1598,63 @@ mod tests {
         assert_eq!(open.transcript_peek.as_ref().map(Vec::len), Some(1));
         assert_eq!(
             Mode::for_snapshot(&open, MicrophoneStatus::Listening),
-            Mode::Question
+            Mode::TranscriptPeek
         );
+
+        let default_std = frame_at(
+            (0, 0),
+            (1600, 1000),
+            1.0,
+            Mode::TranscriptPeek,
+            CompanionPosition::BottomRight,
+            QuestionSize::Standard,
+            None,
+            None,
+        );
+        let default_large = frame_at(
+            (0, 0),
+            (1600, 1000),
+            1.0,
+            Mode::TranscriptPeek,
+            CompanionPosition::BottomRight,
+            QuestionSize::Large,
+            None,
+            None,
+        );
+        assert_eq!((default_std.width, default_std.height), (320, 232));
+        assert_eq!((default_large.width, default_large.height), (320, 276));
+
+        // Explicit height grows upward cleanly from BottomRight and clamps cleanly.
+        let tall = frame_at(
+            (0, 0),
+            (1600, 1000),
+            1.0,
+            Mode::TranscriptPeek,
+            CompanionPosition::BottomRight,
+            QuestionSize::Standard,
+            None,
+            Some(clamp_transcript_height(412.0, Some(960.0))),
+        );
+        assert_eq!((tall.width, tall.height), (320, 412));
+        assert_eq!(
+            tall.y + tall.height as i32,
+            default_std.y + default_std.height as i32
+        );
+        assert_eq!(clamp_transcript_height(100.0, None), 232.0);
+        assert_eq!(clamp_transcript_height(900.0, None), 520.0);
+        assert_eq!(clamp_transcript_height(480.0, Some(360.0)), 360.0);
+        assert_eq!(clamp_transcript_height(480.0, Some(180.0)), 180.0);
+        let small_screen = frame_at(
+            (0, 0),
+            (1600, 400),
+            1.0,
+            Mode::TranscriptPeek,
+            CompanionPosition::BottomRight,
+            QuestionSize::Standard,
+            None,
+            Some(520.0),
+        );
+        assert_eq!(small_screen.height, 360);
 
         // Closing restores the resting bar.
         engine.set_companion_transcript_peek(false).unwrap();
