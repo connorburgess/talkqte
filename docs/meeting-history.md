@@ -64,10 +64,10 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Title (editable)                                                      | Audio                                              |
 | Start date and time, and length                                       | Provider keys or tokens                            |
 | Sources used: microphone, application or both                         | The application's name, unless the person ticks it |
-| Transcript, times from the start                                      | The person's name setting and focus lines          |
+| Transcript, times from the start                                      | The person's name setting                          |
 | You/Them labels, 0-based remote speaker IDs, and custom speaker names | Imported notes and note reminders                  |
 | Likely-echo marks, for lines neither removed nor kept as their own    |                                                    |
-| The person's notes                                                    | The Still open list                                |
+| The person's notes, and the meeting's focus lines (read-only)         | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted           | Cue usage, spend or provider replies               |
 | Meeting notes, only if the person kept them, as edited                | Anything from a lab run                            |
 | The transcription service's name (Deepgram)                           |                                                    |
@@ -149,7 +149,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `meeting_history_status`         | Availability, persisted `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting and whether it changed |
 | `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                      |
 | `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                                   |
-| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                              |
+| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                                   |
 | `keep_meeting_in_history`        | Keeps the ended session under a title, optionally with the application's name                                                              |
 | `update_kept_session_meeting`    | Writes the same session's later changes to its kept meeting                                                                                |
 | `kept_meetings`                  | The list in saved organization order, optionally filtered by a search                                                                      |

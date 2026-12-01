@@ -542,8 +542,8 @@ pub struct Snapshot {
     /// What matters in this meeting, as short lines the user typed, for this
     /// session only: questions about them come through sooner, Focused mode
     /// shows nothing else, and the ones never touched are listed once near
-    /// the end. Never saved with a meeting; focus written for a prepared
-    /// calendar meeting stays on this Mac until it expires
+    /// the end. Saved with the meeting when it is kept (read-only there),
+    /// and kept for a prepared calendar meeting until then
     /// (`prepared_meetings.rs`). The companion sees a line only inside that
     /// Still open list.
     pub focus: Vec<String>,

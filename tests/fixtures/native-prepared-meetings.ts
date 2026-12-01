@@ -112,7 +112,11 @@ export function sessionRunning(session: number) {
 }
 
 /** After the saved meeting is recorded, with the notes it holds. */
-export function sessionKept(session: number, savedNotes: string) {
+export function sessionKept(
+  session: number,
+  savedNotes: string,
+  savedFocus: string[],
+) {
   if (!started || started.session !== session) return;
   const k = started.key;
   started = null;
@@ -120,9 +124,13 @@ export function sessionKept(session: number, savedNotes: string) {
   if (!entry) return;
   const prepared = entry.notes.trim();
   drops.push({ session, savedNotes, hadNotes: entry.notes });
-  if (prepared && !savedNotes.includes(prepared)) return;
-  entry.notes = '';
-  if (entry.focus.length === 0) entries.delete(k);
+  if (prepared && savedNotes.includes(prepared)) entry.notes = '';
+  if (
+    entry.focus.length > 0 &&
+    entry.focus.every((line) => savedFocus.includes(line))
+  )
+    entry.focus = [];
+  if (!entry.notes.trim() && entry.focus.length === 0) entries.delete(k);
 }
 
 export function clear() {

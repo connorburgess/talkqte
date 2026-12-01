@@ -418,6 +418,7 @@ function fromSession(current: Snapshot, includeApplication: boolean) {
     })),
     ...(speakerNames ? { speakerNames } : {}),
     notes: current.notes,
+    ...(current.focus.length ? { focus: [...current.focus] } : {}),
     cues: [],
   } satisfies Omit<KeptMeeting, 'id' | 'title' | 'revision'>;
 }
@@ -467,7 +468,7 @@ function saveSessionMeeting(
   };
   // Like the native keep paths: only after the saved meeting is recorded,
   // with the notes it holds.
-  preparedFixture.sessionKept(session, meeting.notes);
+  preparedFixture.sessionKept(session, meeting.notes, meeting.focus ?? []);
   return meeting;
 }
 
