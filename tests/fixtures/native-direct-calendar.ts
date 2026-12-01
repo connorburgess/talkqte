@@ -699,17 +699,30 @@ tauriInternals.invoke = async (
             }
           : account,
       );
-      // Selection is explicit with NO automatic network fetch; keep existing events
-      // filtered to still-selected calendars without changing lastSyncedAt.
+      // The host saves the selection, replies at once, then fetches the new
+      // selection in the background and publishes the synced status.
       const nextEvents = status.events.filter((event) => {
         if (event.accountId !== accountId) return true;
         return selectedSet.has(event.calendarId);
       });
-      return publishStatus({
+      const saved = await publishStatus({
         ...status,
         accounts: nextAccounts,
         events: nextEvents,
       });
+      setTimeout(() => {
+        const synced = status.accounts.map((account) =>
+          account.id === accountId
+            ? { ...account, state: 'ready' as const, lastSyncedAt: Date.now() }
+            : account,
+        );
+        void publishStatus({
+          ...status,
+          accounts: synced,
+          events: filterEventsForAccounts(synced),
+        });
+      }, 30);
+      return saved;
     }
 
     case 'direct_calendar_sync': {

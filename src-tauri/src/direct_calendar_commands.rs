@@ -94,7 +94,16 @@ pub(crate) fn direct_calendar_select(
     main_only(&window)?;
     let h = host(&state)?;
     h.select(&account_id, &calendar_ids).map_err(message)?;
-    changed(&app, &h)
+    let status = changed(&app, &h)?;
+    // Fetch the new selection now rather than at the next interval. A sync
+    // already running, a rate limit or a disabled account simply skips this.
+    let worker = h.clone();
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = worker.sync_auto(&account_id, now());
+        let _ = changed(&handle, &worker);
+    });
+    Ok(status)
 }
 #[tauri::command]
 pub(crate) async fn direct_calendar_sync(
