@@ -47,7 +47,6 @@ fn main() {
             "set_mention_cues",
             "set_user_name",
             "set_focus",
-            "set_prepared_meeting_title",
             "select_prepared_meeting",
             "unselect_prepared_meeting",
             "prepared_meeting_markers",

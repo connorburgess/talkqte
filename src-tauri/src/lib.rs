@@ -886,26 +886,6 @@ pub(crate) fn clear_prepared_meetings(app: &tauri::AppHandle) -> Result<(), Stri
         None => Ok(()),
     }
 }
-/// The meeting the person selected on the Home agenda, before Start: its
-/// title ranks earlier saved meetings for prior context. Only while no
-/// session exists (an ended session's title belongs to its saved meeting);
-/// Start still takes the title it is given.
-#[tauri::command]
-async fn set_prepared_meeting_title(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    title: Option<String>,
-) -> Result<(), String> {
-    change(&app, &state, |e| {
-        if e.state.live || e.state.status != engine::Status::Ready {
-            return Err("A meeting can be prepared only before a session starts.".into());
-        }
-        e.set_meeting_title(title);
-        Ok(())
-    })?;
-    refresh_auto_prior_context(&app).await;
-    Ok(())
-}
 /// "Mentioned you" cues on or off: a line that names the person shows at
 /// most once every three minutes. Saved in Settings.
 #[tauri::command]
@@ -3020,7 +3000,6 @@ pub fn run() {
             set_mention_cues,
             set_user_name,
             set_focus,
-            set_prepared_meeting_title,
             select_prepared_meeting,
             unselect_prepared_meeting,
             prepared_meeting_markers,

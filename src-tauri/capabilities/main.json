@@ -26,7 +26,6 @@
     "allow-set-mention-cues",
     "allow-set-user-name",
     "allow-set-focus",
-    "allow-set-prepared-meeting-title",
     "allow-select-prepared-meeting",
     "allow-unselect-prepared-meeting",
     "allow-prepared-meeting-markers",

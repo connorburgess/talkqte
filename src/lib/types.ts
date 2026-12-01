@@ -200,9 +200,6 @@ export type Commands = {
   set_mention_cues: { enabled: boolean };
   set_user_name: { name: string | null };
   set_focus: { lines: string[] };
-  /** The Home agenda meeting being prepared, before Start; ranks prior
-   * context by its title. */
-  set_prepared_meeting_title: { title: string | null };
   /** Makes a Home agenda meeting's saved notes and focus the notebook's;
    * returns them. */
   select_prepared_meeting: {
