@@ -44,6 +44,7 @@ fn main() {
             "set_question_size",
             "update_notes",
             "set_sensitivity",
+            "set_mention_cues",
             "set_user_name",
             "set_focus",
             "set_session_mode",

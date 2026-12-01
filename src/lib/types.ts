@@ -115,6 +115,8 @@ export interface CueSnapshot {
   companionPosition: 'bottomRight' | 'topCenter' | 'topLeft' | 'topRight';
   questionSize: 'standard' | 'large';
   sensitivity: 'balanced' | 'quiet' | 'focused';
+  /** Whether "Mentioned you" cues show (Settings; on unless turned off). */
+  mentionCues?: boolean;
   /** Present while a model connection may send conversation lines off the
    * device: `sending` while a request is on its way. */
   model?: 'on' | 'sending' | 'stopped';
@@ -195,6 +197,7 @@ export type Commands = {
   set_question_size: { value: CueSnapshot['questionSize'] };
   update_notes: { notes: string };
   set_sensitivity: { value: Snapshot['sensitivity'] };
+  set_mention_cues: { enabled: boolean };
   set_user_name: { name: string | null };
   set_focus: { lines: string[] };
   set_session_mode: { mode: SessionMode };

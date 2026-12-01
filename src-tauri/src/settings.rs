@@ -108,6 +108,9 @@ pub struct Settings {
     /// (confirmation still required). Off until turned on. No reader exists
     /// yet, so in this build it has no effect and no control.
     pub meet_speaker_names: bool,
+    /// "Mentioned you" cues: a line that names the person, at most once
+    /// every three minutes. On unless turned off.
+    pub mention_cues: bool,
     /// Where the person last dragged the companion, as the window's top-left
     /// corner in physical pixels; `None` follows `companion_position`. The
     /// window is pulled back onto the display when it is restored.
@@ -164,6 +167,7 @@ impl Default for Settings {
             check_for_updates_at_launch: true,
             auto_prior_context: true,
             meet_speaker_names: false,
+            mention_cues: true,
             companion_dragged: None,
         }
     }
@@ -302,6 +306,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         ),
         auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
         meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
+        mention_cues: field(&object, "mentionCues", defaults.mention_cues),
         companion_dragged: companion_dragged(object.get("companionDragged")),
     }
 }
@@ -321,6 +326,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "companionPosition": settings.companion_position,
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
         "sensitivity": settings.sensitivity,
+        "mentionCues": settings.mention_cues,
         "floatingWindow": settings.overlay_enabled,
         "panels": settings.panels,
         "userName": settings.user_name,
@@ -647,6 +653,7 @@ mod tests {
             check_for_updates_at_launch: false,
             auto_prior_context: false,
             meet_speaker_names: true,
+            mention_cues: false,
             companion_dragged: Some((1_180, 640)),
         }
     }
@@ -734,6 +741,7 @@ mod tests {
                 "floatingWindow",
                 "keepRunningInMenuBar",
                 "meetSpeakerNames",
+                "mentionCues",
                 "notesModel",
                 "notesModelOverride",
                 "panels",
@@ -999,6 +1007,18 @@ mod tests {
         };
         assert!(parse(&render(&on)).meet_speaker_names);
         assert!(!parse(br#"{"version": 1, "meetSpeakerNames": "yes"}"#).meet_speaker_names);
+    }
+
+    #[test]
+    fn mention_cues_default_on_and_parse_safely() {
+        assert!(Settings::default().mention_cues);
+        assert!(parse(br#"{"version": 1}"#).mention_cues);
+        let off = Settings {
+            mention_cues: false,
+            ..Default::default()
+        };
+        assert!(!parse(&render(&off)).mention_cues);
+        assert!(parse(br#"{"version": 1, "mentionCues": "no"}"#).mention_cues);
     }
 
     #[test]

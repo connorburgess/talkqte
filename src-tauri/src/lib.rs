@@ -529,10 +529,9 @@ fn snapshot(
 /// stored, or the plain engine with no cue backend. Each sends nothing until
 /// the person approves the session review.
 pub(crate) fn live_engine(sources: &engine::SessionSources) -> Engine {
-    let mut engine = live_engine_backend(sources);
-    // An owner decision recorded where the constant is defined.
-    engine.set_mention_cues(engine::MENTION_CUES_ON);
-    engine
+    // "Mentioned you" follows the person's setting, carried over from the
+    // engine it replaces (`carry_over`).
+    live_engine_backend(sources)
 }
 
 fn live_engine_backend(sources: &engine::SessionSources) -> Engine {
@@ -582,6 +581,7 @@ fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     next.set_overlay(state.overlay_enabled);
     next.set_companion_position(state.companion_position);
     next.set_question_size(state.question_size);
+    next.set_mention_cues(state.mention_cues);
     next.state.notes = state.notes.clone();
     next.state.user_name = state.user_name.clone();
     next.copy_focus_from(previous);
@@ -694,6 +694,25 @@ async fn set_focus(
     refresh_auto_prior_context(&app).await;
     Ok(())
 }
+/// "Mentioned you" cues on or off: a line that names the person shows at
+/// most once every three minutes. Saved in Settings.
+#[tauri::command]
+fn set_mention_cues(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    change_setting(
+        &app,
+        &state,
+        |e| {
+            e.set_mention_cues(enabled);
+            Ok(())
+        },
+        |s, saved| saved.mention_cues = s.mention_cues,
+    )
+}
+
 #[tauri::command]
 fn set_sensitivity(
     app: tauri::AppHandle,
@@ -2746,6 +2765,7 @@ pub fn run() {
             set_question_size,
             update_notes,
             set_sensitivity,
+            set_mention_cues,
             set_user_name,
             set_focus,
             set_session_mode,

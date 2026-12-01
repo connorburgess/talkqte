@@ -31,9 +31,6 @@ const MENTION_MS: u64 = 10_000;
 /// At most one "Mentioned you" cue in this long, so a meeting about the
 /// listener does not fill the companion with their name.
 const MENTION_GAP_MS: u64 = 180_000;
-/// Whether live sessions show "Mentioned you" cues. An owner decision, open
-/// in the pull request that adds it; `live_engine` applies it.
-pub const MENTION_CUES_ON: bool = true;
 /// A question type shown within this window is not asked again.
 const REPEAT_MS: u64 = 120_000;
 const MAX_NOTE_CHARS: usize = 20_000;
@@ -516,6 +513,9 @@ pub struct Snapshot {
     pub overlay_enabled: bool,
     pub companion_position: CompanionPosition,
     pub question_size: QuestionSize,
+    /// Whether "Mentioned you" cues show: the person's choice in Settings,
+    /// on unless they turn it off. Off on an engine no setting has reached.
+    pub mention_cues: bool,
     /// True for a live session fed by transcription.
     pub live: bool,
     /// True when the live session was started automatically when a call began.
@@ -797,9 +797,6 @@ pub struct Engine {
     /// Lines that asked the user a question by name this session. A model
     /// cue citing one would repeat the "Asked you" cue, so it is not shown.
     asked_lines: Vec<String>,
-    /// Whether a plain mention of the listener's name raises a short
-    /// "Mentioned you" cue (off unless a live session turns it on).
-    mention_cues: bool,
     /// When the last "Mentioned you" cue was raised, for its rate limit.
     last_mention_ms: Option<u64>,
     /// Until when a model's `show` waits after the last cue ended: the full
@@ -916,6 +913,7 @@ impl Engine {
                 overlay_enabled: true,
                 companion_position: CompanionPosition::BottomRight,
                 question_size: QuestionSize::Standard,
+                mention_cues: false,
                 live: script.segments.is_empty() && script.duration_ms == u64::MAX,
                 auto_started: false,
                 cues_paused: false,
@@ -951,7 +949,6 @@ impl Engine {
             meeting: Default::default(),
             meeting_cut: false,
             asked_lines: vec![],
-            mention_cues: false,
             last_mention_ms: None,
             model_pause_until: 0,
             dismissed_sources: vec![],
@@ -2543,7 +2540,8 @@ impl Engine {
 
     /// Turns "Mentioned you" cues on or off for this engine's sessions.
     pub fn set_mention_cues(&mut self, on: bool) {
-        self.mention_cues = on;
+        self.state.mention_cues = on;
+        self.changed();
     }
 
     /// A short "Mentioned you" cue when a line names the listener without
@@ -2556,7 +2554,7 @@ impl Engine {
         let Some(name) = self.state.user_name.as_deref() else {
             return;
         };
-        if !self.mention_cues
+        if !self.state.mention_cues
             || speaker == YOU
             || self.state.cue.is_some()
             || now.saturating_sub(at_ms) >= CUE_MS
