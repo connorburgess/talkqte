@@ -141,6 +141,11 @@ const MAX_GAP_REASON_CHARS: usize = 300;
 /// The unsaved transcript of the session in progress, for recovery after a
 /// crash. One file, replaced as the session goes on.
 const RECOVERY: &str = "recovery.json";
+/// Live sessions' local audio recordings, until kept or discarded.
+const RECORDINGS: &str = ".recording";
+/// A kept meeting's local audio recording, one folder per part.
+const AUDIO: &str = "audio";
+const MAX_AUDIO_PARTS: usize = 100;
 /// A recovery file this large is not read.
 const MAX_RECOVERY_BYTES: u64 = MAX_MEETING_BYTES;
 const MAX_LINE_CHARS: usize = 8_000;
@@ -1149,6 +1154,17 @@ pub struct Recovery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_id: Option<String>,
     pub content: Content,
+    /// The session's local audio recording folder (under `.recording`) and
+    /// where it starts in the meeting, when it was being recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording: Option<RecoveredAudio>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveredAudio {
+    pub folder: String,
+    pub offset_ms: u64,
 }
 
 impl Recovery {
@@ -1159,6 +1175,10 @@ impl Recovery {
                 .as_deref()
                 .is_none_or(|title| valid_title(title).as_deref() == Ok(title))
             && self.kept_id.as_deref().is_none_or(valid_id)
+            && self
+                .recording
+                .as_ref()
+                .is_none_or(|audio| valid_id(&audio.folder))
     }
 }
 
@@ -2141,6 +2161,100 @@ impl Store {
         }
         let recovery: Recovery = serde_json::from_value(value).ok()?;
         recovery.valid().then_some(recovery)
+    }
+
+    /// A new, empty owner-only folder for a live session's local audio
+    /// recording, under `.recording` in the history folder. Never in a lab
+    /// run or without a history folder.
+    pub fn new_recording_dir(&self) -> Result<PathBuf, Error> {
+        let root = self.root.clone().ok_or(Error::Off)?;
+        if self.availability() != Availability::On {
+            return Err(Error::Off);
+        }
+        let dir = root.join(RECORDINGS).join(new_id()?);
+        owner_only_dir(&root.join(RECORDINGS)).map_err(|_| Error::Write)?;
+        owner_only_dir(&dir).map_err(|_| Error::Write)?;
+        Ok(dir)
+    }
+
+    /// A live recording folder by name, if the name is one this store made.
+    pub fn recording_dir(&self, name: &str) -> Option<PathBuf> {
+        let root = self.root.clone()?;
+        valid_id(name).then(|| root.join(RECORDINGS).join(name))
+    }
+
+    /// Moves a finished recording folder into kept meeting `id`, as its next
+    /// part (`audio/0`, `audio/1`, …), noting where the part starts in the
+    /// meeting. The meeting must exist.
+    pub fn attach_audio(&self, id: &str, recording: &Path, offset_ms: u64) -> Result<(), Error> {
+        if !valid_id(id) || !self.is_recording_dir(recording) {
+            return Err(Error::Missing);
+        }
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        let root = self.root.clone().ok_or(Error::Off)?;
+        if !Self::meeting_path(&root, id).exists() {
+            return Err(Error::Missing);
+        }
+        let mut manifest =
+            crate::audio_recording::Manifest::read(recording).ok_or(Error::Unreadable)?;
+        manifest.offset_ms = offset_ms;
+        manifest.write(recording).map_err(|_| Error::Write)?;
+        let audio = root.join(id).join(AUDIO);
+        owner_only_dir(&audio).map_err(|_| Error::Write)?;
+        let part = (0..MAX_AUDIO_PARTS)
+            .map(|n| audio.join(n.to_string()))
+            .find(|path| !path.exists())
+            .ok_or(Error::Full)?;
+        fs::rename(recording, part).map_err(|_| Error::Write)
+    }
+
+    /// The parts of kept meeting `id`'s local audio recording, in order, with
+    /// each part's folder. Empty when it has none.
+    pub fn audio_parts(&self, id: &str) -> Vec<(PathBuf, crate::audio_recording::Manifest)> {
+        let Some(root) = self.root.clone().filter(|_| valid_id(id)) else {
+            return Vec::new();
+        };
+        let audio = root.join(id).join(AUDIO);
+        (0..MAX_AUDIO_PARTS)
+            .map(|n| audio.join(n.to_string()))
+            .take_while(|path| path.exists())
+            .filter_map(|path| crate::audio_recording::Manifest::read(&path).map(|m| (path, m)))
+            .collect()
+    }
+
+    /// Deletes a live recording folder that will not be kept.
+    pub fn discard_recording(&self, recording: &Path) {
+        if self.is_recording_dir(recording) {
+            let _ = fs::remove_dir_all(recording);
+        }
+    }
+
+    /// Deletes every live recording folder except `keep`: what a session
+    /// that ended without being kept, or a crash, left behind.
+    pub fn clean_recordings(&self, keep: Option<&str>) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let Ok(entries) = fs::read_dir(root.join(RECORDINGS)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if keep.is_some_and(|keep| name.to_str() == Some(keep)) {
+                continue;
+            }
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+
+    fn is_recording_dir(&self, path: &Path) -> bool {
+        self.root.as_ref().is_some_and(|root| {
+            path.parent() == Some(&root.join(RECORDINGS))
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(valid_id)
+        })
     }
 
     /// Removes the recovery file, if there is one.

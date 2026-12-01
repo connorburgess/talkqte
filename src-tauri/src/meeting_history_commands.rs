@@ -124,6 +124,13 @@ pub(crate) fn manage(app: &tauri::App) {
     let store = Store::for_app(app.handle());
     // Read once, at launch: a recovery file can only be from an earlier run.
     let recovery = store.read_recovery();
+    crate::recording_lifecycle::clean_at_launch(
+        &store,
+        recovery
+            .as_ref()
+            .and_then(|recovery| recovery.recording.as_ref())
+            .map(|audio| audio.folder.as_str()),
+    );
     app.manage(store);
     app.manage(Keeping(Mutex::new(KeepingState {
         recovery,
@@ -273,6 +280,7 @@ pub(crate) async fn keep_meeting_in_history(
             content,
         });
     }
+    crate::recording_lifecycle::attach(&app, session, &summary.id);
     clear_recovery_unless_live(&app);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         if runtime
@@ -742,6 +750,7 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
         });
     if !force_save && mode == AfterSessionKeep::Off {
         // Don't keep: nothing of the session stays on disk.
+        crate::recording_lifecycle::discard_ended(app);
         clear_recovery_unless_live(app);
         return;
     }
@@ -811,6 +820,7 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
     }
     match result {
         Ok(summary) => {
+            crate::recording_lifecycle::attach(app, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
                     session,
@@ -889,6 +899,7 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
     }
     match result {
         Ok(summary) => {
+            crate::recording_lifecycle::attach(app, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
                     session,
@@ -938,6 +949,10 @@ fn recovery_of(engine: &crate::engine::Engine) -> Option<Recovery> {
         title: engine.meeting_title().map(str::to_string),
         kept_id,
         content: engine.meeting_so_far(include_application)?,
+        recording: crate::recording_lifecycle::recovered_audio(
+            engine.session(),
+            engine.meeting_offset_ms(),
+        ),
     })
 }
 
@@ -1057,7 +1072,13 @@ pub(crate) async fn answer_recovery(
         })
         .await?;
         match saved {
-            Ok(summary) => Some(summary),
+            Ok(summary) => {
+                if let Some(audio) = &recovery.recording {
+                    let store = app.state::<Store>();
+                    crate::recording_lifecycle::attach_recovered(&store, audio, &summary.id);
+                }
+                Some(summary)
+            }
             Err(error) => {
                 // Offered again: nothing is lost by a failed save.
                 if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
@@ -1067,6 +1088,10 @@ pub(crate) async fn answer_recovery(
             }
         }
     } else {
+        if let Some(audio) = &recovery.recording {
+            let store = app.state::<Store>();
+            crate::recording_lifecycle::discard_recovered(&store, audio);
+        }
         None
     };
     clear_recovery_unless_live(&app);

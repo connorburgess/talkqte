@@ -127,6 +127,7 @@ mod processing_commands;
 pub mod processing_reviews;
 mod provider_key_commands;
 pub mod provider_keys;
+mod recording_lifecycle;
 mod saved_meeting_notes;
 #[cfg(any(
     test,
@@ -2126,6 +2127,8 @@ fn finish_live_with(app: &tauri::AppHandle, live: Live, flush: bool, force_save:
             runner.end();
         }
     }
+    // Capture has stopped: the local recording writes its last audio.
+    recording_lifecycle::finish(app, live.session);
     let state = app.state::<AppState>();
     let mut ended = false;
     let finished = change(app, &state, |e| {
@@ -2339,6 +2342,9 @@ async fn start_live_session_with(
             publish(&app, &mut runtime);
             (session, started_at)
         };
+        // Before capture, so every transcription feed of the session can
+        // hand its audio to the local recording, when the person keeps one.
+        recording_lifecycle::start(&app, session);
         companion::refresh(&app);
         let handle = app.clone();
         let controller = microphone.inner().clone();

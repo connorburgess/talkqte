@@ -66,6 +66,14 @@ pub struct Resumed {
     pub title: Option<String>,
 }
 
+/// Where a part started at `later_started_at_ms` sits in `earlier`'s
+/// meeting: the time since it started, never before the earlier part ends.
+fn part_offset(earlier: &Content, later_started_at_ms: u64) -> u64 {
+    later_started_at_ms
+        .saturating_sub(earlier.started_at_ms)
+        .max(earlier.duration_ms)
+}
+
 /// One meeting from an earlier part and the session that continued it. The
 /// later part's times move by the time since the meeting started, and a gap
 /// marker covers the stretch that was not transcribed. Remote speaker IDs of
@@ -77,9 +85,7 @@ pub(crate) fn merge(
     later_started_at_ms: u64,
     reason: Option<String>,
 ) -> Content {
-    let offset = later_started_at_ms
-        .saturating_sub(earlier.started_at_ms)
-        .max(earlier.duration_ms);
+    let offset = part_offset(earlier, later_started_at_ms);
     let sources = if earlier.sources == later.sources {
         earlier.sources
     } else {
@@ -232,6 +238,14 @@ impl Engine {
         }
         self.resumed = Some(resumed);
         self.changed();
+    }
+
+    /// Where this session starts in its meeting, in milliseconds: zero, or
+    /// for a resumed session the same offset its lines are moved by.
+    pub fn meeting_offset_ms(&self) -> u64 {
+        self.resumed.as_ref().map_or(0, |resumed| {
+            part_offset(&resumed.earlier, self.started_at_ms)
+        })
     }
 
     /// The kept meeting this resumed session updates, and whether it keeps

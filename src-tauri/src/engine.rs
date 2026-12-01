@@ -736,7 +736,7 @@ pub struct CueSnapshot {
     pub live: bool,
     /// The session's audio is being recorded on this Mac: the dock says so.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub recording: bool,
+    pub recording_audio: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub auto_started: bool,
     pub cues_paused: bool,
@@ -1322,7 +1322,7 @@ impl Engine {
             model_provider: self.model_provider(),
             model_lab: self.is_lab_evaluator(),
             transcription: self.state.transcription.clone(),
-            recording: self.state.live
+            recording_audio: self.state.live
                 && self.state.status == Status::Running
                 && self
                     .state

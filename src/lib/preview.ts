@@ -60,6 +60,8 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
       break;
     }
     case 'start_live_session':
+    case 'set_record_audio':
+      throw new Error('Audio recording is available in the macOS app.');
     case 'stop_live_session':
     case 'resume_live_session':
     case 'set_live_cues_paused':

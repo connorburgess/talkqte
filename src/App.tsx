@@ -450,6 +450,28 @@ function FloatingQuestion() {
                     )}
                   </span>
                 )}
+                {/* The session's audio is kept on this Mac: always said. */}
+                {live && state.recordingAudio && (
+                  <span
+                    className="companion-recording"
+                    title="Recording audio on this Mac"
+                    data-tauri-drag-region
+                  >
+                    <span
+                      className="status-dot is-recording"
+                      role="img"
+                      aria-label="Recording audio on this Mac"
+                      data-tauri-drag-region
+                    />
+                    <strong
+                      className="companion-title companion-recording-label"
+                      aria-hidden="true"
+                      data-tauri-drag-region
+                    >
+                      Rec
+                    </strong>
+                  </span>
+                )}
                 {/* Conversation lines may leave the device while this
                     shows; the arrow means a request is on its way. */}
                 {state?.model === 'stopped' && !state.cuesPaused && (
@@ -2626,6 +2648,7 @@ function Notebook() {
           const hasUnifiedAlerts =
             unifiedLiveHeader &&
             !!(
+              state.recording?.stopped ||
               transcriptionStopText(state.transcription) ||
               applicationEndedText(state.sources) ||
               echoText(state.sources) ||
@@ -2671,6 +2694,15 @@ function Notebook() {
                           {(live || simulated) && !preparing && (
                             <span className="session-clock">
                               {clockTime(state.elapsedMs)}
+                            </span>
+                          )}
+                          {live && state.recording?.on && (
+                            <span className="session-recording">
+                              <span
+                                className="session-recording-dot"
+                                aria-hidden="true"
+                              />
+                              Recording audio
                             </span>
                           )}
                         </div>
@@ -2778,6 +2810,12 @@ function Notebook() {
                         {transcriptionDropText(state.transcription) && (
                           <p className="live-header-notice-line" role="status">
                             {transcriptionDropText(state.transcription)}
+                          </p>
+                        )}
+                        {state.recording?.stopped && (
+                          <p className="live-header-notice-line" role="status">
+                            Audio recording stopped: {state.recording.stopped}{' '}
+                            The transcript continues.
                           </p>
                         )}
                         {transcriptionLowText(state.transcription) && (
@@ -3221,6 +3259,14 @@ function Notebook() {
                         startDisclosure(capturesSystemAudio, liveStatus) && (
                           <p className="session-start-disclosure">
                             {startDisclosure(capturesSystemAudio, liveStatus)}
+                          </p>
+                        )}
+                      {liveStatus?.available &&
+                        state.recordAudio &&
+                        platform?.os === 'macos' && (
+                          <p className="session-start-disclosure">
+                            Audio is being kept on this Mac. Let the others
+                            know.
                           </p>
                         )}
                     </div>
@@ -4648,6 +4694,41 @@ function Notebook() {
                   />
                 </div>
               </div>
+
+              <p className="settings-subgroup-label">Audio recording</p>
+              <section className="setting" aria-labelledby="record-audio-title">
+                <div>
+                  <h2 id="record-audio-title">
+                    Keep a local audio recording of each session
+                  </h2>
+                  <p id="record-audio-help">
+                    Off unless you turn it on. Each session&apos;s microphone
+                    and call audio is kept with its meeting, only on this Mac,
+                    never uploaded by TalkQTE, and deleted with the meeting. The
+                    other people on the call are recorded too: recording other
+                    people can require their consent, and telling them is your
+                    responsibility. Applies from the next session.
+                    {platform &&
+                      platform.os !== 'macos' &&
+                      ' Available in the macOS app only.'}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-labelledby="record-audio-title"
+                  aria-describedby="record-audio-help"
+                  checked={state.recordAudio === true}
+                  disabled={busy || (!!platform && platform.os !== 'macos')}
+                  onChange={(e) =>
+                    void run(() =>
+                      bridge.command('set_record_audio', {
+                        enabled: e.target.checked,
+                      }),
+                    )
+                  }
+                />
+              </section>
 
               <p className="settings-subgroup-label">Call detection</p>
               <CallPromptSetting key={settingsEpoch} />
