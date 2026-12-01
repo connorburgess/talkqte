@@ -4403,6 +4403,33 @@ function Notebook() {
                   )}
                 </div>
               </section>
+              <section className="setting" aria-labelledby="mention-cues-title">
+                <div>
+                  <h2 id="mention-cues-title">Mentioned you</h2>
+                  <p id="mention-cues-help">
+                    Shows the line when someone names you, at most once every 3
+                    minutes.{' '}
+                    {state.userName
+                      ? 'Uses your name above.'
+                      : 'Add your name above to use it.'}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-labelledby="mention-cues-title"
+                  aria-describedby="mention-cues-help"
+                  checked={state.mentionCues !== false}
+                  disabled={busy}
+                  onChange={(e) =>
+                    void run(() =>
+                      bridge.command('set_mention_cues', {
+                        enabled: e.target.checked,
+                      }),
+                    )
+                  }
+                />
+              </section>
               <section className="setting">
                 <div>
                   <h2>Glance view</h2>

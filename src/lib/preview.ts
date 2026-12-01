@@ -26,6 +26,7 @@ const state: Snapshot = {
   cue: null,
   notes: '',
   sensitivity: 'balanced',
+  mentionCues: true,
   userName: null,
   focus: [],
   sessionMode: 'meeting',
@@ -147,6 +148,9 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
       break;
     case 'set_sensitivity':
       state.sensitivity = (args as Commands['set_sensitivity']).value;
+      break;
+    case 'set_mention_cues':
+      state.mentionCues = (args as Commands['set_mention_cues']).enabled;
       break;
     case 'set_overlay':
       state.overlayEnabled = (args as Commands['set_overlay']).enabled;

@@ -1546,6 +1546,7 @@ preview.connect((value) => {
     // Settings changed during the session still reach it.
     void publish({
       sensitivity: value.sensitivity,
+      mentionCues: value.mentionCues,
       overlayEnabled: value.overlayEnabled,
       companionPosition: value.companionPosition,
       questionSize: value.questionSize,
