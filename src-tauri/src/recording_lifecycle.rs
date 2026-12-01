@@ -95,18 +95,16 @@ fn set_state(app: &tauri::AppHandle, session: u64, on: bool, stopped: Option<Str
     if runtime.engine.session() != session {
         return;
     }
-    // A stop reason, once said, stays for the rest of the session.
-    let stopped = stopped.or_else(|| {
-        runtime
-            .engine
-            .state
-            .recording
-            .as_ref()
-            .and_then(|recording| recording.stopped.clone())
-    });
-    runtime
-        .engine
-        .set_recording(Some(RecordingState { on, stopped }));
+    // A stop reason, once said, stays for the rest of the session, and so
+    // does having recorded at all.
+    let earlier = runtime.engine.state.recording.clone();
+    let stopped = stopped.or_else(|| earlier.as_ref().and_then(|r| r.stopped.clone()));
+    let captured = on || earlier.is_some_and(|r| r.captured);
+    runtime.engine.set_recording(Some(RecordingState {
+        on,
+        captured,
+        stopped,
+    }));
     crate::publish(app, &mut runtime);
     drop(runtime);
     crate::companion::refresh(app);

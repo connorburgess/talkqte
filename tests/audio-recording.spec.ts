@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
+import type {} from './fixtures/native-meeting-history';
 
 // The local audio recording setting and what says it is on. Fictional
 // stand-in only: nothing is captured, recorded or written. The recorder
@@ -114,4 +115,34 @@ test('the dock shows a recording dot and label only while it records', async ({
   await expect(page.locator('.companion-recording-label')).toHaveText('Rec');
   await page.evaluate(() => window.liveTest.publish({ recordingAudio: false }));
   await expect(dot).toHaveCount(0);
+});
+
+test('in Ask mode, the Keep card notes when this session recorded audio', async ({
+  page,
+}) => {
+  await openNative(page, '/');
+  await page.evaluate(async () => {
+    window.historyTest.setAfterSessionKeep('ask');
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      recordAudio: true,
+      recording: { on: true, captured: true },
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 60_000,
+      transcript: [
+        { id: 't1-0-0', atMs: 1_000, speaker: 'You', text: 'Fictional line.' },
+      ],
+      sources: { microphone: true },
+      recording: { on: false, captured: true },
+      cue: null,
+    });
+  });
+  const offer = page.getByRole('region', { name: 'Keep this meeting?' });
+  await expect(offer).toContainText(
+    'this session’s audio recording on this Mac',
+  );
+  await expect(offer).not.toContainText('never audio');
 });

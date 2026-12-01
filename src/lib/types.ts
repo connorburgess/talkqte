@@ -161,7 +161,7 @@ export interface Snapshot extends CueSnapshot {
   recordAudio?: boolean;
   /** This session's local audio recording, while it records or after it
    * stopped. */
-  recording?: { on: boolean; stopped?: string };
+  recording?: { on: boolean; captured?: boolean; stopped?: string };
   /** Main-only invalidation; proposal bodies are queried separately. */
   speakerNameRevision?: number;
   session: string;

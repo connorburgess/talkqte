@@ -408,7 +408,10 @@ reaches the interface or a log; only fixed codes do.
 
 ## What is kept
 
-TalkQTE writes no audio, key or token to disk. The transcript stays in memory
+TalkQTE writes no key or token to disk, and writes audio only when the
+person turns on the local audio recording
+([meeting history](meeting-history.md#storage)), which keeps it on this Mac
+and never sends it anywhere. The transcript stays in memory
 as for any live session. A `timing-log` build also writes `stt_state` rows
 (started, connected, dropping, finished, ended or stopped, with a fixed code
 and the audio sent so far; the connected row also holds the query string of

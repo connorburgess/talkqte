@@ -126,7 +126,10 @@ for (const [size, width, height] of [
       await standIn(page, '/?live');
       await openSection(page, 'Meetings & storage');
       const section = page.getByRole('region', { name: 'Meetings' });
-      await expect(section).toContainText('never audio or keys');
+      await expect(section).toContainText('never keys');
+      await expect(section).toContainText(
+        'Audio is saved only when Keep a local audio recording of each session is on',
+      );
       await expect(section).toContainText(
         'backups such as Time Machine may keep copies after you delete them.',
       );

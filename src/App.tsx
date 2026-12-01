@@ -2738,10 +2738,12 @@ function Notebook() {
                         </div>
                         <p>
                           {preparing
-                            ? // The microphone row says how to cancel and the
-                              // Cues panel says it is starting; the sources are
-                              // not declared yet, so only this is certain.
-                              'Audio is not recorded.'
+                            ? state.recordAudio
+                              ? 'Audio will be recorded on this Mac once started.'
+                              : // The microphone row says how to cancel and the
+                                // Cues panel says it is starting; the sources are
+                                // not declared yet, so only this is certain.
+                                'Audio is not recorded.'
                             : finishing
                               ? capture.state?.source?.mayBeCapturing &&
                                 microphoneNotCapturing(microphone.state)
@@ -4920,8 +4922,9 @@ function Notebook() {
                     sends images to providers. During a live session, audio and
                     recent lines go only to your chosen providers until you
                     stop. Transcripts and notes stay in memory unless saved to
-                    Meetings or exported. Exports contain only the text you
-                    review.
+                    Meetings or exported, and audio is kept on this Mac only
+                    when local audio recording is turned on. Exports contain
+                    only the text you review.
                   </p>
                 </div>
                 <ShieldCheck size={24} />
