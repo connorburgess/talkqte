@@ -96,10 +96,11 @@ again with the sync's own host rules, and opens it in the default browser. Apple
 Calendar events show where to join instead: this projection carries only a
 meeting-link boolean for them (see below).
 
-The selected title also reaches the engine before Start
-(`set_prepared_meeting_title`, accepted only while no session exists), so
+Selecting also gives the engine the meeting's title before Start
+(`select_prepared_meeting`, accepted only while no session exists), so
 automatic prior context can rank earlier saved meetings by it; Start still takes
-the title it is given. Preparation uses the existing editable session title and
+the title it is given. Notes and focus written while a meeting is selected belong
+to it; see [prepared meetings](prepared-meetings.md). Preparation uses the existing editable session title and
 start command. It must remain tied to the intended next session and must never
 implicitly start capture or approve prior notes.
 

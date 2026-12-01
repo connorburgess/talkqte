@@ -1002,15 +1002,17 @@ fn whole_operation_budget_caps_original_zone_and_page_requests_together() {
     assert_eq!(s.urls.lock().unwrap().len(), 100);
 }
 #[test]
-fn auto_sync_requires_explicit_optin_and_restart_pauses_without_key_or_network_reads() {
+fn connected_accounts_sync_by_default_at_connect_and_after_restart() {
     let script = Script::with(vec![]);
     let (h, store, disk) = fixture(script.clone());
     let id = connected(&h, Provider::Google, "one");
-    assert!(h.due(0).unwrap().is_empty());
-    h.set_auto_sync(&id, true, 10).unwrap();
-    assert_eq!(h.due(10).unwrap().as_slice(), std::slice::from_ref(&id));
-    h.set_auto_sync(&id, false, 10).unwrap();
-    assert!(h.due(10).unwrap().is_empty());
+    // Due at once after connecting, with no opt-in.
+    assert_eq!(h.due(0).unwrap().as_slice(), std::slice::from_ref(&id));
+    assert!(h.status().unwrap().accounts[0].auto_sync_enabled);
+    // A changed selection is due at once, even if the interval has not passed.
+    let ids = vec!["fictional-calendar".to_string()];
+    h.select(&id, &ids).unwrap();
+    assert_eq!(h.due(0).unwrap().as_slice(), std::slice::from_ref(&id));
     let restart = Host::new(
         Box::new(store),
         Box::new(disk),
@@ -1018,8 +1020,13 @@ fn auto_sync_requires_explicit_optin_and_restart_pauses_without_key_or_network_r
         vec![registration(Provider::Google)],
     )
     .unwrap();
-    assert!(restart.due(u64::MAX).unwrap().is_empty());
-    assert!(!restart.status().unwrap().accounts[0].auto_sync_enabled);
+    // After a restart the account is still on and due at launch.
+    assert_eq!(
+        restart.due(0).unwrap().as_slice(),
+        std::slice::from_ref(&id)
+    );
+    assert!(restart.status().unwrap().accounts[0].auto_sync_enabled);
+    // Being due reads nothing by itself; only a sync does.
     assert!(script.urls.lock().unwrap().is_empty());
 }
 #[test]

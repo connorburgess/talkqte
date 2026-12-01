@@ -85,12 +85,10 @@ export function CalendarSettings({
   directBusyAccountIds = {},
   directActionError = '',
   directConnectFailure = null,
-  directSelectionSavedAccountId = null,
   onConnectDirect,
   onCancelDirectConnect,
   onSelectDirectCalendars,
   onSyncDirectAccount,
-  onSetDirectAutoSync,
   onDisconnectDirectAccount,
 }: {
   agendaSnapshot?: CalendarAgendaSnapshot | null;
@@ -103,12 +101,10 @@ export function CalendarSettings({
     provider: DirectCalendarProvider;
     message: string;
   } | null;
-  directSelectionSavedAccountId?: string | null;
   onConnectDirect?: (provider: DirectCalendarProvider) => void;
   onCancelDirectConnect?: () => void;
   onSelectDirectCalendars?: (accountId: string, calendarIds: string[]) => void;
   onSyncDirectAccount?: (accountId: string) => void;
-  onSetDirectAutoSync?: (accountId: string, enabled: boolean) => void;
   onDisconnectDirectAccount?: (accountId: string) => void;
 }) {
   const [settings, setSettings] = useState<CalendarSettingsState | null>(null);
@@ -286,16 +282,12 @@ export function CalendarSettings({
       busyAccountIds={directBusyAccountIds}
       actionError={directActionError}
       connectFailure={directConnectFailure}
-      selectionSavedAccountId={directSelectionSavedAccountId}
       onConnect={(provider) => onConnectDirect?.(provider)}
       onCancelConnect={() => onCancelDirectConnect?.()}
       onSelectCalendars={(accountId, calendarIds) =>
         onSelectDirectCalendars?.(accountId, calendarIds)
       }
       onSyncAccount={(accountId) => onSyncDirectAccount?.(accountId)}
-      onSetAutoSync={(accountId, enabled) =>
-        onSetDirectAutoSync?.(accountId, enabled)
-      }
       onDisconnectAccount={(accountId) =>
         onDisconnectDirectAccount?.(accountId)
       }

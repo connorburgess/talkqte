@@ -142,6 +142,8 @@ pub(crate) async fn reset_settings(
             return Err("Reset settings when no live session is running.".into());
         }
         store.reset()?;
+        // Reset also clears notes and focus prepared for calendar meetings.
+        crate::clear_prepared_meetings(&app)?;
         apply(&mut runtime, &Settings::default());
         crate::companion::reset_drag(&app);
         crate::publish(&app, &mut runtime);

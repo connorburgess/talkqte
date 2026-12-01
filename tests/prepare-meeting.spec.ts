@@ -22,6 +22,11 @@ async function open(page: Page, mode = 'connected') {
   });
   await page.goto(`/?dcMode=${mode}&live&keys=set`);
   await page.waitForFunction(() => !!window.directCalendarTest);
+  if (mode === 'connected') {
+    // Wait until the initial status read (after listener registration) has rendered
+    // so subsequent pushStatus() calls cannot race ahead of watchDirectCalendar.
+    await expect(row(page, 'Northwind Q4 launch readiness')).toBeVisible();
+  }
 }
 
 const row = (page: Page, title: string) =>
@@ -73,8 +78,8 @@ for (const [size, width, height] of [
 
     // The engine has the title before Start, for prior-context ranking.
     await expect
-      .poll(() => calls(page, 'set_prepared_meeting_title'))
-      .toContainEqual({ title });
+      .poll(() => calls(page, 'select_prepared_meeting'))
+      .toContainEqual(expect.objectContaining({ title }));
 
     // Join names the event, never a URL.
     await panel.getByRole('button', { name: 'Join' }).click();
@@ -101,10 +106,8 @@ for (const [size, width, height] of [
     await expect(panel).toHaveCount(0);
     await expect(headerStart(page)).toHaveClass(/primary-button/);
     await expect
-      .poll(async () =>
-        (await calls(page, 'set_prepared_meeting_title')).at(-1),
-      )
-      .toEqual({ title: null });
+      .poll(async () => (await calls(page, 'unselect_prepared_meeting')).length)
+      .toBe(1);
   });
 }
 

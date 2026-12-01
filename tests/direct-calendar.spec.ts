@@ -247,9 +247,14 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
     .getByRole('button', { name: 'Connect Microsoft Outlook' })
     .click();
   await expect(directSection).toContainText('alex@solstice-ops.example');
-  await expect(directSection).toContainText('3 of 8 accounts');
+  await expect(directSection.locator('article[data-account-id]')).toHaveCount(
+    3,
+  );
+  // No account counters when no limit is reached.
+  await expect(directSection).not.toContainText('of 8 accounts');
 
-  // Explicit calendar selection saves locally with NO automatic direct_calendar_sync
+  // Ticking a calendar saves it and the host fetches it at once: no Sync
+  // now step, no opt-in, and no counters while under the limit.
   const googleWorkCard = directSection.locator(
     'article[data-account-id="acc-google-work"]',
   );
@@ -257,8 +262,8 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
     () => window.directCalendarTest!.calls().length,
   );
   await googleWorkCard.getByRole('checkbox', { name: 'Team PTO' }).check();
-  await expect(googleWorkCard).toContainText(
-    'Calendar selection saved locally without a network call.',
+  await expect(googleWorkCard.locator('.dc-account-sub')).toContainText(
+    /Synced \d/,
   );
   const callsAfterToggle = await page.evaluate(
     (idx) => window.directCalendarTest!.calls().slice(idx),
@@ -267,9 +272,23 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
   expect(callsAfterToggle.map((c) => c.cmd)).toEqual([
     'direct_calendar_select',
   ]);
+  for (const gone of [
+    'Press Sync now',
+    'Next sync',
+    'Keep calendar synced automatically',
+    'Resets to off',
+    'selected (max',
+    'of 10 selected',
+  ])
+    await expect(googleWorkCard).not.toContainText(gone);
+  await expect(
+    googleWorkCard.getByRole('checkbox', {
+      name: /Keep calendar synced automatically/i,
+    }),
+  ).toHaveCount(0);
 
-  // Explicit Sync now triggers direct_calendar_sync
-  await googleWorkCard.getByRole('button', { name: 'Sync now' }).click();
+  // The quiet refresh icon still syncs on request.
+  await googleWorkCard.getByRole('button', { name: /^Sync .* now$/ }).click();
   const callsAfterSync = await page.evaluate(
     (idx) => window.directCalendarTest!.calls().slice(idx),
     callsBeforeToggle,
@@ -278,29 +297,6 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
     'direct_calendar_select',
     'direct_calendar_sync',
   ]);
-
-  // Ongoing auto-sync starts off by default; opting in calls direct_calendar_set_auto_sync and shows next sync time
-  const autoSyncToggle = googleWorkCard.getByRole('checkbox', {
-    name: /Keep calendar synced automatically/i,
-  });
-  await expect(autoSyncToggle).not.toBeChecked();
-  await autoSyncToggle.check();
-  await expect(autoSyncToggle).toBeChecked();
-  await expect(googleWorkCard).toContainText('Auto-sync on · next check at');
-  await expect(googleWorkCard).toContainText('Next sync');
-  const autoSyncCalls = await page.evaluate(() =>
-    window.directCalendarTest!.calls(),
-  );
-  expect(
-    autoSyncCalls.some(
-      (c) =>
-        c.cmd === 'direct_calendar_set_auto_sync' &&
-        c.args.accountId === 'acc-google-work' &&
-        c.args.enabled === true,
-    ),
-  ).toBe(true);
-  await autoSyncToggle.uncheck();
-  await expect(autoSyncToggle).not.toBeChecked();
 
   // Return to Notebook Home: merged agenda works even while Apple Calendar is OFF!
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
@@ -341,7 +337,7 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
 
   await openCaptureSettings(page);
   await page.evaluate(() => window.directCalendarTest!.holdNextSync());
-  await googleWorkCard.getByRole('button', { name: 'Sync now' }).click();
+  await googleWorkCard.getByRole('button', { name: /^Sync .* now$/ }).click();
 
   // Disconnect alex@northwind.example while sync is held -> retires prepared title & removes events
   await googleWorkCard.getByRole('button', { name: 'Disconnect…' }).click();
@@ -436,8 +432,8 @@ test('tracks per-account busy state independently across concurrent held syncs o
 
   const cardA = page.locator('article[data-account-id="acc-google-work"]');
   const cardB = page.locator('article[data-account-id="acc-ms-work"]');
-  const syncA = cardA.getByRole('button', { name: 'Sync now' });
-  const syncB = cardB.getByRole('button', { name: 'Sync now' });
+  const syncA = cardA.getByRole('button', { name: /^Sync .* now$/ });
+  const syncB = cardB.getByRole('button', { name: /^Sync .* now$/ });
 
   await page.evaluate(() => {
     window.directCalendarTest!.holdSyncForAccount('acc-google-work');
@@ -475,9 +471,8 @@ test('enforces 10-calendar per-account selection cap honestly', async ({
   await openCaptureSettings(page);
 
   const card = page.locator('article[data-account-id="acc-cap-google"]');
-  await expect(card).toContainText('10 of 10 selected');
   await expect(card).toContainText(
-    'Maximum of 10 selected calendars reached for this account.',
+    'That’s the most for one account (10). Untick one to choose another.',
   );
   await expect(
     card.getByRole('checkbox', { name: 'Fictional Calendar 11' }),
@@ -513,7 +508,6 @@ test('surfaces honest stale/resultsLimited, reconnectRequired preserving selecti
     'article[data-account-id="acc-google-work"]',
   );
   await expect(limitedCard).toContainText('Stale · results limited');
-  await expect(limitedCard).toContainText('Next allowed sync');
   await expect(limitedCard).toContainText(
     'Update refused — calendar limit reached (prior cache retained)',
   );
@@ -521,11 +515,10 @@ test('surfaces honest stale/resultsLimited, reconnectRequired preserving selecti
   // Reconnect Microsoft account preserves existing selected calendars & keeps new calendar unselected
   const reconnectCard = page.locator('article[data-account-id="acc-ms-work"]');
   await expect(reconnectCard).toContainText('Reconnect required');
+  // A card that needs reconnecting offers Reconnect, not a sync button.
   await expect(
-    reconnectCard.getByRole('checkbox', {
-      name: /Keep calendar synced automatically/i,
-    }),
-  ).toBeDisabled();
+    reconnectCard.getByRole('button', { name: /^Sync .* now$/ }),
+  ).toHaveCount(0);
   await reconnectCard
     .getByRole('button', { name: 'Reconnect Microsoft Outlook' })
     .click();
@@ -604,4 +597,52 @@ test('a refused Google sign-in shows Google\u2019s reason on the card with Retry
     .click();
   await expect(google.getByRole('alert')).toHaveCount(0);
   await expect(google.locator('.dc-chip').first()).toHaveText('1 account');
+});
+
+test('right after connecting Google, Home shows its events and names Google as the source', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=readyEmpty&dcConfigured=google');
+  await openCaptureSettings(page);
+  const section = page.getByRole('region', { name: 'Connected calendars' });
+  await section
+    .getByRole('button', { name: 'Connect Google Calendar' })
+    .click();
+  await expect(
+    section.locator('article[data-account-id="acc-google-work"]'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(agenda).toContainText('Northwind Q4 launch readiness');
+  await expect(agenda).toContainText(/Google Calendar · Updated/);
+  await expect(agenda).not.toContainText('Apple Calendar');
+});
+
+test('coming back to TalkQTE syncs accounts not synced in the last five minutes', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=connected');
+  // Wait for the initial status read so useRecheckOnReturn is enabled before
+  // dispatching the window focus event.
+  await expect(
+    page.getByRole('region', { name: 'Calendar agenda' }),
+  ).toContainText('Northwind Q4 launch readiness');
+  const before = await page.evaluate(
+    () => window.directCalendarTest!.calls().length,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        (idx) =>
+          window
+            .directCalendarTest!.calls()
+            .slice(idx)
+            .filter((c) => c.cmd === 'direct_calendar_sync')
+            .map((c) => c.args.accountId),
+        before,
+      ),
+    )
+    // The Outlook account was synced six minutes ago; the Google one four.
+    .toEqual(['acc-ms-work']);
 });
