@@ -8,6 +8,7 @@ import * as meetingNotesFixture from './native-meeting-notes';
 import * as meetingQaFixture from './native-meeting-qa';
 import * as calendarAgendaFixture from './native-calendar-agenda';
 import * as historyFixture from './native-meeting-history';
+import * as preparedFixture from './native-prepared-meetings';
 import * as speakerNamesFixture from './native-speaker-names';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
@@ -532,6 +533,7 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
   }
   if (value.status === 'running' && session?.status !== 'running') {
     historySession += 1;
+    preparedFixture.sessionRunning(historySession);
     historyFixture.clearEndPrompt();
     notesPeekOpen = false;
     notesPeekCueId = null;
@@ -739,6 +741,28 @@ mockIPC(
         ]);
       }
       return result;
+    }
+    if (command === 'prepared_meeting_markers')
+      return preparedFixture.handle(command, args);
+    if (
+      command === 'select_prepared_meeting' ||
+      command === 'unselect_prepared_meeting'
+    ) {
+      const copy = preparedFixture.handle(command, args) as {
+        focus: string[];
+      };
+      // Like the native commands: prior context is ranked again, by the
+      // selected meeting's title.
+      const title =
+        command === 'select_prepared_meeting'
+          ? (args as Commands['select_prepared_meeting']).title
+          : null;
+      if (historyFixture.refreshAutoContext(copy.focus, title, 'ready', false))
+        await emit('context:changed', [
+          ...(await preview.contextItemsNow()),
+          ...historyFixture.selectedContextItems(),
+        ]);
+      return copy;
     }
     switch (command) {
       case 'platform_capabilities': {
@@ -1005,6 +1029,7 @@ mockIPC(
         }
         try {
           const out = preview.command('set_focus', { lines });
+          preparedFixture.focusChanged(lines, !!session?.live);
           if (
             historyFixture.refreshAutoContext(
               lines,
@@ -1174,6 +1199,7 @@ mockIPC(
         return structuredClone(savedSettings.panels);
       case 'reset_settings':
         savedSettings.resets++;
+        preparedFixture.clear();
         savedSettings.panels = { sidebarWidth: null, notesRatio: null };
         callPrompt = {
           enabled: savedSettings.status.saving !== 'labRun',
@@ -1411,6 +1437,7 @@ mockIPC(
       }
       case 'start_live_session':
         liveStarts.push(structuredClone(args ?? null));
+        preparedFixture.beginStart();
         await beginStart((args as { title?: string } | undefined)?.title);
         return;
       case 'resume_live_session':
@@ -1522,6 +1549,11 @@ mockIPC(
         return;
       case 'update_notes':
       case 'save_notes':
+        if (command === 'update_notes')
+          preparedFixture.noteChanged(
+            (args as { notes: string }).notes,
+            !!(session && session.revision >= 1_000 && session.live),
+          );
         if (session && session.revision >= 1_000) {
           session = { ...session, notes: (args as { notes: string }).notes };
         }

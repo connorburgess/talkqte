@@ -622,6 +622,11 @@ test('coming back to TalkQTE syncs accounts not synced in the last five minutes'
   page,
 }) => {
   await openDirectApp(page, 'dcMode=connected');
+  // Wait for the initial status read so useRecheckOnReturn is enabled before
+  // dispatching the window focus event.
+  await expect(
+    page.getByRole('region', { name: 'Calendar agenda' }),
+  ).toContainText('Northwind Q4 launch readiness');
   const before = await page.evaluate(
     () => window.directCalendarTest!.calls().length,
   );
