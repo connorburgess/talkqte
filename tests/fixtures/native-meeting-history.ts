@@ -1,6 +1,7 @@
 // Fictional kept meetings for browser tests: an in-memory stand-in for the
 // Rust history commands. It writes nothing; storage, permissions, versions
 // and bounds are tested in Rust.
+import * as preparedFixture from './native-prepared-meetings';
 import { emit } from '@tauri-apps/api/event';
 import {
   clockTime,
@@ -464,6 +465,9 @@ function saveSessionMeeting(
     notes: current.notes,
     session,
   };
+  // Like the native keep paths: only after the saved meeting is recorded,
+  // with the notes it holds.
+  preparedFixture.sessionKept(session, meeting.notes);
   return meeting;
 }
 
@@ -1020,6 +1024,7 @@ export function command(
     }
     case 'delete_all_kept_meetings': {
       const count = meetings.length;
+      preparedFixture.clear();
       meetings = [];
       folders = [];
       autoContextItems = [];

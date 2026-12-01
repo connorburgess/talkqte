@@ -563,7 +563,10 @@ tauriInternals.invoke = async (
       throw 'This meeting has no link TalkQTE can open.';
     return null;
   }
-  if (cmd === 'set_prepared_meeting_title') {
+  if (
+    cmd === 'select_prepared_meeting' ||
+    cmd === 'unselect_prepared_meeting'
+  ) {
     calls.push({ cmd, args: structuredClone(args) });
     return previousInvoke(cmd, args);
   }

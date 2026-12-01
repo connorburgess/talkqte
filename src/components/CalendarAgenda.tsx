@@ -46,6 +46,7 @@ import {
   type MergedAgendaEvent,
 } from '../lib/directCalendar';
 import { CalendarAccessHelp } from './CalendarAccessHelp';
+import type { PreparedMarker } from '../lib/preparedMeetings';
 import './calendar-agenda.css';
 
 /** The selected meeting, opened in place under its row: when and where it
@@ -59,7 +60,9 @@ function PreparedMeeting({
   start,
   onJoin,
   onUnselect,
+  prior,
 }: {
+  prior?: PriorContextOffer;
   event: CalendarAgendaEvent | MergedAgendaEvent;
   dayLabel: string;
   /** Only where the row does not show it (all-day meetings). */
@@ -99,6 +102,23 @@ function PreparedMeeting({
             : 'Join from Apple Calendar; TalkQTE doesn’t open Apple Calendar links yet.'}
         </p>
       )}
+      <p className="calendar-prepared-note">
+        Notes and focus you write now are kept for this meeting on this Mac.
+      </p>
+      {prior && prior.count > 0 && (
+        <p className="calendar-prepared-note calendar-prepared-prior">
+          {prior.count === 1
+            ? 'An earlier meeting like this is in Prior context.'
+            : `${prior.count} earlier meetings like this are in Prior context.`}{' '}
+          <button
+            type="button"
+            className="text-button calendar-settings-link"
+            onClick={prior.onReview}
+          >
+            Review
+          </button>
+        </p>
+      )}
       <div className="calendar-prepared-actions">
         {joinable && (
           <button
@@ -131,6 +151,33 @@ function PreparedMeeting({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Saved meetings that Prior context already holds for the selected
+ * meeting; reviewed in the existing prior-note flow. */
+export interface PriorContextOffer {
+  count: number;
+  onReview: () => void;
+}
+
+/** Quiet marker for a meeting with something saved for it. */
+function PreparedTag({ marker }: { marker?: PreparedMarker }) {
+  if (!marker || (!marker.notes && !marker.focus)) return null;
+  const what =
+    marker.notes && marker.focus
+      ? 'Notes and focus'
+      : marker.notes
+        ? 'Notes'
+        : 'Focus';
+  return (
+    <span
+      className="calendar-prepared-tag"
+      title={`${what} saved for this meeting`}
+    >
+      Prepared
+      <span className="visually-hidden">: {what.toLowerCase()} saved</span>
+    </span>
   );
 }
 
@@ -227,6 +274,9 @@ export function CalendarAgenda({
   onClearPrepared,
   preparedStart,
   onJoin,
+  loadMarkers,
+  markersRevision = 0,
+  priorContext,
 }: {
   snapshot: CalendarAgendaSnapshot | null;
   directStatus?: DirectCalendarStatus | null;
@@ -245,6 +295,14 @@ export function CalendarAgenda({
   onClearPrepared: () => void;
   preparedStart?: PreparedStart;
   onJoin?: (event: MergedAgendaEvent) => void;
+  /** Reads which meetings have notes or focus saved for them. */
+  loadMarkers?: (
+    meetings: { occurrenceKey: string; startEpochS: number }[],
+  ) => Promise<PreparedMarker[]>;
+  markersRevision?: number;
+  /** Earlier saved meetings like the selected one, already in Prior
+   * context, and the way to review them. */
+  priorContext?: PriorContextOffer;
 }) {
   const fallbackToday = localTodayIso();
   const hasDirectAccounts = (directStatus?.accounts.length ?? 0) > 0;
@@ -314,6 +372,47 @@ export function CalendarAgenda({
       node.focus();
     }
   }, [activeDate, weekWindowKey]);
+
+  // Which of the day's meetings have notes or focus saved for them: read
+  // for the meetings shown, again whenever the notebook saves for one.
+  const [markers, setMarkers] = useState<Record<string, PreparedMarker>>({});
+  const dayEventKey = JSON.stringify(
+    (() => {
+      const apple =
+        appleEnabled && snapshot && snapshot.permission === 'connected'
+          ? snapshot.events
+          : [];
+      const day = eventsForDate(
+        mergeAgendaEvents(apple, directStatus),
+        activeDate,
+      );
+      return [...day.allDay, ...day.timed].map((event) => ({
+        occurrenceKey: event.occurrenceKey,
+        startEpochS: event.startEpochS,
+      }));
+    })(),
+  );
+  useEffect(() => {
+    if (!loadMarkers) return;
+    let cancelled = false;
+    const refs = JSON.parse(dayEventKey) as {
+      occurrenceKey: string;
+      startEpochS: number;
+    }[];
+    loadMarkers(refs)
+      .then((list) => {
+        if (cancelled) return;
+        const next: Record<string, PreparedMarker> = {};
+        refs.forEach((ref, index) => {
+          if (list[index]) next[ref.occurrenceKey] = list[index];
+        });
+        setMarkers(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [dayEventKey, markersRevision, loadMarkers]);
 
   if (!appleAvailable && !hasDirectAccounts && !hasConfiguredDirect) {
     return null;
@@ -889,11 +988,7 @@ export function CalendarAgenda({
                           }
                         >
                           <span>{event.title}</span>
-                          {prepared && (
-                            <span className="calendar-prepared-tag">
-                              Prepared
-                            </span>
-                          )}
+                          <PreparedTag marker={markers[event.occurrenceKey]} />
                         </button>
                       );
                     })}
@@ -910,6 +1005,7 @@ export function CalendarAgenda({
                         start={preparedStart}
                         onJoin={onJoin}
                         onUnselect={onClearPrepared}
+                        prior={priorContext}
                       />
                     ) : null;
                   })()}
@@ -993,11 +1089,12 @@ export function CalendarAgenda({
                               </span>
                             </span>
                             <span className="calendar-event-action">
-                              {prepared ? (
-                                <span className="calendar-prepared-tag">
-                                  Prepared
-                                </span>
-                              ) : (
+                              {markers[event.occurrenceKey]?.notes ||
+                              markers[event.occurrenceKey]?.focus ? (
+                                <PreparedTag
+                                  marker={markers[event.occurrenceKey]}
+                                />
+                              ) : prepared ? null : (
                                 <span className="calendar-prepare-hint">
                                   Prepare
                                 </span>
@@ -1015,6 +1112,7 @@ export function CalendarAgenda({
                               start={preparedStart}
                               onJoin={onJoin}
                               onUnselect={onClearPrepared}
+                              prior={priorContext}
                             />
                           )}
                         </li>
