@@ -391,7 +391,7 @@ test('over-limit scope disables Send and explains refusal without a tail fallbac
   await open(page);
   await page.evaluate(() =>
     window.qaTest.scopeError(
-      'This whole transcript exceeds the 128 KiB Ask request limit. No excerpt or request was sent.',
+      'This whole transcript exceeds the 512 KiB Ask request limit. No excerpt or request was sent.',
     ),
   );
   await page.getByRole('button', { name: 'Use latest transcript' }).click();
@@ -408,6 +408,46 @@ test('over-limit scope disables Send and explains refusal without a tail fallbac
         window.qaTest.calls.filter((c) => c.command === 'ask_question').length,
     ),
   ).toBe(0);
+});
+
+test('hour-long (~200 KiB) transcript prepares and sends under the raised 512 KiB and $5 limits', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: Array.from({ length: 1_800 }, (_, i) => ({
+        id: `qa-${i}`,
+        atMs: i * 2_000,
+        speaker: 'Speaker',
+        text: `Fictional planning update ${i}: keep queue retries bounded and rollback clear.`,
+      })),
+    }),
+  );
+  await page.getByRole('button', { name: 'Use latest transcript' }).click();
+  await expect(
+    page.getByText(/Uses all 1800 available transcript lines/),
+  ).toBeVisible();
+  await page.getByText('Transcript scope and cost').click();
+  await expect(page.locator('#ask-scope')).toContainText(
+    '20 sends and $5 cumulative worst-case estimate.',
+  );
+  await expect(page.locator('#ask-scope')).toContainText(
+    'The complete serialized request must fit 512 KiB and its cost limit.',
+  );
+  await input(page).fill('What did we choose?');
+  await send(page).click();
+  await expect(
+    page.getByText('The team chose a Saturday greenhouse check.'),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.qaTest.calls.filter((c) => c.command === 'ask_question').length,
+    ),
+  ).toBe(1);
 });
 
 test('ending the current meeting retains accepted conversation for an explicit follow-up', async ({

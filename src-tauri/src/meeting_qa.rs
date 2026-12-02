@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_TOKENS: u64 = 1_200;
-const MAX_BYTES: usize = 128 * 1024;
+const MAX_BYTES: usize = 512 * 1024;
 const CHAT_BYTES: usize = 12 * 1024;
 const CHAT_PAIRS: usize = 3;
-const REQUEST_CAP: u64 = 250_000;
-const SESSION_CAP: u64 = 1_000_000;
+const REQUEST_CAP: u64 = 1_000_000;
+const SESSION_CAP: u64 = 5_000_000;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 fn ticket() -> String {
     NEXT.fetch_add(1, Ordering::Relaxed).to_string()
@@ -247,7 +247,7 @@ impl Record {
                 .len()
                 + 1;
             if transcript_bytes.saturating_add(size) > MAX_BYTES {
-                return Err("This whole transcript exceeds the 128 KiB Ask request limit. No excerpt or request was sent. Export the transcript to review it outside Ask.".into());
+                return Err("This whole transcript exceeds the 512 KiB Ask request limit. No excerpt or request was sent. Export the transcript to review it outside Ask.".into());
             }
             transcript_bytes += size;
             selected.push(line);
@@ -266,7 +266,7 @@ impl Record {
             .map_err(|_| "Question unavailable.")?
             .len();
         if bytes > MAX_BYTES {
-            return Err("The whole transcript and conversation exceed the 128 KiB Ask request limit. No request was sent. Start a new conversation without prior answers or review the exported transcript.".into());
+            return Err("The whole transcript and conversation exceed the 512 KiB Ask request limit. No request was sent. Start a new conversation without prior answers or review the exported transcript.".into());
         }
         let cost = estimate(price, bytes);
         if cost > REQUEST_CAP
@@ -709,7 +709,7 @@ mod tests {
             line.text = "🪴".repeat(1000);
         }
         let mut r = Record::default();
-        assert!(r.prepare(&large, target()).unwrap_err().contains("128 KiB"));
+        assert!(r.prepare(&large, target()).unwrap_err().contains("512 KiB"));
         assert!(r.plan.is_none());
         assert_eq!(r.count, 0);
         assert_eq!(r.reserved, 0);
@@ -720,6 +720,62 @@ mod tests {
             .prepare_source(vec![], source, true, target())
             .unwrap_err()
             .contains("beginning"));
+    }
+    #[test]
+    fn long_meeting_transcript_over_128_kib_fits_and_over_512_kib_fails_cleanly() {
+        let hour_long: Vec<Segment> = (0..1_800)
+            .map(|i| Segment {
+                end_ms: None,
+                id: format!("fictional-{i}"),
+                at_ms: i as u64 * 2_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: format!(
+                    "Fictional planning update {i}: keep queue retries bounded and rollback clear."
+                ),
+            })
+            .collect();
+        for model in [
+            &llm_provider::OPENAI_MODELS[0],
+            &llm_provider::ANTHROPIC_MODELS[1],
+        ] {
+            let mut r = Record::default();
+            let target = ResolvedModel::from_curated(model);
+            let scope = r.prepare(&hour_long, target.clone()).unwrap();
+            assert_eq!(scope.lines.len(), hour_long.len());
+            assert_eq!(scope.lines[0].id, "fictional-0");
+            assert!(scope.worst_micro_usd <= REQUEST_CAP);
+            let p = r
+                .begin(
+                    &scope.ticket,
+                    "What rollout safeguard did we agree on?",
+                    &target,
+                )
+                .unwrap();
+            let body_len = serde_json::to_vec(p.body()).unwrap().len();
+            assert!(
+                body_len > 128 * 1024,
+                "body should exceed the old 128 KiB limit"
+            );
+            assert!(body_len <= MAX_BYTES);
+        }
+        let oversized: Vec<Segment> = (0..5_000)
+            .map(|i| Segment {
+                end_ms: None,
+                id: format!("fictional-{i}"),
+                at_ms: i as u64 * 2_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: format!(
+                    "Fictional planning update {i}: keep queue retries bounded and rollback clear."
+                ),
+            })
+            .collect();
+        let mut r = Record::default();
+        assert!(r
+            .prepare(&oversized, target())
+            .unwrap_err()
+            .contains("512 KiB"));
     }
     #[test]
     fn oversized_projection_stops_reading_before_cloning_the_rest_of_the_source() {
@@ -744,7 +800,7 @@ mod tests {
             )
             .is_err());
         assert!(
-            visited.get() < 40,
+            visited.get() < 200,
             "bounded projection must not clone the whole oversized source"
         );
         assert!(record.plan.is_none());

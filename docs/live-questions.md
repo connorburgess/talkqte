@@ -8,7 +8,7 @@ The inline disclosure names the provider/model, transcript line count and number
 
 ## Whole transcript or no request
 
-The complete serialized provider request must fit **128 KiB**, including transcript IDs/timestamps/text, prior conversation, an escaped maximum-length question, instructions, schema and provider envelope. The reservation uses one input token per serialized byte plus the shared safety margin and the full output allowance. It must also fit the lower applicable cost limit. No tail, sampling, automatic chunking, summary substitute or larger-model fallback is used. An over-limit transcript, or an in-memory session whose beginning has been discarded, is refused with an explanation and a path to review/export its transcript. Ask cannot provide a misleading overall assessment from a silently shortened tail.
+The complete serialized provider request must fit **512 KiB**, including transcript IDs/timestamps/text, prior conversation, an escaped maximum-length question, instructions, schema and provider envelope. The reservation uses one input token per serialized byte plus the shared safety margin and the full output allowance. It must also fit the lower applicable cost limit. No tail, sampling, automatic chunking, summary substitute or larger-model fallback is used. An over-limit transcript, or an in-memory session whose beginning has been discarded, is refused with an explanation and a path to review/export its transcript. Ask cannot provide a misleading overall assessment from a silently shortened tail.
 
 Speaker names/roles, imported context, saved notes, cues and other meetings are excluded. Only transcript line IDs are valid citations. A citation establishes that a line was supplied, not that a model's claim is true. Answers are labeled model output, rendered as plain text and can be wrong. A substantive answer requires one to six distinct supplied citations; an insufficient-evidence answer has none. The answer limit is 2,400 characters and the provider output limit remains 1,200 tokens, including any provider-accounted reasoning.
 
@@ -20,7 +20,7 @@ The latest ten accepted entries stay in memory. **Clear conversation** removes t
 
 ## Budgets and cancellation
 
-Rust owns the snapshot, source identity, tickets, one physical Ask worker, 30-second deadline and two-second request interval. Unknown/unpriced models are refused. Each question reserves a conservative maximum of **$0.25**, within **20 sends and $1 cumulative reservations**. Failures and cancellations retain their reservations. These are built-in-price estimates, not billing guarantees, and are separate from cue/notes budgets.
+Rust owns the snapshot, source identity, tickets, one physical Ask worker, 30-second deadline and two-second request interval. Unknown/unpriced models are refused. Each question reserves a conservative maximum of **$1.00**, within **20 sends and $5 cumulative reservations**. Failures and cancellations retain their reservations. These are built-in-price estimates, not billing guarantees, and are separate from cue/notes budgets.
 
 The current-session ledger resets only on a true new engine session. The saved-meeting ledger is shared across **all saved meetings for the app process lifetime**; navigation, edits, remounting Ask, clearing chat and starting a live session cannot reset it. Restarting the app begins a new saved-meeting budget lifetime.
 
