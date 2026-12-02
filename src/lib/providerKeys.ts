@@ -119,12 +119,12 @@ export function keyStoreLabel(kind: KeyStoreKind | undefined) {
   }
 }
 
-/** This session's use of the active cue key; spend fields are null for custom models. */
+/** This session's use of the active cue key; requestCap is null for own-key sessions, and spend fields are null for custom models. */
 export interface CueUsage {
   provider?: CueProvider;
   model: string;
   requests: number;
-  requestCap: number;
+  requestCap: number | null;
   spentMicroUsd: number | null;
   spendCapMicroUsd: number | null;
   customModel?: boolean;

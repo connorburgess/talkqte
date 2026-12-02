@@ -242,10 +242,10 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
     let spent = usage.snapshot(model(MODEL).unwrap());
     eprintln!(
         "sustained hour: {accepted} lines accepted, {echoes} echoes, {cues} cues, \
-         {} requests (cap {} reached at {:?} min), estimated spend {} micro-USD, \
+         {} requests (requestCap {:?}, request_cap_ms {:?}), estimated spend {} micro-USD, \
          Deepgram cap reached at {:?} min, low-cap notices {warned:?}, peak {peak:?}",
         spent.requests,
-        REQUEST_CAP,
+        spent.request_cap,
         request_cap_ms.map(|ms| ms as f64 / 60_000.0),
         spent.spent_micro_usd,
         cap_reached_ms.map(|ms| ms as f64 / 60_000.0),
@@ -314,14 +314,20 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
         low_warned.windows(2).all(|pair| pair[0] > pair[1]),
         "{low_warned:?}"
     );
-    // Requests: one at a time, at least two seconds apart, never past the
-    // cap; the request cap, not the spend estimate, is what ends cues.
-    assert!(spent.requests <= REQUEST_CAP);
+    // Requests: one at a time, at least two seconds apart, with no fixed
+    // per-session request cap; cues keep running past 400 requests within
+    // the spend estimate.
+    assert_eq!(spent.request_cap, None);
+    assert!(
+        spent.requests > 400,
+        "own-key sessions keep running past 400 requests: {}",
+        spent.requests
+    );
     assert_eq!(*transport.0.lock().unwrap(), spent.requests);
     assert!(spent.spent_micro_usd <= SPEND_CAP_MICRO_USD);
-    assert!(
-        request_cap_ms.is_some(),
-        "cues stop at the request cap within the hour"
+    assert_eq!(
+        request_cap_ms, None,
+        "own-key sessions have no fixed per-session request limit"
     );
     // Reconnects are reported; nothing stopped the transcript.
     let transcription = e.state.transcription.clone().unwrap();

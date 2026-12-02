@@ -5,7 +5,7 @@
 use super::*;
 use crate::cue_evaluator::{Action, ExistingCue, Provenance, Source, Worker};
 use crate::llm_provider::cue_system_prompt;
-use crate::llm_provider::{curated_model, CueProvider, REQUEST_CAP};
+use crate::llm_provider::{curated_model, CueProvider};
 use std::{collections::VecDeque, sync::Mutex};
 
 const KEY: &str = "AIzaSyFICTIONALfictional0123456789abcdef";
@@ -436,6 +436,7 @@ fn streamed_decision_ignores_thought_parts_and_charges_usage() {
     assert_eq!(out.cue.as_deref(), Some("Who owns the Atlas checklist?"));
     let snap = r.usage.snapshot();
     assert_eq!(snap.requests, 1);
+    assert_eq!(snap.request_cap, None);
     assert!(!snap.custom_model);
     // 800 uncached * 0.30 + 200 cached * 0.075 + (40 + 10) * 2.50 = 240 + 15 + 125 = 380
     assert_eq!(snap.spent_micro_usd, Some(380));
@@ -443,7 +444,7 @@ fn streamed_decision_ignores_thought_parts_and_charges_usage() {
 }
 
 #[test]
-fn custom_model_enforces_request_cap_and_reports_no_fabricated_spend() {
+fn custom_model_reports_no_request_cap_and_no_fabricated_spend() {
     let body = sse(
         "gemini-3-flash-preview",
         &decision("quiet", None, &["transcript:line-2"]),
@@ -455,7 +456,7 @@ fn custom_model_enforces_request_cap_and_reports_no_fabricated_spend() {
     assert_eq!(out.action, Action::Quiet);
     let snap = r.usage.snapshot();
     assert_eq!(snap.requests, 1);
-    assert_eq!(snap.request_cap, REQUEST_CAP);
+    assert_eq!(snap.request_cap, None);
     assert_eq!(snap.spent_micro_usd, None);
     assert_eq!(snap.spend_cap_micro_usd, None);
     assert!(snap.custom_model);

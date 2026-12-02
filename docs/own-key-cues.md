@@ -369,25 +369,24 @@ These defaults are an owner decision that is still open:
 
 - **Per session only**: there is no per-launch or per-day cap; each new
   session starts again from zero.
-- **Requests**: at most 400 per session, at least two seconds apart, one at a
-  time. In a scripted hour with both sources and a longer line about every
-  three seconds (`anthropic_api::sustained_tests`), requests went out about
-  every three seconds and the cap ended cues after about 22 minutes, at an
-  estimated $0.07 with that test's token counts; the spend estimate was
-  nowhere near its cap. In a fictional busy meeting of 18 turns a minute, half
-  of them two words or fewer, with a model answering in 1.9 seconds
-  (`cue_budget_tests`), the cap ended cues at about 28.7 minutes when every
-  turn not on the filler list started a request (14 a minute) and at about
-  44.5 minutes with short turns skipped (9 a minute). The lab's replays of
-  real meetings reached the cap at about minute 32 to 35 before this change.
-  A real meeting's rate and request size have not otherwise been measured.
+- **Requests**: no fixed per-session request limit (removed on 2 December 2026);
+  requests still go out at most once every two seconds, one at a time, skipping
+  short non-reply turns. Over a scripted hour with both sources and a longer
+  line about every three seconds (`anthropic_api::sustained_tests`), cues keep
+  running past 400 requests within the $0.50 estimate (an earlier run with the
+  former 400-request limit had stopped around minute 22 at about $0.07). In a
+  fictional busy meeting of 18 turns a minute, half of them two words or fewer,
+  with a model answering in 1.9 seconds (`cue_budget_tests`), short-turn
+  skipping still reduces total requests across an hour (cutting short-newest
+  triggers from roughly 14 a minute to 9 a minute). A real meeting's rate and
+  request size have not otherwise been measured.
 - **Spend**: for built-in curated models, at most an estimated $0.50 per session
   computed from TalkQTE's pinned table before each request. Custom model IDs
-  outside the built-in price table still enforce the 400-request session cap
-  and omit dollar estimates rather than fabricating `$0.00` (nor do they enforce
-  a dollar cap).
+  outside the built-in price table have no fixed request or spend cap and omit
+  dollar estimates rather than fabricating `$0.00`.
 - **Charging & display**: `cue_usage` returns
-  `{ provider, model, requests, requestCap, spentMicroUsd, spendCapMicroUsd, customModel }`.
+  `{ provider, model, requests, requestCap, spentMicroUsd, spendCapMicroUsd, customModel }`,
+  with `requestCap: null` for own-key live sessions.
   For curated models, completed replies charge reported tokens, errors/cuts
   charge the worst case, and missing keys / 401 / 402 / 403 / billing blocks /
   unsent network errors charge nothing. For custom models, `spentMicroUsd` and
@@ -403,18 +402,18 @@ the network:
 
 - The shared Anthropic fixture matches (`scripts/fixtures/anthropic-request.json`); the Node test checks the same fixture.
 - OpenAI Responses API (`store: false`, `json_schema`, snapshot model echo matching like `gpt-5-mini-2025-08-07`, 401/403/402/429 mapping) and Gemini REST (`x-goog-api-key` header only, unsafe model path rejection, `thought: true` part skipping, 400 `API_KEY_INVALID`/401/403/429 mapping) pass offline scripted transport tests.
-- Custom model ID validation (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`), request-cap enforcement, and honest `null` spend reporting are verified offline.
+- Custom model ID validation (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`), no fixed own-key request cap (`requestCap: null`), and honest `null` spend reporting are verified offline.
 - Request-scoped and terminal outcomes, with what each is charged.
 - 401 and 403 mark the key rejected; a missing key sends nothing.
 - The spend cap is checked before sending for curated models.
 - The broker's reply normalisation, and three unusable replies in a row.
-- The review text names both providers, the key, billing, the caps and the
-  model, within the review's bound.
+- The review text names both providers, the key, billing, the spend cap (or no
+  fixed cap for custom models) and the model, within the review's bound.
 - In the engine:
   - nothing is sent before approval, and an approved line raises a cue
   - Pause and Resume continue
   - a refusal skips only its request
-  - a refused key and the request cap stop cues with their own reasons
+  - a refused key, spend cap, and explicit `set_model_call_limit` stop cues with their own reasons
 
 Still unverified: any request to the real APIs (Anthropic, OpenAI, or Gemini), latency against the
 [budgets](budgets.md), cue quality on real or lab cases across curated and custom models, the
