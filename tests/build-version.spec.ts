@@ -13,10 +13,14 @@ async function mount(
   page: import('@playwright/test').Page,
   value: unknown,
   reject = false,
+  options?: { updateVersion?: string | null; trackClicks?: boolean },
 ) {
   await page.goto('/');
   await page.evaluate(
-    async ({ value, reject }) => {
+    async ({ value, reject, options }) => {
+      (
+        window as unknown as { buildVersionClicks?: number }
+      ).buildVersionClicks = 0;
       document.body.innerHTML =
         '<main id="version-fixture" style="width:180px"></main>';
       const fixturePath = '/tests/fixtures/build-version.tsx';
@@ -25,63 +29,94 @@ async function mount(
         document.getElementById('version-fixture')!,
         value,
         reject,
+        {
+          updateVersion: options?.updateVersion ?? null,
+          onOpenUpdates: options?.trackClicks
+            ? () => {
+                const win = window as unknown as { buildVersionClicks: number };
+                win.buildVersionClicks = (win.buildVersionClicks ?? 0) + 1;
+              }
+            : undefined,
+        },
       );
     },
-    { value, reject },
+    { value, reject, options },
   );
 }
 
-test('native footer distinguishes builds and exposes complete keyboard-readable details', async ({
+test('quiet footer at rest has no interactive disclosure and avoids overflow', async ({
   page,
 }) => {
   await mount(page, info);
-  // Native details/summary is keyboard-operable; disclosure needs no custom key handler.
-  await expect(page.locator('summary')).toContainText('0.1.0 · 1234567');
-  await page.locator('summary').focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByText(info.commit, { exact: true })).toBeVisible();
-  await expect(page.getByText('Clean at build')).toBeVisible();
-  await expect(page.getByText(info.target, { exact: true })).toBeVisible();
-  if (process.env.BUILD_VERSION_QA_DIR) {
-    await page.locator('#version-fixture').screenshot({
-      path: `${process.env.BUILD_VERSION_QA_DIR}/known-expanded.png`,
-    });
-  }
+  await expect(page.locator('.build-version')).toContainText('0.1.0 · 1234567');
+  await expect(page.locator('details, summary, button')).toHaveCount(0);
   expect(
     await page
       .locator('#version-fixture')
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBe(true);
+
   await mount(page, {
     ...info,
     commit: 'abcdef0123456789abcdef0123456789abcdef01',
     dirty: true,
   });
-  await expect(page.locator('summary')).toContainText('abcdef0 · modified');
-  if (process.env.BUILD_VERSION_QA_DIR) {
-    await page
-      .locator('#version-fixture')
-      .screenshot({ path: `${process.env.BUILD_VERSION_QA_DIR}/modified.png` });
-  }
+  await expect(page.locator('.build-version')).toContainText(
+    '0.1.0 · abcdef0 · modified',
+  );
+  await expect(page.locator('details, summary, button')).toHaveCount(0);
 });
 
-test('preview, unavailable, unknown source and supplied source date are honest', async ({
+test('preview, unavailable, and unknown source states render calmly without update controls', async ({
   page,
 }) => {
   await mount(page, null);
   await expect(page.getByText('Browser preview')).toBeVisible();
-  await expect(page.locator('summary')).toHaveCount(0);
+  await expect(page.locator('details, summary, button')).toHaveCount(0);
+
   await mount(page, null, true);
   await expect(page.getByText('Build identity unavailable')).toBeVisible();
+  await expect(page.locator('details, summary, button')).toHaveCount(0);
+
   await mount(page, {
     ...info,
     commit: 'unknown',
     dirty: null,
     sourceDateEpoch: 0,
   });
-  await expect(page.locator('summary')).toContainText(
-    'unknown source · changes unknown',
+  await expect(page.locator('.build-version')).toContainText(
+    '0.1.0 · unknown source · changes unknown',
   );
-  await page.locator('summary').click();
-  await expect(page.getByText('1970-01-01T00:00:00.000Z')).toBeVisible();
+  await expect(page.locator('details, summary, button')).toHaveCount(0);
+});
+
+test('when an update is available, the footer shows a clickable uniform-bordered signal', async ({
+  page,
+}) => {
+  await mount(page, info, false, {
+    updateVersion: '0.2.0',
+    trackClicks: true,
+  });
+  await expect(page.locator('.build-version')).toContainText('0.1.0 · 1234567');
+  const signal = page.getByRole('button', {
+    name: 'Update · v0.2.0',
+    exact: true,
+  });
+  await expect(signal).toBeVisible();
+  await expect(signal).toContainText('Update · v0.2.0');
+  expect(
+    await page
+      .locator('#version-fixture')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+
+  await signal.focus();
+  await page.keyboard.press('Enter');
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { buildVersionClicks: number })
+          .buildVersionClicks,
+    ),
+  ).toBe(1);
 });

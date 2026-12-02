@@ -456,76 +456,71 @@
 
       <article id="build-version">
         <h2>5. Build identity footer (BuildVersion states)</h2>
+        <p class="small muted">
+          Non-interactive single-line footer at rest; shows an amber-bordered
+          <code>Update</code> button only when a signed release is available,
+          while full read-only <code>Build details</code> live under Settings →
+          Privacy &amp; setup → Updates.
+        </p>
         <div class="specimen">
           <div class="version-specimen-grid">
             <div class="version-specimen-card">
-              <p>Known clean (expanded)</p>
-              <details class="version build-version" open>
-                <summary>TalkQTE <span>0.1.0 · 1234567</span></summary>
-                <dl>
-                  <dt>Source commit</dt>
-                  <dd>1234567890abcdef1234567890abcdef12345678</dd>
-                  <dt>Source changes</dt>
-                  <dd>Clean at build</dd>
-                  <dt>Build profile</dt>
-                  <dd>debug</dd>
-                  <dt>Target</dt>
-                  <dd>fictional-test-target</dd>
-                </dl>
-              </details>
+              <p>Known clean (at rest)</p>
+              <div class="version build-version">
+                <span class="build-version-identity">0.1.0 · 1234567</span>
+              </div>
+            </div>
+            <div class="version-specimen-card">
+              <p>Update available signal</p>
+              <div class="version build-version">
+                <span class="build-version-identity">0.1.0 · 1234567</span>
+                <button type="button" class="build-version-update">
+                  <span
+                    class="build-version-update-dot"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="build-version-update-label"
+                    >Update · v0.2.0</span
+                  >
+                </button>
+              </div>
             </div>
             <div class="version-specimen-card">
               <p>Modified working tree</p>
-              <details class="version build-version">
-                <summary>
-                  TalkQTE <span>0.1.0 · abcdef0 · modified</span>
-                </summary>
-                <dl>
-                  <dt>Source commit</dt>
-                  <dd>abcdef0123456789abcdef0123456789abcdef01</dd>
-                  <dt>Source changes</dt>
-                  <dd>Uncommitted changes</dd>
-                  <dt>Build profile</dt>
-                  <dd>debug</dd>
-                  <dt>Target</dt>
-                  <dd>fictional-test-target</dd>
-                </dl>
-              </details>
+              <div class="version build-version">
+                <span class="build-version-identity">
+                  0.1.0 · abcdef0 · modified
+                </span>
+              </div>
             </div>
             <div class="version-specimen-card">
-              <p>Unknown source + source date</p>
-              <details class="version build-version" open>
-                <summary>
-                  TalkQTE <span>0.1.0 · unknown source · changes unknown</span>
-                </summary>
-                <dl>
-                  <dt>Source commit</dt>
-                  <dd>unknown</dd>
-                  <dt>Source changes</dt>
-                  <dd>Unknown</dd>
-                  <dt>Build profile</dt>
-                  <dd>release</dd>
-                  <dt>Target</dt>
-                  <dd>fictional-test-target</dd>
-                  <dt>Source date (UTC)</dt>
-                  <dd>1970-01-01T00:00:00.000Z</dd>
-                </dl>
-              </details>
+              <p>Unknown source</p>
+              <div class="version build-version">
+                <span class="build-version-identity">
+                  0.1.0 · unknown source · changes unknown
+                </span>
+              </div>
             </div>
             <div class="version-specimen-card">
               <p>Browser preview</p>
-              <div class="version">TalkQTE <span>Browser preview</span></div>
+              <div class="version build-version">
+                <span class="build-version-identity">Browser preview</span>
+              </div>
             </div>
             <div class="version-specimen-card">
               <p>Native identity unavailable</p>
-              <div class="version">
-                TalkQTE <span>Build identity unavailable</span>
+              <div class="version build-version">
+                <span class="build-version-identity">
+                  Build identity unavailable
+                </span>
               </div>
             </div>
             <div class="version-specimen-card">
               <p>Loading</p>
-              <div class="version">
-                TalkQTE <span>Reading build identity…</span>
+              <div class="version build-version">
+                <span class="build-version-identity">
+                  Reading build identity…
+                </span>
               </div>
             </div>
           </div>

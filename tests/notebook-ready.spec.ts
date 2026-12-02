@@ -55,9 +55,12 @@ for (const width of [320, 390, 1320]) {
       '0.1 · alpha',
     );
     if (width > 760) {
-      await expect(page.locator('.build-version summary')).toContainText(
+      await expect(page.locator('.build-version')).toContainText(
         '0.1.0 · 1234567',
       );
+      await expect(
+        page.locator('.build-version details, .build-version button'),
+      ).toHaveCount(0);
     }
     // Export stays hidden when nothing exists and appears as Export Markdown… once notes are typed.
     const exportMarkdown = page.getByRole('button', {

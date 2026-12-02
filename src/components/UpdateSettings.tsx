@@ -1,5 +1,10 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { desktop } from '../lib/bridge';
+import {
+  formatBuildSourceChanges,
+  readBuildInfo,
+  type BuildInfo,
+} from '../lib/build-info';
 import {
   checkForUpdates,
   downloadAndInstallUpdate,
@@ -28,9 +33,14 @@ function progressSummary(status: UpdateStatus): string {
 
 /** Settings → Updates: current version, launch-check toggle, manual check,
  * and install/restart offer when no live session, mic check, or dictation is active. */
-export function UpdateSettings() {
-  const id = useId();
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+export function UpdateSettings({
+  initialStatus = null,
+}: {
+  initialStatus?: UpdateStatus | null;
+}) {
+  const [status, setStatus] = useState<UpdateStatus | null>(initialStatus);
+  const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null);
+  const [buildLoaded, setBuildLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -38,6 +48,17 @@ export function UpdateSettings() {
     if (!desktop) return;
     let alive = true;
     let stop: (() => void) | undefined;
+    readBuildInfo()
+      .then((info) => {
+        if (!alive) return;
+        setBuildInfo(info);
+        setBuildLoaded(true);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setBuildInfo(null);
+        setBuildLoaded(true);
+      });
     watchUpdates((next) => {
       if (!alive) return;
       setStatus(next);
@@ -63,9 +84,11 @@ export function UpdateSettings() {
   if (!desktop) return null;
   if (!status) {
     return error ? (
-      <section className="setting" aria-labelledby={`${id}-title`}>
+      <section className="setting" aria-labelledby="settings-update-heading">
         <div className="update-settings">
-          <h2 id={`${id}-title`}>Updates</h2>
+          <h2 id="settings-update-heading" tabIndex={-1}>
+            Updates
+          </h2>
           <p className="update-error" role="alert">
             {error}
           </p>
@@ -85,10 +108,12 @@ export function UpdateSettings() {
   const shownError = error || status.error || '';
 
   return (
-    <section className="setting" aria-labelledby={`${id}-title`}>
+    <section className="setting" aria-labelledby="settings-update-heading">
       <div className="update-settings">
         <div className="update-header">
-          <h2 id={`${id}-title`}>Updates</h2>
+          <h2 id="settings-update-heading" tabIndex={-1}>
+            Updates
+          </h2>
           <span className="update-version">v{status.currentVersion}</span>
         </div>
         <p>
@@ -254,6 +279,34 @@ export function UpdateSettings() {
           <p className="update-error" role="alert">
             {shownError}
           </p>
+        )}
+
+        {buildLoaded && (
+          <div className="update-build-section">
+            <h3 className="update-build-heading">Build details</h3>
+            {buildInfo ? (
+              <dl className="update-build-details" aria-label="Build details">
+                <dt>Source commit</dt>
+                <dd>{buildInfo.commit}</dd>
+                <dt>Source changes</dt>
+                <dd>{formatBuildSourceChanges(buildInfo.dirty)}</dd>
+                <dt>Build profile</dt>
+                <dd>{buildInfo.profile}</dd>
+                <dt>Target</dt>
+                <dd>{buildInfo.target}</dd>
+                {buildInfo.sourceDateEpoch !== null && (
+                  <>
+                    <dt>Source date (UTC)</dt>
+                    <dd>
+                      {new Date(buildInfo.sourceDateEpoch * 1000).toISOString()}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            ) : (
+              <p className="small muted">Build identity unavailable.</p>
+            )}
+          </div>
         )}
       </div>
     </section>

@@ -149,6 +149,7 @@ import {
 } from './lib/preparedMeetings';
 import { MenuBarSettings } from './components/MenuBarSettings';
 import { UpdateSettings } from './components/UpdateSettings';
+import { watchUpdates, type UpdateStatus } from './lib/updates';
 import { savedPanelSizes, savePanelSizes } from './lib/savedSettings';
 import {
   type EchoLine,
@@ -1711,6 +1712,34 @@ function Notebook() {
       heading?.focus({ preventScroll: true });
     });
   };
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    if (!bridge.desktop) return;
+    let alive = true;
+    let stop: (() => void) | undefined;
+    watchUpdates((next) => {
+      if (alive) setUpdateStatus(next);
+    })
+      .then((unlisten) => {
+        if (alive) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, []);
+  const openUpdatesSection = () => {
+    openSettingsSection('privacy');
+    requestAnimationFrame(() => {
+      const heading =
+        document.getElementById('settings-update-heading') ??
+        document.getElementById('settings-group-privacy');
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
     const applyHash = () => {
       const hash = window.location.hash;
@@ -2720,7 +2749,14 @@ function Notebook() {
               <Settings size={19} />
               Settings
             </button>
-            <BuildVersion />
+            <BuildVersion
+              updateVersion={
+                updateStatus && !updateStatus.hold
+                  ? (updateStatus.available?.version ?? null)
+                  : null
+              }
+              onOpenUpdates={openUpdatesSection}
+            />
           </div>
         </div>
         {view === 'notebook' && listResizable && (
@@ -5120,7 +5156,10 @@ function Notebook() {
                   </button>
                 </section>
               )}
-              <UpdateSettings key={`updates-${settingsEpoch}`} />
+              <UpdateSettings
+                key={`updates-${settingsEpoch}`}
+                initialStatus={updateStatus}
+              />
               <Diagnostics
                 current={() => ({
                   desktop: bridge.desktop,
