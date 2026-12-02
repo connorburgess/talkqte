@@ -131,6 +131,27 @@ pub(crate) fn build_stream(
     }
 }
 
+/// Reads the current default input device name without opening a capture stream
+/// or triggering an OS microphone permission prompt.
+#[cfg(target_os = "macos")]
+pub(crate) fn default_input_device_name() -> Option<String> {
+    crate::microphone_macos_aec::default_input_device_name()
+}
+
+#[cfg(all(not(target_os = "macos"), any(windows, target_os = "linux")))]
+pub(crate) fn default_input_device_name() -> Option<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    cpal::default_host()
+        .default_input_device()
+        .and_then(|device| device.description().ok())
+        .map(|description| description.name().to_owned())
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+pub(crate) fn default_input_device_name() -> Option<String> {
+    None
+}
+
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn build_cpal_stream(
     meter: Arc<Meter>,

@@ -529,12 +529,27 @@ pub(crate) fn stop_exact(
     Ok(())
 }
 
+fn default_input_device_label_with(lookup: impl FnOnce() -> Option<String>) -> Option<String> {
+    display_device_name(lookup().as_deref())
+}
+
 #[tauri::command]
 pub async fn microphone_snapshot(state: tauri::State<'_, Controller>) -> Result<Snapshot, String> {
     let controller = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || controller.snapshot())
         .await
         .map_err(|_| "Could not read microphone status.")?
+}
+
+/// Reads the OS default input device's display name for Settings without
+/// opening an audio stream or prompting for microphone permission.
+#[tauri::command]
+pub async fn default_input_device_name() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        default_input_device_label_with(native::default_input_device_name)
+    })
+    .await
+    .map_err(|_| "Could not read default input device.".to_string())
 }
 
 #[tauri::command]
@@ -1358,6 +1373,20 @@ pub(crate) mod tests {
                 .count(),
             120
         );
+    }
+
+    #[test]
+    fn default_input_device_label_is_sanitized_and_keeps_off_snapshot_empty() {
+        assert_eq!(
+            default_input_device_label_with(|| Some(" Studio\u{202e} USB Mic\n ".into())),
+            Some("Studio USB Mic".into())
+        );
+        assert_eq!(
+            default_input_device_label_with(|| Some("  \t ".into())),
+            None
+        );
+        assert_eq!(default_input_device_label_with(|| None), None);
+        assert_eq!(Controller::default().snapshot().unwrap().device_name, None);
     }
 
     struct SlowStream {
