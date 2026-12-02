@@ -371,61 +371,68 @@ test('collapsed Filters chips restore unfiltered results on clear, Escape return
   const visibleRow = page.locator('.history-row', {
     hasText: 'Visible Apple',
   });
+  const measureContrast = (locator: import('@playwright/test').Locator) =>
+    locator.evaluate((el) => {
+      const parse = (css: string) => {
+        const m = css.match(
+          /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/,
+        )!;
+        return {
+          rgb: [Number(m[1]), Number(m[2]), Number(m[3])] as [
+            number,
+            number,
+            number,
+          ],
+          alpha: m[4] === undefined ? 1 : Number(m[4]),
+        };
+      };
+      const lum = ([r, g, b]: [number, number, number]) => {
+        const c = [r, g, b].map((v) =>
+          v / 255 <= 0.03928
+            ? v / 255 / 12.92
+            : Math.pow((v / 255 + 0.055) / 1.055, 2.4),
+        );
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      };
+      const opaqueBg = (node: Element): [number, number, number] => {
+        const stack: { rgb: [number, number, number]; alpha: number }[] = [];
+        let cur: Element | null = node;
+        while (cur) {
+          const parsed = parse(getComputedStyle(cur).backgroundColor);
+          if (parsed.alpha > 0) {
+            stack.push(parsed);
+            if (parsed.alpha >= 1) break;
+          }
+          cur = cur.parentElement;
+        }
+        let acc: [number, number, number] = [255, 255, 255];
+        for (let i = stack.length - 1; i >= 0; i -= 1) {
+          const { rgb, alpha } = stack[i];
+          acc = [
+            Math.round(rgb[0] * alpha + acc[0] * (1 - alpha)),
+            Math.round(rgb[1] * alpha + acc[1] * (1 - alpha)),
+            Math.round(rgb[2] * alpha + acc[2] * (1 - alpha)),
+          ];
+        }
+        return acc;
+      };
+      const fg = parse(getComputedStyle(el).color).rgb;
+      const bg = opaqueBg(el);
+      const l1 = lum(fg);
+      const l2 = lum(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    });
+
   const archiveBtn = visibleRow.locator('.history-archive-button');
   await archiveBtn.hover();
-  const hoverContrast = await archiveBtn.evaluate((el) => {
-    const parse = (css: string) =>
-      css
-        .match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)!
-        .slice(1, 4)
-        .map(Number);
-    const lum = ([r, g, b]: number[]) => {
-      const c = [r, g, b].map((v) =>
-        v / 255 <= 0.03928
-          ? v / 255 / 12.92
-          : Math.pow((v / 255 + 0.055) / 1.055, 2.4),
-      );
-      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    };
-    const fg = getComputedStyle(el).color;
-    let cur: Element | null = el;
-    let bg = 'rgb(255, 255, 255)';
-    while (cur) {
-      const c = getComputedStyle(cur).backgroundColor;
-      if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') {
-        bg = c;
-        break;
-      }
-      cur = cur.parentElement;
-    }
-    const l1 = lum(parse(fg));
-    const l2 = lum(parse(bg));
-    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-  });
-  expect(hoverContrast).toBeGreaterThanOrEqual(10);
+  await expect
+    .poll(() => measureContrast(archiveBtn))
+    .toBeGreaterThanOrEqual(10);
 
   const folderSelect = visibleRow.locator('.history-row-folder');
   await folderSelect.focus();
   await expect(folderSelect).toBeFocused();
-  const focusContrast = await folderSelect.evaluate((el) => {
-    const parse = (css: string) =>
-      css
-        .match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)!
-        .slice(1, 4)
-        .map(Number);
-    const lum = ([r, g, b]: number[]) => {
-      const c = [r, g, b].map((v) =>
-        v / 255 <= 0.03928
-          ? v / 255 / 12.92
-          : Math.pow((v / 255 + 0.055) / 1.055, 2.4),
-      );
-      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    };
-    const fg = getComputedStyle(el).color;
-    const bg = getComputedStyle(el).backgroundColor;
-    const l1 = lum(parse(fg));
-    const l2 = lum(parse(bg));
-    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-  });
-  expect(focusContrast).toBeGreaterThanOrEqual(4.5);
+  await expect
+    .poll(() => measureContrast(folderSelect))
+    .toBeGreaterThanOrEqual(4.5);
 });
