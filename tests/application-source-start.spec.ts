@@ -29,7 +29,7 @@ const hostCalls = (page: Page) =>
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start live session', exact: true });
 
-test('macOS has no app picker and Start live session discloses mic + system audio with headphone guidance', async ({
+test('macOS has no app picker and Start live session discloses mic + system audio without idle tip clutter', async ({
   page,
 }) => {
   await notebook(page, '/?live&keys=set');
@@ -40,8 +40,8 @@ test('macOS has no app picker and Start live session discloses mic + system audi
   await expect(page.locator('.session-start-disclosure')).toHaveText(
     'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
   );
-  await expect(page.getByRole('region', { name: 'Session' })).toContainText(
-    'Use headphones if you can',
+  await expect(page.getByRole('region', { name: 'Session' })).not.toContainText(
+    /Audio & headphones tip|Nothing is captured until you start/,
   );
   await expect(start(page)).toBeEnabled();
   await start(page).click();

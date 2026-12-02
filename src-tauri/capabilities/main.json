@@ -69,6 +69,7 @@
     "allow-meeting-notes-model",
     "allow-set-meeting-notes-model",
     "allow-microphone-snapshot",
+    "allow-default-input-device-name",
     "allow-start-microphone",
     "allow-stop-microphone",
     "allow-camera-check-snapshot",

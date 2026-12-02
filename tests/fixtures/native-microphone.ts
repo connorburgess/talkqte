@@ -46,6 +46,7 @@ let microphone: MicrophoneSnapshot = {
   message: null,
   deviceName: null,
 };
+let defaultInputDevice: string | null = 'Studio USB microphone';
 let dictation: DictationSnapshot = {
   revision: 0,
   status: 'off',
@@ -972,6 +973,8 @@ mockIPC(
               resolveSnapshot = resolve;
             })
           : structuredClone(microphone);
+      case 'default_input_device_name':
+        return defaultInputDevice;
       case 'start_microphone':
         await send({
           status: 'starting',
@@ -1840,6 +1843,7 @@ declare global {
     microphoneTest: {
       send: typeof send;
       calls: string[];
+      setDefaultInputDevice: (name: string | null) => void;
       resolveSnapshot: (value: MicrophoneSnapshot) => void;
       rejectNextStop: () => void;
       holdNextStop: () => void;
@@ -2005,6 +2009,9 @@ window.liveTest = {
 window.microphoneTest = {
   send,
   calls,
+  setDefaultInputDevice: (name) => {
+    defaultInputDevice = name;
+  },
   resolveSnapshot: (value) => resolveSnapshot?.(value),
   rejectNextStop: () => {
     rejectStop = true;

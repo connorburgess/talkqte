@@ -3269,6 +3269,7 @@ pub fn run() {
             resume_live_session,
             return_to_notebook_home,
             microphone::microphone_snapshot,
+            microphone::default_input_device_name,
             microphone::start_microphone,
             stop_microphone,
             camera_check_commands::camera_check_snapshot,

@@ -486,26 +486,6 @@ svg {
   max-width: 64ch;
   line-height: 1.5;
 }
-.session-tip {
-  margin-top: 6px;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.session-tip > summary {
-  cursor: pointer;
-  width: fit-content;
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.session-tip > summary:hover {
-  color: var(--ink);
-}
-.session-tip > summary:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: var(--radius-control);
-}
 .session-state p[role='alert'],
 .session-state p[role='status'] {
   padding: 8px 12px;

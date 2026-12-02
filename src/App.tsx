@@ -1795,6 +1795,15 @@ function Notebook() {
     window.addEventListener('hashchange', applyHash);
     return () => window.removeEventListener('hashchange', applyHash);
   }, []);
+  const { refreshDefaultDevice } = microphone;
+  useEffect(() => {
+    if (!bridge.desktop) return;
+    if (view !== 'settings' || settingsSection !== 'capture') return;
+    void refreshDefaultDevice();
+    const onFocus = () => void refreshDefaultDevice();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [view, settingsSection, refreshDefaultDevice]);
   const [showEchoes, setShowEchoes] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [sessionHistory, setSessionHistory] = useState<HistoryStatus | null>(
@@ -3379,8 +3388,8 @@ function Notebook() {
                         )}
                       </>
                     ) : (
-                      <p>
-                        {preparing
+                      (() => {
+                        const statusLine = preparing
                           ? 'Starting…'
                           : finishing
                             ? capture.state?.source?.mayBeCapturing &&
@@ -3410,23 +3419,13 @@ function Notebook() {
                                       ? 'No live session. Releasing microphone; see above.'
                                       : 'No live session. Mic check is on; nothing is recorded or transcribed.'
                                     : liveStatus?.available
-                                      ? 'Nothing is captured until you start a live session.'
+                                      ? null
                                       : liveStatus?.reason
                                         ? `Nothing is captured. ${liveStatus.reason}`
-                                        : 'Nothing is captured.'}
-                      </p>
+                                        : 'Nothing is captured.';
+                        return statusLine ? <p>{statusLine}</p> : null;
+                      })()
                     )}
-                    {capturesSystemAudio &&
-                      liveStatus?.available &&
-                      isReady && (
-                        <details className="session-tip">
-                          <summary>Audio &amp; headphones tip</summary>
-                          <p className="session-hint">
-                            Use headphones if you can—speaker playback can echo
-                            into your mic and TalkQTE can’t catch every repeat.
-                          </p>
-                        </details>
-                      )}
                     {notMacos(platform) && isReady && (
                       <p className="session-hint">
                         On {platformName(platform)}, live sessions hear your
