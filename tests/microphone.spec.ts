@@ -642,3 +642,33 @@ test('unknown and long input names do not hide narrow-window controls', async ({
   await page.keyboard.press('Enter');
   await expect(panel.getByRole('status')).toHaveText('Stopping…');
 });
+
+test('Settings Capture & prompts shows the read-only default input device when idle, refreshes on focus, and falls back to System default', async ({
+  page,
+}) => {
+  await nativePage(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Capture & prompts', exact: true })
+    .click();
+  const panel = page.getByRole('region', { name: 'Microphone', exact: true });
+  await expect(panel).toContainText('Input device: Studio USB microphone');
+  expect(await page.evaluate(() => window.microphoneTest.calls)).not.toContain(
+    'start_microphone',
+  );
+
+  // Changing the OS default and returning focus refreshes the displayed name.
+  await page.evaluate(() => {
+    window.microphoneTest.setDefaultInputDevice('Orchard USB Headset');
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(panel).toContainText('Input device: Orchard USB Headset');
+
+  // An unavailable or empty default falls back cleanly to System default.
+  await page.evaluate(() => {
+    window.microphoneTest.setDefaultInputDevice(null);
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(panel).toContainText('Input device: System default');
+});
