@@ -52,9 +52,9 @@ test('before a session, the notebook never says nothing is captured while the mi
   page,
 }) => {
   await standIn(page, '/?live');
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(session(page)).not.toContainText('Nothing is captured');
+  await expect(session(page)).not.toContainText('Audio & headphones tip');
   await page.evaluate(() =>
     window.microphoneTest.send({
       status: 'listening',
@@ -79,10 +79,9 @@ test('before a session, the notebook never says nothing is captured while the mi
   await expect(
     page.getByRole('region', { name: 'Microphone', exact: true }),
   ).toHaveCount(0);
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
   await expect(session(page)).not.toContainText('microphone check above is on');
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Settings sections' })
@@ -109,9 +108,8 @@ test('before a session, the notebook never says nothing is captured while the mi
       message: null,
     }),
   );
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await page.evaluate(() =>
     window.captureTest.send({
       source: {
@@ -139,9 +137,8 @@ test('a session runs from Start to Stop, and what remains afterwards is stated',
   await page
     .getByRole('textbox', { name: 'Meeting notes' })
     .fill('Fictional note: ask about the welcome guide.');
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await session(page)
     .getByRole('button', { name: 'Start live session' })
     .click();
@@ -564,9 +561,7 @@ test('a live session ending with no transcript lines and empty notes returns cle
   await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page.evaluate(() => window.captureTest.finishStop());
   await expect(title(page)).toHaveText('Ready for a meeting');
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await expect(page.locator('.session-clock')).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: 'Cue processing', exact: true }),

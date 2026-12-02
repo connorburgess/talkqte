@@ -445,6 +445,14 @@ pub(crate) fn build_stream(
     build_stream_with_fallback(meter, tap_chunk_ms, native::open, open_cpal)
 }
 
+/// Reads the current macOS default input device's display name via CoreAudio
+/// properties without opening an AudioUnit or triggering microphone permission.
+pub(crate) fn default_input_device_name() -> Option<String> {
+    native::default_input_device_info()
+        .ok()
+        .and_then(|(_, name)| name)
+}
+
 mod native {
     use super::{
         alloc_scratch, f32_asbd_for_rate, ingest_pcm_buffers, mono_f32_asbd, validate_asbd,
@@ -661,7 +669,7 @@ mod native {
         }
     }
 
-    fn default_input_device_info() -> Result<(u32, Option<String>), Failure> {
+    pub(super) fn default_input_device_info() -> Result<(u32, Option<String>), Failure> {
         let addr = AudioObjectPropertyAddress {
             selector: K_AUDIO_HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE,
             scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,

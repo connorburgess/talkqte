@@ -106,6 +106,7 @@ fn main() {
             "meeting_notes_model",
             "set_meeting_notes_model",
             "microphone_snapshot",
+            "default_input_device_name",
             "start_microphone",
             "stop_microphone",
             "camera_check_snapshot",

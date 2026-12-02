@@ -6,11 +6,13 @@ export function SessionMode({
   mode = 'meeting',
   locked,
   busy,
+  prepared = false,
   onChange,
 }: {
   mode?: Mode;
   locked: boolean;
   busy: boolean;
+  prepared?: boolean;
   onChange: (mode: Mode) => Promise<unknown>;
 }) {
   const [saving, setSaving] = useState(false);
@@ -63,7 +65,9 @@ export function SessionMode({
           : 'Context and clarifications for the conversation.'}
         {locked
           ? ' Stop the session to change its type.'
-          : ' Session type stays selected until you quit.'}
+          : prepared
+            ? ' Kept for this meeting on this Mac.'
+            : ' Session type stays selected until you quit.'}
       </p>
       {mode === 'interview' && !locked && (
         <details className="interview-preparation">

@@ -99,8 +99,8 @@ meeting-link boolean for them (see below).
 Selecting also gives the engine the meeting's title before Start
 (`select_prepared_meeting`, accepted only while no session exists), so
 automatic prior context can rank earlier saved meetings by it; Start still takes
-the title it is given. Notes and focus written while a meeting is selected belong
-to it; see [prepared meetings](prepared-meetings.md). Preparation uses the existing editable session title and
+the title it is given. Notes, focus, and session type chosen while a meeting is
+selected belong to it; see [prepared meetings](prepared-meetings.md). Preparation uses the existing editable session title and
 start command. It must remain tied to the intended next session and must never
 implicitly start capture or approve prior notes.
 

@@ -297,6 +297,16 @@ impl Runtime {
             None => None,
         };
         let mut engine = carry_over(&self.engine, next);
+        // Any new session that does not start from a prepared meeting restores
+        // the free working copy before capture starts so session type can
+        // change cleanly while the engine is still Ready.
+        if self.prepared.is_none() && resumed.is_none() {
+            if let Some(free) = self.free_copy.take() {
+                let _ = engine.update_notes(free.notes);
+                let _ = engine.set_focus(free.focus);
+                let _ = engine.set_session_mode(free.session_mode);
+            }
+        }
         let pending_title = self.pending_calendar_title.take();
         let active_title = self.calendar.take_active_title();
         let resolved_title = match &ticket.meeting_title {

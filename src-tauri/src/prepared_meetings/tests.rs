@@ -30,6 +30,7 @@ fn entry(notes: &str, focus: &[&str]) -> Entry {
     Entry {
         notes: notes.into(),
         focus: focus.iter().map(|s| s.to_string()).collect(),
+        session_mode: None,
         end_epoch_s: NOW + 3_600,
         description: None,
     }
@@ -78,7 +79,8 @@ fn notes_and_focus_round_trip_through_an_owner_only_file_without_ids_or_titles()
         vec![
             Marker {
                 notes: true,
-                focus: true
+                focus: true,
+                session_mode: false,
             },
             Marker::default()
         ]
@@ -224,4 +226,118 @@ fn focus_goes_once_the_saved_meeting_holds_every_line() {
         .session_kept(6, "", &["Budget".into(), "Rota".into()], NOW)
         .unwrap();
     assert_eq!(store.get("k", NOW).unwrap(), None);
+}
+
+#[test]
+fn session_mode_round_trips_omits_meeting_default_and_updates_markers() {
+    use crate::cue_evaluator::SessionMode;
+
+    let folder = Folder::new();
+    let k = key(
+        "direct:[\"google\",\"acct-fictional\",\"primary\",\"evt-interview\"]",
+        NOW,
+    );
+    let store = Store::open(Some(folder.file()));
+
+    let mut only_interview = entry("  ", &[]);
+    only_interview.session_mode = Some(SessionMode::Interview);
+    assert!(!only_interview.is_empty());
+    store.put(&k, only_interview.clone(), NOW).unwrap();
+
+    let reopened = Store::open(Some(folder.file()));
+    assert_eq!(reopened.get(&k, NOW).unwrap(), Some(only_interview));
+    assert_eq!(
+        reopened
+            .get(&k, NOW)
+            .unwrap()
+            .unwrap()
+            .effective_session_mode(),
+        SessionMode::Interview
+    );
+    let text = fs::read_to_string(folder.file()).unwrap();
+    assert!(text.contains("\"sessionMode\":\"interview\""));
+    assert_eq!(
+        reopened.markers(&[k.clone(), "other".into()], NOW).unwrap(),
+        vec![
+            Marker {
+                notes: false,
+                focus: false,
+                session_mode: true,
+            },
+            Marker::default(),
+        ]
+    );
+
+    // Explicitly storing Meeting normalizes to None without creating an empty entry.
+    let mut back_to_meeting = entry("", &[]);
+    back_to_meeting.session_mode = Some(SessionMode::Meeting);
+    assert!(back_to_meeting.is_empty());
+    reopened.put(&k, back_to_meeting, NOW).unwrap();
+    assert_eq!(reopened.get(&k, NOW).unwrap(), None);
+
+    // Notes with Some(Meeting) drops the redundant default field.
+    let mut notes_with_meeting = entry("Fictional agenda notes.", &[]);
+    notes_with_meeting.session_mode = Some(SessionMode::Meeting);
+    reopened.put(&k, notes_with_meeting, NOW).unwrap();
+    let stored = reopened.get(&k, NOW).unwrap().unwrap();
+    assert_eq!(stored.session_mode, None);
+    let text = fs::read_to_string(folder.file()).unwrap();
+    assert!(!text.contains("sessionMode"));
+}
+
+#[test]
+fn older_entries_without_session_mode_deserialize_as_meeting_default() {
+    use crate::cue_evaluator::SessionMode;
+
+    let folder = Folder::new();
+    fs::create_dir_all(&folder.0).unwrap();
+    fs::write(
+        folder.file(),
+        format!(
+            r#"{{"version":1,"entries":{{"legacy":{{"notes":"Fictional legacy note.","focus":["Topic"],"endEpochS":{}}}}}}}"#,
+            NOW + 3_600
+        ),
+    )
+    .unwrap();
+
+    let store = Store::open(Some(folder.file()));
+    let loaded = store.get("legacy", NOW).unwrap().unwrap();
+    assert_eq!(loaded.notes, "Fictional legacy note.");
+    assert_eq!(loaded.focus, vec!["Topic"]);
+    assert_eq!(loaded.session_mode, None);
+    assert_eq!(loaded.effective_session_mode(), SessionMode::Meeting);
+    assert_eq!(
+        store.markers(&["legacy".into()], NOW).unwrap(),
+        vec![Marker {
+            notes: true,
+            focus: true,
+            session_mode: false,
+        }]
+    );
+}
+
+#[test]
+fn session_kept_clears_prepared_session_mode_so_it_does_not_linger() {
+    use crate::cue_evaluator::SessionMode;
+
+    let folder = Folder::new();
+    let store = Store::open(Some(folder.file()));
+
+    let mut only_interview = entry("", &[]);
+    only_interview.session_mode = Some(SessionMode::Interview);
+    store.put("interview-only", only_interview, NOW).unwrap();
+    store.started(11, "interview-only".into());
+    store.session_kept(11, "", &[], NOW).unwrap();
+    assert_eq!(store.get("interview-only", NOW).unwrap(), None);
+
+    let mut mixed = entry("Fictional note.", &["Budget"]);
+    mixed.session_mode = Some(SessionMode::Interview);
+    store.put("mixed", mixed, NOW).unwrap();
+    store.started(12, "mixed".into());
+    // Even if notes/focus were removed during the call, session_mode does not linger.
+    store.session_kept(12, "", &[], NOW).unwrap();
+    assert_eq!(
+        store.get("mixed", NOW).unwrap(),
+        Some(entry("Fictional note.", &["Budget"]))
+    );
 }

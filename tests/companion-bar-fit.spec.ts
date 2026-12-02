@@ -230,3 +230,57 @@ for (const size of ['standard', 'large'] as const) {
     });
   }
 }
+
+test('Mic only · Unavailable fits compact 320x76 companion bounds even when stale prompts exist', async ({
+  page,
+}) => {
+  await companion(page, 76);
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'error',
+      canStart: true,
+      activity: 'quiet',
+      message: null,
+    }),
+  );
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      status: 'ready',
+      live: false,
+      overlayEnabled: true,
+      notesPeekOpen: true,
+      hasPreparedNotes: true,
+      transcriptPeekOpen: true,
+      callPrompt: {
+        id: 1,
+        application: 'Fictional Call',
+        kind: 'meeting',
+      },
+    } as never),
+  );
+
+  const bar = page.locator('header.companion-bar');
+  await expect(bar.locator('.companion-status')).toContainText('Mic only');
+  await expect(bar.locator('.companion-status')).toContainText('Unavailable');
+  await expect(page.locator('#dock-notes-peek')).toHaveCount(0);
+  await expect(page.locator('#companion-transcript-peek')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Not now', exact: true }),
+  ).toHaveCount(0);
+
+  const fit = await page.evaluate(() => {
+    const main = document.querySelector('main')!;
+    const barEl = document.querySelector('header.companion-bar')!;
+    return {
+      mainScrollHeight: main.scrollHeight,
+      mainScrollWidth: document.documentElement.scrollWidth,
+      barHeight: barEl.getBoundingClientRect().height,
+      innerHeight,
+      innerWidth,
+    };
+  });
+  expect(fit.mainScrollHeight).toBeLessThanOrEqual(76);
+  expect(fit.mainScrollWidth).toBeLessThanOrEqual(320);
+  expect(fit.barHeight).toBeGreaterThanOrEqual(44);
+  expect(fit.barHeight).toBeLessThanOrEqual(76);
+});

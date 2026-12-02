@@ -1,16 +1,18 @@
-//! Notes and focus written for one calendar meeting before it starts, kept on
-//! this Mac in one owner-only file.
+//! Notes, focus, and session type prepared for one calendar meeting before
+//! it starts, kept on this Mac in one owner-only file.
 //!
 //! - Keys are a SHA-256 of the agenda occurrence key and the start time, so
 //!   the file holds no calendar, account or event ids, and a recurring
-//!   meeting keeps notes per occurrence.
-//! - Only notes and focus lines are kept: never titles, times, links,
-//!   descriptions or attendees. `description` is reserved for event notes the
-//!   owner may later choose to read; nothing writes it today.
+//!   meeting keeps preparation per occurrence.
+//! - Only notes, focus lines, and non-default session type (`interview`) are
+//!   kept: never titles, times, links, descriptions or attendees.
+//!   `description` is reserved for event notes the owner may later choose to
+//!   read; nothing writes it today.
 //! - An entry's notes and focus go when its session is saved to Meetings,
-//!   each only once the saved meeting holds it; entries also go 30 days
-//!   after the meeting ends, on "Delete all saved meetings" and on Reset
-//!   settings.
+//!   each only once the saved meeting holds it; its prepared session type
+//!   also clears once that session is saved to Meetings. Entries also go
+//!   30 days after the meeting ends, on "Delete all saved meetings" and on
+//!   Reset settings.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -33,6 +35,9 @@ pub struct Entry {
     pub notes: String,
     #[serde(default)]
     pub focus: Vec<String>,
+    /// Chosen session type when other than `Meeting` (`None` means default `Meeting`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_mode: Option<crate::cue_evaluator::SessionMode>,
     /// When the meeting ends, seconds since 1970; the entry expires 30 days
     /// later.
     pub end_epoch_s: i64,
@@ -43,8 +48,14 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn effective_session_mode(&self) -> crate::cue_evaluator::SessionMode {
+        self.session_mode.unwrap_or_default()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.notes.trim().is_empty() && self.focus.is_empty()
+        self.notes.trim().is_empty()
+            && self.focus.is_empty()
+            && self.effective_session_mode() == crate::cue_evaluator::SessionMode::Meeting
     }
 }
 
@@ -62,12 +73,13 @@ pub struct Selected {
     pub end_epoch_s: i64,
 }
 
-/// Which of a set of meetings have notes or focus.
+/// Which of a set of meetings have notes, focus, or a non-default session type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Marker {
     pub notes: bool,
     pub focus: bool,
+    pub session_mode: bool,
 }
 
 pub struct Store {
@@ -133,8 +145,12 @@ impl Store {
         self.with(now, |file| (file.entries.get(key).cloned(), false))
     }
 
-    /// Saves the meeting's notes and focus; an empty preparation is removed.
-    pub fn put(&self, key: &str, entry: Entry, now: i64) -> Result<(), String> {
+    /// Saves the meeting's notes, focus, and non-default session type; an
+    /// empty preparation is removed.
+    pub fn put(&self, key: &str, mut entry: Entry, now: i64) -> Result<(), String> {
+        if entry.effective_session_mode() == crate::cue_evaluator::SessionMode::Meeting {
+            entry.session_mode = None;
+        }
         self.with(now, |file| {
             let before = file.entries.get(key).cloned();
             if entry.is_empty() {
@@ -157,6 +173,8 @@ impl Store {
                         .map_or_else(Marker::default, |e| Marker {
                             notes: !e.notes.trim().is_empty(),
                             focus: !e.focus.is_empty(),
+                            session_mode: e.effective_session_mode()
+                                != crate::cue_evaluator::SessionMode::Meeting,
                         })
                 })
                 .collect();
@@ -172,9 +190,10 @@ impl Store {
     }
 
     /// Called once the session's saved meeting is written, with the notes
-    /// and focus lines that saved meeting holds. Each goes from the
-    /// preparation only if the saved meeting holds it; what was deleted
-    /// during the meeting stays in the preparation until it expires.
+    /// and focus lines that saved meeting holds. Notes and focus go only if
+    /// the saved meeting holds them; what was deleted during the meeting stays
+    /// in the preparation until it expires. Prepared session type clears once
+    /// the saved meeting is written so it does not linger.
     pub fn session_kept(
         &self,
         session: u64,
@@ -208,6 +227,9 @@ impl Store {
             if !entry.focus.is_empty() && entry.focus.iter().all(|line| saved_focus.contains(line))
             {
                 entry.focus.clear();
+                changed = true;
+            }
+            if entry.session_mode.take().is_some() {
                 changed = true;
             }
             if entry.is_empty() {
