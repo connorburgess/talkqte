@@ -11,6 +11,10 @@
   color: var(--ink);
   min-width: 0;
 }
+.meeting-notes.is-prompt {
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+}
 .meeting-notes-head {
   display: flex;
   align-items: center;

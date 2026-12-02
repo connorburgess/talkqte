@@ -60,7 +60,8 @@ test('non-empty live sessions auto-save by default without keeping the applicati
   await openNative(page);
   await expect(offer(page)).toHaveCount(0);
   await endedSession(page, 'Fictional Call');
-  await expect(page.getByText(/Saved to Meetings as “Meeting, /)).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  await expect(page.locator('.session-ended-kept')).toHaveText(/^“Meeting, /);
   const [meeting] = await page.evaluate(() => window.historyTest.meetings());
   expect(meeting).toBeTruthy();
   expect(meeting.title).toMatch(/^Meeting, /);
@@ -125,8 +126,8 @@ test('keeping in Ask mode uses the title typed, leaves the application name out 
   });
   await expect(name).not.toBeChecked();
   await offer(page).getByRole('button', { name: 'Keep meeting' }).click();
-  const kept = page.getByText('Saved to Meetings as “Orchard review”.');
-  await expect(kept).toBeVisible();
+  const kept = page.locator('.session-ended-kept');
+  await expect(kept).toHaveText('“Orchard review”');
   await expect(kept).toBeFocused();
   const [meeting] = await page.evaluate(() => window.historyTest.meetings());
   expect(meeting.title).toBe('Orchard review');
@@ -163,7 +164,7 @@ test('the application name is kept only when the person ticks it in Ask mode', a
     })
     .check();
   await offer(page).getByRole('button', { name: 'Keep meeting' }).click();
-  await expect(page.getByText(/Saved to Meetings as/)).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
   const [meeting] = await page.evaluate(() => window.historyTest.meetings());
   expect(meeting.application).toBe('Fictional Call');
 });
@@ -184,7 +185,7 @@ test('a failed keep says nothing was saved and can be tried again', async ({
     'The meeting could not be saved. Nothing was changed.',
   );
   await offer(page).getByRole('button', { name: 'Keep meeting' }).click();
-  await expect(page.getByText(/Saved to Meetings as/)).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
 });
 
 test('choosing Don’t keep in Settings stops auto-saving and offers; Delete all asks first', async ({

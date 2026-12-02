@@ -186,6 +186,7 @@ fn main() {
             "start_live_session",
             "stop_live_session",
             "resume_live_session",
+            "return_to_notebook_home",
         ])),
     ))
     .expect("Tauri build configuration failed");

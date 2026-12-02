@@ -177,6 +177,28 @@ export function clear() {
   started = null;
 }
 
+/** Resets prepared selection when returning from an ended session to Notebook
+ * Home, restoring any free working copy set aside before the meeting. */
+export function resetToHome(): {
+  notes: string;
+  focus: string[];
+  sessionMode: SessionMode;
+} {
+  selected = null;
+  started = null;
+  pendingStart = null;
+  const restored = freeCopy
+    ? {
+        notes: freeCopy.notes,
+        focus: [...freeCopy.focus],
+        sessionMode: freeCopy.sessionMode,
+      }
+    : { notes: '', focus: [], sessionMode: 'meeting' as SessionMode };
+  freeCopy = null;
+  setEngine(restored.notes, restored.focus, restored.sessionMode);
+  return restored;
+}
+
 window.preparedTest = {
   entries: () => structuredClone(Object.fromEntries(entries)),
   drops: () => structuredClone(drops),

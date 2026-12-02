@@ -296,7 +296,7 @@ export function MeetingNotes({
   return (
     <section
       ref={sectionRef}
-      className="meeting-notes"
+      className={`meeting-notes${phase === 'none' ? ' is-prompt' : ''}`}
       tabIndex={-1}
       aria-labelledby={`${id}-title`}
     >
@@ -315,9 +315,8 @@ export function MeetingNotes({
       {phase === 'none' && (
         <>
           <p className="meeting-notes-help">
-            Summary, decisions, action items, and open questions from this
-            transcript, cited to the lines they came from. Remote speaker
-            labels, including names you assigned, are sent with the transcript.
+            Generate a cited summary, decisions, action items, and open
+            questions.
           </p>
           <div className="meeting-notes-controls">
             <button

@@ -244,6 +244,8 @@ export type Commands = {
   stop_live_session: undefined;
   /** Continue the meeting that just ended, into the same saved meeting. */
   resume_live_session: undefined;
+  /** Dismiss the ended session and return to default Notebook Home (Ready). */
+  return_to_notebook_home: undefined;
   turn_off_processing: undefined;
   respond_to_call_prompt: {
     id: number;

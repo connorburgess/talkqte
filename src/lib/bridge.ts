@@ -8,6 +8,7 @@ import type {
   LiveStatus,
   MergeOutcome,
   PickedNotes,
+  SessionMode,
   Snapshot,
   SpeakerNameList,
   UpdateCheckReport,
@@ -55,6 +56,39 @@ export function command<K extends keyof Commands>(
   });
   queue = result.catch(() => {});
   return result;
+}
+
+/** Returns an ended session to default Notebook Home and returns the active
+ * working copy (notes, focus, and session type). */
+export async function returnToNotebookHome(): Promise<{
+  notes: string;
+  focus: string[];
+  sessionMode: SessionMode;
+} | null> {
+  const result = queue.then(async () => {
+    if (preview) return (await preview).command('return_to_notebook_home');
+    return invoke<unknown>('return_to_notebook_home');
+  });
+  queue = result.catch(() => {});
+  const value: unknown = await result;
+  const v = value as Partial<{
+    notes: unknown;
+    focus: unknown;
+    sessionMode: unknown;
+  }> | null;
+  if (
+    v &&
+    typeof v.notes === 'string' &&
+    Array.isArray(v.focus) &&
+    v.focus.every((line): line is string => typeof line === 'string')
+  ) {
+    return {
+      notes: v.notes,
+      focus: v.focus,
+      sessionMode: v.sessionMode === 'interview' ? 'interview' : 'meeting',
+    };
+  }
+  return null;
 }
 
 /** Validates and stores the companion transcript peek window height (clamped

@@ -194,3 +194,12 @@ export function echoText(sources: SessionSources | undefined): string | null {
       : `${sources?.application ?? 'the application'}'s sound`;
   return `${dropped === 1 ? '1 microphone line looks' : `${dropped} microphone lines look`} like a repeat of ${remote} through your speakers. Your microphone is picking up the call: use headphones so only your own words count as yours. Those lines are marked in the transcript, not used for cues; keep or remove each there.`;
 }
+
+/** Concise one-line echo summary shown once a session has ended. */
+export function endedEchoText(
+  sources: SessionSources | undefined,
+): string | null {
+  const dropped = sources?.echoDropped ?? 0;
+  if (!dropped) return null;
+  return `${dropped} likely echo ${dropped === 1 ? 'line' : 'lines'} hidden from cues — review in Transcript.`;
+}

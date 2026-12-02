@@ -73,7 +73,10 @@ for (const mode of ['auto', 'ask', 'off'] as const) {
     if (mode === 'auto') {
       expect(saved).toHaveLength(1);
       expect(saved[0].transcript[0].text).toBe(line.text);
-      await expect(page.getByText(/Saved to Meetings as/)).toBeVisible();
+      await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+      await expect(page.locator('.session-ended-kept')).toHaveText(
+        /^“Meeting, /,
+      );
     } else {
       expect(saved).toEqual([]);
       await expect(

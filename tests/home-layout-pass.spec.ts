@@ -106,32 +106,17 @@ for (const [size, width, height] of [
     for (const note of await page.locator('.session-start-disclosure').all())
       await expect(note).toHaveCSS('text-align', 'left');
 
-    const kept = page.locator('.keep-history.is-kept');
-    await expect(kept).toContainText(
-      'Saved to Meetings as “Fictional garden committee”.',
+    const sessionStrip = page.locator('.session-strip');
+    await expect(page.locator('.keep-history.is-kept')).toHaveCount(0);
+    await expect(sessionStrip.locator('.session-badge.is-saved')).toHaveText(
+      'Saved',
     );
-    const look = await kept.evaluate((el) => {
-      const style = getComputedStyle(el);
-      const probe = document.createElement('span');
-      document.body.append(probe);
-      probe.style.color = 'var(--line)';
-      const line = getComputedStyle(probe).color;
-      probe.style.color = 'var(--cue-asked-surface)';
-      const asked = getComputedStyle(probe).color;
-      probe.remove();
-      return {
-        border: [
-          style.borderTopColor,
-          style.borderRightColor,
-          style.borderBottomColor,
-          style.borderLeftColor,
-        ],
-        background: style.backgroundColor,
-        line,
-        asked,
-      };
-    });
-    expect(new Set(look.border)).toEqual(new Set([look.line]));
-    expect(look.background).not.toBe(look.asked);
+    await expect(sessionStrip).toContainText('“Fictional garden committee”');
+    await expect(
+      sessionStrip.getByRole('button', { name: 'Open in Meetings' }),
+    ).toBeVisible();
+    await expect(
+      sessionStrip.locator('.session-details-disclosure'),
+    ).not.toHaveAttribute('open');
   });
 }
