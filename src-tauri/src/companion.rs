@@ -26,31 +26,24 @@ pub enum Mode {
 
 impl Mode {
     pub fn for_snapshot(state: &CueSnapshot, microphone: MicrophoneStatus) -> Self {
+        let session_active = !matches!(state.status, Status::Ready | Status::Ended);
+        let companion_bar = session_active || microphone != MicrophoneStatus::Off;
         if !state.overlay_enabled {
-            return Self::Hidden;
-        }
-        let running = state.status == Status::Running;
-        let active = running || microphone != MicrophoneStatus::Off;
-        if active {
-            let show_notes_peek = running
-                && state.notes_peek_open
-                && state.has_prepared_notes
-                && state.call_end_prompt.is_none();
-            let show_transcript_peek =
-                running && state.transcript_peek_open && state.call_end_prompt.is_none();
-            if state.call_end_prompt.is_some() || show_notes_peek || state.cue.is_some() {
-                Self::Question
-            } else if show_transcript_peek {
-                Self::TranscriptPeek
-            } else {
-                Self::Compact
-            }
-        } else if state.end_prompt.is_some() || state.calendar_prompt.is_some() {
-            Self::Question
-        } else if state.call_prompt.is_some() {
-            Self::Prompt
-        } else {
             Self::Hidden
+        } else if state.cue.is_some()
+            || state.call_end_prompt.is_some()
+            || (session_active && state.notes_peek_open && state.has_prepared_notes)
+            || (!companion_bar && (state.calendar_prompt.is_some() || state.end_prompt.is_some()))
+        {
+            Self::Question
+        } else if session_active && state.transcript_peek_open {
+            Self::TranscriptPeek
+        } else if !companion_bar && state.call_prompt.is_some() {
+            Self::Prompt
+        } else if !companion_bar {
+            Self::Hidden
+        } else {
+            Self::Compact
         }
     }
 }
