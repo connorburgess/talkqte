@@ -8,6 +8,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 
 async function open(page: Page, mode = 'connected') {
+  // Pin before the fixture's 10:00–10:45 meeting so wall-clock CI time never flips it to NOW.
+  await page.clock.install({ time: new Date(2026, 11, 2, 9, 0, 0) });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route(/:\d+\/(\?.*)?$/, async (route) => {
     if (route.request().resourceType() !== 'document') return route.continue();
@@ -180,23 +182,21 @@ test('hovering an expanded prepared meeting row (including an ongoing is-now mee
   page,
 }) => {
   await open(page);
-  const startIso = new Date(Date.now() - 10 * 60_000).toISOString();
-  const endIso = new Date(Date.now() + 20 * 60_000).toISOString();
-  await page.evaluate(
-    async ({ start, end }) => {
-      const status = window.directCalendarTest!.status();
-      await window.directCalendarTest!.pushStatus({
-        ...status,
-        revision: status.revision + 1,
-        events: status.events.map((event) =>
-          event.id === 'evt-ms-ops-review'
-            ? { ...event, start: { dateTime: start }, end: { dateTime: end } }
-            : event,
-        ),
-      });
-    },
-    { start: startIso, end: endIso },
-  );
+  await page.evaluate(async () => {
+    const nowMs = Date.now();
+    const start = new Date(nowMs - 10 * 60_000).toISOString();
+    const end = new Date(nowMs + 20 * 60_000).toISOString();
+    const status = window.directCalendarTest!.status();
+    await window.directCalendarTest!.pushStatus({
+      ...status,
+      revision: status.revision + 1,
+      events: status.events.map((event) =>
+        event.id === 'evt-ms-ops-review'
+          ? { ...event, start: { dateTime: start }, end: { dateTime: end } }
+          : event,
+      ),
+    });
+  });
 
   for (const [title, expectNow] of [
     ['Northwind Q4 launch readiness', false],
