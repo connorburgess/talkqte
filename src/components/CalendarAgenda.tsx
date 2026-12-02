@@ -103,7 +103,8 @@ function PreparedMeeting({
         </p>
       )}
       <p className="calendar-prepared-note">
-        Notes and focus you write now are kept for this meeting on this Mac.
+        Notes, focus, and session type you set now are kept for this meeting on
+        this Mac.
       </p>
       {prior && prior.count > 0 && (
         <p className="calendar-prepared-note calendar-prepared-prior">
@@ -161,22 +162,35 @@ export interface PriorContextOffer {
   onReview: () => void;
 }
 
+function hasPreparedMarker(marker?: PreparedMarker): boolean {
+  return !!(marker && (marker.notes || marker.focus || marker.sessionMode));
+}
+
 /** Quiet marker for a meeting with something saved for it. */
 function PreparedTag({ marker }: { marker?: PreparedMarker }) {
-  if (!marker || (!marker.notes && !marker.focus)) return null;
-  const what =
-    marker.notes && marker.focus
-      ? 'Notes and focus'
-      : marker.notes
-        ? 'Notes'
-        : 'Focus';
+  if (!hasPreparedMarker(marker)) {
+    return null;
+  }
+  const { notes, focus, sessionMode } = marker!;
+  const parts = [
+    notes && 'notes',
+    focus && 'focus',
+    sessionMode && 'session type',
+  ].filter(Boolean) as string[];
+  const list =
+    parts.length === 1
+      ? parts[0]
+      : parts.length === 2
+        ? `${parts[0]} and ${parts[1]}`
+        : `${parts[0]}, ${parts[1]}, and ${parts[2]}`;
+  const what = list[0].toUpperCase() + list.slice(1);
   return (
     <span
       className="calendar-prepared-tag"
       title={`${what} saved for this meeting`}
     >
       Prepared
-      <span className="visually-hidden">: {what.toLowerCase()} saved</span>
+      <span className="visually-hidden">: {list} saved</span>
     </span>
   );
 }
@@ -1089,8 +1103,9 @@ export function CalendarAgenda({
                               </span>
                             </span>
                             <span className="calendar-event-action">
-                              {markers[event.occurrenceKey]?.notes ||
-                              markers[event.occurrenceKey]?.focus ? (
+                              {hasPreparedMarker(
+                                markers[event.occurrenceKey],
+                              ) ? (
                                 <PreparedTag
                                   marker={markers[event.occurrenceKey]}
                                 />

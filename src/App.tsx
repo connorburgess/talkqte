@@ -209,7 +209,7 @@ function useSession<T extends CueSnapshot>() {
       setBusy(false);
     }
   }
-  return { state, error, setError, busy, run };
+  return { state, setState, error, setError, busy, run };
 }
 
 function FloatingQuestion() {
@@ -1029,7 +1029,8 @@ function Notebook() {
   const notesWidth = boundWidth((gridWidth - 28) * notesRatio, 260, notesMax);
   const resizeNotes = (value: number) =>
     setNotesRatio(value / (gridWidth - 28));
-  const { state, error, setError, busy, run } = useSession<Snapshot>();
+  const { state, setState, error, setError, busy, run } =
+    useSession<Snapshot>();
   const platform = usePlatform();
   const microphone = useMicrophone();
   const capture = useCaptureControl();
@@ -2221,16 +2222,21 @@ function Notebook() {
   // change the editor takes from a snapshot; a snapshot that lags typing is
   // ignored, and nothing typed meanwhile is lost.
   const engineNotes = useRef('');
-  /** Shows the notes and focus the native side now holds, after a meeting
-   * is selected or unselected. */
+  /** Shows the notes, focus, and session type the native side now holds,
+   * after a meeting is selected or unselected. */
   const applyWorkingCopy = (copy: WorkingCopy) => {
     engineNotes.current = copy.notes;
     setNotes(copy.notes);
     const lines = copy.focus.join('\n');
     confirmedFocus.current = lines;
     setFocus(lines);
+    setState((current) =>
+      current && current.sessionMode !== copy.sessionMode
+        ? { ...current, sessionMode: copy.sessionMode }
+        : current,
+    );
   };
-  // While a meeting is selected, its markers follow what is typed.
+  // While a meeting is selected, its markers follow what is typed or chosen.
   useEffect(() => {
     if (!preparedCalendarEvent) return;
     const timer = window.setTimeout(
@@ -2238,7 +2244,7 @@ function Notebook() {
       600,
     );
     return () => window.clearTimeout(timer);
-  }, [notes, focus, preparedCalendarEvent]);
+  }, [notes, focus, state?.sessionMode, preparedCalendarEvent]);
   const dictation = useDictation((event) => {
     if (event.target === 'notes') {
       setNotes((current) => {
@@ -4282,15 +4288,20 @@ function Notebook() {
                       mode={state.sessionMode}
                       locked={live || simulated || preparing || finishing}
                       busy={busy || startPending}
-                      onChange={(mode) =>
-                        bridge.command('set_session_mode', { mode })
-                      }
+                      prepared={!!preparedCalendarEvent && !sessionLive}
+                      onChange={async (mode) => {
+                        await bridge.command('set_session_mode', { mode });
+                        if (preparedCalendarEventRef.current && !sessionLive) {
+                          setPreparedMarkersRevision((n) => n + 1);
+                        }
+                      }}
                     />
                     <div className="meeting-focus-heading">
                       <div>
                         <p id="meeting-focus-help" className="small muted">
-                          Up to 5 short topics you want to cover, word-matched
-                          for this session until you quit.
+                          {preparedCalendarEvent && !sessionLive
+                            ? 'Up to 5 short topics you want to cover, word-matched and kept for this meeting on this Mac.'
+                            : 'Up to 5 short topics you want to cover, word-matched for this session until you quit.'}
                         </p>
                       </div>
                       {focus.trim().length > 0 && (
@@ -4548,7 +4559,7 @@ function Notebook() {
                       ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
                       : 'In memory until you quit or start another session, unless you save or export it.'
                     : preparedCalendarEvent
-                      ? 'Notes and focus for this meeting stay on this Mac until its session is saved to Meetings, or for 30 days after it.'
+                      ? 'Notes, focus, and session type for this meeting stay on this Mac until its session is saved to Meetings, or for 30 days after it.'
                       : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
               </p>
             </footer>

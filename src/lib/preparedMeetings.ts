@@ -1,17 +1,20 @@
-// Notes and focus kept for one calendar meeting before it starts
+// Notes, focus, and session type kept for one calendar meeting before it starts
 // (src-tauri/src/prepared_meetings.rs). Calls go through the bridge's queue,
-// so they stay in order with note and focus edits.
+// so they stay in order with note, focus, and session-type edits.
 import { command } from './bridge';
+import type { SessionMode } from './types';
 
-/** The notebook's notes and focus after selecting or unselecting. */
+/** The notebook's notes, focus, and session type after selecting or unselecting. */
 export interface WorkingCopy {
   notes: string;
   focus: string[];
+  sessionMode: SessionMode;
 }
 
 export interface PreparedMarker {
   notes: boolean;
   focus: boolean;
+  sessionMode: boolean;
 }
 
 function workingCopy(value: unknown): WorkingCopy | null {
@@ -20,7 +23,11 @@ function workingCopy(value: unknown): WorkingCopy | null {
     typeof v.notes === 'string' &&
     Array.isArray(v.focus) &&
     v.focus.every((line) => typeof line === 'string')
-    ? { notes: v.notes, focus: v.focus }
+    ? {
+        notes: v.notes,
+        focus: v.focus,
+        sessionMode: v.sessionMode === 'interview' ? 'interview' : 'meeting',
+      }
     : null;
 }
 
@@ -48,6 +55,7 @@ export async function preparedMeetingMarkers(
     ? value.map((m: Partial<PreparedMarker> | null) => ({
         notes: !!m?.notes,
         focus: !!m?.focus,
+        sessionMode: !!m?.sessionMode,
       }))
-    : meetings.map(() => ({ notes: false, focus: false }));
+    : meetings.map(() => ({ notes: false, focus: false, sessionMode: false }));
 }

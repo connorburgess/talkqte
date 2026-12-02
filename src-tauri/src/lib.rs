@@ -202,12 +202,12 @@ struct Runtime {
     /// Matched calendar event title passed to the next live session start.
     pending_calendar_title: Option<String>,
     /// The Home agenda meeting being prepared: while set, the notebook's
-    /// notes and focus are that meeting's and are saved for it.
+    /// notes, focus, and session type are that meeting's and are saved for it.
     prepared: Option<prepared_meetings::Selected>,
-    /// The free working copy of notes and focus, set aside while a meeting
-    /// is prepared; restored on Unselect, or at the next session that does
-    /// not start from a prepared meeting.
-    free_copy: Option<(String, Vec<String>)>,
+    /// The free working copy of notes, focus, and session type, set aside
+    /// while a meeting is prepared; restored on Unselect, or at the next
+    /// session that does not start from a prepared meeting.
+    free_copy: Option<WorkingCopy>,
     /// End-of-call prompt for the floating companion when a non-empty live
     /// session ends.
     end_prompt: Option<engine::EndPrompt>,
@@ -715,7 +715,9 @@ fn set_session_mode(
     if settings::lab_run() || cfg!(feature = "claude-cli") {
         return Err("Session types require the standard own-key cue provider.".into());
     }
-    change(&app, &state, |e| e.set_session_mode(mode))
+    change(&app, &state, |e| e.set_session_mode(mode))?;
+    save_prepared(&app);
+    Ok(())
 }
 #[tauri::command]
 async fn set_focus(
@@ -729,42 +731,106 @@ async fn set_focus(
     Ok(())
 }
 
-/// The notebook's notes and focus, after a prepared meeting is selected or
-/// unselected, for the window to show.
-#[derive(serde::Serialize)]
+/// The notebook's notes, focus, and session type, after a prepared meeting
+/// is selected or unselected, for the window to show.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WorkingCopy {
-    notes: String,
-    focus: Vec<String>,
+pub(crate) struct WorkingCopy {
+    pub(crate) notes: String,
+    pub(crate) focus: Vec<String>,
+    pub(crate) session_mode: cue_evaluator::SessionMode,
 }
 
 fn working_copy(engine: &Engine) -> WorkingCopy {
     WorkingCopy {
         notes: engine.state.notes.clone(),
         focus: engine.state.focus.clone(),
+        session_mode: engine.state.session_mode,
     }
 }
 
-/// Saves the notebook's notes and focus for the prepared meeting, if one is
-/// selected and no session exists. Written outside the session lock.
+impl Runtime {
+    fn prepared_entry_snapshot(&self) -> Option<(String, prepared_meetings::Entry)> {
+        if self.engine.state.live || self.engine.state.status != engine::Status::Ready {
+            return None;
+        }
+        self.prepared.as_ref().map(|selected| {
+            let entry = prepared_meetings::Entry {
+                notes: self.engine.state.notes.clone(),
+                focus: self.engine.state.focus.clone(),
+                session_mode: (self.engine.state.session_mode
+                    != cue_evaluator::SessionMode::Meeting)
+                    .then_some(self.engine.state.session_mode),
+                end_epoch_s: selected.end_epoch_s,
+                description: None,
+            };
+            (selected.key.clone(), entry)
+        })
+    }
+
+    fn apply_selected_prepared(
+        &mut self,
+        key: String,
+        end_epoch_s: i64,
+        title: String,
+        saved: prepared_meetings::Entry,
+        allow_interview: bool,
+    ) -> Result<WorkingCopy, String> {
+        if self.engine.state.live || self.engine.state.status != engine::Status::Ready {
+            return Err("A meeting can be prepared only before a session starts.".into());
+        }
+        let mode = if allow_interview {
+            saved.effective_session_mode()
+        } else {
+            cue_evaluator::SessionMode::Meeting
+        };
+        let free = if self.prepared.is_none() {
+            Some(working_copy(&self.engine))
+        } else {
+            None
+        };
+        self.engine.update_notes(saved.notes)?;
+        if let Some(free) = free {
+            self.free_copy = Some(free);
+        }
+        // A stored focus that no longer passes the engine's checks is left out.
+        if self.engine.set_focus(saved.focus).is_err() {
+            let _ = self.engine.set_focus(Vec::new());
+        }
+        let _ = self.engine.set_session_mode(mode);
+        self.engine.set_meeting_title(Some(title));
+        self.prepared = Some(prepared_meetings::Selected { key, end_epoch_s });
+        Ok(working_copy(&self.engine))
+    }
+
+    fn apply_unselect_prepared(&mut self) -> Result<(WorkingCopy, bool), String> {
+        let mut changed = false;
+        if self.prepared.take().is_some()
+            && !self.engine.state.live
+            && self.engine.state.status == engine::Status::Ready
+        {
+            if let Some(free) = self.free_copy.take() {
+                self.engine.update_notes(free.notes)?;
+                let _ = self.engine.set_focus(free.focus);
+                let _ = self.engine.set_session_mode(free.session_mode);
+            }
+            self.engine.set_meeting_title(None);
+            changed = true;
+        }
+        Ok((working_copy(&self.engine), changed))
+    }
+}
+
+/// Saves the notebook's notes, focus, and session type for the prepared
+/// meeting, if one is selected and no session exists. Written outside the
+/// session lock.
 fn save_prepared(app: &tauri::AppHandle) {
     let pending = {
         let state = app.state::<AppState>();
         let Ok(runtime) = state.0.lock() else {
             return;
         };
-        if runtime.engine.state.live || runtime.engine.state.status != engine::Status::Ready {
-            return;
-        }
-        runtime.prepared.clone().map(|selected| {
-            let entry = prepared_meetings::Entry {
-                notes: runtime.engine.state.notes.clone(),
-                focus: runtime.engine.state.focus.clone(),
-                end_epoch_s: selected.end_epoch_s,
-                description: None,
-            };
-            (selected.key, entry)
-        })
+        runtime.prepared_entry_snapshot()
     };
     if let (Some((key, entry)), Some(store)) =
         (pending, app.try_state::<prepared_meetings::Store>())
@@ -773,9 +839,9 @@ fn save_prepared(app: &tauri::AppHandle) {
     }
 }
 
-/// Selecting a Home agenda meeting: its saved notes and focus become the
-/// notebook's, and the free working copy is set aside (once; switching
-/// between meetings keeps the first free copy). Before a session only.
+/// Selecting a Home agenda meeting: its saved notes, focus, and session type
+/// become the notebook's, and the free working copy is set aside (once;
+/// switching between meetings keeps the first free copy). Before a session only.
 #[tauri::command]
 async fn select_prepared_meeting(
     app: tauri::AppHandle,
@@ -793,35 +859,21 @@ async fn select_prepared_meeting(
         .try_state::<prepared_meetings::Store>()
         .and_then(|store| store.get(&key, prepared_meetings::now_s()).ok().flatten())
         .unwrap_or_default();
+    let allow_interview = !settings::lab_run() && !cfg!(feature = "claude-cli");
     let copy = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         runtime.sync();
-        if runtime.engine.state.live || runtime.engine.state.status != engine::Status::Ready {
-            return Err("A meeting can be prepared only before a session starts.".into());
-        }
-        if runtime.prepared.is_none() {
-            let free = (
-                runtime.engine.state.notes.clone(),
-                runtime.engine.state.focus.clone(),
-            );
-            runtime.free_copy = Some(free);
-        }
-        runtime.engine.update_notes(saved.notes)?;
-        // A stored focus that no longer passes the engine's checks is left out.
-        if runtime.engine.set_focus(saved.focus).is_err() {
-            let _ = runtime.engine.set_focus(Vec::new());
-        }
-        runtime.engine.set_meeting_title(Some(title));
-        runtime.prepared = Some(prepared_meetings::Selected { key, end_epoch_s });
+        let copy =
+            runtime.apply_selected_prepared(key, end_epoch_s, title, saved, allow_interview)?;
         publish(&app, &mut runtime);
-        working_copy(&runtime.engine)
+        copy
     };
     refresh_auto_prior_context(&app).await;
     Ok(copy)
 }
 
 /// Unselect, Ad-hoc session or Clear: the free working copy comes back,
-/// unchanged. The meeting's notes stay saved for it.
+/// unchanged. The meeting's preparation stays saved for it.
 #[tauri::command]
 async fn unselect_prepared_meeting(
     app: tauri::AppHandle,
@@ -830,18 +882,11 @@ async fn unselect_prepared_meeting(
     let copy = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         runtime.sync();
-        if runtime.prepared.take().is_some()
-            && !runtime.engine.state.live
-            && runtime.engine.state.status == engine::Status::Ready
-        {
-            if let Some((notes, focus)) = runtime.free_copy.take() {
-                runtime.engine.update_notes(notes)?;
-                let _ = runtime.engine.set_focus(focus);
-            }
-            runtime.engine.set_meeting_title(None);
+        let (copy, changed) = runtime.apply_unselect_prepared()?;
+        if changed {
             publish(&app, &mut runtime);
         }
-        working_copy(&runtime.engine)
+        copy
     };
     refresh_auto_prior_context(&app).await;
     Ok(copy)
@@ -2536,18 +2581,14 @@ async fn start_live_session_with(
             let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
             runtime.sync();
             let session = runtime.install_live_start_with(&start, auto_started)?;
-            // A prepared meeting's session carries its notes and focus; its
-            // preparation drops the notes once the session is saved. Any
-            // other new session gets the free working copy back.
+            // A prepared meeting's session carries its notes, focus, and
+            // session type; its preparation drops them once the session is
+            // saved. Any other new session already received the free working
+            // copy before start.
             if let Some(selected) = runtime.prepared.take() {
                 let history = runtime.engine.history_session();
                 if let Some(store) = app.try_state::<prepared_meetings::Store>() {
                     store.started(history, selected.key);
-                }
-            } else if resume.is_none() {
-                if let Some((notes, focus)) = runtime.free_copy.take() {
-                    let _ = runtime.engine.update_notes(notes);
-                    let _ = runtime.engine.set_focus(focus);
                 }
             }
             let started_at = runtime.engine.state.elapsed_ms;
@@ -4857,6 +4898,146 @@ mod session_key_tests {
         assert_eq!(
             session_key_failure(Provider::Anthropic, KeyError::NotSet(Provider::Anthropic)),
             "Add your Anthropic key in Settings → Providers & keys, then start again. Nothing was captured."
+        );
+    }
+}
+
+#[cfg(test)]
+mod prepared_meeting_lifecycle_tests {
+    use super::*;
+    use crate::cue_evaluator::SessionMode;
+
+    #[test]
+    fn switching_prepared_meetings_persists_and_restores_session_mode_with_free_copy() {
+        let store = prepared_meetings::Store::open(None);
+        let mut runtime = Runtime::default();
+        let now = 1_796_000_000;
+
+        // Scratch state before preparing any meeting.
+        runtime.engine.update_notes("Scratch note.".into()).unwrap();
+        runtime
+            .engine
+            .set_focus(vec!["Agree the launch plan for the newsletter".into()])
+            .unwrap();
+        runtime
+            .engine
+            .set_session_mode(SessionMode::Interview)
+            .unwrap();
+
+        let key_a = prepared_meetings::key("occ-a", now);
+        let key_b = prepared_meetings::key("occ-b", now + 3_600);
+
+        // Select Meeting A: saves scratch working copy and switches to defaults.
+        let saved_a = store.get(&key_a, now).unwrap().unwrap_or_default();
+        let copy_a = runtime
+            .apply_selected_prepared(
+                key_a.clone(),
+                now + 3_600,
+                "Meeting A".into(),
+                saved_a,
+                true,
+            )
+            .unwrap();
+        assert_eq!(copy_a.notes, "");
+        assert!(copy_a.focus.is_empty());
+        assert_eq!(copy_a.session_mode, SessionMode::Meeting);
+
+        // Selecting alone leaves no saved entry or marker.
+        assert_eq!(
+            store.markers(std::slice::from_ref(&key_a), now).unwrap(),
+            vec![prepared_meetings::Marker::default()]
+        );
+
+        // Set Session type -> Interview while Meeting A is prepared.
+        runtime
+            .engine
+            .set_session_mode(SessionMode::Interview)
+            .unwrap();
+        let (k, entry) = runtime.prepared_entry_snapshot().unwrap();
+        store.put(&k, entry, now).unwrap();
+        assert_eq!(
+            store.markers(&[key_a.clone(), key_b.clone()], now).unwrap(),
+            vec![
+                prepared_meetings::Marker {
+                    notes: false,
+                    focus: false,
+                    session_mode: true,
+                },
+                prepared_meetings::Marker::default(),
+            ]
+        );
+
+        // Switching to Meeting B restores Meeting default without losing A or scratch.
+        let saved_b = store.get(&key_b, now).unwrap().unwrap_or_default();
+        let copy_b = runtime
+            .apply_selected_prepared(
+                key_b.clone(),
+                now + 7_200,
+                "Meeting B".into(),
+                saved_b,
+                true,
+            )
+            .unwrap();
+        assert_eq!(copy_b.session_mode, SessionMode::Meeting);
+        assert_eq!(copy_b.notes, "");
+
+        // Switching back to Meeting A restores Interview.
+        let saved_a = store.get(&key_a, now).unwrap().unwrap_or_default();
+        let copy_a_again = runtime
+            .apply_selected_prepared(
+                key_a.clone(),
+                now + 3_600,
+                "Meeting A".into(),
+                saved_a,
+                true,
+            )
+            .unwrap();
+        assert_eq!(copy_a_again.session_mode, SessionMode::Interview);
+
+        // Unselecting restores the original scratch working copy cleanly.
+        let (restored, changed) = runtime.apply_unselect_prepared().unwrap();
+        assert!(changed);
+        assert_eq!(restored.notes, "Scratch note.");
+        assert_eq!(
+            restored.focus,
+            vec!["Agree the launch plan for the newsletter"]
+        );
+        assert_eq!(restored.session_mode, SessionMode::Interview);
+
+        // Reset scratch to Meeting, reselect Meeting A (Interview), start A, then start
+        // a later non-prepared session: scratch Meeting is restored before capture starts.
+        runtime
+            .engine
+            .set_session_mode(SessionMode::Meeting)
+            .unwrap();
+        let saved_a = store.get(&key_a, now).unwrap().unwrap_or_default();
+        runtime
+            .apply_selected_prepared(
+                key_a.clone(),
+                now + 3_600,
+                "Meeting A".into(),
+                saved_a,
+                true,
+            )
+            .unwrap();
+        let ticket_a = runtime.begin_live_start().unwrap();
+        runtime.install_live_start(&ticket_a).unwrap();
+        let selected_a = runtime.prepared.take().unwrap();
+        store.started(runtime.engine.history_session(), selected_a.key);
+        assert_eq!(runtime.engine.state.session_mode, SessionMode::Interview);
+
+        let _ = runtime.take_live_for_stop();
+        runtime.engine.end();
+        drop(ticket_a);
+
+        // Next session without a prepared meeting restores scratch SessionMode::Meeting.
+        let ticket_next = runtime.begin_live_start().unwrap();
+        runtime.install_live_start(&ticket_next).unwrap();
+        assert_eq!(runtime.engine.state.session_mode, SessionMode::Meeting);
+        assert_eq!(runtime.engine.state.notes, "Scratch note.");
+        assert_eq!(
+            runtime.engine.state.focus,
+            vec!["Agree the launch plan for the newsletter"]
         );
     }
 }

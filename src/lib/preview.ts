@@ -7,10 +7,45 @@ import type {
   LiveStatus,
   MergeOutcome,
   PickedNotes,
+  SessionMode,
   Snapshot,
   GranolaStatus,
   UpdateCheckReport,
 } from './types';
+
+interface PreparedEntry {
+  notes: string;
+  focus: string[];
+  sessionMode?: SessionMode;
+  endEpochS: number;
+}
+
+const preparedEntries = new Map<string, PreparedEntry>();
+let selectedPrepared: { key: string; endEpochS: number } | null = null;
+let freeCopy: {
+  notes: string;
+  focus: string[];
+  sessionMode: SessionMode;
+} | null = null;
+
+function preparedKey(occurrenceKey: string, startEpochS: number): string {
+  return `${occurrenceKey}|${startEpochS}`;
+}
+
+function savePrepared() {
+  if (!selectedPrepared) return;
+  const mode = state.sessionMode ?? 'meeting';
+  if (!state.notes.trim() && state.focus.length === 0 && mode === 'meeting') {
+    preparedEntries.delete(selectedPrepared.key);
+  } else {
+    preparedEntries.set(selectedPrepared.key, {
+      notes: state.notes,
+      focus: [...state.focus],
+      ...(mode === 'interview' ? { sessionMode: 'interview' as const } : {}),
+      endEpochS: selectedPrepared.endEpochS,
+    });
+  }
+}
 
 const state: Snapshot = {
   revision: 0,
@@ -48,6 +83,7 @@ export function connect(receive: (value: Snapshot) => void) {
   };
 }
 export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
+  let reply: unknown;
   switch (name) {
     case 'cancel_context_import':
       break;
@@ -114,6 +150,7 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
       if ([...notes].length > 20_000)
         throw new Error('Notes can contain up to 20,000 characters.');
       state.notes = notes;
+      if (!state.live && state.status === 'ready') savePrepared();
       break;
     }
     case 'set_session_mode':
@@ -122,6 +159,7 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
           new Error('Stop the session before changing its mode.'),
         );
       state.sessionMode = (args as Commands['set_session_mode']).mode;
+      if (!state.live && state.status === 'ready') savePrepared();
       break;
     case 'set_user_name':
       // Stored only; the preview raises no cue that could use the name.
@@ -143,16 +181,68 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
           );
       }
       state.focus = lines;
+      if (!state.live && state.status === 'ready') savePrepared();
       break;
     }
     case 'cancel_granola_sign_in':
     case 'stop_granola_update_check':
       break;
-    case 'select_prepared_meeting':
-    case 'unselect_prepared_meeting':
-    case 'prepared_meeting_markers':
-      // The browser preview has no calendar, so nothing is prepared.
+    case 'select_prepared_meeting': {
+      if (state.live || state.status !== 'ready')
+        throw new Error(
+          'A meeting can be prepared only before a session starts.',
+        );
+      const a = args as Commands['select_prepared_meeting'];
+      if (!selectedPrepared) {
+        freeCopy = {
+          notes: state.notes,
+          focus: [...state.focus],
+          sessionMode: state.sessionMode ?? 'meeting',
+        };
+      }
+      const k = preparedKey(a.occurrenceKey, a.startEpochS);
+      const saved = preparedEntries.get(k);
+      selectedPrepared = { key: k, endEpochS: a.endEpochS };
+      state.notes = saved?.notes ?? '';
+      state.focus = [...(saved?.focus ?? [])];
+      state.sessionMode = saved?.sessionMode ?? 'meeting';
+      reply = {
+        notes: state.notes,
+        focus: [...state.focus],
+        sessionMode: state.sessionMode,
+      };
       break;
+    }
+    case 'unselect_prepared_meeting': {
+      if (selectedPrepared && !state.live && state.status === 'ready') {
+        selectedPrepared = null;
+        if (freeCopy) {
+          state.notes = freeCopy.notes;
+          state.focus = [...freeCopy.focus];
+          state.sessionMode = freeCopy.sessionMode;
+          freeCopy = null;
+        }
+      }
+      reply = {
+        notes: state.notes,
+        focus: [...state.focus],
+        sessionMode: state.sessionMode ?? 'meeting',
+      };
+      break;
+    }
+    case 'prepared_meeting_markers': {
+      const { meetings } = args as Commands['prepared_meeting_markers'];
+      return meetings.map((m) => {
+        const entry = preparedEntries.get(
+          preparedKey(m.occurrenceKey, m.startEpochS),
+        );
+        return {
+          notes: !!entry?.notes.trim(),
+          focus: !!entry?.focus.length,
+          sessionMode: entry?.sessionMode === 'interview',
+        };
+      });
+    }
     case 'set_sensitivity':
       state.sensitivity = (args as Commands['set_sensitivity']).value;
       break;
@@ -164,6 +254,7 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
       break;
   }
   emit();
+  return reply;
 }
 // The browser preview never opens the microphone or transcribes.
 export function liveStatus(): LiveStatus {

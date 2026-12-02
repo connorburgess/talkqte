@@ -209,8 +209,8 @@ export type Commands = {
   set_record_audio: { enabled: boolean };
   set_user_name: { name: string | null };
   set_focus: { lines: string[] };
-  /** Makes a Home agenda meeting's saved notes and focus the notebook's;
-   * returns them. */
+  /** Makes a Home agenda meeting's saved notes, focus, and session type the
+   * notebook's; returns them. */
   select_prepared_meeting: {
     occurrenceKey: string;
     startEpochS: number;
@@ -219,7 +219,7 @@ export type Commands = {
   };
   /** Brings back the free working copy; returns it. */
   unselect_prepared_meeting: undefined;
-  /** Which agenda meetings have notes or focus saved for them. */
+  /** Which agenda meetings have notes, focus, or session type saved for them. */
   prepared_meeting_markers: {
     meetings: { occurrenceKey: string; startEpochS: number }[];
   };
