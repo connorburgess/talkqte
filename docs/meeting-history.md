@@ -128,10 +128,14 @@ or notes path, provider or the companion reads it.
 **Playback** (`src/components/MeetingAudioPlayer.tsx`). A kept meeting with a
 recording shows **Audio** above its transcript: Play/Pause, a position slider,
 and **Track**: Microphone, Call, or Both, mixed (the default when both exist).
-Each turn's time becomes **Play from m:ss**, which plays from there, in the part
-of a resumed meeting it belongs to. The notebook alone asks for a track's bytes
-(`kept_meeting_audio`, notebook-only; never a path, file URL or the asset
-protocol) and plays each through its own streaming `<audio>` element; Both plays
+Each turn's time toggles bounded playback for that turn (**Play m:ss** /
+**Pause m:ss** or **m:ss–m:ss**) in the part of a resumed meeting it belongs to,
+highlighting the active turn and stopping once that turn finishes (multi-line
+turns include a short trailing pad clamped to the next turn's start). Pressing
+the top **Play** button or dragging the position slider clears any active turn
+range and plays continuously through the recording. The notebook alone asks for
+a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
+the asset protocol) and plays each through its own streaming `<audio>` element; Both plays
 the two together and keeps them within 0.1 s. Nothing is decoded whole. In
 WebKit, measured with a synthetic one-hour 16 kHz ADTS track (10.7 MB): metadata
 in 65 ms, its duration exact, and a seek to 58 minutes in 35 ms; decoding the
