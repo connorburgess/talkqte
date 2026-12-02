@@ -119,7 +119,8 @@ test('a prepared meeting’s focus is saved with its meeting, then leaves the pr
       cue: null,
     }),
   );
-  await expect(page.locator('.keep-history.is-kept')).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  await expect(page.locator('.keep-history.is-kept')).toHaveCount(0);
   const saved = await page.evaluate(() => window.historyTest.meetings());
   expect(saved[0].focus).toEqual(['Northwind launch checklist owner']);
   await expect

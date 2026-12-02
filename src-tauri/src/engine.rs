@@ -3200,6 +3200,14 @@ impl Engine {
         self.reconcile_processing_permission();
     }
 
+    /// Advances session numbering when resetting an ended session back to
+    /// Ready so late results from the ended session cannot target Home.
+    pub fn next_session_slot(&mut self) {
+        self.generation = self.generation.saturating_add(1);
+        self.reconcile_processing_permission();
+        self.changed();
+    }
+
     pub fn set_sensitivity(&mut self, value: Sensitivity) {
         self.invalidate_evaluation();
         self.state.sensitivity = value;

@@ -1519,6 +1519,60 @@ mockIPC(
         resumes.push(session.meetingTitle ?? null);
         await beginStart(session.meetingTitle ?? undefined);
         return;
+      case 'return_to_notebook_home': {
+        if (
+          session.live &&
+          (session.status === 'running' || session.status === 'paused')
+        ) {
+          throw new Error(
+            'Stop the live session before returning to Notebook home.',
+          );
+        }
+        if (!session.live && session.status === 'ready') {
+          return {
+            notes: session.notes,
+            focus: [...session.focus],
+            sessionMode: session.sessionMode,
+          };
+        }
+        historySession += 1;
+        const copy = preparedFixture.resetToHome();
+        historyFixture.clearEndPrompt();
+        await publish({
+          live: false,
+          simulated: false,
+          cuesPaused: false,
+          autoStarted: false,
+          status: 'ready',
+          title: '',
+          description: '',
+          elapsedMs: 0,
+          durationMs: 0,
+          transcript: [],
+          cue: null,
+          notes: copy.notes,
+          focus: copy.focus,
+          meetingNotes: 'none',
+          meetingTitle: undefined,
+          sources: undefined,
+          transcription: undefined,
+          recording: undefined,
+          endPrompt: undefined,
+          callEndPrompt: undefined,
+          speakerNames: undefined,
+          keepMeeting: false,
+          sessionMode: copy.sessionMode,
+        });
+        if (
+          historyFixture.refreshAutoContext(copy.focus, null, 'ready', false)
+        ) {
+          await emit('context:changed', [
+            ...(await preview.contextItemsNow()),
+            ...historyFixture.selectedContextItems(),
+          ]);
+        }
+        return copy;
+      }
       case 'stop_live_session':
         await send({ status: 'stopping', canStart: false, activity: 'quiet' });
         await endLivePublish();

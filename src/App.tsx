@@ -73,6 +73,7 @@ import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
 import type { HistoryStatus } from './lib/meetingHistory';
+import { failure, updateKeptSessionMeeting } from './lib/meetingHistory';
 import {
   PanelDivider,
   boundWidth,
@@ -156,6 +157,7 @@ import {
   applicationEndedText,
   bothSources,
   echoText,
+  endedEchoText,
   sourcesHeading,
   transcribedWhere,
   transcriptionDropText,
@@ -911,6 +913,29 @@ function transcriptLines(state: Snapshot) {
   for (const echo of state.sources?.echoes ?? [])
     lines.push({ segment: echo, echo });
   return lines.sort((a, b) => a.segment.atMs - b.segment.atMs);
+}
+
+/** Concise one-line start/resume summary shown in the Ended session header. */
+function endedStartSummary(
+  systemAudio: boolean,
+  liveStatus: LiveStatus | null,
+  canResume: boolean,
+): string | null {
+  if (!liveStatus?.available) return null;
+  const sourceLabel = systemAudio ? 'mic & system audio' : 'mic';
+  const stt = liveStatus.transcription;
+  const cueProvider = liveStatus.cueProvider;
+  const target =
+    stt && cueProvider
+      ? `${sourceLabel} to ${stt} and lines to ${cueProvider}`
+      : stt
+        ? `${sourceLabel} to ${stt}`
+        : cueProvider
+          ? `recent lines to ${cueProvider}`
+          : sourceLabel;
+  return canResume
+    ? `Resume adds to this saved meeting; new sessions send ${target}.`
+    : `New sessions send ${target}.`;
 }
 
 /** Concise disclosure shown right beside Start live session. */
@@ -1784,6 +1809,22 @@ function Notebook() {
   const [sessionHistory, setSessionHistory] = useState<HistoryStatus | null>(
     null,
   );
+  const [confirmReturnHome, setConfirmReturnHome] = useState(false);
+  const [returningHome, setReturningHome] = useState(false);
+  const [endedUpdateBusy, setEndedUpdateBusy] = useState(false);
+  const [endedUpdateError, setEndedUpdateError] = useState('');
+  const returnHomeStayButton = useRef<HTMLButtonElement>(null);
+  const keptStatusRef = useRef<HTMLSpanElement>(null);
+  const focusJustKept = useRef(false);
+  useEffect(() => {
+    if (confirmReturnHome) returnHomeStayButton.current?.focus();
+  }, [confirmReturnHome]);
+  useEffect(() => {
+    if (focusJustKept.current && keptStatusRef.current) {
+      focusJustKept.current = false;
+      keptStatusRef.current.focus();
+    }
+  });
   const [notesPlanTrigger, setNotesPlanTrigger] = useState(0);
   const [openMeetingRequest, setOpenMeetingRequest] = useState<{
     id: string;
@@ -2413,6 +2454,14 @@ function Notebook() {
   // tests/fixtures/native-microphone.ts); the desktop engine never sends it,
   // so every `simulated` branch is unreachable in the app.
   const simulated = !!state?.simulated && state.status === 'running';
+  const isActive = live || simulated || preparing || finishing;
+  const isEnded = sessionLive && !live && !preparing && !finishing;
+  useEffect(() => {
+    if (!isEnded) {
+      setConfirmReturnHome(false);
+      setEndedUpdateError('');
+    }
+  }, [isEnded]);
   const liveCaptureBar = live || preparing || finishing;
   const micCheckActive =
     (microphone.active && !microphoneNotCapturing(microphone.state)) ||
@@ -2690,8 +2739,6 @@ function Notebook() {
       setPreview(await bridge.exportPreview());
     });
 
-  const isActive = live || simulated || preparing || finishing;
-  const isEnded = sessionLive && !live && !preparing && !finishing;
   // Said beside the capture source: whether this session's audio is kept.
   const audioKept = state?.recording?.on
     ? 'audio recorded on this Mac'
@@ -2703,6 +2750,76 @@ function Notebook() {
     !!liveStatus?.available &&
     ((state?.transcript.length ?? 0) > 0 || !!state?.notes.trim());
   const isReady = !isActive && !isEnded;
+  const openKeptMeeting = (id: string) => {
+    setMeetingsTab('saved');
+    setOpenMeetingRequest((prev) => ({
+      id,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    setView('meetings');
+  };
+  const executeReturnToNotebookHome = async (saveFirst = false) => {
+    if (returningHome) return;
+    setReturningHome(true);
+    setEndedUpdateError('');
+    setError('');
+    try {
+      if (saveFirst) {
+        await updateKeptSessionMeeting();
+      }
+      const copy = await bridge.returnToNotebookHome();
+      if (copy) applyWorkingCopy(copy);
+      setConfirmReturnHome(false);
+      setShowEchoes(false);
+      setCitedLine(null);
+      setTab('notes');
+      setHistoryRevision((r) => r + 1);
+      setNotice('Returned to Notebook home.');
+      focusSessionHeading();
+    } catch (problem) {
+      setError(
+        failure(problem, 'Could not return to Notebook home. Try again.'),
+      );
+    } finally {
+      setReturningHome(false);
+    }
+  };
+  const handleUpdateKeptSession = async () => {
+    if (endedUpdateBusy || returningHome) return;
+    setEndedUpdateBusy(true);
+    setEndedUpdateError('');
+    try {
+      await updateKeptSessionMeeting();
+      setHistoryRevision((r) => r + 1);
+      setConfirmReturnHome(false);
+      setNotice('Saved meeting updated.');
+    } catch (problem) {
+      setEndedUpdateError(
+        failure(problem, 'The saved meeting could not be updated.'),
+      );
+    } finally {
+      setEndedUpdateBusy(false);
+    }
+  };
+  const handleNotebookNav = () => {
+    if (view !== 'notebook') {
+      setView('notebook');
+      return;
+    }
+    if (!isEnded) return;
+    const hasDraftOrWriting =
+      state?.meetingNotes === 'draft' || state?.meetingNotes === 'writing';
+    const savedCleanly =
+      !!sessionHistory?.kept &&
+      !sessionHistory.kept.changed &&
+      !hasDraftOrWriting;
+    if (savedCleanly) {
+      void executeReturnToNotebookHome(false);
+    } else {
+      setConfirmReturnHome(true);
+      setTimeout(() => returnHomeStayButton.current?.focus(), 0);
+    }
+  };
   const hasExportableContent =
     notes.trim().length > 0 ||
     state.transcript.length > 0 ||
@@ -2730,7 +2847,7 @@ function Notebook() {
             href="#notebook"
             onClick={(e) => {
               e.preventDefault();
-              setView('notebook');
+              handleNotebookNav();
             }}
           >
             <img src="/mark.svg" alt="" />
@@ -2741,7 +2858,7 @@ function Notebook() {
               ref={notebookNav}
               className={view === 'notebook' ? 'nav-item selected' : 'nav-item'}
               aria-current={view === 'notebook' ? 'page' : undefined}
-              onClick={() => setView('notebook')}
+              onClick={handleNotebookNav}
             >
               <BookOpen size={19} />
               Notebook
@@ -2799,13 +2916,23 @@ function Notebook() {
             ) : (
               <BookOpen size={16} />
             )}
-            <span>
-              {view === 'notebook'
-                ? 'Notebook'
-                : view === 'meetings'
-                  ? 'Meetings'
-                  : 'Settings'}
-            </span>
+            {view === 'notebook' && isEnded ? (
+              <button
+                type="button"
+                className="breadcrumb-link"
+                onClick={handleNotebookNav}
+              >
+                Notebook
+              </button>
+            ) : (
+              <span>
+                {view === 'notebook'
+                  ? 'Notebook'
+                  : view === 'meetings'
+                    ? 'Meetings'
+                    : 'Settings'}
+              </span>
+            )}
             {view === 'notebook' && sessionLive && (
               <>
                 <ChevronRight size={14} />
@@ -3211,53 +3338,94 @@ function Notebook() {
                                   ? 'Ready for a meeting'
                                   : 'No session yet'}
                       </h1>
-                      {isEnded && (
-                        <span
-                          className={`session-badge${sessionHistory?.kept ? ' is-saved' : ''}`}
-                        >
-                          {sessionHistory?.kept ? 'Saved' : 'In memory'}
-                        </span>
+                      {isEnded && sessionHistory?.kept ? (
+                        <>
+                          <span className="session-badge is-saved">Saved</span>
+                          <span className="session-ended-meta">
+                            <span aria-hidden="true">·</span>{' '}
+                            <span
+                              className="session-ended-kept"
+                              ref={keptStatusRef}
+                              tabIndex={-1}
+                            >
+                              “{sessionHistory.kept.title}”
+                            </span>{' '}
+                            <span aria-hidden="true">·</span>{' '}
+                            <button
+                              type="button"
+                              className="text-button session-open-kept"
+                              onClick={() =>
+                                openKeptMeeting(sessionHistory.kept!.id)
+                              }
+                            >
+                              Open in Meetings
+                            </button>
+                          </span>
+                        </>
+                      ) : (
+                        isEnded && (
+                          <span className="session-badge">In memory</span>
+                        )
                       )}
                     </div>
-                    {(() => {
-                      const statusLine = preparing
-                        ? 'Starting…'
-                        : finishing
-                          ? capture.state?.source?.mayBeCapturing &&
-                            microphoneNotCapturing(microphone.state)
-                            ? 'Ending live session. See Cue processing above.'
-                            : 'Releasing microphone and finishing transcription…'
-                          : sessionLive
-                            ? live
-                              ? state.cuesPaused
-                                ? sourceApp
-                                  ? 'App audio and transcript continue. Stop live session when done.'
-                                  : 'Microphone and transcript continue. Stop live session when done.'
-                                : sourceApp
-                                  ? `Audio from ${sourceApp} · ${audioKept}`
-                                  : bothSources(state.sources) &&
-                                      !state.sources?.applicationEnded
-                                    ? `Your microphone and system audio · ${audioKept}`
-                                    : `Your microphone · ${audioKept}`
-                              : sessionHistory?.kept
-                                ? 'Notes stay here until you start another session or quit.'
-                                : 'Not saved. Transcript clears on next session or quit; notes stay until you quit.'
-                            : simulated
-                              ? 'Fictional replay · nothing is captured'
-                              : capture.state?.source?.mayBeCapturing
-                                ? 'No live session. Selected app audio may still be capturing; see Cue processing above.'
-                                : microphone.active &&
-                                    !microphoneNotCapturing(microphone.state)
-                                  ? microphone.state?.status === 'error'
-                                    ? 'No live session. Releasing microphone; see above.'
-                                    : 'No live session. Mic check is on; nothing is recorded or transcribed.'
-                                  : liveStatus?.available
-                                    ? null
-                                    : liveStatus?.reason
-                                      ? `Nothing is captured. ${liveStatus.reason}`
-                                      : 'Nothing is captured.';
-                      return statusLine ? <p>{statusLine}</p> : null;
-                    })()}
+                    {isEnded && sessionHistory?.kept ? (
+                      <>
+                        {sessionHistory.kept.changed && (
+                          <div className="session-ended-update">
+                            <span>Notes changed since save.</span>
+                            <button
+                              type="button"
+                              className="secondary-button session-recovery-button"
+                              disabled={endedUpdateBusy || returningHome}
+                              onClick={() => void handleUpdateKeptSession()}
+                            >
+                              Update saved meeting
+                            </button>
+                          </div>
+                        )}
+                        {endedUpdateError && (
+                          <p role="alert">{endedUpdateError}</p>
+                        )}
+                      </>
+                    ) : (
+                      (() => {
+                        const statusLine = preparing
+                          ? 'Starting…'
+                          : finishing
+                            ? capture.state?.source?.mayBeCapturing &&
+                              microphoneNotCapturing(microphone.state)
+                              ? 'Ending live session. See Cue processing above.'
+                              : 'Releasing microphone and finishing transcription…'
+                            : sessionLive
+                              ? live
+                                ? state.cuesPaused
+                                  ? sourceApp
+                                    ? 'App audio and transcript continue. Stop live session when done.'
+                                    : 'Microphone and transcript continue. Stop live session when done.'
+                                  : sourceApp
+                                    ? `Audio from ${sourceApp} · ${audioKept}`
+                                    : bothSources(state.sources) &&
+                                        !state.sources?.applicationEnded
+                                      ? `Your microphone and system audio · ${audioKept}`
+                                      : `Your microphone · ${audioKept}`
+                                : 'Not saved — clears on next session, return home, or quit.'
+                              : simulated
+                                ? 'Fictional replay · nothing is captured'
+                                : capture.state?.source?.mayBeCapturing
+                                  ? 'No live session. Selected app audio may still be capturing; see Cue processing above.'
+                                  : microphone.active &&
+                                      !microphoneNotCapturing(microphone.state)
+                                    ? microphone.state?.status === 'error'
+                                      ? 'No live session. Releasing microphone; see above.'
+                                      : 'No live session. Mic check is on; nothing is recorded or transcribed.'
+                                    : liveStatus?.available
+                                      ? null
+                                      : liveStatus?.reason
+                                        ? `Nothing is captured. ${liveStatus.reason}`
+                                        : 'Nothing is captured.';
+                        return statusLine ? <p>{statusLine}</p> : null;
+                      })()
+                    )}
                     {notMacos(platform) && isReady && (
                       <p className="session-hint">
                         On {platformName(platform)}, live sessions hear your
@@ -3352,8 +3520,89 @@ function Notebook() {
                     )}
                     {/* Said once through the notice region; the count is
                       not re-read as it grows. */}
-                    {echoText(state.sources) && (
-                      <p>{echoText(state.sources)}</p>
+                    {(isEnded
+                      ? endedEchoText(state.sources)
+                      : echoText(state.sources)) && (
+                      <p className={isEnded ? 'session-ended-echo' : undefined}>
+                        {isEnded
+                          ? endedEchoText(state.sources)
+                          : echoText(state.sources)}
+                      </p>
+                    )}
+                    {isEnded && confirmReturnHome && (
+                      <div
+                        id="return-home-confirm"
+                        className="return-home-confirm"
+                        role="group"
+                        aria-labelledby="return-home-title"
+                        aria-describedby="return-home-detail"
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.stopPropagation();
+                            setConfirmReturnHome(false);
+                          }
+                        }}
+                      >
+                        <p id="return-home-title" className="end-session-title">
+                          {sessionHistory?.kept?.changed &&
+                          state.meetingNotes !== 'draft' &&
+                          state.meetingNotes !== 'writing'
+                            ? 'Save changes before returning to Notebook?'
+                            : 'Return to Notebook home?'}
+                        </p>
+                        <p
+                          id="return-home-detail"
+                          className="end-session-detail"
+                        >
+                          {state.meetingNotes === 'writing'
+                            ? 'Meeting notes are still generating and haven’t been kept yet.'
+                            : state.meetingNotes === 'draft'
+                              ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
+                              : sessionHistory?.kept?.changed
+                                ? 'Notes or transcript edits from this session haven’t been added to the saved meeting yet.'
+                                : 'This session hasn’t been saved to Meetings. Returning to Notebook home clears it from memory.'}
+                        </p>
+                        <div className="end-session-actions">
+                          <button
+                            id="return-home-stay"
+                            ref={returnHomeStayButton}
+                            type="button"
+                            className="secondary-button"
+                            disabled={returningHome}
+                            onClick={() => setConfirmReturnHome(false)}
+                          >
+                            Stay
+                          </button>
+                          {sessionHistory?.kept?.changed &&
+                            state.meetingNotes !== 'draft' &&
+                            state.meetingNotes !== 'writing' && (
+                              <button
+                                type="button"
+                                className="primary-button"
+                                disabled={returningHome || endedUpdateBusy}
+                                onClick={() =>
+                                  void executeReturnToNotebookHome(true)
+                                }
+                              >
+                                Save &amp; return home
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            className="secondary-button end-session-end"
+                            disabled={returningHome || endedUpdateBusy}
+                            onClick={() =>
+                              void executeReturnToNotebookHome(false)
+                            }
+                          >
+                            {sessionHistory?.kept?.changed &&
+                            state.meetingNotes !== 'draft' &&
+                            state.meetingNotes !== 'writing'
+                              ? 'Discard edits'
+                              : 'Discard & return home'}
+                          </button>
+                        </div>
+                      </div>
                     )}
                     {transcriptionDropText(state.transcription) && (
                       <p role="status">
@@ -3466,32 +3715,105 @@ function Notebook() {
                           )
                         )}
                       </div>
-                      {canResume && (
-                        <p
-                          id="resume-meeting-help"
-                          className="session-start-disclosure"
-                        >
-                          Resume this meeting continues it in the same saved
-                          meeting, with a marker for the time not transcribed.
-                          It starts as a new session does: keys are read again,
-                          audio goes to transcription again, and earlier lines
-                          are never sent to a cue provider.
-                        </p>
+                      {isEnded ? (
+                        <>
+                          {liveStatus?.available &&
+                            endedStartSummary(
+                              capturesSystemAudio,
+                              liveStatus,
+                              canResume,
+                            ) && (
+                              <p className="session-start-disclosure">
+                                {endedStartSummary(
+                                  capturesSystemAudio,
+                                  liveStatus,
+                                  canResume,
+                                )}
+                              </p>
+                            )}
+                          {liveStatus?.available &&
+                            state.recordAudio &&
+                            platform?.os === 'macos' && (
+                              <p className="session-start-disclosure">
+                                Audio is being kept on this Mac. Let the others
+                                know.
+                              </p>
+                            )}
+                          {(canResume ||
+                            (liveStatus?.available &&
+                              startDisclosure(
+                                capturesSystemAudio,
+                                liveStatus,
+                              ))) && (
+                            <details className="session-details-disclosure">
+                              <summary>Session details</summary>
+                              <div className="session-details-body">
+                                {canResume && (
+                                  <p
+                                    id="resume-meeting-help"
+                                    className="session-start-disclosure"
+                                  >
+                                    Resume this meeting continues it in the same
+                                    saved meeting, with a marker for the time
+                                    not transcribed. It starts as a new session
+                                    does: keys are read again, audio goes to
+                                    transcription again, and earlier lines are
+                                    never sent to a cue provider.
+                                  </p>
+                                )}
+                                {liveStatus?.available &&
+                                  startDisclosure(
+                                    capturesSystemAudio,
+                                    liveStatus,
+                                  ) && (
+                                    <p className="session-start-disclosure">
+                                      {startDisclosure(
+                                        capturesSystemAudio,
+                                        liveStatus,
+                                      )}
+                                    </p>
+                                  )}
+                              </div>
+                            </details>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {canResume && (
+                            <p
+                              id="resume-meeting-help"
+                              className="session-start-disclosure"
+                            >
+                              Resume this meeting continues it in the same saved
+                              meeting, with a marker for the time not
+                              transcribed. It starts as a new session does: keys
+                              are read again, audio goes to transcription again,
+                              and earlier lines are never sent to a cue
+                              provider.
+                            </p>
+                          )}
+                          {liveStatus?.available &&
+                            startDisclosure(
+                              capturesSystemAudio,
+                              liveStatus,
+                            ) && (
+                              <p className="session-start-disclosure">
+                                {startDisclosure(
+                                  capturesSystemAudio,
+                                  liveStatus,
+                                )}
+                              </p>
+                            )}
+                          {liveStatus?.available &&
+                            state.recordAudio &&
+                            platform?.os === 'macos' && (
+                              <p className="session-start-disclosure">
+                                Audio is being kept on this Mac. Let the others
+                                know.
+                              </p>
+                            )}
+                        </>
                       )}
-                      {liveStatus?.available &&
-                        startDisclosure(capturesSystemAudio, liveStatus) && (
-                          <p className="session-start-disclosure">
-                            {startDisclosure(capturesSystemAudio, liveStatus)}
-                          </p>
-                        )}
-                      {liveStatus?.available &&
-                        state.recordAudio &&
-                        platform?.os === 'macos' && (
-                          <p className="session-start-disclosure">
-                            Audio is being kept on this Mac. Let the others
-                            know.
-                          </p>
-                        )}
                     </div>
                   )}
                 </div>
@@ -3578,16 +3900,14 @@ function Notebook() {
               <KeepInHistory
                 snapshot={state}
                 historyRevision={historyRevision}
-                onKept={() => setHistoryRevision((r) => r + 1)}
-                onStatus={setSessionHistory}
-                onOpenKept={(id) => {
-                  setMeetingsTab('saved');
-                  setOpenMeetingRequest((prev) => ({
-                    id,
-                    seq: (prev?.seq ?? 0) + 1,
-                  }));
-                  setView('meetings');
+                onKept={() => {
+                  setConfirmReturnHome(false);
+                  setHistoryRevision((r) => r + 1);
                 }}
+                onJustKept={() => {
+                  focusJustKept.current = true;
+                }}
+                onStatus={setSessionHistory}
               />
             </div>
 
@@ -4193,7 +4513,7 @@ function Notebook() {
                 {(isReady || isEnded) && !state.cue ? (
                   <p className="companion-ready-note">
                     {isEnded
-                      ? 'Cues have stopped. Start a new session for cues.'
+                      ? 'Cues have stopped.'
                       : liveStatus?.available
                         ? liveStatus.cueProvider
                           ? `During a session, ${liveStatus.cueProvider} can offer a source-backed cue here when helpful. Silence is normal.`
@@ -4298,9 +4618,11 @@ function Notebook() {
                     <div className="meeting-focus-heading">
                       <div>
                         <p id="meeting-focus-help" className="small muted">
-                          {preparedCalendarEvent && !sessionLive
-                            ? 'Up to 5 short topics you want to cover, word-matched and kept for this meeting on this Mac.'
-                            : 'Up to 5 short topics you want to cover, word-matched for this session until you quit.'}
+                          {isEnded
+                            ? 'Up to 5 short topics, word-matched for cues during this session.'
+                            : preparedCalendarEvent && !sessionLive
+                              ? 'Up to 5 short topics you want to cover, word-matched and kept for this meeting on this Mac.'
+                              : 'Up to 5 short topics you want to cover, word-matched for this session until you quit.'}
                         </p>
                       </div>
                       {focus.trim().length > 0 && (

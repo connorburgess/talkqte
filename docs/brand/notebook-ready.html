@@ -338,18 +338,37 @@
       </article>
 
       <article id="ended">
-        <h2>3. Ended &amp; error recovery (outcome-named Export Markdown…)</h2>
+        <h2>
+          3. Ended &amp; error recovery (distilled header, inline Saved status,
+          and Notebook home navigation)
+        </h2>
         <div class="specimen notebook-body is-ended">
+          <div class="toolbar" style="padding-inline: 0; margin-bottom: 12px">
+            <div class="breadcrumb">
+              <button type="button" class="breadcrumb-link">Notebook</button>
+              <span aria-hidden="true">›</span>
+              <span>Ended session</span>
+            </div>
+          </div>
           <section class="session-strip is-ended">
             <div class="session-state">
               <div class="session-state-copy">
                 <div class="session-heading-row">
                   <h1>Live session ended</h1>
-                  <span class="session-badge is-saved">Saved to Meetings</span>
+                  <span class="session-badge is-saved">Saved</span>
+                  <span class="session-ended-meta">
+                    <span aria-hidden="true">·</span>
+                    <span class="session-ended-kept"
+                      >“Fictional welcome guide sync”</span
+                    >
+                    <span aria-hidden="true">·</span>
+                    <button type="button" class="text-button session-open-kept">
+                      Open in Meetings
+                    </button>
+                  </span>
                 </div>
-                <p>
-                  Saved to Meetings. Notes stay here until you start another
-                  session or quit.
+                <p class="session-ended-echo">
+                  3 likely echo lines hidden from cues — review in Transcript.
                 </p>
                 <div class="session-alert-row">
                   <p role="alert">
@@ -373,34 +392,41 @@
                   <button type="button" class="secondary-button export-button">
                     Export Markdown…
                   </button>
+                  <button type="button" class="secondary-button">
+                    Resume this meeting
+                  </button>
                   <button type="button" class="primary-button">
                     Start live session
                   </button>
                 </div>
                 <p class="session-start-disclosure">
-                  Starts immediately: sends your microphone and system audio to
-                  Deepgram and recent lines to Anthropic until you press Stop.
+                  Resume adds to this saved meeting; new sessions send mic &amp;
+                  system audio to Deepgram and lines to Anthropic.
                 </p>
+                <details class="session-details-disclosure">
+                  <summary>Session details</summary>
+                </details>
               </div>
             </div>
           </section>
           <div class="ended-outcomes">
-            <section class="meeting-notes">
+            <section class="meeting-notes is-prompt">
               <div class="meeting-notes-head">
                 <h2>Meeting notes</h2>
               </div>
               <p class="meeting-notes-help">
-                Summary, decisions, action items, and open questions from this
-                transcript, cited to the lines they came from.
+                Generate a cited summary, decisions, action items, and open
+                questions.
               </p>
               <div class="meeting-notes-controls">
                 <button type="button" class="primary-button">
                   Generate notes
                 </button>
+                <div class="meeting-notes-choice">
+                  <input id="specimen-include-notes" type="checkbox" />
+                  <label for="specimen-include-notes">Include my notes</label>
+                </div>
               </div>
-            </section>
-            <section class="keep-history is-kept">
-              <p>Saved to Meetings as “Fictional welcome guide sync”.</p>
             </section>
           </div>
         </div>
