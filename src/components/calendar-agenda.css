@@ -400,7 +400,7 @@
     border-color 140ms ease-out;
 }
 
-.calendar-event-row:hover:not(:disabled) {
+.calendar-event-row:hover:not(:disabled):not(.is-prepared) {
   background: var(--band);
   border-color: var(--border);
 }
@@ -422,7 +422,10 @@
   border-radius: var(--radius-control);
   background: var(--band);
 }
-.calendar-event-row.is-prepared {
+.calendar-event-row.is-prepared,
+.calendar-event-row.is-prepared:hover:not(:disabled),
+.calendar-event-row.is-now.is-prepared,
+.calendar-event-row.is-now.is-prepared:hover:not(:disabled) {
   border: 1px solid transparent;
   background: transparent;
 }
