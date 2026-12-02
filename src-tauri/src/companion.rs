@@ -27,24 +27,30 @@ pub enum Mode {
 impl Mode {
     pub fn for_snapshot(state: &CueSnapshot, microphone: MicrophoneStatus) -> Self {
         if !state.overlay_enabled {
-            Self::Hidden
-        } else if state.cue.is_some()
-            || state.notes_peek_open
-            || state.calendar_prompt.is_some()
-            || state.end_prompt.is_some()
-            || state.call_end_prompt.is_some()
-        {
+            return Self::Hidden;
+        }
+        let running = state.status == Status::Running;
+        let active = running || microphone != MicrophoneStatus::Off;
+        if active {
+            let show_notes_peek = running
+                && state.notes_peek_open
+                && state.has_prepared_notes
+                && state.call_end_prompt.is_none();
+            let show_transcript_peek =
+                running && state.transcript_peek_open && state.call_end_prompt.is_none();
+            if state.call_end_prompt.is_some() || show_notes_peek || state.cue.is_some() {
+                Self::Question
+            } else if show_transcript_peek {
+                Self::TranscriptPeek
+            } else {
+                Self::Compact
+            }
+        } else if state.end_prompt.is_some() || state.calendar_prompt.is_some() {
             Self::Question
-        } else if state.transcript_peek_open {
-            Self::TranscriptPeek
         } else if state.call_prompt.is_some() {
             Self::Prompt
-        } else if microphone == MicrophoneStatus::Off
-            && matches!(state.status, Status::Ready | Status::Ended)
-        {
-            Self::Hidden
         } else {
-            Self::Compact
+            Self::Hidden
         }
     }
 }
@@ -1826,6 +1832,88 @@ mod tests {
         assert_eq!(
             Mode::for_snapshot(&replacement.cue_snapshot(), MicrophoneStatus::Listening),
             Mode::Compact
+        );
+    }
+
+    #[test]
+    fn non_live_microphone_control_stays_compact_even_when_prompts_or_peeks_remain() {
+        let mut ready = Engine::default().cue_snapshot();
+        ready.call_prompt = Some(crate::call_prompt::Prompt {
+            application: Some("Fictional Call".into()),
+            kind: Some(crate::call_prompt::Kind::Meeting),
+            id: 1,
+        });
+        ready.calendar_prompt = Some(crate::calendar::Prompt {
+            id: 2,
+            title: "Weekly Design Sync".into(),
+            minutes_until_start: 1,
+        });
+        ready.end_prompt = Some(crate::engine::EndPrompt {
+            session: 3,
+            state: crate::engine::EndPromptState::Saved,
+            transcript_lines: 2,
+            has_notes: true,
+            error: None,
+        });
+        ready.notes_peek_open = true;
+        ready.has_prepared_notes = true;
+        ready.transcript_peek_open = true;
+
+        let mut ended_engine = Engine::live();
+        ended_engine.start().unwrap();
+        ended_engine.end();
+        let mut ended = ended_engine.cue_snapshot();
+        ended.call_prompt = ready.call_prompt.clone();
+        ended.calendar_prompt = ready.calendar_prompt.clone();
+        ended.end_prompt = ready.end_prompt.clone();
+        ended.notes_peek_open = true;
+        ended.has_prepared_notes = true;
+        ended.transcript_peek_open = true;
+
+        for snapshot in [&ready, &ended] {
+            for mic in [
+                MicrophoneStatus::Starting,
+                MicrophoneStatus::Listening,
+                MicrophoneStatus::Stopping,
+                MicrophoneStatus::Error,
+            ] {
+                assert_eq!(Mode::for_snapshot(snapshot, mic), Mode::Compact);
+            }
+        }
+
+        let compact = frame(
+            (0, 0),
+            (1440, 900),
+            1.0,
+            Mode::Compact,
+            CompanionPosition::BottomRight,
+            QuestionSize::Standard,
+        );
+        assert_eq!((compact.width, compact.height), (320, 76));
+
+        // While running with no prepared notes, notes_peek_open never inflates to Question.
+        let mut live_no_notes = Engine::live();
+        live_no_notes.start().unwrap();
+        let mut running_snap = live_no_notes.cue_snapshot();
+        running_snap.notes_peek_open = true;
+        running_snap.has_prepared_notes = false;
+        assert_eq!(
+            Mode::for_snapshot(&running_snap, MicrophoneStatus::Listening),
+            Mode::Compact
+        );
+
+        // Once microphone is Off and no session is running, idle prompts still size as Prompt/Question.
+        let mut idle_call = Engine::default().cue_snapshot();
+        idle_call.call_prompt = ready.call_prompt.clone();
+        assert_eq!(
+            Mode::for_snapshot(&idle_call, MicrophoneStatus::Off),
+            Mode::Prompt
+        );
+        let mut idle_cal = Engine::default().cue_snapshot();
+        idle_cal.calendar_prompt = ready.calendar_prompt;
+        assert_eq!(
+            Mode::for_snapshot(&idle_cal, MicrophoneStatus::Off),
+            Mode::Question
         );
     }
 }
