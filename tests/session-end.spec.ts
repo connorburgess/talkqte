@@ -140,16 +140,16 @@ test('the dock has no Stop or Turn off, and a no-speech card says it saves by it
     'running',
   );
 
-  // A Call ended card withdrawn by the native side (speech resumed) leaves
+  // A Call ended card withdrawn by the native side (call resumed) leaves
   // the session running with nothing answered.
   await page.evaluate(() =>
     window.liveTest.publish({
-      callEndPrompt: { id: 22, reason: 'callEnded', autoSaveMinutes: 10 },
+      callEndPrompt: { id: 22, reason: 'callEnded', autoSaveMinutes: 1 },
     }),
   );
   const ended = page.getByRole('region', { name: 'Call ended' });
   await expect(ended).toContainText(
-    'Camera and mic look inactive. Saves itself in about 10 min if no one speaks.',
+    'Camera and mic look inactive. Saves itself in about 1 min unless resumed.',
   );
   await page.evaluate(() =>
     window.liveTest.publish({ callEndPrompt: undefined }),
