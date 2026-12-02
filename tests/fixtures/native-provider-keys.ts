@@ -83,7 +83,7 @@ let cueProvider: CueProvider = 'anthropic';
 let cueModelOverride: string | null = null;
 let anthropicNotesModel = 'claude-opus-5-5';
 let notesModelOverride: string | null = null;
-let cueRunningList = false;
+let cueRunningList = true;
 
 export function currentPreferences(): ProviderPreferences {
   const effectiveCueModel = cueModelOverride ?? defaultCueModel(cueProvider);

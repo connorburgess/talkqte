@@ -91,16 +91,18 @@ paragraph or its `"Earlier:"` framing; Interview mode adds that paragraph.
 Each variant is byte-stable, so the provider caches each separately; the
 approved selected-notes projection appends its rule to either.
 
-## Optional running list (off by default)
+## Running list (on by default)
 
-**Settings → Your API keys → Send a running list of earlier key lines** is off
-for everyone, and nothing turns it on or migrates anyone to it. It applies from
-the next live session; it cannot change during one.
+**Settings → Your API keys → Send a running list of earlier key lines** is on
+by default (`cueRunningListOn` in settings; the earlier `cueRunningList` key is
+ignored so installations pick up the working default). It can be turned off in
+Settings before a session; it applies from the next live session and cannot
+change during one.
 
-**Off (today's request):** the transcript part of each request is the fresh
-slice, the last six lines under 18 seconds old, plus any lines the cue on screen
-cites. With the option off the request bytes and the system prompt are
-unchanged; the shared request fixture and engine and prompt tests pin them.
+**Off:** the transcript part of each request is the fresh slice, the last six
+lines under 18 seconds old, plus any lines the cue on screen cites. With the
+option off the request bytes and the system prompt match the fresh-only
+baseline; the shared request fixture and engine and prompt tests pin both.
 
 **On:** each request also carries up to 8 older lines from the same session
 that state a date, a commitment, a decision or a numeric constraint. Fixed word
@@ -144,8 +146,8 @@ rules in the app pick them, the same rules the lab measured
   sent always matches what was reviewed.
 
 **Lab evidence.** This is replay evidence on Haiku 5.5 with anonymized counts
-and no meeting content, not a measurement of live sessions. The option stays
-off by default pending the owner's decision.
+and no meeting content, not a measurement of live sessions. Based on Packet 03
+and owner feedback, the running list is on by default for own-key sessions.
 
 - **Packet 03: the whole bundle, two blind independent judges.** Six meetings
   never used before were replayed with the bundle: the running list with the

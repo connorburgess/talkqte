@@ -319,7 +319,7 @@ pub struct Preferences {
     /// Legacy Anthropic curated notes model selection from `settings.json`.
     pub notes_model: &'static str,
     pub notes_model_override: Option<String>,
-    /// Off unless the person turns it on: the next session's review and
+    /// On unless the person turns it off: the next session's review and
     /// requests then include the running list of older session lines.
     pub cue_running_list: bool,
 }
@@ -331,7 +331,7 @@ impl Default for Preferences {
             cue_model_override: None,
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
-            cue_running_list: false,
+            cue_running_list: true,
         }
     }
 }

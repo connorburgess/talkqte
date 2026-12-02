@@ -105,7 +105,7 @@ fn set_cue_provider_when_closed(
     Ok(crate::llm_provider::set_cue_provider(provider))
 }
 
-/// Turns the running list on or off for the next live session. Off by
+/// Turns the running list on or off for the next live session. On by
 /// default; refused while a live session is open, so a session's review
 /// always matches what it sends.
 #[tauri::command]
@@ -300,12 +300,12 @@ mod tests {
         );
         // The running list joins a session only through its review.
         assert_eq!(
-            set_cue_running_list_when_closed(true, true).unwrap_err(),
+            set_cue_running_list_when_closed(true, false).unwrap_err(),
             "Change the running list when no live session is running."
         );
-        assert!(!crate::llm_provider::Preferences::default().cue_running_list);
+        assert!(crate::llm_provider::Preferences::default().cue_running_list);
         assert!(
-            !crate::llm_provider::Preferences::default()
+            crate::llm_provider::Preferences::default()
                 .snapshot()
                 .cue_running_list
         );

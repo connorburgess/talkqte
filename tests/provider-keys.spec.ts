@@ -343,40 +343,40 @@ test('native fixture: the language is sent as en or multi, and a running session
   await expect(choice).toHaveValue('multi');
 });
 
-test('native fixture: the running list is off until turned on, crosses IPC as a boolean, and a running session refuses a change', async ({
+test('native fixture: the running list is on by default, turns off across IPC as a boolean, and a running session refuses a change', async ({
   page,
 }) => {
   await openNative(page);
   const box = page.getByRole('checkbox', {
     name: 'Send a running list of earlier key lines',
   });
-  await expect(box).not.toBeChecked();
+  await expect(box).toBeChecked();
   await expect(
-    page.getByText('Off by default. Off, each cue request carries only speech'),
+    page.getByText('On by default. On, from the next live session'),
   ).toBeVisible();
   await box.click();
   await expect(
-    page.getByText('Running list on from the next live session.'),
+    page.getByText('Running list off from the next live session.'),
   ).toBeVisible();
-  await expect(box).toBeChecked();
+  await expect(box).not.toBeChecked();
   expect(
     await page.evaluate(
       () => window.providerKeysTest.preferences().cueRunningList,
     ),
-  ).toBe(true);
+  ).toBe(false);
   expect(
     await page.evaluate(() =>
       window.providerKeysTest.sent.filter((a) =>
         JSON.stringify(a).includes('"on"'),
       ),
     ),
-  ).toEqual([{ on: true }]);
+  ).toEqual([{ on: false }]);
   await page.evaluate(() => window.providerKeysTest.setSessionRunning(true));
   await box.click();
   await expect(
     page.getByText('Change the running list when no live session is running.'),
   ).toBeVisible();
-  await expect(box).toBeChecked();
+  await expect(box).not.toBeChecked();
 });
 
 test('native fixture: ElevenLabs key entry, test, removal, and Transcription provider selector work', async ({
