@@ -139,7 +139,7 @@ export interface ProviderPreferences {
   effectiveCueCustom: boolean;
   effectiveNotesModel: string;
   effectiveNotesCustom: boolean;
-  /** Off by default: older session lines join cue requests only when on. */
+  /** On by default: older key session lines join cue requests unless turned off. */
   cueRunningList: boolean;
 }
 
@@ -167,7 +167,7 @@ let previewPrefs: {
   cueModelOverride: null,
   anthropicNotesModel: 'claude-opus-5-5',
   notesModelOverride: null,
-  cueRunningList: false,
+  cueRunningList: true,
 };
 
 function isCuratedCue(provider: CueProvider, id: string) {

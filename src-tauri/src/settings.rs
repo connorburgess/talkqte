@@ -69,7 +69,7 @@ pub struct Settings {
     /// One of `anthropic_api::MODELS`.
     pub notes_model: &'static str,
     pub notes_model_override: Option<String>,
-    /// The running list for own-key cue requests; off unless turned on.
+    /// The running list for own-key cue requests; on unless turned off.
     pub cue_running_list: bool,
     pub question_size: QuestionSize,
     pub companion_position: CompanionPosition,
@@ -156,7 +156,7 @@ impl Default for Settings {
             cue_model_override: None,
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
-            cue_running_list: false,
+            cue_running_list: true,
             question_size: QuestionSize::Standard,
             companion_position: CompanionPosition::BottomRight,
             sensitivity: Sensitivity::Balanced,
@@ -288,7 +288,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         cue_model_override,
         notes_model,
         notes_model_override,
-        cue_running_list: field(&object, "cueRunningList", defaults.cue_running_list),
+        cue_running_list: field(&object, "cueRunningListOn", defaults.cue_running_list),
         question_size: field(&object, "questionSize", defaults.question_size),
         companion_position: field(&object, "companionPosition", defaults.companion_position),
         sensitivity: field(&object, "sensitivity", defaults.sensitivity),
@@ -330,7 +330,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "cueModelOverride": settings.cue_model_override,
         "notesModel": settings.notes_model,
         "notesModelOverride": settings.notes_model_override,
-        "cueRunningList": settings.cue_running_list,
+        "cueRunningListOn": settings.cue_running_list,
         "questionSize": settings.question_size,
         "companionPosition": settings.companion_position,
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
@@ -642,7 +642,7 @@ mod tests {
             cue_model_override: Some("gpt-5.4-codex".into()),
             notes_model: "claude-haiku-5-5",
             notes_model_override: Some("gpt-4.1".into()),
-            cue_running_list: true,
+            cue_running_list: false,
             question_size: QuestionSize::Large,
             companion_position: CompanionPosition::TopLeft,
             sensitivity: Sensitivity::Focused,
@@ -748,7 +748,7 @@ mod tests {
                 "companionPosition",
                 "cueModelOverride",
                 "cueProvider",
-                "cueRunningList",
+                "cueRunningListOn",
                 "floatingWindow",
                 "keepRunningInMenuBar",
                 "meetSpeakerNames",
@@ -1047,6 +1047,22 @@ mod tests {
         // on: neither value is read as a choice to turn it on.
         assert!(!parse(br#"{"version": 1, "mentionCues": true}"#).mention_cues);
         assert!(!parse(br#"{"version": 1, "mentionCues": false}"#).mention_cues);
+    }
+
+    #[test]
+    fn cue_running_list_defaults_on_and_parses_safely() {
+        assert!(Settings::default().cue_running_list);
+        assert!(parse(br#"{"version": 1}"#).cue_running_list);
+        let off = Settings {
+            cue_running_list: false,
+            ..Default::default()
+        };
+        assert!(!parse(&render(&off)).cue_running_list);
+        assert!(parse(br#"{"version": 1, "cueRunningListOn": "no"}"#).cue_running_list);
+        // The earlier key was saved on every write while the default was
+        // off: neither value is read as a choice to turn it off or override.
+        assert!(parse(br#"{"version": 1, "cueRunningList": false}"#).cue_running_list);
+        assert!(parse(br#"{"version": 1, "cueRunningList": true}"#).cue_running_list);
     }
 
     #[test]
