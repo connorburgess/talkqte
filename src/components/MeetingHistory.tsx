@@ -53,6 +53,7 @@ import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SessionCueOutcomes } from './SessionCueOutcomes';
 import { SpeakerChip } from './SpeakerChip';
+import { speakerQuickLabels } from '../lib/speakerQuickLabels';
 import {
   formatTurnTime,
   groupTranscriptTurns,
@@ -1169,6 +1170,10 @@ export function MeetingHistory({
                       <SpeakerChip
                         speakerId={turn.speakerId}
                         label={displaySpeaker}
+                        quickLabels={speakerQuickLabels(
+                          selected.title,
+                          displaySpeaker,
+                        )}
                         disabled={busy}
                         isEditing={
                           editingSpeaker?.key === turn.id &&
