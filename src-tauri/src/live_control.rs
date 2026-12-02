@@ -760,7 +760,24 @@ mod tests {
             speaker_id: None,
             text: "The fictional gate needs a latch.".into(),
         });
-        runtime.engine.end();
+        // End through Runtime too: ending only the Engine leaves the live
+        // operation reserved, which correctly blocks Resume admission.
+        let stopped = runtime.take_live_for_stop().unwrap();
+        assert!(stopped.microphone.is_none() && stopped.runner.is_none());
+        #[cfg(target_os = "macos")]
+        assert!(stopped.system_audio.is_none());
+        assert!(
+            runtime.begin_live_start().is_err(),
+            "Stop is still finishing"
+        );
+        assert!(runtime.engine.finish_live_stop(stopped.session));
+        #[cfg(all(
+            debug_assertions,
+            target_os = "macos",
+            feature = "native-audio-spike",
+            feature = "lab-evaluator"
+        ))]
+        runtime.lab_stop_drains.acknowledge(stopped.session, true);
         assert!(!runtime.engine.state.overlay_enabled);
         let ticket = runtime
             .begin_live_start()
