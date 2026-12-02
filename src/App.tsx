@@ -921,6 +921,7 @@ function endedStartSummary(
   systemAudio: boolean,
   liveStatus: LiveStatus | null,
   canResume: boolean,
+  savedMeeting: boolean,
 ): string | null {
   if (!liveStatus?.available) return null;
   const sourceLabel = systemAudio ? 'mic & system audio' : 'mic';
@@ -935,7 +936,9 @@ function endedStartSummary(
           ? `recent lines to ${cueProvider}`
           : sourceLabel;
   return canResume
-    ? `Resume adds to this saved meeting; new sessions send ${target}.`
+    ? savedMeeting
+      ? `Resume adds to this saved meeting; new sessions send ${target}.`
+      : `Resume continues this meeting in memory; new sessions send ${target}.`
     : `New sessions send ${target}.`;
 }
 
@@ -2745,12 +2748,16 @@ function Notebook() {
   const audioKept = state?.recording?.on
     ? 'audio recorded on this Mac'
     : 'audio not recorded';
-  // An ended live session with something in it can be resumed into the
-  // same saved meeting.
+  // Resume continues the ended meeting, whether kept or still in memory.
   const canResume =
     isEnded &&
     !!liveStatus?.available &&
     ((state?.transcript.length ?? 0) > 0 || !!state?.notes.trim());
+  const resumeMeetingHelp = `${
+    sessionHistory?.kept
+      ? 'Resume this meeting continues it in the same saved meeting'
+      : 'Resume this meeting continues the current meeting in memory'
+  }, with a marker for the time not transcribed. It starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.`;
   const isReady = !isActive && !isEnded;
   const openKeptMeeting = (id: string) => {
     setMeetingsTab('saved');
@@ -3729,12 +3736,14 @@ function Notebook() {
                               capturesSystemAudio,
                               liveStatus,
                               canResume,
+                              !!sessionHistory?.kept,
                             ) && (
                               <p className="session-start-disclosure">
                                 {endedStartSummary(
                                   capturesSystemAudio,
                                   liveStatus,
                                   canResume,
+                                  !!sessionHistory?.kept,
                                 )}
                               </p>
                             )}
@@ -3760,12 +3769,7 @@ function Notebook() {
                                     id="resume-meeting-help"
                                     className="session-start-disclosure"
                                   >
-                                    Resume this meeting continues it in the same
-                                    saved meeting, with a marker for the time
-                                    not transcribed. It starts as a new session
-                                    does: keys are read again, audio goes to
-                                    transcription again, and earlier lines are
-                                    never sent to a cue provider.
+                                    {resumeMeetingHelp}
                                   </p>
                                 )}
                                 {liveStatus?.available &&
@@ -3791,12 +3795,7 @@ function Notebook() {
                               id="resume-meeting-help"
                               className="session-start-disclosure"
                             >
-                              Resume this meeting continues it in the same saved
-                              meeting, with a marker for the time not
-                              transcribed. It starts as a new session does: keys
-                              are read again, audio goes to transcription again,
-                              and earlier lines are never sent to a cue
-                              provider.
+                              {resumeMeetingHelp}
                             </p>
                           )}
                           {liveStatus?.available &&
