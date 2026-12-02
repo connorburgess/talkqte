@@ -43,6 +43,7 @@ export function MeetingAudioPlayer({
   const current = useRef<{ part: number; tracks: AudioTrackName[] } | null>(
     null,
   );
+  const generation = useRef(0);
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -65,6 +66,7 @@ export function MeetingAudioPlayer({
     elements.current = made;
     const cache = urls.current;
     return () => {
+      generation.current += 1;
       for (const element of Object.values(made)) {
         element.pause();
         element.removeAttribute('src');
@@ -74,12 +76,16 @@ export function MeetingAudioPlayer({
     };
   }, [meetingId]);
 
-  const url = async (part: number, track: AudioTrackName) => {
+  const url = async (part: number, track: AudioTrackName, gen: number) => {
     const key = `${part}:${track}`;
     const cached = urls.current.get(key);
     if (cached) return cached;
     const bytes = await keptMeetingAudio(meetingId, part, track);
     const made = URL.createObjectURL(new Blob([bytes], { type: 'audio/aac' }));
+    if (generation.current !== gen) {
+      URL.revokeObjectURL(made);
+      return null;
+    }
     urls.current.set(key, made);
     return made;
   };
@@ -90,6 +96,7 @@ export function MeetingAudioPlayer({
       .filter((track) => which === 'both' || track === which);
 
   const stop = () => {
+    generation.current += 1;
     for (const element of Object.values(elements.current)) element?.pause();
     setPlaying(false);
   };
@@ -101,26 +108,30 @@ export function MeetingAudioPlayer({
     if (!part) return;
     const tracks = tracksFor(part, which);
     if (tracks.length === 0) return;
+    const gen = ++generation.current;
     setBusy(true);
     setError('');
     try {
       for (const element of Object.values(elements.current)) element?.pause();
       const at = Math.max(0, atMs - part.offsetMs) / 1000;
       for (const track of tracks) {
-        const element = elements.current[track]!;
-        const src = await url(part.part, track);
+        const element = elements.current[track];
+        const src = await url(part.part, track, gen);
+        if (!src || !element || generation.current !== gen) return;
         if (element.src !== src) element.src = src;
         element.currentTime = at;
       }
       current.current = { part: part.part, tracks };
       setPositionMs(part.offsetMs + at * 1000);
       await Promise.all(tracks.map((track) => elements.current[track]!.play()));
-      setPlaying(true);
+      if (generation.current === gen) setPlaying(true);
     } catch (e) {
-      setPlaying(false);
-      setError(failure(e, 'This audio could not be played.'));
+      if (generation.current === gen) {
+        setPlaying(false);
+        setError(failure(e, 'This audio could not be played.'));
+      }
     } finally {
-      setBusy(false);
+      if (generation.current === gen) setBusy(false);
     }
   };
 
