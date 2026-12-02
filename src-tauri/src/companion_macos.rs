@@ -1,13 +1,29 @@
 //! Keep AppKit's rounded window frame while drawing the companion edge to edge.
 //! An opaque full-size content view avoids WebKit transparency/private APIs.
-use objc2::{class, msg_send, rc::Retained, runtime::AnyObject, MainThreadMarker};
+use block2::RcBlock;
+use objc2::{
+    class, msg_send,
+    rc::{autoreleasepool, Retained},
+    runtime::AnyObject,
+    MainThreadMarker,
+};
 use objc2_app_kit::{
     NSStatusWindowLevel, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowLevel,
-    NSWorkspace,
+    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
-use std::ffi::c_void;
+use objc2_foundation::{
+    NSArray, NSDictionary, NSNotificationCenter, NSNotificationName, NSNumber, NSString,
+};
+use std::{
+    ffi::c_void,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tauri::Manager;
 
 pub fn configure(mut context: tauri::Context<tauri::Wry>) -> tauri::Context<tauri::Wry> {
@@ -34,12 +50,21 @@ const COMPANION_WINDOW_LEVEL: NSWindowLevel = NSStatusWindowLevel;
 
 /// Where the companion goes on every Space, including over other apps'
 /// full-screen windows: joining all Spaces, as an auxiliary to full-screen
-/// windows, and out of the Cmd-` window cycle. It is an ordinary window
-/// that cannot take focus (`focusable: false`), ordered front with
-/// `orderFrontRegardless` so showing it never activates TalkQTE or steals focus.
+/// windows, and out of the Cmd-` window cycle. Tauri builds the companion as a
+/// non-focusable `NSWindow` (`focusable: false`), not an `NSPanel`, so
+/// `NSWindowStyleMask::NonactivatingPanel` is not valid on it and mutating
+/// `styleMask` would rebuild the frame hierarchy. Instead we set `canHide = false`
+/// and `hidesOnDeactivate = false`, re-order front with `orderFrontRegardless`,
+/// and listen for Space/app-activation changes so showing or re-asserting it
+/// never activates TalkQTE or steals focus.
 const ON_EVERY_SPACE: NSWindowCollectionBehavior = NSWindowCollectionBehavior::CanJoinAllSpaces
     .union(NSWindowCollectionBehavior::FullScreenAuxiliary)
     .union(NSWindowCollectionBehavior::IgnoresCycle);
+
+/// Delay after a Space or app-activation notification before re-asserting
+/// front-of-level order once macOS's ~350-500 ms full-screen Space animation
+/// has settled.
+const FULLSCREEN_SETTLE_MS: u64 = 450;
 
 /// Logical top-left Quartz rectangle `(x, y, width, height)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,6 +102,151 @@ fn apply_floating_attributes(native: &NSWindow) {
     if native.hidesOnDeactivate() {
         native.setHidesOnDeactivate(false);
     }
+    if native.canHide() {
+        native.setCanHide(false);
+    }
+}
+
+fn should_reorder_companion(is_visible: bool) -> bool {
+    is_visible
+}
+
+#[derive(Default)]
+struct ReorderGuard {
+    generation: AtomicU64,
+}
+
+impl ReorderGuard {
+    fn bump(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn is_current(&self, expected: u64) -> bool {
+        self.generation.load(Ordering::Acquire) == expected
+    }
+}
+
+struct WorkspaceObserver {
+    center: Retained<NSNotificationCenter>,
+    token: Retained<AnyObject>,
+}
+
+// SAFETY: `NSNotificationCenter` is thread-safe for observer removal, and
+// `token` is an opaque AppKit observer handle used only inside `Drop`.
+unsafe impl Send for WorkspaceObserver {}
+unsafe impl Sync for WorkspaceObserver {}
+
+impl Drop for WorkspaceObserver {
+    fn drop(&mut self) {
+        // SAFETY: `token` was returned by `addObserverForName:object:queue:usingBlock:`
+        // on `center` and has not yet been removed.
+        unsafe {
+            self.center.removeObserver(&self.token);
+        }
+    }
+}
+
+struct WorkspaceObservers {
+    _observers: Vec<WorkspaceObserver>,
+}
+
+fn reorder_if_visible(handle: &tauri::AppHandle) -> bool {
+    if MainThreadMarker::new().is_none() {
+        return false;
+    }
+    let Some(window) = handle.get_webview_window("cue") else {
+        return false;
+    };
+    let Ok(raw) = window.ns_window() else {
+        return false;
+    };
+    // SAFETY: Tauri owns this NSWindow, and `MainThreadMarker` above guarantees
+    // this runs on the main thread.
+    let native = unsafe { &*raw.cast::<NSWindow>() };
+    if !should_reorder_companion(native.isVisible()) {
+        return false;
+    }
+    apply_floating_attributes(native);
+    native.orderFrontRegardless();
+    true
+}
+
+fn reorder_on_main(handle: &tauri::AppHandle, guard: &Arc<ReorderGuard>, schedule_settle: bool) {
+    let immediate = handle.clone();
+    let guard_main = Arc::clone(guard);
+    let _ = handle.run_on_main_thread(move || {
+        if !reorder_if_visible(&immediate) || !schedule_settle {
+            return;
+        }
+        let generation = guard_main.bump();
+        let settled = immediate.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(FULLSCREEN_SETTLE_MS));
+            if !guard_main.is_current(generation) {
+                return;
+            }
+            let target = settled.clone();
+            let _ = settled.run_on_main_thread(move || {
+                if guard_main.is_current(generation) {
+                    let _ = reorder_if_visible(&target);
+                }
+            });
+        });
+    });
+}
+
+fn observe_workspace_notification(
+    center: Retained<NSNotificationCenter>,
+    name: &'static NSNotificationName,
+    app: &tauri::AppHandle,
+    guard: &Arc<ReorderGuard>,
+) -> Option<WorkspaceObserver> {
+    let handle = app.clone();
+    let guard = Arc::clone(guard);
+    let block = RcBlock::new(move |_notification: *mut AnyObject| {
+        reorder_on_main(&handle, &guard, true);
+    });
+    // SAFETY: `center` is NSWorkspace's notification center, `name` is a static
+    // NSWorkspace notification name, and `block` is copied/retained by AppKit
+    // until `removeObserver:` runs in `WorkspaceObserver::drop`.
+    let token: Option<Retained<AnyObject>> = unsafe {
+        msg_send![
+            &*center,
+            addObserverForName: name,
+            object: std::ptr::null::<AnyObject>(),
+            queue: std::ptr::null::<AnyObject>(),
+            usingBlock: &*block
+        ]
+    };
+    token.map(|token| WorkspaceObserver { center, token })
+}
+
+fn install_workspace_observers(app: &tauri::AppHandle) {
+    if app.try_state::<WorkspaceObservers>().is_some() {
+        return;
+    }
+    let guard = Arc::new(ReorderGuard::default());
+    let observers = autoreleasepool(|_| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let center = workspace.notificationCenter();
+        // SAFETY: Both AppKit notification name statics are immutable static
+        // references exported by AppKit for the lifetime of the process.
+        let names = unsafe {
+            [
+                NSWorkspaceActiveSpaceDidChangeNotification,
+                NSWorkspaceDidActivateApplicationNotification,
+            ]
+        };
+        names
+            .into_iter()
+            .filter_map(|name| observe_workspace_notification(center.clone(), name, app, &guard))
+            .collect::<Vec<_>>()
+    });
+    if !observers.is_empty() {
+        let _ = app.manage(WorkspaceObservers {
+            _observers: observers,
+        });
+    }
 }
 
 pub fn hide_controls(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -100,6 +270,7 @@ pub fn hide_controls(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     // A cue is for the conversation the person is in, whichever Space or
     // full-screen app they are working in.
     apply_floating_attributes(native);
+    install_workspace_observers(app.handle());
     Ok(())
 }
 
@@ -337,5 +508,21 @@ mod tests {
         assert!(is_self_bundle("app.talkqte.desktop"));
         assert!(!is_self_bundle("com.google.Chrome"));
         assert!(!is_self_bundle("us.zoom.xos"));
+    }
+
+    #[test]
+    fn workspace_reorder_runs_only_when_the_companion_is_visible() {
+        assert!(should_reorder_companion(true));
+        assert!(!should_reorder_companion(false));
+    }
+
+    #[test]
+    fn reorder_guard_coalesces_rapid_workspace_notifications() {
+        let guard = ReorderGuard::default();
+        let first = guard.bump();
+        assert!(guard.is_current(first));
+        let second = guard.bump();
+        assert!(!guard.is_current(first));
+        assert!(guard.is_current(second));
     }
 }
