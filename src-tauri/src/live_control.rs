@@ -727,6 +727,63 @@ mod tests {
     }
 
     #[test]
+    fn new_and_resumed_sessions_show_the_dock_and_unpause_cues_but_hide_stays_local() {
+        let mut runtime = Runtime::default();
+        runtime.engine.set_overlay(false);
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        drop(ticket);
+        assert!(runtime.engine.state.overlay_enabled);
+        assert!(!runtime.engine.state.cues_paused);
+        assert!(!runtime.engine.has_processing_permission());
+
+        runtime.engine.set_live_cues_paused(true).unwrap();
+        runtime.engine.set_overlay(false);
+        runtime.engine.advance(1_000);
+        assert!(!runtime.engine.state.overlay_enabled);
+        assert!(runtime.engine.state.cues_paused);
+        assert!(
+            runtime.engine.start().is_err(),
+            "running Start cannot undo Hide"
+        );
+        assert!(!runtime.engine.state.overlay_enabled);
+        runtime.engine.set_overlay(true);
+        assert!(runtime.engine.state.cues_paused, "Show is not Resume cues");
+        runtime.engine.set_overlay(false);
+        runtime.engine.state.transcript.push(engine::Segment {
+            end_ms: None,
+            id: "fictional-line".into(),
+            at_ms: 1_000,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: "The fictional gate needs a latch.".into(),
+        });
+        runtime.engine.end();
+        assert!(!runtime.engine.state.overlay_enabled);
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(ResumeRequest::default()));
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert!(runtime.engine.state.overlay_enabled);
+        assert!(!runtime.engine.state.cues_paused);
+        assert!(!runtime.engine.has_processing_permission());
+        assert_eq!(
+            runtime
+                .engine
+                .meeting_so_far(false)
+                .unwrap()
+                .transcript
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn a_resumed_start_continues_the_ended_meeting_or_refuses_to_start() {
         let mut runtime = Runtime::default();
         // Nothing has ended: a resume start installs nothing.
