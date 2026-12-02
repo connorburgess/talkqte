@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { desktop } from './bridge';
@@ -31,11 +31,23 @@ export function microphoneLabel(state: MicrophoneSnapshot | null) {
 
 export function useMicrophone() {
   const [state, setState] = useState<MicrophoneSnapshot | null>(null);
+  const [defaultDeviceName, setDefaultDeviceName] = useState<string | null>(
+    null,
+  );
   const [error, setError] = useState('');
   const [pendingCommand, setPendingCommand] = useState<
     'start_microphone' | 'stop_microphone' | null
   >(null);
   const pending = useRef(false);
+  const refreshDefaultDevice = useCallback(async () => {
+    if (!desktop) return;
+    try {
+      const name = await invoke<string | null>('default_input_device_name');
+      setDefaultDeviceName(name ?? null);
+    } catch {
+      setDefaultDeviceName(null);
+    }
+  }, []);
   useEffect(() => {
     if (!desktop) return;
     let disposed = false;
@@ -91,6 +103,8 @@ export function useMicrophone() {
   }
   return {
     state,
+    defaultDeviceName,
+    refreshDefaultDevice,
     error,
     busy: pendingCommand !== null,
     stopPending: pendingCommand === 'stop_microphone',

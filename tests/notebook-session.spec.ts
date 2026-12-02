@@ -52,9 +52,9 @@ test('before a session, the notebook never says nothing is captured while the mi
   page,
 }) => {
   await standIn(page, '/?live');
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(session(page)).not.toContainText('Nothing is captured');
+  await expect(session(page)).not.toContainText('Audio & headphones tip');
   await page.evaluate(() =>
     window.microphoneTest.send({
       status: 'listening',
@@ -79,10 +79,9 @@ test('before a session, the notebook never says nothing is captured while the mi
   await expect(
     page.getByRole('region', { name: 'Microphone', exact: true }),
   ).toHaveCount(0);
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
   await expect(session(page)).not.toContainText('microphone check above is on');
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Settings sections' })
@@ -109,9 +108,8 @@ test('before a session, the notebook never says nothing is captured while the mi
       message: null,
     }),
   );
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await page.evaluate(() =>
     window.captureTest.send({
       source: {
@@ -139,9 +137,8 @@ test('a session runs from Start to Stop, and what remains afterwards is stated',
   await page
     .getByRole('textbox', { name: 'Meeting notes' })
     .fill('Fictional note: ask about the welcome guide.');
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await session(page)
     .getByRole('button', { name: 'Start live session' })
     .click();
@@ -175,7 +172,13 @@ test('a session runs from Start to Stop, and what remains afterwards is stated',
   await expect(title(page)).toHaveText('Live session ended');
   await expect(page.locator('.session-clock')).toHaveCount(0);
   await expect(session(page)).not.toContainText('Length ');
-  await expect(session(page)).toContainText(
+  await expect(session(page).locator('.session-badge.is-saved')).toHaveText(
+    'Saved',
+  );
+  await expect(
+    session(page).getByRole('button', { name: 'Open in Meetings' }),
+  ).toBeVisible();
+  await expect(session(page)).not.toContainText(
     'Notes stay here until you start another session or quit.',
   );
   await expect(page.getByRole('heading', { name: firstCue })).toHaveCount(0);
@@ -564,9 +567,7 @@ test('a live session ending with no transcript lines and empty notes returns cle
   await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await page.evaluate(() => window.captureTest.finishStop());
   await expect(title(page)).toHaveText('Ready for a meeting');
-  await expect(session(page)).toContainText(
-    'Nothing is captured until you start a live session.',
-  );
+  await expect(session(page)).not.toContainText('Nothing is captured');
   await expect(page.locator('.session-clock')).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: 'Cue processing', exact: true }),
@@ -596,4 +597,199 @@ test('a live session ending with no transcript lines and empty notes returns cle
   await expect(
     page.getByRole('region', { name: 'Cue processing', exact: true }),
   ).toBeHidden();
+});
+
+test('clicking Notebook (sidebar or breadcrumb) from a saved ended session returns cleanly to Notebook Home', async ({
+  page,
+}) => {
+  await standIn(page, '/?live-from-keys');
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: [],
+      cue: null,
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 300_000,
+      meetingTitle: 'Fictional trail maintenance',
+      notes: 'Fictional note: order gravel for the south path.',
+      transcript: [
+        {
+          id: 't1-0-0',
+          atMs: 5_000,
+          speaker: 'You',
+          text: 'Let us confirm the fictional gravel delivery.',
+        },
+      ],
+      sources: {
+        microphone: true,
+        application: 'System audio',
+        echoDropped: 3,
+      },
+      cue: null,
+      meetingNotes: 'none',
+    });
+  });
+
+  await expect(title(page)).toHaveText('Live session ended');
+  await expect(page.locator('.keep-history.is-kept')).toHaveCount(0);
+  await expect(session(page).locator('.session-badge.is-saved')).toHaveText(
+    'Saved',
+  );
+  await expect(session(page)).toContainText(
+    '3 likely echo lines hidden from cues — review in Transcript.',
+  );
+  await expect(
+    page.getByRole('region', { name: 'Meeting notes' }),
+  ).toContainText(
+    'Generate a cited summary, decisions, action items, and open questions.',
+  );
+
+  // Clicking Notebook in the left sidebar returns immediately to Ready Home
+  // while keeping the saved meeting in Meetings.
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .click();
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(page.locator('.breadcrumb')).toHaveText('Notebook');
+  await expect(
+    page.getByRole('region', { name: 'Apple Calendar agenda' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('textbox', { name: 'Meeting notes' }),
+  ).toHaveValue('');
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings())).map(
+      (m) => m.title,
+    ),
+  ).toEqual(['Fictional trail maintenance']);
+
+  // Breadcrumb "Notebook" segment on an ended session also returns to Ready Home.
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: [],
+      cue: null,
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 120_000,
+      meetingTitle: 'Fictional shed inventory',
+      transcript: [
+        {
+          id: 't2-0-0',
+          atMs: 2_000,
+          speaker: 'You',
+          text: 'Two watering cans need new spouts.',
+        },
+      ],
+      cue: null,
+    });
+  });
+  await expect(title(page)).toHaveText('Live session ended');
+  await page
+    .locator('.breadcrumb')
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .click();
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(page.locator('.breadcrumb')).toHaveText('Notebook');
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
+});
+
+test('returning to Notebook Home asks first when an ended session is unsaved or edited after save', async ({
+  page,
+}) => {
+  await standIn(page, '/?live-from-keys');
+  await page.evaluate(() => window.historyTest.setAfterSessionKeep('ask'));
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: [],
+      cue: null,
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 180_000,
+      notes: 'Unsaved fictional note.',
+      transcript: [
+        {
+          id: 't1-0-0',
+          atMs: 4_000,
+          speaker: 'You',
+          text: 'Fictional unkept transcript line.',
+        },
+      ],
+      cue: null,
+    });
+  });
+  await expect(session(page).locator('.session-badge')).toHaveText('In memory');
+
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .click();
+  const confirm = page.locator('#return-home-confirm');
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await confirm.getByRole('button', { name: 'Stay' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(title(page)).toHaveText('Live session ended');
+
+  await page
+    .locator('.breadcrumb')
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .click();
+  await confirm.getByRole('button', { name: 'Discard & return home' }).click();
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+
+  // Edited notes after auto-save offer Save & return home cleanly.
+  await page.evaluate(() => window.historyTest.setAfterSessionKeep('auto'));
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: [],
+      cue: null,
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 180_000,
+      meetingTitle: 'Fictional greenhouse rota',
+      notes: 'Initial note.',
+      transcript: [
+        {
+          id: 't2-0-0',
+          atMs: 4_000,
+          speaker: 'You',
+          text: 'Fictional rota discussion.',
+        },
+      ],
+      cue: null,
+    });
+  });
+  await page
+    .getByRole('textbox', { name: 'Meeting notes' })
+    .fill('Initial note. Added action item.');
+  await expect(
+    page.getByRole('button', { name: 'Update saved meeting' }),
+  ).toBeVisible();
+
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Save & return home' }).click();
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  expect(
+    (await page.evaluate(() => window.historyTest.meetings()))[0].notes,
+  ).toBe('Initial note. Added action item.');
 });

@@ -74,17 +74,18 @@ test('after a meeting, Saved to Meetings is said once, with its name and the way
       cue: null,
     });
   });
-  const kept = page.locator('.keep-history.is-kept');
-  await expect(kept).toContainText(
-    'Saved to Meetings as “Fictional garden committee”.',
+  const sessionHeader = page.getByRole('region', { name: 'Session' });
+  await expect(page.locator('.keep-history.is-kept')).toHaveCount(0);
+  await expect(sessionHeader.locator('.session-badge')).toHaveText('Saved');
+  await expect(sessionHeader.locator('.session-ended-kept')).toHaveText(
+    '“Fictional garden committee”',
   );
-  await expect(page.locator('.session-badge')).toHaveText('Saved');
-  const notebook = page.locator('main');
-  expect((await notebook.innerText()).match(/Saved to Meetings/g)?.length).toBe(
-    1,
-  );
+  const openInMeetings = sessionHeader.getByRole('button', {
+    name: 'Open in Meetings',
+  });
+  await expect(openInMeetings).toHaveCount(1);
 
-  await kept.getByRole('button', { name: 'Open in Meetings' }).click();
+  await openInMeetings.click();
   await expect(
     page.getByRole('heading', {
       level: 1,

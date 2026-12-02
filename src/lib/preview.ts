@@ -105,6 +105,12 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
     case 'set_companion_notes_peek':
     case 'set_companion_transcript_peek':
       throw new Error('Live sessions are available in the desktop app.');
+    case 'return_to_notebook_home':
+      return {
+        notes: state.notes,
+        focus: [...state.focus],
+        sessionMode: state.sessionMode ?? 'meeting',
+      };
     case 'respond_speaker_name':
       throw new Error('That name suggestion is no longer available.');
     case 'rename_speaker': {

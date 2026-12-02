@@ -10,19 +10,42 @@ import { clockTime } from '../lib/types';
 
 type Choice = AudioTrackName | 'both';
 
+export interface AudioSeekRequest {
+  action?: 'play' | 'pause';
+  atMs: number;
+  endMs: number | null;
+  turnId: string | null;
+  request: number;
+}
+
+export interface AudioPlaybackState {
+  playing: boolean;
+  positionMs: number;
+  activeTurnId: string | null;
+}
+
+interface PlaybackRange {
+  endMs: number | null;
+  turnId: string | null;
+}
+
+const POLL_MS = 150;
+
 /** Plays a kept meeting's local audio recording, kept only on this Mac.
  * Each track streams through its own media element, so an hour is never
  * decoded whole (an hour decodes to about 690 MB of samples per track);
- * "Both" plays the two together, kept in step. `seek` asks it to play from
- * a meeting time, as clicking a transcript line's time does. */
+ * "Both" plays the two together, kept in step. `seek` asks it to play a
+ * bounded turn range or toggle pause on that turn. */
 export function MeetingAudioPlayer({
   meetingId,
   parts,
   seek,
+  onPlaybackChange,
 }: {
   meetingId: string;
   parts: AudioPart[];
-  seek: { atMs: number; request: number } | null;
+  seek: AudioSeekRequest | null;
+  onPlaybackChange?: (playback: AudioPlaybackState) => void;
 }) {
   const id = useId();
   const has = (track: AudioTrackName) =>
@@ -33,6 +56,7 @@ export function MeetingAudioPlayer({
   );
   const [playing, setPlaying] = useState(false);
   const [positionMs, setPositionMs] = useState(0);
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const elements = useRef<Record<AudioTrackName, HTMLAudioElement | null>>({
@@ -43,6 +67,9 @@ export function MeetingAudioPlayer({
   const current = useRef<{ part: number; tracks: AudioTrackName[] } | null>(
     null,
   );
+  const activeRange = useRef<PlaybackRange | null>(null);
+  const onPlaybackRef = useRef(onPlaybackChange);
+  onPlaybackRef.current = onPlaybackChange;
   const generation = useRef(0);
   const totalMs = useMemo(
     () =>
@@ -67,6 +94,7 @@ export function MeetingAudioPlayer({
     const cache = urls.current;
     return () => {
       generation.current += 1;
+      activeRange.current = null;
       for (const element of Object.values(made)) {
         element.pause();
         element.removeAttribute('src');
@@ -75,6 +103,10 @@ export function MeetingAudioPlayer({
       cache.clear();
     };
   }, [meetingId]);
+
+  useEffect(() => {
+    onPlaybackRef.current?.({ playing, positionMs, activeTurnId });
+  }, [playing, positionMs, activeTurnId]);
 
   const url = async (part: number, track: AudioTrackName, gen: number) => {
     const key = `${part}:${track}`;
@@ -95,13 +127,27 @@ export function MeetingAudioPlayer({
       .map((track) => track.track)
       .filter((track) => which === 'both' || track === which);
 
-  const stop = () => {
+  const clearRange = () => {
+    activeRange.current = null;
+    setActiveTurnId(null);
+  };
+
+  const stop = (clear = true) => {
     generation.current += 1;
     for (const element of Object.values(elements.current)) element?.pause();
+    if (clear) clearRange();
     setPlaying(false);
   };
 
-  const playAt = async (atMs: number, which: Choice = choice) => {
+  const playAt = async (
+    atMs: number,
+    which: Choice = choice,
+    range?: PlaybackRange | null,
+  ) => {
+    if (range !== undefined) {
+      activeRange.current = range;
+      setActiveTurnId(range?.turnId ?? null);
+    }
     const part =
       [...parts].reverse().find((candidate) => candidate.offsetMs <= atMs) ??
       parts[0];
@@ -127,6 +173,7 @@ export function MeetingAudioPlayer({
       if (generation.current === gen) setPlaying(true);
     } catch (e) {
       if (generation.current === gen) {
+        clearRange();
         setPlaying(false);
         setError(failure(e, 'This audio could not be played.'));
       }
@@ -136,7 +183,8 @@ export function MeetingAudioPlayer({
   };
 
   // The first playing track leads: it moves the position, keeps the other
-  // in step, and moves on to the next part at its end.
+  // in step, stops at a bounded turn's end, and moves on to the next part at
+  // part end during continuous playback.
   useEffect(() => {
     if (!playing) return;
     const timer = window.setInterval(() => {
@@ -145,7 +193,16 @@ export function MeetingAudioPlayer({
       const part = parts.find((candidate) => candidate.part === now.part);
       const [lead, ...rest] = now.tracks.map((t) => elements.current[t]!);
       if (!part || !lead) return;
-      setPositionMs(part.offsetMs + lead.currentTime * 1000);
+      const posMs = part.offsetMs + lead.currentTime * 1000;
+      const range = activeRange.current;
+      if (range?.endMs != null && posMs >= range.endMs) {
+        for (const element of Object.values(elements.current)) element?.pause();
+        setPositionMs(Math.min(range.endMs, totalMs));
+        clearRange();
+        setPlaying(false);
+        return;
+      }
+      setPositionMs(posMs);
       for (const other of rest)
         if (Math.abs(other.currentTime - lead.currentTime) > 0.1)
           other.currentTime = lead.currentTime;
@@ -153,18 +210,33 @@ export function MeetingAudioPlayer({
         const next = parts.find(
           (candidate) => candidate.offsetMs > part.offsetMs,
         );
-        if (next) void playAt(next.offsetMs);
-        else setPlaying(false);
+        if (next && (range?.endMs == null || next.offsetMs < range.endMs)) {
+          void playAt(next.offsetMs);
+        } else {
+          if (range?.endMs != null) {
+            setPositionMs(Math.min(range.endMs, totalMs));
+          }
+          clearRange();
+          setPlaying(false);
+        }
       }
-    }, 250);
+    }, POLL_MS);
     return () => window.clearInterval(timer);
     // playAt reads the latest parts and choice on each call.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, parts]);
+  }, [playing, parts, totalMs]);
 
-  // A transcript line's time asks to play from there.
+  // A transcript turn's time plays that turn or pauses it if already active.
   useEffect(() => {
-    if (seek) void playAt(seek.atMs);
+    if (!seek) return;
+    if (seek.action === 'pause') {
+      stop(true);
+      return;
+    }
+    void playAt(seek.atMs, choice, {
+      endMs: seek.endMs,
+      turnId: seek.turnId,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seek?.request]);
 
@@ -177,7 +249,7 @@ export function MeetingAudioPlayer({
         <h2 id={`${id}-heading`}>Audio</h2>
       </div>
       <p className="history-help" id={`${id}-help`}>
-        Kept only on this Mac. Click a line&apos;s time to play from there.
+        Kept only on this Mac. Click a turn&apos;s time to play that turn.
       </p>
       <div className="meeting-audio-controls">
         <button
@@ -185,7 +257,9 @@ export function MeetingAudioPlayer({
           className="secondary-button"
           aria-describedby={`${id}-help`}
           disabled={busy}
-          onClick={() => (playing ? stop() : void playAt(positionMs))}
+          onClick={() =>
+            playing ? stop(true) : void playAt(positionMs, choice, null)
+          }
         >
           {playing ? (
             <Pause size={15} aria-hidden="true" />
@@ -204,8 +278,9 @@ export function MeetingAudioPlayer({
           value={Math.min(positionMs, totalMs)}
           onChange={(event) => {
             const at = Number(event.target.value);
+            clearRange();
             setPositionMs(at);
-            if (playing) void playAt(at);
+            if (playing) void playAt(at, choice, null);
           }}
         />
         <span className="meeting-audio-time">

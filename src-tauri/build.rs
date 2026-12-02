@@ -106,6 +106,7 @@ fn main() {
             "meeting_notes_model",
             "set_meeting_notes_model",
             "microphone_snapshot",
+            "default_input_device_name",
             "start_microphone",
             "stop_microphone",
             "camera_check_snapshot",
@@ -186,6 +187,7 @@ fn main() {
             "start_live_session",
             "stop_live_session",
             "resume_live_session",
+            "return_to_notebook_home",
         ])),
     ))
     .expect("Tauri build configuration failed");

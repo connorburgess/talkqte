@@ -131,7 +131,8 @@ test('a prepared meeting’s notes go into its session and saved meeting before 
       cue: null,
     }),
   );
-  await expect(page.locator('.keep-history.is-kept')).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  await expect(page.locator('.keep-history.is-kept')).toHaveCount(0);
   // Order: the saved meeting held the notes when the preparation dropped them.
   const drops = await page.evaluate(() => window.preparedTest.drops());
   expect(drops).toHaveLength(1);
@@ -166,7 +167,7 @@ test('notes deleted during the meeting are not in the saved meeting, so the prep
       cue: null,
     }),
   );
-  await expect(page.locator('.keep-history.is-kept')).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
   expect(await savedNotes(page)).toEqual([
     'Fictional: ask about the partner review.',
   ]);
@@ -340,7 +341,10 @@ test('session type, focus, and notes persist per prepared calendar meeting and s
       cue: null,
     }),
   );
-  await expect(page.locator('.keep-history.is-kept')).toBeVisible();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  await expect(page.locator('.session-ended-kept')).toContainText(
+    'Solstice partner architecture review',
+  );
   await expect
     .poll(() => page.evaluate(() => Object.keys(window.preparedTest.entries())))
     .toHaveLength(1);

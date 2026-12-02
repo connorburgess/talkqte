@@ -1,32 +1,30 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   defaultTitle,
   failure,
   historyStatus,
   keepMeeting,
-  updateKeptSessionMeeting,
   type HistoryStatus,
 } from '../lib/meetingHistory';
 import type { Snapshot } from '../lib/types';
 import './meeting-history.css';
 
-/** After a non-empty live session has ended: shows the kept meeting status
- * (when auto-saved or manually kept), or offers to keep it when
- * `afterSessionKeep` is `"ask"`. Once kept, later notes or meeting notes can
- * be added to it. */
+/** After a non-empty live session has ended: keeps session history status in
+ * sync and offers to keep the meeting when `afterSessionKeep` is `"ask"`.
+ * Once kept, the ended session header displays the saved status inline. */
 export function KeepInHistory({
   snapshot,
   historyRevision = 0,
   onKept,
+  onJustKept,
   onStatus,
-  onOpenKept,
 }: {
   snapshot: Snapshot;
   historyRevision?: number;
   onKept?: () => void;
+  /** Called right after the user manually keeps a meeting from Ask mode. */
+  onJustKept?: () => void;
   onStatus?: (status: HistoryStatus | null) => void;
-  /** Opens the kept meeting in Meetings. */
-  onOpenKept?: (id: string) => void;
 }) {
   const id = useId();
   const ended =
@@ -45,8 +43,6 @@ export function KeepInHistory({
   const [declined, setDeclined] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const keptHeading = useRef<HTMLParagraphElement>(null);
-  const focusKept = useRef(false);
 
   // Each session starts with a fresh offer and a title from its own date.
   const session = status?.session;
@@ -84,19 +80,9 @@ export function KeepInHistory({
     };
   }, [ended, snapshot.revision, historyRevision]);
 
-  useEffect(() => {
-    if (focusKept.current && keptHeading.current) {
-      focusKept.current = false;
-      keptHeading.current.focus();
-    }
-  });
-
   if (!ended || !status || status.availability !== 'on') return null;
   const kept = status.kept;
-  if (
-    !kept &&
-    (status.afterSessionKeep === 'off' || declined === status.session)
-  )
+  if (kept || status.afterSessionKeep === 'off' || declined === status.session)
     return null;
 
   const act = async (work: () => Promise<unknown>, fallback: string) => {
@@ -108,54 +94,13 @@ export function KeepInHistory({
       setStatus(next);
       onStatus?.(next);
       onKept?.();
+      if (next.kept) onJustKept?.();
     } catch (problem) {
       setError(failure(problem, fallback));
     } finally {
       setBusy(false);
     }
   };
-
-  if (kept)
-    return (
-      <section className="keep-history is-kept" aria-labelledby={`${id}-kept`}>
-        {/* The one place the notebook says where the meeting was saved,
-            with its name and the way to it. */}
-        <div className="keep-history-row">
-          <p id={`${id}-kept`} ref={keptHeading} tabIndex={-1}>
-            Saved to Meetings as “{kept.title}”.
-          </p>
-          {onOpenKept && (
-            <button
-              type="button"
-              className="text-button keep-history-open"
-              onClick={() => onOpenKept(kept.id)}
-            >
-              Open in Meetings
-            </button>
-          )}
-        </div>
-        {kept.changed && (
-          <div className="keep-history-row">
-            <p className="keep-history-help">
-              Notes changed since this was saved.
-            </p>
-            <button
-              className="secondary-button"
-              disabled={busy}
-              onClick={() =>
-                void act(
-                  updateKeptSessionMeeting,
-                  'The saved meeting could not be updated.',
-                )
-              }
-            >
-              Update saved meeting
-            </button>
-          </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </section>
-    );
 
   return (
     <section className="keep-history" aria-labelledby={`${id}-title`}>
@@ -193,7 +138,6 @@ export function KeepInHistory({
           disabled={busy || !title.trim()}
           aria-describedby={`${id}-help`}
           onClick={() => {
-            focusKept.current = true;
             void act(
               () => keepMeeting(title, includeApplication),
               'The meeting could not be saved. Nothing was written.',

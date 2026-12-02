@@ -892,6 +892,65 @@ async fn unselect_prepared_meeting(
     Ok(copy)
 }
 
+impl Runtime {
+    /// Returns an ended session back to the default Ready state while keeping
+    /// any saved meeting intact and restoring any free working copy set aside
+    /// for a prepared meeting. Refuses while a live session is active.
+    fn reset_to_notebook_home(&mut self) -> Result<WorkingCopy, String> {
+        if self.live_session_open() || self.source_session.is_some() || self.live_source.is_some() {
+            return Err("Stop the live session before returning to Notebook home.".into());
+        }
+        if !self.engine.state.live && self.engine.state.status == engine::Status::Ready {
+            return Ok(working_copy(&self.engine));
+        }
+        self.engine.cancel_meeting_notes();
+        let mut next = carry_over(&self.engine, Engine::default());
+        if let Some(free) = self.free_copy.take() {
+            let _ = next.update_notes(free.notes);
+            let _ = next.set_focus(free.focus);
+            let _ = next.set_session_mode(free.session_mode);
+        } else {
+            next.state.notes.clear();
+            let _ = next.set_focus(Vec::new());
+            let _ = next.set_session_mode(cue_evaluator::SessionMode::Meeting);
+        }
+        next.next_session_slot();
+        self.export = None;
+        self.end_prompt = None;
+        self.call_prompt.clear_live();
+        self.ended_source_session = None;
+        self.processing_reviews.clear();
+        self.prepared = None;
+        self.pending_calendar_title = None;
+        self.engine = next;
+        Ok(working_copy(&self.engine))
+    }
+}
+
+/// Dismisses the ended-session view and returns to default Notebook Home
+/// (Ready state), preserving anything already saved in Meetings.
+#[tauri::command]
+async fn return_to_notebook_home(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<WorkingCopy, String> {
+    if window.label() != "main" {
+        return Err("Return to Notebook home from the notebook window.".into());
+    }
+    let copy = {
+        let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+        runtime.sync();
+        let copy = runtime.reset_to_notebook_home()?;
+        publish(&app, &mut runtime);
+        copy
+    };
+    recording_lifecycle::discard_ended(&app);
+    refresh_auto_prior_context(&app).await;
+    companion::refresh(&app);
+    Ok(copy)
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MeetingRef {
@@ -3208,7 +3267,9 @@ pub fn run() {
             start_live_session,
             stop_live_session,
             resume_live_session,
+            return_to_notebook_home,
             microphone::microphone_snapshot,
+            microphone::default_input_device_name,
             microphone::start_microphone,
             stop_microphone,
             camera_check_commands::camera_check_snapshot,
@@ -3830,6 +3891,85 @@ mod carry_over_tests {
         assert!(next.state.revision > before);
         let again = carry_over(&next, Engine::default());
         assert!(again.state.revision > next.state.revision);
+    }
+
+    #[test]
+    fn resetting_ended_session_returns_ready_home_preserving_settings_and_refusing_live() {
+        let mut runtime = Runtime::default();
+        runtime.engine.set_sensitivity(engine::Sensitivity::Quiet);
+        runtime.engine.set_user_name(Some("Jordan".into())).unwrap();
+
+        let ticket = runtime.begin_live_start().unwrap();
+        let (ticket, ()) = ticket.load(|| Ok(())).unwrap();
+        let session = runtime.install_live_start(&ticket).unwrap();
+        drop(ticket);
+        runtime
+            .engine
+            .update_notes("Fictional notes for ended meeting.".into())
+            .unwrap();
+        runtime
+            .engine
+            .set_focus(vec!["confirm the garden delivery window".into()])
+            .unwrap();
+        runtime.engine.advance(1_000);
+        runtime
+            .engine
+            .ingest(
+                session,
+                engine::Segment {
+                    end_ms: None,
+                    id: "l1".into(),
+                    at_ms: 1_000,
+                    speaker: "You".into(),
+                    speaker_id: None,
+                    text: "Fictional status update.".into(),
+                },
+            )
+            .unwrap();
+
+        // Active live sessions cannot be reset away accidentally.
+        assert_eq!(
+            runtime.reset_to_notebook_home().err().as_deref(),
+            Some("Stop the live session before returning to Notebook home.")
+        );
+
+        let _ = runtime.take_live_for_stop();
+        assert!(runtime.engine.finish_live_stop(session));
+        runtime.free_copy = Some(WorkingCopy {
+            notes: "Free draft before prepared meeting.".into(),
+            focus: vec!["free topic two words".into()],
+            session_mode: cue_evaluator::SessionMode::Interview,
+        });
+        let ended_revision = runtime.engine.state.revision;
+        let ended_session = runtime.engine.history_session();
+
+        let copy = runtime.reset_to_notebook_home().unwrap();
+        assert!(!runtime.engine.state.live);
+        assert_eq!(runtime.engine.state.status, engine::Status::Ready);
+        assert!(runtime.engine.state.transcript.is_empty());
+        assert!(runtime.engine.state.revision > ended_revision);
+        assert!(runtime.engine.history_session() > ended_session);
+        assert_eq!(runtime.engine.state.sensitivity, engine::Sensitivity::Quiet);
+        assert_eq!(runtime.engine.state.user_name.as_deref(), Some("Jordan"));
+        assert_eq!(copy.notes, "Free draft before prepared meeting.");
+        assert_eq!(copy.focus, vec!["free topic two words".to_string()]);
+        assert_eq!(copy.session_mode, cue_evaluator::SessionMode::Interview);
+
+        // A session without free_copy clears notes, focus, and session mode when returning home.
+        let ticket = runtime.begin_live_start().unwrap();
+        let (ticket, ()) = ticket.load(|| Ok(())).unwrap();
+        let next_session = runtime.install_live_start(&ticket).unwrap();
+        drop(ticket);
+        runtime
+            .engine
+            .update_notes("Notes inside second meeting.".into())
+            .unwrap();
+        let _ = runtime.take_live_for_stop();
+        assert!(runtime.engine.finish_live_stop(next_session));
+        let clean = runtime.reset_to_notebook_home().unwrap();
+        assert_eq!(clean.notes, "");
+        assert!(clean.focus.is_empty());
+        assert_eq!(clean.session_mode, cue_evaluator::SessionMode::Meeting);
     }
 }
 
