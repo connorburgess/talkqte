@@ -22,6 +22,7 @@ import type {
   Commands,
   DockPreparedNotes,
   LiveStatus,
+  SessionMode,
   Snapshot,
 } from '../../src/lib/types';
 import type {
@@ -751,7 +752,9 @@ mockIPC(
       command === 'unselect_prepared_meeting'
     ) {
       const copy = preparedFixture.handle(command, args) as {
+        notes: string;
         focus: string[];
+        sessionMode: SessionMode;
       };
       // Like the native commands: prior context is ranked again, by the
       // selected meeting's title.
@@ -764,6 +767,13 @@ mockIPC(
           ...(await preview.contextItemsNow()),
           ...historyFixture.selectedContextItems(),
         ]);
+      if (session && session.revision >= 1_000) {
+        await publish({
+          notes: copy.notes,
+          focus: copy.focus,
+          sessionMode: copy.sessionMode,
+        });
+      }
       return copy;
     }
     switch (command) {
@@ -1047,6 +1057,10 @@ mockIPC(
         if (session.status === 'running' || session.status === 'paused')
           throw new Error('Stop the session before changing its mode.');
         const mode = (args as Commands['set_session_mode']).mode;
+        preparedFixture.sessionModeChanged(
+          mode,
+          !!(session && session.revision >= 1_000 && session.live),
+        );
         preview.command('set_session_mode', { mode });
         if (session.revision >= 1_000) await publish({ sessionMode: mode });
         return;

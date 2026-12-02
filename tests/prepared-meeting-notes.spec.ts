@@ -226,7 +226,7 @@ test('earlier saved meetings with the same title are offered for review in Prior
   await row(page, NORTHWIND).click();
   const panel = page.getByRole('group', { name: `Preparing ${NORTHWIND}` });
   await expect(panel).toContainText(
-    'Notes and focus you write now are kept for this meeting on this Mac.',
+    'Notes, focus, and session type you set now are kept for this meeting on this Mac.',
   );
   await expect(panel).toContainText(
     'An earlier meeting like this is in Prior context.',
@@ -235,4 +235,113 @@ test('earlier saved meetings with the same title are offered for review in Prior
   await expect(
     page.locator('section.context-panel details.context-disclosure'),
   ).toHaveAttribute('open', '');
+});
+
+test('session type, focus, and notes persist per prepared calendar meeting and switch cleanly', async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator('.focus-disclosure > summary').click();
+  const mode = page.getByRole('combobox', { name: 'Session type' });
+  const focusField = page.getByLabel('Focus · optional', { exact: true });
+
+  // Before selecting a calendar meeting, copy explains choices last until quit.
+  await expect(page.locator('#session-mode-help')).toContainText(
+    'Session type stays selected until you quit.',
+  );
+  await expect(page.locator('#meeting-focus-help')).toContainText(
+    'word-matched for this session until you quit.',
+  );
+
+  // Set scratch working copy before preparing any meeting.
+  await notes(page).fill('Fictional scratch note.');
+  await focusField.fill('Fictional scratch focus topic');
+  await focusField.blur();
+  await mode.selectOption('interview');
+  await expect(mode).toHaveValue('interview');
+
+  // Selecting NORTHWIND restores its defaults and shows per-meeting helper copy.
+  await row(page, NORTHWIND).click();
+  await expect(mode).toHaveValue('meeting');
+  await expect(notes(page)).toHaveValue('');
+  await expect(focusField).toHaveValue('');
+  await expect(page.locator('#session-mode-help')).toContainText(
+    'Kept for this meeting on this Mac.',
+  );
+  await expect(page.locator('#meeting-focus-help')).toContainText(
+    'word-matched and kept for this meeting on this Mac.',
+  );
+  await expect(row(page, NORTHWIND)).not.toContainText('Prepared');
+
+  // Set Interview, Focus, and Notes for NORTHWIND.
+  await mode.selectOption('interview');
+  await focusField.fill('Northwind checklist owner');
+  await focusField.blur();
+  await notes(page).fill('Fictional Northwind note.');
+  await expect(
+    row(page, NORTHWIND).locator('.calendar-prepared-tag'),
+  ).toHaveAttribute(
+    'title',
+    'Notes, focus, and session type saved for this meeting',
+  );
+
+  // Switch to SOLSTICE and set ONLY Session type -> Interview.
+  await row(page, SOLSTICE).click();
+  await expect(mode).toHaveValue('meeting');
+  await expect(notes(page)).toHaveValue('');
+  await expect(focusField).toHaveValue('');
+  await mode.selectOption('interview');
+  await expect(
+    row(page, SOLSTICE).locator('.calendar-prepared-tag'),
+  ).toHaveAttribute('title', 'Session type saved for this meeting');
+
+  // Switch back to NORTHWIND: all three prepared fields restore cleanly.
+  await row(page, NORTHWIND).click();
+  await expect(mode).toHaveValue('interview');
+  await expect(focusField).toHaveValue('Northwind checklist owner');
+  await expect(notes(page)).toHaveValue('Fictional Northwind note.');
+
+  // Unselect restores the original scratch working copy and "until you quit" copy.
+  await page
+    .getByRole('group', { name: `Preparing ${NORTHWIND}` })
+    .getByRole('button', { name: 'Unselect' })
+    .click();
+  await expect(mode).toHaveValue('interview');
+  await expect(notes(page)).toHaveValue('Fictional scratch note.');
+  await expect(focusField).toHaveValue('Fictional scratch focus topic');
+  await expect(page.locator('#session-mode-help')).toContainText(
+    'Session type stays selected until you quit.',
+  );
+
+  // Switching SOLSTICE back to Meeting removes its empty entry & Prepared badge.
+  await row(page, SOLSTICE).click();
+  await expect(mode).toHaveValue('interview');
+  await mode.selectOption('meeting');
+  await expect(row(page, SOLSTICE)).not.toContainText('Prepared');
+
+  // Setting SOLSTICE to Interview, starting, and saving to Meetings clears its prepared mode.
+  await mode.selectOption('interview');
+  await expect(row(page, SOLSTICE)).toContainText('Prepared');
+  await page
+    .getByRole('group', { name: `Preparing ${SOLSTICE}` })
+    .getByRole('button', { name: 'Start live session' })
+    .click();
+  await page.evaluate(() =>
+    window.liveTest.publish({ live: true, status: 'running', cue: null }),
+  );
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 600_000,
+      meetingTitle: 'Solstice partner architecture review',
+      transcript: [
+        { id: 't1-0-0', atMs: 5_000, speaker: 'You', text: 'Fictional line.' },
+      ],
+      cue: null,
+    }),
+  );
+  await expect(page.locator('.keep-history.is-kept')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => Object.keys(window.preparedTest.entries())))
+    .toHaveLength(1);
 });
