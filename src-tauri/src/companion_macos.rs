@@ -8,8 +8,9 @@ use objc2::{
     MainThreadMarker,
 };
 use objc2_app_kit::{
-    NSStatusWindowLevel, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowLevel,
-    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSModalPanelWindowLevel, NSRunningApplication, NSWindow, NSWindowButton,
+    NSWindowCollectionBehavior, NSWindowLevel, NSWorkspace,
+    NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceApplicationKey,
     NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -43,10 +44,14 @@ pub fn configure(mut context: tauri::Context<tauri::Wry>) -> tauri::Context<taur
     context
 }
 
-/// Float at status level so the companion stays above normal, floating, and
-/// picture-in-picture browser/meeting windows across Spaces and full-screen
-/// apps without obscuring pop-up menus.
-const COMPANION_WINDOW_LEVEL: NSWindowLevel = NSStatusWindowLevel;
+/// Float at modal-panel level (8) so the companion stays above normal and
+/// full-screen Space windows (0, e.g. Teams, Zoom, and browsers) and floating
+/// / picture-in-picture windows (3), while staying below the Dock (20), menu
+/// bar (24), status bar (25), pop-up menus (101), and macOS's floating
+/// screenshot preview thumbnail (`com.apple.screencaptureui`).
+const COMPANION_WINDOW_LEVEL: NSWindowLevel = NSModalPanelWindowLevel;
+
+const SCREENSHOT_UI_BUNDLE: &str = "com.apple.screencaptureui";
 
 /// Where the companion goes on every Space, including over other apps'
 /// full-screen windows: joining all Spaces, as an auxiliary to full-screen
@@ -111,6 +116,39 @@ fn should_reorder_companion(is_visible: bool) -> bool {
     is_visible
 }
 
+fn should_reorder_for_activated_bundle(bundle_id: Option<&str>) -> bool {
+    bundle_id != Some(SCREENSHOT_UI_BUNDLE)
+}
+
+fn frontmost_is_screenshot_ui() -> bool {
+    autoreleasepool(|_| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let bundle_id = workspace
+            .frontmostApplication()
+            .and_then(|app| app.bundleIdentifier())
+            .map(|id| id.to_string());
+        !should_reorder_for_activated_bundle(bundle_id.as_deref())
+    })
+}
+
+fn activated_bundle_id(notification: *mut AnyObject) -> Option<String> {
+    if notification.is_null() {
+        return None;
+    }
+    // SAFETY: AppKit passes a valid `NSNotification` pointer to the
+    // `NSWorkspace` observer block; `userInfo` returns an `NSDictionary` or
+    // nil, and `NSWorkspaceApplicationKey` maps to an `NSRunningApplication`.
+    unsafe {
+        let notif = &*notification;
+        let info: Option<Retained<NSDictionary<NSString, AnyObject>>> = msg_send![notif, userInfo];
+        let app = info?
+            .objectForKey(NSWorkspaceApplicationKey)?
+            .downcast::<NSRunningApplication>()
+            .ok()?;
+        Some(app.bundleIdentifier()?.to_string())
+    }
+}
+
 #[derive(Default)]
 struct ReorderGuard {
     generation: AtomicU64,
@@ -163,7 +201,7 @@ fn reorder_if_visible(handle: &tauri::AppHandle) -> bool {
     // SAFETY: Tauri owns this NSWindow, and `MainThreadMarker` above guarantees
     // this runs on the main thread.
     let native = unsafe { &*raw.cast::<NSWindow>() };
-    if !should_reorder_companion(native.isVisible()) {
+    if !should_reorder_companion(native.isVisible()) || frontmost_is_screenshot_ui() {
         return false;
     }
     apply_floating_attributes(native);
@@ -200,10 +238,18 @@ fn observe_workspace_notification(
     name: &'static NSNotificationName,
     app: &tauri::AppHandle,
     guard: &Arc<ReorderGuard>,
+    check_activated_bundle: bool,
 ) -> Option<WorkspaceObserver> {
     let handle = app.clone();
     let guard = Arc::clone(guard);
-    let block = RcBlock::new(move |_notification: *mut AnyObject| {
+    let block = RcBlock::new(move |notification: *mut AnyObject| {
+        if check_activated_bundle {
+            let activated = activated_bundle_id(notification);
+            if !should_reorder_for_activated_bundle(activated.as_deref()) {
+                let _ = guard.bump();
+                return;
+            }
+        }
         reorder_on_main(&handle, &guard, true);
     });
     // SAFETY: `center` is NSWorkspace's notification center, `name` is a static
@@ -231,15 +277,17 @@ fn install_workspace_observers(app: &tauri::AppHandle) {
         let center = workspace.notificationCenter();
         // SAFETY: Both AppKit notification name statics are immutable static
         // references exported by AppKit for the lifetime of the process.
-        let names = unsafe {
+        let subscriptions = unsafe {
             [
-                NSWorkspaceActiveSpaceDidChangeNotification,
-                NSWorkspaceDidActivateApplicationNotification,
+                (NSWorkspaceActiveSpaceDidChangeNotification, false),
+                (NSWorkspaceDidActivateApplicationNotification, true),
             ]
         };
-        names
+        subscriptions
             .into_iter()
-            .filter_map(|name| observe_workspace_notification(center.clone(), name, app, &guard))
+            .filter_map(|(name, check_activated)| {
+                observe_workspace_notification(center.clone(), name, app, &guard, check_activated)
+            })
             .collect::<Vec<_>>()
     });
     if !observers.is_empty() {
@@ -460,7 +508,10 @@ fn appkit_rect(frame: (i32, i32, u32, u32), scale: f64, primary_height: f64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_app_kit::{NSFloatingWindowLevel, NSMainMenuWindowLevel, NSPopUpMenuWindowLevel};
+    use objc2_app_kit::{
+        NSFloatingWindowLevel, NSMainMenuWindowLevel, NSModalPanelWindowLevel, NSNormalWindowLevel,
+        NSPopUpMenuWindowLevel, NSStatusWindowLevel,
+    };
 
     #[test]
     fn a_top_left_frame_becomes_the_same_place_in_appkit_points() {
@@ -494,11 +545,28 @@ mod tests {
     }
 
     #[test]
-    fn the_companion_floats_at_status_level_above_browser_windows_and_below_menus() {
-        assert_eq!(COMPANION_WINDOW_LEVEL, NSStatusWindowLevel);
+    fn the_companion_floats_at_modal_panel_level_above_browser_windows_and_below_menus() {
+        assert_eq!(COMPANION_WINDOW_LEVEL, NSModalPanelWindowLevel);
+        assert!(COMPANION_WINDOW_LEVEL > NSNormalWindowLevel);
         assert!(COMPANION_WINDOW_LEVEL > NSFloatingWindowLevel);
-        assert!(COMPANION_WINDOW_LEVEL > NSMainMenuWindowLevel);
+        assert!(COMPANION_WINDOW_LEVEL < NSMainMenuWindowLevel);
+        assert!(COMPANION_WINDOW_LEVEL < NSStatusWindowLevel);
         assert!(COMPANION_WINDOW_LEVEL < NSPopUpMenuWindowLevel);
+    }
+
+    #[test]
+    fn workspace_reorder_skips_macos_screenshot_ui_activation() {
+        assert!(!should_reorder_for_activated_bundle(Some(
+            "com.apple.screencaptureui"
+        )));
+        assert!(should_reorder_for_activated_bundle(Some(
+            "com.microsoft.teams2"
+        )));
+        assert!(should_reorder_for_activated_bundle(Some("us.zoom.xos")));
+        assert!(should_reorder_for_activated_bundle(Some(
+            "com.google.Chrome"
+        )));
+        assert!(should_reorder_for_activated_bundle(None));
     }
 
     #[test]
