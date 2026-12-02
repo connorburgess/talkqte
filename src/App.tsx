@@ -1815,6 +1815,7 @@ function Notebook() {
   const [endedUpdateBusy, setEndedUpdateBusy] = useState(false);
   const [endedUpdateError, setEndedUpdateError] = useState('');
   const returnHomeStayButton = useRef<HTMLButtonElement>(null);
+  const returnHomeTrigger = useRef<HTMLElement | null>(null);
   const keptStatusRef = useRef<HTMLSpanElement>(null);
   const focusJustKept = useRef(false);
   useEffect(() => {
@@ -2802,7 +2803,12 @@ function Notebook() {
       setEndedUpdateBusy(false);
     }
   };
-  const handleNotebookNav = () => {
+  const cancelReturnHome = () => {
+    setConfirmReturnHome(false);
+    const trigger = returnHomeTrigger.current;
+    (trigger?.isConnected ? trigger : notebookNav.current)?.focus();
+  };
+  const handleNotebookNav = (trigger: HTMLElement) => {
     if (view !== 'notebook') {
       setView('notebook');
       return;
@@ -2817,8 +2823,8 @@ function Notebook() {
     if (savedCleanly) {
       void executeReturnToNotebookHome(false);
     } else {
+      returnHomeTrigger.current = trigger;
       setConfirmReturnHome(true);
-      setTimeout(() => returnHomeStayButton.current?.focus(), 0);
     }
   };
   const hasExportableContent =
@@ -2848,7 +2854,7 @@ function Notebook() {
             href="#notebook"
             onClick={(e) => {
               e.preventDefault();
-              handleNotebookNav();
+              handleNotebookNav(e.currentTarget);
             }}
           >
             <img src="/mark.svg" alt="" />
@@ -2859,7 +2865,7 @@ function Notebook() {
               ref={notebookNav}
               className={view === 'notebook' ? 'nav-item selected' : 'nav-item'}
               aria-current={view === 'notebook' ? 'page' : undefined}
-              onClick={handleNotebookNav}
+              onClick={(event) => handleNotebookNav(event.currentTarget)}
             >
               <BookOpen size={19} />
               Notebook
@@ -2921,7 +2927,7 @@ function Notebook() {
               <button
                 type="button"
                 className="breadcrumb-link"
-                onClick={handleNotebookNav}
+                onClick={(event) => handleNotebookNav(event.currentTarget)}
               >
                 Notebook
               </button>
@@ -3540,7 +3546,7 @@ function Notebook() {
                         onKeyDown={(event) => {
                           if (event.key === 'Escape') {
                             event.stopPropagation();
-                            setConfirmReturnHome(false);
+                            cancelReturnHome();
                           }
                         }}
                       >
@@ -3570,7 +3576,7 @@ function Notebook() {
                             type="button"
                             className="secondary-button"
                             disabled={returningHome}
-                            onClick={() => setConfirmReturnHome(false)}
+                            onClick={cancelReturnHome}
                           >
                             Stay
                           </button>
