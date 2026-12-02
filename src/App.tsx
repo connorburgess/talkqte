@@ -2461,6 +2461,20 @@ function Notebook() {
   const simulated = !!state?.simulated && state.status === 'running';
   const isActive = live || simulated || preparing || finishing;
   const isEnded = sessionLive && !live && !preparing && !finishing;
+  // Use only the current snapshot: Rust retains the reason through Stop and
+  // clears recording state when the next session replaces this one.
+  const recordingWarning = state?.recording?.stopped ? (
+    <p className="live-header-notice-line" role="status">
+      Audio recording stopped: {state.recording.stopped}{' '}
+      {finishing
+        ? 'The session is ending.'
+        : state.status === 'ended'
+          ? 'The session has ended.'
+          : live && !state.transcription?.stopped
+            ? 'The transcript continues.'
+            : ''}
+    </p>
+  ) : null;
   useEffect(() => {
     if (!isEnded) {
       setConfirmReturnHome(false);
@@ -3176,12 +3190,7 @@ function Notebook() {
                             {transcriptionDropText(state.transcription)}
                           </p>
                         )}
-                        {state.recording?.stopped && (
-                          <p className="live-header-notice-line" role="status">
-                            Audio recording stopped: {state.recording.stopped}{' '}
-                            The transcript continues.
-                          </p>
-                        )}
+                        {recordingWarning}
                         {transcriptionLowText(state.transcription) && (
                           <p className="live-header-notice-line">
                             {transcriptionLowText(state.transcription)}
@@ -3440,6 +3449,7 @@ function Notebook() {
                         return statusLine ? <p>{statusLine}</p> : null;
                       })()
                     )}
+                    {state.live && state.status === 'ended' && recordingWarning}
                     {notMacos(platform) && isReady && (
                       <p className="session-hint">
                         On {platformName(platform)}, live sessions hear your
