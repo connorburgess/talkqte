@@ -451,7 +451,7 @@ export function MeetingAsk({
                 <div>
                   <dt>Allowance</dt>
                   <dd>
-                    20 sends and $1 cumulative worst-case estimate.{' '}
+                    20 sends and $5 cumulative worst-case estimate.{' '}
                     {savedMeeting
                       ? 'Spans all saved meetings until the app restarts.'
                       : 'Resets only with a new session.'}
@@ -459,7 +459,7 @@ export function MeetingAsk({
                 </div>
               </dl>
               <p>
-                The complete serialized request must fit 128 KiB and its cost
+                The complete serialized request must fit 512 KiB and its cost
                 limit. Missing or incorrect transcription is not recovered.
                 Prior model answers help interpret follow-ups; only transcript
                 lines are evidence. No saved notes, imported context or other

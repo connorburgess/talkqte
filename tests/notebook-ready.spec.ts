@@ -141,7 +141,7 @@ test('Transcript and Ask cross-link cleanly, highlight cited lines, and Settings
   );
   await page.getByText('Transcript scope and cost').click();
   await expect(page.locator('#ask-scope')).toContainText(
-    'The complete serialized request must fit 128 KiB and its cost limit.',
+    'The complete serialized request must fit 512 KiB and its cost limit.',
   );
 
   // Ask links back to Transcript.
