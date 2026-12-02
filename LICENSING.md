@@ -25,6 +25,15 @@ For a platform that uses TalkQTE as one part of something larger, including a ho
 
 For commercial terms, open a [licensing inquiry](https://github.com/connorburgess/talkqte/issues/new?title=Commercial%20licensing%20inquiry) requesting a private contact. Keep confidential business details out of public issues. A commercial agreement is separate from buying the project; an inquiry does not grant permission.
 
+## Open boundary pledge
+
+TalkQTE intends to stay source-available under the [Sustainable Use License, Version 1.0](LICENSE) with a clear boundary between the local desktop runtime and any future paid service:
+
+- **Kept in this repository:** The local desktop runtime—audio capture, OS keychain storage and bring-your-own-key provider adapters, local meeting storage and Markdown export, and the cue loop—will stay source-available and un-obfuscated in this repository under the Sustainable Use License, Version 1.0.
+- **Outside the local runtime (planned, not yet available):** Any future paid **Pro** or **Team** offerings have not been built or launched yet and would live outside the local runtime—for example, managed provider keys and billing, signed and notarized auto-updating builds, and optional hosted sync or team services.
+
+This pledge states TalkQTE's product boundary in this policy guide; it does not modify or replace the [Sustainable Use License, Version 1.0](LICENSE) text or add restrictions.
+
 ## Name and logo
 
 The software license does not grant trademark rights in the TalkQTE name or logo. A modified version shared with others needs its own name and icon unless you have permission to use TalkQTE's. See the [name and logo guide](TRADEMARKS.md) for what is fine without asking and what needs permission.
