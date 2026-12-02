@@ -176,9 +176,10 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 can_auto_start,
                 std::time::Instant::now(),
             );
-            // The backstop: speech, counted in lines from either source,
-            // withdraws the prompt; long quiet raises it; an unanswered
-            // prompt in a still-quiet session stops and saves.
+            // Known-call hangup stops cleanly after CALL_END_AUTO_SAVE unless
+            // call media resumes or Keep recording was pressed; the no-speech
+            // backstop waits NO_SPEECH_PROMPT + AUTO_SAVE_AFTER_PROMPT and is
+            // withdrawn by speech.
             let speech = match live_session {
                 Some(session) => {
                     let lines = runtime.engine.lines_heard();
@@ -189,10 +190,17 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 None => Default::default(),
             };
             if speech.auto_save {
-                runtime.engine.note_ended_automatically(&format!(
-                    "TalkQTE stopped and saved this meeting by itself: no one was heard for at least {} minutes and the Call ended prompt was not answered.",
-                    crate::call_prompt::NO_SPEECH_PROMPT.as_secs() / 60
-                ));
+                let note = match speech.auto_save_reason {
+                    Some(crate::call_prompt::CallEndReason::CallEnded) => {
+                        "TalkQTE stopped and saved this meeting by itself after the call ended."
+                            .to_string()
+                    }
+                    _ => format!(
+                        "TalkQTE stopped and saved this meeting by itself: no one was heard for at least {} minutes and the Call ended prompt was not answered.",
+                        crate::call_prompt::NO_SPEECH_PROMPT.as_secs() / 60
+                    ),
+                };
+                runtime.engine.note_ended_automatically(&note);
             }
             if observation.prompt_changed || observation.call_end_changed || speech.changed {
                 changed(&app, &mut runtime);
