@@ -6552,6 +6552,55 @@
                 approved, pause/removal and recovery states</a
               >
             </p>
+            <article class="panel-card" id="resume-retention-states">
+              <div class="panel-card-tag mono-label">
+                <span>Ended meeting · Resume</span>
+                <span>Built · fictional example</span>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Saved</strong>
+                <p class="panel-muted">
+                  Resume adds to this saved meeting; new sessions send mic &amp;
+                  system audio to Deepgram and lines to Anthropic.
+                </p>
+                <details open>
+                  <summary>Session details</summary>
+                  <p class="panel-muted">
+                    Resume this meeting continues it in the same saved meeting,
+                    with a marker for the time not transcribed. It starts as a
+                    new session does: keys are read again, audio goes to
+                    transcription again, and earlier lines are never sent to a
+                    cue provider.
+                  </p>
+                </details>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >In memory · Ask each time or Don’t save</strong
+                  >
+                  <p class="panel-muted">
+                    Resume continues this meeting in memory; new sessions send
+                    mic &amp; system audio to Deepgram and lines to Anthropic.
+                  </p>
+                  <details open>
+                    <summary>Session details</summary>
+                    <p class="panel-muted">
+                      Resume this meeting continues the current meeting in
+                      memory, with a marker for the time not transcribed. It
+                      starts as a new session does: keys are read again, audio
+                      goes to transcription again, and earlier lines are never
+                      sent to a cue provider.
+                    </p>
+                  </details>
+                  <p class="panel-muted">
+                    Keep this meeting? remains available for Ask each time.
+                    Choosing Keep changes Resume’s explanation to Saved. Resume
+                    itself does not save the meeting.
+                  </p>
+                </div>
+              </div>
+            </article>
             <!-- 4. Cue processing: No connection, Off, Approved, Paused -->
             <article class="panel-card">
               <div class="panel-card-tag mono-label">
