@@ -2825,6 +2825,40 @@ svg {
   line-height: 1.5;
   max-width: 60ch;
 }
+.update-build-section {
+  display: grid;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+.update-build-heading {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.update-build-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-4) var(--space-16);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.update-build-details dt {
+  color: var(--muted);
+}
+.update-build-details dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .update-build-details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+}
 
 .transcript-speaker-error {
   flex-basis: 100%;

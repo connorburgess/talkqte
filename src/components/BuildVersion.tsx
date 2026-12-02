@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import './BuildVersion.css';
-import { readBuildInfo, type BuildInfo } from '../lib/build-info';
+import {
+  formatBuildSummary,
+  readBuildInfo,
+  type BuildInfo,
+} from '../lib/build-info';
 
-/** Drop-in replacement for the notebook's hardcoded .version footer. */
+/** Quiet single-line sidebar footer; only clickable when a real update is available. */
 export function BuildVersion({
   read = readBuildInfo,
+  updateVersion = null,
+  onOpenUpdates,
 }: {
   read?: () => Promise<BuildInfo | null>;
+  updateVersion?: string | null;
+  onOpenUpdates?: () => void;
 }) {
   const [info, setInfo] = useState<BuildInfo | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'preview' | 'error'>(
@@ -27,61 +35,37 @@ export function BuildVersion({
       active = false;
     };
   }, [read]);
-  if (state !== 'ready' || !info)
-    return (
-      <div className="version">
-        TalkQTE{' '}
-        <span>
-          {state === 'preview'
-            ? 'Browser preview'
-            : state === 'error'
-              ? 'Build identity unavailable'
-              : 'Reading build identity…'}
-        </span>
-      </div>
-    );
-  const revision = /^[a-f0-9]{40}$/.test(info.commit)
-    ? info.commit.slice(0, 7)
-    : 'unknown source';
-  const changes =
-    info.dirty === true
-      ? ' · modified'
-      : info.dirty === null
-        ? ' · changes unknown'
-        : '';
+
+  const label =
+    state === 'ready' && info
+      ? formatBuildSummary(info)
+      : state === 'preview'
+        ? 'Browser preview'
+        : state === 'error'
+          ? 'Build identity unavailable'
+          : 'Reading build identity…';
+
   return (
-    <details className="version build-version">
-      <summary
-        aria-label={`Build details: TalkQTE ${info.version}, ${revision}${changes}`}
+    <div className="version build-version">
+      <span
+        className="build-version-identity"
+        title={state === 'ready' && info ? `TalkQTE ${label}` : undefined}
       >
-        TalkQTE{' '}
-        <span>
-          {info.version} · {revision}
-          {changes}
-        </span>
-      </summary>
-      <dl>
-        <dt>Source commit</dt>
-        <dd>{info.commit}</dd>
-        <dt>Source changes</dt>
-        <dd>
-          {info.dirty === null
-            ? 'Unknown'
-            : info.dirty
-              ? 'Uncommitted changes'
-              : 'Clean at build'}
-        </dd>
-        <dt>Build profile</dt>
-        <dd>{info.profile}</dd>
-        <dt>Target</dt>
-        <dd>{info.target}</dd>
-        {info.sourceDateEpoch !== null && (
-          <>
-            <dt>Source date (UTC)</dt>
-            <dd>{new Date(info.sourceDateEpoch * 1000).toISOString()}</dd>
-          </>
-        )}
-      </dl>
-    </details>
+        {label}
+      </span>
+      {updateVersion && onOpenUpdates && (
+        <button
+          type="button"
+          className="build-version-update"
+          title={`Update available: v${updateVersion}. Open update settings`}
+          onClick={onOpenUpdates}
+        >
+          <span className="build-version-update-dot" aria-hidden="true" />
+          <span className="build-version-update-label">
+            Update · v{updateVersion}
+          </span>
+        </button>
+      )}
+    </div>
   );
 }

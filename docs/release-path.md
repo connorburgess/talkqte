@@ -410,11 +410,15 @@ The package version remains `0.1.0`; a new source build is not a new stable
 release. `build_info` reports the native crate's package version, full source
 commit (or `unknown`), dirty flag (or unknown), build profile and target. It is
 main-window-only and performs no runtime filesystem, credential or network
-inspection. The notebook's `BuildVersion` component is the insertion point for
-the footer; a browser preview explicitly says **Browser preview**, and an old
-native bundle without the command says **Build identity unavailable** rather
-than inventing a version. Expanding its keyboard-accessible disclosure shows
-the full identity. Integration into the notebook is a separate coordinated edit.
+inspection. The notebook's `BuildVersion` component renders a quiet,
+non-interactive single-line footer (`0.1.0 · <short-commit>`), or explicitly
+says **Browser preview** in non-native previews and **Build identity
+unavailable** in an old native bundle without the command rather than inventing a
+version. When a signed update is ready and not deferred by capture, the footer
+adds an unmistakable clickable `Update` indicator that opens Settings → Updates;
+no click affordance appears at rest. Full read-only **Build details** (`Source
+commit`, `Source changes`, `Build profile`, `Target`, and optional `Source date`)
+live under **Settings → Privacy & setup → Updates**.
 
 `src-tauri/build_metadata.rs`, called by `build.rs`, collects these fields using
 Rust's standard library and Git; standalone Cargo needs no new Node prerequisite.

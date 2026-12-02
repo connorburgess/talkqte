@@ -1,25 +1,58 @@
 .build-version {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.build-version-identity {
   display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.build-version summary {
+.build-version-update {
+  width: 100%;
+  min-height: var(--control-h-sm);
+  padding: 5px 10px;
+  border: 1px solid var(--accent-ink);
+  border-radius: var(--radius-control);
+  background: var(--cue-asked-surface);
+  color: var(--accent-ink);
+  font-family: var(--font);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   cursor: pointer;
+  text-align: left;
 }
 
-.build-version summary:focus-visible {
+.build-version-update:hover {
+  background: var(--selection);
+}
+
+.build-version-update:focus-visible {
   outline: 2px solid var(--accent-ink);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
-.build-version dl {
-  margin: var(--space-12) 0 0;
+.build-version-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  flex-shrink: 0;
 }
 
-.build-version dt {
-  margin-top: var(--space-8);
-}
-
-.build-version dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.build-version-update-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
