@@ -296,6 +296,7 @@ fn the_webview_may_connect_only_to_the_apps_own_ipc() {
     for directive in ["default-src", "script-src", "font-src"] {
         assert_eq!(sources("csp", directive), ["'self'"], "{directive}");
     }
+    assert_eq!(sources("csp", "media-src"), ["'self'", "blob:"]);
     assert_eq!(sources("csp", "form-action"), ["'none'"]);
     assert_eq!(sources("csp", "frame-src"), ["'none'"]);
     // Development adds the loopback dev server and nothing else.
@@ -309,6 +310,7 @@ fn the_webview_may_connect_only_to_the_apps_own_ipc() {
         ]
     );
     assert_eq!(sources("devCsp", "script-src"), ["'self'"]);
+    assert_eq!(sources("devCsp", "media-src"), ["'self'", "blob:"]);
 }
 
 #[test]

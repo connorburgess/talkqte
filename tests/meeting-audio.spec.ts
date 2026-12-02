@@ -1,7 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-history';
+
+// Keep Tauri's production CSP (specifically default-src and media-src) active
+// during browser checks while permitting Vite's dev-server script/HMR socket.
+const tauriCsp = (
+  JSON.parse(
+    readFileSync(join(process.cwd(), 'src-tauri', 'tauri.conf.json'), 'utf8'),
+  ) as { app: { security: { csp: string } } }
+).app.security.csp
+  .replace(/script-src [^;]+/, "script-src 'self' 'unsafe-inline'")
+  .replace(
+    /connect-src [^;]+/,
+    "connect-src 'self' ws: http://127.0.0.1:* ws://127.0.0.1:*",
+  );
 
 // Playing a kept meeting's local audio recording. Fictional meetings and a
 // synthetic tone only (tests/fixtures/audio/fictional-tone.aac, made from a
@@ -55,6 +70,10 @@ async function open(page: Page, withAudio: boolean) {
     const response = await route.fetch();
     await route.fulfill({
       response,
+      headers: {
+        ...response.headers(),
+        'content-security-policy': tauriCsp,
+      },
       body: (await response.text()).replace(
         '/src/main.tsx',
         '/tests/fixtures/native-microphone.ts',
@@ -99,6 +118,7 @@ test('a meeting with audio has a plain player: both tracks mixed by default, or 
 
   await player.getByRole('button', { name: 'Play' }).click();
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(player.getByRole('alert')).toHaveCount(0);
   // Both tracks of the first part, each fetched once, as bytes.
   expect(await audioCalls(page)).toEqual([
     { id: expect.any(String), part: 0, track: 'microphone' },
@@ -111,6 +131,7 @@ test('a meeting with audio has a plain player: both tracks mixed by default, or 
   await track.selectOption('call');
   await player.getByRole('button', { name: 'Play' }).click();
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(player.getByRole('alert')).toHaveCount(0);
   expect(await audioCalls(page)).toHaveLength(2);
 });
 
@@ -123,6 +144,7 @@ test('a line’s time plays from there, in the part of the meeting it belongs to
   await transcript.getByRole('button', { name: 'Play from 12:10' }).click();
   const player = page.getByRole('region', { name: 'Audio' });
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(player.getByRole('alert')).toHaveCount(0);
   await expect(player).toContainText('12:10 / 15:00');
   expect(await audioCalls(page)).toEqual([
     { id: expect.any(String), part: 1, track: 'microphone' },
