@@ -171,3 +171,34 @@ export function formatTurnTime(startAtMs: number, endAtMs: number): string {
   const end = clockTime(endAtMs);
   return start === end ? start : `${start}–${end}`;
 }
+
+const TURN_TAIL_PAD_MS = 1_500;
+const SINGLE_LINE_MIN_MS = 2_500;
+const SINGLE_LINE_MAX_MS = 12_000;
+const LAST_SINGLE_LINE_MS = 4_000;
+
+/** Computes the end timestamp (in meeting ms) for playing a single transcript
+ * turn without continuing into the rest of the meeting. Multi-line turns keep
+ * a short trailing pad clamped to the next turn's start; single-line turns
+ * stop at the next turn within a 2.5–12 s window (or play 4 s at the end). */
+export function turnPlaybackEndMs(
+  startAtMs: number,
+  endAtMs: number,
+  nextStartAtMs: number | null,
+): number {
+  if (endAtMs > startAtMs) {
+    const paddedEnd = endAtMs + TURN_TAIL_PAD_MS;
+    if (nextStartAtMs !== null && nextStartAtMs > endAtMs) {
+      return Math.min(paddedEnd, nextStartAtMs);
+    }
+    return paddedEnd;
+  }
+  if (nextStartAtMs !== null && nextStartAtMs > startAtMs) {
+    const span = nextStartAtMs - startAtMs;
+    return (
+      startAtMs +
+      Math.min(SINGLE_LINE_MAX_MS, Math.max(SINGLE_LINE_MIN_MS, span))
+    );
+  }
+  return startAtMs + LAST_SINGLE_LINE_MS;
+}
