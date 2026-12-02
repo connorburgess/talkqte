@@ -175,3 +175,61 @@ test('Clear and Ad-hoc session still work, and the preparation has no accessibil
   // Clearing the title alone leaves the meeting unselected, as before.
   await expect(preparing(page, title)).toHaveCount(0);
 });
+
+test('hovering an expanded prepared meeting row (including an ongoing is-now meeting) keeps no inner border in light or dark mode', async ({
+  page,
+}) => {
+  await open(page);
+  const startIso = new Date(Date.now() - 10 * 60_000).toISOString();
+  const endIso = new Date(Date.now() + 20 * 60_000).toISOString();
+  await page.evaluate(
+    async ({ start, end }) => {
+      const status = window.directCalendarTest!.status();
+      await window.directCalendarTest!.pushStatus({
+        ...status,
+        revision: status.revision + 1,
+        events: status.events.map((event) =>
+          event.id === 'evt-ms-ops-review'
+            ? { ...event, start: { dateTime: start }, end: { dateTime: end } }
+            : event,
+        ),
+      });
+    },
+    { start: startIso, end: endIso },
+  );
+
+  for (const [title, expectNow] of [
+    ['Northwind Q4 launch readiness', false],
+    ['Solstice partner architecture review', true],
+  ] as const) {
+    const button = row(page, title);
+    await button.click();
+    await expect(preparing(page, title)).toBeVisible();
+    await expect(button).toHaveClass(/is-prepared/);
+    if (expectNow) {
+      await expect(button).toHaveClass(/is-now/);
+    }
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await button.hover();
+      const hoveredStyles = await button.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          borderTopColor: style.borderTopColor,
+          borderRightColor: style.borderRightColor,
+          borderBottomColor: style.borderBottomColor,
+          borderLeftColor: style.borderLeftColor,
+          backgroundColor: style.backgroundColor,
+        };
+      });
+      expect(hoveredStyles).toEqual({
+        borderTopColor: 'rgba(0, 0, 0, 0)',
+        borderRightColor: 'rgba(0, 0, 0, 0)',
+        borderBottomColor: 'rgba(0, 0, 0, 0)',
+        borderLeftColor: 'rgba(0, 0, 0, 0)',
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+      });
+    }
+  }
+});
