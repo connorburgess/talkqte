@@ -55,6 +55,7 @@ import { KeepInHistory } from './components/KeepInHistory';
 import { RecoveryOffer } from './components/RecoveryOffer';
 import { MeetingHistory } from './components/MeetingHistory';
 import { SpeakerChip } from './components/SpeakerChip';
+import { speakerQuickLabels } from './lib/speakerQuickLabels';
 import {
   SpeakerNameSuggestion,
   useSpeakerNameSuggestions,
@@ -4330,6 +4331,10 @@ function Notebook() {
                                       <SpeakerChip
                                         speakerId={turn.speakerId}
                                         label={displaySpeaker}
+                                        quickLabels={speakerQuickLabels(
+                                          state.meetingTitle ?? meetingTitle,
+                                          displaySpeaker,
+                                        )}
                                         disabled={busy}
                                         isEditing={
                                           editingSpeaker?.key === turn.id &&

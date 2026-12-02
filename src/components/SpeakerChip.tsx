@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
 
 /** Clickable remote speaker chip (`Speaker 1`, or a custom name) that opens a
- * lightweight inline rename input and updates all lines for that speaker. */
+ * lightweight inline rename input and optional 1-click label chips, updating
+ * all lines for that speaker. */
 export function SpeakerChip({
   speakerId,
   label,
+  quickLabels,
   disabled,
   isEditing,
   onStartEdit,
@@ -14,6 +16,7 @@ export function SpeakerChip({
 }: {
   speakerId: number;
   label: string;
+  quickLabels?: string[];
   disabled?: boolean;
   isEditing: boolean;
   onStartEdit: () => void;
@@ -40,11 +43,11 @@ export function SpeakerChip({
         inputRef.current?.focus();
         inputRef.current?.select();
       });
-    } else if (restoreFocusRef.current) {
+    } else if (restoreFocusRef.current && !disabled) {
       restoreFocusRef.current = false;
       chipRef.current?.focus();
     }
-  }, [isEditing, label]);
+  }, [isEditing, label, disabled]);
 
   const cancel = () => {
     cancellingRef.current = true;
@@ -52,10 +55,10 @@ export function SpeakerChip({
     onCancelEdit();
   };
 
-  const commit = async (restoreFocus = false) => {
+  const saveName = async (rawName: string, restoreFocus = false) => {
     if (cancellingRef.current || committedRef.current || saving) return;
     committedRef.current = true;
-    const trimmed = draft.trim().replace(/\s+/g, ' ');
+    const trimmed = rawName.trim().replace(/\s+/g, ' ');
     if (trimmed === label) {
       restoreFocusRef.current = restoreFocus;
       onCancelEdit();
@@ -81,13 +84,19 @@ export function SpeakerChip({
         className="transcript-speaker-rename"
         onSubmit={(event) => {
           event.preventDefault();
-          void commit(true);
+          void saveName(draft, true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            cancel();
+          }
         }}
         onBlur={(event) => {
           if (
             !event.currentTarget.contains(event.relatedTarget as Node | null)
           ) {
-            void commit();
+            void saveName(draft);
           }
         }}
       >
@@ -108,11 +117,6 @@ export function SpeakerChip({
               (event.nativeEvent.isComposing || event.keyCode === 229)
             ) {
               event.preventDefault();
-              return;
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              cancel();
             }
           }}
         />
@@ -135,6 +139,26 @@ export function SpeakerChip({
         >
           Cancel
         </button>
+        {quickLabels && quickLabels.length > 0 && (
+          <div
+            className="transcript-speaker-quick-labels"
+            role="group"
+            aria-label="Quick speaker labels"
+          >
+            {quickLabels.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                className="transcript-speaker-quick-chip"
+                disabled={disabled || saving}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void saveName(suggestion, true)}
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
+        )}
         {error && (
           <span id={errorId} className="transcript-speaker-error" role="alert">
             {error}
