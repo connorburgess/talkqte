@@ -766,7 +766,19 @@
   font-size: var(--text-sm);
   font-weight: 400;
 }
-/* A turn's time plays the audio from there. */
+/* Active transcript turn during local audio playback: neutral vellum tint
+   and uniform 1px border all round. */
+.transcript-segment.is-playing {
+  margin: var(--space-8) 0;
+  padding: var(--space-12) var(--space-16);
+  background: var(--cue-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.transcript-segment.is-playing .transcript-turn-body .transcript-paragraph {
+  background: var(--paper);
+}
+/* A turn's time plays that turn's audio range and toggles pause when active. */
 .transcript-play-time {
   padding: 0;
   border: 0;
@@ -777,6 +789,12 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.transcript-play-time:hover {
+.transcript-play-time:hover,
+.transcript-play-time:hover time,
+.transcript-play-time.is-playing,
+.transcript-play-time.is-playing time {
   color: var(--accent-ink);
+}
+.transcript-play-time.is-playing {
+  font-weight: 600;
 }

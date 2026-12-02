@@ -43,7 +43,11 @@ import {
   type KeptSummary,
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
-import { MeetingAudioPlayer } from './MeetingAudioPlayer';
+import {
+  MeetingAudioPlayer,
+  type AudioPlaybackState,
+  type AudioSeekRequest,
+} from './MeetingAudioPlayer';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
@@ -52,6 +56,7 @@ import { SpeakerChip } from './SpeakerChip';
 import {
   formatTurnTime,
   groupTranscriptTurns,
+  turnPlaybackEndMs,
   type GroupableLine,
 } from '../lib/transcriptTurns';
 import './meeting-history.css';
@@ -167,13 +172,16 @@ export function MeetingHistory({
   // The meeting's local audio recording, if it has one: parts and lengths
   // only; the bytes are fetched by the player when played.
   const [audioParts, setAudioParts] = useState<AudioPart[]>([]);
-  const [audioSeek, setAudioSeek] = useState<{
-    atMs: number;
-    request: number;
-  } | null>(null);
+  const [audioSeek, setAudioSeek] = useState<AudioSeekRequest | null>(null);
+  const [audioPlayback, setAudioPlayback] = useState<AudioPlaybackState>({
+    playing: false,
+    positionMs: 0,
+    activeTurnId: null,
+  });
   useEffect(() => {
     setAudioParts([]);
     setAudioSeek(null);
+    setAudioPlayback({ playing: false, positionMs: 0, activeTurnId: null });
     if (!selected?.id) return;
     let live = true;
     keptMeetingAudioParts(selected.id)
@@ -187,8 +195,19 @@ export function MeetingHistory({
       live = false;
     };
   }, [selected?.id]);
-  const playFrom = (atMs: number) =>
-    setAudioSeek((last) => ({ atMs, request: (last?.request ?? 0) + 1 }));
+  const toggleTurnAudio = (
+    turnId: string,
+    atMs: number,
+    endMs: number,
+    isActive: boolean,
+  ) =>
+    setAudioSeek((last) => ({
+      action: isActive ? 'pause' : 'play',
+      atMs,
+      endMs,
+      turnId,
+      request: (last?.request ?? 0) + 1,
+    }));
 
   const listRequest = useRef(0);
   const openRequestRef = useRef(0);
@@ -1025,6 +1044,7 @@ export function MeetingHistory({
             meetingId={selected.id}
             parts={audioParts}
             seek={audioSeek}
+            onPlaybackChange={setAudioPlayback}
           />
         )}
 
@@ -1051,8 +1071,12 @@ export function MeetingHistory({
             rest = rest.slice(at);
           }
           transcriptParts.push(rest);
-          const renderTurns = (lines: typeof visibleTranscript) =>
-            groupTranscriptTurns(
+          const renderTurns = (
+            lines: typeof visibleTranscript,
+            partIndex: number,
+          ) => {
+            const partGapEndMs = gaps[partIndex]?.atMs ?? null;
+            const grouped = groupTranscriptTurns(
               lines.map(
                 (
                   line,
@@ -1081,7 +1105,8 @@ export function MeetingHistory({
                   line,
                 }),
               ),
-            ).map((turn) => {
+            );
+            return grouped.map((turn, turnIndex) => {
               if (turn.isEcho) {
                 const { line } = turn.lines[0];
                 return (
@@ -1109,8 +1134,36 @@ export function MeetingHistory({
                   ? (selected.speakerNames?.[turn.speakerId] ??
                     `Speaker ${turn.speakerId + 1}`)
                   : turn.speaker;
+              const nextSpokenTurn =
+                grouped.slice(turnIndex + 1).find((c) => !c.isEcho) ?? null;
+              const endMs = turnPlaybackEndMs(
+                turn.startAtMs,
+                turn.endAtMs,
+                nextSpokenTurn ? nextSpokenTurn.startAtMs : null,
+              );
+              const timeLabel = formatTurnTime(turn.startAtMs, turn.endAtMs);
+              const hasAudio = audioParts.length > 0;
+              const isTurnToggleActive =
+                hasAudio &&
+                audioPlayback.playing &&
+                audioPlayback.activeTurnId === turn.id;
+              const continuousUpperMs = nextSpokenTurn
+                ? nextSpokenTurn.startAtMs
+                : partGapEndMs !== null
+                  ? Math.min(partGapEndMs, endMs)
+                  : endMs;
+              const isTurnPlaying =
+                hasAudio &&
+                audioPlayback.playing &&
+                (audioPlayback.activeTurnId !== null
+                  ? audioPlayback.activeTurnId === turn.id
+                  : audioPlayback.positionMs >= turn.startAtMs &&
+                    audioPlayback.positionMs < continuousUpperMs);
               return (
-                <article key={turn.id} className="transcript-segment">
+                <article
+                  key={turn.id}
+                  className={`transcript-segment${isTurnPlaying ? ' is-playing' : ''}`}
+                >
                   <div className="transcript-segment-head">
                     {turn.speakerId !== undefined ? (
                       <SpeakerChip
@@ -1136,21 +1189,25 @@ export function MeetingHistory({
                         <strong>{displaySpeaker || 'Unknown speaker'}</strong>
                       )
                     )}
-                    {audioParts.length > 0 ? (
+                    {hasAudio ? (
                       <button
                         type="button"
-                        className="transcript-play-time"
-                        aria-label={`Play from ${clockTime(turn.startAtMs)}`}
-                        onClick={() => playFrom(turn.startAtMs)}
+                        className={`transcript-play-time${isTurnToggleActive ? ' is-playing' : ''}`}
+                        aria-pressed={isTurnToggleActive}
+                        aria-label={`${isTurnToggleActive ? 'Pause' : 'Play'} ${timeLabel}`}
+                        onClick={() =>
+                          toggleTurnAudio(
+                            turn.id,
+                            turn.startAtMs,
+                            endMs,
+                            isTurnToggleActive,
+                          )
+                        }
                       >
-                        <time>
-                          {formatTurnTime(turn.startAtMs, turn.endAtMs)}
-                        </time>
+                        <time>{timeLabel}</time>
                       </button>
                     ) : (
-                      <time>
-                        {formatTurnTime(turn.startAtMs, turn.endAtMs)}
-                      </time>
+                      <time>{timeLabel}</time>
                     )}
                   </div>
                   <div className="transcript-turn-body">
@@ -1180,6 +1237,7 @@ export function MeetingHistory({
                 </article>
               );
             });
+          };
           return (
             <section
               className="history-section"
@@ -1215,7 +1273,7 @@ export function MeetingHistory({
                           {gapText(gaps[index - 1])}
                         </p>
                       )}
-                      {renderTurns(part)}
+                      {renderTurns(part, index)}
                     </Fragment>
                   ))}
                 </div>
