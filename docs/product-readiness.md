@@ -398,3 +398,16 @@ No readiness item closes here: next verify hosted native checks, review fictiona
 desktop/narrow approval/error states and then a separately authorized native
 Start/review/pause/remove/Stop journey. Live semantic usefulness, unsupported
 attribution and model obedience remain unproven even after mock checks pass.
+
+### Current-session recording warning acceptance
+
+The notebook keeps a recording stop reason visible through finishing and the
+current session’s ended view, including a reason first delivered at the end.
+Only the running transcription phase says the transcript continues; finishing
+and ended wording describes the session phase without promising saved audio or
+recovery. The notice uses the current snapshot and is not cached across sessions.
+Fictional browser snapshots establish visibility and wording, not native callback
+delivery, VoiceOver announcements, audio attachment or playback. The next blocker
+is a separately reviewed isolated native metadata-failure host: verify checkpoint
+and final-only faults visibly announce the reason through Stop, and independently
+verify saved text, attachment and reopen/playback. No native acceptance closes.
