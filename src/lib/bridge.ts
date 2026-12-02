@@ -43,9 +43,14 @@ export const TRANSCRIPT_PEEK_MIN_HEIGHT = 232;
 export const TRANSCRIPT_PEEK_TALL_HEIGHT = 392;
 export const TRANSCRIPT_PEEK_MAX_HEIGHT = 520;
 
-export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
+export function command<K extends keyof Commands>(
+  name: K,
+  args?: Commands[K],
+): Promise<void> {
   const result = queue.then(async () => {
-    if (preview) return (await preview).command(name, args);
+    if (preview) {
+      return (await preview).command(name, args) as unknown as void;
+    }
     return invoke<void>(name, args);
   });
   queue = result.catch(() => {});

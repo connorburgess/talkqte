@@ -10,15 +10,31 @@ import {
 
 function MicrophoneInput({
   state,
+  defaultDeviceName,
+  inSettings = false,
   inline = false,
 }: {
   state: MicrophoneSnapshot | null;
+  defaultDeviceName?: string | null;
+  inSettings?: boolean;
   /** Inside a unified disclosure, show input guidance flat without nested details. */
   inline?: boolean;
 }) {
   const platform = usePlatform();
-  if (!desktop || !state) return null;
-  const opened = ['starting', 'listening', 'stopping'].includes(state.status);
+  const opened =
+    !!state && ['starting', 'listening', 'stopping'].includes(state.status);
+  const idleDefault =
+    inSettings && !opened ? (
+      <p>
+        Input device:{' '}
+        <bdi>{(desktop && defaultDeviceName) || 'System default'}</bdi>
+      </p>
+    ) : null;
+  if (!desktop || !state) {
+    return idleDefault ? (
+      <div className="microphone-input">{idleDefault}</div>
+    ) : null;
+  }
   const guidance =
     platform?.os === 'windows' ? (
       <p>
@@ -44,11 +60,13 @@ function MicrophoneInput({
     );
   return (
     <div className="microphone-input">
-      {opened && (state.deviceName || state.status === 'listening') && (
+      {opened && (state.deviceName || state.status === 'listening') ? (
         <p>
           {state.status === 'stopping' ? 'Releasing input: ' : 'Input: '}
           <bdi>{state.deviceName || 'name unavailable'}</bdi>
         </p>
+      ) : (
+        idleDefault
       )}
       {inline ? (
         <div className="microphone-input-guidance">
@@ -395,11 +413,19 @@ export function MicrophoneControl({
         {idle ? (
           <>
             <p>{description}</p>
-            <MicrophoneInput state={state} />
+            <MicrophoneInput
+              state={state}
+              defaultDeviceName={microphone.defaultDeviceName}
+              inSettings={inSettings}
+            />
           </>
         ) : (
           <>
-            <MicrophoneInput state={state} />
+            <MicrophoneInput
+              state={state}
+              defaultDeviceName={microphone.defaultDeviceName}
+              inSettings={inSettings}
+            />
             <p>{description}</p>
           </>
         )}

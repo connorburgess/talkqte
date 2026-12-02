@@ -18,6 +18,9 @@ for (const width of [320, 390, 1320]) {
     const start = session.getByRole('button', { name: 'Start live session' });
     await expect(start).toBeInViewport();
     await expect(start).toBeEnabled();
+    await expect(session).not.toContainText(
+      /Nothing is captured until you start a live session\.|Audio & headphones tip/,
+    );
     await expect(session).toContainText(
       'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
     );

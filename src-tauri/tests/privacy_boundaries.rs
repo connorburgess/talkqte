@@ -100,6 +100,8 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-prepared-meeting-markers",
         "allow-open-meeting-link",
         "allow-set-session-mode",
+        // Read-only default audio input device label for Settings display.
+        "allow-default-input-device-name",
         "allow-start-microphone",
         "allow-camera-check-snapshot",
         "allow-camera-check-start",
