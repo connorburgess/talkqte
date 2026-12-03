@@ -66,3 +66,38 @@ impl Engine {
         outcomes
     }
 }
+
+impl Engine {
+    pub(crate) fn cue_evidence_snapshot(&self) -> crate::cue_outcome_history::History {
+        use crate::cue_outcome_history::{Finality, Processor};
+        let processor = self
+            .evaluation
+            .as_ref()
+            .map_or(Processor::Unregistered, |s| {
+                match s.permission.processor.id.as_str() {
+                    "anthropic-api" => Processor::AnthropicApi,
+                    "openai-api" => Processor::OpenaiApi,
+                    "gemini-api" => Processor::GeminiApi,
+                    _ => Processor::OtherRegistered,
+                }
+            });
+        // Cancelling a ticket settles its engine accounting immediately, but
+        // the worker may still be returning. Do not claim finality until both
+        // fences agree; this does not claim HTTP/billing/capture completeness.
+        let settled = self
+            .evaluation
+            .as_ref()
+            .is_none_or(|s| s.pending.is_none() && !s.worker.is_busy());
+        let state = if self.state.status == Status::Ended {
+            if settled {
+                Finality::Finalized
+            } else {
+                Finality::Incomplete
+            }
+        } else {
+            Finality::InProgress
+        };
+        self.cue_evidence
+            .capture(self.cue_outcomes(), self.state.elapsed_ms, state, processor)
+    }
+}

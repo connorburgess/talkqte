@@ -179,3 +179,45 @@ fn a_transport_failure_is_not_quiet_and_survives_end_without_raw_error_text() {
     assert_eq!(outcomes.last_issue, Some(projection::Issue::Unreachable));
     balanced(&engine);
 }
+
+#[test]
+fn saved_evidence_waits_for_worker_settlement_and_resets_identity_with_counters() {
+    use crate::cue_outcome_history::Finality;
+    let mut h = Harness::new();
+    h.line("The fictional orchard needs a confirmed owner.");
+    h.request(); // Worker is held inside the fictional adapter until we reply.
+    let progress = h.engine.cue_evidence_snapshot();
+    assert_eq!(progress.parts[0].state, Finality::InProgress);
+    assert_eq!(progress.parts[0].outcomes.pending, 1);
+    h.engine.end();
+    let ended = h.engine.cue_evidence_snapshot();
+    assert_eq!(
+        ended.parts[0].state,
+        Finality::Incomplete,
+        "cancel accounting is not proof the adapter has returned"
+    );
+    assert_eq!(ended.parts[0].outcomes.pending, 0);
+    assert_eq!(ended.parts[0].outcomes.cancelled, 1);
+    assert_eq!(ended.parts[0].part_id, progress.parts[0].part_id);
+    assert_eq!(
+        h.engine.cue_evidence_snapshot(),
+        ended,
+        "read is idempotent"
+    );
+    h.replies
+        .send(r#"{"action":"quiet","cue":null,"sourceIds":["transcript:line-1"]}"#.into())
+        .unwrap();
+    drain_without_another_request(&mut h);
+    let finalized = h.engine.cue_evidence_snapshot();
+    assert_eq!(finalized.parts[0].state, Finality::Finalized);
+    assert_eq!(
+        finalized.parts[0].outcomes, ended.parts[0].outcomes,
+        "late reply cannot add a terminal outcome"
+    );
+    assert!(finalized.parts[0].snapshot_revision > ended.parts[0].snapshot_revision);
+    h.engine.start().unwrap();
+    let next = h.engine.cue_evidence_snapshot();
+    assert_ne!(next.parts[0].part_id, finalized.parts[0].part_id);
+    assert_eq!(next.parts[0].outcomes.dispatched, 0);
+    assert_eq!(next.parts[0].snapshot_revision, 0);
+}

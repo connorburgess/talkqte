@@ -86,6 +86,32 @@ pub(crate) fn merge(
     reason: Option<String>,
 ) -> Content {
     let offset = part_offset(earlier, later_started_at_ms);
+    let duration = offset.saturating_add(later.duration_ms);
+    let mut previous = earlier.cue_outcome_history.clone().unwrap_or_else(|| {
+        crate::cue_outcome_history::History::legacy(
+            earlier.duration_ms,
+            earlier.cue_outcomes.as_ref(),
+        )
+    });
+    previous.normalize(earlier.duration_ms);
+    // A later session cannot repair an unavailable earlier span. Retain its
+    // boundary and fixed reason without inventing an identity or counters.
+    if previous.parts.is_empty()
+        && previous.legacy_prefix.is_none()
+        && previous.unavailable.is_some()
+    {
+        previous.legacy_prefix = Some(crate::cue_outcome_history::Legacy {
+            through_offset_ms: earlier.duration_ms,
+            snapshot: None,
+        });
+    }
+    let current = later.cue_outcome_history.clone().unwrap_or_else(|| {
+        crate::cue_outcome_history::History::unavailable(
+            crate::cue_outcome_history::Issue::IdentityUnavailable,
+        )
+    });
+    let evidence = previous.overlay(&current.shifted(offset), duration);
+
     let sources = if earlier.sources == later.sources {
         earlier.sources
     } else {
@@ -150,6 +176,7 @@ pub(crate) fn merge(
         ),
         // Counts belong to one session; a meeting made of two has none.
         cue_outcomes: None,
+        cue_outcome_history: Some(evidence),
         started_at_ms: earlier.started_at_ms,
         duration_ms: offset.saturating_add(later.duration_ms),
         sources,
@@ -226,7 +253,15 @@ impl Engine {
     ) -> Option<Resumed> {
         let so_far = self.keepable_meeting(include_application)?;
         let (kept_id, earlier) = match kept {
-            Some((id, content)) => (Some(id), content),
+            Some((id, mut content)) => {
+                // User edits remain authoritative; overlay only newer diagnostic
+                // snapshots from the current engine, never its notes/transcript.
+                if content.started_at_ms == so_far.started_at_ms {
+                    content.duration_ms = content.duration_ms.max(so_far.duration_ms);
+                    content.reconcile_cue_history(&so_far);
+                }
+                (Some(id), content)
+            }
             None => (None, so_far),
         };
         Some(Resumed {
@@ -335,6 +370,7 @@ impl Engine {
         Content {
             transcript_cut: Some(self.meeting_cut),
             cue_outcomes: Some(self.cue_outcomes()),
+            cue_outcome_history: Some(self.cue_evidence_snapshot()),
             started_at_ms: self.started_at_ms,
             duration_ms: self.state.elapsed_ms,
             sources,
@@ -723,5 +759,124 @@ mod tests {
             next.resumed_kept(),
             Some(("0123456789abcdef0123456789abcdef", false))
         );
+    }
+    #[test]
+    fn resumed_history_keeps_three_distinct_sessions_at_their_offsets() {
+        let a = ended(None, &[("Speaker", "Fictional orchard A.")]).own_part(false);
+        let b = ended(None, &[("Speaker", "Fictional orchard B.")]).own_part(false);
+        let c = ended(None, &[("Speaker", "Fictional orchard C.")]).own_part(false);
+        let ab = merge(&a, b, a.started_at_ms + 100_000, None);
+        let abc = merge(&ab, c, a.started_at_ms + 200_000, None);
+        let history = abc.cue_outcome_history.as_ref().unwrap();
+        assert!(history.valid(abc.duration_ms));
+        assert_eq!(
+            history
+                .parts
+                .iter()
+                .map(|p| p.offset_ms)
+                .collect::<Vec<_>>(),
+            vec![0, 100_000, 200_000]
+        );
+        assert_eq!(
+            history
+                .parts
+                .iter()
+                .map(|p| &p.part_id)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            3
+        );
+        assert!(abc.cue_outcomes.is_none(), "no invented combined count");
+        let mut legacy = a.clone();
+        legacy.cue_outcome_history = None;
+        legacy.cue_outcomes = None;
+        let continued = merge(
+            &legacy,
+            ended(None, &[("Speaker", "Fictional continuation.")]).own_part(false),
+            a.started_at_ms + 100_000,
+            None,
+        );
+        let prefix = continued
+            .cue_outcome_history
+            .unwrap()
+            .legacy_prefix
+            .unwrap();
+        assert_eq!(prefix.through_offset_ms, a.duration_ms);
+        assert!(prefix.snapshot.is_none(), "legacy absence is unknown");
+    }
+
+    #[test]
+    fn kept_copy_resume_preserves_edits_and_overlays_newer_settled_evidence() {
+        let mut engine = Engine::live();
+        engine.start().unwrap();
+        engine.state.elapsed_ms = 1_000;
+        engine.state.notes = "Fictional engine note.".into();
+        let mut saved = engine.own_part(false);
+        saved.notes = "Fictional saved edit.".into();
+        engine.end();
+        let resumed = engine
+            .resume_point(
+                Some(("00000000000000000000000000000001".into(), saved)),
+                false,
+            )
+            .unwrap();
+        assert_eq!(resumed.earlier.notes, "Fictional saved edit.");
+        let row = &resumed.earlier.cue_outcome_history.as_ref().unwrap().parts[0];
+        assert_eq!(row.state, crate::cue_outcome_history::Finality::Finalized);
+        assert_eq!(row.snapshot_revision, 1);
+    }
+    #[test]
+    fn resumed_unavailable_prefix_survives_valid_parts_and_repeated_store_roundtrips() {
+        use crate::{
+            cue_outcome_history::{History, Issue},
+            meeting_history::Store,
+        };
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        for issue in [Issue::Invalid, Issue::IdentityUnavailable, Issue::Limit] {
+            let folder = Cleanup(std::env::temp_dir().join(format!(
+                "talkqte-cue-prefix-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            )));
+            let store = Store::open(Some(folder.0.join("meetings")), false);
+            let mut a = ended(None, &[("Speaker", "Fictional orchard A.")]).own_part(false);
+            a.cue_outcome_history = Some(History::unavailable(issue));
+            let kept = store.keep("Orchard review", a.clone()).unwrap();
+            let b = ended(None, &[("Speaker", "Fictional orchard B.")]).own_part(false);
+            let b_id = b.cue_outcome_history.as_ref().unwrap().parts[0]
+                .part_id
+                .clone();
+            let ab = merge(&a, b, a.started_at_ms + 100_000, None);
+            for _ in 0..2 {
+                store.update(&kept.id, ab.clone()).unwrap();
+                let opened = store.open_meeting(&kept.id).unwrap();
+                let evidence = opened.content.cue_outcome_history.as_ref().unwrap();
+                assert_eq!(evidence.unavailable, Some(issue));
+                assert_eq!(evidence.parts.len(), 1);
+                assert_eq!(evidence.parts[0].part_id, b_id);
+                let prefix = evidence.legacy_prefix.as_ref().unwrap();
+                assert_eq!(prefix.through_offset_ms, a.duration_ms);
+                assert!(prefix.snapshot.is_none());
+                assert_eq!(store.cue_outcome_history_issue(), Some(issue));
+            }
+            let c = ended(None, &[("Speaker", "Fictional orchard C.")]).own_part(false);
+            let abc = merge(&ab, c, a.started_at_ms + 200_000, None);
+            store.update(&kept.id, abc.clone()).unwrap();
+            assert_eq!(
+                store
+                    .open_meeting(&kept.id)
+                    .unwrap()
+                    .content
+                    .cue_outcome_history,
+                abc.cue_outcome_history
+            );
+            assert_eq!(store.cue_outcome_history_issue(), Some(issue));
+        }
     }
 }

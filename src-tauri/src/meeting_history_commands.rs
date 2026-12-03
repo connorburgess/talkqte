@@ -94,6 +94,10 @@ pub(crate) struct SessionKept {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
     availability: Availability,
+    /// Latest diagnostic-bearing completed content/recovery write, not the
+    /// selected meeting. Failed primary writes leave the previous outcome.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cue_outcome_history_issue: Option<crate::cue_outcome_history::Issue>,
     after_session_keep: AfterSessionKeep,
     auto_prior_context: bool,
     /// The current session's number, so a choice in the notebook (Not this
@@ -194,6 +198,7 @@ pub(crate) fn meeting_history_status(
     });
     Ok(Status {
         availability: store.availability(),
+        cue_outcome_history_issue: store.cue_outcome_history_issue(),
         after_session_keep,
         auto_prior_context,
         session,
@@ -1579,5 +1584,30 @@ mod speaker_sync_tests {
         assert!(!sync_ended_speaker(&mut engine, previous, 0, "Priya Patel"));
         assert_eq!(engine.state.transcript[0].speaker, "Speaker 1");
         assert!(engine.state.speaker_names.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cue_history_status_tests {
+    use super::*;
+
+    #[test]
+    fn fixed_write_issue_is_optional_on_existing_status_only() {
+        let mut status = Status {
+            availability: Availability::On,
+            cue_outcome_history_issue: None,
+            after_session_keep: AfterSessionKeep::Auto,
+            auto_prior_context: true,
+            session: 7,
+            kept: None,
+            recovery: None,
+        };
+        let clean = serde_json::to_value(&status).unwrap();
+        assert!(clean.get("cueOutcomeHistoryIssue").is_none());
+        status.cue_outcome_history_issue = Some(crate::cue_outcome_history::Issue::Conflict);
+        let unavailable = serde_json::to_value(&status).unwrap();
+        assert_eq!(unavailable["cueOutcomeHistoryIssue"], "conflict");
+        status.cue_outcome_history_issue = None;
+        assert_eq!(serde_json::to_value(&status).unwrap(), clean);
     }
 }
