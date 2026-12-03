@@ -1001,7 +1001,7 @@ function liveTranscriptionStatusText(
   return 'Ready.';
 }
 
-const defaultNotesRatio = 1 / 1.95;
+const defaultNotesRatio = 0.5;
 
 /** Panel sizes as the settings file keeps them: a default is kept as none. */
 function panelSizes(sidebarWidth: number | null, notesRatio: number) {
