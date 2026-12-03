@@ -2625,3 +2625,79 @@ fn malformed_optional_file_data_keeps_primary_readable_and_never_reemits_raw_fie
         .contains("SENTINEL"));
     assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Invalid));
 }
+
+#[test]
+fn folder_batches_retain_last_diagnostic_bearing_outcome_only_after_publication() {
+    use crate::cue_outcome_history::{History, Issue};
+    for rename in [true, false] {
+        for reports_issue in [true, false] {
+            for publication_fails in [true, false] {
+                let folder = Folder::new("cue-folder-batch");
+                let store = folder.store();
+                store.create_folder("Orchard").unwrap();
+                // keep inserts at the front: bearing evidence is written first,
+                // followed by legacy content that must not replace its outcome.
+                let legacy = store
+                    .keep("Legacy page", content(1, "Fictional legacy page."))
+                    .unwrap();
+                let mut bearing = content(2, "Fictional orchard review.");
+                bearing.cue_outcome_history = Some(if reports_issue {
+                    History::unavailable(Issue::Limit)
+                } else {
+                    cue_history(1, 0)
+                });
+                let bearing = store.keep("Orchard review", bearing).unwrap();
+                store.set_folder(&bearing.id, Some("Orchard")).unwrap();
+                store.set_folder(&legacy.id, Some("Orchard")).unwrap();
+                assert_eq!(
+                    store
+                        .list(None)
+                        .meetings
+                        .iter()
+                        .filter(|m| m.folder.as_deref() == Some("Orchard"))
+                        .map(|m| m.id.clone())
+                        .collect::<Vec<_>>(),
+                    vec![bearing.id.clone(), legacy.id.clone()]
+                );
+                // Establish the opposite prior outcome with an unrelated write.
+                let prior = (!reports_issue).then_some(Issue::Invalid);
+                let mut seed = content(3, "Fictional separate notebook.");
+                seed.cue_outcome_history =
+                    Some(prior.map_or_else(|| cue_history(9, 0), History::unavailable));
+                store.keep("Separate notebook", seed).unwrap();
+                assert_eq!(store.cue_outcome_history_issue(), prior);
+                let index_before = fs::read(folder.root().join(INDEX)).unwrap();
+                if publication_fails {
+                    store.fail_next_index_commit_for_test();
+                }
+                let result = if rename {
+                    store.rename_folder("Orchard", "Orchard renamed")
+                } else {
+                    store.delete_folder("Orchard")
+                };
+                if publication_fails {
+                    assert_eq!(result, Err(Error::Write));
+                    assert_eq!(
+                        store.cue_outcome_history_issue(),
+                        prior,
+                        "failed publication cannot publish a diagnostic outcome"
+                    );
+                    assert_eq!(fs::read(folder.root().join(INDEX)).unwrap(), index_before);
+                } else {
+                    result.unwrap();
+                    assert_eq!(
+                        store.cue_outcome_history_issue(),
+                        reports_issue.then_some(Issue::Limit),
+                        "legacy tail cannot hide an issue or prevent clearing it"
+                    );
+                }
+                assert!(store
+                    .open_meeting(&legacy.id)
+                    .unwrap()
+                    .content
+                    .cue_outcome_history
+                    .is_none());
+            }
+        }
+    }
+}

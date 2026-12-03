@@ -1242,6 +1242,12 @@ pub struct WriteOutcome {
     complete_evidence: bool,
 }
 
+impl WriteOutcome {
+    fn diagnostic_bearing(self) -> bool {
+        self.complete_evidence || self.diagnostic_unavailable.is_some()
+    }
+}
+
 /// The kept meetings and most recent completed diagnostic write for this launch.
 pub struct Store {
     root: Option<PathBuf>,
@@ -1480,7 +1486,7 @@ impl Store {
     }
 
     fn record_cue_history_outcome(&self, outcome: WriteOutcome) {
-        if outcome.complete_evidence || outcome.diagnostic_unavailable.is_some() {
+        if outcome.diagnostic_bearing() {
             if let Ok(mut issue) = self.cue_history_issue.lock() {
                 *issue = outcome.diagnostic_unavailable;
             }
@@ -2047,7 +2053,10 @@ impl Store {
                 meeting.folder = Some(new_name.clone());
                 meeting.revision += 1;
                 self.withdraw_question(Some(&meeting.id));
-                last_outcome = Some(Self::write_meeting(&root, &mut meeting)?);
+                let outcome = Self::write_meeting(&root, &mut meeting)?;
+                if outcome.diagnostic_bearing() {
+                    last_outcome = Some(outcome);
+                }
                 entries[index] = meeting.summary();
             } else {
                 entries[index].folder = Some(new_name.clone());
@@ -2095,7 +2104,10 @@ impl Store {
                 meeting.folder = None;
                 meeting.revision += 1;
                 self.withdraw_question(Some(&meeting.id));
-                last_outcome = Some(Self::write_meeting(&root, &mut meeting)?);
+                let outcome = Self::write_meeting(&root, &mut meeting)?;
+                if outcome.diagnostic_bearing() {
+                    last_outcome = Some(outcome);
+                }
                 entries[index] = meeting.summary();
             } else {
                 entries[index].folder = None;
