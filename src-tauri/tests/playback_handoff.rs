@@ -1,5 +1,7 @@
-//! Pure prepared-frame handoff tests, isolated from the app's test allocator.
-//! No app/codec/output/command wiring; Cargo's existing native test jobs run this
-//! integration-test binary using the already locked rtrb dependency.
-#[path = "playback_handoff/handoff.rs"]
-pub mod playback_handoff;
+//! Independent allocator instrumentation stays in this test binary only.
+pub mod playback_handoff {
+    include!("../src/playback/handoff.rs");
+    mod tests {
+        include!("playback_handoff/tests.rs");
+    }
+}
