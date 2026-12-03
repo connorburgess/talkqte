@@ -1,6 +1,6 @@
 //! Read-only AudioToolbox binding. Constructing this adapter opens nothing.
 use super::{Adapter, Api, Epoch, FileFormat, Open, Span, MAX_READ, RATE};
-use crate::playback::owner::{DecoderPermit, Fence};
+use crate::playback::owner::{DecoderPermit, Fence, OperationEpoch};
 use crate::playback::{
     core::Track,
     source::{Decoder, Read, Ticket},
@@ -416,25 +416,26 @@ impl<O: FixtureOpener> Api for Native<O> {
     }
 }
 
-struct ManagedEpoch<G> {
-    source: G,
+struct ManagedEpoch {
+    source: OperationEpoch,
     fence: Fence,
 }
-impl<G: Epoch> Epoch for ManagedEpoch<G> {
+impl Epoch for ManagedEpoch {
     fn current(&self) -> Option<u64> {
         self.fence.usable().then(|| self.source.current()).flatten()
     }
 }
 /// Production-intended Decoder implementation, still runtime-unwired. The
 /// supplied opener is fixture-only; no default filesystem/catalog capability.
-pub struct MacDecoder<O: FixtureOpener, G: Epoch> {
-    inner: Adapter<Native<O>, ManagedEpoch<G>>,
+pub struct MacDecoder<O: FixtureOpener> {
+    inner: Adapter<Native<O>, ManagedEpoch>,
     permit: DecoderPermit,
 }
-impl<O: FixtureOpener, G: Epoch> MacDecoder<O, G> {
-    pub fn new(opener: O, epoch: G, permit: DecoderPermit) -> Result<Self, Fault> {
+impl<O: FixtureOpener> MacDecoder<O> {
+    pub fn new(opener: O, permit: DecoderPermit) -> Result<Self, Fault> {
         permit.construction()?;
         let fence = permit.fence();
+        let epoch = permit.operation_epoch();
         Ok(Self {
             inner: Adapter::new(
                 Native {
@@ -463,7 +464,7 @@ impl<O: FixtureOpener, G: Epoch> MacDecoder<O, G> {
         self.inner.quarantined()
     }
 }
-impl<O: FixtureOpener, G: Epoch> Decoder for MacDecoder<O, G> {
+impl<O: FixtureOpener> Decoder for MacDecoder<O> {
     fn begin(
         &mut self,
         ticket: &Ticket,
@@ -499,7 +500,7 @@ impl<O: FixtureOpener, G: Epoch> Decoder for MacDecoder<O, G> {
         result
     }
 }
-impl<O: FixtureOpener, G: Epoch> Drop for MacDecoder<O, G> {
+impl<O: FixtureOpener> Drop for MacDecoder<O> {
     fn drop(&mut self) {
         if self.close().is_err() {
             self.permit.poison();

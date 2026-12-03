@@ -58,6 +58,7 @@ struct Probe {
     renderer_hold: Mutex<Option<Hold>>,
     drop_hold: Mutex<Option<Hold>>,
     drops: Mutex<Vec<&'static str>>,
+    epoch: Mutex<Option<playback::owner::OperationEpoch>>,
 }
 impl Probe {
     fn new() -> Arc<Self> {
@@ -240,6 +241,7 @@ fn make(owner: &ProcessOwner, p: &Arc<Probe>) -> Result<Created, Fault> {
     owner.create(move |permit| {
         p.factories.fetch_add(1, Ordering::Relaxed);
         permit.construction()?;
+        *p.epoch.lock().unwrap() = Some(permit.operation_epoch());
         Ok((
             Cat(p.clone()),
             Dec {
@@ -898,5 +900,123 @@ fn unique_decoder_permit_and_early_finish_are_fail_closed() {
     fixture.activate().unwrap();
     assert_eq!(fixture.finish(), Err(Fault::Cleanup));
     drop(permit);
+    blocked(&owner, &p);
+}
+
+#[test]
+fn operation_epoch_follows_accepted_intents_not_public_sequence_or_generation() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let (c, mut w, o) = make(&owner, &p).unwrap();
+    let epoch = p.epoch.lock().unwrap().clone().unwrap();
+    assert_eq!(epoch.current(), None);
+    let at = prepare(&c, &mut w);
+    let first = epoch.current().unwrap();
+    assert_eq!(c.apply(at, 1, request()), Err(Fault::Stale));
+    assert_eq!(
+        c.apply(
+            at,
+            2,
+            Request {
+                at_ms: 0,
+                choice: Choice::Both,
+                end_ms: Some(0),
+                turn: None
+            }
+        ),
+        Err(Fault::Invalid)
+    );
+    assert_eq!(epoch.current(), Some(first));
+    c.apply(at, 2, request()).unwrap();
+    assert_eq!(epoch.current(), None);
+    assert_eq!(w.step(), Step::Prepared);
+    let second = epoch.current().unwrap();
+    assert!(second > first);
+    c.pause(at, 3).unwrap();
+    assert_eq!(epoch.current(), None);
+    assert_eq!(w.step(), Step::Idle);
+    c.apply(at, 4, request()).unwrap();
+    assert_eq!(w.step(), Step::Prepared);
+    c.release(at).unwrap();
+    assert_eq!(epoch.current(), None);
+    assert_eq!(w.step(), Step::Idle);
+    let next = c.open(2, key()).unwrap();
+    assert_ne!(next, at);
+    assert_eq!(w.step(), Step::Opened);
+    c.apply(next, 1, request()).unwrap();
+    assert_eq!(w.step(), Step::Prepared);
+    assert!(epoch.current().unwrap() > second); // sequence reset must not be epoch reset
+    c.cancel_open(2).unwrap();
+    assert_eq!(epoch.current(), None);
+    assert_eq!(w.step(), Step::Idle);
+    retired(&c, &mut w, o);
+    w.finish_retirement().unwrap();
+    assert_eq!(epoch.current(), None);
+    let (new_c, mut new_w, new_o) = make(&owner, &p).unwrap();
+    prepare(&new_c, &mut new_w);
+    assert!(p
+        .epoch
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .current()
+        .is_some());
+    assert_eq!(epoch.current(), None); // old session cannot adopt replacement graph
+    retired(&new_c, &mut new_w, new_o);
+    new_w.finish_retirement().unwrap();
+}
+#[test]
+fn operation_epoch_is_disarmed_before_adapter_close_and_cannot_survive_terminal() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let (c, mut w, o) = make(&owner, &p).unwrap();
+    let control = c.clone();
+    let epoch = p.epoch.lock().unwrap().clone().unwrap();
+    let ready = Hold::new();
+    let worker_ready = ready.clone();
+    let job = std::thread::spawn(move || {
+        prepare(&c, &mut w);
+        worker_ready.block();
+        let result = w.step();
+        (w, result)
+    });
+    ready.arrived.wait();
+    let at = control.snapshot().unwrap().owner.unwrap();
+    assert!(epoch.current().is_some());
+    // Both prepare and close execute on the same IO owner. Wrong-thread
+    // rejection must not masquerade as the configured close uncertainty.
+    p.close_error.store(true, Ordering::Release);
+    let hold = Hold::new();
+    *p.renderer_hold.lock().unwrap() = Some(hold.clone());
+    control.pause(at, 2).unwrap();
+    ready.resume.wait();
+    hold.arrived.wait();
+    assert_eq!(p.closes.load(Ordering::Relaxed), 1);
+    assert_eq!(epoch.current(), None);
+    assert_eq!(owner.status(), Status::Terminal);
+    hold.resume.wait();
+    let (w, step) = job.join().unwrap();
+    assert_eq!(step, Step::Failed(Fault::Cleanup));
+    drop(o);
+    drop(w);
+    assert_eq!(epoch.current(), None);
+}
+
+#[test]
+fn operation_revision_exhaustion_cannot_wrap_or_rearm() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let (c, mut w, mut o) = make(&owner, &p).unwrap();
+    let at = prepare(&c, &mut w);
+    let epoch = p.epoch.lock().unwrap().clone().unwrap();
+    c.exhaust_revision_for_test();
+    assert_eq!(c.apply(at, 2, request()), Err(Fault::Exhausted));
+    assert_eq!(epoch.current(), None);
+    assert_eq!(owner.status(), Status::Terminal);
+    assert_eq!(w.step(), Step::Failed(Fault::Cleanup));
+    assert_eq!(o.render(&mut [[9.; 2]; 32]).unwrap().frames, 0);
+    drop(o);
+    drop(w);
     blocked(&owner, &p);
 }

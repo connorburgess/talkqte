@@ -44,7 +44,7 @@ impl FixtureOpener for Fixtures {
         Ok(resolved)
     }
 }
-type Native = MacDecoder<Fixtures, Gate>;
+type Native = MacDecoder<Fixtures>;
 fn seek(d: &mut Native, track: Track, at: u64) -> Result<(), Fault> {
     let result = d.begin(&ticket(), 9, &[track], at);
     println!(
@@ -127,12 +127,11 @@ fn window(d: &mut Native, track: Track, at: u64, count: usize) -> Vec<f32> {
 fn native_fixture_decoded_indices_eof_rejection_and_two_read_handles() {
     fn assert_send<T: Send>() {}
     assert_send::<Native>(); // Explicit affinity/Send bridge requires independent review.
-    let gate = Gate(Arc::new(AtomicU64::new(1)));
     let process = playback::owner::ProcessOwner::isolated();
     let mut reservation = process.fixture().unwrap();
-    let mut d =
-        MacDecoder::new(Fixtures::supplied(), gate, reservation.decoder().unwrap()).unwrap();
+    let mut d = MacDecoder::new(Fixtures::supplied(), reservation.decoder().unwrap()).unwrap();
     reservation.activate().unwrap();
+    reservation.arm_for_test(1).unwrap();
     let microphone = reference(&mut d, Track::Microphone);
     let call = reference(&mut d, Track::Call);
     // Both short decoded references together <=1.6MiB, never duration-sized

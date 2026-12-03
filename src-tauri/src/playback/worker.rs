@@ -159,6 +159,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         }
     }
     fn cleanup(&mut self) -> Result<bool, Fault> {
+        self.shared.fence.disarm();
         if let Some(r) = &self.run {
             let _ = self.core.cancel(r.token);
             let ended = self
@@ -317,6 +318,13 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         });
         self.resources = true;
         let r = self.run.as_ref().unwrap();
+        {
+            let s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+            if s.version != intent.version || s.owner != intent.owner || s.closed {
+                return Err(Fault::Stale);
+            }
+            self.shared.fence.arm(intent.version)?;
+        }
         self.decoder
             .as_mut()
             .unwrap()
