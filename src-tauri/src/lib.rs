@@ -43,6 +43,7 @@ mod context_runtime;
 #[cfg(test)]
 mod cue_budget_tests;
 pub mod cue_evaluator;
+pub mod cue_outcome_history;
 #[cfg(all(
     debug_assertions,
     target_os = "macos",

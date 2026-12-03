@@ -274,6 +274,9 @@ pub struct Content {
     /// Session-bound counts only; absent for meetings saved by older builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cue_outcomes: Option<crate::engine::CueOutcomes>,
+    /// Optional, independently versioned per-counter-lifetime diagnostics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue_outcome_history: Option<crate::cue_outcome_history::History>,
     /// When the session started, milliseconds since 1970 (UTC).
     pub started_at_ms: u64,
     pub duration_ms: u64,
@@ -319,6 +322,31 @@ pub struct Content {
     /// builds ignore it and show the lines on either side as one stretch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<Gap>,
+}
+
+impl Content {
+    pub(crate) fn normalize_cue_history(&mut self) {
+        if let Some(history) = &mut self.cue_outcome_history {
+            history.normalize(self.duration_ms);
+        }
+    }
+    /// Same primary meeting scope only. Auxiliary conflicts retain known rows.
+    pub(crate) fn reconcile_cue_history(&mut self, incoming: &Content) {
+        if self.started_at_ms != incoming.started_at_ms {
+            return;
+        }
+        let Some(new) = &incoming.cue_outcome_history else {
+            return;
+        };
+        self.cue_outcome_history = Some(match &self.cue_outcome_history {
+            Some(old) => old.overlay(new, self.duration_ms),
+            None => {
+                let mut h = new.clone();
+                h.normalize(self.duration_ms);
+                h
+            }
+        });
+    }
 }
 
 /// Provenance of an explicit reviewed replacement, never a claim that later
@@ -1037,7 +1065,7 @@ fn read_meeting(path: &Path, id: &str) -> Found {
         _ => return Found::Unreadable,
     }
     match serde_json::from_value::<Meeting>(value) {
-        Ok(meeting)
+        Ok(mut meeting)
             if meeting.id == id
                 && valid_title(&meeting.title).as_deref() == Ok(meeting.title.as_str())
                 && meeting
@@ -1046,6 +1074,7 @@ fn read_meeting(path: &Path, id: &str) -> Found {
                     .is_none_or(|folder| valid_folder_name(folder).as_deref() == Ok(folder))
                 && meeting.content.valid() =>
         {
+            meeting.content.normalize_cue_history();
             Found::Meeting(Box::new(meeting))
         }
         _ => Found::Unreadable,
@@ -1206,7 +1235,20 @@ struct RecoveryFileOut<'a> {
     recovery: &'a Recovery,
 }
 
-/// The kept meetings for this launch.
+/// Auxiliary outcome; primary failures are still returned as `Error`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WriteOutcome {
+    pub diagnostic_unavailable: Option<crate::cue_outcome_history::Issue>,
+    complete_evidence: bool,
+}
+
+impl WriteOutcome {
+    fn diagnostic_bearing(self) -> bool {
+        self.complete_evidence || self.diagnostic_unavailable.is_some()
+    }
+}
+
+/// The kept meetings and most recent completed diagnostic write for this launch.
 pub struct Store {
     root: Option<PathBuf>,
     availability: Mutex<Availability>,
@@ -1214,6 +1256,7 @@ pub struct Store {
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
     notes_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    cue_history_issue: Mutex<Option<crate::cue_outcome_history::Issue>>,
 }
 
 /// Publication fence for a saved ID's process-local model allowance.
@@ -1239,6 +1282,7 @@ impl Store {
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
+            cue_history_issue: Mutex::new(None),
         }
     }
 
@@ -1435,15 +1479,57 @@ impl Store {
             .map_err(|_| Error::Write)
     }
 
-    fn write_meeting(root: &Path, meeting: &Meeting) -> Result<(), Error> {
-        let bytes = render(&MeetingFileOut {
+    /// Outcome of the latest diagnostic-bearing completed write, not an
+    /// assessment of a selected meeting or all stored meetings.
+    pub fn cue_outcome_history_issue(&self) -> Option<crate::cue_outcome_history::Issue> {
+        self.cue_history_issue.lock().ok().and_then(|issue| *issue)
+    }
+
+    fn record_cue_history_outcome(&self, outcome: WriteOutcome) {
+        if outcome.diagnostic_bearing() {
+            if let Ok(mut issue) = self.cue_history_issue.lock() {
+                *issue = outcome.diagnostic_unavailable;
+            }
+        }
+    }
+
+    fn render_meeting(meeting: &mut Meeting) -> Result<(Vec<u8>, WriteOutcome), Error> {
+        meeting.content.normalize_cue_history();
+        let mut outcome = WriteOutcome {
+            complete_evidence: meeting
+                .content
+                .cue_outcome_history
+                .as_ref()
+                .is_some_and(|h| h.unavailable.is_none()),
+            diagnostic_unavailable: meeting
+                .content
+                .cue_outcome_history
+                .as_ref()
+                .and_then(|h| h.unavailable),
+        };
+        let mut bytes = render(&MeetingFileOut {
             version: VERSION,
             meeting,
         });
+        if bytes.len() as u64 > MAX_MEETING_BYTES && meeting.content.cue_outcome_history.is_some() {
+            meeting.content.cue_outcome_history = None;
+            outcome.complete_evidence = false;
+            outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
+            bytes = render(&MeetingFileOut {
+                version: VERSION,
+                meeting,
+            });
+        }
         if bytes.len() as u64 > MAX_MEETING_BYTES {
             return Err(Error::Invalid);
         }
-        write_atomic(&Self::meeting_path(root, &meeting.id), &bytes).map_err(|_| Error::Write)
+        Ok((bytes, outcome))
+    }
+
+    fn write_meeting(root: &Path, meeting: &mut Meeting) -> Result<WriteOutcome, Error> {
+        let (bytes, outcome) = Self::render_meeting(meeting)?;
+        write_atomic(&Self::meeting_path(root, &meeting.id), &bytes).map_err(|_| Error::Write)?;
+        Ok(outcome)
     }
 
     /// The kept meetings, newest first, matching `query` (every word, in the
@@ -1577,7 +1663,7 @@ impl Store {
         if entries.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
-        let meeting = Meeting {
+        let mut meeting = Meeting {
             id: new_id()?,
             title,
             revision: 1,
@@ -1585,14 +1671,8 @@ impl Store {
             archived: false,
             content,
         };
+        let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
         let summary = meeting.summary();
-        let bytes = render(&MeetingFileOut {
-            version: VERSION,
-            meeting: &meeting,
-        });
-        if bytes.len() as u64 > MAX_MEETING_BYTES {
-            return Err(Error::Invalid);
-        }
         entries.insert(0, summary.clone());
         // Capacity/divergence refusal precedes every disk write. Saved readers
         // acquire these same guards in this order and cannot allocate a second
@@ -1624,6 +1704,7 @@ impl Store {
         // Index rename is the exact publication point. No fallible work or
         // allocation intervenes before this infallible notification.
         publication.committed();
+        self.record_cue_history_outcome(outcome);
         Ok(summary)
     }
 
@@ -1652,9 +1733,10 @@ impl Store {
         }
         meeting.revision += 1;
         self.withdraw_question(Some(&meeting.id));
-        Self::write_meeting(&root, &meeting)?;
+        let outcome = Self::write_meeting(&root, &mut meeting)?;
         entries[position] = meeting.summary();
         Self::write_index(&root, &entries, &folders)?;
+        self.record_cue_history_outcome(outcome);
         Ok(meeting)
     }
 
@@ -1771,13 +1853,7 @@ impl Store {
         if !meeting.content.valid() {
             return Err(Error::Invalid);
         }
-        let bytes = render(&MeetingFileOut {
-            version: VERSION,
-            meeting: &meeting,
-        });
-        if bytes.len() as u64 > MAX_MEETING_BYTES {
-            return Err(Error::Invalid);
-        }
+        let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
         // Prepare both writes before changing either file. A failed final index
         // rename is reported distinctly: the canonical meeting already committed.
         let file =
@@ -1788,6 +1864,7 @@ impl Store {
         file.commit().map_err(|_| Error::Write)?;
         index.commit().map_err(|_| Error::SummaryIndex)?;
         committed(&mut approval);
+        self.record_cue_history_outcome(outcome);
         Ok(meeting)
     }
 
@@ -1796,6 +1873,28 @@ impl Store {
     pub fn update(&self, id: &str, content: Content) -> Result<Summary, Error> {
         self.change(id, |meeting, _| {
             let mut content = content;
+            let incoming = content.clone();
+            if meeting
+                .content
+                .cue_outcome_history
+                .as_ref()
+                .is_some_and(|h| {
+                    (!h.parts.is_empty() || h.legacy_prefix.is_some())
+                        && (content.started_at_ms != meeting.content.started_at_ms
+                            || !h.valid(content.duration_ms))
+                })
+            {
+                // Primary content keeps its pre-existing acceptance rules. A
+                // changed scope cannot truthfully inherit the earlier evidence.
+                content.cue_outcome_history =
+                    Some(crate::cue_outcome_history::History::unavailable(
+                        crate::cue_outcome_history::Issue::Scope,
+                    ));
+            } else {
+                content.cue_outcome_history = meeting.content.cue_outcome_history.clone();
+                content.reconcile_cue_history(&incoming);
+            }
+            content.normalize_cue_history();
             // A later linked notebook update cannot erase a saved local edit
             // or replace the original on which that edit was based.
             if meeting.content.meeting_notes_original_retained
@@ -1876,8 +1975,9 @@ impl Store {
         let summary = meeting.summary();
         entries.insert(insert, summary.clone());
         self.withdraw_question(Some(&meeting.id));
-        Self::write_meeting(&root, &meeting)?;
+        let outcome = Self::write_meeting(&root, &mut meeting)?;
         Self::write_index(&root, &entries, &folders)?;
+        self.record_cue_history_outcome(outcome);
         Ok(summary)
     }
 
@@ -1947,12 +2047,16 @@ impl Store {
                 Found::Unreadable => loaded.push((index, None)),
             }
         }
+        let mut last_outcome = None;
         for (index, meeting) in loaded {
             if let Some(mut meeting) = meeting {
                 meeting.folder = Some(new_name.clone());
                 meeting.revision += 1;
                 self.withdraw_question(Some(&meeting.id));
-                Self::write_meeting(&root, &meeting)?;
+                let outcome = Self::write_meeting(&root, &mut meeting)?;
+                if outcome.diagnostic_bearing() {
+                    last_outcome = Some(outcome);
+                }
                 entries[index] = meeting.summary();
             } else {
                 entries[index].folder = Some(new_name.clone());
@@ -1960,6 +2064,9 @@ impl Store {
         }
         folders[old_idx] = new_name;
         Self::write_index(&root, &entries, &folders)?;
+        if let Some(outcome) = last_outcome {
+            self.record_cue_history_outcome(outcome);
+        }
         Ok(folders)
     }
 
@@ -1991,12 +2098,16 @@ impl Store {
                 Found::Unreadable => loaded.push((index, None)),
             }
         }
+        let mut last_outcome = None;
         for (index, meeting) in loaded {
             if let Some(mut meeting) = meeting {
                 meeting.folder = None;
                 meeting.revision += 1;
                 self.withdraw_question(Some(&meeting.id));
-                Self::write_meeting(&root, &meeting)?;
+                let outcome = Self::write_meeting(&root, &mut meeting)?;
+                if outcome.diagnostic_bearing() {
+                    last_outcome = Some(outcome);
+                }
                 entries[index] = meeting.summary();
             } else {
                 entries[index].folder = None;
@@ -2004,6 +2115,9 @@ impl Store {
         }
         folders.remove(idx);
         Self::write_index(&root, &entries, &folders)?;
+        if let Some(outcome) = last_outcome {
+            self.record_cue_history_outcome(outcome);
+        }
         Ok(folders)
     }
 
@@ -2144,7 +2258,7 @@ impl Store {
 
     /// Replaces the recovery file with the session so far. Never in a lab
     /// run or without a history folder.
-    pub fn write_recovery(&self, recovery: &Recovery) -> Result<(), Error> {
+    pub fn write_recovery(&self, recovery: &Recovery) -> Result<WriteOutcome, Error> {
         if !recovery.valid() {
             return Err(Error::Invalid);
         }
@@ -2153,31 +2267,89 @@ impl Store {
         if self.availability() != Availability::On {
             return Err(Error::Off);
         }
-        let bytes = render(&RecoveryFileOut {
+        let mut recovery = recovery.clone();
+        if let Some(previous) = Self::read_recovery_at(&root) {
+            if previous.kept_id == recovery.kept_id
+                && previous.content.started_at_ms == recovery.content.started_at_ms
+            {
+                let incoming = recovery.content.clone();
+                if previous
+                    .content
+                    .cue_outcome_history
+                    .as_ref()
+                    .is_some_and(|h| {
+                        (!h.parts.is_empty() || h.legacy_prefix.is_some())
+                            && !h.valid(incoming.duration_ms)
+                    })
+                {
+                    recovery.content.cue_outcome_history =
+                        Some(crate::cue_outcome_history::History::unavailable(
+                            crate::cue_outcome_history::Issue::Scope,
+                        ));
+                } else {
+                    recovery.content.cue_outcome_history = previous.content.cue_outcome_history;
+                    recovery.content.reconcile_cue_history(&incoming);
+                }
+            }
+        }
+        recovery.content.normalize_cue_history();
+        let mut outcome = WriteOutcome {
+            complete_evidence: recovery
+                .content
+                .cue_outcome_history
+                .as_ref()
+                .is_some_and(|h| h.unavailable.is_none()),
+            diagnostic_unavailable: recovery
+                .content
+                .cue_outcome_history
+                .as_ref()
+                .and_then(|h| h.unavailable),
+        };
+        let mut bytes = render(&RecoveryFileOut {
             version: VERSION,
-            recovery,
+            recovery: &recovery,
         });
+        if bytes.len() as u64 > MAX_RECOVERY_BYTES && recovery.content.cue_outcome_history.is_some()
+        {
+            recovery.content.cue_outcome_history = None;
+            outcome.complete_evidence = false;
+            outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
+            bytes = render(&RecoveryFileOut {
+                version: VERSION,
+                recovery: &recovery,
+            });
+        }
         if bytes.len() as u64 > MAX_RECOVERY_BYTES {
             return Err(Error::Invalid);
         }
-        write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)
+        write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)?;
+        self.record_cue_history_outcome(outcome);
+        Ok(outcome)
     }
 
-    /// The recovery file, if one is there and well formed. A file from
-    /// another version, too large, or damaged is not offered.
-    pub fn read_recovery(&self) -> Option<Recovery> {
-        let root = self.root.clone()?;
-        let _guard = self.lock.lock().ok()?;
-        let path = root.join(RECOVERY);
-        if fs::metadata(&path).ok()?.len() > MAX_RECOVERY_BYTES {
-            return None;
-        }
-        let value: Value = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+    fn read_recovery_at(root: &Path) -> Option<Recovery> {
+        let bytes = read_bounded(&root.join(RECOVERY), MAX_RECOVERY_BYTES)?;
+        let value: Value = serde_json::from_slice(&bytes).ok()?;
         if version_of(&value) != Some(VERSION) {
             return None;
         }
-        let recovery: Recovery = serde_json::from_value(value).ok()?;
-        recovery.valid().then_some(recovery)
+        let mut recovery: Recovery = serde_json::from_value(value).ok()?;
+        if !recovery.valid() {
+            return None;
+        }
+        recovery.content.normalize_cue_history();
+        Some(recovery)
+    }
+
+    /// Recovering progress cannot invent terminal worker outcomes.
+    pub fn read_recovery(&self) -> Option<Recovery> {
+        let root = self.root.clone()?;
+        let _guard = self.lock.lock().ok()?;
+        let mut recovery = Self::read_recovery_at(&root)?;
+        if let Some(history) = &mut recovery.content.cue_outcome_history {
+            history.recover();
+        }
+        Some(recovery)
     }
 
     /// A new, empty owner-only folder for a live session's local audio
