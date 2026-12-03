@@ -6,7 +6,7 @@ use super::{
     worker, Fault,
 };
 use std::sync::{
-    atomic::{AtomicBool, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
     Arc, Condvar, Mutex, MutexGuard, OnceLock,
 };
 use std::thread::{self, ThreadId};
@@ -73,6 +73,8 @@ struct Session {
     phase: AtomicU8,
     decoder: AtomicU8,
     affinity: Mutex<Option<ThreadId>>,
+    latest: AtomicU64,
+    operation: AtomicU64,
 }
 impl Session {
     fn usable(&self) -> bool {
@@ -96,9 +98,36 @@ impl Session {
         }
     }
 }
+/// Read-only operation revision for the one permit-owned decoder graph.
+/// It cannot publish or arm an intent, reset admission, or authorize output.
+#[derive(Clone)]
+pub struct OperationEpoch(Arc<Session>);
+impl OperationEpoch {
+    pub fn current(&self) -> Option<u64> {
+        let armed = self.0.operation.load(Ordering::Acquire);
+        (armed != 0 && self.0.latest.load(Ordering::Acquire) == armed && self.0.usable())
+            .then_some(armed)
+    }
+}
 #[derive(Clone)]
 pub(super) struct Fence(Arc<Session>);
 impl Fence {
+    // Controller-only publication, while holding the existing mailbox lock.
+    pub(super) fn revision(&self, version: u64) {
+        self.0.latest.store(version, Ordering::Release);
+    }
+    // Sole worker, exact intent validated under the controller lock. Never
+    // adopt the latest value on behalf of an older operation.
+    pub(super) fn arm(&self, version: u64) -> Result<(), Fault> {
+        if version == 0 || self.0.latest.load(Ordering::Acquire) != version || !self.usable() {
+            return Err(Fault::Stale);
+        }
+        self.0.operation.store(version, Ordering::Release);
+        Ok(())
+    }
+    pub(super) fn disarm(&self) {
+        self.0.operation.store(0, Ordering::Release);
+    }
     pub(super) fn latch(&self) {
         self.0.gate.latch();
     }
@@ -165,6 +194,9 @@ pub struct DecoderPermit {
     closed: bool,
 }
 impl DecoderPermit {
+    pub fn operation_epoch(&self) -> OperationEpoch {
+        OperationEpoch(self.session.clone())
+    }
     pub fn construction(&self) -> Result<(), Fault> {
         if self.session.gate.is_terminal() || self.session.phase.load(Ordering::Acquire) != BUILDING
         {
@@ -334,6 +366,8 @@ impl ProcessOwner {
             phase: AtomicU8::new(BUILDING),
             decoder: AtomicU8::new(DECODER_HELD),
             affinity: Mutex::new(None),
+            latest: AtomicU64::new(0),
+            operation: AtomicU64::new(0),
         });
         Ok((
             WorkerPermit {
@@ -401,6 +435,16 @@ impl Fixture {
     }
     pub fn activate(&self) -> Result<(), Fault> {
         self.permit.as_ref().ok_or(Fault::Cleanup)?.live()
+    }
+    /// Isolated direct-adapter tests have no controller/worker mailbox.
+    /// This synthetic setup is absent from production builds.
+    pub fn arm_for_test(&self, version: u64) -> Result<(), Fault> {
+        if version == 0 {
+            return Err(Fault::Invalid);
+        }
+        let fence = self.permit.as_ref().ok_or(Fault::Cleanup)?.fence();
+        fence.revision(version);
+        fence.arm(version)
     }
     pub fn finish(mut self) -> Result<(), Fault> {
         let permit = self.permit.take().ok_or(Fault::Cleanup)?;

@@ -601,3 +601,499 @@ fn decoder_long_logical_duration_has_fixed_storage_and_bounded_reads() {
 #[cfg(target_os = "macos")]
 #[path = "playback_decoder/native_fixtures.rs"]
 mod native_fixtures;
+
+// The actual Adapter with the managed operation view. No native function is
+// called; hooks execute control intents during synchronous mocked API work.
+type BridgeHook = Box<dyn FnOnce() + Send>;
+type ApiHook = Arc<Mutex<Option<(Op, Track, BridgeHook)>>>;
+struct BridgeEpoch(playback::owner::OperationEpoch);
+impl Epoch for BridgeEpoch {
+    fn current(&self) -> Option<u64> {
+        self.0.current()
+    }
+}
+struct BridgeApi {
+    inner: Mock,
+    hook: ApiHook,
+}
+impl BridgeApi {
+    fn after(&self, op: Op, track: Track) {
+        let hook = {
+            let mut slot = self.hook.lock().unwrap();
+            if slot
+                .as_ref()
+                .is_some_and(|(at, lane, _)| *at == op && *lane == track)
+            {
+                slot.take().map(|(_, _, hook)| hook)
+            } else {
+                None
+            }
+        };
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+}
+impl Api for BridgeApi {
+    type Handle = Track;
+    fn open(
+        &mut self,
+        ticket: &Ticket,
+        part: u32,
+        track: Track,
+        current: &dyn Fn() -> bool,
+    ) -> Open<Track> {
+        let result = self.inner.open(ticket, part, track, current);
+        self.after(Op::Open, track);
+        result
+    }
+    fn configure(
+        &mut self,
+        track: Track,
+        current: &dyn Fn() -> bool,
+    ) -> Result<(FileFormat, u64), Fault> {
+        let result = self.inner.configure(track, current);
+        self.after(Op::Configure, track);
+        result
+    }
+    fn seek(&mut self, track: Track, frame: i64, current: &dyn Fn() -> bool) -> Result<(), Fault> {
+        let result = self.inner.seek(track, frame, current);
+        self.after(Op::Seek, track);
+        result
+    }
+    fn tell(&mut self, track: Track, current: &dyn Fn() -> bool) -> Result<i64, Fault> {
+        let result = self.inner.tell(track, current);
+        self.after(Op::Tell, track);
+        result
+    }
+    fn read(
+        &mut self,
+        track: Track,
+        out: &mut [f32],
+        current: &dyn Fn() -> bool,
+    ) -> Result<Span, Fault> {
+        let result = self.inner.read(track, out, current);
+        self.after(Op::Read, track);
+        result
+    }
+    fn dispose(&mut self, track: Track) -> Result<(), Fault> {
+        self.inner.dispose(track)
+    }
+}
+struct BridgeDecoder {
+    inner: Adapter<BridgeApi, BridgeEpoch>,
+    permit: playback::owner::DecoderPermit,
+    before_begin: Arc<Mutex<Option<BridgeHook>>>,
+}
+impl Decoder for BridgeDecoder {
+    fn begin(
+        &mut self,
+        ticket: &Ticket,
+        part: u32,
+        tracks: &[Track],
+        frame: u64,
+    ) -> Result<(), Fault> {
+        self.permit.started()?;
+        let hook = self.before_begin.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+        let result = self.inner.begin(ticket, part, tracks, frame);
+        if result == Err(Fault::Cleanup) {
+            self.permit.poison();
+        }
+        result
+    }
+    fn read(&mut self, track: Track, frame: u64, out: &mut [f32]) -> Result<Read, Fault> {
+        self.permit.check()?;
+        let result = self.inner.read(track, frame, out);
+        if result == Err(Fault::Cleanup) {
+            self.permit.poison();
+        }
+        result
+    }
+    fn close(&mut self) -> Result<(), Fault> {
+        self.permit.cleanup_thread()?;
+        let result = self.inner.close();
+        if result.is_ok() {
+            self.permit.confirm_closed();
+        } else {
+            self.permit.poison();
+        }
+        result
+    }
+}
+impl Drop for BridgeDecoder {
+    fn drop(&mut self) {
+        if self.close().is_err() {
+            self.permit.poison();
+        }
+    }
+}
+struct BridgeCatalog(Ticket);
+impl playback::source::Catalog for BridgeCatalog {
+    fn resolve(&mut self, key: Key) -> Result<Ticket, Fault> {
+        if key != self.0.key() {
+            return Err(Fault::MissingSource);
+        }
+        Ok(self.0.clone())
+    }
+    fn current(&mut self, value: &Ticket) -> bool {
+        value.key() == self.0.key()
+            && value.stamp() == self.0.stamp()
+            && value.parts() == self.0.parts()
+    }
+}
+struct BridgeRenderer(u64);
+impl playback::output::Renderer for BridgeRenderer {
+    fn begin(
+        &mut self,
+        r: playback::output::RenderRequest,
+    ) -> Result<playback::output::Mapping, Fault> {
+        self.0 = 0;
+        playback::output::Mapping::explicit(
+            r.source_start,
+            0,
+            1,
+            1,
+            r.exclusive_source_end.map(|end| end - r.source_start),
+        )
+    }
+    fn process(
+        &mut self,
+        input: &[[f32; 2]],
+        out: &mut [[f32; 2]],
+    ) -> Result<playback::output::Converted, Fault> {
+        let n = input.len().min(out.len());
+        out[..n].copy_from_slice(&input[..n]);
+        self.0 += n as u64;
+        Ok(playback::output::Converted {
+            input_used: n,
+            output_written: n,
+        })
+    }
+    fn drain(
+        &mut self,
+        end: u64,
+        reason: playback::core::End,
+        _: &mut [[f32; 2]],
+    ) -> Result<playback::output::Drain, Fault> {
+        Ok(playback::output::Drain {
+            output_written: 0,
+            terminal: Some(playback::output::TerminalMapping {
+                source_end: end,
+                output_end: self.0,
+                reason,
+            }),
+        })
+    }
+    fn close(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+}
+struct BridgeBackend;
+impl playback::output::Backend for BridgeBackend {
+    fn prepare(
+        &mut self,
+        _: playback::output::Mapping,
+    ) -> Result<playback::output::Prepared, Fault> {
+        Ok(playback::output::Prepared::Ready)
+    }
+    fn stop(&mut self) -> playback::output::Stopped {
+        playback::output::Stopped::Confirmed
+    }
+    fn retire(&mut self) -> playback::output::Stopped {
+        playback::output::Stopped::Confirmed
+    }
+}
+type BridgeWorker =
+    playback::worker::Worker<BridgeCatalog, BridgeDecoder, BridgeRenderer, BridgeBackend>;
+struct Bridge {
+    process: playback::owner::ProcessOwner,
+    control: playback::controller::Controller,
+    worker: BridgeWorker,
+    output: playback::handoff::Output,
+    state: Arc<Mutex<State>>,
+    hook: ApiHook,
+    before_begin: Arc<Mutex<Option<BridgeHook>>>,
+    epoch: playback::owner::OperationEpoch,
+}
+fn bridge() -> Bridge {
+    bridge_with_ticket(ticket())
+}
+fn bridge_with_ticket(value: Ticket) -> Bridge {
+    let (unused, state, gate) = make();
+    drop(unused); // same fixed Mock configuration; never opened a handle
+    let hook: ApiHook = Arc::new(Mutex::new(None));
+    let before_begin: Arc<Mutex<Option<BridgeHook>>> = Arc::new(Mutex::new(None));
+    let process = playback::owner::ProcessOwner::isolated();
+    let mut epoch = None;
+    let (control, worker, output) = process
+        .create(|permit| {
+            let view = permit.operation_epoch();
+            epoch = Some(view.clone());
+            Ok((
+                BridgeCatalog(value),
+                BridgeDecoder {
+                    inner: Adapter::new(
+                        BridgeApi {
+                            inner: Mock {
+                                state: state.clone(),
+                                gate,
+                            },
+                            hook: hook.clone(),
+                        },
+                        BridgeEpoch(view),
+                    ),
+                    permit,
+                    before_begin: before_begin.clone(),
+                },
+                BridgeRenderer(0),
+                BridgeBackend,
+            ))
+        })
+        .unwrap();
+    Bridge {
+        process,
+        control,
+        worker,
+        output,
+        state,
+        hook,
+        before_begin,
+        epoch: epoch.unwrap(),
+    }
+}
+fn bridge_request(at_ms: u64) -> playback::controller::Request {
+    playback::controller::Request::validated(
+        at_ms,
+        playback::controller::Choice::Both,
+        Some(1100),
+        Some(1),
+    )
+    .unwrap()
+}
+fn bridge_open(b: &mut Bridge) -> playback::controller::Owner {
+    let owner = b.control.open(1, ticket().key()).unwrap();
+    assert_eq!(b.worker.step(), playback::worker::Step::Opened);
+    owner
+}
+fn bridge_finish(mut b: Bridge) {
+    b.control.shutdown().unwrap();
+    assert_eq!(b.worker.step(), playback::worker::Step::Stopping);
+    drop(b.output);
+    assert_eq!(b.worker.step(), playback::worker::Step::Retired);
+    b.worker.finish_retirement().unwrap();
+    assert_eq!(b.process.status(), playback::owner::Status::Idle);
+    assert_eq!(b.epoch.current(), None);
+    assert_eq!(b.state.lock().unwrap().alive, [false; 2]);
+}
+#[test]
+fn bridge_stale_begin_cannot_capture_newer_intent_epoch() {
+    let mut b = bridge();
+    assert_eq!(b.epoch.current(), None);
+    let owner = bridge_open(&mut b);
+    b.control.apply(owner, 1, bridge_request(1000)).unwrap();
+    let control = b.control.clone();
+    *b.before_begin.lock().unwrap() = Some(Box::new(move || {
+        control.apply(owner, 2, bridge_request(1001)).unwrap()
+    }));
+    assert_eq!(b.worker.step(), playback::worker::Step::Stale);
+    assert!(b.state.lock().unwrap().calls.is_empty());
+    assert_eq!(b.epoch.current(), None);
+    assert_eq!(b.worker.step(), playback::worker::Step::Prepared);
+    assert_eq!(b.state.lock().unwrap().pos, [17, 17]); // 1ms=16 frames plus retained probe
+    assert_eq!(b.process.status(), playback::owner::Status::Live);
+    bridge_finish(b);
+}
+#[test]
+fn bridge_each_prepare_boundary_rejects_latest_intent_without_follow_on_io() {
+    for op in [Op::Open, Op::Configure, Op::Seek, Op::Tell, Op::Read] {
+        for lane in [Track::Microphone, Track::Call] {
+            let mut b = bridge();
+            let owner = bridge_open(&mut b);
+            b.control.apply(owner, 1, bridge_request(1000)).unwrap();
+            let control = b.control.clone();
+            *b.hook.lock().unwrap() =
+                Some((op, lane, Box::new(move || control.pause(owner, 2).unwrap())));
+            assert_eq!(
+                b.worker.step(),
+                playback::worker::Step::Stale,
+                "{op:?}/{lane:?}"
+            );
+            assert!(b.hook.lock().unwrap().is_none());
+            let state = b.state.lock().unwrap();
+            let at = state
+                .calls
+                .iter()
+                .position(|call| *call == (op, lane))
+                .unwrap();
+            assert!(state.calls[at + 1..]
+                .iter()
+                .all(|(op, _)| *op == Op::Dispose));
+            assert_eq!(state.alive, [false; 2]);
+            drop(state);
+            assert_eq!(b.output.render(&mut [[9.; 2]; 1]).unwrap().frames, 0);
+            assert_eq!(b.worker.step(), playback::worker::Step::Idle);
+            assert_eq!(b.process.status(), playback::owner::Status::Live);
+            bridge_finish(b);
+        }
+    }
+}
+#[test]
+fn bridge_read_replacement_withdraws_partial_output_and_reuses_graph() {
+    let mut b = bridge();
+    let owner = bridge_open(&mut b);
+    b.control.apply(owner, 1, bridge_request(1000)).unwrap();
+    assert_eq!(b.worker.step(), playback::worker::Step::Prepared);
+    assert_eq!(b.worker.step(), playback::worker::Step::Advanced);
+    assert_eq!(b.output.render(&mut [[0.; 2]; 1]).unwrap().frames, 1);
+    let control = b.control.clone();
+    *b.hook.lock().unwrap() = Some((
+        Op::Read,
+        Track::Microphone,
+        Box::new(move || control.apply(owner, 2, bridge_request(1002)).unwrap()),
+    ));
+    // Core may still hold a bounded prefix; step until the one-shot API hook.
+    for _ in 0..8 {
+        b.worker.step();
+        if b.hook.lock().unwrap().is_none() {
+            break;
+        }
+    }
+    assert!(b.hook.lock().unwrap().is_none());
+    assert_eq!(b.output.render(&mut [[9.; 2]; 32]).unwrap().frames, 0);
+    assert_eq!(b.process.status(), playback::owner::Status::Live);
+    assert_eq!(b.worker.step(), playback::worker::Step::Prepared);
+    assert_eq!(b.state.lock().unwrap().pos, [33, 33]);
+    bridge_finish(b);
+}
+
+#[test]
+fn bridge_same_intent_part_rollover_keeps_revision_and_disarms_at_end() {
+    let value = Ticket::validated(
+        ticket().key(),
+        7,
+        vec![
+            Part::new(9, 1000, vec![Track::Microphone, Track::Call]).unwrap(),
+            Part::new(10, 1100, vec![Track::Microphone, Track::Call]).unwrap(),
+        ],
+    )
+    .unwrap();
+    let mut b = bridge_with_ticket(value);
+    b.state.lock().unwrap().length = [17, 17];
+    let owner = bridge_open(&mut b);
+    b.control
+        .apply(
+            owner,
+            1,
+            playback::controller::Request::validated(
+                1000,
+                playback::controller::Choice::Both,
+                Some(1200),
+                Some(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(b.worker.step(), playback::worker::Step::Prepared);
+    let revision = b.epoch.current().unwrap();
+    let mut rolled = false;
+    let mut ended = false;
+    for _ in 0..32 {
+        let step = b.worker.step();
+        if step == playback::worker::Step::Prepared {
+            assert!(!rolled);
+            rolled = true;
+            assert_eq!(b.epoch.current(), Some(revision));
+        }
+        b.output.render(&mut [[0.; 2]; 256]).unwrap();
+        if step == playback::worker::Step::Ended {
+            ended = true;
+            break;
+        }
+        assert!(!matches!(step, playback::worker::Step::Failed(_)));
+    }
+    assert!(rolled && ended);
+    assert_eq!(b.epoch.current(), None); // latest intent unchanged; cleanup must disarm
+    assert_eq!(b.control.snapshot().unwrap().position_ms, 1101);
+    bridge_finish(b);
+}
+#[test]
+fn bridge_cleanup_uncertainty_remains_terminal_instead_of_stale() {
+    let mut b = bridge();
+    let owner = bridge_open(&mut b);
+    b.control.apply(owner, 1, bridge_request(1000)).unwrap();
+    b.state.lock().unwrap().fail_dispose[0] = true;
+    let control = b.control.clone();
+    *b.hook.lock().unwrap() = Some((
+        Op::Open,
+        Track::Call,
+        Box::new(move || control.pause(owner, 2).unwrap()),
+    ));
+    assert_eq!(
+        b.worker.step(),
+        playback::worker::Step::Failed(Fault::Cleanup)
+    );
+    assert_eq!(b.process.status(), playback::owner::Status::Terminal);
+    assert_eq!(b.epoch.current(), None);
+    let state = b.state.lock().unwrap();
+    assert_eq!(state.alive, [true, false]);
+    assert_eq!(
+        state
+            .calls
+            .iter()
+            .filter(|(op, lane)| *op == Op::Dispose && *lane == Track::Microphone)
+            .count(),
+        1
+    );
+    drop(state);
+    assert_eq!(b.output.render(&mut [[9.; 2]; 32]).unwrap().frames, 0);
+    assert_eq!(b.control.pause(owner, 3), Err(Fault::Busy));
+    // Uncertain instance intentionally retained by worker Drop, no retry.
+    drop(b);
+}
+
+#[test]
+fn bridge_poison_during_read_withdraws_in_same_step_without_snapshot() {
+    for controller_poison in [false, true] {
+        let mut b = bridge();
+        let owner = bridge_open(&mut b);
+        b.control.apply(owner, 1, bridge_request(1000)).unwrap();
+        assert_eq!(b.worker.step(), playback::worker::Step::Prepared);
+        assert_eq!(b.worker.step(), playback::worker::Step::Advanced);
+        assert_eq!(b.output.render(&mut [[0.; 2]; 1]).unwrap().frames, 1);
+        let control = b.control.clone();
+        let process = b.process.clone();
+        *b.hook.lock().unwrap() = Some((
+            Op::Read,
+            Track::Microphone,
+            Box::new(move || {
+                assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if controller_poison {
+                        control.poison_state_for_test();
+                    } else {
+                        process.poison_mutex_for_test();
+                    }
+                }))
+                .is_err());
+            }),
+        ));
+        let mut final_step = playback::worker::Step::Idle;
+        for _ in 0..8 {
+            final_step = b.worker.step();
+            if b.hook.lock().unwrap().is_none() {
+                break;
+            }
+        }
+        assert!(b.hook.lock().unwrap().is_none());
+        assert_eq!(final_step, playback::worker::Step::Failed(Fault::Cleanup));
+        let mut after = [[9.; 2]; 32];
+        assert_eq!(b.output.render(&mut after).unwrap().frames, 0);
+        assert_eq!(after, [[0.; 2]; 32]);
+        assert_eq!(b.epoch.current(), None);
+        assert_eq!(b.process.status(), playback::owner::Status::Terminal);
+        // No second step/snapshot/destructor may mask failed withdrawal.
+        drop(b);
+    }
+}

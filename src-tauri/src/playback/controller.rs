@@ -186,6 +186,7 @@ impl State {
             let _ = self.control.cancel(lease);
         }
         self.version = next;
+        self.fence.revision(next);
         self.pending = Some(Intent {
             version: next,
             owner: self.owner,
@@ -230,6 +231,12 @@ impl Controller {
     pub fn poison_state_for_test(&self) {
         let _guard = self.shared.state.lock().unwrap();
         panic!("synthetic controller mutex poison");
+    }
+    #[cfg(test)]
+    pub fn exhaust_revision_for_test(&self) {
+        let mut s = self.shared.state.lock().unwrap();
+        s.version = u64::MAX;
+        s.fence.revision(u64::MAX);
     }
     pub(super) fn claim_id() -> Result<u64, Fault> {
         NEXT_CONTROLLER
