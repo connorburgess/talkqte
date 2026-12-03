@@ -1137,6 +1137,11 @@ impl PreparedWrite {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
+        #[cfg(feature = "native-acceptance-host")]
+        let mut file = crate::native_acceptance::primary_open(path, &prepared.temporary, || {
+            options.open(&prepared.temporary)
+        })?;
+        #[cfg(not(feature = "native-acceptance-host"))]
         let mut file = options.open(&prepared.temporary)?;
         #[cfg(unix)]
         {

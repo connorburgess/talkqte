@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TalkQTE Synthetic Acceptance",
+  "version": "0.1.0",
+  "identifier": "com.talkqte.native-acceptance",
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist",
+    "devUrl": null
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'",
+      "capabilities": [
+        {
+          "identifier": "native-acceptance-main",
+          "windows": ["main"],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-native-fixture-step",
+            "allow-native-fixture-fault",
+            "allow-native-fixture-observe",
+            "allow-snapshot",
+            "allow-processing-snapshot",
+            "allow-start-live-session",
+            "allow-resume-live-session",
+            "allow-stop-live-session",
+            "allow-set-overlay",
+            "allow-set-live-cues-paused",
+            "allow-update-notes",
+            "allow-review-processing-scope",
+            "allow-approve-processing-scope",
+            "allow-revoke-processing",
+            "allow-meeting-history-status",
+            "allow-set-after-session-keep",
+            "allow-respond-to-end-prompt",
+            "allow-keep-meeting-in-history",
+            "allow-update-kept-session-meeting",
+            "allow-answer-recovery",
+            "allow-kept-meetings",
+            "allow-open-kept-meeting",
+            "allow-kept-meeting-audio-parts",
+            "allow-kept-meeting-audio",
+            "allow-edit-kept-meeting-notes",
+            "allow-settings-status",
+            "allow-stop-capture",
+            "allow-native-fixture-issue"
+          ]
+        },
+        {
+          "identifier": "native-acceptance-cue",
+          "windows": ["cue"],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-snapshot",
+            "allow-set-overlay",
+            "allow-set-live-cues-paused",
+            "allow-respond-to-end-prompt"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "entitlements": "native-acceptance.entitlements.plist"
+    }
+  }
+}

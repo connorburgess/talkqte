@@ -297,7 +297,7 @@ fn run(
         if last_manifest.elapsed() >= checkpoint_every {
             last_manifest = std::time::Instant::now();
             update(&mut manifest, &writers);
-            if manifest.write(&dir).is_err() {
+            if write_manifest_phase(&manifest, &dir, false).is_err() {
                 fail(MANIFEST_FAILED.into(), &mut failed);
             }
         }
@@ -310,10 +310,22 @@ fn run(
         }
     }
     update(&mut manifest, &writers);
-    if manifest.write(&dir).is_err() {
+    if write_manifest_phase(&manifest, &dir, true).is_err() {
         fail(MANIFEST_FAILED.into(), &mut failed);
     }
     manifest
+}
+
+fn write_manifest_phase(manifest: &Manifest, dir: &Path, finalizing: bool) -> std::io::Result<()> {
+    #[cfg(feature = "native-acceptance-host")]
+    {
+        crate::native_acceptance::manifest_write(dir, finalizing, || manifest.write(dir))
+    }
+    #[cfg(not(feature = "native-acceptance-host"))]
+    {
+        let _ = finalizing;
+        manifest.write(dir)
+    }
 }
 
 fn update(manifest: &mut Manifest, writers: &BTreeMap<Track, Writer>) {
