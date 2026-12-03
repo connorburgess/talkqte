@@ -493,7 +493,7 @@ mod tests {
             e.observe_call_app_speaking(true, vec![meet("tile-ada", "Ada Park", 10_000, 22_000)])
         );
         assert_eq!(pending(&e)[0].sources.len(), 3);
-        // The end time never leaves memory.
+        // Live snapshots still omit local playback end metadata.
         let line = serde_json::to_value(&e.state.transcript[0]).unwrap();
         assert!(line.get("endMs").is_none() && line.get("end_ms").is_none());
         let snapshot = serde_json::to_value(&e.state).unwrap();

@@ -130,8 +130,16 @@ recording shows **Audio** above its transcript: Play/Pause, a position slider,
 and **Track**: Microphone, Call, or Both, mixed (the default when both exist).
 Each turn's time toggles bounded playback for that turn (**Play m:ss** /
 **Pause m:ss** or **m:ss–m:ss**) in the part of a resumed meeting it belongs to,
-highlighting the active turn and stopping once that turn finishes (multi-line
-turns include a short trailing pad clamped to the next turn's start). Pressing
+highlighting the active turn. Newly kept lines can retain optional reported end
+times for local replay only; these are not included in model requests or Markdown
+exports. Older builds ignore this optional metadata and can drop it if they
+rewrite the meeting; the transcript remains readable. A turn with valid ends for every included line stops at their latest
+end, including overlapping speech, with no guessed padding. Older or incomplete
+timing is labelled **Approximate** and bounded by the next grouped turn, or by a
+validated available audio extent for the final turn. Without a trustworthy bound,
+the timestamp is unavailable with **Use Audio Play** guidance. Early source EOF
+shows the actual position and explains that audio ended before the replay boundary;
+it does not establish a truncated saved file. Pressing
 the top **Play** button or dragging the position slider clears any active turn
 range and plays continuously through the recording. The notebook alone asks for
 a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
