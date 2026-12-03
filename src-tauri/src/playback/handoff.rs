@@ -1,6 +1,6 @@
-//! Unwired synthetic boundary. No file/codec/SRC/output/bridge implementation.
-//! Worker and Control MUST remain off the callback thread. Output is its only
-//! callback-owned endpoint. Admission limits one live pair per admission owner.
+// Unwired synthetic boundary. No file/codec/SRC/output/bridge implementation.
+// Worker and Control MUST remain off the callback thread. Output is its only
+// callback-owned endpoint. Admission limits one live pair per admission owner.
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -410,6 +410,8 @@ impl Output {
         loop {
             let gate = self.shared.as_ref().unwrap().gate.load(Ordering::Acquire);
             let epoch = gate >> 1;
+            #[cfg(test)]
+            test_hooks::run(test_hooks::Point::GateObserved);
             if epoch != self.epoch {
                 if written != 0 {
                     break;
@@ -500,6 +502,8 @@ impl Output {
             out[written..written + count]
                 .copy_from_slice(&packet.data[self.index..self.index + count]);
             written += count;
+            #[cfg(test)]
+            test_hooks::run(test_hooks::Point::Copied);
             self.index += count;
             self.consumed = Some(cursor + count as u64);
             if self.index == packet.count {
@@ -541,6 +545,32 @@ impl Drop for Output {
     }
 }
 
+// Deterministic interleaving seam, absent from non-test code. Barrier waits in
+// these instrumentation hooks are NOT callback realtime/allocator acceptance.
 #[cfg(test)]
-#[path = "tests.rs"]
-mod tests;
+pub mod test_hooks {
+    use std::cell::RefCell;
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Point {
+        GateObserved,
+        Copied,
+    }
+    type Hook = Box<dyn FnMut(Point)>;
+    thread_local! { static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) }; }
+    pub fn install(hook: impl FnMut(Point) + 'static) {
+        HOOK.with(|h| {
+            assert!(h.borrow().is_none());
+            *h.borrow_mut() = Some(Box::new(hook));
+        });
+    }
+    pub fn clear() {
+        HOOK.with(|h| drop(h.borrow_mut().take()));
+    }
+    pub(super) fn run(point: Point) {
+        HOOK.with(|h| {
+            if let Some(hook) = h.borrow_mut().as_mut() {
+                hook(point);
+            }
+        });
+    }
+}
