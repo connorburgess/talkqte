@@ -1,5 +1,6 @@
 //! Read-only AudioToolbox binding. Constructing this adapter opens nothing.
 use super::{Adapter, Api, Epoch, FileFormat, Open, Span, MAX_READ, RATE};
+use crate::playback::owner::{DecoderPermit, Fence};
 use crate::playback::{
     core::Track,
     source::{Decoder, Read, Ticket},
@@ -415,23 +416,39 @@ impl<O: FixtureOpener> Api for Native<O> {
     }
 }
 
+struct ManagedEpoch<G> {
+    source: G,
+    fence: Fence,
+}
+impl<G: Epoch> Epoch for ManagedEpoch<G> {
+    fn current(&self) -> Option<u64> {
+        self.fence.usable().then(|| self.source.current()).flatten()
+    }
+}
 /// Production-intended Decoder implementation, still runtime-unwired. The
 /// supplied opener is fixture-only; no default filesystem/catalog capability.
 pub struct MacDecoder<O: FixtureOpener, G: Epoch> {
-    inner: Adapter<Native<O>, G>,
+    inner: Adapter<Native<O>, ManagedEpoch<G>>,
+    permit: DecoderPermit,
 }
 impl<O: FixtureOpener, G: Epoch> MacDecoder<O, G> {
-    pub fn new(opener: O, epoch: G) -> Self {
-        Self {
+    pub fn new(opener: O, epoch: G, permit: DecoderPermit) -> Result<Self, Fault> {
+        permit.construction()?;
+        let fence = permit.fence();
+        Ok(Self {
             inner: Adapter::new(
                 Native {
                     opener,
                     last: None,
                     error: None,
                 },
-                epoch,
+                ManagedEpoch {
+                    source: epoch,
+                    fence,
+                },
             ),
-        }
+            permit,
+        })
     }
     pub fn last_status(&self) -> Option<NativeStatus> {
         self.inner.api.last
@@ -454,14 +471,38 @@ impl<O: FixtureOpener, G: Epoch> Decoder for MacDecoder<O, G> {
         tracks: &[Track],
         frame: u64,
     ) -> Result<(), Fault> {
+        self.permit.started()?;
         self.inner.api.last = None;
         self.inner.api.error = None;
-        self.inner.begin(ticket, part, tracks, frame)
+        let result = self.inner.begin(ticket, part, tracks, frame);
+        if result == Err(Fault::Cleanup) {
+            self.permit.poison();
+        }
+        result
     }
     fn read(&mut self, track: Track, frame: u64, out: &mut [f32]) -> Result<Read, Fault> {
-        self.inner.read(track, frame, out)
+        self.permit.check()?;
+        let result = self.inner.read(track, frame, out);
+        if result == Err(Fault::Cleanup) {
+            self.permit.poison();
+        }
+        result
     }
     fn close(&mut self) -> Result<(), Fault> {
-        self.inner.close()
+        self.permit.cleanup_thread()?;
+        let result = self.inner.close();
+        if result.is_ok() {
+            self.permit.confirm_closed();
+        } else {
+            self.permit.poison();
+        }
+        result
+    }
+}
+impl<O: FixtureOpener, G: Epoch> Drop for MacDecoder<O, G> {
+    fn drop(&mut self) {
+        if self.close().is_err() {
+            self.permit.poison();
+        }
     }
 }

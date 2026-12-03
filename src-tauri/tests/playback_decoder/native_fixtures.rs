@@ -128,7 +128,11 @@ fn native_fixture_decoded_indices_eof_rejection_and_two_read_handles() {
     fn assert_send<T: Send>() {}
     assert_send::<Native>(); // Explicit affinity/Send bridge requires independent review.
     let gate = Gate(Arc::new(AtomicU64::new(1)));
-    let mut d = MacDecoder::new(Fixtures::supplied(), gate);
+    let process = playback::owner::ProcessOwner::isolated();
+    let mut reservation = process.fixture().unwrap();
+    let mut d =
+        MacDecoder::new(Fixtures::supplied(), gate, reservation.decoder().unwrap()).unwrap();
+    reservation.activate().unwrap();
     let microphone = reference(&mut d, Track::Microphone);
     let call = reference(&mut d, Track::Call);
     // Both short decoded references together <=1.6MiB, never duration-sized
@@ -169,4 +173,6 @@ fn native_fixture_decoded_indices_eof_rejection_and_two_read_handles() {
     }
     d.close().unwrap();
     assert!(!d.quarantined());
+    drop(d);
+    reservation.finish().unwrap();
 }

@@ -7,6 +7,7 @@ pub mod core;
 pub mod decoder;
 pub mod handoff;
 pub mod output;
+pub mod owner;
 pub mod source;
 pub mod worker;
 
