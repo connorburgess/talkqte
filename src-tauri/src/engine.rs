@@ -1445,6 +1445,11 @@ impl Engine {
         self.cue_outcomes = CueOutcomes::default();
         self.state.auto_started = false;
         self.state.cues_paused = false;
+        if self.state.live {
+            // Hide belongs to the previous session; each live start (also
+            // Resume this meeting) makes the companion available again.
+            self.state.overlay_enabled = true;
+        }
         self.notes_peek_open = false;
         self.notes_peek_cue_id = None;
         self.transcript_peek_open = false;

@@ -36,6 +36,8 @@ npm run desktop
 2. Read the disclosure beside **Start live session**, then start. Make sure everyone whose speech is captured knows and agrees; headphones help.
 3. **Stop live session** in the notebook ends the meeting after asking first; the companion has no Stop. Afterwards, review the saved meeting, request notes, or export.
 
+The floating dock is enabled at launch and each new or resumed session, with cues unpaused. **Hide** and **Pause cues** apply to the current session; a fully idle dock stays quiet. Provider setup and session processing controls still apply.
+
 `npm run dev` opens a browser-only preview with no capture or providers. Other platforms, previews and test commands: [running the prototype](docs/run-the-prototype.md) and the [platform guide](docs/platforms.md). Problems: [troubleshooting](docs/troubleshooting.md).
 
 ## Where your meeting goes
