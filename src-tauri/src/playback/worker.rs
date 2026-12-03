@@ -1,6 +1,6 @@
 //! The intended product worker: bounded mailbox, trait IO outside locks, one
 //! paired core and renderer, one output lease. No actual adapters or app wiring.
-use super::owner::{Adapters, WorkerPermit};
+use super::owner::{Adapters, RetirementReceipt, WorkerPermit};
 use super::{
     controller::{Controller, Intent, IntentKind, Owner, Phase, Request, Timeline},
     core, handoff,
@@ -781,7 +781,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
     }
     /// Consume the retired graph. Every adapter and the worker's remaining
     /// fields are destroyed before the process reservation is released.
-    pub fn finish_retirement(mut self) -> Result<(), Fault> {
+    pub fn finish_retirement(mut self) -> Result<RetirementReceipt, Fault> {
         if !self.retired || self.shared.fence.terminal() {
             self.quarantine(Fault::Cleanup);
             return Err(Fault::Cleanup);
@@ -796,7 +796,8 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         drop(self.catalog.take());
         let permit = self.permit.take().ok_or(Fault::Cleanup)?;
         drop(self);
-        permit.finish()
+        let finished = permit.finish()?;
+        Ok(finished.into_receipt())
     }
 }
 impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Drop for Worker<C, D, R, O> {

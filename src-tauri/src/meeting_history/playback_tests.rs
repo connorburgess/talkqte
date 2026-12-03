@@ -499,3 +499,244 @@ fn catalog_poisoned_registration_invalidates_retained_view_before_another_mutati
     assert_eq!(store.delete_all(), Ok(1));
     assert!(!f.root().exists());
 }
+
+// Teardown-only fake adapters: actual Store binding + actual managed Worker,
+// with no decoder begin, track read, renderer conversion or native output.
+struct ReceiptCatalog;
+impl crate::playback::source::Catalog for ReceiptCatalog {
+    fn resolve(&mut self, _: crate::playback::source::Key) -> Result<Ticket, Fault> {
+        Err(Fault::MissingSource)
+    }
+    fn current(&mut self, _: &Ticket) -> bool {
+        false
+    }
+}
+struct ReceiptDecoder(crate::playback::owner::DecoderPermit);
+impl crate::playback::source::Decoder for ReceiptDecoder {
+    fn begin(&mut self, _: &Ticket, _: u32, _: &[core::Track], _: u64) -> Result<(), Fault> {
+        Err(Fault::NativeUnavailable)
+    }
+    fn read(
+        &mut self,
+        _: core::Track,
+        _: u64,
+        _: &mut [f32],
+    ) -> Result<crate::playback::source::Read, Fault> {
+        Err(Fault::NativeUnavailable)
+    }
+    fn close(&mut self) -> Result<(), Fault> {
+        self.0.cleanup_thread()?;
+        self.0.confirm_closed();
+        Ok(())
+    }
+}
+impl Drop for ReceiptDecoder {
+    fn drop(&mut self) {
+        if <Self as crate::playback::source::Decoder>::close(self).is_err() {
+            self.0.poison();
+        }
+    }
+}
+struct ReceiptRenderer;
+impl crate::playback::output::Renderer for ReceiptRenderer {
+    fn begin(
+        &mut self,
+        _: crate::playback::output::RenderRequest,
+    ) -> Result<crate::playback::output::Mapping, Fault> {
+        Err(Fault::NativeUnavailable)
+    }
+    fn process(
+        &mut self,
+        _: &[[f32; 2]],
+        _: &mut [[f32; 2]],
+    ) -> Result<crate::playback::output::Converted, Fault> {
+        Err(Fault::NativeUnavailable)
+    }
+    fn drain(
+        &mut self,
+        _: u64,
+        _: core::End,
+        _: &mut [[f32; 2]],
+    ) -> Result<crate::playback::output::Drain, Fault> {
+        Err(Fault::NativeUnavailable)
+    }
+    fn close(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+}
+struct ReceiptBackend;
+impl crate::playback::output::Backend for ReceiptBackend {
+    fn prepare(
+        &mut self,
+        _: crate::playback::output::Mapping,
+    ) -> Result<crate::playback::output::Prepared, Fault> {
+        Err(Fault::NativeUnavailable)
+    }
+    fn stop(&mut self) -> crate::playback::output::Stopped {
+        crate::playback::output::Stopped::Confirmed
+    }
+    fn retire(&mut self) -> crate::playback::output::Stopped {
+        crate::playback::output::Stopped::Confirmed
+    }
+}
+type ReceiptWorker = crate::playback::worker::Worker<
+    ReceiptCatalog,
+    ReceiptDecoder,
+    ReceiptRenderer,
+    ReceiptBackend,
+>;
+type ReceiptGraph = (
+    crate::playback::owner::ProcessOwner,
+    crate::playback::controller::Controller,
+    ReceiptWorker,
+    crate::playback::handoff::Output,
+    BoundAssociation,
+);
+fn bound_graph(store: &Store, grant: PreparedGrant) -> ReceiptGraph {
+    let owner = crate::playback::owner::ProcessOwner::isolated();
+    let mut association = None;
+    let (control, worker, output) = owner
+        .create(|mut permit| {
+            let binding = permit.take_binding()?; // owner lock is outside Store binder
+            let bound = store
+                .bind_audio_metadata(grant, binding)
+                .map_err(|_| Fault::CatalogChanged)?;
+            association = Some(bound); // publish to caller BEFORE factory returns/live()
+            Ok((
+                ReceiptCatalog,
+                ReceiptDecoder(permit),
+                ReceiptRenderer,
+                ReceiptBackend,
+            ))
+        })
+        .unwrap();
+    (owner, control, worker, output, association.unwrap())
+}
+fn finish_graph(graph: ReceiptGraph) -> (BoundAssociation, RetirementReceipt) {
+    let (owner, control, mut worker, output, association) = graph;
+    assert_eq!(owner.status(), crate::playback::owner::Status::Live);
+    control.shutdown().unwrap();
+    assert_eq!(worker.step(), crate::playback::worker::Step::Stopping);
+    drop(output);
+    assert_eq!(worker.step(), crate::playback::worker::Step::Retired);
+    let receipt = worker.finish_retirement().unwrap();
+    assert_eq!(owner.status(), crate::playback::owner::Status::Idle);
+    (association, receipt)
+}
+#[test]
+fn binding_actual_store_prebuilt_association_accepts_only_consuming_graph_receipt() {
+    let f = Fixture::new();
+    let store = f.store();
+    let id = keep(&store);
+    attach(&store, &id, 0, &[]);
+    let before = fs::read(f.root().join(INDEX)).unwrap();
+    let graph = bound_graph(&store, store.prepare_audio_metadata(&id).unwrap());
+    assert!(Arc::ptr_eq(&graph.4.grant.store, &store.audio_metadata));
+    let (association, receipt) = finish_graph(graph);
+    assert_eq!(association.confirm(&store, receipt), Ok(()));
+    assert_eq!(fs::read(f.root().join(INDEX)).unwrap(), before);
+    assert!(store.open_meeting(&id).is_ok()); // no Delete or reader activation
+}
+#[test]
+fn binding_foreign_store_with_identical_root_path_cannot_adopt_grant_or_receipt() {
+    let f = Fixture::new();
+    let store = f.store();
+    let id = keep(&store);
+    attach(&store, &id, 0, &[]);
+    let other = f.store();
+    let owner = crate::playback::owner::ProcessOwner::isolated();
+    let mut fixture = owner.fixture().unwrap();
+    let mut decoder = fixture.decoder().unwrap();
+    let grant = store.prepare_audio_metadata(&id).unwrap();
+    let token = decoder.take_binding().unwrap();
+    assert!(matches!(
+        other.bind_audio_metadata(grant, token),
+        Err(Error::Revision)
+    ));
+    assert!(matches!(decoder.take_binding(), Err(Fault::Busy))); // failure burns authority
+    fixture.activate().unwrap();
+    drop(decoder);
+    fixture.finish().unwrap();
+    let graph = bound_graph(&store, store.prepare_audio_metadata(&id).unwrap());
+    let (association, receipt) = finish_graph(graph);
+    assert_eq!(association.confirm(&other, receipt), Err(Error::Revision));
+    assert!(other.open_meeting(&id).is_ok());
+}
+#[test]
+fn binding_replaced_or_revoked_metadata_cannot_be_committed() {
+    for replaced in [false, true] {
+        let f = Fixture::new();
+        let store = f.store();
+        let id = keep(&store);
+        attach(&store, &id, 0, &[]);
+        let stale = store.prepare_audio_metadata(&id).unwrap();
+        if replaced {
+            drop(store.prepare_audio_metadata(&id).unwrap());
+        } else {
+            attach(&store, &id, 1000, &[]);
+        }
+        let owner = crate::playback::owner::ProcessOwner::isolated();
+        let mut fixture = owner.fixture().unwrap();
+        let mut decoder = fixture.decoder().unwrap();
+        let token = decoder.take_binding().unwrap();
+        assert!(matches!(
+            store.bind_audio_metadata(stale, token),
+            Err(Error::Revision)
+        ));
+        assert!(matches!(decoder.take_binding(), Err(Fault::Busy)));
+        fixture.activate().unwrap();
+        drop(decoder);
+        fixture.finish().unwrap();
+        assert!(store.open_meeting(&id).is_ok());
+    }
+}
+#[test]
+fn binding_wrong_session_receipt_cannot_confirm_current_association() {
+    let a = Fixture::new();
+    let b = Fixture::new();
+    let sa = a.store();
+    let sb = b.store();
+    let ia = keep(&sa);
+    let ib = keep(&sb);
+    attach(&sa, &ia, 0, &[]);
+    attach(&sb, &ib, 0, &[]);
+    let ga = bound_graph(&sa, sa.prepare_audio_metadata(&ia).unwrap());
+    let gb = bound_graph(&sb, sb.prepare_audio_metadata(&ib).unwrap());
+    let (scope_a, receipt_a) = finish_graph(ga);
+    let (scope_b, receipt_b) = finish_graph(gb);
+    assert_eq!(scope_a.confirm(&sa, receipt_b), Err(Error::Revision));
+    assert_eq!(scope_b.confirm(&sb, receipt_a), Err(Error::Revision));
+    assert!(sa.open_meeting(&ia).is_ok() && sb.open_meeting(&ib).is_ok());
+}
+#[test]
+fn binding_old_receipt_cannot_confirm_recreated_root_new_grant() {
+    let f = Fixture::new();
+    let store = f.store();
+    let id = keep(&store);
+    attach(&store, &id, 0, &[]);
+    let old = bound_graph(&store, store.prepare_audio_metadata(&id).unwrap());
+    assert_eq!(store.delete_all(), Ok(1)); // existing DeleteAll is NOT gated
+    let next = keep(&store);
+    attach(&store, &next, 0, &[]);
+    let newer = bound_graph(&store, store.prepare_audio_metadata(&next).unwrap());
+    let (old_scope, old_receipt) = finish_graph(old);
+    let (new_scope, new_receipt) = finish_graph(newer);
+    assert_eq!(new_scope.confirm(&store, old_receipt), Err(Error::Revision));
+    assert_eq!(old_scope.confirm(&store, new_receipt), Err(Error::Revision));
+    assert!(store.open_meeting(&next).is_ok());
+}
+#[test]
+fn binding_receipt_drop_does_not_release_metadata_or_change_mutation_policy() {
+    let f = Fixture::new();
+    let store = f.store();
+    let id = keep(&store);
+    attach(&store, &id, 0, &[]);
+    let graph = bound_graph(&store, store.prepare_audio_metadata(&id).unwrap());
+    let (association, receipt) = finish_graph(graph);
+    drop(receipt);
+    assert!(association.grant.current());
+    attach(&store, &id, 1000, &[]);
+    assert!(!association.grant.current());
+    drop(association);
+    assert_eq!(store.delete(&id), Ok(()));
+}

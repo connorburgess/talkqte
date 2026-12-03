@@ -59,6 +59,7 @@ struct Probe {
     drop_hold: Mutex<Option<Hold>>,
     drops: Mutex<Vec<&'static str>>,
     epoch: Mutex<Option<playback::owner::OperationEpoch>>,
+    catalog_poison: Mutex<Option<ProcessOwner>>,
 }
 impl Probe {
     fn new() -> Arc<Self> {
@@ -91,6 +92,12 @@ impl Catalog for Cat {
 impl Drop for Cat {
     fn drop(&mut self) {
         self.0.drops.lock().unwrap().push("catalog");
+        if let Some(owner) = self.0.catalog_poison.lock().unwrap().take() {
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                owner.poison_mutex_for_test();
+            }))
+            .is_err());
+        }
     }
 }
 struct Dec {
@@ -565,12 +572,12 @@ fn wrong_thread_finish_and_destructor_unwind_cannot_release_admission() {
             ))
             .is_err());
         } else {
-            assert_eq!(
+            assert!(matches!(
                 std::thread::spawn(move || w.finish_retirement())
                     .join()
                     .unwrap(),
                 Err(Fault::Cleanup)
-            );
+            ));
         }
         blocked(&owner, &p);
     }
@@ -1019,4 +1026,211 @@ fn operation_revision_exhaustion_cannot_wrap_or_rearm() {
     drop(o);
     drop(w);
     blocked(&owner, &p);
+}
+
+// Same actual graph boundary as the existing fixtures, with construction-time
+// binding configured before the factory returns. No new playback algorithm.
+fn make_bound(
+    owner: &ProcessOwner,
+    p: &Arc<Probe>,
+    configure: impl FnOnce(&mut DecoderPermit),
+) -> Result<Created, Fault> {
+    let p = p.clone();
+    owner.create(move |mut permit| {
+        p.factories.fetch_add(1, Ordering::Relaxed);
+        permit.construction()?;
+        configure(&mut permit);
+        Ok((
+            Cat(p.clone()),
+            Dec {
+                p: p.clone(),
+                permit,
+            },
+            Render {
+                p: p.clone(),
+                written: 0,
+            },
+            Back(p),
+        ))
+    })
+}
+#[test]
+fn binding_one_shot_prebuilt_witness_and_consuming_receipt_match() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let mut witness = None;
+    let (c, mut w, o) = make_bound(&owner, &p, |permit| {
+        let mut binding = permit.take_binding().unwrap();
+        assert!(matches!(permit.take_binding(), Err(Fault::Busy)));
+        let prepared = binding.take_witness().unwrap();
+        assert!(matches!(binding.take_witness(), Err(Fault::Busy)));
+        binding.commit(&prepared).unwrap();
+        witness = Some(prepared);
+    })
+    .unwrap();
+    prepare(&c, &mut w);
+    retired(&c, &mut w, o);
+    let receipt = w.finish_retirement().unwrap();
+    assert_eq!(
+        *p.drops.lock().unwrap(),
+        vec!["backend", "renderer", "decoder", "catalog"]
+    );
+    assert_eq!(owner.status(), Status::Idle);
+    assert!(witness.unwrap().accepts(receipt));
+}
+#[test]
+fn binding_unresolved_issued_ticket_prevents_live_and_late_commit() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let mut held = None;
+    let result = make_bound(&owner, &p, |permit| {
+        held = Some(permit.take_binding().unwrap());
+    });
+    assert!(matches!(result, Err(Fault::Cleanup)));
+    let mut held = held.unwrap();
+    let witness = held.take_witness().unwrap();
+    assert_eq!(held.commit(&witness), Err(Fault::Cleanup));
+    assert_eq!(owner.status(), Status::Terminal);
+    assert_eq!(p.opened.load(Ordering::Relaxed), 0);
+    blocked(&owner, &p);
+}
+#[test]
+fn binding_abandonment_allows_unbound_factory_without_reissue_or_fixture_receipt() {
+    let owner = ProcessOwner::isolated();
+    let mut fixture = owner.fixture().unwrap();
+    let mut decoder = fixture.decoder().unwrap();
+    let binding = decoder.take_binding().unwrap();
+    drop(binding);
+    assert!(matches!(decoder.take_binding(), Err(Fault::Busy)));
+    fixture.activate().unwrap();
+    assert!(matches!(decoder.take_binding(), Err(Fault::Cleanup)));
+    drop(decoder);
+    let unit: Result<(), Fault> = fixture.finish(); // direct fixture cannot expose graph proof
+    assert_eq!(unit, Ok(()));
+    assert_eq!(owner.status(), Status::Idle);
+    let p = Probe::new();
+    let (c, mut w, o) = make_bound(&owner, &p, |permit| {
+        drop(permit.take_binding().unwrap());
+    })
+    .unwrap();
+    retired(&c, &mut w, o);
+    drop(w.finish_retirement().unwrap());
+    assert_eq!(owner.status(), Status::Idle);
+}
+#[test]
+fn binding_foreign_witness_cannot_commit_another_session() {
+    let owner = ProcessOwner::isolated();
+    let other = ProcessOwner::isolated();
+    let mut first = owner.fixture().unwrap();
+    let mut second = other.fixture().unwrap();
+    let mut a = first.decoder().unwrap();
+    let mut b = second.decoder().unwrap();
+    let mut permit = a.take_binding().unwrap();
+    let witness = permit.take_witness().unwrap();
+    let mut foreign = b.take_binding().unwrap();
+    let _foreign_view = foreign.take_witness().unwrap();
+    assert_eq!(foreign.commit(&witness), Err(Fault::Cleanup));
+    permit.commit(&witness).unwrap();
+    first.activate().unwrap();
+    second.activate().unwrap();
+    drop(a);
+    drop(b);
+    first.finish().unwrap();
+    second.finish().unwrap();
+}
+#[test]
+fn retirement_receipt_is_unavailable_until_owned_drop_barrier_completes() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let mut witness = None;
+    let (c, mut w, o) = make_bound(&owner, &p, |permit| {
+        let mut binding = permit.take_binding().unwrap();
+        let ready = binding.take_witness().unwrap();
+        binding.commit(&ready).unwrap();
+        witness = Some(ready);
+    })
+    .unwrap();
+    // No decoder begin, so no native/fake IO thread has been bound before move.
+    retired(&c, &mut w, o);
+    let hold = Hold::new();
+    *p.drop_hold.lock().unwrap() = Some(hold.clone());
+    let (send, receive) = std::sync::mpsc::channel();
+    let job = std::thread::spawn(move || {
+        assert!(send.send(w.finish_retirement()).is_ok());
+    });
+    hold.arrived.wait();
+    assert!(matches!(
+        receive.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+    assert_eq!(*p.drops.lock().unwrap(), vec!["backend"]);
+    assert_eq!(owner.status(), Status::Retiring);
+    hold.resume.wait();
+    job.join().unwrap();
+    let receipt = receive.recv().unwrap().unwrap();
+    assert_eq!(
+        *p.drops.lock().unwrap(),
+        vec!["backend", "renderer", "decoder", "catalog"]
+    );
+    assert_eq!(owner.status(), Status::Idle);
+    assert!(witness.unwrap().accepts(receipt));
+}
+#[test]
+fn retirement_catalog_drop_poison_prevents_receipt_after_all_adapter_drops() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let (c, mut w, o) = make(&owner, &p).unwrap();
+    prepare(&c, &mut w);
+    retired(&c, &mut w, o);
+    *p.catalog_poison.lock().unwrap() = Some(owner.clone());
+    assert!(matches!(w.finish_retirement(), Err(Fault::Cleanup)));
+    assert_eq!(
+        *p.drops.lock().unwrap(),
+        vec!["backend", "renderer", "decoder", "catalog"]
+    );
+    assert_eq!(owner.status(), Status::Terminal);
+    blocked(&owner, &p);
+}
+#[test]
+fn retirement_receipt_rejects_other_session_and_survives_later_owner_terminal() {
+    let owner = ProcessOwner::isolated();
+    let p = Probe::new();
+    let mut witness = None;
+    let (c, mut w, o) = make_bound(&owner, &p, |permit| {
+        let mut binding = permit.take_binding().unwrap();
+        let prepared = binding.take_witness().unwrap();
+        binding.commit(&prepared).unwrap();
+        witness = Some(prepared);
+    })
+    .unwrap();
+    retired(&c, &mut w, o);
+    let receipt = w.finish_retirement().unwrap();
+    let (next, mut worker, output) = make(&owner, &p).unwrap();
+    retired(&next, &mut worker, output);
+    let newer = worker.finish_retirement().unwrap();
+    let witness = witness.unwrap();
+    assert!(!witness.accepts(newer));
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || owner.poison_mutex_for_test()
+    ))
+    .is_err());
+    assert!(witness.accepts(receipt)); // historical retirement is not current machine health
+}
+
+#[test]
+fn binding_terminal_before_commit_cannot_publish_or_revive_live() {
+    let owner = ProcessOwner::isolated();
+    let mut fixture = owner.fixture().unwrap();
+    let mut decoder = fixture.decoder().unwrap();
+    let mut binding = decoder.take_binding().unwrap();
+    let witness = binding.take_witness().unwrap();
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        owner.poison_mutex_for_test();
+    }))
+    .is_err());
+    assert_eq!(binding.commit(&witness), Err(Fault::Cleanup));
+    assert_eq!(fixture.activate(), Err(Fault::Cleanup));
+    drop(decoder);
+    assert_eq!(fixture.finish(), Err(Fault::Cleanup));
+    assert_eq!(owner.status(), Status::Terminal);
 }
