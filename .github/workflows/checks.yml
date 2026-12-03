@@ -158,6 +158,12 @@ jobs:
       - run: npm ci
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
+      - name: Test standalone paired playback core
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc +1.97.1 --edition=2021 --test src-tauri/src/playback_core_tests.rs -C opt-level=1 -D warnings -o "$RUNNER_TEMP/playback-core-tests"
+          "$RUNNER_TEMP/playback-core-tests" --test-threads=1
       # Restores compiled dependencies; this repository's own crate is always
       # rebuilt. Only runs on main save the cache, so pull requests share it
       # and cannot fill the repository's cache quota.
@@ -230,6 +236,14 @@ jobs:
           }
           rustup toolchain install 1.97.1 --profile minimal --component clippy
           rustc +1.97.1 -vV
+      - name: Test standalone paired playback core
+        shell: pwsh
+        run: |
+          $coreTests = Join-Path $env:RUNNER_TEMP 'playback-core-tests.exe'
+          rustc +1.97.1 --edition=2021 --test src-tauri/src/playback_core_tests.rs -C opt-level=1 -D warnings -o $coreTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $coreTests --test-threads=1
+          exit $LASTEXITCODE
       # Restores compiled dependencies; this repository's own crate is always
       # rebuilt. Only runs on main save the cache, so pull requests share it
       # and cannot fill the repository's cache quota.
