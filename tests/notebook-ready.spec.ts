@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import type { LiveStatus } from '../src/lib/types';
 import { standIn } from './fixtures/stand-in';
 
 // Fictional own-key readiness & redesign regression checks: no capture,
@@ -22,8 +23,30 @@ for (const width of [320, 390, 1320]) {
       /Nothing is captured until you start a live session\.|Audio & headphones tip/,
     );
     await expect(session).toContainText(
-      'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
     );
+    await expect(
+      session.getByText('Audio recording off.', { exact: true }),
+    ).toBeVisible();
+    await expect(session).not.toContainText('Audio is being kept');
+    const details = session.locator('.session-details-disclosure');
+    const disclosure = details.getByText('Processing details', { exact: true });
+    await expect(details).not.toHaveAttribute('open');
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    await expect(details).toHaveAttribute('open', '');
+    await expect(details).toContainText(
+      'Start begins capture and processing immediately.',
+    );
+    await expect(details).toContainText(
+      'Stop the live session in the notebook or the menu bar',
+    );
+    await expect(details).toContainText(
+      'Separately approved prior context can also be sent under its processing review.',
+    );
+    await page.keyboard.press('Enter');
+    await expect(details).not.toHaveAttribute('open');
+    await expect(disclosure).toBeFocused();
     await expect(session.getByRole('button', { name: /Export/ })).toHaveCount(
       0,
     );
@@ -179,4 +202,134 @@ test('Transcript and Ask cross-link cleanly, highlight cited lines, and Settings
     .disableRules(['color-contrast'])
     .analyze();
   expect(axe.violations).toEqual([]);
+});
+
+// Override only a fictional IPC status reply, then use the existing key-change
+// event to make the actual notebook refresh. No provider or native call runs.
+async function publishLiveStatus(page: Page, status: LiveStatus) {
+  await page.evaluate(async (next) => {
+    const internals = (
+      window as typeof window & {
+        __TAURI_INTERNALS__: {
+          invoke: (
+            command: string,
+            args?: Record<string, unknown>,
+          ) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const invoke = internals.invoke.bind(internals);
+    internals.invoke = (command, args) =>
+      command === 'live_status' ? Promise.resolve(next) : invoke(command, args);
+    await window.providerKeysTest.emitStatus({
+      deepgram: { state: 'set', verified: true },
+      anthropic: { state: 'set', verified: true },
+    });
+  }, status);
+}
+
+for (const example of [
+  {
+    name: 'changed providers',
+    transcription: 'ElevenLabs',
+    cueProvider: 'Gemini',
+    expected:
+      'Start sends session audio to ElevenLabs; recent lines to Gemini.',
+  },
+  {
+    name: 'transcription only',
+    transcription: 'Deepgram',
+    cueProvider: null,
+    expected: 'Start sends session audio to Deepgram.',
+  },
+  {
+    name: 'cues only',
+    cueProvider: 'OpenAI',
+    expected: 'Start sends recent lines to OpenAI.',
+  },
+  {
+    name: 'capture without cloud destinations',
+    expected: 'Start begins session capture.',
+  },
+]) {
+  test(`Start summary names the actual data and destinations: ${example.name}`, async ({
+    page,
+  }) => {
+    await standIn(page, '/?live&keys=set');
+    await publishLiveStatus(page, {
+      available: true,
+      reason: null,
+      transcription: example.transcription,
+      cueProvider: example.cueProvider,
+    });
+    const session = page.getByRole('region', { name: 'Session', exact: true });
+    await expect(
+      session.getByText(example.expected, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      session.getByRole('button', { name: 'Start live session', exact: true }),
+    ).toBeEnabled();
+    const details = session.locator('.session-details-disclosure');
+    await details.getByText('Processing details', { exact: true }).click();
+    await expect(details).toContainText(
+      'Stop the live session in the notebook or the menu bar',
+    );
+    if (!example.transcription)
+      await expect(details).not.toContainText('transcription continues');
+    if (!example.cueProvider)
+      await expect(details).not.toContainText('Pause cues');
+    if (example.name === 'changed providers') {
+      await publishLiveStatus(page, {
+        available: true,
+        reason: null,
+        transcription: 'Deepgram',
+        cueProvider: 'OpenAI',
+      });
+      await expect(
+        session.getByText(
+          'Start sends session audio to Deepgram; recent lines to OpenAI.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+      await expect(
+        session.getByText(example.expected, { exact: true }),
+      ).toHaveCount(0);
+      await expect(details).toHaveAttribute('open', '');
+      await details.getByText('Processing details', { exact: true }).click();
+      await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
+      await expect(
+        session.getByText('Audio recording enabled.', { exact: true }),
+      ).toBeVisible();
+      await expect(details).not.toHaveAttribute('open');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  });
+}
+
+test('an unavailable status removes the start summary instead of retaining old destinations', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await expect(
+    page.getByText(
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await publishLiveStatus(page, {
+    available: false,
+    reason: 'Fictional provider configuration unavailable.',
+  });
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
+      { exact: true },
+    ),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText('Processing details', { exact: true }),
+  ).toHaveCount(0);
 });
