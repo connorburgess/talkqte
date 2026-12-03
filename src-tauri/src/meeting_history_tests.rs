@@ -1042,7 +1042,7 @@ fn folder_changes_preserve_archives_and_recover_from_an_uncommitted_file_copy() 
     // Simulate a file written before an interrupted folder rename commits its index.
     let mut pending = store.open_meeting(&kept.id).unwrap();
     pending.folder = Some("Uncommitted rename".into());
-    Store::write_meeting(&folder.root(), &pending).unwrap();
+    Store::write_meeting(&folder.root(), &mut pending).unwrap();
     let reopened = folder.store();
     assert_eq!(
         reopened.open_meeting(&kept.id).unwrap().folder.as_deref(),
