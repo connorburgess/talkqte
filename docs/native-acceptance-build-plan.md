@@ -134,8 +134,12 @@ no owner or shared cache deletion. Independent lab work remains outside this art
 
 ## Prepared workflow behavior and dispatch review
 
-The manual job checks the full expected source against both checkout HEAD and
-GITHUB_SHA, records workflow/source/config/lock hashes, and requires macOS Arm,
+The manual job checks out the GitHub-supplied dispatch SHA, never an input-selected
+revision. A literal inline gate checks the full expected source against both HEAD
+and GITHUB_SHA before any repository helper executes. Always-cleanup/upload also
+require that gate's successful output. Platform `cache-mode: read` constrains the
+cache token independently of contents permission or action save flags. It records
+workflow/source/config/lock hashes, and requires macOS Arm,
 15 GiB initial free, one compiler job and 30 minutes. A one-second resource sampler
 runs across dependency-cache steps. The foreground checks resource/watcher health
 throughout each owned child command, including immediately after spawn. WNOWAIT
@@ -164,5 +168,8 @@ command is `gh workflow run native-acceptance.yml --ref cb/native-acceptance-hos
 -f expected_source_sha=<full-reviewed-head>`. It is not executed here. GitHub may
 require a new manual workflow to be registered on the default branch before it
 can accept a branch-ref dispatch. If read-only workflow lookup reports404, that
-is a registration blocker for coordinator review, not permission to merge,
-modify release.yml, trigger another workflow or dispatch an alternative.
+is a registration blocker for coordinator review, not permission to merge the
+composed capability, modify release.yml, trigger another workflow or dispatch an
+alternative. A separately reviewed fail-closed registration-only file on main can
+register the same path without host code. Protected-tag enforcement needs its own
+review: a normal lightweight tag is mutable and must not be called immutable.

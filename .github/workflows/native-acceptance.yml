@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
 
+# Server-enforced restore-only cache token, including manually dispatched jobs.
+cache-mode: read
+
 concurrency:
   group: native-acceptance-${{ inputs.expected_source_sha }}
   cancel-in-progress: false
@@ -34,8 +37,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.expected_source_sha }}
           persist-credentials: false
+      - name: Validate source pin before any repository helper
+        id: source_gate
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import os, re, subprocess
+          from pathlib import Path
+          expected = os.environ["EXPECTED_SOURCE_SHA"]
+          if not re.fullmatch(r"[0-9a-f]{40}", expected):
+              raise SystemExit("Expected source must be a full lowercase SHA")
+          actual = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if expected != os.environ["GITHUB_SHA"] or expected != actual:
+              raise SystemExit("Expected source, dispatch SHA and checkout HEAD differ")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+              output.write("validated=true\n")
+          PYTHON
       - name: Verify reviewed source and start bounded resource sampling
         run: |
           set -euo pipefail
@@ -88,10 +106,10 @@ jobs:
       - name: Ad-hoc sign and machine-verify private artifact and compiled ACL
         run: python3 scripts/native-acceptance-artifact.py verify --out "$NATIVE_HOST_EVIDENCE"
       - name: Stop own watcher and enforce final resource/artifact limits
-        if: always()
-        run: python3 scripts/native-acceptance-artifact.py finish --out "$NATIVE_HOST_EVIDENCE"
+        if: ${{ always() && steps.source_gate.outputs.validated == 'true' }}
+        run: python3 scripts/native-acceptance-artifact.py finish --out "$RUNNER_TEMP/native-acceptance-evidence"
       - name: Retain only the bounded synthetic artifact and inspection evidence
-        if: always()
+        if: ${{ always() && steps.source_gate.outputs.validated == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: synthetic-native-host-${{ inputs.expected_source_sha }}-${{ github.run_attempt }}

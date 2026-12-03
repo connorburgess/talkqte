@@ -55,6 +55,43 @@ class ArtifactPolicy(unittest.TestCase):
         self.assertIn("runs-on: macos-15", source)
         self.assertIn("CARGO_BUILD_JOBS: '1'", source)
 
+    def test_workflow_source_gate_is_literal_and_cleanup_requires_it(self):
+        source = Path(__file__).parents[1].joinpath(".github/workflows/native-acceptance.yml").read_text()
+        self.assertIn("cache-mode: read", source)
+        self.assertNotIn("ref: ${{ inputs.expected_source_sha }}", source)
+        self.assertNotIn("cache-mode: write", source)
+        gate = source.split("        id: source_gate\n", 1)[1].split("      - name:", 1)[0]
+        self.assertNotIn("scripts/", gate)
+        self.assertIn('subprocess.check_output(["git", "rev-parse", "HEAD"]', gate)
+        self.assertIn('os.environ["GITHUB_SHA"]', gate)
+        for step in source.split("      - name:"):
+            if "if:" in step and "always()" in step:
+                self.assertIn("if: ${{ always() && steps.source_gate.outputs.validated == 'true' }}", step)
+        self.assertLess(source.index("id: source_gate"), source.index("python3 scripts/"))
+
+    def test_inline_gate_rejects_drift_without_publishing_cleanup_authority(self):
+        source = Path(__file__).parents[1].joinpath(".github/workflows/native-acceptance.yml").read_text()
+        gate = source.split("          python3 - <<'PYTHON'\n", 1)[1].split("          PYTHON", 1)[0]
+        code = "\n".join(line[10:] for line in gate.splitlines())
+        expected = "a" * 40
+        for actual, dispatch, value, valid in [
+            (expected, expected, expected, True),
+            ("b" * 40, expected, expected, False),
+            (expected, "b" * 40, expected, False),
+            (expected, expected, "not-a-sha", False),
+        ]:
+            with self.subTest(actual=actual, dispatch=dispatch, value=value), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "gate-output"
+                environment = {"EXPECTED_SOURCE_SHA": value, "GITHUB_SHA": dispatch, "GITHUB_OUTPUT": str(output)}
+                with mock.patch.dict(HOST.os.environ, environment), mock.patch.object(HOST.subprocess, "check_output", return_value=actual + "\n"):
+                    if valid:
+                        exec(compile(code, "literal-workflow-source-gate", "exec"), {})
+                        self.assertEqual(output.read_text(), "validated=true\n")
+                    else:
+                        with self.assertRaises(SystemExit):
+                            exec(compile(code, "literal-workflow-source-gate", "exec"), {})
+                        self.assertFalse(output.exists())
+
     def test_locked_offline_cargo_passthrough(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(HOST, "run_checked") as command:
             HOST.build(Path(tmp))
