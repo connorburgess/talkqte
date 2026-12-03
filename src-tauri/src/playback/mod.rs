@@ -3,6 +3,7 @@
 pub mod controller;
 #[path = "../playback_core.rs"]
 pub mod core;
+pub mod decoder;
 pub mod handoff;
 pub mod output;
 pub mod source;
