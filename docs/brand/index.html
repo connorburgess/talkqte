@@ -11601,6 +11601,61 @@ Date: 2026-11-23 · Length: 06:42
         >
       </p>
     </section>
+    <section id="playback-readiness-states">
+      <h2>Saved audio · Preparation and recovery</h2>
+      <div class="panel-card">
+        <div class="panel-card-tag mono-label">
+          <span>Built · fictional two-track recording</span
+          ><span>Direction C</span>
+        </div>
+        <div class="panel-section">
+          <strong class="panel-h3">Ready / Paused</strong>
+          <p class="panel-muted">
+            Play · Position 0:00 / 0:05 · Track: Both, mixed. Microphone and
+            Call remain selectable.
+          </p>
+        </div>
+        <div class="panel-row">
+          <div>
+            <strong class="panel-h3">Preparing / Seeking</strong>
+            <button type="button" class="nb-btn">Cancel playback</button>
+            <p class="panel-muted">
+              Both tracks wait for metadata, seek completion and buffered
+              readiness before either starts. Track selection is disabled during
+              preparation. Cancel playback, a newer seek or leaving the meeting
+              cancels this preparation.
+            </p>
+          </div>
+        </div>
+        <div class="panel-row">
+          <div>
+            <strong class="panel-h3">Playing / Bounded turn</strong>
+            <p class="panel-muted">
+              Pause · Both, mixed. A turn’s time still stops at its existing
+              boundary; top Play clears the turn range. Startup is coordinated,
+              without a sample-accurate synchronization or recorded-echo removal
+              claim.
+            </p>
+          </div>
+        </div>
+        <div class="panel-row">
+          <div>
+            <strong class="panel-h3"
+              >Readiness timeout / Load or play error</strong
+            >
+            <p class="panel-muted" role="alert">
+              Audio did not become ready. Try Play again.
+            </p>
+            <button type="button" class="nb-btn">Play</button>
+            <p class="panel-muted">
+              Both tracks are paused. Load and play failures show their error
+              here and also leave Play available for retry. No previous
+              operation restarts audio after cancellation or navigation.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
     <section id="local-audio-recording-spec">
       <h2>Local audio recording &amp; playback</h2>
       <p>

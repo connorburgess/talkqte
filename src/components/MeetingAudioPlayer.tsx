@@ -30,6 +30,56 @@ interface PlaybackRange {
 }
 
 const POLL_MS = 150;
+const PREPARE_TIMEOUT_MS = 15_000;
+
+function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const cancelled = () => reject(signal.reason);
+    if (signal.aborted) cancelled();
+    else signal.addEventListener('abort', cancelled, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', cancelled);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', cancelled);
+        reject(error);
+      },
+    );
+  });
+}
+
+function mediaReady(
+  element: HTMLAudioElement,
+  ready: () => boolean,
+  signal: AbortSignal,
+) {
+  return new Promise<void>((resolve, reject) => {
+    const events = ['loadedmetadata', 'canplay', 'seeked', 'error'];
+    const clean = () => {
+      for (const event of events) element.removeEventListener(event, check);
+      signal.removeEventListener('abort', cancelled);
+    };
+    const cancelled = () => {
+      clean();
+      reject(signal.reason);
+    };
+    const check = () => {
+      if (element.error) {
+        clean();
+        reject(new Error('This audio could not be loaded.'));
+      } else if (ready()) {
+        clean();
+        resolve();
+      }
+    };
+    if (signal.aborted) return cancelled();
+    for (const event of events) element.addEventListener(event, check);
+    signal.addEventListener('abort', cancelled, { once: true });
+    check();
+  });
+}
 
 /** Plays a kept meeting's local audio recording, kept only on this Mac.
  * Each track streams through its own media element, so an hour is never
@@ -71,6 +121,7 @@ export function MeetingAudioPlayer({
   const onPlaybackRef = useRef(onPlaybackChange);
   onPlaybackRef.current = onPlaybackChange;
   const generation = useRef(0);
+  const preparation = useRef<AbortController | null>(null);
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -94,10 +145,12 @@ export function MeetingAudioPlayer({
     const cache = urls.current;
     return () => {
       generation.current += 1;
+      preparation.current?.abort();
       activeRange.current = null;
       for (const element of Object.values(made)) {
         element.pause();
         element.removeAttribute('src');
+        element.load();
       }
       for (const url of cache.values()) URL.revokeObjectURL(url);
       cache.clear();
@@ -134,6 +187,8 @@ export function MeetingAudioPlayer({
 
   const stop = (clear = true) => {
     generation.current += 1;
+    preparation.current?.abort();
+    setBusy(false);
     for (const element of Object.values(elements.current)) element?.pause();
     if (clear) clearRange();
     setPlaying(false);
@@ -155,29 +210,76 @@ export function MeetingAudioPlayer({
     const tracks = tracksFor(part, which);
     if (tracks.length === 0) return;
     const gen = ++generation.current;
+    preparation.current?.abort();
+    const operation = new AbortController();
+    preparation.current = operation;
+    const timeout = window.setTimeout(
+      () =>
+        operation.abort(
+          new Error('Audio did not become ready. Try Play again.'),
+        ),
+      PREPARE_TIMEOUT_MS,
+    );
+    setPlaying(false);
     setBusy(true);
     setError('');
     try {
       for (const element of Object.values(elements.current)) element?.pause();
       const at = Math.max(0, atMs - part.offsetMs) / 1000;
-      for (const track of tracks) {
-        const element = elements.current[track];
-        const src = await url(part.part, track, gen);
-        if (!src || !element || generation.current !== gen) return;
-        if (element.src !== src) element.src = src;
-        element.currentTime = at;
-      }
+      const selected = tracks.map((track) => ({
+        track,
+        element: elements.current[track]!,
+      }));
+      const sources = await abortable(
+        Promise.all(selected.map(({ track }) => url(part.part, track, gen))),
+        operation.signal,
+      );
+      if (generation.current !== gen || sources.some((src) => !src)) return;
+      // Cold tracks must all load metadata before seeking. Assigning a time
+      // before metadata can be ignored by a webview; Promise.all(play) alone
+      // also lets a ready track run while its sibling is still loading.
+      await Promise.all(
+        selected.map(async ({ element }, index) => {
+          const src = sources[index]!;
+          element.preload = 'auto';
+          if (element.src !== src) element.src = src;
+          await mediaReady(
+            element,
+            () => element.readyState >= 1,
+            operation.signal,
+          );
+        }),
+      );
+      if (generation.current !== gen) return;
+      await Promise.all(
+        selected.map(async ({ element }) => {
+          element.currentTime = at;
+          await mediaReady(
+            element,
+            () => !element.seeking && element.readyState >= 3,
+            operation.signal,
+          );
+        }),
+      );
+      if (generation.current !== gen) return;
       current.current = { part: part.part, tracks };
       setPositionMs(part.offsetMs + at * 1000);
-      await Promise.all(tracks.map((track) => elements.current[track]!.play()));
+      await abortable(
+        Promise.all(selected.map(({ element }) => element.play())),
+        operation.signal,
+      );
       if (generation.current === gen) setPlaying(true);
     } catch (e) {
       if (generation.current === gen) {
+        // A sibling may already have started before another play rejects.
+        for (const element of Object.values(elements.current)) element?.pause();
+        operation.abort();
         clearRange();
         setPlaying(false);
         setError(failure(e, 'This audio could not be played.'));
       }
     } finally {
+      window.clearTimeout(timeout);
       if (generation.current === gen) setBusy(false);
     }
   };
@@ -196,10 +298,8 @@ export function MeetingAudioPlayer({
       const posMs = part.offsetMs + lead.currentTime * 1000;
       const range = activeRange.current;
       if (range?.endMs != null && posMs >= range.endMs) {
-        for (const element of Object.values(elements.current)) element?.pause();
+        stop(true);
         setPositionMs(Math.min(range.endMs, totalMs));
-        clearRange();
-        setPlaying(false);
         return;
       }
       setPositionMs(posMs);
@@ -216,8 +316,7 @@ export function MeetingAudioPlayer({
           if (range?.endMs != null) {
             setPositionMs(Math.min(range.endMs, totalMs));
           }
-          clearRange();
-          setPlaying(false);
+          stop(true);
         }
       }
     }, POLL_MS);
@@ -256,17 +355,16 @@ export function MeetingAudioPlayer({
           type="button"
           className="secondary-button"
           aria-describedby={`${id}-help`}
-          disabled={busy}
           onClick={() =>
-            playing ? stop(true) : void playAt(positionMs, choice, null)
+            playing || busy ? stop(true) : void playAt(positionMs, choice, null)
           }
         >
-          {playing ? (
+          {playing || busy ? (
             <Pause size={15} aria-hidden="true" />
           ) : (
             <Play size={15} aria-hidden="true" />
           )}
-          {playing ? 'Pause' : 'Play'}
+          {busy ? 'Cancel playback' : playing ? 'Pause' : 'Play'}
         </button>
         <input
           type="range"
@@ -280,7 +378,7 @@ export function MeetingAudioPlayer({
             const at = Number(event.target.value);
             clearRange();
             setPositionMs(at);
-            if (playing) void playAt(at, choice, null);
+            if (playing || busy) void playAt(at, choice, null);
           }}
         />
         <span className="meeting-audio-time">

@@ -411,3 +411,22 @@ delivery, VoiceOver announcements, audio attachment or playback. The next blocke
 is a separately reviewed isolated native metadata-failure host: verify checkpoint
 and final-only faults visibly announce the reason through Stop, and independently
 verify saved text, attachment and reopen/playback. No native acceptance closes.
+
+### Saved audio playback startup acceptance
+
+The browser player prepares both selected media elements before starting either,
+and cancels pending preparation on Cancel playback, a newer seek or navigation.
+Fictional asymmetric-load checks measure first and warm-repeat starts, sampled
+drift corrections, partial play failure and stale completion; they establish
+browser operation ordering rather than native AAC output synchronization.
+A synthetic WebKit warm-repeat case still triggered a drift-correction seek
+with about 118 ms of measured media-clock separation despite simultaneous
+`playing` events; a Blob control had about 85 ms separation. This remains an
+open browser acceptance failure, not a native-only gap. The readiness correction
+alone does not establish artifact-free playback. The next gate is a reviewed
+synchronization approach followed by separately authorized supported-webview playback of synthetic
+two-track media with first/repeat start, turn boundaries and audible discontinuity
+checks. Two media elements are not a shared sample clock, and this correction
+does not remove acoustic echo already recorded. Native output, longer recordings
+and owner-reported artifacts remain unverified; no capture or retention behavior
+changes and no readiness milestone closes.
