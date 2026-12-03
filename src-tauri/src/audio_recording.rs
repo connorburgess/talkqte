@@ -190,7 +190,15 @@ impl Recorder {
         let worker_dir = dir.clone();
         let thread = std::thread::Builder::new()
             .name("talkqte-recorder".into())
-            .spawn(move || run(worker_dir, open, receiver, on_stop))?;
+            .spawn(move || {
+                run(
+                    worker_dir,
+                    open,
+                    receiver,
+                    on_stop,
+                    std::time::Duration::from_secs(5),
+                )
+            })?;
         Ok(Self {
             dir,
             tee: Tee {
@@ -240,6 +248,7 @@ fn run(
     open: OpenEncoder,
     receiver: Receiver<Message>,
     on_stop: impl Fn(String),
+    checkpoint_every: std::time::Duration,
 ) -> Manifest {
     let mut writers: BTreeMap<Track, Writer> = BTreeMap::new();
     let mut manifest = Manifest::new();
@@ -285,10 +294,12 @@ fn run(
             fail(reason, &mut failed);
             continue;
         }
-        if last_manifest.elapsed() >= std::time::Duration::from_secs(5) {
+        if last_manifest.elapsed() >= checkpoint_every {
             last_manifest = std::time::Instant::now();
             update(&mut manifest, &writers);
-            let _ = manifest.write(&dir);
+            if manifest.write(&dir).is_err() {
+                fail(MANIFEST_FAILED.into(), &mut failed);
+            }
         }
     }
     for writer in writers.values_mut() {
@@ -299,7 +310,9 @@ fn run(
         }
     }
     update(&mut manifest, &writers);
-    let _ = manifest.write(&dir);
+    if manifest.write(&dir).is_err() {
+        fail(MANIFEST_FAILED.into(), &mut failed);
+    }
     manifest
 }
 
@@ -350,6 +363,7 @@ fn place(writer: &mut Writer, start_ms: u64, samples: &[f32]) -> Result<(), Stri
 }
 
 const WRITE_FAILED: &str = "the recording could not be written to this Mac's disk.";
+const MANIFEST_FAILED: &str = "the recording timing could not be saved to this Mac's disk.";
 
 #[cfg(unix)]
 fn owner_only_dir(path: &Path) -> std::io::Result<()> {
@@ -787,6 +801,104 @@ mod tests {
             "said once"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_final_manifest_failure_is_reported_and_preserves_audio_and_previous_metadata() {
+        let dir = folder("final-manifest-failure");
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = told.clone();
+        let recorder = Recorder::start(dir.clone(), pcm(), move |reason| {
+            seen.lock().unwrap().push(reason)
+        })
+        .unwrap();
+        let previous = std::fs::read(dir.join(MANIFEST)).unwrap();
+        // Refuse the metadata temporary file without filling the host disk.
+        std::fs::create_dir(dir.join("audio.tmp")).unwrap();
+        recorder.tee().send(Track::Microphone, 0, &tone(100));
+        let result = recorder.finish();
+        assert_eq!(*told.lock().unwrap(), vec![MANIFEST_FAILED.to_string()]);
+        assert_eq!(std::fs::read(dir.join(MANIFEST)).unwrap(), previous);
+        assert_eq!(Manifest::read(&dir), Some(Manifest::new()));
+        assert_eq!(result.tracks[&Track::Microphone].duration_ms, 100);
+        assert_eq!(
+            std::fs::read(dir.join("microphone.aac")).unwrap().len(),
+            3_200
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_checkpoint_failure_stops_later_audio_and_preserves_the_last_playable_manifest() {
+        struct BlockSecondCheckpoint {
+            pcm: Pcm,
+            dir: PathBuf,
+            writes: u32,
+            closed: Arc<AtomicU64>,
+        }
+        impl Encoder for BlockSecondCheckpoint {
+            fn write(&mut self, samples: &[f32]) -> Result<(), String> {
+                self.pcm.write(samples)?;
+                self.writes += 1;
+                if self.writes == 2 {
+                    std::fs::create_dir(self.dir.join("audio.tmp")).unwrap();
+                }
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                self.closed.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }
+        }
+        let dir = folder("checkpoint-manifest-failure");
+        owner_only_dir(&dir).unwrap();
+        Manifest::new().write(&dir).unwrap();
+        let closed = Arc::new(AtomicU64::new(0));
+        let seen = closed.clone();
+        let open: OpenEncoder = Arc::new(move |path: &Path| {
+            Ok(Box::new(BlockSecondCheckpoint {
+                pcm: Pcm(std::fs::File::create(path).unwrap()),
+                dir: path.parent().unwrap().to_path_buf(),
+                writes: 0,
+                closed: seen.clone(),
+            }))
+        });
+        let (sender, receiver) = sync_channel(4);
+        for i in 0..3 {
+            sender
+                .send(Message::Chunk {
+                    track: Track::Microphone,
+                    start_ms: i * 100,
+                    samples: tone(100),
+                })
+                .unwrap();
+        }
+        sender.send(Message::Finish).unwrap();
+        let told = Mutex::new(Vec::new());
+        // Exercise the production loop at every chunk without a wall-clock sleep.
+        run(
+            dir.clone(),
+            open,
+            receiver,
+            |reason| told.lock().unwrap().push(reason),
+            std::time::Duration::ZERO,
+        );
+        assert_eq!(*told.lock().unwrap(), vec![MANIFEST_FAILED.to_string()]);
+        assert_eq!(
+            closed.load(Ordering::Relaxed),
+            1,
+            "still closes the encoder"
+        );
+        let previous = Manifest::read(&dir).unwrap();
+        assert_eq!(previous.tracks[&Track::Microphone].duration_ms, 100);
+        let bytes = std::fs::read(dir.join("microphone.aac")).unwrap();
+        assert_eq!(bytes.len(), 6_400, "third queued chunk was not recorded");
+        let expected: Vec<_> = tone(100)
+            .iter()
+            .flat_map(|s| ((s * 32_767.0) as i16).to_le_bytes())
+            .collect();
+        assert_eq!(&bytes[..expected.len()], expected);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

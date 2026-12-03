@@ -125,6 +125,26 @@ it is not (**Don't keep**, the next session starting, a discarded recovery),
 with the meeting, and by **Delete all meetings**. No export, prior context, Ask
 or notes path, provider or the companion reads it.
 
+Timing-metadata write failures, including the final `audio.json` save, also
+report the recording warning through the worker. A failed checkpoint stops
+accepting further recording chunks; finalization still closes the encoders
+and attempts the last metadata save. The recorder leaves existing track bytes
+and the last valid manifest in place. If that final save fails, playback may
+omit a track or stop at an older recorded duration; the returned in-memory
+manifest is not proof of a successful disk save. There is no metadata-repair
+or attachment-retry workflow. Existing discard/attachment cleanup still
+applies, so this is not an end-to-end recording recovery guarantee.
+
+Synthetic temporary-directory regressions in `audio_recording` refuse the
+metadata temporary file at checkpoint and finalize. They check one failure
+notification, encoder closure, retained metadata/audio, and rejection of later
+queued recording chunks after checkpoint failure. The next **P3/U6** acceptance
+is a fictional native session with injected metadata-write refusal: verify the
+warning reaches the notebook while transcript and notes continue, then Stop,
+keep and reopen. Separately resolve attachment failures that currently discard
+the recording before claiming recoverable audio persistence. No native,
+power-loss or low-disk hardware acceptance is established by these tests.
+
 **Playback** (`src/components/MeetingAudioPlayer.tsx`). A kept meeting with a
 recording shows **Audio** above its transcript: Play/Pause, a position slider,
 and **Track**: Microphone, Call, or Both, mixed (the default when both exist).
