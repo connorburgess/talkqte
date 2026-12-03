@@ -408,6 +408,96 @@ test('keyboard reported timing plays the full grouped utterance then stops, pres
   ).toBeVisible();
 });
 
+// Hosted pointer coverage is separate from the keyboard/rendered cases above.
+// Controlled Audio checks transport boundaries, not codec/device/acoustic output.
+for (const viewport of [
+  { width: 1320, height: 880 },
+  { width: 390, height: 844 },
+]) {
+  test(`pointer reported timing plays and restarts the full grouped turn at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await installControlledAudio(page);
+    const bothParts = [
+      {
+        part: 0,
+        offsetMs: 0,
+        tracks: [
+          { track: 'microphone', durationMs: 60_000 },
+          { track: 'call', durationMs: 60_000 },
+        ],
+      },
+    ];
+    await open(page, true, timingMeeting, bothParts);
+    const transcript = page.getByRole('region', { name: /Transcript/ });
+    const turn = transcript.locator('.transcript-segment').first();
+    const player = page.getByRole('region', { name: 'Audio' });
+    const playTurn = () =>
+      turn.getByRole('button', { name: 'Play 0:10–0:28', exact: true });
+    const pauseTurn = () =>
+      turn.getByRole('button', { name: 'Pause 0:10–0:28', exact: true });
+    const activeTracks = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            timingAudio: {
+              src: string;
+              currentTime: number;
+              paused: boolean;
+            }[];
+          }
+        ).timingAudio
+          .filter((audio) => audio.src)
+          .map(({ currentTime, paused }) => ({ currentTime, paused })),
+      );
+    await expect(player.getByRole('combobox', { name: 'Track' })).toHaveValue(
+      'both',
+    );
+    await playTurn().click();
+    await expect.poll(activeTracks).toEqual([
+      { currentTime: 10, paused: false },
+      { currentTime: 10, paused: false },
+    ]);
+    expect(await audioCalls(page)).toEqual([
+      { id: expect.any(String), part: 0, track: 'microphone' },
+      { id: expect.any(String), part: 0, track: 'call' },
+    ]);
+    await positionControlledAudio(page, 21.6);
+    await expect(player).toContainText('0:21 / 1:00');
+    await expect(pauseTurn()).toHaveAttribute('aria-pressed', 'true');
+    await expect(turn).toHaveClass(/is-playing/);
+
+    // Activation adds segment padding: resolve each locator afresh so ordinary
+    // pointer hit-testing covers the changed layout, including narrow wrapping.
+    await pauseTurn().click();
+    await expect(
+      player.getByRole('button', { name: 'Play', exact: true }),
+    ).toBeVisible();
+    await expect.poll(activeTracks).toEqual([
+      { currentTime: 21.6, paused: true },
+      { currentTime: 21.6, paused: true },
+    ]);
+    await playTurn().click();
+    await expect.poll(activeTracks).toEqual([
+      { currentTime: 10, paused: false },
+      { currentTime: 10, paused: false },
+    ]);
+    await positionControlledAudio(page, 28.1);
+    await expect(
+      player.getByRole('button', { name: 'Play', exact: true }),
+    ).toBeVisible();
+    await expect(player).toContainText('0:28 / 1:00');
+    await expect(turn).not.toHaveClass(/is-playing/);
+    await expect(playTurn()).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(async () => (await activeTracks()).map(({ paused }) => paused))
+      .toEqual([true, true]);
+    await expect(player.getByRole('alert')).toHaveCount(0);
+    expect(await audioCalls(page)).toHaveLength(2);
+  });
+}
+
 test('keyboard approximate replay is labelled and unavailable bounds preserve explicit Audio Play', async ({
   page,
 }, testInfo) => {
