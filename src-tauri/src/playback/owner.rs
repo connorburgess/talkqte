@@ -18,6 +18,10 @@ const RELEASED: u8 = 4;
 const DECODER_HELD: u8 = 0;
 const DECODER_CLOSED: u8 = 1;
 const DECODER_UNKNOWN: u8 = 2;
+const UNISSUED: u8 = 0;
+const ISSUED: u8 = 1;
+const BOUND: u8 = 2;
+const ABANDONED: u8 = 3;
 #[cfg(test)]
 std::thread_local! {
     static BEFORE_WAIT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
@@ -75,6 +79,7 @@ struct Session {
     affinity: Mutex<Option<ThreadId>>,
     latest: AtomicU64,
     operation: AtomicU64,
+    binding: AtomicU8,
 }
 impl Session {
     fn usable(&self) -> bool {
@@ -98,6 +103,76 @@ impl Session {
         }
     }
 }
+/// Historical software retirement only. Not OS quiescence or file authority.
+/// No public constructor, clone, numeric conversion or release-on-Drop.
+pub struct RetirementReceipt {
+    session: Arc<Session>,
+}
+/// The one construction-time binding authority for this exact Session.
+/// Dropping an unresolved permit abandons it permanently, without callbacks.
+pub struct BindingPermit {
+    session: Arc<Session>,
+    witness: Option<BindingWitness>,
+    abandon_on_drop: bool,
+}
+/// Read-only identity held inside a prebuilt private Store association.
+/// Extracting this view cannot itself commit a binding or mint a receipt.
+pub struct BindingWitness {
+    session: Arc<Session>,
+}
+impl BindingWitness {
+    /// Consume real proof, never a bool, Key, path or caller numeric identity.
+    pub fn accepts(&self, receipt: RetirementReceipt) -> bool {
+        self.session.binding.load(Ordering::Acquire) == BOUND
+            && Arc::ptr_eq(&self.session, &receipt.session)
+    }
+}
+impl BindingPermit {
+    /// Prepare the sole view BEFORE building an immutable association. The
+    /// permit remains unique authority until commit consumes it.
+    pub fn take_witness(&mut self) -> Result<BindingWitness, Fault> {
+        self.witness.take().ok_or(Fault::Busy)
+    }
+    /// The association containing this exact witness must already be built.
+    /// No allocation/callback/owner lock follows the release CAS. Live acquires
+    /// this latch and cannot pass an unresolved Issued binding.
+    pub fn commit(mut self, witness: &BindingWitness) -> Result<(), Fault> {
+        if self.witness.is_some()
+            || !Arc::ptr_eq(&self.session, &witness.session)
+            || self.session.phase.load(Ordering::Acquire) != BUILDING
+            || self.session.gate.is_terminal()
+        {
+            return Err(Fault::Cleanup);
+        }
+        self.session
+            .binding
+            .compare_exchange(ISSUED, BOUND, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Fault::Cleanup)?;
+        self.abandon_on_drop = false;
+        Ok(())
+    }
+}
+impl Drop for BindingPermit {
+    fn drop(&mut self) {
+        if self.abandon_on_drop {
+            let _ = self.session.binding.compare_exchange(
+                ISSUED,
+                ABANDONED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+    }
+}
+/// Internal proof returned only after successful owner-state completion. It is
+/// not a public graph receipt and has no release-on-Drop behavior.
+pub(super) struct FinishedSession(Arc<Session>);
+impl FinishedSession {
+    pub(super) fn into_receipt(self) -> RetirementReceipt {
+        RetirementReceipt { session: self.0 }
+    }
+}
+
 /// Read-only operation revision for the one permit-owned decoder graph.
 /// It cannot publish or arm an intent, reset admission, or authorize output.
 #[derive(Clone)]
@@ -194,6 +269,29 @@ pub struct DecoderPermit {
     closed: bool,
 }
 impl DecoderPermit {
+    /// Call outside Store locks, during the managed construction factory.
+    /// Issuance serializes with live() under the existing owner-state lock.
+    pub fn take_binding(&mut self) -> Result<BindingPermit, Fault> {
+        let state = self.session.gate.lock()?;
+        if state.active != Some(self.session.id)
+            || self.session.gate.terminal.load(Ordering::Acquire)
+            || self.session.phase.load(Ordering::Acquire) != BUILDING
+        {
+            return Err(Fault::Cleanup);
+        }
+        self.session
+            .binding
+            .compare_exchange(UNISSUED, ISSUED, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Fault::Busy)?;
+        Ok(BindingPermit {
+            session: self.session.clone(),
+            witness: Some(BindingWitness {
+                session: self.session.clone(),
+            }),
+            abandon_on_drop: true,
+        })
+    }
+
     pub fn operation_epoch(&self) -> OperationEpoch {
         OperationEpoch(self.session.clone())
     }
@@ -264,6 +362,7 @@ impl WorkerPermit {
             || self.session.gate.terminal.load(Ordering::Acquire)
             || self.session.phase.load(Ordering::Acquire) != BUILDING
             || self.session.decoder.load(Ordering::Acquire) != DECODER_HELD
+            || self.session.binding.load(Ordering::Acquire) == ISSUED
         {
             self.session.gate.latch();
             return Err(Fault::Cleanup);
@@ -275,7 +374,7 @@ impl WorkerPermit {
     pub(super) fn finish_thread(&self) -> Result<(), Fault> {
         self.session.thread(false)
     }
-    pub(super) fn finish(mut self) -> Result<(), Fault> {
+    pub(super) fn finish(mut self) -> Result<FinishedSession, Fault> {
         {
             let mut state = self.session.gate.lock()?;
             if state.active != Some(self.session.id)
@@ -290,7 +389,7 @@ impl WorkerPermit {
             self.session.gate.phase.store(0, Ordering::Release);
         }
         self.armed = false;
-        Ok(())
+        Ok(FinishedSession(self.session.clone()))
     }
 }
 impl Drop for WorkerPermit {
@@ -368,6 +467,7 @@ impl ProcessOwner {
             affinity: Mutex::new(None),
             latest: AtomicU64::new(0),
             operation: AtomicU64::new(0),
+            binding: AtomicU8::new(UNISSUED),
         });
         Ok((
             WorkerPermit {
@@ -450,6 +550,6 @@ impl Fixture {
         let permit = self.permit.take().ok_or(Fault::Cleanup)?;
         permit.fence().retiring();
         permit.finish_thread()?;
-        permit.finish()
+        permit.finish().map(drop)
     }
 }

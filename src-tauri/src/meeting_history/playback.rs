@@ -273,3 +273,62 @@ impl Store {
         })
     }
 }
+
+// Packet B remains a test-only metadata association, never an active reader or
+// a deletion reservation. Production observers and Packet A admission stay as-is.
+#[cfg(test)]
+use crate::playback::owner::{BindingPermit, BindingWitness, RetirementReceipt};
+
+#[cfg(test)]
+struct BoundAssociation {
+    grant: PreparedGrant,
+    witness: BindingWitness,
+}
+#[cfg(test)]
+impl BoundAssociation {
+    /// Historical confirmation of this exact private Store/grant/Session pair.
+    /// Consumes both values; no registration release, file or Delete operation.
+    fn confirm(self, store: &Store, receipt: RetirementReceipt) -> Result<(), Error> {
+        if !Arc::ptr_eq(&self.grant.store, &store.audio_metadata) {
+            return Err(Error::Revision);
+        }
+        if self.witness.accepts(receipt) {
+            Ok(())
+        } else {
+            Err(Error::Revision)
+        }
+    }
+}
+#[cfg(test)]
+impl Store {
+    fn bind_audio_metadata(
+        &self,
+        grant: PreparedGrant,
+        mut binding: BindingPermit,
+    ) -> Result<BoundAssociation, Error> {
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        if !Arc::ptr_eq(&grant.store, &self.audio_metadata) {
+            return Err(Error::Revision);
+        }
+        let registration = self.audio_metadata.registration.lock().map_err(|_| {
+            self.audio_metadata.disabled.store(true, Ordering::Release);
+            Error::Unreadable
+        })?;
+        if !grant.current()
+            || !registration
+                .as_ref()
+                .is_some_and(|(_, revoked)| Arc::ptr_eq(revoked, &grant.revoked))
+        {
+            return Err(Error::Revision);
+        }
+        // Every allocation, identity check and field is complete BEFORE the
+        // final release CAS. Commit only borrows this immutable association;
+        // it takes no owner/Runtime lock and invokes no user callback.
+        let witness = binding.take_witness().map_err(|_| Error::Unreadable)?;
+        let association = BoundAssociation { grant, witness };
+        binding
+            .commit(&association.witness)
+            .map_err(|_| Error::Unreadable)?;
+        Ok(association)
+    }
+}
