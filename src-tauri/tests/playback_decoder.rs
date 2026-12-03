@@ -2,9 +2,19 @@
 //! in this binary; playback_handoff retains its independent allocator root.
 #[path = "../src/playback/mod.rs"]
 pub mod playback;
+// The native adapter is a macOS module. Other targets load its actual generic
+// implementation only in this root, where the mocks exercise it.
+#[cfg(not(target_os = "macos"))]
+#[path = "../src/playback/decoder.rs"]
+mod decoder;
+#[cfg(not(target_os = "macos"))]
+use decoder::{Adapter, Api, Epoch, FileFormat, Open, Span, MAX_READ};
+#[cfg(target_os = "macos")]
+use playback::decoder::{Adapter, Api, Epoch, FileFormat, Open, Span, MAX_READ};
+#[cfg(not(target_os = "macos"))]
+use playback::{core, source};
 use playback::{
     core::Track,
-    decoder::{Adapter, Api, Epoch, FileFormat, Open, Span, MAX_READ},
     source::{Decoder, Key, Part, Read, Ticket},
     Fault,
 };
