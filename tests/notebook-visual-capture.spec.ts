@@ -8,7 +8,7 @@ import { standIn } from './fixtures/stand-in';
 const sources = {
   base: '228aa20425808c9e8cbf068a2fc7a93246d3b0a4',
   equal: 'dbbadd6105bb320e83bc2c494b68ce57cda9e862',
-  summary: 'f82c9370db034e66514a2b3b4e97d98a600c34a1',
+  summary: '831582ca5d6db31f82d3ff103888e8fb9cd0f7a4',
 } as const;
 const enabled = process.env.NOTEBOOK_VISUAL_CAPTURE === '1';
 // This file is copied unchanged into each exact archive by the opt-in workflow.
@@ -76,6 +76,32 @@ test('fictional notebook revision capture', async ({ browser }, testInfo) => {
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
       .toBeLessThanOrEqual(width);
     const session = page.getByRole('region', { name: 'Session', exact: true });
+    const ended = state === 'summary-ended-recording-off';
+    const snapshot = await page.evaluate(() => window.liveTest.session());
+    await expect(
+      session.getByRole('heading', {
+        name: ended ? 'Live session ended' : 'Ready for a meeting',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      session.getByRole('heading', {
+        name: ended ? 'Ready for a meeting' : 'Live session ended',
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    expect(snapshot).toMatchObject({
+      live: ended,
+      status: ended ? 'ended' : 'ready',
+    });
+    if (ended) {
+      // A stopped empty live snapshot is intentionally rendered as Ready by
+      // the app. Assert actual nonempty session content, not just header copy.
+      expect(snapshot.transcript.length).toBeGreaterThan(0);
+      expect(snapshot.notes.trim().length).toBeGreaterThan(0);
+      expect(snapshot.recordAudio).toBe(true);
+      expect(snapshot.recording?.on).toBe(false);
+    }
     const action = session.getByRole('button', {
       name:
         state === 'summary-ended-recording-off'
@@ -131,6 +157,14 @@ test('fictional notebook revision capture', async ({ browser }, testInfo) => {
         .locator('.session-start-disclosure')
         .first()
         .boundingBox(),
+      sessionState: {
+        live: snapshot.live,
+        status: snapshot.status,
+        transcriptLines: snapshot.transcript.length,
+        nonemptyNotes: !!snapshot.notes.trim(),
+        recordAudio: snapshot.recordAudio,
+        recordingOn: snapshot.recording?.on,
+      },
     });
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     checkBounds();
@@ -294,6 +328,7 @@ test('fictional notebook revision capture', async ({ browser }, testInfo) => {
             await window.liveTest.publish({
               live: true,
               status: 'running',
+              notes: 'Fictional greenhouse rota: confirm the Friday volunteer.',
               transcript: [],
               cue: null,
             });
@@ -301,6 +336,7 @@ test('fictional notebook revision capture', async ({ browser }, testInfo) => {
               status: 'ended',
               elapsedMs: 180_000,
               meetingTitle: 'Fictional greenhouse rota',
+              notes: 'Fictional greenhouse rota: confirm the Friday volunteer.',
               transcript: [
                 {
                   id: 't1-0-0',

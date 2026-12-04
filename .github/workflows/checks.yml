@@ -142,11 +142,11 @@ jobs:
           git fetch --no-tags origin \
             228aa20425808c9e8cbf068a2fc7a93246d3b0a4 \
             dbbadd6105bb320e83bc2c494b68ce57cda9e862 \
-            f82c9370db034e66514a2b3b4e97d98a600c34a1
+            831582ca5d6db31f82d3ff103888e8fb9cd0f7a4
           for entry in \
             base:228aa20425808c9e8cbf068a2fc7a93246d3b0a4 \
             equal:dbbadd6105bb320e83bc2c494b68ce57cda9e862 \
-            summary:f82c9370db034e66514a2b3b4e97d98a600c34a1; do
+            summary:831582ca5d6db31f82d3ff103888e8fb9cd0f7a4; do
             label="${entry%%:*}"
             source_sha="${entry#*:}"
             [[ "$(git rev-parse "$source_sha^{commit}")" == "$source_sha" ]]
