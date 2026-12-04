@@ -211,6 +211,9 @@ test('clicking quick-label chips renames diarized speakers in one click and rest
     'Teammate',
     'External',
   ]);
+  await expect(
+    transcript.getByRole('textbox', { name: 'Speaker 1 name', exact: true }),
+  ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(
     transcript.getByRole('button', { name: 'Rename Northwind' }).first(),

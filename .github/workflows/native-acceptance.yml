@@ -1,119 +1,23 @@
 name: Synthetic native host artifact (manual only)
 
-# Build/sign/inspect only. Never launches the app or runs a release pipeline.
+# Registration only: no host capability, source checkout or artifact builder.
 on:
   workflow_dispatch:
     inputs:
       expected_source_sha:
-        description: Full reviewed SHA; must equal the dispatch ref and checkout
+        description: Full separately reviewed synthetic host commit
         required: true
         type: string
 
-permissions:
-  contents: read
-
-# Server-enforced restore-only cache token, including manually dispatched jobs.
-cache-mode: read
-
-concurrency:
-  group: native-acceptance-${{ inputs.expected_source_sha }}
-  cancel-in-progress: false
+permissions: {}
+cache-mode: none
 
 jobs:
-  # Reuse the ordinary macOS cache namespace, with saving disabled.
-  macos:
-    name: Build isolated synthetic host without launching
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      CARGO_BUILD_JOBS: '1'
-      CARGO_INCREMENTAL: '0'
-      CARGO_NET_OFFLINE: 'true'
-      RUSTUP_TOOLCHAIN: '1.97.1'
-      PYTHONDONTWRITEBYTECODE: '1'
-      EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-      WORKFLOW_SOURCE_SHA: ${{ github.workflow_sha }}
-      WORKFLOW_SOURCE_REF: ${{ github.workflow_ref }}
+  registration_only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Validate source pin before any repository helper
-        id: source_gate
+      - name: Default-branch registration only
         run: |
-          set -euo pipefail
-          python3 - <<'PYTHON'
-          import os, re, subprocess
-          from pathlib import Path
-          expected = os.environ["EXPECTED_SOURCE_SHA"]
-          if not re.fullmatch(r"[0-9a-f]{40}", expected):
-              raise SystemExit("Expected source must be a full lowercase SHA")
-          actual = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          if expected != os.environ["GITHUB_SHA"] or expected != actual:
-              raise SystemExit("Expected source, dispatch SHA and checkout HEAD differ")
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-              output.write("validated=true\n")
-          PYTHON
-      - name: Verify reviewed source and start bounded resource sampling
-        run: |
-          set -euo pipefail
-          native_host_evidence="$RUNNER_TEMP/native-acceptance-evidence"
-          printf 'NATIVE_HOST_EVIDENCE=%s\n' "$native_host_evidence" >> "$GITHUB_ENV"
-          python3 scripts/native-acceptance-artifact.py preflight --out "$native_host_evidence"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        id: node
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Require the dependency cache and pinned compiler without downloads
-        env:
-          NPM_CACHE_HIT: ${{ steps.node.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          python3 scripts/native-acceptance-artifact.py guard --out "$NATIVE_HOST_EVIDENCE"
-          if [ "$NPM_CACHE_HIT" != true ]; then
-            echo '::error::Missing exact npm lockfile cache; offline build stopped. No registry fallback.'
-            exit 1
-          fi
-          if ! rustup toolchain list | grep -q '^1\.97\.1-aarch64-apple-darwin'; then
-            echo '::error::Missing cached Rust1.97.1-aarch64-apple-darwin toolchain; no installer/download fallback.'
-            exit 1
-          fi
-          rustup run 1.97.1 rustc --version
-          rustup run 1.97.1 cargo --version
-          rustup which --toolchain 1.97.1 rustfmt
-      - name: Restore compiled/public Rust dependency cache only
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri -> target
-          save-if: false
-      - name: Verify resource floor and cached packages
-        run: |
-          set -euo pipefail
-          python3 scripts/native-acceptance-artifact.py guard --out "$NATIVE_HOST_EVIDENCE"
-          python3 scripts/native-acceptance-artifact.py npm --out "$NATIVE_HOST_EVIDENCE"
-      - name: Source policy and static checks (no app execution)
-        run: |
-          set -euo pipefail
-          node scripts/native-acceptance-isolation.mjs
-          node --test scripts/native-acceptance-isolation.test.mjs
-          python3 scripts/native-acceptance-artifact.test.py
-          node --check src-tauri/src/native_acceptance/driver.js
-          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-          git diff --exit-code
-      - name: Build only the exact debug host feature/config offline
-        run: python3 scripts/native-acceptance-artifact.py build --out "$NATIVE_HOST_EVIDENCE"
-      - name: Ad-hoc sign and machine-verify private artifact and compiled ACL
-        run: python3 scripts/native-acceptance-artifact.py verify --out "$NATIVE_HOST_EVIDENCE"
-      - name: Stop own watcher and enforce final resource/artifact limits
-        if: ${{ always() && steps.source_gate.outputs.validated == 'true' }}
-        run: python3 scripts/native-acceptance-artifact.py finish --out "$RUNNER_TEMP/native-acceptance-evidence"
-      - name: Retain only the bounded synthetic artifact and inspection evidence
-        if: ${{ always() && steps.source_gate.outputs.validated == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: synthetic-native-host-${{ inputs.expected_source_sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/native-acceptance-evidence/
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+          echo '::error::Registration only. Dispatch the separately reviewed host ref; main cannot build a host artifact.'
+          exit 1

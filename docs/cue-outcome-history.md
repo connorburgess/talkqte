@@ -28,12 +28,12 @@ invalid equation makes this optional evidence unavailable. Primary legacy
 `cueOutcomes` remains unchanged and absent for merged sessions. No combined
 counter is invented.
 
-| Observation | Evidence state | Meaning |
-| --- | --- | --- |
-| Active session | `inProgress` | Snapshot through the observed relative duration |
-| Ended, pending ticket or occupied worker | `incomplete` | Cancellation accounting may be settled while the adapter is still returning |
-| Ended, no engine ticket and worker not busy | `finalized` | No remaining ticket can alter this session's accounting; no native or provider completeness claim |
-| Recovery read of `inProgress` | `incomplete` | Preserve every counter including pending; never turn an interrupted ticket into quiet, cancelled or an error |
+| Observation                                 | Evidence state | Meaning                                                                                                      |
+| ------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------ |
+| Active session                              | `inProgress`   | Snapshot through the observed relative duration                                                              |
+| Ended, pending ticket or occupied worker    | `incomplete`   | Cancellation accounting may be settled while the adapter is still returning                                  |
+| Ended, no engine ticket and worker not busy | `finalized`    | No remaining ticket can alter this session's accounting; no native or provider completeness claim            |
+| Recovery read of `inProgress`               | `incomplete`   | Preserve every counter including pending; never turn an interrupted ticket into quiet, cancelled or an error |
 
 Stop/revoke already retires an engine ticket exactly once as cancelled. The
 worker's pending/active fence additionally prevents claiming finality while its
