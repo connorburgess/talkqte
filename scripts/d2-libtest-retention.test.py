@@ -165,12 +165,20 @@ class Staging(unittest.TestCase):
             "candidate": {"executable": self.relative}})
         self.tool = "a" * 40
         self.source = patch.object(h, "check_source", return_value={
-            "source_sha": h.SOURCE, "source_tree": h.TREE, "tool_sha": self.tool})
-        self.headers = patch.object(h, "inspect_headers", return_value={"arch": "arm64"})
-        self.resources = patch.object(h, "headroom", return_value={"free_bytes": 20 * 1024**3})
+            "source_sha": h.SOURCE, "source_tree": h.TREE, "tool_sha": self.tool,
+            "helper_sha256": "b" * 64})
+        self.headers = patch.object(h, "inspect_headers", return_value={
+            "arch": "arm64", "libraries": ["/usr/lib/libSystem.B.dylib"], "rpaths": [],
+            "minimum_os": "13.0", "sdk_load_commands": ["15.0"], "signature": ["unsigned"]})
+        # Exercise actual sampling/guard code against synthetic values only.
+        self.loads = patch.object(h.os, "getloadavg", return_value=(1.0, 2.0, 3.0))
+        self.resources = patch.object(h.shutil, "disk_usage", return_value=SimpleNamespace(free=20 * 1024**3))
+        self.public = patch.object(h, "emit_public")
         self.process = patch.object(h.subprocess, "run", side_effect=AssertionError("no real process"))
-        for mocker in (self.source, self.headers, self.resources, self.process):
-            mocker.start()
+        for mocker in (self.source, self.headers, self.loads, self.resources, self.public, self.process):
+            value = mocker.start()
+            if mocker is self.public:
+                self.emitter = value
             self.addCleanup(mocker.stop)
         self.environment = patch.dict(h.os.environ, {
             "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1",
@@ -269,6 +277,118 @@ class Staging(unittest.TestCase):
         self.assertFalse(self.run_stage(cargo="0"))
         self.assertFalse((self.out / "payload").exists())
 
+    def test_initial_load_refusal_exposes_exact_sample_without_copy(self):
+        with patch.object(h.os, "getloadavg", return_value=(1.0, 20.0, 3.0)) as loads, \
+                patch.object(h, "copy_exact") as copy, patch.object(h, "inspect_headers") as headers:
+            self.assertFalse(self.run_stage())
+            loads.assert_called_once_with()
+            copy.assert_not_called()
+            headers.assert_not_called()
+        value = json.loads(self.emitter.call_args.args[0])
+        self.assertEqual(value["reason"], "load-guard")
+        self.assertEqual(value["resources"][0]["load"], [1.0, 20.0, 3.0])
+        self.assertEqual(value["resources"][0]["phase"], "before-copy")
+        self.assertEqual(value["resources"][0]["free_bytes"], 20 * 1024**3)
+        self.assertEqual(value["progress"], {"started": "before-copy-guard", "completed": "candidate"})
+        self.emitter.assert_called_once()
+
+    def test_final_load_refusal_preserves_both_samples_and_honest_progress(self):
+        with patch.object(h.os, "getloadavg", side_effect=[(1, 2, 3), (21, 2, 3)]) as loads:
+            self.assertFalse(self.run_stage())
+            self.assertEqual(loads.call_count, 2)
+        value = json.loads(self.emitter.call_args.args[0])
+        self.assertEqual([s["phase"] for s in value["resources"]], list(h.PHASES))
+        self.assertEqual(value["progress"], {"started": "final-before-publish-guard", "completed": "metadata"})
+        self.assertFalse(value["stage_complete"])
+        self.assertFalse((self.out / "payload").exists())
+
+    def test_low_free_refusal_at_each_guard_retains_actual_free(self):
+        for phase in h.PHASES:
+            # Initial refusal leaves no staging directory for the final subcase.
+            if phase == "final-before-publish":
+                free_values = [SimpleNamespace(free=20 * 1024**3), SimpleNamespace(free=0)]
+            else:
+                free_values = [SimpleNamespace(free=0)]
+            with self.subTest(phase=phase), patch.object(h.shutil, "disk_usage", side_effect=free_values):
+                self.assertFalse(self.run_stage())
+                value = json.loads(self.emitter.call_args.args[0])
+                self.assertEqual(value["reason"], "copy-headroom")
+                self.assertEqual(value["resources"][-1]["phase"], phase)
+                self.assertEqual(value["resources"][-1]["free_bytes"], 0)
+
+    def test_started_headers_does_not_claim_completed_headers(self):
+        with patch.object(h, "inspect_headers", side_effect=h.Refused("non-system-linkage")):
+            self.assertFalse(self.run_stage())
+        value = json.loads(self.emitter.call_args.args[0])
+        self.assertEqual(value["progress"], {"started": "headers", "completed": "copy"})
+        self.assertIsNone(value["headers"])
+
+    def test_complete_public_record_has_exact_members_identities_and_portable_fields(self):
+        self.assertTrue(self.run_stage())
+        self.emitter.assert_called_once()
+        encoded = self.emitter.call_args.args[0]
+        value = json.loads(encoded)
+        self.assertLessEqual(len(encoded), 32 * 1024)
+        self.assertEqual(value["schema"], "talkqte.d2-retention.v1")
+        self.assertTrue(value["stage_complete"])
+        self.assertFalse(value["uploaded"])
+        self.assertEqual(value["identity"]["source_sha"], h.SOURCE)
+        self.assertEqual(value["identity"]["tool_sha"], self.tool)
+        self.assertEqual(value["identity"]["helper_sha256"], "b" * 64)
+        self.assertEqual({e["name"] for e in value["members"]}, set(h.MEMBERS))
+        for entry in value["members"]:
+            item = self.out / "payload" / entry["name"]
+            self.assertEqual(entry["bytes"], item.stat().st_size)
+            self.assertEqual(entry["sha256"], h.digest(item))
+        self.assertEqual(value["headers"], {"arch": "arm64", "minimum_os": "13.0",
+                         "sdk_load_commands": ["15.0"], "libraries": ["/usr/lib/libSystem.B.dylib"],
+                         "rpaths": [], "signature": "unsigned"})
+        self.assertEqual(len(value["resources"]), 2)
+        self.assertNotIn(str(self.root), encoded.decode())
+
+    def test_public_record_drops_raw_tool_environment_path_and_signature_strings(self):
+        private = {"arch": "arm64", "libraries": ["/usr/lib/libSystem.B.dylib"],
+                   "rpaths": [], "minimum_os": "13.0", "sdk_load_commands": ["15.0"],
+                   "signature": ["Identifier=synthetic-private", "Signature=adhoc"],
+                   "rustc": "synthetic-private", "os": "/synthetic/private", "env": "synthetic-private"}
+        with patch.object(h, "inspect_headers", return_value=private):
+            self.assertTrue(self.run_stage())
+        encoded = self.emitter.call_args.args[0]
+        self.assertNotIn(b"synthetic-private", encoded)
+        self.assertNotIn(b"/synthetic/private", encoded)
+        self.assertEqual(json.loads(encoded)["headers"]["signature"], "adhoc")
+
+    def test_public_cap_failure_prevents_success_without_second_emission(self):
+        with patch.object(h, "PUBLIC_CAP", 32):
+            self.assertFalse(self.run_stage())
+        self.emitter.assert_not_called()
+        refusal = json.loads((self.out / "diagnostics/refusal.json").read_text())
+        self.assertEqual(refusal["reason"], "public-cap")
+
+    def test_public_write_or_flush_failure_refuses_upload_without_retry(self):
+        self.emitter.side_effect = OSError("synthetic-private failure")
+        self.assertFalse(self.run_stage())
+        self.emitter.assert_called_once()
+        refusal = json.loads((self.out / "diagnostics/refusal.json").read_text())
+        self.assertEqual(refusal["reason"], "OSError")
+        self.assertNotIn("synthetic-private", json.dumps(refusal))
+
+    def test_public_identity_failure_prevents_success(self):
+        with patch.dict(h.os.environ, {"GITHUB_RUN_ID": "/synthetic/private"}):
+            self.assertFalse(self.run_stage())
+        self.emitter.assert_not_called()
+
+    def test_extra_stage_member_refuses_fixed_membership(self):
+        def extra(binary, work):
+            (work / "unexpected.txt").write_text("fictional")
+            return {"arch": "arm64", "libraries": ["/usr/lib/libSystem.B.dylib"],
+                    "rpaths": [], "minimum_os": "13.0", "sdk_load_commands": ["15.0"],
+                    "signature": ["unsigned"]}
+        with patch.object(h, "inspect_headers", side_effect=extra), \
+                patch.object(h, "emit_public"):
+            self.assertFalse(self.run_stage())
+        self.assertFalse((self.out / "payload").exists())
+
 
 class HeaderMetadata(unittest.TestCase):
     def test_load_and_pre_copy_disk_budgets_refuse(self):
@@ -339,6 +459,126 @@ class HeaderMetadata(unittest.TestCase):
     def test_metadata_tool_failure_is_not_launch_fallback(self):
         with self.assertRaisesRegex(h.Refused, "header-tool-failed"):
             self.inspect(tool_failure=True)
+
+
+class ResourceDiagnostics(unittest.TestCase):
+    def sample(self, loads=(1, 2, 3), free=20 * 1024**3, phase="before-copy"):
+        observations = []
+        with patch.object(h.os, "getloadavg", return_value=loads) as load_mock, \
+                patch.object(h.shutil, "disk_usage", return_value=SimpleNamespace(free=free)) as disk_mock:
+            try:
+                result = h.headroom(Path("/synthetic/never-read"), 1, phase, observations)
+            except h.Refused as error:
+                result = str(error)
+            load_mock.assert_called_once_with()
+            disk_mock.assert_called_once()
+        return result, observations
+
+    def test_threshold_unchanged_below_twenty_accepts_twenty_refuses(self):
+        accepted, _ = self.sample(loads=(19.999, 0, 1))
+        self.assertIsInstance(accepted, dict)
+        refused, samples = self.sample(loads=(20, 0, 1))
+        self.assertEqual(refused, "load-guard")
+        self.assertEqual(samples[0]["load"], [20, 0, 1])
+
+    def test_nonfinite_negative_and_missing_samples_are_strict_json_and_refuse(self):
+        for loads in ((float("nan"), 2, 3), (float("inf"), 2, 3), (-1, 2, 3), (1, 2)):
+            with self.subTest(loads=loads):
+                result, samples = self.sample(loads=loads)
+                self.assertEqual(result, "load-guard")
+                encoded = json.dumps(samples, allow_nan=False)
+                self.assertNotIn("NaN", encoded)
+                self.assertNotIn("Infinity", encoded)
+
+    def test_sampling_errors_keep_both_markers_and_never_exception_arguments(self):
+        samples = []
+        with patch.object(h.os, "getloadavg", side_effect=OSError("/synthetic/private")) as loads, \
+                patch.object(h.shutil, "disk_usage", side_effect=OSError("synthetic-secret")) as disk:
+            with self.assertRaisesRegex(h.Refused, "load-guard"):
+                h.headroom(Path("."), 1, "before-copy", samples)
+            loads.assert_called_once_with()
+            disk.assert_called_once()
+        self.assertEqual(samples[0]["load_error"], "sampling-error")
+        self.assertEqual(samples[0]["free_error"], "sampling-error")
+        self.assertNotIn("synthetic", json.dumps(samples))
+
+    def test_disk_sampling_error_preserved_without_second_load_sample(self):
+        samples = []
+        with patch.object(h.os, "getloadavg", return_value=(1, 2, 3)) as loads, \
+                patch.object(h.shutil, "disk_usage", side_effect=OSError("synthetic-secret")):
+            with self.assertRaisesRegex(h.Refused, "disk-sample"):
+                h.headroom(Path("."), 0, "final-before-publish", samples)
+            loads.assert_called_once_with()
+        self.assertEqual(samples[0]["phase"], "final-before-publish")
+        self.assertIsNone(samples[0]["free_bytes"])
+
+    def test_third_sample_refused_before_sampling(self):
+        samples = [{}, {}]
+        with patch.object(h.os, "getloadavg") as loads, patch.object(h.shutil, "disk_usage") as disk:
+            with self.assertRaisesRegex(h.Refused, "resource-count"):
+                h.headroom(Path("."), 0, "final-before-publish", samples)
+            loads.assert_not_called()
+            disk.assert_not_called()
+
+
+class PublicDiagnostics(unittest.TestCase):
+    def setUp(self):
+        self.identity = {"source_sha": h.SOURCE, "source_tree": h.TREE,
+                         "tool_sha": "a" * 40, "helper_sha256": "b" * 64}
+        self.refusal = {"cargo_exit": 0, "collector_exit": 0, "resources": [],
+                        "progress": {"started": "candidate", "completed": None}}
+        self.environment = patch.dict(h.os.environ, {"GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_allowlist_discards_unknown_identity_and_refusal_keys_without_io(self):
+        self.identity["private"] = "/synthetic/secret"
+        self.refusal["env"] = "synthetic-secret"
+        with patch.object(h, "digest", side_effect=AssertionError("no new reads")), \
+                patch.object(h.subprocess, "run", side_effect=AssertionError("no process")):
+            value = h.public_record(self.identity, self.refusal, {}, None, False)
+        self.assertNotIn(b"synthetic", value)
+        self.assertEqual(set(json.loads(value)["identity"]),
+                         {"source_sha", "source_tree", "tool_sha", "helper_sha256", "run_id", "run_attempt"})
+
+    def test_unknown_filename_cannot_become_public(self):
+        with self.assertRaisesRegex(h.Refused, "public-members"):
+            h.public_record(self.identity, self.refusal, {"/synthetic/private": {}}, None, False)
+
+    def test_unknown_reason_and_progress_cannot_become_public(self):
+        self.refusal["reason"] = "synthetic-secret"
+        with self.assertRaisesRegex(h.Refused, "public-reason"):
+            h.public_record(self.identity, self.refusal, {}, None, False)
+        del self.refusal["reason"]
+        self.refusal["progress"]["started"] = "/synthetic/private"
+        with self.assertRaisesRegex(h.Refused, "public-progress"):
+            h.public_record(self.identity, self.refusal, {}, None, False)
+
+    def test_incomplete_success_cannot_enable_upload(self):
+        with self.assertRaisesRegex(h.Refused, "public-incomplete"):
+            h.public_record(self.identity, self.refusal, {}, None, True)
+
+    def test_fixed_size_and_hash_fields_reject_arbitrary_text(self):
+        for entry in ({"bytes": 3, "sha256": "synthetic-secret"},
+                      {"bytes": "synthetic-secret", "sha256": "b" * 64}):
+            with self.subTest(entry=entry), self.assertRaises(h.Refused):
+                h.public_record(self.identity, self.refusal, {"talkqte_lib.default": entry}, None, False)
+
+    def test_emit_one_record_and_flush_without_raw_output(self):
+        encoded = h.public_record(self.identity, self.refusal, {}, None, False)
+        with patch.object(h.sys, "stdout") as output:
+            output.write.return_value = len(encoded)
+            h.emit_public(encoded)
+            output.write.assert_called_once_with(encoded.decode("ascii"))
+            output.flush.assert_called_once_with()
+
+    def test_short_stdout_write_refuses_before_flush(self):
+        with patch.object(h.sys, "stdout") as output:
+            output.write.return_value = 0
+            with self.assertRaisesRegex(h.Refused, "public-short-write"):
+                h.emit_public(b"{}\n")
+            output.write.assert_called_once()
+            output.flush.assert_not_called()
 
 
 class WorkflowGate(unittest.TestCase):

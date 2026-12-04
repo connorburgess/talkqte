@@ -1,7 +1,7 @@
 """Opt-in default-libtest receipt and retention; never launches the libtest.
 
 Raw Cargo output stays in bounded private scratch. Public forwarding is fixed
-summary text only. No installer, compiler runner, native inventory or decoder.
+allowlisted metadata only. No installer, compiler runner, native inventory or decoder.
 """
 import argparse
 import hashlib
@@ -28,6 +28,32 @@ STAGE_CAP = 100 * MIB
 METADATA_RESERVE = MIB
 FAILURE_RESERVE = 64 * 1024
 FREE_FLOOR = 5 * 1024 ** 3
+PUBLIC_CAP = 32 * 1024
+MEMBERS = ("LICENSE", "SHA256SUMS", "THIRD-PARTY-NOTICES.txt",
+           "provenance.json", "talkqte_lib.default")
+PHASES = ("before-copy", "final-before-publish")
+PROGRESS = ("candidate", "before-copy-guard", "copy", "headers", "metadata",
+            "final-before-publish-guard", "payload")
+PUBLIC_REASONS = frozenset("""
+binary-arch binary-over-stage-cap binary-platform binary-sdk-missing-or-invalid
+build-failed cargo-or-collector-failed compiler-version copy-hash copy-headroom
+copy-short default-features disk-sample duplicate-root executable-field executable-path
+feature-fields final-binary-hash final-stage-cap fresh-field header-output-budget
+header-output-cap header-scratch-remains header-tool-failed helper-hash host-arch
+library-target load-guard malformed-message metadata-cap metadata-reserve
+minimum-os-missing missing-linkage non-system-linkage non-system-rpath
+non-test-executable not-regular notice-size path-component path-symlink profile-fields
+public-arch public-cap public-identity public-incomplete public-integer public-linkage
+public-load public-members public-progress public-reason public-resources
+public-run-identity public-sample-error public-sdk public-short-write public-signature
+public-version receipt-refused resource-count resource-phase root-manifest root-package
+root-source signature-status-missing source-changed-before-copy source-changed-during-copy
+source-directory source-dirty source-pin stage-already-exists stage-file-type stage-members
+staged-path status-fields test-profile tool-sha tool-workflow-dispatch
+OSError FileNotFoundError FileExistsError PermissionError NotADirectoryError
+IsADirectoryError BrokenPipeError BlockingIOError InterruptedError TimeoutError
+ValueError UnicodeDecodeError JSONDecodeError KeyError SubprocessError CalledProcessError TimeoutExpired
+""".split())
 CASE = "meeting_history::playback::descriptor::codec::tests::native_descriptor_callback_roundtrip"
 
 
@@ -198,12 +224,137 @@ def checked_file(root, relative):
     return path, info
 
 
-def headroom(directory, binary_bytes):
-    loads = os.getloadavg()
-    free = shutil.disk_usage(directory).free
-    require(len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads), "load-guard")
+def headroom(directory, binary_bytes, phase="before-copy", observations=None):
+    require(phase in PHASES, "resource-phase")
+    if observations is None:
+        observations = []
+    require(len(observations) < 2, "resource-count")
+    sample = {"phase": phase, "load": [], "free_bytes": None,
+              "load_error": None, "free_error": None,
+              "reserved_binary_bytes": binary_bytes}
+    observations.append(sample)
+    # Exactly one attempt per existing sampling call. Preserve both failures
+    # independently; never forward exception arguments or resample to pass.
+    try:
+        loads = os.getloadavg()
+        sample["load"] = [n if type(n) in (int, float) and math.isfinite(n)
+                          else "invalid" for n in loads[:3]]
+        valid_load = (len(loads) == 3 and all(type(n) in (int, float) and
+                      math.isfinite(n) and 0 <= n < 20 for n in loads))
+        if len(loads) != 3:
+            sample["load_error"] = "invalid-count"
+    except OSError:
+        sample["load_error"] = "sampling-error"
+        valid_load = False
+    try:
+        free = shutil.disk_usage(directory).free
+        valid_free = type(free) is int and free >= 0
+        sample["free_bytes"] = free if valid_free else None
+        if not valid_free:
+            sample["free_error"] = "invalid-value"
+    except OSError:
+        sample["free_error"] = "sampling-error"
+        valid_free = False
+    require(valid_load, "load-guard")
+    require(valid_free, "disk-sample")
     require(free - binary_bytes - METADATA_RESERVE >= FREE_FLOOR, "copy-headroom")
-    return {"load": loads, "free_bytes": free}
+    return sample
+
+
+def public_record(provenance, refusal, members, headers, complete):
+    """Construct a fresh allowlist, never serialize a tool result/refusal wholesale."""
+    def hex_value(value, length):
+        require(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{%d}" % length, value),
+                "public-identity")
+        return value
+    def integer(value):
+        require(type(value) is int and 0 <= value <= 2**63 - 1, "public-integer")
+        return value
+    def version(value):
+        require(isinstance(value, str) and re.fullmatch(r"\d{1,5}(?:\.\d{1,3}){0,2}", value),
+                "public-version")
+        return value
+    result = {"schema": "talkqte.d2-retention.v1", "stage_complete": complete,
+              "uploaded": False, "native_case_executed": False,
+              "identity": {key: hex_value(provenance[key], length) for key, length in
+                           (("source_sha", 40), ("source_tree", 40),
+                            ("tool_sha", 40), ("helper_sha256", 64))},
+              "status": {key: value if type(value := refusal[key]) is int and
+                         0 <= value <= 255 else "invalid" for key in
+                         ("cargo_exit", "collector_exit")},
+              "limits": {"stage_bytes": STAGE_CAP, "metadata_bytes": METADATA_RESERVE,
+                         "load_below": 20, "free_floor": FREE_FLOOR},
+              "members": [], "resources": [], "progress": {}, "headers": None}
+    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+        value = os.environ[key]
+        require(re.fullmatch(r"[1-9]\d{0,19}", value), "public-run-identity")
+        result["identity"]["run_id" if key == "GITHUB_RUN_ID" else "run_attempt"] = value
+    if "binary_bytes" in refusal:
+        result["binary_bytes"] = integer(refusal["binary_bytes"])
+    reason = refusal.get("reason")
+    if reason is not None:
+        # Fixed internal Refused codes/class names only, never error arguments.
+        require(reason in PUBLIC_REASONS, "public-reason")
+        result["reason"] = reason
+    for key in ("started", "completed"):
+        value = refusal["progress"][key]
+        require(value is None or value in PROGRESS, "public-progress")
+        result["progress"][key] = value
+    samples = refusal["resources"]
+    require(len(samples) <= 2, "public-resources")
+    for sample in samples:
+        require(sample["phase"] in PHASES and len(sample["load"]) <= 3, "public-resources")
+        loads = sample["load"]
+        require(all(n == "invalid" if isinstance(n, str) else
+                    type(n) in (int, float) and math.isfinite(n) for n in loads), "public-load")
+        errors = (None, "invalid-count", "invalid-value", "sampling-error")
+        require(sample["load_error"] in errors and sample["free_error"] in errors, "public-sample-error")
+        result["resources"].append({"phase": sample["phase"], "load": list(loads),
+            "free_bytes": None if sample["free_bytes"] is None else integer(sample["free_bytes"]),
+            "load_error": sample["load_error"], "free_error": sample["free_error"],
+            "reserved_binary_bytes": integer(sample["reserved_binary_bytes"])})
+    require(set(members).issubset(MEMBERS), "public-members")
+    for name in sorted(members):
+        entry = members[name]
+        result["members"].append({"name": name, "bytes": integer(entry["bytes"]),
+                                  "sha256": hex_value(entry["sha256"], 64)})
+    header_keys = {"arch", "libraries", "rpaths", "minimum_os", "sdk_load_commands", "signature"}
+    if headers is not None and (complete or header_keys.issubset(headers)):
+        require(headers["arch"].strip() == "arm64", "public-arch")
+        portable = {}
+        for key in ("libraries", "rpaths"):
+            values = headers[key]
+            require(isinstance(values, list) and len(values) <= 128, "public-linkage")
+            require(all(isinstance(v, str) and len(v) <= 512 and
+                        re.fullmatch(r"/(?:System/Library|usr/lib)/[A-Za-z0-9_./+-]+", v) and
+                        ".." not in v.split("/") for v in values), "public-linkage")
+            portable[key] = list(values)
+        require(portable["libraries"], "public-linkage")
+        sdks = headers["sdk_load_commands"]
+        require(isinstance(sdks, list) and 0 < len(sdks) <= 4, "public-sdk")
+        signature = headers["signature"]
+        require(isinstance(signature, list) and signature, "public-signature")
+        portable.update(arch="arm64", minimum_os=version(headers["minimum_os"]),
+                        sdk_load_commands=[version(v) for v in sdks],
+                        signature="unsigned" if signature == ["unsigned"] else
+                        "adhoc" if "Signature=adhoc" in signature else "present")
+        result["headers"] = portable
+    if complete:
+        require(set(members) == set(MEMBERS) and headers is not None and
+                result["status"] == {"cargo_exit": 0, "collector_exit": 0} and
+                len(samples) == 2 and [s["phase"] for s in samples] == list(PHASES) and
+                result["progress"] == {"started": "payload", "completed": "payload"},
+                "public-incomplete")
+    encoded = (json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    require(len(encoded) <= PUBLIC_CAP, "public-cap")
+    return encoded
+
+
+def emit_public(encoded):
+    # One record, flushed before main can expose complete=true to the uploader.
+    written = sys.stdout.write(encoded.decode("ascii"))
+    require(written == len(encoded), "public-short-write")
+    sys.stdout.flush()
 
 
 def copy_exact(source, destination, before):
@@ -315,7 +466,15 @@ def stage(root, out, tool, cargo_exit, collector_exit):
     work = out / "staging"
     refusal = {**provenance, "cargo_exit": cargo_exit, "collector_exit": collector_exit,
                "complete": False, "executable_included": False, "stage_cap": STAGE_CAP,
-               "metadata_reserve": METADATA_RESERVE}
+               "metadata_reserve": METADATA_RESERVE, "resources": [],
+               "progress": {"started": "candidate", "completed": None}}
+    members = {}
+    metadata = None
+    emission_attempted = False
+    def started(value):
+        refusal["progress"]["started"] = value
+    def completed(value):
+        refusal["progress"]["completed"] = value
     try:
         require(all(type(code) is int and 0 <= code <= 255
                     for code in (cargo_exit, collector_exit)), "status-fields")
@@ -330,12 +489,21 @@ def stage(root, out, tool, cargo_exit, collector_exit):
         refusal["binary_bytes"] = info.st_size
         # Fixed reserved metadata budget BEFORE copy or header inspection.
         require(0 < info.st_size <= STAGE_CAP - METADATA_RESERVE, "binary-over-stage-cap")
-        limits = headroom(out, info.st_size)
+        completed("candidate")
+        started("before-copy-guard")
+        limits = headroom(out, info.st_size, "before-copy", refusal["resources"])
+        completed("before-copy-guard")
         require(not payload.exists() and not work.exists(), "stage-already-exists")
         work.mkdir(mode=0o700)
         copied = work / "talkqte_lib.default"
+        started("copy")
         binary_hash = copy_exact(binary, copied, info)
+        members[copied.name] = {"bytes": info.st_size, "sha256": binary_hash}
+        completed("copy")
+        started("headers")
         metadata = inspect_headers(copied, work)
+        completed("headers")
+        started("metadata")
         def metadata_room(size):
             present = sum(p.stat().st_size for p in work.iterdir()) - info.st_size
             require(present + size <= METADATA_RESERVE - FAILURE_RESERVE, "metadata-reserve")
@@ -367,23 +535,41 @@ def stage(root, out, tool, cargo_exit, collector_exit):
         metadata_room(len(encoded))
         (work / "provenance.json").write_bytes(encoded)
         names = sorted(p.name for p in work.iterdir())
-        checksums = "".join(f"{digest(work / name)}  {name}\n" for name in names)
+        # Reuse the existing checksum pass for exposure: no extra file reads.
+        hashes = {name: digest(work / name) for name in names}
+        checksums = "".join(f"{hashes[name]}  {name}\n" for name in names)
         metadata_room(len(checksums.encode()))
         (work / "SHA256SUMS").write_text(checksums)
         all_files = list(work.iterdir())
         require(all(p.is_file() and not p.is_symlink() for p in all_files), "stage-file-type")
-        total = sum(p.stat().st_size for p in all_files)
+        require(set(p.name for p in all_files) == set(MEMBERS), "stage-members")
+        members = {p.name: {"bytes": p.stat().st_size, "sha256":
+                   hashlib.sha256(checksums.encode()).hexdigest() if p.name == "SHA256SUMS"
+                   else hashes[p.name]} for p in all_files}
+        total = sum(v["bytes"] for v in members.values())
         require(total <= STAGE_CAP and total - info.st_size <= METADATA_RESERVE - FAILURE_RESERVE,
                 "final-stage-cap")
         require(digest(copied) == binary_hash, "final-binary-hash")
         require(not (work / ".header-output").exists(), "header-scratch-remains")
-        headroom(out, 0)
+        completed("metadata")
+        started("final-before-publish-guard")
+        headroom(out, 0, "final-before-publish", refusal["resources"])
+        completed("final-before-publish-guard")
+        started("payload")
         work.rename(payload)
+        completed("payload")
+        # Any validation/encoding/write/flush failure refuses eligible upload.
+        # Do not try a second record after even a partial write of this one.
+        emission_attempted = True
+        emit_public(public_record(provenance, refusal, members, metadata, True))
         return True
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         refusal["reason"] = str(error) if isinstance(error, Refused) else type(error).__name__
         refusal["errno"] = getattr(error, "errno", None)
         write_json(diagnostics / "refusal.json", refusal, FAILURE_RESERVE)
+        if not emission_attempted:
+            emission_attempted = True
+            emit_public(public_record(provenance, refusal, members, metadata, False))
         # Owned partial staging is never uploaded. No broad cleanup/caches.
         return False
 
