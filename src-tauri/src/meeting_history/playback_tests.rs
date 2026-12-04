@@ -36,6 +36,7 @@ fn content() -> Content {
     Content {
         transcript_cut: None,
         cue_outcomes: None,
+        cue_outcome_history: None,
         started_at_ms: 1000,
         duration_ms: 1000,
         sources: Sources::Both,
