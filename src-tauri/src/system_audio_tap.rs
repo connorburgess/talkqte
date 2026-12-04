@@ -917,6 +917,10 @@ mod tests {
         let mut engine = Engine::live();
         engine.start().unwrap();
         engine.set_sources(SessionSources::system_audio());
+        // This instant synthetic burst joins an already-approved session;
+        // its samples must not depend on the worker's first millisecond.
+        let session_start_ms = 1_000;
+        engine.advance(session_start_ms);
         let session = engine.session();
         let engine = Arc::new(std::sync::Mutex::new(engine));
 
@@ -946,7 +950,7 @@ mod tests {
 
         let handle = Handle::start_with(
             session,
-            0,
+            session_start_ms,
             feed,
             move |_| Ok((chunker, Box::new(FakeStream(state_for_open)))),
             move || {

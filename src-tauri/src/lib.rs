@@ -124,6 +124,8 @@ pub mod openai_api;
 mod own_key_selected_tests;
 mod permission_check;
 pub mod platform;
+#[cfg(test)]
+pub mod playback;
 pub mod prepared_meetings;
 mod processing_commands;
 pub mod processing_reviews;

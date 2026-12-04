@@ -70,10 +70,10 @@ for (const [size, width, height] of [
     const strip = await rightEdge(page, '.session-strip');
     const button = (await start.boundingBox())!;
     expect(Math.abs(button.x + button.width - strip)).toBeLessThanOrEqual(1);
-    await expect(page.locator('.session-start-disclosure')).toHaveCSS(
-      'text-align',
-      'left',
-    );
+    const disclosures = page.locator('.session-start-disclosure');
+    await expect(disclosures).not.toHaveCount(0);
+    for (const note of await disclosures.all())
+      await expect(note).toHaveCSS('text-align', 'left');
   });
 
   test(`${size} window: after a meeting, Resume stays beside Start and the save confirmation is neutral`, async ({

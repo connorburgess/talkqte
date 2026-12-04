@@ -1235,6 +1235,8 @@ struct RecoveryFileOut<'a> {
     recovery: &'a Recovery,
 }
 
+mod playback;
+
 /// Auxiliary outcome; primary failures are still returned as `Error`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WriteOutcome {
@@ -1257,6 +1259,7 @@ pub struct Store {
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
     notes_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
     cue_history_issue: Mutex<Option<crate::cue_outcome_history::Issue>>,
+    audio_metadata: Arc<playback::MetadataState>,
 }
 
 /// Publication fence for a saved ID's process-local model allowance.
@@ -1283,6 +1286,7 @@ impl Store {
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
             cue_history_issue: Mutex::new(None),
+            audio_metadata: Arc::new(playback::MetadataState::new()),
         }
     }
 
@@ -2249,6 +2253,7 @@ impl Store {
         entries.remove(position);
         let prepared = Self::prepare_index(&root, &entries, &folders)?;
         self.withdraw_question(Some(id));
+        self.audio_metadata.revoke(Some(id));
         let folder = root.join(id);
         if folder.exists() {
             fs::remove_dir_all(&folder).map_err(|_| Error::Write)?;
@@ -2394,6 +2399,7 @@ impl Store {
             .map(|n| audio.join(n.to_string()))
             .find(|path| !path.exists())
             .ok_or(Error::Full)?;
+        self.audio_metadata.revoke(Some(id));
         fs::rename(recording, part).map_err(|_| Error::Write)
     }
 
@@ -2465,6 +2471,7 @@ impl Store {
             .read_index(&root)
             .map_or(0, |(entries, _)| entries.len());
         self.withdraw_question(None);
+        self.audio_metadata.revoke(None);
         if root.exists() {
             fs::remove_dir_all(&root).map_err(|_| Error::Write)?;
         }
