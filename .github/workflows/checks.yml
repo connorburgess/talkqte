@@ -7,6 +7,16 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
+      notebook_visual_capture:
+        description: Opt-in fixed base / separate PR649 and PR650 fictional images
+        required: false
+        default: false
+        type: boolean
+      notebook_visual_tool_sha:
+        description: Full reviewed workflow/spec SHA for the optional capture
+        required: false
+        default: ''
+        type: string
       lab_native_sha:
         description: Must equal reviewed c329b2b511095a8e46c371a765033e1fd8ff82ea for its unsigned artifact; empty runs normal checks
         required: false
@@ -111,6 +121,83 @@ jobs:
       - if: matrix.browser == 'chromium'
         run: node --test scripts/browser-project-ci.test.mjs
       - run: npm test -- --project=${{ matrix.browser }} --workers=2
+      - name: Capture fixed fictional notebook comparisons sequentially
+        id: notebook_visual
+        if: github.event_name == 'workflow_dispatch' && inputs.notebook_visual_capture && matrix.browser == 'chromium'
+        timeout-minutes: 2
+        env:
+          EXPECTED_TOOL_SHA: ${{ inputs.notebook_visual_tool_sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_TOOL_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_TOOL_SHA" == "$GITHUB_SHA" && "$EXPECTED_TOOL_SHA" == "$WORKFLOW_SHA" ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_TOOL_SHA" ]]
+          capture_start="$(date +%s)"
+          capture_deadline="$(( (capture_start + 115) * 1000 ))"
+          capture_root="$RUNNER_TEMP/notebook-visual"
+          mkdir "$capture_root"
+          mkdir "$capture_root/images" "$capture_root/sources"
+          git fetch --no-tags origin \
+            228aa20425808c9e8cbf068a2fc7a93246d3b0a4 \
+            dbbadd6105bb320e83bc2c494b68ce57cda9e862 \
+            f82c9370db034e66514a2b3b4e97d98a600c34a1
+          for entry in \
+            base:228aa20425808c9e8cbf068a2fc7a93246d3b0a4 \
+            equal:dbbadd6105bb320e83bc2c494b68ce57cda9e862 \
+            summary:f82c9370db034e66514a2b3b4e97d98a600c34a1; do
+            label="${entry%%:*}"
+            source_sha="${entry#*:}"
+            [[ "$(git rev-parse "$source_sha^{commit}")" == "$source_sha" ]]
+            [[ "$(git rev-parse "$source_sha:tests/fixtures")" == 9e1d399fcceda5cd2f6b4c6cb0c231eb738465e1 ]]
+            [[ "$(git rev-parse "$source_sha:package-lock.json")" == 76868948791ab4862608d0c798c8893d58ce77fe ]]
+            [[ "$(git rev-parse "$source_sha:playwright.config.ts")" == 455ad80b62852fb788751cd659abb9ccfd44b0c5 ]]
+            checkout="$capture_root/sources/$label"
+            mkdir "$checkout"
+            git archive "$source_sha" | tar -x -C "$checkout"
+            printf '%s\n' "$source_sha" > "$checkout/.notebook-capture-source"
+            cp tests/notebook-visual-capture.spec.ts "$checkout/tests/notebook-visual-capture.spec.ts"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$checkout/node_modules"
+            remaining="$(( capture_deadline - $(date +%s) * 1000 ))"
+            [[ "$remaining" -gt 0 ]]
+            # Existing Playwright webServer starts Vite and closes it before
+            # this command returns. No second server/browser is started early.
+            (
+              cd "$checkout"
+              NOTEBOOK_VISUAL_CAPTURE=1 NOTEBOOK_CAPTURE_REVISION="$label" \
+              NOTEBOOK_CAPTURE_SOURCE_SHA="$source_sha" NOTEBOOK_CAPTURE_TOOL_SHA="$EXPECTED_TOOL_SHA" \
+              NOTEBOOK_CAPTURE_DIR="$capture_root/images" NOTEBOOK_CAPTURE_DEADLINE="$capture_deadline" \
+              PLAYWRIGHT_PORT=1420 node "$GITHUB_WORKSPACE/node_modules/@playwright/test/cli.js" test \
+                tests/notebook-visual-capture.spec.ts --project=chromium --workers=1 --global-timeout="$remaining"
+            )
+          done
+          node --input-type=module - "$capture_root/images" <<'JAVASCRIPT'
+          import assert from 'node:assert/strict';
+          import { readdirSync, readFileSync, statSync } from 'node:fs';
+          import { join } from 'node:path';
+          const dir = process.argv[2];
+          const names = readdirSync(dir);
+          assert.equal(names.filter(n => n.endsWith('.png')).length, 22);
+          assert.equal(names.filter(n => n.endsWith('.json')).length, 3);
+          assert(names.every(n => /^(base|equal|summary)(\.json|-(1320|390)-(equal-(default|custom|reset)|summary-(ready-(compact|expanded)|ended-recording-off))\.png)$/.test(n)));
+          assert(names.reduce((n, f) => n + statSync(join(dir, f)).size, 0) <= 20 * 1024 * 1024);
+          for (const label of ['base', 'equal', 'summary']) {
+            const manifest = JSON.parse(readFileSync(join(dir, `${label}.json`), 'utf8'));
+            assert.equal(manifest.images.length, label === 'base' ? 12 : 6);
+          }
+          JAVASCRIPT
+          [[ "$(date +%s)" -le "$(( capture_start + 120 ))" ]]
+          echo 'complete=true' >> "$GITHUB_OUTPUT"
+      - name: Retain successful fictional notebook images and source manifests
+        if: success() && steps.notebook_visual.outputs.complete == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: notebook-visual-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/notebook-visual/images/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
       # playwright.config.ts keeps a trace for each failed test. Save them so a
       # failure can be opened with `npx playwright show-trace` instead of being
       # guessed from the log. Tests use only fictional content.
