@@ -222,6 +222,7 @@ async function publishLiveStatus(page: Page, status: LiveStatus) {
     internals.invoke = (command, args) =>
       command === 'live_status' ? Promise.resolve(next) : invoke(command, args);
     await window.providerKeysTest.emitStatus({
+      anyMissing: false,
       deepgram: { state: 'set', verified: true },
       anthropic: { state: 'set', verified: true },
     });
