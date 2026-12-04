@@ -63,9 +63,14 @@ jobs:
             echo "native=false" >> "$GITHUB_OUTPUT"
           fi
 
-  frontend:
+  frontend-projects:
     if: github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == ''
-    name: Frontend and browser behavior
+    name: Browser behavior (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        browser: [chromium, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
@@ -83,17 +88,29 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run test:contributions
-      - run: npm run test:cue-lab
-      - run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab-hosted-artifact.test.py
-      - run: npm run test:cue-cases
-      - run: npm run test:docs
-      - run: npm run test:borders
-      - run: npm run check:borders
-      - run: npm run test:release
-      - run: npm run format:check
-      - run: npm run build
-      - run: npm test
+      - if: matrix.browser == 'chromium'
+        run: npm run test:contributions
+      - if: matrix.browser == 'chromium'
+        run: npm run test:cue-lab
+      - if: matrix.browser == 'chromium'
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab-hosted-artifact.test.py
+      - if: matrix.browser == 'chromium'
+        run: npm run test:cue-cases
+      - if: matrix.browser == 'chromium'
+        run: npm run test:docs
+      - if: matrix.browser == 'chromium'
+        run: npm run test:borders
+      - if: matrix.browser == 'chromium'
+        run: npm run check:borders
+      - if: matrix.browser == 'chromium'
+        run: npm run test:release
+      - if: matrix.browser == 'chromium'
+        run: npm run format:check
+      - if: matrix.browser == 'chromium'
+        run: npm run build
+      - if: matrix.browser == 'chromium'
+        run: node --test scripts/browser-project-ci.test.mjs
+      - run: npm test -- --project=${{ matrix.browser }} --workers=2
       # playwright.config.ts keeps a trace for each failed test. Save them so a
       # failure can be opened with `npx playwright show-trace` instead of being
       # guessed from the log. Tests use only fictional content.
@@ -101,10 +118,28 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-traces-${{ github.run_attempt }}
+          name: playwright-traces-${{ matrix.browser }}-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Preserve the required check name and fail closed if either browser lane
+  # fails, is cancelled, or never runs. Lab-only dispatches still skip frontend.
+  frontend:
+    name: Frontend and browser behavior
+    needs: frontend-projects
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both browser projects
+        env:
+          BROWSER_RESULT: ${{ needs.frontend-projects.result }}
+        run: |
+          if [ "$BROWSER_RESULT" != "success" ]; then
+            echo "Browser project jobs did not all succeed: $BROWSER_RESULT"
+            exit 1
+          fi
 
   macos:
     needs: changes
@@ -123,6 +158,12 @@ jobs:
       - run: npm ci
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
+      - name: Test standalone paired playback core
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc +1.97.1 --edition=2021 --test src-tauri/src/playback_core_tests.rs -C opt-level=1 -D warnings -o "$RUNNER_TEMP/playback-core-tests"
+          "$RUNNER_TEMP/playback-core-tests" --test-threads=1
       # Restores compiled dependencies; this repository's own crate is always
       # rebuilt. Only runs on main save the cache, so pull requests share it
       # and cannot fill the repository's cache quota.
@@ -195,6 +236,14 @@ jobs:
           }
           rustup toolchain install 1.97.1 --profile minimal --component clippy
           rustc +1.97.1 -vV
+      - name: Test standalone paired playback core
+        shell: pwsh
+        run: |
+          $coreTests = Join-Path $env:RUNNER_TEMP 'playback-core-tests.exe'
+          rustc +1.97.1 --edition=2021 --test src-tauri/src/playback_core_tests.rs -C opt-level=1 -D warnings -o $coreTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $coreTests --test-threads=1
+          exit $LASTEXITCODE
       # Restores compiled dependencies; this repository's own crate is always
       # rebuilt. Only runs on main save the cache, so pull requests share it
       # and cannot fill the repository's cache quota.

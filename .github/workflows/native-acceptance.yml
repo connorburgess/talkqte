@@ -1,0 +1,23 @@
+name: Synthetic native host artifact (manual only)
+
+# Registration only: no host capability, source checkout or artifact builder.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_source_sha:
+        description: Full separately reviewed synthetic host commit
+        required: true
+        type: string
+
+permissions: {}
+cache-mode: none
+
+jobs:
+  registration_only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Default-branch registration only
+        run: |
+          echo '::error::Registration only. Dispatch the separately reviewed host ref; main cannot build a host artifact.'
+          exit 1

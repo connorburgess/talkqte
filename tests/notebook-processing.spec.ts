@@ -505,9 +505,12 @@ test('one-click Start live session discloses active sources and immediately enab
     });
   });
   await page.goto('/?live&processor&keys=set');
-  await expect(page.locator('.session-start-disclosure')).toHaveText(
-    'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
-  );
+  await expect(
+    page.getByText(
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   await page
     .getByRole('button', { name: 'Start live session', exact: true })
     .click();

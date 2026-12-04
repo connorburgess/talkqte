@@ -22,6 +22,8 @@ for (const width of [1320, 390]) {
         });
         await window.liveTest.publish({
           status: 'ended',
+          recordAudio: true,
+          recording: { on: false, captured: true },
           elapsedMs: 180000,
           meetingTitle: 'Fictional greenhouse rota',
           notes: 'Fictional: confirm the Friday volunteer.',
@@ -58,6 +60,10 @@ for (const width of [1320, 390]) {
         name: 'Session',
         exact: true,
       });
+      await expect(
+        session.getByText('Recording stopped.', { exact: true }),
+      ).toBeVisible();
+      await expect(session).not.toContainText('Audio is being kept');
       const details = session.locator('.session-details-disclosure');
       await details.locator('summary').focus();
       await page.keyboard.press('Enter');
@@ -72,7 +78,7 @@ for (const width of [1320, 390]) {
         ? 'Resume adds to this saved meeting;'
         : 'Resume continues this meeting in memory;';
       await expect(session).toContainText(
-        `${continuation} new sessions send mic & system audio to Deepgram and lines to Anthropic.`,
+        `${continuation} new sessions send session audio to Deepgram and lines to Anthropic.`,
       );
       const resume = page.getByRole('button', {
         name: 'Resume this meeting',
@@ -124,3 +130,36 @@ for (const width of [1320, 390]) {
     });
   }
 }
+
+test('an ended snapshot that still reports recording on never claims recording stopped', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      live: true,
+      status: 'running',
+      recordAudio: true,
+      recording: { on: true },
+    });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 2000,
+      notes: 'Fictional orchard: confirm the Friday volunteer.',
+      recording: { on: true },
+    });
+  });
+  const session = page.getByRole('region', { name: 'Session', exact: true });
+  await expect(
+    session.getByText('Recording audio on this Mac.', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    session.getByText('Recording stopped.', { exact: true }),
+  ).toHaveCount(0);
+  await page.evaluate(() =>
+    window.liveTest.publish({ recording: { on: false } }),
+  );
+  await expect(
+    session.getByText('Recording stopped.', { exact: true }),
+  ).toBeVisible();
+});
