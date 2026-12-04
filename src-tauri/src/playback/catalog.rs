@@ -13,28 +13,7 @@ pub(super) struct CatalogAdapter {
 }
 impl CatalogAdapter {
     pub(super) fn new(grant: PreparedGrant) -> Result<Self, Fault> {
-        if !grant.current() {
-            return Err(Fault::CatalogChanged);
-        }
-        let key = Key::new(grant.serial, grant.serial)?;
-        let parts = grant
-            .parts
-            .iter()
-            .map(|part| {
-                Part::new(
-                    part.ordinal,
-                    part.offset_ms,
-                    part.lanes
-                        .iter()
-                        .map(|lane| match lane.track {
-                            crate::audio_recording::Track::Microphone => core::Track::Microphone,
-                            crate::audio_recording::Track::Call => core::Track::Call,
-                        })
-                        .collect(),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let ticket = Ticket::validated(key, grant.serial, parts)?;
+        let ticket = project(&grant)?;
         Ok(Self { grant, ticket })
     }
     pub(super) fn key(&self) -> Key {
@@ -56,4 +35,29 @@ impl Catalog for CatalogAdapter {
             && ticket.stamp() == self.ticket.stamp()
             && ticket.parts() == self.ticket.parts()
     }
+}
+
+pub(super) fn project(grant: &PreparedGrant) -> Result<Ticket, Fault> {
+    if !grant.current() {
+        return Err(Fault::CatalogChanged);
+    }
+    let key = Key::new(grant.serial, grant.serial)?;
+    let parts = grant
+        .parts
+        .iter()
+        .map(|part| {
+            Part::new(
+                part.ordinal,
+                part.offset_ms,
+                part.lanes
+                    .iter()
+                    .map(|lane| match lane.track {
+                        crate::audio_recording::Track::Microphone => core::Track::Microphone,
+                        crate::audio_recording::Track::Call => core::Track::Call,
+                    })
+                    .collect(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ticket::validated(key, grant.serial, parts)
 }

@@ -28,6 +28,8 @@ pub trait Epoch: Send {
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+pub(crate) mod macos_ffi;
+#[cfg(target_os = "macos")]
 pub use macos::{FixtureOpener, MacDecoder, NativeStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
