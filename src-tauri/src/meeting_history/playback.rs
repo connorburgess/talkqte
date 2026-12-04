@@ -1,4 +1,5 @@
-//! Metadata observation only. No reader capability, deletion gate or callbacks.
+//! Production metadata observation only. Readers remain a macOS test child.
+//! No production reader, deletion gate or Runtime callback is activated.
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -45,13 +46,16 @@ impl MetadataState {
 #[cfg(test)]
 #[path = "../playback/catalog.rs"]
 mod catalog_adapter;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "descriptor.rs"]
+mod descriptor;
 #[cfg(test)]
 #[path = "playback_tests.rs"]
 mod tests;
 
 // Snapshot construction and projection have no production caller in Packet A.
 // This exact Store-local algorithm must be explicitly promoted with a mandatory
-// descriptor reader/retirement contract before any real reader is activated.
+// descriptor reader/retirement contract before any production reader is activated.
 #[cfg(test)]
 use super::{Availability, Error, Store, AUDIO, INDEX, MAX_AUDIO_PARTS, MEETING};
 #[cfg(test)]
@@ -299,14 +303,26 @@ impl BoundAssociation {
         }
     }
 }
+// Both metadata-only binding and descriptor preparation use this exact
+// Store/registration validation and final commit, never a second catalog.
+#[cfg(test)]
+struct AudioAdmission<'a> {
+    _store: std::sync::MutexGuard<'a, ()>,
+    _registration: std::sync::MutexGuard<'a, Option<(String, Arc<AtomicBool>)>>,
+}
+#[cfg(test)]
+fn commit_audio_binding(
+    binding: BindingPermit,
+    association: &BoundAssociation,
+) -> Result<(), Error> {
+    binding
+        .commit(&association.witness)
+        .map_err(|_| Error::Unreadable)
+}
 #[cfg(test)]
 impl Store {
-    fn bind_audio_metadata(
-        &self,
-        grant: PreparedGrant,
-        mut binding: BindingPermit,
-    ) -> Result<BoundAssociation, Error> {
-        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+    fn audio_admission(&self, grant: &PreparedGrant) -> Result<AudioAdmission<'_>, Error> {
+        let guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         if !Arc::ptr_eq(&grant.store, &self.audio_metadata) {
             return Err(Error::Revision);
         }
@@ -321,14 +337,21 @@ impl Store {
         {
             return Err(Error::Revision);
         }
-        // Every allocation, identity check and field is complete BEFORE the
-        // final release CAS. Commit only borrows this immutable association;
-        // it takes no owner/Runtime lock and invokes no user callback.
+        Ok(AudioAdmission {
+            _store: guard,
+            _registration: registration,
+        })
+    }
+    fn bind_audio_metadata(
+        &self,
+        grant: PreparedGrant,
+        mut binding: BindingPermit,
+    ) -> Result<BoundAssociation, Error> {
+        let _admission = self.audio_admission(&grant)?;
         let witness = binding.take_witness().map_err(|_| Error::Unreadable)?;
         let association = BoundAssociation { grant, witness };
-        binding
-            .commit(&association.witness)
-            .map_err(|_| Error::Unreadable)?;
+        // Every allocation/check/field precedes the one shared final commit.
+        commit_audio_binding(binding, &association)?;
         Ok(association)
     }
 }

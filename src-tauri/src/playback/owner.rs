@@ -292,6 +292,29 @@ impl DecoderPermit {
         })
     }
 
+    /// Test-only saved-file preparation: exact Issued Session, no owner lock
+    /// or thread binding. Called before the first descriptor is acquired.
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn prepare_descriptors(&mut self, witness: &BindingWitness) -> Result<(), Fault> {
+        if !self.closed
+            || !Arc::ptr_eq(&self.session, &witness.session)
+            || self.session.binding.load(Ordering::Acquire) != ISSUED
+            || self.session.phase.load(Ordering::Acquire) != BUILDING
+            || self.session.gate.is_terminal()
+        {
+            return Err(Fault::Cleanup);
+        }
+        self.closed = false;
+        Ok(())
+    }
+    /// Identity only, not a numeric validator or a source/read authorization.
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn descriptors_bound_to(&self, witness: &BindingWitness) -> bool {
+        Arc::ptr_eq(&self.session, &witness.session)
+            && self.session.binding.load(Ordering::Acquire) == BOUND
+            && self.session.usable()
+    }
+
     pub fn operation_epoch(&self) -> OperationEpoch {
         OperationEpoch(self.session.clone())
     }

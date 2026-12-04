@@ -735,7 +735,7 @@
 
       .nb-split {
         display: grid;
-        grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 28px;
         padding-top: 18px;
         flex: 1;
@@ -1911,7 +1911,7 @@
       /* Keeping a meeting */
       .km-split {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: var(--pane-columns, repeat(2, minmax(0, 1fr)));
         gap: 14px;
         margin-top: 14px;
       }
@@ -6375,8 +6375,39 @@
                       style="margin-top: 10px; font-size: 12px"
                     >
                       Resize columns by dragging dividers or using arrow keys.
-                      Narrow windows stack the panels.
+                      Notes and Focus start equally wide. Reset restores that
+                      split; saved custom widths stay as chosen. Responsive
+                      minimums still apply before narrow windows stack panels.
                     </p>
+                    <div
+                      class="km-split"
+                      aria-label="Default and reset split specimen"
+                    >
+                      <div class="km-pane">
+                        <strong>Notes · 50%</strong>
+                        <p class="panel-muted">
+                          Fictional garden review notes.
+                        </p>
+                      </div>
+                      <div class="km-pane">
+                        <strong>Focus · 50%</strong>
+                        <p class="panel-muted">Confirm the seed delivery.</p>
+                      </div>
+                    </div>
+                    <div
+                      class="km-split"
+                      style="--pane-columns: minmax(0, 3fr) minmax(0, 2fr)"
+                      aria-label="Saved custom split specimen"
+                    >
+                      <div class="km-pane">
+                        <strong>Notes · custom 60%</strong>
+                        <p class="panel-muted">Saved width after dragging.</p>
+                      </div>
+                      <div class="km-pane">
+                        <strong>Focus · custom 40%</strong>
+                        <p class="panel-muted">Still resizable.</p>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
