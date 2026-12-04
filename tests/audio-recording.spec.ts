@@ -61,12 +61,19 @@ test('with recording on, Start says so quietly, and a live session shows it is r
   page,
 }) => {
   await openNative(page);
-  const line = page.getByText(
-    'Audio is being kept on this Mac. Let the others know.',
-  );
+  const line = page.getByText('Audio recording enabled.');
   await expect(line).toHaveCount(0);
   await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
   await expect(line).toBeVisible();
+  await expect(page.getByText('Recording audio', { exact: true })).toHaveCount(
+    0,
+  );
+  const details = page.locator('.session-details-disclosure');
+  await details.getByText('Processing details', { exact: true }).click();
+  await expect(details).toContainText(
+    'Audio recording is enabled for new sessions on this Mac. Let the others know.',
+  );
+  await details.getByText('Processing details', { exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.evaluate(() =>
