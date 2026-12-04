@@ -145,6 +145,7 @@ test('an ended snapshot that still reports recording on never claims recording s
     await window.liveTest.publish({
       status: 'ended',
       elapsedMs: 2000,
+      notes: 'Fictional orchard: confirm the Friday volunteer.',
       recording: { on: true },
     });
   });
