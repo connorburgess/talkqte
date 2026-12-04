@@ -57,7 +57,8 @@ import { speakerQuickLabels } from '../lib/speakerQuickLabels';
 import {
   formatTurnTime,
   groupTranscriptTurns,
-  turnPlaybackEndMs,
+  turnReplay,
+  availableAudioEndMs,
   type GroupableLine,
 } from '../lib/transcriptTurns';
 import './meeting-history.css';
@@ -1086,6 +1087,7 @@ export function MeetingHistory({
                 } => ({
                   id: `saved-line-${originalIndices.get(line)}`,
                   atMs: line.atMs,
+                  endMs: line.endMs,
                   text: line.text,
                   speaker:
                     line.speakerId !== undefined
@@ -1137,12 +1139,19 @@ export function MeetingHistory({
                   : turn.speaker;
               const nextSpokenTurn =
                 grouped.slice(turnIndex + 1).find((c) => !c.isEcho) ?? null;
-              const endMs = turnPlaybackEndMs(
-                turn.startAtMs,
-                turn.endAtMs,
+              const audioEnd = availableAudioEndMs(audioParts);
+              const replay = turnReplay(
+                turn,
                 nextSpokenTurn ? nextSpokenTurn.startAtMs : null,
+                audioEnd === null
+                  ? null
+                  : Math.min(audioEnd, partGapEndMs ?? audioEnd),
               );
-              const timeLabel = formatTurnTime(turn.startAtMs, turn.endAtMs);
+              const endMs = replay.endMs;
+              const timeLabel = formatTurnTime(
+                turn.startAtMs,
+                turn.spokenEndMs ?? turn.endAtMs,
+              );
               const hasAudio = audioParts.length > 0;
               const isTurnToggleActive =
                 hasAudio &&
@@ -1151,8 +1160,8 @@ export function MeetingHistory({
               const continuousUpperMs = nextSpokenTurn
                 ? nextSpokenTurn.startAtMs
                 : partGapEndMs !== null
-                  ? Math.min(partGapEndMs, endMs)
-                  : endMs;
+                  ? Math.min(partGapEndMs, endMs ?? partGapEndMs)
+                  : (endMs ?? audioEnd ?? turn.endAtMs);
               const isTurnPlaying =
                 hasAudio &&
                 audioPlayback.playing &&
@@ -1199,20 +1208,43 @@ export function MeetingHistory({
                         type="button"
                         className={`transcript-play-time${isTurnToggleActive ? ' is-playing' : ''}`}
                         aria-pressed={isTurnToggleActive}
-                        aria-label={`${isTurnToggleActive ? 'Pause' : 'Play'} ${timeLabel}`}
-                        onClick={() =>
-                          toggleTurnAudio(
-                            turn.id,
-                            turn.startAtMs,
-                            endMs,
-                            isTurnToggleActive,
-                          )
+                        disabled={endMs === null}
+                        aria-label={
+                          endMs === null
+                            ? 'Bounded replay unavailable for ' + timeLabel
+                            : (isTurnToggleActive ? 'Pause' : 'Play') +
+                              ' ' +
+                              timeLabel +
+                              (replay.approximate ? ' (approximate)' : '')
                         }
+                        title={
+                          endMs === null
+                            ? 'Turn end unavailable. Use Audio Play.'
+                            : replay.approximate
+                              ? 'Approximate replay boundary'
+                              : undefined
+                        }
+                        onClick={() => {
+                          if (endMs !== null)
+                            toggleTurnAudio(
+                              turn.id,
+                              turn.startAtMs,
+                              endMs,
+                              isTurnToggleActive,
+                            );
+                        }}
                       >
                         <time>{timeLabel}</time>
                       </button>
                     ) : (
                       <time>{timeLabel}</time>
+                    )}
+                    {hasAudio && (endMs === null || replay.approximate) && (
+                      <span className="muted">
+                        {endMs === null
+                          ? 'Replay unavailable · use Audio Play'
+                          : 'Approximate'}
+                      </span>
                     )}
                   </div>
                   <div className="transcript-turn-body">
