@@ -918,13 +918,12 @@ function transcriptLines(state: Snapshot) {
 
 /** Concise one-line start/resume summary shown in the Ended session header. */
 function endedStartSummary(
-  systemAudio: boolean,
   liveStatus: LiveStatus | null,
   canResume: boolean,
   savedMeeting: boolean,
 ): string | null {
   if (!liveStatus?.available) return null;
-  const sourceLabel = systemAudio ? 'mic & system audio' : 'mic';
+  const sourceLabel = 'session audio';
   const stt = liveStatus.transcription;
   const cueProvider = liveStatus.cueProvider;
   const target =
@@ -942,24 +941,16 @@ function endedStartSummary(
     : `New sessions send ${target}.`;
 }
 
-/** Concise disclosure shown right beside Start live session. */
-function startDisclosure(
-  systemAudio: boolean,
-  liveStatus: LiveStatus | null,
-): string | null {
+/** Names data and selected destinations without guessing the next input plan. */
+function startDisclosure(liveStatus: LiveStatus | null): string | null {
   if (!liveStatus?.available) return null;
-  const sourceLabel = systemAudio
-    ? 'your microphone and system audio'
-    : 'your microphone';
   const stt = liveStatus.transcription;
   const cueProvider = liveStatus.cueProvider;
   if (stt && cueProvider)
-    return `Starts immediately: sends ${sourceLabel} to ${stt} and recent lines to ${cueProvider} until you stop the session in the notebook or the menu bar.`;
-  if (stt)
-    return `Starts immediately: sends ${sourceLabel} to ${stt} until you stop the session in the notebook or the menu bar.`;
-  if (cueProvider)
-    return `Starts immediately: sends recent lines to ${cueProvider} until you stop the session in the notebook or the menu bar.`;
-  return `Starts immediately with ${sourceLabel} until you stop the session in the notebook or the menu bar.`;
+    return `Start sends session audio to ${stt}; recent lines to ${cueProvider}.`;
+  if (stt) return `Start sends session audio to ${stt}.`;
+  if (cueProvider) return `Start sends recent lines to ${cueProvider}.`;
+  return 'Start begins session capture.';
 }
 
 function keyStorePhrase(kind: KeyStoreKind | undefined): string {
@@ -1646,7 +1637,6 @@ function Notebook() {
       stop?.();
     };
   }, [setPendingTitle]);
-  const capturesSystemAudio = !notMacos(platform);
   const startLive = () => {
     focusCancel.current = document.activeElement === startButton.current;
     capture.clearError();
@@ -3739,96 +3729,89 @@ function Notebook() {
                           )
                         )}
                       </div>
-                      {isEnded ? (
-                        <>
-                          {liveStatus?.available &&
-                            endedStartSummary(
-                              capturesSystemAudio,
+                      {isEnded &&
+                        endedStartSummary(
+                          liveStatus,
+                          canResume,
+                          !!sessionHistory?.kept,
+                        ) && (
+                          <p className="session-start-disclosure">
+                            {endedStartSummary(
                               liveStatus,
                               canResume,
                               !!sessionHistory?.kept,
-                            ) && (
-                              <p className="session-start-disclosure">
-                                {endedStartSummary(
-                                  capturesSystemAudio,
-                                  liveStatus,
-                                  canResume,
-                                  !!sessionHistory?.kept,
-                                )}
+                            )}
+                          </p>
+                        )}
+                      {!isEnded && canResume && (
+                        <p
+                          id="resume-meeting-help"
+                          className="session-start-disclosure"
+                        >
+                          {resumeMeetingHelp}
+                        </p>
+                      )}
+                      {!isEnded && startDisclosure(liveStatus) && (
+                        <p className="session-start-disclosure">
+                          {startDisclosure(liveStatus)}
+                        </p>
+                      )}
+                      {liveStatus?.available &&
+                        platform?.os === 'macos' &&
+                        (!isEnded || state.recording) && (
+                          <p className="session-start-disclosure">
+                            {isEnded
+                              ? state.recording?.on
+                                ? 'Recording audio on this Mac.'
+                                : 'Recording stopped.'
+                              : state.recordAudio
+                                ? 'Audio recording enabled.'
+                                : 'Audio recording off.'}
+                          </p>
+                        )}
+                      {(canResume || liveStatus?.available) && (
+                        <details className="session-details-disclosure">
+                          <summary>
+                            {isEnded ? 'Session details' : 'Processing details'}
+                          </summary>
+                          <div className="session-details-body">
+                            {isEnded && canResume && (
+                              <p
+                                id="resume-meeting-help"
+                                className="session-start-disclosure"
+                              >
+                                {resumeMeetingHelp}
                               </p>
                             )}
-                          {liveStatus?.available &&
-                            state.recordAudio &&
-                            platform?.os === 'macos' && (
-                              <p className="session-start-disclosure">
-                                Audio is being kept on this Mac. Let the others
-                                know.
-                              </p>
-                            )}
-                          {(canResume ||
-                            (liveStatus?.available &&
-                              startDisclosure(
-                                capturesSystemAudio,
-                                liveStatus,
-                              ))) && (
-                            <details className="session-details-disclosure">
-                              <summary>Session details</summary>
-                              <div className="session-details-body">
-                                {canResume && (
-                                  <p
-                                    id="resume-meeting-help"
-                                    className="session-start-disclosure"
-                                  >
-                                    {resumeMeetingHelp}
-                                  </p>
-                                )}
-                                {liveStatus?.available &&
-                                  startDisclosure(
-                                    capturesSystemAudio,
-                                    liveStatus,
-                                  ) && (
+                            {liveStatus?.available && (
+                              <>
+                                <p className="session-start-disclosure">
+                                  Start begins capture
+                                  {(liveStatus.transcription ||
+                                    liveStatus.cueProvider) &&
+                                    ' and processing'}{' '}
+                                  immediately. Stop the live session in the
+                                  notebook or the menu bar to end them.
+                                  {liveStatus.cueProvider &&
+                                    (liveStatus.transcription
+                                      ? ' Pause cues stops cue requests; transcription continues.'
+                                      : ' Pause cues stops cue requests.')}
+                                </p>
+                                <p className="session-start-disclosure">
+                                  Separately approved prior context can also be
+                                  sent under its processing review.
+                                </p>
+                                {state.recordAudio &&
+                                  platform?.os === 'macos' && (
                                     <p className="session-start-disclosure">
-                                      {startDisclosure(
-                                        capturesSystemAudio,
-                                        liveStatus,
-                                      )}
+                                      Audio recording is enabled for new
+                                      sessions on this Mac. Let the others know.
                                     </p>
                                   )}
-                              </div>
-                            </details>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {canResume && (
-                            <p
-                              id="resume-meeting-help"
-                              className="session-start-disclosure"
-                            >
-                              {resumeMeetingHelp}
-                            </p>
-                          )}
-                          {liveStatus?.available &&
-                            startDisclosure(
-                              capturesSystemAudio,
-                              liveStatus,
-                            ) && (
-                              <p className="session-start-disclosure">
-                                {startDisclosure(
-                                  capturesSystemAudio,
-                                  liveStatus,
-                                )}
-                              </p>
+                              </>
                             )}
-                          {liveStatus?.available &&
-                            state.recordAudio &&
-                            platform?.os === 'macos' && (
-                              <p className="session-start-disclosure">
-                                Audio is being kept on this Mac. Let the others
-                                know.
-                              </p>
-                            )}
-                        </>
+                          </div>
+                        </details>
                       )}
                     </div>
                   )}
