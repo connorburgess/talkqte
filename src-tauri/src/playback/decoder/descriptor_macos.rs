@@ -1380,7 +1380,7 @@ mod tests {
         graph.start(0, false).unwrap(); // accepted old intent enters SDK first
         live.fixture.arm_for_test(2).unwrap(); // new intent arrives while in C
         let c = (&*graph.contexts[0] as *const Context).cast_mut().cast();
-        let mut bytes = [9; 8];
+        let mut bytes = [9u8; 8];
         let mut actual = 99;
         let status = unsafe { read_proc(c, 0, 8, bytes.as_mut_ptr().cast(), &mut actual) };
         let size = unsafe { size_proc(c) };
@@ -1428,7 +1428,7 @@ mod tests {
                 graph.borrowed.store(true, Ordering::Release);
             }
             let c = (&*graph.contexts[0] as *const Context).cast_mut().cast();
-            let mut bytes = [9; 8];
+            let mut bytes = [9u8; 8];
             let mut actual = 9;
             assert_ne!(
                 unsafe { read_proc(c, 0, 8, bytes.as_mut_ptr().cast(), &mut actual) },
@@ -1456,7 +1456,7 @@ mod tests {
             graph.start(0, false).unwrap();
             let c = &graph.contexts[0];
             c.requested.store(requested, Ordering::Relaxed);
-            let mut bytes = [9; 8];
+            let mut bytes = [9u8; 8];
             let mut actual = 9;
             assert_ne!(
                 unsafe {
