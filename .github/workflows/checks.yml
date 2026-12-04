@@ -7,6 +7,21 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
+      retain_d2_libtest:
+        description: Retain the fixed merged D2 default library test, without launching its ignored case
+        required: false
+        default: false
+        type: boolean
+      expected_retention_tool_sha:
+        description: Full separately reviewed workflow/helper SHA for retention
+        required: false
+        default: ''
+        type: string
+      expected_libtest_source_sha:
+        description: Must equal dd4d89d8e30e94b18aee5b53aa36ae82cd69c075
+        required: false
+        default: ''
+        type: string
       lab_native_sha:
         description: Must equal reviewed c329b2b511095a8e46c371a765033e1fd8ff82ea for its unsigned artifact; empty runs normal checks
         required: false
@@ -151,6 +166,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pin retention tool before checkout of the fixed app source
+        id: d2_tool
+        if: github.event_name == 'workflow_dispatch' && inputs.retain_d2_libtest
+        env:
+          EXPECTED_TOOL: ${{ inputs.expected_retention_tool_sha }}
+          EXPECTED_SOURCE: ${{ inputs.expected_libtest_source_sha }}
+          D2_WORKFLOW_SHA: ${{ github.workflow_sha }}
+          LAB_SOURCE: ${{ inputs.lab_native_sha }}
+        run: |
+          set -euo pipefail
+          [[ -z "$LAB_SOURCE" ]]
+          [[ "$EXPECTED_SOURCE" == dd4d89d8e30e94b18aee5b53aa36ae82cd69c075 ]]
+          [[ "$EXPECTED_TOOL" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_TOOL" == "$GITHUB_SHA" && "$EXPECTED_TOOL" == "$D2_WORKFLOW_SHA" ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_TOOL" ]]
+          git diff --exit-code
+          python3 - <<'PYTHON'
+          import hashlib, os, shutil
+          from pathlib import Path
+          tool = Path(os.environ['RUNNER_TEMP']) / 'd2-libtest-tool'
+          tool.mkdir(mode=0o700)
+          source = Path('scripts/d2-libtest-retention.py')
+          copied = tool / 'd2-libtest-retention.py'
+          shutil.copyfile(source, copied)
+          digest = hashlib.sha256(source.read_bytes()).hexdigest()
+          assert hashlib.sha256(copied.read_bytes()).hexdigest() == digest
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write(f'D2_TOOL_FILE={copied}\nD2_TOOL_SHA={os.environ["EXPECTED_TOOL"]}\n')
+              output.write(f'D2_HELPER_SHA256={digest}\nD2_WORKFLOW_SHA={os.environ["D2_WORKFLOW_SHA"]}\n')
+              output.write('PYTHONDONTWRITEBYTECODE=1\n')
+          PYTHON
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Check out only the reviewed D2 app and test tree for retention
+        if: steps.d2_tool.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dd4d89d8e30e94b18aee5b53aa36ae82cd69c075
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
@@ -173,7 +226,30 @@ jobs:
           workspaces: src-tauri -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - if: github.event_name != 'workflow_dispatch' || !inputs.retain_d2_libtest
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Existing default tests with bounded private Cargo receipt
+        if: steps.d2_tool.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          receipt="$RUNNER_TEMP/d2-libtest-retention"
+          set +e
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --message-format=json-render-diagnostics 2>&1 |
+            python3 "$D2_TOOL_FILE" collect --root "$GITHUB_WORKSPACE" --out "$receipt" --tool-sha "$D2_TOOL_SHA"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          mkdir -p "$receipt"
+          chmod 700 "$receipt"
+          printf '{"cargo_exit":%s,"collector_exit":%s}\n' "${codes[0]}" "${codes[1]}" > "$receipt/status.json"
+          printf 'Default Cargo exit=%s collector exit=%s\n' "${codes[0]}" "${codes[1]}"
+          if [[ "${codes[0]}" != 0 ]]; then exit "${codes[0]}"; fi
+          exit "${codes[1]}"
+      - name: Measure and stage only the default libtest and metadata
+        id: d2_stage
+        if: always() && !cancelled() && steps.d2_tool.outputs.ready == 'true'
+        timeout-minutes: 1
+        run: python3 "$D2_TOOL_FILE" stage --root "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/d2-libtest-retention" --tool-sha "$D2_TOOL_SHA"
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features native-audio-spike,timing-log,claude-cli,lab-evaluator
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features native-audio-spike,timing-log,claude-cli,lab-evaluator -- -D warnings
@@ -209,6 +285,25 @@ jobs:
       # it is not run, so nothing is captured.
       - name: Build the lab window-capture helper (not run)
         run: node --input-type=module -e "const lab = await import('./scripts/lab-window-record.mjs'); console.log(await lab.ensureHelper());"
+      - name: Retain successful default D2 libtest payload only
+        if: success() && steps.d2_stage.outputs.complete == 'true'
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: d2-default-libtest-dd4d89d8-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/d2-libtest-retention/payload/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Retain metadata-only refusal without binary or raw receipt
+        if: failure() && steps.d2_tool.outputs.ready == 'true'
+        timeout-minutes: 1
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: d2-libtest-refusal-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/d2-libtest-retention/diagnostics/refusal.json
+          if-no-files-found: ignore
+          retention-days: 3
 
   windows:
     needs: changes
@@ -275,9 +370,11 @@ jobs:
     steps:
       - name: Validate reviewed commit selection
         env:
+          RETAIN_D2: ${{ inputs.retain_d2_libtest }}
           NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
           REQUESTED_NATIVE_SHA: ${{ inputs.lab_native_sha }}
         run: |
+          test "$RETAIN_D2" != true
           test "$REQUESTED_NATIVE_SHA" = "$NATIVE_SHA"
           test "$(uname -m)" = arm64
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
