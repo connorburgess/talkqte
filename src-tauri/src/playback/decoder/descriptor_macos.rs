@@ -337,7 +337,7 @@ impl Graph {
 // Null/alignment can be refused; arbitrary dangling non-null pointers are NOT
 // validated. No test invents one. SDK owns the writable buffer/count contract.
 unsafe fn context<'a>(data: *mut c_void) -> Option<&'a Context> {
-    if data.is_null() || (data as usize) % mem::align_of::<Context>() != 0 {
+    if data.is_null() || !(data as usize).is_multiple_of(mem::align_of::<Context>()) {
         None
     } else {
         Some(unsafe { &*data.cast::<Context>() })
@@ -350,7 +350,8 @@ unsafe extern "C" fn read_proc(
     output: *mut c_void,
     actual: *mut u32,
 ) -> i32 {
-    let actual_valid = !actual.is_null() && (actual as usize) % mem::align_of::<u32>() == 0;
+    let actual_valid =
+        !actual.is_null() && (actual as usize).is_multiple_of(mem::align_of::<u32>());
     // Valid count storage is zeroed before fallible admission; invalid storage
     // is never dereferenced, even when protocol failure takes priority.
     if actual_valid {
@@ -1092,9 +1093,10 @@ mod tests {
             }
         }
     }
+    type AcquisitionHook = Option<(&'static str, Box<dyn FnOnce()>)>;
     thread_local! {
         static SIM:RefCell<Sim>=RefCell::new(Sim::default());
-        static ACQUISITION_HOOK:RefCell<Option<(&'static str,Box<dyn FnOnce()>)>>=RefCell::new(None);
+        static ACQUISITION_HOOK:RefCell<AcquisitionHook>=RefCell::new(None);
     }
     fn acquisition_hook(at: &str) {
         let hook = ACQUISITION_HOOK.with(|s| {
@@ -1164,7 +1166,7 @@ mod tests {
         }
         unsafe {
             *out = if config.open_ref {
-                1usize as *mut c_void
+                ptr::dangling_mut::<c_void>()
             } else {
                 ptr::null_mut()
             };
