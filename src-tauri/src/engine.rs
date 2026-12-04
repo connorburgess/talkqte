@@ -70,9 +70,9 @@ pub struct Segment {
     pub speaker_id: Option<u32>,
     pub text: String,
     /// When the line's audio ended, on the session clock, as the
-    /// transcription provider reported it. In memory only: never sent to the
-    /// notebook, a model, an export or a saved meeting. `None` for lines from
-    /// any other source.
+    /// transcription provider reported it. Not serialized in live snapshots,
+    /// model requests or exports. Saved history retains validated optional local
+    /// playback timing separately. None for lines from other sources.
     #[serde(skip)]
     pub end_ms: Option<u64>,
 }

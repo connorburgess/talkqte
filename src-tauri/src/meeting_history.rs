@@ -213,6 +213,13 @@ mod speaker_names_serde {
 #[serde(rename_all = "camelCase")]
 pub struct Line {
     pub at_ms: u64,
+    /// Optional local playback timing; absent/invalid legacy timing is unknown.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_line_end"
+    )]
+    pub end_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<Label>,
     /// Suppressed during the meeting as a likely echo of the application's
@@ -224,6 +231,18 @@ pub struct Line {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaker_id: Option<u32>,
     pub text: String,
+}
+
+// Optional timing must never make an otherwise readable transcript fail.
+fn optional_line_end<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    let value = Value::deserialize(d)?;
+    Ok(value.as_u64())
+}
+
+/// Exact millisecond values supported by the local webview bridge. Invalid
+/// optional timing is discarded; primary transcript/time validation is unchanged.
+pub(crate) fn local_line_end(start: u64, end: Option<u64>, duration: u64) -> Option<u64> {
+    end.filter(|&end| end >= start && end <= duration && end <= 9_007_199_254_740_991)
 }
 
 /// A cue the meeting showed from its conversation.
@@ -819,6 +838,12 @@ fn new_id() -> Result<String, Error> {
 }
 
 impl Content {
+    fn normalize_timing(&mut self) {
+        for line in &mut self.transcript {
+            line.end_ms = local_line_end(line.at_ms, line.end_ms, self.duration_ms);
+        }
+    }
+
     pub fn effective_meeting_notes(&self) -> Option<&str> {
         self.meeting_notes_edit
             .as_deref()
@@ -1064,7 +1089,10 @@ fn read_meeting(path: &Path, id: &str) -> Found {
         Some(version) if version > VERSION => return Found::Newer,
         _ => return Found::Unreadable,
     }
-    match serde_json::from_value::<Meeting>(value) {
+    match serde_json::from_value::<Meeting>(value).map(|mut meeting| {
+        meeting.content.normalize_timing();
+        meeting
+    }) {
         Ok(mut meeting)
             if meeting.id == id
                 && valid_title(&meeting.title).as_deref() == Ok(meeting.title.as_str())
@@ -1660,9 +1688,10 @@ impl Store {
     pub(crate) fn keep_with_publication<P: KeepPublication>(
         &self,
         title: &str,
-        content: Content,
+        mut content: Content,
         bind: impl FnOnce(&str) -> Result<P, Error>,
     ) -> Result<Summary, Error> {
+        content.normalize_timing();
         let title = valid_title(title)?;
         if !content.valid() {
             return Err(Error::Invalid);
@@ -1882,6 +1911,7 @@ impl Store {
     pub fn update(&self, id: &str, content: Content) -> Result<Summary, Error> {
         self.change(id, |meeting, _| {
             let mut content = content;
+            content.normalize_timing();
             let incoming = content.clone();
             if meeting
                 .content
@@ -2269,6 +2299,18 @@ impl Store {
     /// Replaces the recovery file with the session so far. Never in a lab
     /// run or without a history folder.
     pub fn write_recovery(&self, recovery: &Recovery) -> Result<WriteOutcome, Error> {
+        // Normal saves already contain validated timing. Clone only when a
+        // caller supplies invalid optional timing; never reject its transcript.
+        let mut normalized;
+        let recovery = if recovery.content.transcript.iter().any(|line| {
+            local_line_end(line.at_ms, line.end_ms, recovery.content.duration_ms) != line.end_ms
+        }) {
+            normalized = recovery.clone();
+            normalized.content.normalize_timing();
+            &normalized
+        } else {
+            recovery
+        };
         if !recovery.valid() {
             return Err(Error::Invalid);
         }
@@ -2344,6 +2386,7 @@ impl Store {
             return None;
         }
         let mut recovery: Recovery = serde_json::from_value(value).ok()?;
+        recovery.content.normalize_timing();
         if !recovery.valid() {
             return None;
         }
