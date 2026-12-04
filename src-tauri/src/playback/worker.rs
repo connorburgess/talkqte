@@ -1,5 +1,6 @@
 //! The intended product worker: bounded mailbox, trait IO outside locks, one
 //! paired core and renderer, one output lease. No actual adapters or app wiring.
+use super::owner::{Adapters, RetirementReceipt, WorkerPermit};
 use super::{
     controller::{Controller, Intent, IntentKind, Owner, Phase, Request, Timeline},
     core, handoff,
@@ -44,6 +45,7 @@ struct Run {
     marker: bool,
 }
 pub struct Worker<C: Catalog, D: Decoder, R: Renderer, O: Backend> {
+    permit: Option<WorkerPermit>,
     shared: Arc<super::controller::Shared>,
     output: handoff::Worker,
     core: core::Transport,
@@ -53,6 +55,7 @@ pub struct Worker<C: Catalog, D: Decoder, R: Renderer, O: Backend> {
     backend: Option<O>,
     opened: Option<(Owner, Ticket)>,
     run: Option<Run>,
+    software_lease: Option<handoff::Lease>,
     pending: Option<Intent>,
     pairs: core::PullBuffer,
     scratch: [f32; READ],
@@ -65,18 +68,18 @@ pub struct Worker<C: Catalog, D: Decoder, R: Renderer, O: Backend> {
 }
 pub type Created<C, D, R, O> = (Controller, Worker<C, D, R, O>, handoff::Output);
 
-pub fn create<C: Catalog, D: Decoder, R: Renderer, O: Backend>(
-    catalog: C,
-    decoder: D,
-    renderer: R,
-    backend: O,
+pub(super) fn assemble<C: Catalog, D: Decoder, R: Renderer, O: Backend>(
+    permit: WorkerPermit,
+    adapters: Adapters<C, D, R, O>,
 ) -> Result<Created<C, D, R, O>, Fault> {
+    let (catalog, decoder, renderer, backend) = adapters;
     let id = Controller::claim_id()?;
     let core = core::Transport::new().map_err(|_| Fault::Exhausted)?;
     let admission = handoff::Admission::new();
     let (output, callback, control) = admission.open().map_err(|_| Fault::Exhausted)?;
-    let controller = Controller::create(id, admission, control);
+    let controller = Controller::create(id, admission, control, permit.fence());
     let worker = Worker {
+        permit: Some(permit),
         shared: controller.shared.clone(),
         output,
         core,
@@ -86,6 +89,7 @@ pub fn create<C: Catalog, D: Decoder, R: Renderer, O: Backend>(
         backend: Some(backend),
         opened: None,
         run: None,
+        software_lease: None,
         pending: None,
         pairs: [[0.; 2]; core::MAX_PULL_FRAMES],
         scratch: [0.; READ],
@@ -106,6 +110,9 @@ fn index(t: core::Track) -> usize {
 }
 impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
     fn current(&self, v: u64) -> bool {
+        if !self.shared.fence.usable() {
+            return false;
+        }
         self.shared
             .state
             .lock()
@@ -113,7 +120,11 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
     }
     fn publish(&self, v: u64, phase: Phase, fault: Option<Fault>) {
         if let Ok(mut s) = self.shared.state.lock() {
-            if s.version == v && !s.closed && s.phase != Phase::Quarantined {
+            if s.version == v
+                && !s.closed
+                && !self.shared.fence.terminal()
+                && s.phase != Phase::Quarantined
+            {
                 s.phase = phase;
                 s.fault = fault;
                 if phase == Phase::Failed {
@@ -123,7 +134,18 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
             }
         }
     }
+    fn fence_failure(&self) {
+        // Neither the process latch nor software withdrawal depends on a
+        // healthy controller lock. Withdraw before any potentially blocking
+        // notification/state publication; already-copied frames are not recalled.
+        self.shared.fence.latch();
+        if let Some(lease) = self.software_lease {
+            let _ = self.output.fail(lease);
+        }
+        self.shared.fence.poison();
+    }
     fn quarantine(&self, fault: Fault) {
+        self.fence_failure();
         if let Ok(mut s) = self.shared.state.lock() {
             if let Some(l) = s.lease {
                 let _ = s.control.cancel(l);
@@ -137,6 +159,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         }
     }
     fn cleanup(&mut self) -> Result<bool, Fault> {
+        self.shared.fence.disarm();
         if let Some(r) = &self.run {
             let _ = self.core.cancel(r.token);
             let ended = self
@@ -158,9 +181,14 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
                 Stopped::Confirmed => (),
             }
             let decoder = self.decoder.as_mut().unwrap().close();
-            let renderer = self.renderer.as_mut().unwrap().close();
-            if decoder.is_err() || renderer.is_err() {
+            if decoder.is_err() {
                 self.quarantine(Fault::Cleanup);
+            }
+            let renderer = self.renderer.as_mut().unwrap().close();
+            if renderer.is_err() {
+                self.quarantine(Fault::Cleanup);
+            }
+            if decoder.is_err() || renderer.is_err() {
                 return Err(Fault::Cleanup);
             }
         }
@@ -170,6 +198,10 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         Ok(true)
     }
     fn fail(&mut self, v: u64, fault: Fault) -> Step {
+        if fault == Fault::Cleanup {
+            self.quarantine(fault);
+            return Step::Failed(fault);
+        }
         self.failed = Some((v, fault));
         self.poll_failure()
     }
@@ -257,9 +289,10 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
             .output
             .begin(target.part, 0)
             .map_err(|_| Fault::Exhausted)?;
+        self.software_lease = Some(lease);
         {
             let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
-            if s.version != intent.version || s.closed {
+            if s.version != intent.version || s.closed || self.shared.fence.terminal() {
                 return Err(Fault::Stale);
             }
             s.lease = Some(lease);
@@ -285,6 +318,13 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         });
         self.resources = true;
         let r = self.run.as_ref().unwrap();
+        {
+            let s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+            if s.version != intent.version || s.owner != intent.owner || s.closed {
+                return Err(Fault::Stale);
+            }
+            self.shared.fence.arm(intent.version)?;
+        }
         self.decoder
             .as_mut()
             .unwrap()
@@ -310,7 +350,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
             return Err(Fault::Stale);
         }
         let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
-        if s.version != intent.version || s.closed {
+        if s.version != intent.version || s.closed || self.shared.fence.terminal() {
             return Err(Fault::Stale);
         }
         s.timeline = Some(Timeline {
@@ -328,15 +368,45 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
     /// At most one intent + bounded reads/render/queue insertion per step. This
     /// method runs on the sole IO worker, never the output callback.
     pub fn step(&mut self) -> Step {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.step_inner()));
+        let step = match result {
+            Ok(step) => step,
+            Err(payload) => {
+                // A caller may catch a Rust adapter panic and retain this
+                // worker. Fence before propagating it; never turn it into a
+                // successful step or silently swallow the original failure.
+                self.fence_failure();
+                std::panic::resume_unwind(payload)
+            }
+        };
+        // This is an exit fence for EVERY return, including a private Stale or
+        // Buffered result after a synchronous adapter call. Do not defer poison
+        // discovered during that call until the next public step/snapshot.
+        if self.shared.fence.terminal() || self.shared.state.is_poisoned() {
+            self.fence_failure();
+            Step::Failed(Fault::Cleanup)
+        } else {
+            step
+        }
+    }
+    fn step_inner(&mut self) -> Step {
+        if self.shared.fence.terminal() {
+            self.fence_failure();
+            return Step::Failed(Fault::Cleanup);
+        }
         if self.retired {
             return Step::Retired;
         }
         let incoming = {
             let mut s = match self.shared.state.lock() {
                 Ok(s) => s,
-                Err(_) => return Step::Failed(Fault::Cleanup),
+                Err(_) => {
+                    self.fence_failure();
+                    return Step::Failed(Fault::Cleanup);
+                }
             };
-            if s.phase == Phase::Quarantined {
+            if s.phase == Phase::Quarantined || self.shared.fence.terminal() {
+                self.fence_failure();
                 return Step::Failed(Fault::Cleanup);
             }
             s.pending.take()
@@ -480,7 +550,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
                     .shared
                     .state
                     .lock()
-                    .is_ok_and(|s| !s.closed && s.version == v)
+                    .is_ok_and(|s| !s.closed && !self.shared.fence.terminal() && s.version == v)
                 {
                     return Ok(Step::Stale);
                 }
@@ -587,7 +657,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
                     return Err(Fault::CatalogChanged);
                 }
                 let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
-                if s.version != v || s.closed {
+                if s.version != v || s.closed || self.shared.fence.terminal() {
                     return Ok(Step::Stale);
                 }
                 match self.output.finish(r.lease) {
@@ -623,7 +693,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
             return Err(Fault::Mapping);
         }
         let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
-        if s.version != v || s.closed {
+        if s.version != v || s.closed || self.shared.fence.terminal() {
             self.converted_len = 0;
             return Ok(Step::Stale);
         }
@@ -682,7 +752,7 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
             return Ok(Step::Prepared);
         }
         let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
-        if s.version == v && !s.closed {
+        if s.version == v && !s.closed && !self.shared.fence.terminal() {
             s.position = position;
             s.phase = Phase::Ended;
             s.turn = None;
@@ -695,18 +765,44 @@ impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
         if self.run.is_some() || self.pending.is_some() || self.failed.is_some() {
             return Err(Fault::Busy);
         }
-        let s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
-        let _guard = self
-            .shared
-            .wake
-            .wait_while(s, |s| s.pending.is_none() && !s.closed)
-            .map_err(|_| Fault::Busy)?;
-        Ok(())
+        let stamp = self.shared.fence.stamp()?;
+        {
+            let s = self.shared.state.lock().map_err(|_| {
+                self.shared.fence.poison();
+                Fault::Cleanup
+            })?;
+            if s.pending.is_some() || s.closed {
+                return Ok(());
+            }
+        }
+        // No owner lock overlaps a controller lock. Queue notifications and
+        // terminal poisoning use the same owner predicate, preventing lost wake.
+        self.shared.fence.wait(stamp)
+    }
+    /// Consume the retired graph. Every adapter and the worker's remaining
+    /// fields are destroyed before the process reservation is released.
+    pub fn finish_retirement(mut self) -> Result<RetirementReceipt, Fault> {
+        if !self.retired || self.shared.fence.terminal() {
+            self.quarantine(Fault::Cleanup);
+            return Err(Fault::Cleanup);
+        }
+        self.permit
+            .as_ref()
+            .ok_or(Fault::Cleanup)?
+            .finish_thread()?;
+        drop(self.backend.take());
+        drop(self.renderer.take());
+        drop(self.decoder.take());
+        drop(self.catalog.take());
+        let permit = self.permit.take().ok_or(Fault::Cleanup)?;
+        drop(self);
+        let finished = permit.finish()?;
+        Ok(finished.into_receipt())
     }
 }
 impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Drop for Worker<C, D, R, O> {
     fn drop(&mut self) {
-        if !self.retired {
+        if self.permit.is_some() {
             self.quarantine(Fault::Cleanup);
             // Retain one unconfirmed graph. The controller stays closed; native
             // ownership cannot be freed merely because its worker was dropped.

@@ -735,7 +735,7 @@
 
       .nb-split {
         display: grid;
-        grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 28px;
         padding-top: 18px;
         flex: 1;
@@ -1911,7 +1911,7 @@
       /* Keeping a meeting */
       .km-split {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: var(--pane-columns, repeat(2, minmax(0, 1fr)));
         gap: 14px;
         margin-top: 14px;
       }
@@ -6375,8 +6375,39 @@
                       style="margin-top: 10px; font-size: 12px"
                     >
                       Resize columns by dragging dividers or using arrow keys.
-                      Narrow windows stack the panels.
+                      Notes and Focus start equally wide. Reset restores that
+                      split; saved custom widths stay as chosen. Responsive
+                      minimums still apply before narrow windows stack panels.
                     </p>
+                    <div
+                      class="km-split"
+                      aria-label="Default and reset split specimen"
+                    >
+                      <div class="km-pane">
+                        <strong>Notes · 50%</strong>
+                        <p class="panel-muted">
+                          Fictional garden review notes.
+                        </p>
+                      </div>
+                      <div class="km-pane">
+                        <strong>Focus · 50%</strong>
+                        <p class="panel-muted">Confirm the seed delivery.</p>
+                      </div>
+                    </div>
+                    <div
+                      class="km-split"
+                      style="--pane-columns: minmax(0, 3fr) minmax(0, 2fr)"
+                      aria-label="Saved custom split specimen"
+                    >
+                      <div class="km-pane">
+                        <strong>Notes · custom 60%</strong>
+                        <p class="panel-muted">Saved width after dragging.</p>
+                      </div>
+                      <div class="km-pane">
+                        <strong>Focus · custom 40%</strong>
+                        <p class="panel-muted">Still resizable.</p>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -6597,8 +6628,8 @@
               <div class="panel-section">
                 <strong class="panel-h3">Saved</strong>
                 <p class="panel-muted">
-                  Resume adds to this saved meeting; new sessions send mic &amp;
-                  system audio to Deepgram and lines to Anthropic.
+                  Resume adds to this saved meeting; new sessions send session
+                  audio to Deepgram and lines to Anthropic.
                 </p>
                 <details open>
                   <summary>Session details</summary>
@@ -6618,7 +6649,7 @@
                   >
                   <p class="panel-muted">
                     Resume continues this meeting in memory; new sessions send
-                    mic &amp; system audio to Deepgram and lines to Anthropic.
+                    session audio to Deepgram and lines to Anthropic.
                   </p>
                   <details open>
                     <summary>Session details</summary>
@@ -8043,10 +8074,22 @@ Cue processing stopped: -</pre>
                     class="panel-muted"
                     style="font-size: 12px; margin-top: 8px"
                   >
-                    Starts immediately: sends your microphone and system audio
-                    to Deepgram and recent lines to Anthropic until you press
-                    Stop.
+                    Start sends session audio to Deepgram; recent lines to
+                    Anthropic.
                   </p>
+                  <p class="panel-muted">Audio recording off.</p>
+                  <details>
+                    <summary>Processing details</summary>
+                    <p class="panel-muted">
+                      Start begins capture and processing immediately. Stop the
+                      live session in the notebook or the menu bar to end them.
+                      Pause cues stops cue requests; transcription continues.
+                    </p>
+                    <p class="panel-muted">
+                      Separately approved prior context can also be sent under
+                      its processing review.
+                    </p>
+                  </details>
                   <div
                     style="
                       margin-top: 10px;
@@ -8100,6 +8143,94 @@ Cue processing stopped: -</pre>
                   </p>
                 </div>
               </div>
+            </article>
+
+            <article
+              class="panel-card is-wide"
+              id="compact-start-disclosure-states"
+            >
+              <div class="panel-card-tag mono-label">
+                <span>Start and recording disclosure</span
+                ><span>Fictional states · visual validation pending</span>
+              </div>
+              <div class="km-split">
+                <div class="km-pane">
+                  <strong class="panel-h3">Ready · recording enabled</strong>
+                  <p class="panel-muted">
+                    Start sends session audio to ElevenLabs; recent lines to
+                    Gemini.
+                  </p>
+                  <p class="panel-muted">Audio recording enabled.</p>
+                  <details open>
+                    <summary>Processing details</summary>
+                    <p class="panel-muted">
+                      Start begins capture and processing immediately. Stop the
+                      live session in the notebook or the menu bar to end them.
+                      Pause cues stops cue requests; transcription continues.
+                    </p>
+                    <p class="panel-muted">
+                      Separately approved prior context can also be sent under
+                      its processing review.
+                    </p>
+                    <p class="panel-muted">
+                      Audio recording is enabled for new sessions on this Mac.
+                      Let the others know.
+                    </p>
+                  </details>
+                </div>
+                <div class="km-pane">
+                  <strong class="panel-h3">Ended · recording stopped</strong>
+                  <p class="panel-muted">
+                    Resume continues this meeting in memory; new sessions send
+                    session audio to Deepgram and lines to Anthropic.
+                  </p>
+                  <p class="panel-muted">Recording stopped.</p>
+                  <details>
+                    <summary>Session details</summary>
+                    <p class="panel-muted">
+                      Resume continues the current meeting in memory. Recording
+                      stopped does not mean an audio file was saved.
+                    </p>
+                  </details>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3">Transcription only</strong>
+                  <p class="panel-muted">
+                    Start sends session audio to Deepgram.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3">Cues only</strong>
+                  <p class="panel-muted">Start sends recent lines to OpenAI.</p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3">No cloud destinations</strong>
+                  <p class="panel-muted">Start begins session capture.</p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3">Unavailable</strong>
+                  <p class="panel-muted">
+                    Start is unavailable; no old destination summary remains.
+                  </p>
+                </div>
+              </div>
+              <p class="panel-footer-line">
+                The next input plan is not projected here. Session audio does
+                not infer microphone, system or selected-app capture; dedicated
+                source reviews and actual source status remain authoritative. An
+                ended snapshot still reporting recording on says Recording audio
+                on this Mac until that state clears. These statements describe
+                configuration or lifecycle, not successful saved-file
+                persistence.
+              </p>
             </article>
 
             <!-- 15. Session sources in Transcript (You/Them & echo) + When a call starts setting -->

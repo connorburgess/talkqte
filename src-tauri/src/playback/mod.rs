@@ -3,8 +3,11 @@
 pub mod controller;
 #[path = "../playback_core.rs"]
 pub mod core;
+#[cfg(target_os = "macos")]
+pub mod decoder;
 pub mod handoff;
 pub mod output;
+pub mod owner;
 pub mod source;
 pub mod worker;
 

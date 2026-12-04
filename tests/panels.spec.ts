@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { standIn } from './fixtures/stand-in';
 
 const size = async (locator: Locator) => (await locator.boundingBox())!.width;
 
@@ -69,6 +70,7 @@ test('notes and cue widths share available space and stop at readable limits', a
   const cue = page.getByRole('complementary', { name: 'Question companion' });
   const before = await size(notes);
   const cueBefore = await size(cue);
+  expect(Math.abs(before - cueBefore)).toBeLessThanOrEqual(1);
   await drag(page, divider, 54);
   await page.mouse.up();
   await expect.poll(() => size(notes)).toBe(before + 54);
@@ -80,6 +82,112 @@ test('notes and cue widths share available space and stop at readable limits', a
   await page.mouse.up();
   expect(await size(notes)).toBe(260);
   await noOverflow(page);
+});
+
+test('default columns stay equal across wide sizes and return after narrow stacking', async ({
+  page,
+}) => {
+  for (const width of [1440, 1320, 1100]) {
+    await page.setViewportSize({ width, height: 880 });
+    await expect
+      .poll(async () => {
+        return Math.abs(
+          (await size(page.locator('#meeting-editor'))) -
+            (await size(
+              page.getByRole('complementary', { name: 'Question companion' }),
+            )),
+        );
+      })
+      .toBeLessThanOrEqual(1);
+    await noOverflow(page);
+  }
+  await page.setViewportSize({ width: 375, height: 880 });
+  await expect(page.getByRole('separator')).toHaveCount(0);
+  await noOverflow(page);
+  await page.setViewportSize({ width: 1320, height: 880 });
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await size(page.locator('#meeting-editor'))) -
+          (await size(
+            page.getByRole('complementary', { name: 'Question companion' }),
+          )),
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+});
+
+test('a saved custom split survives loading and dragging; reset restores equal columns', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      standInSavedSettings: {
+        panels: JSON.parse(
+          sessionStorage.getItem('fictional-panel-sizes') ?? 'null',
+        ) ?? { sidebarWidth: null, notesRatio: 0.6 },
+      },
+    });
+  });
+  await standIn(page);
+  const notes = page.locator('#meeting-editor');
+  const divider = page.getByRole('separator', { name: 'Notes and transcript' });
+  const available = (await size(page.locator('.notebook-grid'))) - 28;
+  await expect.poll(() => size(notes)).toBe(Math.round(available * 0.6));
+  await page.waitForTimeout(600);
+  expect(
+    (await page.evaluate(() => window.captureTest.savedSettings())).panelWrites,
+  ).toBe(0);
+  const before = await size(notes);
+  await drag(page, divider, -40);
+  await page.mouse.up();
+  await expect.poll(() => size(notes)).toBe(before - 40);
+  const ratio = (before - 40) / available;
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(() => window.captureTest.savedSettings())).panels
+          .notesRatio,
+    )
+    .toBe(ratio);
+  // Reopen with precisely what the mock settings command saved, rather than
+  // exercising browser-preview reload (which intentionally saves nothing).
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'fictional-panel-sizes',
+      JSON.stringify(window.captureTest.savedSettings().panels),
+    ),
+  );
+  await page.reload();
+  await expect.poll(() => size(notes)).toBe(before - 40);
+  await page.waitForTimeout(600);
+  expect(
+    (await page.evaluate(() => window.captureTest.savedSettings())).panelWrites,
+  ).toBe(0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Reset panel sizes' }).click();
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(() => window.captureTest.savedSettings())).panels
+          .notesRatio,
+    )
+    .toBeNull();
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await size(notes)) -
+          (await size(
+            page.getByRole('complementary', { name: 'Question companion' }),
+          )),
+      ),
+    )
+    .toBeLessThanOrEqual(1);
 });
 
 test('keyboard resizing exposes the current width and limits', async ({

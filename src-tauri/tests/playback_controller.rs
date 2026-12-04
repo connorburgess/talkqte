@@ -7,13 +7,68 @@ use playback::{
     handoff::{self, test_hooks},
     output::*,
     source::*,
-    worker::{self, Step},
+    worker::Step,
     Fault,
 };
 use std::sync::{
     atomic::{AtomicU8, AtomicUsize, Ordering},
     Arc, Barrier,
 };
+
+// Setup adapter only: existing cases keep their actual worker/core assertions.
+// Fake decoders have no native thread affinity. The new owner tests exercise
+// mandatory permit affinity separately, without changing these interleavings.
+mod worker {
+    use super::*;
+    use playback::owner::{DecoderPermit, ProcessOwner};
+    pub struct Wrapped<D> {
+        inner: D,
+        permit: DecoderPermit,
+    }
+    impl<D: Decoder> Decoder for Wrapped<D> {
+        fn begin(&mut self, t: &Ticket, p: u32, tracks: &[Track], at: u64) -> Result<(), Fault> {
+            self.inner.begin(t, p, tracks, at)
+        }
+        fn read(&mut self, t: Track, at: u64, out: &mut [f32]) -> Result<Read, Fault> {
+            self.inner.read(t, at, out)
+        }
+        fn close(&mut self) -> Result<(), Fault> {
+            let result = self.inner.close();
+            if result.is_ok() {
+                self.permit.confirm_closed();
+            } else {
+                self.permit.poison();
+            }
+            result
+        }
+    }
+    pub struct Worker<C: Catalog, D: Decoder, R: Renderer, O: Backend>(
+        Option<playback::worker::Worker<C, Wrapped<D>, R, O>>,
+    );
+    impl<C: Catalog, D: Decoder, R: Renderer, O: Backend> Worker<C, D, R, O> {
+        pub fn step(&mut self) -> Step {
+            let Some(worker) = self.0.as_mut() else {
+                return Step::Retired;
+            };
+            let step = worker.step();
+            if step == Step::Retired {
+                self.0.take().unwrap().finish_retirement().unwrap();
+            }
+            step
+        }
+    }
+    pub type Created<C, D, R, O> = (Controller, Worker<C, D, R, O>, handoff::Output);
+    pub fn create<C: Catalog, D: Decoder, R: Renderer, O: Backend>(
+        c: C,
+        d: D,
+        r: R,
+        o: O,
+    ) -> Result<Created<C, D, R, O>, Fault> {
+        let (controller, worker, output) = ProcessOwner::isolated()
+            .create(move |permit| Ok((c, Wrapped { inner: d, permit }, r, o)))?;
+        Ok((controller, Worker(Some(worker)), output))
+    }
+}
 
 #[derive(Clone)]
 struct Gate {

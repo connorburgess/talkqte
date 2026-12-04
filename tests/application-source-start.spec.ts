@@ -29,7 +29,7 @@ const hostCalls = (page: Page) =>
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start live session', exact: true });
 
-test('macOS has no app picker and Start live session discloses mic + system audio without idle tip clutter', async ({
+test('macOS has no app picker and Start live session names audio destinations without guessing sources or showing idle tips', async ({
   page,
 }) => {
   await notebook(page, '/?live&keys=set');
@@ -37,9 +37,12 @@ test('macOS has no app picker and Start live session discloses mic + system audi
   await expect(
     page.getByRole('button', { name: 'List applications' }),
   ).toHaveCount(0);
-  await expect(page.locator('.session-start-disclosure')).toHaveText(
-    'Starts immediately: sends your microphone and system audio to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
-  );
+  await expect(
+    page.getByText(
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Session' })).not.toContainText(
     /Audio & headphones tip|Nothing is captured until you start/,
   );
@@ -49,14 +52,17 @@ test('macOS has no app picker and Start live session discloses mic + system audi
   expect(await hostCalls(page)).toEqual([]);
 });
 
-test('Windows and Linux disclose microphone-only start with no app picker', async ({
+test('Windows start names audio destinations with no app picker', async ({
   page,
 }) => {
   await notebook(page, '/?platform=windows&live&keys=set');
   await expect(page.getByRole('region', { name: 'Listen to' })).toHaveCount(0);
-  await expect(page.locator('.session-start-disclosure')).toHaveText(
-    'Starts immediately: sends your microphone to Deepgram and recent lines to Anthropic until you stop the session in the notebook or the menu bar.',
-  );
+  await expect(
+    page.getByText(
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   await start(page).click();
   await expect.poll(() => liveStarts(page)).toEqual([{}]);
   expect(await hostCalls(page)).toEqual([]);

@@ -1,10 +1,10 @@
 //! Process-owner/sequence intent mailbox. No IPC or app lifecycle registration.
-use super::{core, handoff, output::Mapping, source::Key, Fault};
+use super::{core, handoff, output::Mapping, owner::Fence, source::Key, Fault};
 use std::{
     collections::HashSet,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Condvar, Mutex,
+        Arc, Mutex,
     },
 };
 pub const MAX_RETIRED_NONCES: usize = 1024;
@@ -118,11 +118,12 @@ pub(super) struct State {
     pub retiring: Option<Timeline>,
     pub control: handoff::Control,
     pub closed: bool,
+    fence: Fence,
     retired: HashSet<u64>,
 }
 impl State {
     fn usable(&self) -> Result<(), Fault> {
-        if self.closed || self.phase == Phase::Quarantined {
+        if self.closed || self.phase == Phase::Quarantined || !self.fence.usable() {
             Err(Fault::Busy)
         } else {
             Ok(())
@@ -141,6 +142,7 @@ impl State {
         Ok(())
     }
     fn exhaust(&mut self) {
+        self.fence.poison();
         if let Some(lease) = self.lease {
             let _ = self.control.cancel(lease);
         }
@@ -184,6 +186,7 @@ impl State {
             let _ = self.control.cancel(lease);
         }
         self.version = next;
+        self.fence.revision(next);
         self.pending = Some(Intent {
             version: next,
             owner: self.owner,
@@ -207,15 +210,34 @@ impl State {
     }
 }
 pub(super) struct Shared {
+    pub fence: Fence,
     pub state: Mutex<State>,
-    pub wake: Condvar,
     pub _admission: handoff::Admission,
+}
+impl Shared {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, State>, Fault> {
+        self.state.lock().map_err(|_| {
+            self.fence.poison();
+            Fault::Busy
+        })
+    }
 }
 #[derive(Clone)]
 pub struct Controller {
     pub(super) shared: Arc<Shared>,
 }
 impl Controller {
+    #[cfg(test)]
+    pub fn poison_state_for_test(&self) {
+        let _guard = self.shared.state.lock().unwrap();
+        panic!("synthetic controller mutex poison");
+    }
+    #[cfg(test)]
+    pub fn exhaust_revision_for_test(&self) {
+        let mut s = self.shared.state.lock().unwrap();
+        s.version = u64::MAX;
+        s.fence.revision(u64::MAX);
+    }
     pub(super) fn claim_id() -> Result<u64, Fault> {
         NEXT_CONTROLLER
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
@@ -225,9 +247,11 @@ impl Controller {
         id: u64,
         admission: handoff::Admission,
         control: handoff::Control,
+        fence: Fence,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
+                fence: fence.clone(),
                 state: Mutex::new(State {
                     id,
                     owner: None,
@@ -246,15 +270,15 @@ impl Controller {
                     retiring: None,
                     control,
                     closed: false,
+                    fence,
                     retired: HashSet::new(),
                 }),
-                wake: Condvar::new(),
                 _admission: admission,
             }),
         }
     }
     pub fn open(&self, nonce: u64, key: Key) -> Result<Owner, Fault> {
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
         s.usable()?;
         if nonce == 0 || s.retired.contains(&nonce) {
             return Err(Fault::Stale);
@@ -276,11 +300,11 @@ impl Controller {
         s.queue(IntentKind::Open)?;
         s.position = 0;
         s.phase = Phase::Opening;
-        self.shared.wake.notify_one();
+        self.shared.fence.notify();
         Ok(owner)
     }
     pub fn cancel_open(&self, nonce: u64) -> Result<(), Fault> {
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
         s.usable()?;
         s.nonce(nonce)?;
         if s.nonce == Some(nonce) {
@@ -288,30 +312,30 @@ impl Controller {
             s.owner = None;
             s.nonce = None;
             s.phase = Phase::Stopping;
-            self.shared.wake.notify_one();
+            self.shared.fence.notify();
         }
         Ok(())
     }
     pub fn apply(&self, owner: Owner, sequence: u64, request: Request) -> Result<(), Fault> {
         // Revalidate even a directly constructed Rust request before reserving.
         Request::validated(request.at_ms, request.choice, request.end_ms, request.turn)?;
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
         s.sequence(owner, sequence)?;
         s.queue(IntentKind::Apply(request))?;
         s.phase = Phase::Preparing;
-        self.shared.wake.notify_one();
+        self.shared.fence.notify();
         Ok(())
     }
     pub fn pause(&self, owner: Owner, sequence: u64) -> Result<(), Fault> {
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
         s.sequence(owner, sequence)?;
         s.queue(IntentKind::Pause)?;
         s.phase = Phase::Stopping;
-        self.shared.wake.notify_one();
+        self.shared.fence.notify();
         Ok(())
     }
     pub fn release(&self, owner: Owner) -> Result<(), Fault> {
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
         s.usable()?;
         if s.owner != Some(owner) {
             return Err(Fault::Stale);
@@ -320,20 +344,34 @@ impl Controller {
         s.owner = None;
         s.nonce = None;
         s.phase = Phase::Stopping;
-        self.shared.wake.notify_one();
+        self.shared.fence.notify();
         Ok(())
     }
     pub fn shutdown(&self) -> Result<(), Fault> {
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
         s.usable()?;
         s.queue(IntentKind::Shutdown)?;
         s.closed = true;
+        s.fence.retiring();
         s.phase = Phase::Stopping;
-        self.shared.wake.notify_one();
+        self.shared.fence.notify();
         Ok(())
     }
     pub fn snapshot(&self) -> Result<Snapshot, Fault> {
-        let mut s = self.shared.state.lock().map_err(|_| Fault::Busy)?;
+        let mut s = self.shared.lock()?;
+        if self.shared.fence.terminal() {
+            if let Some(lease) = s.lease {
+                let _ = s.control.cancel(lease);
+            }
+            s.closed = true;
+            if s.phase != Phase::Quarantined {
+                s.fault = Some(Fault::Cleanup);
+            }
+            s.phase = Phase::Quarantined;
+            s.pending = None;
+            s.timeline = None;
+            s.turn = None;
+        }
         if let Some(progress) = s.control.progress() {
             let timeline = s
                 .timeline
