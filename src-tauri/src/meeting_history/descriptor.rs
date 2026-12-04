@@ -51,6 +51,32 @@ struct Operation {
     revision: u64,
     scope: Arc<BoundAssociation>,
 }
+/// Created on the actual worker before SDK exposure, never from numeric input.
+struct CallbackAccess {
+    operation: Operation,
+    epoch: crate::playback::owner::OperationEpoch,
+    owner: std::thread::ThreadId,
+}
+#[derive(Clone, Copy)]
+enum ReadAccess<'a> {
+    Worker(&'a Operation),
+    Callback(&'a CallbackAccess),
+}
+impl ReadAccess<'_> {
+    fn check(&self, bundle: &DescriptorPreparation) -> Result<(), ReadError> {
+        match self {
+            Self::Worker(operation) => bundle.check_operation(operation),
+            Self::Callback(access) => {
+                if access.owner != std::thread::current().id()
+                    || access.epoch.current() != Some(access.operation.revision)
+                {
+                    return Err(ReadError::Stale);
+                }
+                bundle.check_identity(&access.operation)
+            }
+        }
+    }
+}
 impl Control {
     fn confirm(self, store: &Store, receipt: RetirementReceipt) -> Result<(), Error> {
         let association = Arc::try_unwrap(self.0).map_err(|_| Error::Revision)?;
@@ -62,6 +88,7 @@ impl Control {
 struct DescriptorPreparation {
     permit: DecoderPermit,
     scope: Option<Arc<BoundAssociation>>,
+    ticket: Option<crate::playback::source::Ticket>,
     id: String,
     entries: [Option<Entry>; FD_SLOTS],
     root: Option<usize>,
@@ -79,6 +106,7 @@ impl DescriptorPreparation {
         Self {
             permit,
             scope: None,
+            ticket: None,
             id: String::new(),
             entries: std::array::from_fn(|_| None),
             root: None,
@@ -272,13 +300,47 @@ impl DescriptorPreparation {
             return Err(ReadError::Stale);
         }
         self.permit.check().map_err(permission_error)?;
-        if self.permit.operation_epoch().current() != Some(operation.revision)
+        self.check_identity(operation)
+    }
+    fn check_identity(&self, operation: &Operation) -> Result<(), ReadError> {
+        let scope = self.scope.as_ref().ok_or(ReadError::Stale)?;
+        if operation.revision == 0
+            || !Arc::ptr_eq(scope, &operation.scope)
+            || self.permit.operation_epoch().current() != Some(operation.revision)
             || !self.permit.descriptors_bound_to(&scope.witness)
             || !scope.grant.current()
         {
             return Err(ReadError::Stale);
         }
         Ok(())
+    }
+    fn callback_access(&mut self) -> Result<CallbackAccess, ReadError> {
+        // Arbitrary D1 test hooks must never be invoked from a native callback.
+        if self.hooks.after_read.is_some() {
+            return Err(ReadError::Cleanup);
+        }
+        // A failed part walk may leave ready=false. Capture authority for an
+        // explicit new selection, never permission to read those partial FDs.
+        if self.uncertain || self.confirmed {
+            return Err(ReadError::Cleanup);
+        }
+        self.permit.check().map_err(permission_error)?;
+        let revision = self
+            .permit
+            .operation_epoch()
+            .current()
+            .ok_or(ReadError::Stale)?;
+        self.permit.started().map_err(permission_error)?;
+        let operation = Operation {
+            revision,
+            scope: self.scope.as_ref().ok_or(ReadError::Stale)?.clone(),
+        };
+        self.check_operation(&operation)?;
+        Ok(CallbackAccess {
+            operation,
+            epoch: self.permit.operation_epoch(),
+            owner: std::thread::current().id(),
+        })
     }
     fn track(&self, track: Track) -> Result<&TrackHandle, ReadError> {
         self.tracks
@@ -314,6 +376,15 @@ impl DescriptorPreparation {
         position: u64,
         output: &mut [u8],
     ) -> Result<usize, ReadError> {
+        self.read_with(ReadAccess::Worker(operation), track, position, output)
+    }
+    fn read_with(
+        &mut self,
+        access: ReadAccess<'_>,
+        track: Track,
+        position: u64,
+        output: &mut [u8],
+    ) -> Result<usize, ReadError> {
         if output.len() > MAX_TRANSFER || position > i64::MAX as u64 {
             return Err(ReadError::Bounds);
         }
@@ -321,7 +392,7 @@ impl DescriptorPreparation {
         if !self.ready {
             return Err(ReadError::Stale);
         }
-        self.check_operation(operation)?;
+        access.check(self)?;
         let handle = self.track(track)?;
         let length = handle.observation.bytes;
         if position > length {
@@ -351,12 +422,14 @@ impl DescriptorPreparation {
                 usize::try_from(result).map_err(|_| ReadError::Io)
             }
         };
-        if let Some(after_read) = self.hooks.after_read.take() {
-            after_read(); // test-only race point, no Store lock
-        }
-        // Check the SAME operation/identity after the call even on IO failure.
+        if matches!(access, ReadAccess::Worker(_)) {
+            if let Some(after_read) = self.hooks.after_read.take() {
+                after_read();
+            }
+        } // Arbitrary test hooks are never called from a C input callback.
+          // Check the SAME operation/identity after the call even on IO failure.
         let observation = check_observation(raw, &self.track(track)?.observation);
-        let current = self.check_operation(operation);
+        let current = access.check(self);
         if let Err(error) = current.and(observation) {
             output.fill(0);
             return Err(error);
@@ -467,6 +540,9 @@ impl Store {
             .map_err(|_| Error::Revision)?;
         bundle.scope = Some(association.clone());
         bundle.id = id;
+        // SAME A projection, fully prepared before the sole Bound CAS.
+        bundle.ticket =
+            Some(super::catalog_adapter::project(&association.grant).map_err(|_| Error::Revision)?);
         let prepare = (|| -> Result<(), ReadError> {
             let anchor = bundle.acquire(None, parent, true)?;
             let root_slot = bundle.acquire(Some(anchor), Path::new(name), true)?;
@@ -550,3 +626,6 @@ fn check_observation(raw: RawFd, observed: &Observation) -> Result<(), ReadError
 
 #[path = "descriptor_tests.rs"]
 mod tests;
+
+#[path = "../playback/decoder/descriptor_macos.rs"]
+mod codec;

@@ -16,13 +16,13 @@ use std::{
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
-struct Seed {
-    base: PathBuf,
-    store: Arc<Store>,
-    id: String,
+pub(super) struct Seed {
+    pub(super) base: PathBuf,
+    pub(super) store: Arc<Store>,
+    pub(super) id: String,
 }
 impl Seed {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let base = std::env::temp_dir().join(format!(
             "talkqte-descriptor-fiction-{}-{}",
@@ -54,14 +54,14 @@ impl Seed {
         let id = store.keep("Fictional orchard", content).unwrap().id;
         Self { base, store, id }
     }
-    fn part(&self, physical: u32) -> PathBuf {
+    pub(super) fn part(&self, physical: u32) -> PathBuf {
         self.base
             .join("meetings")
             .join(&self.id)
             .join(AUDIO)
             .join(physical.to_string())
     }
-    fn add(&self, offset: u64, selected: &[Track]) {
+    pub(super) fn add(&self, offset: u64, selected: &[Track]) {
         let folder = self.store.new_recording_dir().unwrap();
         let manifest = Manifest {
             version: 1,
@@ -97,7 +97,7 @@ impl Seed {
         }
         self.store.attach_audio(&self.id, &folder, offset).unwrap();
     }
-    fn grant(&self) -> PreparedGrant {
+    pub(super) fn grant(&self) -> PreparedGrant {
         self.store.prepare_audio_metadata(&self.id).unwrap()
     }
     fn live(&self, selected: &[Track]) -> Live {
