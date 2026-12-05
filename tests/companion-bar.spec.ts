@@ -287,14 +287,130 @@ test('a model connection shows while lines may be sent, and why it stopped', asy
   // A failure takes the cloud away and says why, for eyes and ears alike.
   await publish({ model: 'stopped', modelIssue: 'allowance' });
   await expect(bar.getByRole('img', { name: /recent lines/ })).toHaveCount(0);
-  const off = bar.getByText('Cues off', { exact: false });
-  await expect(off).toBeVisible();
+  const off = bar.locator('strong.companion-title');
+  await expect(off.getByText('Limit', { exact: true })).toBeVisible();
   await expect(off).toContainText(
     'your Claude usage or rate limit was reached',
   );
   await expect(bar.getByRole('status')).toHaveText(
     'Mic on · not transcribing yet',
   );
+});
+
+// Fictional dock states: cues on, paused by the person, turned off, and
+// stopped on their own by an error, a rate limit or the spend limit. A
+// stop the person did not choose is told apart from a pause at a glance (a
+// different glyph and word), and its accessible name and title carry the
+// reason. Transcription is said to go on throughout.
+test('a cue failure reads apart from a pause, and names its reason', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 76 });
+  const bar = await companion(page);
+  await microphone(page, { status: 'listening', activity: 'active' });
+  const publish = (value: Record<string, unknown>) =>
+    page.evaluate((value) => window.liveTest.publish(value as never), value);
+  const status = bar.locator('.companion-status');
+  const title = status.locator('strong.companion-title');
+  /** What the eye sees: the glyph after the capture glyph, and the word. */
+  const seen = () =>
+    status.evaluate((node) => ({
+      glyph:
+        [...node.querySelectorAll('svg')]
+          .map((svg) => svg.getAttribute('class') ?? '')
+          .find((name) => /lucide-cloud/.test(name))
+          ?.match(/lucide-cloud[\w-]*/)?.[0] ?? null,
+      word: (() => {
+        const strong = node.querySelector('strong')?.cloneNode(true);
+        if (!(strong instanceof Element)) return null;
+        strong
+          .querySelectorAll('.visually-hidden')
+          .forEach((el) => el.remove());
+        return strong.textContent!.trim();
+      })(),
+    }));
+  await publish({
+    transcription: { provider: 'Deepgram', audioApproved: true },
+    model: 'on',
+    modelProvider: 'Anthropic',
+  });
+  expect((await seen()).glyph).toBe('lucide-cloud');
+
+  await publish({ cuesPaused: true });
+  await expect(title).toHaveText('Cues off');
+  expect(await seen()).toEqual({ glyph: null, word: 'Cues off' });
+  await expect(bar.getByRole('status')).toHaveText(
+    'Mic still on · audio to Deepgram',
+  );
+
+  await publish({ cuesPaused: false, model: 'stopped' });
+  expect(await seen()).toEqual({ glyph: 'lucide-cloud-off', word: 'Cues off' });
+  await expect(title).toContainText('transcription continues');
+
+  const failures = [
+    {
+      issue: 'keyRejected',
+      word: 'Error',
+      reason:
+        'Cues stopped: Anthropic did not accept your API key. Replace it in Settings, then start a new session.',
+    },
+    {
+      issue: 'keyRateLimited',
+      word: 'Limit',
+      reason: 'Cues stopped: Anthropic is limiting requests for your API key.',
+    },
+    {
+      issue: 'spendLimit',
+      word: 'Limit',
+      reason: "Cues stopped: this session's estimated spend limit was reached.",
+    },
+  ];
+  for (const failure of failures) {
+    await publish({ model: 'stopped', modelIssue: failure.issue });
+    // Lucide names the cloud with an alert by its newer name as well.
+    const look = await seen();
+    expect(look.glyph, failure.issue).toMatch(
+      /^lucide-cloud-(alert|exclamation-point)$/,
+    );
+    expect(look.word, failure.issue).toBe(failure.word);
+    await expect(status.locator('.companion-capture.is-issue')).toBeVisible();
+    // The short word is for the eye; assistive technology hears the reason.
+    const spoken = await title.evaluate((node) =>
+      [...node.childNodes]
+        .filter(
+          (child) =>
+            !(child instanceof Element && child.getAttribute('aria-hidden')),
+        )
+        .map((child) => child.textContent)
+        .join(''),
+    );
+    expect(spoken, failure.issue).toContain(failure.reason);
+    expect(spoken, failure.issue).not.toMatch(/^(Error|Limit)/);
+    await expect(title).toHaveAttribute(
+      'title',
+      new RegExp(`^${failure.reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+    );
+    // A failure never claims capture stopped, and nothing offers to end
+    // the session.
+    await expect(bar.getByRole('status')).toHaveText(
+      'Mic on · audio to Deepgram',
+    );
+    await expect(bar.getByRole('button', { name: /Stop/ })).toHaveCount(0);
+    // The word fits beside the glyphs without an ellipsis.
+    expect(
+      await title.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+      failure.issue,
+    ).toBe(true);
+    // The alert glyph keeps at least 3:1 against the bar.
+    expect(
+      await contrast(status.locator('.companion-capture.is-issue')),
+    ).toBeGreaterThanOrEqual(3);
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });
 
 test('with cloud transcription, the bar says where audio goes and never says Local', async ({
@@ -343,19 +459,14 @@ test('Codex lab disclosure uses the selected provider and strict first-timeout p
     bar.getByRole('img', { name: 'Sending recent lines to Codex' }),
   ).toBeVisible();
   await publish({ model: 'stopped', modelIssue: 'timedOut' });
-  await expect(bar.getByText('Cues off', { exact: false })).toContainText(
-    'a deadline ended the lab connection',
-  );
-  await expect(bar.getByText('Cues off', { exact: false })).not.toContainText(
-    'twice',
-  );
+  const stopped = bar.locator('strong.companion-title');
+  await expect(stopped).toContainText('a deadline ended the lab connection');
+  await expect(stopped).not.toContainText('twice');
   await publish({ modelIssue: 'authentication' });
-  await expect(bar.getByText('Cues off', { exact: false })).toContainText(
+  await expect(stopped).toContainText(
     'Codex sign-in or setup for the lab connection',
   );
-  await expect(bar.getByText('Cues off', { exact: false })).not.toContainText(
-    'Claude',
-  );
+  await expect(stopped).not.toContainText('Claude');
 });
 
 test('nothing in the dock ends the session or its transcription: no Stop, no Turn off, even while the model is on or auto-started', async ({

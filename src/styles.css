@@ -2262,6 +2262,12 @@ svg {
 .companion-capture.is-on {
   color: var(--companion-fg);
 }
+/* Cues stopped on their own: the alert cloud is drawn in signal white,
+   above the muted glyphs at rest, so it reads apart from a person's own
+   "Cues off" by shape and brightness, never by colour alone. */
+.companion-capture.is-issue {
+  color: var(--companion-fg);
+}
 .companion-bar .status-dot {
   width: 6px;
   height: 6px;
