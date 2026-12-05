@@ -1,14 +1,14 @@
 //! Platform permission and input-stream adapter. Constructing this module does
 //! not query a device or request access; only the explicit start command does.
 //!
-//! The input stream is cpal's on every platform built here: Core Audio on
+//! macOS first attempts VoiceProcessingIO. CPAL uses Core Audio on
 //! macOS, WASAPI (shared mode) on Windows, ALSA on Linux, where desktop
 //! Ubuntu's default ALSA device is PipeWire's (through `pipewire-alsa`) or
 //! PulseAudio's. Only macOS has an access prompt to ask first. Windows has a
 //! privacy switch instead (Settings → Privacy & security → Microphone →
 //! "Let desktop apps access your microphone"); when it is off, opening the
 //! stream fails and the start reports a device error. Linux has none.
-use super::{CaptureStream, Failure, Meter};
+use super::{CaptureStream, Failure, Meter, OpenedStream};
 use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
@@ -116,18 +116,36 @@ where
         .map_err(|_| Failure::Device)
 }
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+/// Dictation uses the same opener without publishing microphone diagnostics.
 pub(crate) fn build_stream(
     meter: Arc<Meter>,
     tap_chunk_ms: Option<u64>,
 ) -> Result<(Box<dyn CaptureStream>, Option<crate::audio_tap::Chunker>), Failure> {
+    build_stream_with_backend(meter, tap_chunk_ms).map(|(opened, chunker)| (opened.stream, chunker))
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(crate) fn build_stream_with_backend(
+    meter: Arc<Meter>,
+    tap_chunk_ms: Option<u64>,
+) -> Result<(OpenedStream, Option<crate::audio_tap::Chunker>), Failure> {
     #[cfg(target_os = "macos")]
     {
         crate::microphone_macos_aec::build_stream(meter, tap_chunk_ms, build_cpal_stream)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        build_cpal_stream(meter, tap_chunk_ms)
+        build_cpal_stream(meter, tap_chunk_ms).map(|(stream, chunker)| {
+            (
+                OpenedStream {
+                    stream,
+                    backend: super::MicrophoneBackend::Cpal {
+                        fallback_stage: None,
+                    },
+                },
+                chunker,
+            )
+        })
     }
 }
 
@@ -194,10 +212,10 @@ fn build_cpal_stream(
 }
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-pub(crate) fn build_stream(
+pub(crate) fn build_stream_with_backend(
     _meter: Arc<Meter>,
     _tap_chunk_ms: Option<u64>,
-) -> Result<(Box<dyn CaptureStream>, Option<crate::audio_tap::Chunker>), Failure> {
+) -> Result<(OpenedStream, Option<crate::audio_tap::Chunker>), Failure> {
     Err(Failure::Unsupported)
 }
 

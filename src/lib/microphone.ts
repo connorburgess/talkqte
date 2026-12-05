@@ -3,6 +3,23 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { desktop } from './bridge';
 
+export const voiceProcessingFallbackStages = [
+  'defaultInput',
+  'component',
+  'inputIo',
+  'voiceProcessingProperty',
+  'inputCallback',
+  'initialize',
+  'inputFormat',
+] as const;
+
+type MicrophoneBackend =
+  | { backend: 'voiceProcessingIO' }
+  | {
+      backend: 'cpal';
+      fallbackStage?: (typeof voiceProcessingFallbackStages)[number];
+    };
+
 export interface MicrophoneSnapshot {
   revision: number;
   status: 'off' | 'starting' | 'listening' | 'stopping' | 'error';
@@ -10,6 +27,7 @@ export interface MicrophoneSnapshot {
   canStart: boolean;
   message: string | null;
   deviceName: string | null;
+  currentBackend?: MicrophoneBackend | null;
 }
 
 export function microphoneLabel(state: MicrophoneSnapshot | null) {
