@@ -2762,11 +2762,10 @@ function Notebook() {
     isEnded &&
     !!liveStatus?.available &&
     ((state?.transcript.length ?? 0) > 0 || !!state?.notes.trim());
-  const resumeMeetingHelp = `${
-    sessionHistory?.kept
-      ? 'Resume this meeting continues it in the same saved meeting'
-      : 'Resume this meeting continues the current meeting in memory'
-  }, with a marker for the time not transcribed. It starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.`;
+  // The visible summary already says where Resume continues; this adds only
+  // what it does on top of that.
+  const resumeMeetingHelp =
+    'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
   const openKeptMeeting = (id: string) => {
     setMeetingsTab('saved');
@@ -3690,7 +3689,7 @@ function Notebook() {
                             type="button"
                             className="secondary-button"
                             disabled={busy || startPending || micCheckActive}
-                            aria-describedby="resume-meeting-help"
+                            aria-describedby="resume-meeting-summary resume-meeting-help"
                             onClick={resumeLive}
                           >
                             <RotateCcw size={15} aria-hidden="true" />
@@ -3740,7 +3739,10 @@ function Notebook() {
                           canResume,
                           !!sessionHistory?.kept,
                         ) && (
-                          <p className="session-start-disclosure">
+                          <p
+                            id="resume-meeting-summary"
+                            className="session-start-disclosure"
+                          >
                             {endedStartSummary(
                               liveStatus,
                               canResume,
@@ -3748,14 +3750,6 @@ function Notebook() {
                             )}
                           </p>
                         )}
-                      {!isEnded && canResume && (
-                        <p
-                          id="resume-meeting-help"
-                          className="session-start-disclosure"
-                        >
-                          {resumeMeetingHelp}
-                        </p>
-                      )}
                       {!isEnded && startDisclosure(liveStatus) && (
                         <p className="session-start-disclosure">
                           {startDisclosure(liveStatus)}
@@ -3770,7 +3764,7 @@ function Notebook() {
                                 ? 'Recording audio on this Mac.'
                                 : 'Recording stopped.'
                               : state.recordAudio
-                                ? 'Audio recording enabled.'
+                                ? 'Audio recording on. Let the others know.'
                                 : 'Audio recording off.'}
                           </p>
                         )}
@@ -3806,7 +3800,11 @@ function Notebook() {
                                   Separately approved prior context can also be
                                   sent under its processing review.
                                 </p>
-                                {state.recordAudio &&
+                                {/* Before a session the line above already
+                                  says this; after one it reports that
+                                  session's recording instead. */}
+                                {isEnded &&
+                                  state.recordAudio &&
                                   platform?.os === 'macos' && (
                                     <p className="session-start-disclosure">
                                       Audio recording is enabled for new
