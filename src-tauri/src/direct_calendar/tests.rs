@@ -1504,8 +1504,10 @@ fn attendees_are_read_only_for_a_synced_event_as_names_and_domains() {
     assert!(!format!("{list:?}").contains("ben.ortiz") && !format!("{list:?}").contains("fay@"));
     assert!(!format!("{list:?}").contains("Room 4"));
     let roster = crate::speaker_name_suggestions::attendees::Roster::classify(own.as_deref(), list);
-    let hints = roster.hints();
-    assert_eq!((hints.ours, hints.theirs, hints.unknown), (1, 1, 1));
+    use crate::speaker_name_suggestions::attendees::Side;
+    assert_eq!(roster.side_of("Ben"), Some(Side::Ours));
+    assert_eq!(roster.side_of("Cleo"), Some(Side::Theirs));
+    assert_eq!(roster.side_of("Fictional Self"), None);
 
     // Expired access reads nothing and leaves the account as it was.
     let later = PREPARE_AT + 3_600_000;

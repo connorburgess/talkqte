@@ -80,9 +80,9 @@ function SpeakerSidesSetting() {
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
         When you prepare a Google Calendar meeting, its attendee names and email
-        domains stay on this Mac to suggest Teammate or External and names for
-        speakers. Nothing is applied until you choose it. Turning this off
-        clears them.
+        domains stay on this Mac and only suggest Teammate or External for a
+        speaker whose name matches an attendee. Nothing is applied until you
+        choose it. Turning this off clears them.
       </p>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -202,9 +202,10 @@ export function DirectCalendarSettings({
           <p className="dc-boundary-note">
             <strong>Read-only schedule metadata only.</strong> TalkQTE reads
             upcoming titles, times, and recognized meeting links across a{' '}
-            {status.limits.windowDays}-day window—never attendees or
-            descriptions. Connecting a calendar never starts audio capture or
-            shares calendar data with AI cue models.
+            {status.limits.windowDays}-day window—never descriptions. Attendee
+            names and domains are read only for a meeting you prepare, to
+            suggest speaker sides. Connecting a calendar never starts audio
+            capture or shares calendar data with AI cue models.
           </p>
         )}
         {status.accounts.some((account) => account.provider === 'google') && (

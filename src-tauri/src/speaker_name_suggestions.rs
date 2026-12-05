@@ -2,9 +2,11 @@
 //! Two kinds of evidence: a remote line that is exactly an introduction, and
 //! (once a reader exists) which participant the call app showed speaking
 //! while a diarized speaker talked ([`call_app`]). Either only offers a name.
-//! A prepared calendar event's attendees ([`attendees`]) add evidence to an
-//! offer: the full attendee name an introduction or call-app name matches,
-//! and which side that attendee is on. They never make an offer alone.
+//! A prepared calendar event's attendees ([`attendees`]) add one piece of
+//! evidence to an offer: which side the attendee an introduction or call-app
+//! name matches is on. Only that side is offered (as **Teammate** or
+//! **External**); attendee names are never offered, and attendees never
+//! make an offer alone.
 pub mod attendees;
 pub mod call_app;
 
@@ -47,14 +49,10 @@ pub struct Proposal {
     /// from here; the person names them by hand.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shared_with: Vec<u32>,
-    /// Calendar attendee evidence: the one attendee of the prepared event
-    /// the spoken or shown name matches, and that attendee's side. When
-    /// present, `name` is the attendee's full name.
+    /// Calendar attendee evidence: the side of the one attendee of the
+    /// prepared event that `name` matches. Offered as a side label only.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub attendee: Option<attendees::AttendeeMatch>,
-    /// The name as said or shown, before any attendee match.
-    #[serde(skip)]
-    spoken: String,
+    pub side: Option<attendees::Side>,
 }
 
 #[derive(Default)]
@@ -130,10 +128,9 @@ impl Suggestions {
             self.decide(speaker);
             return;
         }
-        let Some(spoken) = introduction(&line.text) else {
+        let Some(name) = introduction(&line.text) else {
             return;
         };
-        let (name, attendee) = self.resolve(&spoken);
         if let Some(existing) = self.speakers.get_mut(&speaker) {
             if let Some(proposal) = existing {
                 if proposal.name.to_lowercase() != name.to_lowercase() && !proposal.conflicted {
@@ -159,6 +156,7 @@ impl Suggestions {
             return;
         }
         self.next += 1;
+        let side = self.side_of(&name);
         self.speakers.insert(
             speaker,
             Some(Proposal {
@@ -173,8 +171,7 @@ impl Suggestions {
                 }],
                 evidence: Evidence::Introduction,
                 shared_with: Vec::new(),
-                attendee,
-                spoken,
+                side,
             }),
         );
         self.revision += 1;
@@ -195,7 +192,8 @@ impl Suggestions {
             let Some(first) = sources.first().cloned() else {
                 continue;
             };
-            let (name, attendee) = self.resolve(&finding.name);
+            let name = finding.name;
+            let side = self.side_of(&name);
             match self.speakers.get_mut(&finding.speaker_id) {
                 Some(None) => {}
                 Some(Some(proposal)) => {
@@ -234,8 +232,7 @@ impl Suggestions {
                             sources,
                             evidence: Evidence::CallApp,
                             shared_with: finding.shared_with,
-                            attendee,
-                            spoken: finding.name,
+                            side,
                         }),
                     );
                     self.revision += 1;
@@ -244,37 +241,28 @@ impl Suggestions {
         }
     }
 
-    /// The name to offer for a spoken or shown name: the matching attendee's
-    /// full name with its side, or the name as it was.
-    fn resolve(&self, spoken: &str) -> (String, Option<attendees::AttendeeMatch>) {
-        match self.attendees.as_ref().and_then(|r| r.matching(spoken)) {
-            Some(found) => (found.name.clone(), Some(found)),
-            None => (spoken.to_owned(), None),
-        }
+    /// The side of the attendee a name matches, if attendees are held.
+    fn side_of(&self, name: &str) -> Option<attendees::Side> {
+        self.attendees.as_ref().and_then(|r| r.side_of(name))
     }
 
     /// Installs or clears the prepared event's attendees. Pending offers that
-    /// are not conflicted take the new evidence (or lose it); nothing is
-    /// offered or decided by this alone.
+    /// are not conflicted take the new side (or lose it); nothing is offered
+    /// or decided by this alone.
     pub fn set_attendees(&mut self, roster: Option<attendees::Roster>) {
         let roster = roster.filter(|r| !r.is_empty());
-        // The hints the notebook reads change with the roster.
         let mut changed = self.attendees != roster;
         self.attendees = roster;
         for slot in self.speakers.values_mut() {
             let Some(proposal) = slot.as_mut().filter(|p| !p.conflicted) else {
                 continue;
             };
-            let found = self
+            let side = self
                 .attendees
                 .as_ref()
-                .and_then(|r| r.matching(&proposal.spoken));
-            let name = found
-                .as_ref()
-                .map_or_else(|| proposal.spoken.clone(), |f| f.name.clone());
-            if proposal.name != name || proposal.attendee != found {
-                proposal.name = name;
-                proposal.attendee = found;
+                .and_then(|r| r.side_of(&proposal.name));
+            if proposal.side != side {
+                proposal.side = side;
                 changed = true;
             }
         }
@@ -283,9 +271,10 @@ impl Suggestions {
         }
     }
 
-    /// What the rename control may offer from the attendees, if any are held.
-    pub fn attendee_hints(&self) -> Option<attendees::Hints> {
-        self.attendees.as_ref().map(attendees::Roster::hints)
+    /// Whether a prepared event's attendees are held.
+    #[cfg(test)]
+    pub fn has_attendees(&self) -> bool {
+        self.attendees.is_some()
     }
 
     pub fn decide(&mut self, speaker: u32) {
@@ -473,54 +462,49 @@ mod tests {
         )
     }
     #[test]
-    fn attendee_evidence_names_and_sides_offers_but_never_makes_one() {
+    fn attendee_evidence_adds_only_a_side_and_never_makes_an_offer() {
         let mut s = Suggestions::default();
         s.set_attendees(Some(roster()));
-        // Attendees alone offer nothing; the notebook rereads the hints.
+        // Attendees alone offer nothing.
         assert!(s.list().is_empty());
-        assert_eq!(s.revision, 1);
+        assert!(s.has_attendees());
+        let revision = s.revision;
         s.set_attendees(Some(roster()));
-        assert_eq!(s.revision, 1);
-        let hints = s.attendee_hints().unwrap();
-        assert_eq!(hints.ours_name.as_deref(), Some("Ben Ortiz"));
-        assert_eq!(hints.theirs_name.as_deref(), Some("Cleo Ruiz"));
+        assert_eq!(s.revision, revision);
 
+        // The offer keeps the name as said; the attendee adds only a side.
         s.observe(&line("a", 0, "Ben"));
         let p = &s.list()[0];
-        assert_eq!(p.name, "Ben Ortiz");
+        assert_eq!(p.name, "Ben");
         assert_eq!(p.evidence, Evidence::Introduction);
-        assert_eq!(
-            p.attendee.as_ref().unwrap().side,
-            Some(attendees::Side::Ours)
-        );
-        // Saying the short name again is the same person, not a conflict.
-        s.observe(&line("b", 0, "Ben Ortiz"));
-        assert!(!s.list()[0].conflicted);
+        assert_eq!(p.side, Some(attendees::Side::Ours));
+        let wire = serde_json::to_string(p).unwrap();
+        assert!(!wire.contains("Ortiz"), "{wire}");
 
         s.apply_call_app(vec![finding(1, "Cleo", &[])], source);
         let cleo = s.list().into_iter().find(|p| p.speaker_id == 1).unwrap();
-        assert_eq!(cleo.name, "Cleo Ruiz");
-        assert_eq!(cleo.attendee.unwrap().side, Some(attendees::Side::Theirs));
+        assert_eq!(cleo.name, "Cleo");
+        assert_eq!(cleo.side, Some(attendees::Side::Theirs));
 
-        // A name matching no attendee is offered as said, without a side.
+        // A name matching no attendee has no side.
         s.observe(&line("c", 2, "Dana"));
         let dana = s.list().into_iter().find(|p| p.speaker_id == 2).unwrap();
-        assert_eq!(dana.name, "Dana");
-        assert!(dana.attendee.is_none());
+        assert!(dana.side.is_none());
 
-        // Off: pending offers go back to what was said; nothing is held.
+        // Off: sides go, offers stay as said; nothing is held.
         let revision = s.revision;
         s.set_attendees(None);
-        assert!(s.attendee_hints().is_none());
-        assert_eq!(s.revision, revision + 1);
+        assert!(!s.has_attendees());
+        assert!(s.revision > revision);
+        assert!(s.list().iter().all(|p| p.side.is_none()));
+        assert_eq!(s.list().len(), 3);
         s.set_attendees(Some(attendees::Roster::default()));
-        assert!(s.attendee_hints().is_none());
-        let ben = s.list().into_iter().find(|p| p.speaker_id == 0).unwrap();
-        assert_eq!(ben.name, "Ben");
-        assert!(ben.attendee.is_none());
-        // Stop clears the attendees with every offer.
+        assert!(!s.has_attendees());
+        // Turning back on restores the side of a pending offer.
         s.set_attendees(Some(roster()));
+        assert_eq!(s.list()[0].side, Some(attendees::Side::Ours));
+        // Stop clears the attendees with every offer.
         s.retire_all();
-        assert!(s.attendee_hints().is_none() && s.list().is_empty());
+        assert!(!s.has_attendees() && s.list().is_empty());
     }
 }

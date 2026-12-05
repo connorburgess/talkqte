@@ -4108,7 +4108,6 @@ mod tests {
             ],
         )));
         let session = h.engine.state.session.clone();
-        assert!(h.engine.speaker_attendee_hints(&session).is_some());
         h.engine.set_sources(SessionSources::both((
             "Fictional Call",
             "fictional-selection",
@@ -4129,7 +4128,11 @@ mod tests {
             )
             .unwrap();
         let offered = h.engine.speaker_name_proposals(&session).unwrap();
-        assert_eq!(offered[0].name, "Ben Ortiz");
+        assert_eq!(offered[0].name, "Ben");
+        assert_eq!(
+            offered[0].side,
+            Some(crate::speaker_name_suggestions::attendees::Side::Ours)
+        );
         h.line("Who owns the fictional checklist?");
         let request = h.request();
         let wire = [

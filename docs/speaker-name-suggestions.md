@@ -139,12 +139,13 @@ cue, Ask or notes request.
 
 An attendee whose domain equals the signed-in account's is on **our side**; another
 domain is on **their side**. Public mail domains (personal webmail) put an attendee
-on neither side, and an account on one knows no sides at all. The evidence is used
-two ways, both only offered:
+on neither side, and an account on one knows no sides at all.
 
-- An introduction or Meet name that matches exactly one attendee (the full name, or
-  a single first name that only one attendee has) is offered as that attendee's full
-  name, with a note saying which side they are on. The usual confirmation applies.
-- The rename control's chips add a name where one side has exactly one attendee, that
-  attendee has a name, and no attendee's side is unknown, beside the existing
-  **Teammate** and **External** chips. Nothing is stamped on every remote speaker.
+Attendee names serve only to match: when an introduction or Meet name matches
+exactly one attendee (the full name, or a single first name only one attendee has)
+and that attendee's side is known, the offer gains **Use Teammate** (our side) or
+**Use External** (their side) beside **Use name**. The offered name stays as it was
+said or shown; no attendee name is ever offered, shown or applied, and the rename
+chips are unchanged. A side, like a name, applies only when clicked, uses up the
+offer, and is refused for a conflicted or shared offer. Nothing is stamped on every
+remote speaker.

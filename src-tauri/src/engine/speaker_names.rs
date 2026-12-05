@@ -20,22 +20,6 @@ impl Engine {
             .collect())
     }
 
-    /// What the rename control may offer from the prepared event's attendees,
-    /// read the same way as the offers. Never part of any provider request.
-    pub fn speaker_attendee_hints(
-        &self,
-        session: &str,
-    ) -> Option<crate::speaker_name_suggestions::attendees::Hints> {
-        if session != self.state.session
-            || !self.state.live
-            || self.state.status != Status::Running
-            || self.live_stopping
-        {
-            return None;
-        }
-        self.speaker_suggestions.attendee_hints()
-    }
-
     /// Installs (at a prepared session's start) or clears (setting turned
     /// off, calendar disconnected) the prepared event's attendees for this
     /// session's speaker suggestions. Held in memory only; Stop clears them.
@@ -109,6 +93,34 @@ impl Engine {
             self.changed();
         }
         Ok(())
+    }
+
+    /// Applies the side of an offer's matched attendee (**Teammate** for our
+    /// side, **External** for theirs) as the speaker's label, never the
+    /// attendee's name. Same checks as accepting a name; the offer is used up.
+    pub fn respond_speaker_side(&mut self, session: &str, id: &str) -> Result<(), String> {
+        self.check_speaker_proposal_session(session)?;
+        if id.is_empty() || id.len() > 20 || !id.bytes().all(|c| c.is_ascii_digit()) {
+            return Err("That name suggestion is no longer available.".into());
+        }
+        let proposal = self
+            .speaker_suggestions
+            .find(id)
+            .ok_or("That name suggestion is no longer available.")?;
+        if !self.speaker_proposal_sources_current(&proposal) {
+            self.speaker_suggestions.decide(proposal.speaker_id);
+            self.changed();
+            return Err("That name suggestion is no longer available.".into());
+        }
+        if proposal.conflicted || !proposal.shared_with.is_empty() {
+            return Err("This speaker's suggestion is unclear. Rename manually.".into());
+        }
+        let label = match proposal.side {
+            Some(crate::speaker_name_suggestions::attendees::Side::Ours) => "Teammate",
+            Some(crate::speaker_name_suggestions::attendees::Side::Theirs) => "External",
+            None => return Err("This suggestion has no side to use.".into()),
+        };
+        self.rename_session_speaker(session, proposal.speaker_id, label)
     }
 
     /// Takes speaking intervals a call-app reader observed and offers names
@@ -227,6 +239,74 @@ mod tests {
         let companion = serde_json::to_value(e.cue_snapshot()).unwrap();
         assert!(companion.get("speakerNameRevision").is_none());
         assert!(!companion.to_string().contains("My name is River"));
+    }
+    fn fictional_roster() -> crate::speaker_name_suggestions::attendees::Roster {
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        let at = |name: &str, email: &str| Attendee {
+            name: clean_name(name),
+            domain: email_domain(email),
+            is_self: false,
+        };
+        Roster::classify(
+            Some("example.com"),
+            vec![
+                at("Ben Ortiz", "ben@example.com"),
+                at("Cleo Ruiz", "cleo@example.org"),
+            ],
+        )
+    }
+    #[test]
+    fn a_matched_side_applies_only_as_teammate_or_external_on_click() {
+        let mut e = live();
+        e.set_speaker_attendees(Some(fictional_roster()));
+        let session = e.state.session.clone();
+        ingest(
+            &mut e,
+            "b",
+            Some(0),
+            "My name is Ben.",
+            LineOrigin::Application,
+        );
+        ingest(
+            &mut e,
+            "c",
+            Some(1),
+            "My name is Cleo.",
+            LineOrigin::Application,
+        );
+        ingest(
+            &mut e,
+            "d",
+            Some(2),
+            "My name is Dana.",
+            LineOrigin::Application,
+        );
+        let offers = pending(&e);
+        assert_eq!(offers.len(), 3);
+        // Nothing is applied without a click.
+        assert!(e.state.speaker_names.is_empty());
+        let ben = offers.iter().find(|p| p.speaker_id == 0).unwrap();
+        let cleo = offers.iter().find(|p| p.speaker_id == 1).unwrap();
+        let dana = offers.iter().find(|p| p.speaker_id == 2).unwrap();
+        assert_eq!(ben.name, "Ben");
+        e.respond_speaker_side(&session, &ben.id).unwrap();
+        e.respond_speaker_side(&session, &cleo.id).unwrap();
+        assert!(e.respond_speaker_side(&session, &dana.id).is_err());
+        assert_eq!(e.state.speaker_names[&0], "Teammate");
+        assert_eq!(e.state.speaker_names[&1], "External");
+        assert!(!e.state.speaker_names.contains_key(&2));
+        // Used up, and no attendee name was applied anywhere.
+        assert!(e.respond_speaker_side(&session, &ben.id).is_err());
+        assert!(e
+            .state
+            .transcript
+            .iter()
+            .all(|l| !l.speaker.contains("Ortiz") && !l.speaker.contains("Ruiz")));
+        // Stop clears the attendees with the offers.
+        e.begin_live_stop();
+        assert!(!e.speaker_suggestions.has_attendees());
     }
     #[test]
     fn manual_reset_dismiss_correction_conflict_stop_and_replacement_win() {

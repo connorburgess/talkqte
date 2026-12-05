@@ -277,7 +277,7 @@ export function directProviderScopeSummary(
   provider: DirectCalendarProvider,
 ): string {
   return provider === 'google'
-    ? 'Read-only calendars and verified account email (openid, email). Never reads attendees, descriptions, or writes to your calendar.'
+    ? 'Read-only calendars and verified account email (openid, email). Never reads descriptions or writes to your calendar; reads attendees only for a meeting you prepare.'
     : 'Read-only calendars and verified account profile (User.Read). Never reads attendees, descriptions, or writes to your calendar.';
 }
 

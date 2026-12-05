@@ -1,8 +1,8 @@
 //! Which side of a meeting each calendar attendee is on, for speaker
 //! suggestions only. Built from one prepared event's attendee display names
 //! and email domains (never full addresses), held in memory for that session,
-//! and never sent to any provider. A side or a name is only ever offered:
-//! nothing here assigns a speaker.
+//! and never sent to any provider. Names serve only to match a speaker to an
+//! attendee; only a side is ever offered, and nothing here assigns a speaker.
 use serde::Serialize;
 
 /// Attendees kept at most from one event.
@@ -83,32 +83,8 @@ pub struct Roster {
     people: Vec<Person>,
 }
 
-/// What the rename control may offer. A name only where one side has exactly
-/// one attendee, that attendee has a name, and no attendee's side is unknown
-/// (an unknown attendee could be on either side).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Hints {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ours_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub theirs_name: Option<String>,
-    pub ours: usize,
-    pub theirs: usize,
-    pub unknown: usize,
-}
-
-/// A spoken or shown name that matches exactly one attendee.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttendeeMatch {
-    /// The attendee's calendar display name.
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub side: Option<Side>,
-}
-
-/// A display name fit to offer as a speaker name, or none.
+/// A display name fit to match a spoken name against, or none. It is
+/// never offered or applied as a speaker name.
 pub fn clean_name(raw: &str) -> Option<String> {
     if raw.chars().any(char::is_control) {
         return None;
@@ -175,29 +151,23 @@ impl Roster {
         self.people.is_empty()
     }
 
-    pub fn hints(&self) -> Hints {
+    /// How many attendees are on our side, their side, and neither.
+    #[cfg(test)]
+    fn counts(&self) -> (usize, usize, usize) {
         let count = |side| self.people.iter().filter(|p| p.side == side).count();
-        let unknown = count(None);
-        let single = |side: Side| {
-            let mut on_side = self.people.iter().filter(|p| p.side == Some(side));
-            match (on_side.next(), on_side.next()) {
-                (Some(person), None) if unknown == 0 => person.name.clone(),
-                _ => None,
-            }
-        };
-        Hints {
-            ours_name: single(Side::Ours),
-            theirs_name: single(Side::Theirs),
-            ours: count(Some(Side::Ours)),
-            theirs: count(Some(Side::Theirs)),
-            unknown,
-        }
+        (
+            count(Some(Side::Ours)),
+            count(Some(Side::Theirs)),
+            count(None),
+        )
     }
 
-    /// The one attendee a spoken or shown name refers to: an exact full-name
-    /// match, else a single word equal to exactly one attendee's first name.
-    /// Two or more candidates match none.
-    pub fn matching(&self, spoken: &str) -> Option<AttendeeMatch> {
+    /// The side of the one attendee a spoken or shown name refers to: an
+    /// exact full-name match, else a single word equal to exactly one
+    /// attendee's first name. Two or more candidates, or an attendee whose
+    /// side is unknown, give no side. Only the side is returned; the
+    /// attendee's name never leaves the roster.
+    pub fn side_of(&self, spoken: &str) -> Option<Side> {
         let said = words(spoken);
         if said.is_empty() {
             return None;
@@ -205,27 +175,22 @@ impl Roster {
         let named = || {
             self.people
                 .iter()
-                .filter_map(|p| p.name.as_ref().map(|name| (name, p.side)))
+                .filter_map(|p| p.name.as_ref().map(|name| (words(name), p.side)))
         };
-        let only = |mut found: Vec<(&String, Option<Side>)>| {
-            found.dedup_by(|a, b| a.0.to_lowercase() == b.0.to_lowercase() && a.1 == b.1);
-            (found.len() == 1).then(|| AttendeeMatch {
-                name: found[0].0.clone(),
-                side: found[0].1,
-            })
-        };
-        let exact: Vec<_> = named().filter(|(name, _)| words(name) == said).collect();
-        if !exact.is_empty() {
-            return only(exact);
-        }
-        if said.len() != 1 {
-            return None;
-        }
-        only(
+        let exact: Vec<_> = named().filter(|(name, _)| *name == said).collect();
+        let found = if !exact.is_empty() {
+            exact
+        } else if said.len() == 1 {
             named()
-                .filter(|(name, _)| words(name).first() == said.first())
-                .collect(),
-        )
+                .filter(|(name, _)| name.first() == said.first())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        match found.as_slice() {
+            [(_, side)] => *side,
+            _ => None,
+        }
     }
 }
 
@@ -283,46 +248,32 @@ mod tests {
                 at(Some("Cleo Ruiz"), "cleo@example.org"),
             ],
         );
-        assert_eq!(
-            roster.hints(),
-            Hints {
-                ours_name: Some("Ben Ortiz".into()),
-                theirs_name: Some("Cleo Ruiz".into()),
-                ours: 1,
-                theirs: 1,
-                unknown: 0,
-            }
-        );
-        assert_eq!(
-            roster.matching("Cleo"),
-            Some(AttendeeMatch {
-                name: "Cleo Ruiz".into(),
-                side: Some(Side::Theirs)
-            })
-        );
-        assert_eq!(roster.matching("ben ortiz").unwrap().side, Some(Side::Ours));
+        assert_eq!(roster.counts(), (1, 1, 0));
+        assert_eq!(roster.side_of("Cleo"), Some(Side::Theirs));
+        assert_eq!(roster.side_of("ben ortiz"), Some(Side::Ours));
+        // The account itself is left out.
+        assert_eq!(roster.side_of("Fictional Self"), None);
     }
 
     #[test]
-    fn several_external_guests_offer_no_single_name() {
+    fn several_external_guests_match_only_unambiguous_names() {
         let roster = Roster::classify(
             Some("example.com"),
             vec![
                 me("self@example.com"),
                 at(Some("Cleo Ruiz"), "cleo@example.org"),
-                at(Some("Cleo Vance"), "cv@example.net"),
+                at(Some("Cleo Vance"), "cv@example.com"),
                 at(Some("Dev Rao"), "dev@example.org"),
             ],
         );
-        let hints = roster.hints();
-        assert_eq!((hints.theirs, hints.ours, hints.unknown), (3, 0, 0));
-        assert!(hints.theirs_name.is_none() && hints.ours_name.is_none());
-        // Two attendees share the first name: no match.
-        assert!(roster.matching("Cleo").is_none());
-        assert_eq!(roster.matching("Dev").unwrap().name, "Dev Rao");
-        assert_eq!(roster.matching("Cleo Vance").unwrap().name, "Cleo Vance");
-        assert!(roster.matching("Erin").is_none());
-        assert!(roster.matching("Dev Smith").is_none());
+        assert_eq!(roster.counts(), (1, 2, 0));
+        // Two attendees share the first name: no side.
+        assert_eq!(roster.side_of("Cleo"), None);
+        assert_eq!(roster.side_of("Dev"), Some(Side::Theirs));
+        assert_eq!(roster.side_of("Cleo Vance"), Some(Side::Ours));
+        assert_eq!(roster.side_of("Erin"), None);
+        assert_eq!(roster.side_of("Dev Smith"), None);
+        assert_eq!(roster.side_of(""), None);
     }
 
     #[test]
@@ -334,11 +285,9 @@ mod tests {
                 at(Some("Fay Lin"), "fay.lin@gmail.com"),
             ],
         );
-        let hints = roster.hints();
-        assert_eq!((hints.ours, hints.theirs, hints.unknown), (1, 0, 1));
-        // An unknown attendee could be a colleague: no single name offered.
-        assert!(hints.ours_name.is_none());
-        assert_eq!(roster.matching("Fay").unwrap().side, None);
+        assert_eq!(roster.counts(), (1, 0, 1));
+        assert_eq!(roster.side_of("Fay"), None);
+        assert_eq!(roster.side_of("Ben"), Some(Side::Ours));
 
         // An account on a public mail domain knows no sides at all.
         let personal = Roster::classify(
@@ -349,22 +298,21 @@ mod tests {
                 at(Some("Cleo Ruiz"), "cleo@example.org"),
             ],
         );
-        let hints = personal.hints();
-        assert_eq!((hints.ours, hints.theirs, hints.unknown), (0, 0, 2));
-        assert!(hints.ours_name.is_none() && hints.theirs_name.is_none());
+        assert_eq!(personal.counts(), (0, 0, 2));
+        assert_eq!(personal.side_of("Ben"), None);
+        assert_eq!(personal.side_of("Cleo"), None);
     }
 
     #[test]
-    fn no_attendees_offer_nothing() {
+    fn no_attendees_give_no_side() {
         let roster = Roster::classify(Some("example.com"), Vec::new());
         assert!(roster.is_empty());
-        assert_eq!(roster.hints(), Hints::default());
-        assert!(roster.matching("Ada").is_none());
+        assert_eq!(roster.side_of("Ada"), None);
         let only_self = Roster::classify(Some("example.com"), vec![me("self@example.com")]);
         assert!(only_self.is_empty());
         let unnamed = Roster::classify(Some("example.com"), vec![at(None, "x@example.org")]);
-        assert_eq!(unnamed.hints().theirs, 1);
-        assert!(unnamed.hints().theirs_name.is_none());
+        assert_eq!(unnamed.counts(), (0, 1, 0));
+        assert_eq!(unnamed.side_of("Ada"), None);
     }
 
     #[test]
@@ -373,6 +321,6 @@ mod tests {
             .map(|n| at(Some(&format!("Guest {n}")), "g@example.org"))
             .collect();
         let roster = Roster::classify(Some("example.com"), many);
-        assert_eq!(roster.hints().theirs, MAX_ATTENDEES);
+        assert_eq!(roster.counts(), (0, MAX_ATTENDEES, 0));
     }
 }

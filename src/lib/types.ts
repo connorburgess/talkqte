@@ -149,26 +149,16 @@ export interface SpeakerNameProposal {
   /** Other speakers Meet showed under the same participant (a room device,
    * or one voice split in two): no name can be used from this offer. */
   sharedWith?: number[];
-  /** Calendar attendee evidence: the one attendee of the prepared meeting
-   * the name matches (then `name` is that attendee's full name), and their
-   * side: `ours` shares the account's email domain, `theirs` does not. */
-  attendee?: { name: string; side?: 'ours' | 'theirs' };
-}
-/** From the prepared meeting's attendees, held on this Mac only: a name is
- * present only where that side has exactly one attendee and no attendee's
- * side is unknown. */
-export interface SpeakerAttendeeHints {
-  oursName?: string;
-  theirsName?: string;
-  ours: number;
-  theirs: number;
-  unknown: number;
+  /** Calendar attendee evidence: the side of the one attendee of the
+   * prepared meeting the name matches. `ours` shares the account's email
+   * domain (offered as Teammate), `theirs` does not (External). Attendee
+   * names are never sent to the notebook. */
+  side?: 'ours' | 'theirs';
 }
 export interface SpeakerNameList {
   session: string;
   revision: number;
   proposals: SpeakerNameProposal[];
-  attendeeHints?: SpeakerAttendeeHints;
 }
 export interface Snapshot extends CueSnapshot {
   /** Settings: keep a local audio recording of each session (off unless
@@ -252,6 +242,9 @@ export type Commands = {
     session: string;
     candidateId: string;
     accept: boolean;
+    /** Apply the matched attendee's side (Teammate or External) instead of
+     * the name. */
+    side?: boolean;
   };
   /** `application`: the review of an application to hear beside the
    * microphone; the session declares it, and its review names both. */

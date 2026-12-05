@@ -37,6 +37,10 @@ new cache/cursor. Overflow/error retains the prior copy marked stale; no partial
 result is described as complete. Dates preserve all-day exclusive end dates and
 explicit UTC timestamps; invalid/unknown timezones are refused, not guessed.
 Descriptions, attendees, organizers, attachments and response bodies are discarded.
+The one exception is a Google event a session is prepared from: with **Suggest
+speaker sides from attendees** on, that event's attendee names and email domains
+are read into memory to suggest speaker sides
+([calendar attendees for speaker sides](calendar-attendee-sides.md)).
 
 Google uses openid/email for authenticated account identity plus
 calendar.calendarlist.readonly + calendar.events.readonly, with offline
