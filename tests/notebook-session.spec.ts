@@ -485,7 +485,7 @@ test('a continued cloud session discloses reconnect loss until the session stops
     transcription: { provider: 'Deepgram', reconnects: 1, lostMs: 0 },
   });
   await expect(session(page)).toContainText(
-    'The amount of speech not transcribed is unknown.',
+    'Transcription by Deepgram reconnected once after a connection problem. No speech was lost.',
   );
   await publish({
     status: 'ended',
