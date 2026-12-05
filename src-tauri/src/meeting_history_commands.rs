@@ -143,6 +143,60 @@ pub(crate) fn manage(app: &tauri::App) {
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
 }
 
+/// Same recovery offer ownership as manage(), with no application-path lookup
+/// or launch cleanup outside the host's already-validated synthetic Store.
+#[cfg(feature = "native-acceptance-host")]
+pub(crate) fn manage_acceptance(app: &tauri::AppHandle) {
+    let store = app.state::<Store>();
+    let recovery = store.read_recovery();
+    crate::recording_lifecycle::clean_at_launch(
+        &store,
+        recovery
+            .as_ref()
+            .and_then(|r| r.recording.as_ref())
+            .map(|a| a.folder.as_str()),
+    );
+    app.manage(Keeping(Mutex::new(KeepingState {
+        recovery,
+        ..Default::default()
+    })));
+    app.manage(crate::saved_meeting_notes::SavedNotes::default());
+}
+
+#[cfg(feature = "native-acceptance-host")]
+pub(crate) fn acceptance_checkpoint(app: &tauri::AppHandle) {
+    if app.state::<SettingsStore>().saved().after_session_keep == AfterSessionKeep::Off {
+        return;
+    }
+    if let Ok(runtime) = app.state::<AppState>().0.lock() {
+        write_recovery(&app.state::<Store>(), &runtime.engine);
+    }
+}
+
+/// A fixed unavailable auxiliary fixture, retaining primary content and using
+/// the SAME recovery Store/status outcome. Never enabled in Off mode.
+#[cfg(feature = "native-acceptance-host")]
+pub(crate) fn acceptance_issue(app: &tauri::AppHandle) -> Result<(), String> {
+    if app.state::<SettingsStore>().saved().after_session_keep == AfterSessionKeep::Off {
+        return Err("Off mode forbids a persisted fixture.".into());
+    }
+    let mut recovery = {
+        let state = app.state::<AppState>();
+        let runtime = state
+            .0
+            .lock()
+            .map_err(|_| "Synthetic runtime unavailable.")?;
+        recovery_of(&runtime.engine).ok_or("No synthetic primary content.")?
+    };
+    recovery.content.cue_outcome_history = Some(crate::cue_outcome_history::History::unavailable(
+        crate::cue_outcome_history::Issue::Limit,
+    ));
+    app.state::<Store>()
+        .write_recovery(&recovery)
+        .map_err(message)?;
+    Ok(())
+}
+
 /// Runs `work` with the store on a blocking thread.
 async fn blocking<T: Send + 'static>(
     app: &tauri::AppHandle,

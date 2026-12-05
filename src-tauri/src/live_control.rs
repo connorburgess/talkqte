@@ -269,6 +269,15 @@ impl Runtime {
         self.install_live_start_engine(ticket, next, auto_started)
     }
 
+    #[cfg(feature = "native-acceptance-host")]
+    pub(crate) fn install_acceptance_start(
+        &mut self,
+        ticket: &StartTicket,
+        next: engine::Engine,
+    ) -> Result<u64, String> {
+        self.install_live_start_engine(ticket, next, false)
+    }
+
     fn install_live_start_engine(
         &mut self,
         ticket: &StartTicket,

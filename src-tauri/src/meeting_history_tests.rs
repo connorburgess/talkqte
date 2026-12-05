@@ -2800,3 +2800,47 @@ fn optional_bad_or_legacy_timing_never_hides_a_valid_primary_transcript() {
         None
     );
 }
+
+#[test]
+fn composed_optional_cue_history_and_reported_turn_ends_survive_keep_update_recovery() {
+    let folder = Folder::new("composed-cue-history-turn-ends");
+    let store = folder.store();
+    let mut copy = content(1_000, "The fictional east gate review continues.");
+    copy.duration_ms = 32_000;
+    copy.sources = Sources::Both;
+    copy.transcript[0].at_ms = 10_000;
+    copy.transcript[0].end_ms = Some(20_000);
+    copy.transcript.push(Line {
+        at_ms: 20_000,
+        end_ms: Some(28_000),
+        label: Some(Label::Them),
+        echo: false,
+        speaker_id: Some(0),
+        text: "The fictional last segment reaches its reported end.".into(),
+    });
+    copy.cue_outcome_history = Some(cue_history(1, 0));
+    let kept = store
+        .keep("Fictional composed timing", copy.clone())
+        .unwrap();
+    store.update(&kept.id, copy.clone()).unwrap();
+    let saved = store.open_meeting(&kept.id).unwrap();
+    assert_eq!(saved.content.transcript, copy.transcript);
+    assert_eq!(saved.content.cue_outcome_history, copy.cue_outcome_history);
+    store
+        .write_recovery(&Recovery {
+            title: Some("Fictional composed timing".into()),
+            kept_id: Some(kept.id),
+            content: copy.clone(),
+            recording: None,
+        })
+        .unwrap();
+    let recovered = store.read_recovery().unwrap();
+    assert_eq!(recovered.content.transcript, copy.transcript);
+    let history = recovered.content.cue_outcome_history.unwrap();
+    assert_eq!(history.parts.len(), 1);
+    assert_eq!(
+        history.parts[0].state,
+        crate::cue_outcome_history::Finality::Incomplete
+    );
+    assert_eq!(history.parts[0].outcomes.pending, 1);
+}

@@ -1,3 +1,11 @@
+#[cfg(all(
+    feature = "native-acceptance-host",
+    any(not(debug_assertions), not(target_os = "macos"))
+))]
+compile_error!("native-acceptance-host is available only in debug macOS builds");
+#[cfg(feature = "native-acceptance-host")]
+mod native_acceptance;
+
 // `native-audio-spike` reads launch settings that list applications and start
 // capture with the scope notice taken as acknowledged. It exists for debug
 // lab builds only: a release build with it must not exist.
@@ -2557,6 +2565,26 @@ pub(crate) async fn start_live_session_now(
     start_live_session_with(app, application, auto_started, title, None).await
 }
 
+#[cfg(feature = "native-acceptance-host")]
+async fn start_live_session_with(
+    app: tauri::AppHandle,
+    application: Option<String>,
+    auto_started: bool,
+    title: Option<String>,
+    resume: Option<live_control::ResumeRequest>,
+) -> Result<(), String> {
+    if application.is_some()
+        || auto_started
+        || title
+            .as_deref()
+            .is_some_and(|t| t != "Fictional Orchard planning")
+    {
+        return Err("Only the fixed synthetic source/title is accepted.".into());
+    }
+    native_acceptance::start(&app, resume)
+}
+
+#[cfg(not(feature = "native-acceptance-host"))]
 async fn start_live_session_with(
     app: tauri::AppHandle,
     application: Option<String>,
@@ -3095,10 +3123,27 @@ async fn stop_microphone(
 }
 
 fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
-    tauri::generate_context!()
+    #[cfg(not(feature = "native-acceptance-host"))]
+    {
+        tauri::generate_context!()
+    }
+    #[cfg(feature = "native-acceptance-host")]
+    {
+        tauri::generate_context!("tauri.acceptance.conf.json")
+    }
 }
 
 pub fn run() {
+    #[cfg(feature = "native-acceptance-host")]
+    native_acceptance::run();
+    #[cfg(not(feature = "native-acceptance-host"))]
+    run_application();
+}
+
+// Retain references for normal command compilation without ever entering the
+// ordinary setup in the host. Only the non-host run() branch calls this.
+#[cfg_attr(feature = "native-acceptance-host", allow(dead_code))]
+fn run_application() {
     let context = application_context();
     #[cfg(target_os = "macos")]
     let context = companion_macos::configure(context);

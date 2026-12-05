@@ -1,4 +1,5 @@
 mod build_metadata;
+mod native_acceptance_manifest;
 
 /// The application-audio command exists, and is allowed for the main window,
 /// only in a macOS build: ScreenCaptureKit is macOS's.
@@ -12,6 +13,48 @@ fn with_development_commands(commands: &[&'static str]) -> &'static [&'static st
 
 fn main() {
     build_metadata::emit();
+    if std::env::var_os("CARGO_FEATURE_NATIVE_ACCEPTANCE_HOST").is_some() {
+        assert_eq!(
+            std::env::var("PROFILE").as_deref(),
+            Ok("debug"),
+            "acceptance host is debug-only"
+        );
+        assert_eq!(
+            std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+            Ok("macos"),
+            "acceptance host is macOS-only"
+        );
+        for other in [
+            "LAB_EVALUATOR",
+            "CLAUDE_CLI",
+            "NATIVE_AUDIO_SPIKE",
+            "TIMING_LOG",
+            "CLOUD_TRANSCRIPTION",
+        ] {
+            assert!(
+                std::env::var_os(format!("CARGO_FEATURE_{other}")).is_none(),
+                "acceptance host cannot compose with development transports"
+            );
+        }
+        let expected: serde_json::Value =
+            serde_json::from_str(include_str!("tauri.acceptance.conf.json")).expect("host config");
+        let actual: serde_json::Value = serde_json::from_str(
+            &std::env::var("TAURI_CONFIG").expect("explicit isolated TAURI_CONFIG required"),
+        )
+        .expect("host config JSON");
+        assert_eq!(
+            actual, expected,
+            "bundle configuration must exactly match reviewed host configuration"
+        );
+        println!("cargo:rerun-if-changed=tauri.acceptance.conf.json");
+        println!("cargo:rerun-if-changed=native_acceptance_manifest.rs");
+        tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(native_acceptance_manifest::COMMANDS),
+        ))
+        .expect("isolated acceptance manifest");
+        return;
+    }
+
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(with_development_commands(&[
             "snapshot",
