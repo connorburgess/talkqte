@@ -7,21 +7,42 @@ ordinary builds; the production setup instructions have not changed.
 
 ## Exact composition
 
-Base main: `e40bad605200af94ced582d12a94f64766917616` (including bounded-turn playback).
-This composition starts from existing PR635 `3f0557cd4ecd47a60981540f84a9c34d46277b46`.
+Selected source main: `4bb85e55d6fc83031bcdde709e1bc75c1a16b4ed`.
+The current local composition is signed-off merge
+`184adb4cccfd8e7a187cab77b9c3cb4ab8e68e76`, with ordered parents
+`ae8cc6b56a1c355fe879ec685964d259cb4fe47d` (reviewed host implementation)
+and `4bb85e55d6fc83031bcdde709e1bc75c1a16b4ed` (main).
+
+That merge retains both cue-outcome evidence and current-session decision
+diagnostics fields, defaults and resets, with the live-only dock reset. Main's
+saved-citation echo navigation and microphone diagnostics are included. The
+isolated host's admission, marker, worker custody, reserved finish and fixed seed
+behavior are unchanged by this composition merge.
+
+### Earlier composition stage (historical)
+
+The earlier stage selected main
+`e40bad605200af94ced582d12a94f64766917616` (including bounded-turn playback),
+starting from existing PR635 `3f0557cd4ecd47a60981540f84a9c34d46277b46`.
 
 | Source input                                     | Local signed-off composition merge         |
 | ------------------------------------------------ | ------------------------------------------ |
 | PR634 `f527de8f4069d16d8c0b2f4c697613283ef87418` | `0deb8dac1c7d84a9349e99348fea12769fed9572` |
 | PR629 `baad1a36a6b68b229a73d7da6ff241d83999c477` | `6bc39861b72926633a8072c07737a495c92df806` |
 | PR633 `0393919cf3ecf4ece5eaf5ef182ba08ff5b21ad0` | `aadeeb56a677610921077bd8de370151d88da456` |
-| Current main above                               | `c34e5dfc93a398797db4f0c6733e32f3918cd62c` |
+| Earlier main `e40bad60`                          | `c34e5dfc93a398797db4f0c6733e32f3918cd62c` |
 
 The PR629 and PR633 merges add ancestry with no tree change. The first merge
-keeps main's registration-only workflow. The final merge combines Store timing
-normalization with optional cue-outcome history and preserves both test tails.
-The constituent PR heads are unchanged. New host source and authored regressions
-have not been compiled or run. No source composition is native acceptance.
+keeps main's registration-only workflow. The earlier main-stage merge combines
+Store timing normalization with optional cue-outcome history and preserves both
+test tails. Implementation contribution
+`ae8cc6b56a1c355fe879ec685964d259cb4fe47d` follows that stage; merge `184adb4c`
+then incorporates selected main `4bb85e55` as recorded above.
+
+The constituent PR decisions and runtime holds are unchanged. New host source and
+authored regressions have not been compiled or run. No source composition,
+provenance correction or static formatting check is native acceptance or an
+authorization to build, acquire an artifact, launch or generate media.
 
 ## Boundaries and isolation assertions
 
