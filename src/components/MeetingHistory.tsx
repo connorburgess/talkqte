@@ -164,11 +164,14 @@ export function MeetingHistory({
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [exportError, setExportError] = useState('');
   const [showEchoes, setShowEchoes] = useState(false);
+  const [citedEcho, setCitedEcho] =
+    useState<KeptMeeting['transcript'][number]>();
   const exportDialog = useRef<HTMLDialogElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setShowEchoes(false);
+    setCitedEcho(undefined);
   }, [selected?.id]);
 
   // The meeting's local audio recording, if it has one: parts and lengths
@@ -213,6 +216,8 @@ export function MeetingHistory({
 
   const listRequest = useRef(0);
   const openRequestRef = useRef(0);
+  const citationRequest = useRef(0);
+  const transcriptSection = useRef<HTMLElement>(null);
   const handledOpenSeq = useRef(0);
   const clearSelected = () => {
     ++openRequestRef.current;
@@ -672,6 +677,31 @@ export function MeetingHistory({
 
   if (selected) {
     const both = selected.sources === 'both';
+    const focusTranscriptLine = (index: number) => {
+      const line = selected.transcript[index];
+      if (!line) return;
+      const request = ++citationRequest.current;
+      const generation = openRequestRef.current;
+      const section = transcriptSection.current;
+      setCitedEcho(line.echo ? line : undefined);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (
+            request !== citationRequest.current ||
+            generation !== openRequestRef.current ||
+            !section ||
+            section !== transcriptSection.current
+          )
+            return;
+          const target = document.getElementById(
+            `saved-transcript-${selected.id}-${selected.revision}-saved-line-${index}`,
+          );
+          if (!target || !section.contains(target)) return;
+          target.scrollIntoView({ block: 'center' });
+          target.focus({ preventScroll: true });
+        }),
+      );
+    };
     return (
       <div className="history">
         <div className="history-detail-bar">
@@ -944,18 +974,7 @@ export function MeetingHistory({
             const index = selected.transcript.findIndex(
               (line) => clockTime(line.atMs) === time,
             );
-            if (index < 0) return;
-            setShowEchoes(true);
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => {
-                const line =
-                  document.getElementById(
-                    `saved-transcript-${selected.id}-${selected.revision}-saved-line-${index}`,
-                  ) ?? document.getElementById('saved-meeting-transcript');
-                line?.scrollIntoView({ block: 'center' });
-                line?.focus({ preventScroll: true });
-              }),
-            );
+            focusTranscriptLine(index);
           }}
           sourceGeneration={openRequestRef.current}
           isCurrentSource={(generation) =>
@@ -990,7 +1009,7 @@ export function MeetingHistory({
         <SavedNotesRegeneration
           key={`regenerate-${selected.id}-${selected.revision}-${openRequestRef.current}`}
           meeting={selected}
-          onRevealTranscript={() => setShowEchoes(true)}
+          onCitation={focusTranscriptLine}
           onUpdate={(updated) => {
             setSelected((current) =>
               current?.id === updated.id &&
@@ -1036,8 +1055,15 @@ export function MeetingHistory({
         </section>
 
         <SavedMeetingAsk
+          onViewTranscript={() => {
+            ++citationRequest.current;
+            setCitedEcho(undefined);
+            document
+              .getElementById('saved-meeting-transcript')
+              ?.scrollIntoView({ block: 'start' });
+          }}
           meeting={selected}
-          onRevealTranscript={() => setShowEchoes(true)}
+          onCitation={focusTranscriptLine}
         />
 
         {audioParts.length > 0 && (
@@ -1061,7 +1087,13 @@ export function MeetingHistory({
             selected.transcript.length - spokenTranscript.length;
           const visibleTranscript = showEchoes
             ? selected.transcript
-            : spokenTranscript;
+            : citedEcho
+              ? selected.transcript.filter(
+                  (line) => !line.echo || line === citedEcho,
+                )
+              : spokenTranscript;
+          const hiddenCount =
+            selected.transcript.length - visibleTranscript.length;
           // A resumed meeting is split where it was not transcribed.
           const gaps = selected.gaps ?? [];
           const transcriptParts: (typeof visibleTranscript)[] = [];
@@ -1279,6 +1311,7 @@ export function MeetingHistory({
             <section
               className="history-section"
               aria-labelledby={`${id}-transcript-heading`}
+              ref={transcriptSection}
               id="saved-meeting-transcript"
             >
               <div className="history-section-head">
@@ -1289,12 +1322,16 @@ export function MeetingHistory({
                   <button
                     type="button"
                     className="transcript-echo-toggle"
-                    aria-expanded={showEchoes}
-                    onClick={() => setShowEchoes((open) => !open)}
+                    aria-expanded={hiddenCount === 0}
+                    onClick={() => {
+                      setCitedEcho(undefined);
+                      ++citationRequest.current;
+                      setShowEchoes(hiddenCount > 0);
+                    }}
                   >
-                    {showEchoes
+                    {hiddenCount === 0
                       ? `Hide ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`
-                      : `Show ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`}
+                      : `Show ${hiddenCount} likely echo ${hiddenCount === 1 ? 'line' : 'lines'}`}
                   </button>
                 )}
               </div>

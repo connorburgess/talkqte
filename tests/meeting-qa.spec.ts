@@ -303,9 +303,14 @@ async function savedMeeting(page: Page) {
       cues: [],
       transcript: Array.from({ length: 236 }, (_, i) => ({
         atMs: i * 1000,
-        label: 'them' as const,
-        echo: i === 0,
-        text: `Fictional greenhouse observation ${i}.`,
+        label: i === 0 || i === 3 ? ('you' as const) : ('them' as const),
+        echo: i === 0 || i === 3,
+        text:
+          i <= 1
+            ? 'Put the greenhouse thermometer on the shaded shelf.'
+            : i <= 3
+              ? 'Friday?'
+              : `Fictional greenhouse observation ${i}.`,
       })),
     }),
   );
@@ -328,11 +333,25 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
       /Uses all 236 available transcript lines from this saved meeting/,
     ),
   ).toBeVisible();
+  const transcript = page.locator('#saved-meeting-transcript');
+  const view = page.getByRole('button', {
+    name: 'View transcript',
+    exact: true,
+  });
+  const echoes = transcript.getByText('Likely echo', { exact: true });
+  await view.click();
+  await expect(echoes).toHaveCount(0);
+  await expect(
+    transcript.getByText(
+      'Put the greenhouse thermometer on the shaded shelf.',
+      { exact: true },
+    ),
+  ).toHaveCount(1);
   await page.evaluate(() =>
     window.qaTest.answer({
       answer: 'The first fictional greenhouse observation is the cited line.',
       insufficient: false,
-      citations: ['saved-line-0'],
+      citations: ['saved-line-0', 'saved-line-1'],
     }),
   );
   await input(page).fill('What was the first observation?');
@@ -349,6 +368,28 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
   await expect(
     page.locator(`#saved-transcript-${id}-1-saved-line-0`),
   ).toBeFocused();
+  await expect(echoes).toHaveCount(1);
+  await expect(transcript.locator('[id$="-saved-line-3"]')).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Transcript 0:01', exact: true })
+    .click();
+  await expect(transcript.locator('[id$="-saved-line-1"]')).toBeFocused();
+  await expect(echoes).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Transcript 0:00', exact: true })
+    .click();
+  await transcript
+    .getByRole('button', { name: 'Show 1 likely echo line' })
+    .click();
+  await view.click();
+  await expect(echoes).toHaveCount(2);
+  await expect(transcript.locator('[id$="-saved-line-3"]')).toHaveText(
+    'Friday?',
+  );
+  await transcript
+    .getByRole('button', { name: 'Hide 2 likely echo lines' })
+    .click();
+  await expect(echoes).toHaveCount(0);
   expect(
     await page.evaluate(
       () =>
@@ -356,6 +397,58 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
     ),
   ).toBe(1);
 });
+test('a pending citation cannot focus the same line after reopening the same revision', async ({
+  page,
+}) => {
+  const id = await savedMeeting(page);
+  await page.evaluate(() =>
+    window.qaTest.answer({
+      answer: 'The thermometer belongs on the shaded shelf.',
+      insufficient: false,
+      citations: ['saved-line-1'],
+    }),
+  );
+  await input(page).fill('Where does the thermometer belong?');
+  await send(page).click();
+  const citation = page.getByRole('button', {
+    name: 'Transcript 0:01',
+    exact: true,
+  });
+  await expect(citation).toBeEnabled();
+  // Hold only frames queued by this click. Navigation and its own focus frames run normally.
+  const release = await citation.evaluateHandle((button) => {
+    const frames: FrameRequestCallback[] = [];
+    const original = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => frames.push(callback);
+    try {
+      (button as HTMLButtonElement).click();
+      if (frames.length !== 1)
+        throw new Error('Expected citation focus to be scheduled');
+      frames.shift()!(performance.now());
+      if (frames.length !== 1) throw new Error('Expected final focus frame');
+    } finally {
+      window.requestAnimationFrame = original;
+    }
+    return () => frames.shift()!(performance.now());
+  });
+  const back = page.getByRole('button', {
+    name: 'Back to meetings',
+    exact: true,
+  });
+  await back.click();
+  await page
+    .locator('.history-item')
+    .filter({ hasText: 'Fictional greenhouse review' })
+    .click();
+  await expect(back).toBeFocused();
+  await expect(
+    page.locator(`#saved-transcript-${id}-1-saved-line-1`),
+  ).toBeVisible();
+  await release.evaluate((run) => run());
+  await expect(back).toBeFocused();
+  await release.dispose();
+});
+
 test('editing a saved meeting retires held answer and old revision citations instead of remapping them', async ({
   page,
 }) => {
