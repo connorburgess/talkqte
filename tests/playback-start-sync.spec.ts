@@ -106,12 +106,12 @@ async function openPlayer(page: Page) {
         const playing = play();
         if (index % 2 === 1 && probe.holdCall) {
           probe.holdCall = false;
-          return playing.then(
-            () =>
-              new Promise<void>((resolve) => {
-                probe.releasePlay = resolve;
-              }),
-          );
+          // Held until the test releases it, whether or not the webview ever
+          // settles its own play() promise.
+          const released = new Promise<void>((resolve) => {
+            probe.releasePlay = resolve;
+          });
+          return Promise.all([playing, released]).then(() => undefined);
         }
         return playing;
       };
@@ -221,7 +221,7 @@ for (const width of [1320, 390]) {
     ).toBeVisible();
     const warmSamples = await page.evaluate(async () => {
       const rows = [];
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 30; i++) {
         rows.push({
           at: performance.now(),
           elements: (window as any).audioProbe.elements.map(
@@ -246,14 +246,11 @@ for (const width of [1320, 390]) {
     expect(
       beforeRelease.elements.every((e: { paused: boolean }) => e.paused),
     ).toBe(true);
-    const starts = cold
-      .filter((e: any) => e.event === 'playing')
-      .map((e: any) => e.at);
-    expect(starts).toHaveLength(2);
-    expect(Math.abs(starts[1] - starts[0])).toBeLessThan(100);
-    const repeatStarts = repeat.filter((e: any) => e.event === 'playing');
-    expect(repeatStarts).toHaveLength(2);
-    expect(Math.abs(repeatStarts[1].at - repeatStarts[0].at)).toBeLessThan(100);
+    // Neither track was asked to play while the other was still loading.
+    expect(
+      beforeRelease.calls as unknown[],
+      'no play() before the held track loads',
+    ).toEqual([]);
     // Every play() call, cold or warm, waited until its track had the frame
     // at the start position decoded and was not seeking.
     const calls = await page.evaluate(
@@ -264,14 +261,23 @@ for (const width of [1320, 390]) {
       expect(call.ready).toBeGreaterThanOrEqual(2);
       expect(call.seeking).toBe(false);
     }
+    // Start skew: both tracks asked to play together, cold and warm. The
+    // `playing` event is not used: WebKitGTK can play a track that was
+    // started at HAVE_CURRENT_DATA without ever firing it.
+    expect(Math.abs(calls[1].at - calls[0].at)).toBeLessThan(100);
     expect(Math.abs(calls[3].at - calls[2].at)).toBeLessThan(100);
-    // Steady-state drift after the start is left to the existing 0.1 s
-    // realignment and the separate shared playback clock work.
-    expect(
-      warmSamples
-        .at(-1)!
-        .elements.filter((e: { paused: boolean }) => !e.paused),
-    ).toHaveLength(2);
+    // Both tracks run after the warm start. Steady-state drift is left to
+    // the existing 0.1 s realignment and the separate shared playback clock.
+    const first = warmSamples[0].elements.filter(
+      (e: { paused: boolean }) => !e.paused,
+    );
+    const last = warmSamples
+      .at(-1)!
+      .elements.filter((e: { paused: boolean }) => !e.paused);
+    expect(first).toHaveLength(2);
+    expect(last).toHaveLength(2);
+    for (const [index, e] of last.entries())
+      expect(e.time).toBeGreaterThan(first[index].time);
   });
 }
 

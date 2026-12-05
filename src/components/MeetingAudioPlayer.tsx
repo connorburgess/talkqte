@@ -279,11 +279,17 @@ export function MeetingAudioPlayer({
       if (generation.current !== gen) return;
       current.current = { part: part.part, tracks };
       setPositionMs(part.offsetMs + at * 1000);
-      await abortable(
-        Promise.all(selected.map(({ element }) => element.play())),
-        operation.signal,
+      // Both start in the same task. A webview can play a track yet never
+      // settle its play() promise (WebKitGTK at HAVE_CURRENT_DATA), so the
+      // player counts as playing once both are asked; a later refusal still
+      // pauses both below while this operation is current.
+      const started = Promise.all(
+        selected.map(({ element }) => element.play()),
       );
-      if (generation.current === gen) setPlaying(true);
+      window.clearTimeout(timeout);
+      setPlaying(true);
+      setBusy(false);
+      await started;
     } catch (e) {
       if (generation.current === gen) {
         // A sibling may already have started before another play rejects.
