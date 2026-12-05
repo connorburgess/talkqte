@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
@@ -21,9 +29,14 @@ const projects = job('frontend-projects');
 const aggregate = job('frontend');
 const normalSelection =
   "github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == ''";
+// Ordinary events keep both lanes. Focused host dispatches (and orphan host
+// pins) must not allocate browsers or weaken their ordinary required aggregate.
+const ordinaryInputs =
+  "(github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == ''))";
+const browserSelection = `${ordinaryInputs} && (${normalSelection})`;
 
 test('both existing browser projects run independently within the existing runner bounds', () => {
-  assert.ok(projects.includes(`    if: ${normalSelection}\n`));
+  assert.ok(projects.includes(`    if: ${browserSelection}\n`));
   assert.match(
     projects,
     /fail-fast: false\n      max-parallel: 2\n      matrix:\n        browser: \[chromium, webkit\]/,
@@ -90,7 +103,7 @@ test('required aggregate runs after failure but preserves lab-only exclusion', (
   assert.ok(aggregate.includes('    name: Frontend and browser behavior\n'));
   assert.ok(aggregate.includes('    needs: frontend-projects\n'));
   assert.ok(
-    aggregate.includes(`    if: \${{ always() && (${normalSelection}) }}\n`),
+    aggregate.includes(`    if: \${{ always() && ${browserSelection} }}\n`),
   );
   assert.ok(
     aggregate.includes(
@@ -130,9 +143,11 @@ test('actual aggregate shell rejects failed, cancelled, skipped and unknown depe
 
 test('native selection and exact-source lab dispatch remain separate from browser scheduling', () => {
   for (const id of ['macos', 'windows']) {
+    const selection =
+      id === 'macos' ? `(${normalSelection})` : browserSelection;
     assert.ok(
       job(id).includes(
-        `    if: (${normalSelection}) && needs.changes.outputs.native == 'true'\n`,
+        `    if: ${selection} && needs.changes.outputs.native == 'true'\n`,
       ),
     );
     assert.ok(job(id).includes('    needs: changes\n'));
@@ -143,4 +158,415 @@ test('native selection and exact-source lab dispatch remain separate from browse
       "    if: github.event_name == 'workflow_dispatch' && inputs.lab_native_sha != ''\n",
     ),
   );
+});
+
+function firstPython(body) {
+  const match = body.match(
+    /python3 - <<'PYTHON'\n([\s\S]*?)\n          PYTHON/,
+  );
+  assert.ok(match, 'Missing actual inline input validator');
+  return match[1]
+    .split('\n')
+    .map((line) => line.slice(10))
+    .join('\n');
+}
+
+test('actual host input validator preserves ordinary mode and rejects mixed or orphan pins', () => {
+  const script = firstPython(job('changes'));
+  const tool = 'a'.repeat(40);
+  const source = '772cc2dce03bc661f0e36153379cc08f5b2e939b';
+  const cases = [
+    ['pull_request', '', '', '', '', true],
+    ['push', '', '', '', '', true],
+    ['workflow_dispatch', 'false', '', '', '', true],
+    ['workflow_dispatch', 'true', tool, source, '', true],
+    ['workflow_dispatch', 'false', tool, '', '', false],
+    ['workflow_dispatch', 'false', '', source, '', false],
+    ['workflow_dispatch', 'true', '', source, '', false],
+    ['workflow_dispatch', 'true', tool, '', '', false],
+    ['workflow_dispatch', 'true', tool, source, 'legacy', false],
+    ['workflow_dispatch', 'true', 'bad', source, '', false],
+    ['workflow_dispatch', 'true', tool, 'bad', '', false],
+    ['workflow_dispatch', 'invalid', '', '', '', false],
+    ['pull_request', 'true', tool, source, '', false],
+  ];
+  for (const [
+    event,
+    host,
+    requestedTool,
+    requestedSource,
+    lab,
+    accepted,
+  ] of cases) {
+    const child = spawnSync('python3', ['-c', script], {
+      env: {
+        PATH: process.env.PATH,
+        PYTHONDONTWRITEBYTECODE: '1',
+        EVENT: event,
+        HOST: host,
+        TOOL: requestedTool,
+        SOURCE: requestedSource,
+        LAB: lab,
+        GITHUB_SHA: tool,
+        WORKFLOW_SHA: tool,
+      },
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    assert.equal(child.error, undefined);
+    assert.equal(
+      child.status === 0,
+      accepted,
+      JSON.stringify({ event, host, lab }),
+    );
+  }
+  for (const key of ['GITHUB_SHA', 'WORKFLOW_SHA']) {
+    const child = spawnSync('python3', ['-c', script], {
+      env: {
+        PATH: process.env.PATH,
+        PYTHONDONTWRITEBYTECODE: '1',
+        EVENT: 'workflow_dispatch',
+        HOST: 'true',
+        TOOL: tool,
+        SOURCE: source,
+        LAB: '',
+        GITHUB_SHA: tool,
+        WORKFLOW_SHA: tool,
+        [key]: 'b'.repeat(40),
+      },
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    assert.equal(child.error, undefined);
+    assert.notEqual(child.status, 0, key);
+  }
+});
+
+test('legacy first guard refuses each host pin independently before native setup', () => {
+  const first = job('lab-artifact').split('      - uses:')[0];
+  const script = first
+    .split('        run: |\n')[1]
+    .split('\n')
+    .filter((line) => line.startsWith('          '))
+    .map((line) => line.slice(10))
+    .join('\n');
+  assert.ok(script.includes('exit 1'));
+  const legacy = 'c329b2b511095a8e46c371a765033e1fd8ff82ea';
+  const cases = [
+    ['', '', '', legacy, true],
+    ['false', '', '', legacy, true],
+    ['true', '', '', legacy, false],
+    ['invalid', '', '', legacy, false],
+    ['false', 'orphan', '', legacy, false],
+    ['false', '', 'orphan', legacy, false],
+    ['false', 'orphan', 'orphan', legacy, false],
+    ['false', '', '', 'wrong-source', false],
+  ];
+  for (const [host, tool, source, requested, accepted] of cases) {
+    const child = spawnSync(
+      '/bin/bash',
+      ['-e', '-c', `uname() { printf 'arm64\\n'; }\n${script}\necho ADMITTED`],
+      {
+        env: {
+          PATH: process.env.PATH,
+          HOST_MODE: host,
+          HOST_TOOL: tool,
+          HOST_SOURCE: source,
+          NATIVE_SHA: legacy,
+          REQUESTED_NATIVE_SHA: requested,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      },
+    );
+    assert.equal(child.error, undefined);
+    assert.equal(child.status === 0, accepted);
+    assert.equal(child.stdout.includes('ADMITTED'), accepted);
+  }
+});
+
+test('first host admission waits a bounded time for load to settle and then fails closed', () => {
+  const step = job('macos').split(
+    '      - name: Pin host unit tool and admit initial resources\n',
+  )[1];
+  assert.ok(
+    step.startsWith(
+      "        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}\n        timeout-minutes: 9\n",
+    ),
+  );
+  const script = firstPython(step);
+  assert.match(script, /^interval, ceiling = 15, 480$/m);
+  // Fake clock, load samples, disk and Git only; the step's own Python runs.
+  const harness = `
+import collections, json, os, shutil, subprocess, sys, time
+samples = json.loads(os.environ["LOADS"]); clock = [0.0]; sleeps = []
+def loadavg():
+    values = samples.pop(0) if len(samples) > 1 else samples[0]
+    return tuple(float("nan") if value is None else value for value in values)
+def sleep(seconds):
+    sleeps.append(seconds); clock[0] += seconds
+os.getloadavg = loadavg
+time.sleep = sleep
+time.monotonic = lambda: clock[0]
+usage = collections.namedtuple("usage", "total used free")
+shutil.disk_usage = lambda path: usage(0, 0, int(os.environ["FREE"]))
+subprocess.check_output = lambda args, text: os.environ["EXPECTED_TOOL"] if "rev-parse" in args else ""
+try:
+    exec(compile(sys.argv[1], "step", "exec"), {"__name__": "__main__"})
+finally:
+    print(json.dumps({"sleeps": sleeps}), file=sys.stderr)
+`;
+  const tool = 'a'.repeat(40);
+  const run = (loads, free = 50 * 1024 ** 3) => {
+    const temp = mkdtempSync(join(tmpdir(), 'host-admission-'));
+    try {
+      const child = spawnSync('python3', ['-c', harness, script], {
+        env: {
+          PATH: process.env.PATH,
+          PYTHONDONTWRITEBYTECODE: '1',
+          LOADS: JSON.stringify(loads),
+          FREE: String(free),
+          EXPECTED_TOOL: tool,
+          GITHUB_SHA: tool,
+          WORKFLOW_SHA: tool,
+          EXPECTED_SOURCE: '772cc2dce03bc661f0e36153379cc08f5b2e939b',
+          LAB_SOURCE: '',
+          RUNNER_TEMP: temp,
+          GITHUB_ENV: join(temp, 'env'),
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      assert.equal(child.error, undefined);
+      const record = child.stderr.match(/^\{"sleeps": .*\}$/m);
+      assert.ok(record, child.stderr);
+      const sleeps = JSON.parse(record[0]).sleeps;
+      // The scratch root is published before any wait, so cleanup can find it.
+      assert.match(readFileSync(join(temp, 'env'), 'utf8'), /^HOST_UNIT_ROOT=/);
+      return { status: child.status, sleeps, stdout: child.stdout };
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  const settled = [1, 1, 1];
+  const ready = run([settled]);
+  assert.equal(ready.status, 0);
+  assert.deepEqual(ready.sleeps, []);
+  const late = run([[15.5, 32.8, 17.8], [19, 25, 18], settled]);
+  assert.equal(late.status, 0);
+  assert.deepEqual(late.sleeps, [15, 15]);
+  assert.match(late.stdout, /"phase": "initial-settle", "waited_seconds": 30/);
+  const never = run([[98, 40, 25]]);
+  assert.notEqual(never.status, 0);
+  assert.equal(never.sleeps.length, 32);
+  assert.ok(never.sleeps.reduce((a, b) => a + b, 0) <= 480);
+  // null stands for NaN, which JSON cannot carry.
+  assert.notEqual(run([[null, 1, 1]]).status, 0);
+  assert.notEqual(run([settled], 14 * 1024 ** 3).status, 0);
+});
+
+test('host result checks accept real clean Node and libtest summaries and refuse skip or todo', () => {
+  const source = job('macos').match(
+    /python3 - "\$HOST_UNIT_PHASE" "\$\{codes\[0\]\}" "\$\{codes\[1\]\}" <<'PYTHON'\n([\s\S]*?)\n {10}PYTHON/,
+  );
+  assert.ok(source, 'Missing actual host result check');
+  const script = source[1]
+    .split('\n')
+    .map((line) => line.slice(10))
+    .join('\n');
+  const names = (phase) =>
+    JSON.parse(
+      script
+        .match(
+          new RegExp(`name == "${phase}":\\n\\s+expected = (\\[[^\\]]*\\])`),
+        )[1]
+        .replaceAll("'", '"'),
+    );
+  const check = (phase, log) => {
+    const root = mkdtempSync(join(tmpdir(), 'host-result-'));
+    try {
+      writeFileSync(join(root, 'receipt.json'), '{"boundaries": []}');
+      writeFileSync(join(root, `${phase}.log`), log);
+      const child = spawnSync('python3', ['-c', script, phase, '0', '0'], {
+        env: {
+          PATH: process.env.PATH,
+          PYTHONDONTWRITEBYTECODE: '1',
+          HOST_UNIT_ROOT: root,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      assert.equal(child.error, undefined);
+      return child.status;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  // Shape of a real `node --test --test-reporter=tap` run in this repository's CI.
+  const tap = (directive = {}, summary = {}) => {
+    const counts = {
+      tests: 11,
+      suites: 0,
+      pass: 11,
+      fail: 0,
+      cancelled: 0,
+      skipped: 0,
+      todo: 0,
+      ...summary,
+    };
+    return [
+      'TAP version 13',
+      ...names('policy-tests').flatMap((name, index) => [
+        `# Subtest: ${name}`,
+        `ok ${index + 1} - ${name}${directive[index] ?? ''}`,
+        '  ---',
+        '  duration_ms: 1.25',
+        "  type: 'test'",
+        '  ...',
+      ]),
+      '1..11',
+      ...Object.entries(counts).map(([key, value]) => `# ${key} ${value}`),
+      '# duration_ms 149.946028',
+      '',
+    ].join('\n');
+  };
+  assert.equal(check('policy-tests', tap()), 0);
+  assert.notEqual(
+    check('policy-tests', tap({ 3: ' # SKIP' }, { pass: 10, skipped: 1 })),
+    0,
+  );
+  assert.notEqual(
+    check('policy-tests', tap({ 3: ' # TODO' }, { pass: 10, todo: 1 })),
+    0,
+  );
+  // Each refusal holds on its own even when the other counts look clean.
+  assert.notEqual(check('policy-tests', tap({ 3: ' # SKIP' })), 0);
+  assert.notEqual(check('policy-tests', tap({ 3: ' # todo' })), 0);
+  assert.notEqual(check('policy-tests', tap({}, { skipped: 1 })), 0);
+  assert.notEqual(check('policy-tests', tap({}, { todo: 1 })), 0);
+  assert.notEqual(check('policy-tests', tap({}, { cancelled: 1 })), 0);
+  assert.notEqual(check('policy-tests', tap().replace('# todo 0\n', '')), 0);
+  assert.notEqual(check('policy-tests', tap({}, { pass: 10 })), 0);
+  // Shape of a real filtered `cargo test --lib` run in this repository's CI.
+  const libtest = (result = 'ok', summary = '26 passed; 0 failed; 0 ignored') =>
+    [
+      '   Compiling talkqte v0.1.0 (/Users/runner/work/talkqte/talkqte/src-tauri)',
+      '    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 02s',
+      '     Running unittests src/lib.rs (target/debug/deps/talkqte_lib-0123456789abcdef)',
+      '',
+      'running 26 tests',
+      ...names('host-tests').map((name) => `test ${name} ... ${result}`),
+      '',
+      `test result: ok. ${summary}; 0 measured; 1526 filtered out; finished in 0.52s`,
+      '',
+    ].join('\n');
+  assert.equal(check('host-tests', libtest()), 0);
+  assert.notEqual(check('host-tests', libtest('ignored')), 0);
+  assert.notEqual(
+    check('host-tests', libtest('ok', '25 passed; 0 failed; 1 ignored')),
+    0,
+  );
+});
+
+test('host commands keep Node compile cache out of fixture scratch and cleanup still refuses leftovers', () => {
+  const macos = job('macos');
+  const command = macos
+    .split('        run: &host-unit-command |\n')[1]
+    .split('\n      - name:')[0];
+  const exportLine = '          export NODE_DISABLE_COMPILE_CACHE=1\n';
+  assert.ok(command.startsWith(`          set -euo pipefail\n`));
+  assert.ok(command.includes(exportLine));
+  assert.ok(command.indexOf(exportLine) < command.indexOf('run_selected() {'));
+  // Vite calls module.enableCompileCache(), which writes to os.tmpdir(); in
+  // dispatch 47503435568 that left node-compile-cache/ (1,157,868 bytes) in
+  // the fixture TMPDIR. Prove the exported variable stops that write.
+  const nodeRun = (extraEnv) => {
+    const root = mkdtempSync(join(tmpdir(), 'host-compile-cache-'));
+    try {
+      const fixtures = join(root, 'fixtures');
+      mkdirSync(fixtures, { mode: 0o700 });
+      writeFileSync(join(root, 'mod.cjs'), 'module.exports = 1;\n');
+      const child = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          "require('node:module').enableCompileCache?.(); require(process.argv[1]);",
+          join(root, 'mod.cjs'),
+        ],
+        {
+          env: { PATH: process.env.PATH, TMPDIR: fixtures, ...extraEnv },
+          encoding: 'utf8',
+          timeout: 5000,
+        },
+      );
+      assert.equal(child.status, 0, child.stderr);
+      return spawnSync('find', [fixtures, '-mindepth', '1'], {
+        encoding: 'utf8',
+      }).stdout.trim();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  assert.match(nodeRun({}), /node-compile-cache/);
+  assert.equal(nodeRun({ NODE_DISABLE_COMPILE_CACHE: '1' }), '');
+
+  // The actual cleanup step still fails closed on that leftover shape.
+  const step = macos.split(
+    '      - name: Close only owned host unit fixture scratch and report status\n',
+  )[1];
+  const script = firstPython(step);
+  const harness = `
+import collections, os, shutil, subprocess, sys
+os.getloadavg = lambda: (1.0, 1.0, 1.0)
+usage = collections.namedtuple("usage", "total used free")
+shutil.disk_usage = lambda path: usage(0, 0, 50 * 1024**3)
+subprocess.check_output = lambda args, text: ""
+exec(compile(sys.argv[1], "step", "exec"), {"__name__": "__main__"})
+`;
+  const cleanup = (leftover) => {
+    const temp = mkdtempSync(join(tmpdir(), 'host-cleanup-'));
+    try {
+      const root = join(temp, 'host-unit-test');
+      mkdirSync(join(root, 'fixtures'), { recursive: true, mode: 0o700 });
+      const phases = ['policy-source', 'policy-tests', 'frontend-assets'];
+      writeFileSync(
+        join(root, 'receipt.json'),
+        JSON.stringify({
+          boundaries: phases.map((phase) => ({ phase: `before-${phase}` })),
+          commands: phases.map((phase) => ({
+            phase,
+            primary_exit: 0,
+            capture_exit: 0,
+            oracle: 'accepted',
+          })),
+        }),
+      );
+      if (leftover) {
+        const cache = join(root, 'fixtures', leftover);
+        mkdirSync(cache, { recursive: true });
+        writeFileSync(join(cache, '5f0b1b85'), Buffer.alloc(2604));
+      }
+      const child = spawnSync('python3', ['-c', harness, script], {
+        env: {
+          PATH: process.env.PATH,
+          PYTHONDONTWRITEBYTECODE: '1',
+          HOST_UNIT_ROOT: root,
+          RUNNER_TEMP: temp,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      assert.equal(child.error, undefined);
+      return child;
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  const clean = cleanup(null);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, /"fixture_remaining_bytes": 0,/);
+  const left = cleanup('node-compile-cache/v22.23.2-arm64-2b4477fa-501');
+  assert.notEqual(left.status, 0);
+  assert.match(left.stdout, /"fixture_remaining_bytes": 2604,/);
+  assert.match(left.stderr, /Fixture\/source cleanup refused/);
 });

@@ -2315,6 +2315,404 @@ fn unkept_recordings_are_deleted_and_delete_all_takes_every_one() {
     assert!(matches!(lab.new_recording_dir(), Err(Error::Off)));
 }
 
+fn cue_history(id: u8, offset: u64) -> crate::cue_outcome_history::History {
+    use crate::cue_outcome_history::{Finality, History, Part, Processor};
+    History::single(Part {
+        part_id: format!("{id:032x}"),
+        snapshot_revision: 0,
+        offset_ms: offset,
+        observed_for_ms: 10,
+        state: Finality::InProgress,
+        processor_kind: Processor::OpenaiApi,
+        outcomes: crate::engine::CueOutcomes {
+            registered: true,
+            dispatched: 1,
+            pending: 1,
+            ..Default::default()
+        },
+    })
+}
+
+#[test]
+fn cue_evidence_roundtrips_repeated_save_recovery_and_kept_edits_without_summing() {
+    use crate::cue_outcome_history::Finality;
+    let folder = Folder::new("cue-evidence-roundtrip");
+    let store = folder.store();
+    let mut copy = content(1_000, "The fictional orchard review.");
+    copy.cue_outcome_history = Some(cue_history(1, 0));
+    let kept = store.keep("Orchard review", copy.clone()).unwrap();
+    for (id, offset) in [(2, 20), (3, 40)] {
+        copy.cue_outcome_history = Some(
+            copy.cue_outcome_history
+                .as_ref()
+                .unwrap()
+                .overlay(&cue_history(id, offset), copy.duration_ms),
+        );
+        store.update(&kept.id, copy.clone()).unwrap();
+        store.update(&kept.id, copy.clone()).unwrap();
+    }
+    let expected = copy.cue_outcome_history.clone().unwrap();
+    assert_eq!(expected.parts.len(), 3);
+    let opened = store.open_meeting(&kept.id).unwrap();
+    store
+        .edit_meeting_notes(
+            &kept.id,
+            opened.revision,
+            Some("Fictional kept edit.".into()),
+        )
+        .unwrap();
+    store.rename(&kept.id, "Orchard follow-up").unwrap();
+    store.set_archived(&kept.id, true).unwrap();
+    assert_eq!(
+        store
+            .open_meeting(&kept.id)
+            .unwrap()
+            .content
+            .cue_outcome_history,
+        Some(expected.clone())
+    );
+    let recovery = Recovery {
+        title: Some("Orchard follow-up".into()),
+        kept_id: Some(kept.id.clone()),
+        content: copy.clone(),
+        recording: None,
+    };
+    store.write_recovery(&recovery).unwrap();
+    let recovered = store.read_recovery().unwrap();
+    let rows = recovered
+        .content
+        .cue_outcome_history
+        .as_ref()
+        .unwrap()
+        .parts
+        .clone();
+    assert!(rows
+        .iter()
+        .all(|p| p.state == Finality::Incomplete && p.outcomes.pending == 1));
+    assert_eq!(
+        rows.iter().map(|p| &p.outcomes).collect::<Vec<_>>(),
+        expected
+            .parts
+            .iter()
+            .map(|p| &p.outcomes)
+            .collect::<Vec<_>>()
+    );
+    store.write_recovery(&recovered).unwrap();
+    assert_eq!(store.read_recovery(), Some(recovered.clone()));
+    store.update(&kept.id, recovered.content).unwrap();
+    assert_eq!(
+        store
+            .open_meeting(&kept.id)
+            .unwrap()
+            .content
+            .meeting_notes_edit
+            .as_deref(),
+        Some("Fictional kept edit.")
+    );
+    assert_eq!(
+        store
+            .open_meeting(&kept.id)
+            .unwrap()
+            .content
+            .cue_outcome_history
+            .unwrap()
+            .parts,
+        rows
+    );
+    assert!(
+        !serde_json::to_string(&store.list(None))
+            .unwrap()
+            .contains("cueOutcome"),
+        "index/list summaries unchanged"
+    );
+    assert!(!store
+        .open_meeting(&kept.id)
+        .unwrap()
+        .markdown()
+        .contains("cueOutcome"));
+}
+
+#[test]
+fn cue_evidence_preserves_known_rows_on_absent_malformed_conflicting_and_wrong_scope_updates() {
+    use crate::cue_outcome_history::{History, Issue};
+    let folder = Folder::new("cue-evidence-preservation");
+    let store = folder.store();
+    let mut copy = content(1, "Fictional greenhouse review.");
+    let expected = cue_history(1, 0);
+    copy.cue_outcome_history = Some(expected.clone());
+    let kept = store.keep("Greenhouse review", copy.clone()).unwrap();
+    for incoming in [
+        None,
+        Some(serde_json::from_str::<History>(r#"{"version":1,"parts":"bad"}"#).unwrap()),
+    ] {
+        copy.cue_outcome_history = incoming;
+        store.update(&kept.id, copy.clone()).unwrap();
+        assert_eq!(
+            store
+                .open_meeting(&kept.id)
+                .unwrap()
+                .content
+                .cue_outcome_history
+                .unwrap()
+                .parts,
+            expected.parts
+        );
+    }
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Invalid));
+    let mut conflicting = expected.clone();
+    conflicting.parts[0].outcomes.pending = 0;
+    conflicting.parts[0].outcomes.errors = 1;
+    copy.cue_outcome_history = Some(conflicting);
+    store.update(&kept.id, copy.clone()).unwrap();
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Conflict));
+    copy.cue_outcome_history = Some(expected.clone());
+    store.update(&kept.id, copy.clone()).unwrap();
+    assert_eq!(store.cue_outcome_history_issue(), None);
+    copy.started_at_ms += 1;
+    store.update(&kept.id, copy.clone()).unwrap();
+    assert_eq!(
+        store.open_meeting(&kept.id).unwrap().content.started_at_ms,
+        copy.started_at_ms
+    );
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Scope));
+    copy.cue_outcome_history = Some(expected);
+    store.update(&kept.id, copy).unwrap();
+    assert_eq!(store.cue_outcome_history_issue(), None);
+}
+
+#[test]
+fn cue_issue_is_last_completed_store_write_shared_with_recovery_not_a_selected_meeting() {
+    use crate::cue_outcome_history::{History, Issue};
+    let folder = Folder::new("cue-issue-write-scope");
+    let store = folder.store();
+    assert_eq!(store.cue_outcome_history_issue(), None);
+    let mut copy = content(1, "Fictional blueprints.");
+    copy.cue_outcome_history = Some(History::unavailable(Issue::Limit));
+    let kept = store.keep("Blueprint review", copy.clone()).unwrap();
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Limit));
+    let legacy = store
+        .keep("Legacy notebook", content(2, "Fictional legacy page."))
+        .unwrap();
+    store.open_meeting(&legacy.id).unwrap();
+    assert_eq!(
+        store.cue_outcome_history_issue(),
+        Some(Issue::Limit),
+        "absent evidence and reads cannot clear an issue"
+    );
+    copy.cue_outcome_history = Some(cue_history(1, 0));
+    let saved_before = fs::read(Store::meeting_path(&folder.root(), &kept.id)).unwrap();
+    store.fail_next_summary_commit_for_test(&kept.id);
+    assert_eq!(store.update(&kept.id, copy.clone()), Err(Error::Write));
+    assert_eq!(
+        fs::read(Store::meeting_path(&folder.root(), &kept.id)).unwrap(),
+        saved_before
+    );
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Limit));
+    let recovery = Recovery {
+        title: None,
+        kept_id: None,
+        content: copy.clone(),
+        recording: None,
+    };
+    let mut previous = recovery.clone();
+    previous.content.cue_outcome_history = Some(History::unavailable(Issue::Limit));
+    store.write_recovery(&previous).unwrap();
+    let recovery_before = fs::read(folder.root().join(RECOVERY)).unwrap();
+    FAIL_COMMIT.with(|slot| *slot.borrow_mut() = Some(folder.root().join(RECOVERY)));
+    assert_eq!(store.write_recovery(&recovery), Err(Error::Write));
+    assert_eq!(
+        fs::read(folder.root().join(RECOVERY)).unwrap(),
+        recovery_before
+    );
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Limit));
+    assert_eq!(
+        store
+            .write_recovery(&recovery)
+            .unwrap()
+            .diagnostic_unavailable,
+        None
+    );
+    assert_eq!(
+        store.cue_outcome_history_issue(),
+        None,
+        "recovery uses the same Store outcome"
+    );
+    let fresh = folder.store();
+    assert_eq!(
+        fresh.cue_outcome_history_issue(),
+        None,
+        "process-local, not reconstructed from selected files"
+    );
+}
+
+#[test]
+fn oversized_cue_auxiliary_is_omitted_without_changing_primary_limits_or_content() {
+    use crate::cue_outcome_history::Issue;
+    let folder = Folder::new("cue-size-pressure");
+    let store = folder.store();
+    let mut copy = content(1, "Fictional agenda.");
+    // Build a primary-valid meeting near the existing 16 MiB bound, then
+    // use only optional diagnostic bytes to cross it.
+    copy.transcript = vec![
+        Line {
+            at_ms: 1,
+            end_ms: None,
+            label: None,
+            echo: false,
+            speaker_id: None,
+            text: "x".repeat(MAX_LINE_CHARS)
+        };
+        2_050
+    ];
+    let mut meeting = Meeting {
+        id: "00000000000000000000000000000001".into(),
+        title: "Fictional archive".into(),
+        revision: 1,
+        folder: None,
+        archived: false,
+        content: copy,
+    };
+    let base = render(&MeetingFileOut {
+        version: VERSION,
+        meeting: &meeting,
+    })
+    .len();
+    let mut current = base;
+    while current + 200 < MAX_MEETING_BYTES as usize {
+        let text_len = (MAX_MEETING_BYTES as usize - current - 200).min(MAX_LINE_CHARS);
+        meeting.content.transcript.push(Line {
+            at_ms: 1,
+            end_ms: None,
+            label: None,
+            echo: false,
+            speaker_id: None,
+            text: "x".repeat(text_len),
+        });
+        current = render(&MeetingFileOut {
+            version: VERSION,
+            meeting: &meeting,
+        })
+        .len();
+    }
+    assert!(base < MAX_MEETING_BYTES as usize);
+    assert!(meeting.content.valid());
+    let primary = meeting.content.clone();
+    meeting.content.cue_outcome_history = Some(cue_history(1, 0));
+    let (_, outcome) = Store::render_meeting(&mut meeting).unwrap();
+    assert_eq!(outcome.diagnostic_unavailable, Some(Issue::Size));
+    assert_eq!(meeting.content, primary, "no transcript/notes displaced");
+    let kept = store.keep("Fictional archive", meeting.content).unwrap();
+    assert_eq!(store.open_meeting(&kept.id).unwrap().content, primary);
+}
+
+#[test]
+fn malformed_optional_file_data_keeps_primary_readable_and_never_reemits_raw_fields() {
+    use crate::cue_outcome_history::Issue;
+    let folder = Folder::new("cue-corrupt-auxiliary");
+    let store = folder.store();
+    let original = content(1, "Fictional copper gate.");
+    let kept = store.keep("Gate review", original.clone()).unwrap();
+    let path = Store::meeting_path(&folder.root(), &kept.id);
+    let mut file: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    file["cueOutcomeHistory"] =
+        serde_json::json!({"version":1,"parts":[],"rawResponse":"FICTIONAL_PRIVATE_SENTINEL"});
+    fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    let opened = store.open_meeting(&kept.id).unwrap();
+    assert_eq!(opened.content.transcript, original.transcript);
+    assert_eq!(opened.content.notes, original.notes);
+    assert_eq!(
+        opened
+            .content
+            .cue_outcome_history
+            .as_ref()
+            .unwrap()
+            .unavailable,
+        Some(Issue::Invalid)
+    );
+    assert!(!serde_json::to_string(&opened).unwrap().contains("SENTINEL"));
+    store.rename(&kept.id, "Gate follow-up").unwrap();
+    assert!(!String::from_utf8(fs::read(path).unwrap())
+        .unwrap()
+        .contains("SENTINEL"));
+    assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Invalid));
+}
+
+#[test]
+fn folder_batches_retain_last_diagnostic_bearing_outcome_only_after_publication() {
+    use crate::cue_outcome_history::{History, Issue};
+    for rename in [true, false] {
+        for reports_issue in [true, false] {
+            for publication_fails in [true, false] {
+                let folder = Folder::new("cue-folder-batch");
+                let store = folder.store();
+                store.create_folder("Orchard").unwrap();
+                // keep inserts at the front: bearing evidence is written first,
+                // followed by legacy content that must not replace its outcome.
+                let legacy = store
+                    .keep("Legacy page", content(1, "Fictional legacy page."))
+                    .unwrap();
+                let mut bearing = content(2, "Fictional orchard review.");
+                bearing.cue_outcome_history = Some(if reports_issue {
+                    History::unavailable(Issue::Limit)
+                } else {
+                    cue_history(1, 0)
+                });
+                let bearing = store.keep("Orchard review", bearing).unwrap();
+                store.set_folder(&bearing.id, Some("Orchard")).unwrap();
+                store.set_folder(&legacy.id, Some("Orchard")).unwrap();
+                assert_eq!(
+                    store
+                        .list(None)
+                        .meetings
+                        .iter()
+                        .filter(|m| m.folder.as_deref() == Some("Orchard"))
+                        .map(|m| m.id.clone())
+                        .collect::<Vec<_>>(),
+                    vec![bearing.id.clone(), legacy.id.clone()]
+                );
+                // Establish the opposite prior outcome with an unrelated write.
+                let prior = (!reports_issue).then_some(Issue::Invalid);
+                let mut seed = content(3, "Fictional separate notebook.");
+                seed.cue_outcome_history =
+                    Some(prior.map_or_else(|| cue_history(9, 0), History::unavailable));
+                store.keep("Separate notebook", seed).unwrap();
+                assert_eq!(store.cue_outcome_history_issue(), prior);
+                let index_before = fs::read(folder.root().join(INDEX)).unwrap();
+                if publication_fails {
+                    store.fail_next_index_commit_for_test();
+                }
+                let result = if rename {
+                    store.rename_folder("Orchard", "Orchard renamed")
+                } else {
+                    store.delete_folder("Orchard")
+                };
+                if publication_fails {
+                    assert_eq!(result, Err(Error::Write));
+                    assert_eq!(
+                        store.cue_outcome_history_issue(),
+                        prior,
+                        "failed publication cannot publish a diagnostic outcome"
+                    );
+                    assert_eq!(fs::read(folder.root().join(INDEX)).unwrap(), index_before);
+                } else {
+                    result.unwrap();
+                    assert_eq!(
+                        store.cue_outcome_history_issue(),
+                        reports_issue.then_some(Issue::Limit),
+                        "legacy tail cannot hide an issue or prevent clearing it"
+                    );
+                }
+                assert!(store
+                    .open_meeting(&legacy.id)
+                    .unwrap()
+                    .content
+                    .cue_outcome_history
+                    .is_none());
+            }
+        }
+    }
+}
+
 #[test]
 fn local_turn_timing_survives_save_update_and_recovery_without_changing_export() {
     let folder = Folder::new("turn-timing");
