@@ -767,13 +767,18 @@
   font-weight: 400;
 }
 /* Active transcript turn during local audio playback: neutral vellum tint
-   and uniform 1px border all round. */
+   and uniform 1px border all round. The tint reaches out into the gutter
+   (negative inline margin, padding less the border) so the turn's words stay
+   where they were: as Play moves from turn to turn nothing below shifts. */
 .transcript-segment.is-playing {
-  margin: var(--space-8) 0;
-  padding: var(--space-12) var(--space-16);
+  margin: 0 calc(-1 * var(--space-12));
+  padding: calc(var(--space-8) - 1px) calc(var(--space-12) - 1px);
   background: var(--cue-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
+}
+.transcript-segment.is-playing:first-child {
+  padding-top: calc(var(--space-4) - 1px);
 }
 .transcript-segment.is-playing .transcript-turn-body .transcript-paragraph {
   background: var(--paper);
@@ -797,4 +802,13 @@
 }
 .transcript-play-time.is-playing {
   font-weight: 600;
+}
+/* Renaming a saved meeting's speaker: the form takes its own row, so the
+   turn's time keeps one place (on the next line, at the start) instead of
+   jumping to the far end of a wide row. */
+#saved-meeting-transcript
+  .transcript-segment-head
+  > .transcript-speaker-rename {
+  flex-basis: 100%;
+  margin-bottom: var(--space-4);
 }
