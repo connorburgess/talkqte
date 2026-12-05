@@ -11,6 +11,7 @@ import {
   type PickedNotes,
   type Snapshot,
 } from '../../src/lib/types';
+import { previewMergeSpeakers } from '../../src/lib/speakerMerges';
 import fictionalTone from './audio/fictional-tone.aac?url';
 import type {
   AfterSessionKeep,
@@ -48,6 +49,8 @@ export const commands = [
   'open_kept_meeting',
   'rename_kept_meeting',
   'rename_kept_meeting_speaker',
+  'merge_kept_meeting_speaker',
+  'unmerge_kept_meeting_speaker',
   'edit_kept_meeting_notes',
   'saved_notes_plan',
   'write_saved_notes',
@@ -1009,6 +1012,40 @@ export function command(
       }
       meeting.speakerNames =
         Object.keys(nextNames).length > 0 ? nextNames : undefined;
+      meeting.revision += 1;
+      pendingExport = null;
+      return structuredClone(meeting);
+    }
+    case 'merge_kept_meeting_speaker':
+    case 'unmerge_kept_meeting_speaker': {
+      const { id, speakerId, intoSpeakerId } = args as {
+        id: string;
+        speakerId: number;
+        intoSpeakerId?: number;
+      };
+      const meeting = meetings.find((item) => item.id === id);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      const heard = (speaker: number) =>
+        meeting.transcript.some((line) => line.speakerId === speaker);
+      let next: Record<number, number>;
+      try {
+        if (name === 'merge_kept_meeting_speaker') {
+          if (!heard(speakerId) || !heard(intoSpeakerId!)) throw new Error();
+          next = previewMergeSpeakers(
+            meeting.speakerMerges,
+            speakerId,
+            intoSpeakerId!,
+          );
+        } else {
+          if (meeting.speakerMerges?.[speakerId] === undefined)
+            throw new Error();
+          next = { ...meeting.speakerMerges };
+          delete next[speakerId];
+        }
+      } catch {
+        throw 'Those speakers can no longer be joined or split. Reopen the meeting and try again.';
+      }
+      meeting.speakerMerges = Object.keys(next).length > 0 ? next : undefined;
       meeting.revision += 1;
       pendingExport = null;
       return structuredClone(meeting);

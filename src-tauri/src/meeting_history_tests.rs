@@ -51,6 +51,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
             text: line.into(),
         }],
         speaker_names: BTreeMap::new(),
+        speaker_merges: BTreeMap::new(),
         notes: "Bring the fictional ladder.".into(),
         focus: Vec::new(),
         cues: vec![Cue {

@@ -42,6 +42,7 @@ impl Seed {
             transcribed_by: None,
             transcript: vec![],
             speaker_names: BTreeMap::new(),
+            speaker_merges: BTreeMap::new(),
             notes: "Fictional orchard reader fixture.".into(),
             focus: vec![],
             cues: vec![],

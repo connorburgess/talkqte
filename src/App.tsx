@@ -57,6 +57,11 @@ import { MeetingHistory } from './components/MeetingHistory';
 import { SpeakerChip } from './components/SpeakerChip';
 import { speakerQuickLabels } from './lib/speakerQuickLabels';
 import {
+  mergedSpeaker,
+  speakerLabel,
+  speakerMergeOptions,
+} from './lib/speakerMerges';
+import {
   SpeakerNameSuggestion,
   useSpeakerNameSuggestions,
 } from './components/SpeakerNameSuggestion';
@@ -4218,6 +4223,11 @@ function Notebook() {
                       const visibleLines = showEchoes
                         ? allLines
                         : allLines.filter(({ echo }) => !echo || echo.kept);
+                      const heardSpeakers = allLines.flatMap(({ segment }) =>
+                        segment.speakerId !== undefined
+                          ? [segment.speakerId]
+                          : [],
+                      );
                       const groupedTurns = groupTranscriptTurns(
                         visibleLines.map(
                           ({
@@ -4230,8 +4240,23 @@ function Notebook() {
                             id: segment.id,
                             atMs: segment.atMs,
                             text: segment.text,
-                            speaker: segment.speaker,
-                            speakerId: segment.speakerId,
+                            speaker:
+                              segment.speakerId !== undefined &&
+                              state.speakerMerges?.[segment.speakerId] !==
+                                undefined
+                                ? speakerLabel(
+                                    segment.speakerId,
+                                    state.speakerNames,
+                                    state.speakerMerges,
+                                  )
+                                : segment.speaker,
+                            speakerId:
+                              segment.speakerId !== undefined
+                                ? mergedSpeaker(
+                                    segment.speakerId,
+                                    state.speakerMerges,
+                                  )
+                                : undefined,
                             isEcho: !!(echo && !echo.kept),
                             partial: segment.partial,
                             segment,
@@ -4319,6 +4344,15 @@ function Notebook() {
                                   ? (state.speakerNames?.[turn.speakerId] ??
                                     turn.speaker)
                                   : turn.speaker;
+                              const mergeOptions =
+                                turn.speakerId !== undefined
+                                  ? speakerMergeOptions(
+                                      turn.speakerId,
+                                      heardSpeakers,
+                                      state.speakerNames,
+                                      state.speakerMerges,
+                                    )
+                                  : null;
                               return (
                                 <article
                                   className="transcript-segment"
@@ -4355,6 +4389,32 @@ function Notebook() {
                                               session: state.session,
                                               speakerId,
                                               name,
+                                            },
+                                          );
+                                          setEditingSpeaker(null);
+                                        }}
+                                        mergeTargets={mergeOptions?.targets}
+                                        joinedSpeakers={mergeOptions?.joined}
+                                        onMerge={async (
+                                          speakerId,
+                                          intoSpeakerId,
+                                        ) => {
+                                          await bridge.command(
+                                            'merge_speaker',
+                                            {
+                                              session: state.session,
+                                              speakerId,
+                                              intoSpeakerId,
+                                            },
+                                          );
+                                          setEditingSpeaker(null);
+                                        }}
+                                        onSplit={async (speakerId) => {
+                                          await bridge.command(
+                                            'unmerge_speaker',
+                                            {
+                                              session: state.session,
+                                              speakerId,
                                             },
                                           );
                                           setEditingSpeaker(null);

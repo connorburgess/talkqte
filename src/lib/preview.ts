@@ -1,6 +1,7 @@
 // Browser-only visual development adapter. This is not the desktop session
 // engine: it holds notes, settings and selected prior notes, and never runs a
 // session, opens a microphone or raises a cue.
+import { previewMergeSpeakers } from './speakerMerges';
 import type {
   Commands,
   ContextItem,
@@ -134,6 +135,32 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
           ? { ...segment, speaker: resolved }
           : segment,
       );
+      break;
+    }
+    case 'merge_speaker': {
+      const { session, speakerId, intoSpeakerId } =
+        args as Commands['merge_speaker'];
+      if (session !== state.session)
+        throw new Error(
+          'This meeting has changed. Open its transcript and try again.',
+        );
+      state.speakerMerges = previewMergeSpeakers(
+        state.speakerMerges,
+        speakerId,
+        intoSpeakerId,
+      );
+      break;
+    }
+    case 'unmerge_speaker': {
+      const { session, speakerId } = args as Commands['unmerge_speaker'];
+      if (
+        session !== state.session ||
+        state.speakerMerges?.[speakerId] === undefined
+      )
+        throw new Error('Those speakers can no longer be joined or split.');
+      const next = { ...state.speakerMerges };
+      delete next[speakerId];
+      state.speakerMerges = Object.keys(next).length ? next : undefined;
       break;
     }
     case 'respond_to_cue':
