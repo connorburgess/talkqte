@@ -51,16 +51,18 @@ fn reconnect_timing_child() {
     let first = Script::default();
     let pending = Script::default();
     let last = Script::default();
-    let extras: Vec<Script> = (2..super::MAX_RECONNECTS)
-        .map(|_| Script::default())
-        .collect();
+    // Ten replacements in all, as many as the lab launcher accepts, then one
+    // more the native side opens because it has no fixed limit.
+    let extras: Vec<Script> = (2..10).map(|_| Script::default()).collect();
+    let beyond = Script::default();
     let (feed, _) = feed(&first, Arc::new(Mutex::new(true)));
     let lost = Arc::new(Mutex::new(Vec::new()));
     let notify = lost.clone();
-    let mut streams = Vec::with_capacity(super::MAX_RECONNECTS as usize);
+    let mut streams = Vec::with_capacity(11);
     streams.push(pending.clone());
     streams.push(last.clone());
     streams.extend(extras.iter().cloned());
+    streams.push(beyond.clone());
     let opens = Arc::new(Mutex::new(0usize));
     let count = opens.clone();
     let mut feed = Some(
@@ -83,6 +85,16 @@ fn reconnect_timing_child() {
         .query()
         .to_owned();
     let mut stage = 0usize;
+    // Consecutive failures wait before the next attempt, at most
+    // RECONNECT_BACKOFF_MAX_MS on the session clock: silence that long
+    // lets the next one open.
+    let mut clock = 200u64;
+    let mut advance = |feed: &mut CloudFeed| {
+        let step = super::RECONNECT_BACKOFF_MAX_MS;
+        let result = feed.push(clock, clock + step, &vec![0.0; step as usize * 16]);
+        clock += step;
+        result
+    };
     for line in std::io::stdin().lock().lines() {
         let command = line.unwrap();
         let mut result = Ok(());
@@ -110,6 +122,9 @@ fn reconnect_timing_child() {
                     .unwrap()
                     .push(SttEvent::Failed(SttFailure::Network));
                 result = feed.as_mut().unwrap().poll();
+                if result.is_ok() {
+                    result = advance(feed.as_mut().unwrap());
+                }
             }
             "last-connected" => {
                 last.events.lock().unwrap().push(SttEvent::Connected {
@@ -123,6 +138,9 @@ fn reconnect_timing_child() {
                     .unwrap()
                     .push(SttEvent::Failed(SttFailure::Network));
                 result = feed.as_mut().unwrap().poll();
+                if result.is_ok() {
+                    result = advance(feed.as_mut().unwrap());
+                }
                 if result.is_ok() {
                     let last_idx = extras.len().saturating_sub(1);
                     for (idx, script) in extras.iter().enumerate() {
@@ -139,6 +157,9 @@ fn reconnect_timing_child() {
                             .unwrap()
                             .push(SttEvent::Failed(SttFailure::Network));
                         result = feed.as_mut().unwrap().poll();
+                        if result.is_ok() {
+                            result = advance(feed.as_mut().unwrap());
+                        }
                         if result.is_err() {
                             break;
                         }
@@ -154,6 +175,9 @@ fn reconnect_timing_child() {
                     .unwrap()
                     .push(SttEvent::Failed(SttFailure::Network));
                 result = feed.as_mut().unwrap().poll();
+                if result.is_ok() {
+                    result = advance(feed.as_mut().unwrap());
+                }
             }
             "stop-pending" => {
                 record(Event::DevStop {
