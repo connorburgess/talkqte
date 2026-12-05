@@ -115,11 +115,19 @@ test('the dock shows a recording dot and label only while it records', async ({
   await page.setViewportSize({ width: 320, height: 76 });
   await openNative(page, '/?window=cue&live');
   await page.evaluate(() => window.liveTest.start());
+  await page.evaluate(() =>
+    window.microphoneTest.send({ status: 'listening', activity: 'active' }),
+  );
   const dot = page.getByRole('img', { name: 'Recording audio on this Mac' });
   await expect(dot).toHaveCount(0);
   await page.evaluate(() => window.liveTest.publish({ recordingAudio: true }));
   await expect(dot).toBeVisible();
   await expect(page.locator('.companion-recording-label')).toHaveText('Rec');
+  // A cue-state word takes the room of "Rec"; the dot stays.
+  await page.evaluate(() => window.liveTest.publish({ cuesPaused: true }));
+  await expect(page.locator('.companion-recording-label')).toHaveCount(0);
+  await expect(dot).toBeVisible();
+  await page.evaluate(() => window.liveTest.publish({ cuesPaused: false }));
   await page.evaluate(() => window.liveTest.publish({ recordingAudio: false }));
   await expect(dot).toHaveCount(0);
 });
