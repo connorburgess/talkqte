@@ -197,9 +197,78 @@ pub type Opener = Box<dyn FnOnce() -> Result<Box<dyn StreamingTranscriber>, SttF
 /// `CloudFeed::reconnect_with`.
 pub type Reopener = Box<dyn FnMut() -> Result<Box<dyn StreamingTranscriber>, SttFailure> + Send>;
 
-/// Reconnects allowed per stream of a session. Keeps a failing network from
-/// opening streams without end while tolerating transient drops in 1-3 hour calls.
-pub const MAX_RECONNECTS: u32 = 10;
+/// There is no fixed number of reconnects: a long call on a flaky network
+/// keeps transcribing while the session runs. Instead, consecutive failed
+/// connections wait longer before the next attempt: the first replacement
+/// opens at once, the next after [`RECONNECT_BACKOFF_BASE_MS`], doubling up
+/// to [`RECONNECT_BACKOFF_MAX_MS`] between attempts. Waits are measured on
+/// the session clock of the captured audio.
+pub const RECONNECT_BACKOFF_BASE_MS: u64 = 1_000;
+/// The longest wait between two connection attempts.
+pub const RECONNECT_BACKOFF_MAX_MS: u64 = 30_000;
+/// A replacement that has stayed connected this long (or has returned a
+/// line) counts as working: the next failure starts the waits over.
+pub const RECONNECT_STABLE_MS: u64 = 60_000;
+
+/// Most audio, per capture source, kept for resending after a failed
+/// stream: what the failed stream had not yet returned as a line, and what
+/// was captured while no stream was open. Two minutes of 16 kHz `f32` mono
+/// is 7.3 MiB. Older audio beyond it is dropped and reported.
+pub const REPLAY_MAX_MS: u64 = 120_000;
+const REPLAY_MAX_SAMPLES: usize = REPLAY_MAX_MS as usize * SAMPLE_RATE / 1_000;
+
+/// The wait before connection attempt `attempt` (1 for the first after a
+/// working stream failed).
+pub fn reconnect_backoff_ms(attempt: u32) -> u64 {
+    match attempt {
+        0 | 1 => 0,
+        n => RECONNECT_BACKOFF_BASE_MS
+            .checked_shl(n - 2)
+            .unwrap_or(u64::MAX)
+            .min(RECONNECT_BACKOFF_MAX_MS),
+    }
+}
+
+/// Failures a network or a provider outage may cause: the stream is
+/// replaced. A refused or unreadable credential, a spent budget or quota,
+/// rate limiting, bad settings, and the end of the session's consent are
+/// not retried.
+fn recoverable(failure: SttFailure) -> bool {
+    matches!(
+        failure,
+        SttFailure::Network
+            | SttFailure::Unavailable
+            | SttFailure::Closed
+            | SttFailure::Stalled
+            | SttFailure::Protocol
+    )
+}
+
+/// Captured audio with its span on the session clock.
+struct Block {
+    start_ms: u64,
+    end_ms: u64,
+    samples: Vec<f32>,
+}
+
+impl Block {
+    fn ms(&self) -> u64 {
+        self.end_ms.saturating_sub(self.start_ms)
+    }
+
+    /// Drops the part captured before `at_ms`.
+    fn cut_before(&mut self, at_ms: u64) {
+        if at_ms <= self.start_ms || self.samples.is_empty() {
+            return;
+        }
+        let span = self.ms().max(1);
+        let skip = ((at_ms - self.start_ms).min(span) as usize * self.samples.len()
+            / span as usize)
+            .min(self.samples.len());
+        self.samples.drain(..skip);
+        self.start_ms = at_ms.min(self.end_ms);
+    }
+}
 
 /// Maps stream audio time back to the session clock, block by block, so a
 /// final is timed by when its words were captured.
@@ -295,7 +364,32 @@ pub struct CloudFeed {
     connected: bool,
     reopener: Option<Reopener>,
     on_reconnect: Option<Box<dyn FnMut(u64) + Send>>,
+    /// Replacement streams opened in this feed.
     reconnects: u32,
+    /// Consecutive failed connections since a stream last worked; sets the
+    /// wait before the next attempt.
+    attempts: u32,
+    /// While no stream is open after a failure: the session time at which
+    /// the next one is opened.
+    retry_at: Option<u64>,
+    /// The latest session time of audio pushed, the feed's clock.
+    now_ms: u64,
+    /// When the current stream said it was connected.
+    connected_at: Option<u64>,
+    /// Audio given to the current stream, oldest first, that may still have
+    /// to be sent again if it fails: trimmed as lines come back.
+    sent: std::collections::VecDeque<Block>,
+    /// Audio waiting for a stream, in order: replayed from a failed stream,
+    /// or captured while none was open or while a replay was still going.
+    backlog: std::collections::VecDeque<Block>,
+    /// Samples in `sent` and `backlog` together, at most
+    /// `REPLAY_MAX_SAMPLES`.
+    held_samples: usize,
+    /// Session time up to which audio is either covered by a returned line
+    /// or already counted as lost.
+    heard_until: u64,
+    /// End of the newest block dropped from `sent` for the bound.
+    sent_dropped_until: u64,
     /// Lost speech across attempts awaiting a confirmed replacement connection.
     pending_reconnect_gap: Option<u64>,
     /// Line numbers continue across reconnects: a new stream counts from 1
@@ -338,6 +432,15 @@ impl CloudFeed {
             reopener: None,
             on_reconnect: None,
             reconnects: 0,
+            attempts: 0,
+            retry_at: None,
+            now_ms: 0,
+            connected_at: None,
+            sent: std::collections::VecDeque::new(),
+            backlog: std::collections::VecDeque::new(),
+            held_samples: 0,
+            heard_until: 0,
+            sent_dropped_until: 0,
             pending_reconnect_gap: None,
             seq_base: 0,
             last_seq: 0,
@@ -356,9 +459,12 @@ impl CloudFeed {
 
     /// After a connection failure (lost, closed, stalled or unreadable),
     /// opens a replacement stream under the same approval, session and
-    /// launch budget, up to `MAX_RECONNECTS` times. Audio that was in flight
-    /// on the failed stream is lost, not replayed; `on_reconnect` is told
-    /// how much session time that spans.
+    /// launch budget, for as long as the session runs, waiting longer after
+    /// each consecutive failure (see [`reconnect_backoff_ms`]). Audio the
+    /// failed stream had not returned as a line, and audio captured while no
+    /// stream was open, is sent to the replacement first, up to
+    /// [`REPLAY_MAX_MS`]; `on_reconnect` is told how much session time was
+    /// lost beyond that.
     pub fn reconnect_with(mut self, reopener: Reopener) -> Self {
         self.reopener = Some(reopener);
         self
@@ -432,13 +538,13 @@ impl CloudFeed {
             return Err(failure);
         }
         // Turning the review off stops sending at once; the stream is not
-        // reopened for this session.
-        if self.stream.is_some() {
+        // reopened for this session. The same holds while waiting to reopen.
+        if self.stream.is_some() || self.retry_at.is_some() {
             if let Some(reason) = self.stop_reason() {
                 return Err(self.fail(reason));
             }
         }
-        if self.stream.is_none() {
+        if self.stream.is_none() && self.retry_at.is_none() {
             let Some(approved_at) = (self.approved)() else {
                 return Ok(());
             };
@@ -457,6 +563,7 @@ impl CloudFeed {
                     });
                     self.approved_at = approved_at;
                     self.last_line_end = approved_at;
+                    self.heard_until = approved_at;
                     self.stream = Some(stream);
                 }
                 Err(failure) => return Err(self.fail(failure)),
@@ -475,28 +582,37 @@ impl CloudFeed {
         if samples.is_empty() {
             return self.poll();
         }
+        self.now_ms = self.now_ms.max(end_ms);
+        if self
+            .connected_at
+            .is_some_and(|at| self.now_ms.saturating_sub(at) >= RECONNECT_STABLE_MS)
+        {
+            self.attempts = 0;
+        }
+        // While a stream is being waited for, or a replay is still going
+        // out, new audio queues behind what is held, in order.
+        if self.retry_at.is_some() || !self.backlog.is_empty() {
+            self.hold_backlog(Block {
+                start_ms,
+                end_ms,
+                samples: samples.to_vec(),
+            });
+            if self.retry_at.is_some_and(|at| self.now_ms >= at) {
+                self.retry_at = None;
+                self.reopen()?;
+            }
+            self.drain_backlog();
+            return self.poll();
+        }
         let stream = self.stream.as_mut().expect("stream opened");
         match stream.push(samples) {
-            Ok(()) => {
-                self.last_pushed = self.last_pushed.max(end_ms);
-                self.clock.record(start_ms, end_ms, samples.len() as u64);
-                self.stats.sent_ms += samples.len() as u64 * 1_000 / SAMPLE_RATE as u64;
-            }
+            Ok(()) => self.pushed(Block {
+                start_ms,
+                end_ms,
+                samples: samples.to_vec(),
+            }),
             Err(Full) => {
-                if self.stats.dropped_samples == 0 {
-                    crate::timing_log::record(crate::timing_log::Event::SttState {
-                        session: self.session,
-                        state: "dropping",
-                        code: None,
-                        audio_ms: self.stats.sent_ms,
-                        query: None,
-                        gap_ms: None,
-                    });
-                    if let Some(notify) = self.on_dropped.as_mut() {
-                        notify();
-                    }
-                }
-                self.stats.dropped_samples += samples.len() as u64;
+                self.note_dropped(samples.len() as u64);
                 // A stream that keeps refusing audio is not keeping up: end
                 // it, rather than drop the rest of the meeting silently.
                 if start_ms.saturating_sub(self.drops.0) > DROP_WINDOW_MS {
@@ -510,6 +626,93 @@ impl CloudFeed {
             }
         }
         self.poll()
+    }
+
+    /// Records a block the current stream took: it is timed on the stream's
+    /// clock and kept until a line covers it, in case the stream fails.
+    fn pushed(&mut self, block: Block) {
+        self.last_pushed = self.last_pushed.max(block.end_ms);
+        self.clock
+            .record(block.start_ms, block.end_ms, block.samples.len() as u64);
+        self.stats.sent_ms += block.samples.len() as u64 * 1_000 / SAMPLE_RATE as u64;
+        self.held_samples += block.samples.len();
+        self.sent.push_back(block);
+        self.bound_held();
+    }
+
+    /// Queues a block to be sent once a stream can take it.
+    fn hold_backlog(&mut self, block: Block) {
+        self.held_samples += block.samples.len();
+        self.backlog.push_back(block);
+        self.bound_held();
+    }
+
+    /// Keeps what is held within `REPLAY_MAX_SAMPLES`: audio already sent
+    /// goes first (it can then no longer be resent), then the oldest audio
+    /// not yet sent, which is dropped and reported.
+    fn bound_held(&mut self) {
+        while self.held_samples > REPLAY_MAX_SAMPLES {
+            if let Some(block) = self.sent.pop_front() {
+                self.held_samples -= block.samples.len();
+                self.sent_dropped_until = self.sent_dropped_until.max(block.end_ms);
+            } else if let Some(block) = self.backlog.pop_front() {
+                self.held_samples -= block.samples.len();
+                self.heard_until = self.heard_until.max(block.end_ms);
+                if let Some(gap) = self.pending_reconnect_gap.as_mut() {
+                    *gap = gap.saturating_add(block.ms());
+                }
+                self.note_dropped(block.samples.len() as u64);
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// Sends held audio to the open stream while it takes it.
+    fn drain_backlog(&mut self) {
+        while let Some(block) = self.backlog.pop_front() {
+            let Some(stream) = self.stream.as_mut() else {
+                self.backlog.push_front(block);
+                return;
+            };
+            match stream.push(&block.samples) {
+                Ok(()) => {
+                    self.held_samples -= block.samples.len();
+                    self.pushed(block);
+                }
+                Err(Full) => {
+                    self.backlog.push_front(block);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Discards audio waiting for a stream that will not come, counting it.
+    fn drop_backlog(&mut self) {
+        let samples: usize = self.backlog.drain(..).map(|b| b.samples.len()).sum();
+        self.held_samples -= samples;
+        if samples > 0 {
+            self.stats.dropped_samples += samples as u64;
+        }
+    }
+
+    /// Counts audio that will never be sent, and says so the first time.
+    fn note_dropped(&mut self, samples: u64) {
+        if self.stats.dropped_samples == 0 {
+            crate::timing_log::record(crate::timing_log::Event::SttState {
+                session: self.session,
+                state: "dropping",
+                code: None,
+                audio_ms: self.stats.sent_ms,
+                query: None,
+                gap_ms: None,
+            });
+            if let Some(notify) = self.on_dropped.as_mut() {
+                notify();
+            }
+        }
+        self.stats.dropped_samples += samples;
     }
 
     /// Delivers finals received so far.
@@ -530,9 +733,15 @@ impl CloudFeed {
         self.reopener = None;
         self.pending_reconnect_gap = None;
         if self.failure.is_none() {
+            // Held audio the open stream can still take goes first; what is
+            // left, or everything held while waiting to reopen, is dropped.
+            self.drain_backlog();
+            self.drop_backlog();
             if let Some(mut stream) = self.stream.take() {
                 let events = stream.finish(wait);
                 let _ = self.deliver(events);
+                self.stopped("finished");
+            } else if self.retry_at.take().is_some() {
                 self.stopped("finished");
             }
         }
@@ -542,8 +751,11 @@ impl CloudFeed {
     /// Closes at once for End: nothing more reaches the engine.
     pub fn end(mut self) -> CloudStats {
         self.reopener = None;
+        self.drop_backlog();
         if let Some(mut stream) = self.stream.take() {
             stream.abort();
+            self.stopped("ended");
+        } else if self.retry_at.take().is_some() && self.failure.is_none() {
             self.stopped("ended");
         }
         self.stats
@@ -587,6 +799,7 @@ impl CloudFeed {
                 }
                 SttEvent::Connected { query } => {
                     self.connected = true;
+                    self.connected_at.get_or_insert(self.now_ms);
                     if let Some(gap_ms) = self.pending_reconnect_gap.take() {
                         // Starting the worker is not a successful connection. Also
                         // refuse a late confirmation after its approval was retired.
@@ -632,6 +845,18 @@ impl CloudFeed {
                     let at = at.max(self.last_at);
                     self.last_at = at;
                     self.last_line_end = self.last_line_end.max(end.max(at));
+                    // A returned line shows the connection works, and the
+                    // audio it covers need not be sent again.
+                    self.attempts = 0;
+                    self.heard_until = self.heard_until.max(end.max(at));
+                    while self
+                        .sent
+                        .front()
+                        .is_some_and(|block| block.end_ms <= self.heard_until)
+                    {
+                        let block = self.sent.pop_front().expect("checked");
+                        self.held_samples -= block.samples.len();
+                    }
                     crate::timing_log::record(crate::timing_log::Event::SttFinal {
                         session: self.session,
                         seq,
@@ -666,17 +891,9 @@ impl CloudFeed {
     }
 
     /// A failure the network may cause opens a replacement stream when one
-    /// is allowed; anything else, or one reconnect too many, ends the feed.
+    /// is allowed, at once or after a wait; anything else ends the feed.
     fn fail_or_reconnect(&mut self, failure: SttFailure) -> Result<(), SttFailure> {
-        let recoverable = matches!(
-            failure,
-            SttFailure::Network
-                | SttFailure::Unavailable
-                | SttFailure::Closed
-                | SttFailure::Stalled
-                | SttFailure::Protocol
-        );
-        if !recoverable || self.reconnects >= MAX_RECONNECTS || self.reopener.is_none() {
+        if !recoverable(failure) || self.reopener.is_none() {
             return Err(self.fail(failure));
         }
         // Never open a new connection once the review that allowed the old
@@ -691,9 +908,13 @@ impl CloudFeed {
         if let Some(mut stream) = self.stream.take() {
             stream.abort();
         }
+        self.connected = false;
+        self.connected_at = None;
         self.reconnects += 1;
+        self.attempts = self.attempts.saturating_add(1);
         // Speech after the last line the failed stream delivered, up to the
-        // last audio it was given, is lost with it.
+        // last audio it was given, is at risk; what is still held is sent
+        // to the replacement, and only the rest is lost.
         let gap_ms = self.last_pushed.saturating_sub(self.last_line_end);
         crate::timing_log::record(crate::timing_log::Event::SttState {
             session: self.session,
@@ -703,7 +924,59 @@ impl CloudFeed {
             query: None,
             gap_ms: Some(gap_ms),
         });
-        let reopen = self.reopener.as_mut().expect("checked above");
+        let lost = self.requeue_unheard();
+        self.pending_reconnect_gap =
+            Some(self.pending_reconnect_gap.unwrap_or(0).saturating_add(lost));
+        self.last_line_end = self.last_pushed;
+        self.schedule_or_reopen()
+    }
+
+    /// Opens the replacement now when no wait is due, else sets the time
+    /// the next push opens it.
+    fn schedule_or_reopen(&mut self) -> Result<(), SttFailure> {
+        match reconnect_backoff_ms(self.attempts) {
+            0 => self.reopen(),
+            wait => {
+                self.retry_at = Some(self.now_ms.saturating_add(wait));
+                Ok(())
+            }
+        }
+    }
+
+    /// Moves the audio the failed stream was given but had not returned as
+    /// a line to the front of the backlog. Returns the session time lost
+    /// because it was no longer held.
+    fn requeue_unheard(&mut self) -> u64 {
+        let lost = self
+            .sent_dropped_until
+            .min(self.last_pushed)
+            .saturating_sub(self.heard_until);
+        self.heard_until = self.heard_until.max(self.sent_dropped_until);
+        let floor = self.heard_until;
+        while let Some(mut block) = self.sent.pop_back() {
+            let before = block.samples.len();
+            if block.end_ms <= floor {
+                self.held_samples -= before;
+                continue;
+            }
+            block.cut_before(floor);
+            self.held_samples -= before - block.samples.len();
+            self.backlog.push_front(block);
+        }
+        lost
+    }
+
+    /// Opens a replacement stream and sends it the held audio it can take.
+    fn reopen(&mut self) -> Result<(), SttFailure> {
+        if let Some(reason) = self.stop_reason() {
+            return Err(self.fail(reason));
+        }
+        if (self.approved)() != Some(self.approved_at) {
+            return Err(self.fail(SttFailure::Withdrawn));
+        }
+        let Some(reopen) = self.reopener.as_mut() else {
+            return Err(self.fail(SttFailure::Closed));
+        };
         match reopen() {
             Ok(stream) => {
                 self.stream = Some(stream);
@@ -711,16 +984,23 @@ impl CloudFeed {
                 self.drops = (0, 0);
                 self.clock = StreamClock::default();
                 self.seq_base = self.last_seq;
-                self.last_line_end = self.last_pushed;
-                self.pending_reconnect_gap = Some(
-                    self.pending_reconnect_gap
-                        .unwrap_or(0)
-                        .saturating_add(gap_ms),
-                );
+                self.drain_backlog();
                 Ok(())
+            }
+            Err(again) if recoverable(again) => {
+                self.attempts = self.attempts.saturating_add(1);
+                self.schedule_or_reopen_later()
             }
             Err(again) => Err(self.fail(again)),
         }
+    }
+
+    /// After a replacement could not even start: always wait before the
+    /// next attempt, so a refusal cannot loop.
+    fn schedule_or_reopen_later(&mut self) -> Result<(), SttFailure> {
+        let wait = reconnect_backoff_ms(self.attempts).max(RECONNECT_BACKOFF_BASE_MS);
+        self.retry_at = Some(self.now_ms.saturating_add(wait));
+        Ok(())
     }
 
     fn stop_reason(&mut self) -> Option<SttFailure> {
@@ -1376,6 +1656,8 @@ mod tests {
     #[derive(Clone, Default)]
     struct Script {
         sent: Arc<Mutex<Vec<usize>>>,
+        /// The first sample of each push, to check order.
+        firsts: Arc<Mutex<Vec<f32>>>,
         events: Arc<Mutex<Vec<SttEvent>>>,
         aborted: Arc<Mutex<bool>>,
         full: bool,
@@ -1386,6 +1668,9 @@ mod tests {
                 return Err(Full);
             }
             self.sent.lock().unwrap().push(samples.len());
+            if let Some(first) = samples.first() {
+                self.firsts.lock().unwrap().push(*first);
+            }
             Ok(())
         }
         fn poll(&mut self) -> Vec<SttEvent> {
@@ -1695,7 +1980,9 @@ mod tests {
         assert_eq!(feed.poll(), Ok(()));
         assert!(*first.aborted.lock().unwrap());
         assert_eq!(feed.failure(), None);
-        // The line ended at 600 ms; audio up to 3,000 ms was in flight: lost.
+        // The line ended at 600 ms; the audio after it, up to 3,000 ms, was
+        // in flight: it is sent again to the replacement, not lost.
+        assert_eq!(*second.sent.lock().unwrap(), vec![6_400, 32_000]);
         assert!(
             lost.lock().unwrap().is_empty(),
             "worker start is not connection proof"
@@ -1704,17 +1991,21 @@ mod tests {
             query: "fictional".into(),
         });
         feed.poll().unwrap();
-        assert_eq!(*lost.lock().unwrap(), vec![2_400]);
-        // New audio goes to the new stream, timed on the session clock, and
-        // its first line is number 2, not a second number 1.
+        assert_eq!(*lost.lock().unwrap(), vec![0]);
+        // New audio goes to the new stream after the replay, timed on the
+        // session clock, and its first line is number 2, not a second 1.
         feed.push(3_000, 4_000, &[0.1; 16_000]).unwrap();
-        assert_eq!(*second.sent.lock().unwrap(), vec![16_000]);
+        assert_eq!(*second.sent.lock().unwrap(), vec![6_400, 32_000, 16_000]);
         second.events.lock().unwrap().push(final_(1, 200, None));
+        second.events.lock().unwrap().push(final_(2, 2_600, None));
         feed.poll().unwrap();
         let lines: Vec<Segment> = rx.try_iter().collect();
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3);
         assert_eq!(lines[1].id, "c7-1-2");
-        assert_eq!(lines[1].at_ms, 3_200);
+        // Replayed audio starts at 600 ms of the session.
+        assert_eq!(lines[1].at_ms, 800);
+        assert_eq!(lines[2].id, "c7-1-3");
+        assert_eq!(lines[2].at_ms, 3_200);
     }
 
     #[test]
@@ -1754,7 +2045,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_replacement_failure_does_not_report_success_and_keeps_the_gap() {
+    fn pending_replacement_failure_does_not_report_success_and_keeps_the_audio() {
         let first = Script::default();
         let pending = Script::default();
         let connected = Script::default();
@@ -1769,7 +2060,7 @@ mod tests {
         feed.poll().unwrap();
         feed.poll().unwrap();
         assert!(lost.lock().unwrap().is_empty());
-        feed.push(100, 200, &[0.1; 1_600]).unwrap();
+        feed.push(100, 200, &[0.2; 1_600]).unwrap();
         pending
             .events
             .lock()
@@ -1777,17 +2068,25 @@ mod tests {
             .push(SttEvent::Failed(SttFailure::Network));
         feed.poll().unwrap();
         assert!(lost.lock().unwrap().is_empty());
+        // A second failure in a row waits before the next attempt; the
+        // audio meanwhile is held, not sent anywhere.
+        feed.push(200, 1_100, &[0.3; 14_400]).unwrap();
+        assert!(connected.sent.lock().unwrap().is_empty());
+        feed.push(1_100, 1_200, &[0.4; 1_600]).unwrap();
+        // Everything the failed streams had not returned, and everything
+        // held, reaches the replacement in order.
+        assert_eq!(*connected.firsts.lock().unwrap(), vec![0.1, 0.2, 0.3, 0.4]);
         connected.events.lock().unwrap().push(SttEvent::Connected {
             query: "fictional".into(),
         });
         feed.poll().unwrap();
-        assert_eq!(*lost.lock().unwrap(), vec![200]);
+        assert_eq!(*lost.lock().unwrap(), vec![0]);
         // Repeated connection messages cannot count one replacement twice.
         connected.events.lock().unwrap().push(SttEvent::Connected {
             query: "fictional".into(),
         });
         feed.poll().unwrap();
-        assert_eq!(*lost.lock().unwrap(), vec![200]);
+        assert_eq!(*lost.lock().unwrap(), vec![0]);
     }
 
     #[test]
@@ -1853,56 +2152,315 @@ mod tests {
         }
     }
 
+    /// A feed whose replacements are made on demand: each is recorded, and
+    /// `refuse` decides whether opening it fails with a code.
+    #[allow(clippy::type_complexity)]
+    fn endless(
+        first: &Script,
+        refuse: Arc<Mutex<Option<SttFailure>>>,
+    ) -> (
+        CloudFeed,
+        mpsc::Receiver<Segment>,
+        Arc<Mutex<Vec<Script>>>,
+        Arc<Mutex<Vec<u64>>>,
+        Arc<Mutex<u32>>,
+    ) {
+        let (feed, rx) = feed(first, Arc::new(Mutex::new(true)));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let record = opened.clone();
+        let lost = Arc::new(Mutex::new(Vec::new()));
+        let notify = lost.clone();
+        let dropped = Arc::new(Mutex::new(0));
+        let count = dropped.clone();
+        let feed = feed
+            .reconnect_with(Box::new(move || {
+                if let Some(code) = *refuse.lock().unwrap() {
+                    return Err(code);
+                }
+                let script = Script::default();
+                record.lock().unwrap().push(script.clone());
+                Ok(Box::new(script) as Box<dyn StreamingTranscriber>)
+            }))
+            .on_reconnect(move |ms| notify.lock().unwrap().push(ms))
+            .on_dropped(move || *count.lock().unwrap() += 1);
+        (feed, rx, opened, lost, dropped)
+    }
+
+    fn fail_with(script: &Script, failure: SttFailure) {
+        script
+            .events
+            .lock()
+            .unwrap()
+            .push(SttEvent::Failed(failure));
+    }
+
+    fn connect(script: &Script) {
+        script.events.lock().unwrap().push(SttEvent::Connected {
+            query: "fictional".into(),
+        });
+    }
+
     #[test]
-    fn reconnects_stop_at_the_cap_and_never_for_a_refusal() {
-        let streams: Vec<Script> = (0..=MAX_RECONNECTS as usize)
-            .map(|_| Script::default())
-            .collect();
-        let (mut feed, _, lost) = reconnecting(
-            &streams[0],
-            (1..=MAX_RECONNECTS as usize)
-                .map(|i| Ok(streams[i].clone()))
-                .collect(),
-        );
-        for (n, stream) in streams.iter().enumerate() {
-            stream.events.lock().unwrap().push(SttEvent::Connected {
-                query: "fictional".into(),
-            });
-            feed.push(n as u64 * 100, n as u64 * 100 + 100, &[0.1; 1_600])
-                .unwrap();
-            stream
-                .events
-                .lock()
-                .unwrap()
-                .push(SttEvent::Failed(SttFailure::Stalled));
-            let result = feed.poll();
-            if n < MAX_RECONNECTS as usize {
-                assert_eq!(result, Ok(()), "reconnect {n}");
-            } else {
-                assert_eq!(result, Err(SttFailure::Stalled), "the cap ends it");
+    fn a_two_hour_call_survives_forty_drops_with_no_duplicate_lines() {
+        let first = Script::default();
+        let (mut feed, rx, opened, lost, dropped) = endless(&first, Arc::new(Mutex::new(None)));
+        connect(&first);
+        let mut current = first.clone();
+        let mut drops = 0;
+        let mut fail_next = false;
+        // One-second blocks for two hours, and a minute more to settle.
+        // Every three minutes the connection drops; every other time the
+        // first replacement also fails before it connects, so the next one
+        // has to wait.
+        for second in 0..7_260u64 {
+            let at = second * 1_000;
+            feed.push(at, at + 1_000, &[0.1; 16_000]).unwrap();
+            let newest = opened.lock().unwrap().last().cloned();
+            if let Some(newest) = newest {
+                if !Arc::ptr_eq(&newest.sent, &current.sent) {
+                    current = newest;
+                    if fail_next {
+                        fail_next = false;
+                        fail_with(&current, SttFailure::Network);
+                        continue;
+                    }
+                    connect(&current);
+                }
+            }
+            // A line for the latest second this stream was given, now and then.
+            if second % 7 == 3 {
+                let stream_ms = current.sent.lock().unwrap().iter().sum::<usize>() as u64 / 16;
+                current.events.lock().unwrap().push(final_(
+                    1 + second,
+                    stream_ms.saturating_sub(900),
+                    None,
+                ));
+            }
+            if second % 180 == 179 && second < 7_200 {
+                fail_with(&current, SttFailure::Network);
+                drops += 1;
+                fail_next = drops % 2 == 0;
             }
         }
-        assert_eq!(lost.lock().unwrap().len(), MAX_RECONNECTS as usize);
+        feed.poll().unwrap();
+        assert_eq!(feed.failure(), None);
+        assert_eq!(drops, 40);
+        assert!(opened.lock().unwrap().len() >= 40);
+        // Every confirmed replacement was reported, and nothing was lost:
+        // the audio in flight was sent again.
+        assert_eq!(lost.lock().unwrap().len(), 40);
+        assert!(lost.lock().unwrap().iter().all(|&ms| ms == 0));
+        assert_eq!(*dropped.lock().unwrap(), 0);
+        let lines: Vec<Segment> = rx.try_iter().collect();
+        let mut ids: Vec<&str> = lines.iter().map(|l| l.id.as_str()).collect();
+        let count = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "no line id repeats");
+        assert!(lines.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));
+        // Held audio stays within its bound throughout.
+        assert!(feed.held_samples <= REPLAY_MAX_SAMPLES);
+    }
+
+    #[test]
+    fn consecutive_failures_back_off_to_the_ceiling_and_reset_once_working() {
+        assert_eq!(
+            (1..=9).map(reconnect_backoff_ms).collect::<Vec<_>>(),
+            vec![0, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]
+        );
+        assert_eq!(reconnect_backoff_ms(u32::MAX), RECONNECT_BACKOFF_MAX_MS);
+        let first = Script::default();
+        let (mut feed, _rx, opened, _, _) = endless(&first, Arc::new(Mutex::new(None)));
+        feed.push(0, 100, &[0.1; 1_600]).unwrap();
+        fail_with(&first, SttFailure::Network);
+        feed.poll().unwrap();
+        // The first replacement opens at once; it and the ones after it
+        // never connect. The times they open:
+        let mut opens = vec![100u64];
+        fail_with(&opened.lock().unwrap()[0].clone(), SttFailure::Stalled);
+        feed.poll().unwrap();
+        let mut seen = 1;
+        for tick in 1..3_000u64 {
+            let at = tick * 100;
+            feed.push(at, at + 100, &[0.1; 1_600]).unwrap();
+            let now = opened.lock().unwrap().len();
+            if now > seen {
+                seen = now;
+                opens.push(at + 100);
+                fail_with(opened.lock().unwrap().last().unwrap(), SttFailure::Stalled);
+                feed.poll().unwrap();
+            }
+        }
+        let waits: Vec<u64> = opens.windows(2).map(|w| w[1] - w[0]).collect();
+        assert_eq!(
+            &waits[..7],
+            &[1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]
+        );
+        assert!(waits.iter().all(|&w| w <= RECONNECT_BACKOFF_MAX_MS + 100));
+        assert_eq!(feed.failure(), None);
+        // One that connects and returns a line resets the waits: its loss
+        // is replaced at once.
+        let mut at = 300_000;
+        while opened.lock().unwrap().len() == seen {
+            feed.push(at, at + 100, &[0.1; 1_600]).unwrap();
+            at += 100;
+        }
+        let working = opened.lock().unwrap().last().unwrap().clone();
+        connect(&working);
+        working.events.lock().unwrap().push(final_(1, 0, None));
+        feed.poll().unwrap();
+        fail_with(&working, SttFailure::Network);
+        feed.poll().unwrap();
+        assert_eq!(opened.lock().unwrap().len(), seen + 2);
+    }
+
+    #[test]
+    fn the_replay_buffer_is_bounded_and_dropped_audio_is_reported() {
+        let first = Script::default();
+        let refuse = Arc::new(Mutex::new(None));
+        let (mut feed, _rx, opened, lost, dropped) = endless(&first, refuse.clone());
+        connect(&first);
+        feed.push(0, 1_000, &[0.0; 16_000]).unwrap();
+        // The network is gone: every replacement fails to start, for five
+        // minutes, while capture goes on.
+        *refuse.lock().unwrap() = Some(SttFailure::Network);
+        fail_with(&first, SttFailure::Network);
+        feed.poll().unwrap();
+        for second in 1..300u64 {
+            let at = second * 1_000;
+            feed.push(at, at + 1_000, &[second as f32; 16_000]).unwrap();
+            assert!(feed.held_samples <= REPLAY_MAX_SAMPLES);
+            assert_eq!(feed.failure(), None);
+        }
+        assert!(opened.lock().unwrap().is_empty());
+        // Older audio was dropped for the bound, and said once.
+        assert_eq!(*dropped.lock().unwrap(), 1);
+        assert_eq!(
+            feed.stats.dropped_samples,
+            (300 - REPLAY_MAX_MS / 1_000) * 16_000
+        );
+        // The network returns: the replacement gets the newest two minutes,
+        // oldest first, and the reconnect reports what could not be kept.
+        *refuse.lock().unwrap() = None;
+        let mut at = 300_000;
+        while opened.lock().unwrap().is_empty() {
+            feed.push(at, at + 1_000, &[at as f32 / 1_000.0; 16_000])
+                .unwrap();
+            at += 1_000;
+        }
+        let replacement = opened.lock().unwrap()[0].clone();
+        let firsts = replacement.firsts.lock().unwrap().clone();
+        assert_eq!(firsts.len() as u64, REPLAY_MAX_MS / 1_000);
+        assert!(firsts.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(*firsts.last().unwrap(), (at / 1_000 - 1) as f32);
+        connect(&replacement);
+        feed.poll().unwrap();
+        let reported = lost.lock().unwrap().clone();
+        assert_eq!(reported.len(), 1);
+        assert_eq!(reported[0], at - REPLAY_MAX_MS);
+    }
+
+    #[test]
+    fn a_refused_key_stops_retries_even_after_many_drops() {
+        let first = Script::default();
+        let (mut feed, _rx, opened, _, _) = endless(&first, Arc::new(Mutex::new(None)));
+        connect(&first);
+        let mut current = first.clone();
+        let mut at = 0;
+        for _ in 0..15 {
+            fail_with(&current, SttFailure::Closed);
+            let before = opened.lock().unwrap().len();
+            while opened.lock().unwrap().len() == before {
+                feed.push(at, at + 1_000, &[0.1; 16_000]).unwrap();
+                at += 1_000;
+            }
+            current = opened.lock().unwrap().last().unwrap().clone();
+            connect(&current);
+            feed.poll().unwrap();
+        }
+        // The key is refused on the next connection: no more attempts.
+        fail_with(&current, SttFailure::Auth);
+        assert_eq!(feed.poll(), Err(SttFailure::Auth));
+        let opens = opened.lock().unwrap().len();
+        assert_eq!(
+            feed.push(at, at + 120_000, &[0.1; 16_000]),
+            Err(SttFailure::Auth)
+        );
+        assert_eq!(opened.lock().unwrap().len(), opens);
+        // A replacement refused for a reason that is not the network ends
+        // the feed with that reason.
+        let first = Script::default();
+        let refuse = Arc::new(Mutex::new(Some(SttFailure::KeyUnavailable)));
+        let (mut feed, _rx, _, _, _) = endless(&first, refuse);
+        feed.push(0, 100, &[0.1; 1_600]).unwrap();
+        fail_with(&first, SttFailure::Network);
+        assert_eq!(feed.poll(), Err(SttFailure::KeyUnavailable));
+    }
+
+    #[test]
+    fn stop_or_end_while_waiting_to_reconnect_never_opens_a_stream() {
+        // Waiting after two failures in a row.
+        let waiting = || {
+            let first = Script::default();
+            let (mut feed, _rx, opened, lost, _) = endless(&first, Arc::new(Mutex::new(None)));
+            feed.push(0, 100, &[0.1; 1_600]).unwrap();
+            fail_with(&first, SttFailure::Network);
+            feed.poll().unwrap();
+            let pending = opened.lock().unwrap()[0].clone();
+            fail_with(&pending, SttFailure::Network);
+            feed.poll().unwrap();
+            feed.push(100, 200, &[0.1; 1_600]).unwrap();
+            assert!(feed.retry_at.is_some());
+            (feed, opened, lost)
+        };
+        for stop in [true, false] {
+            let (feed, opened, lost) = waiting();
+            let stats = if stop {
+                feed.finish(Duration::from_millis(10))
+            } else {
+                feed.end()
+            };
+            assert_eq!(opened.lock().unwrap().len(), 1, "stop: {stop}");
+            assert!(lost.lock().unwrap().is_empty());
+            assert!(
+                stats.dropped_samples > 0,
+                "held audio is counted as dropped"
+            );
+        }
+        // A Stop in progress, seen by the next push, ends it with its reason.
+        let first = Script::default();
+        let stopping = Arc::new(Mutex::new(false));
+        let flag = stopping.clone();
+        let (feed, _rx, opened, _, _) = endless(&first, Arc::new(Mutex::new(None)));
+        let mut feed = feed
+            .stop_sending_when(move || (*flag.lock().unwrap()).then_some(SttFailure::Withdrawn));
+        feed.push(0, 100, &[0.1; 1_600]).unwrap();
+        fail_with(&first, SttFailure::Network);
+        feed.poll().unwrap();
+        fail_with(&opened.lock().unwrap()[0].clone(), SttFailure::Network);
+        feed.poll().unwrap();
+        *stopping.lock().unwrap() = true;
+        assert_eq!(
+            feed.push(100, 60_000, &[0.1; 1_600]),
+            Err(SttFailure::Withdrawn)
+        );
+        assert_eq!(opened.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_refused_opening_and_a_refused_credential_are_not_retried() {
         // A refused credential is not a network problem: no reconnect.
         let first = Script::default();
         let (mut feed, _, lost) = reconnecting(&first, vec![Ok(Script::default())]);
         feed.push(0, 100, &[0.1; 1_600]).unwrap();
-        first
-            .events
-            .lock()
-            .unwrap()
-            .push(SttEvent::Failed(SttFailure::Auth));
+        fail_with(&first, SttFailure::Auth);
         assert_eq!(feed.poll(), Err(SttFailure::Auth));
         assert!(lost.lock().unwrap().is_empty());
         // A replacement that cannot open ends the feed with its own reason.
         let first = Script::default();
         let (mut feed, _, _) = reconnecting(&first, vec![Err(SttFailure::Settings)]);
         feed.push(0, 100, &[0.1; 1_600]).unwrap();
-        first
-            .events
-            .lock()
-            .unwrap()
-            .push(SttEvent::Failed(SttFailure::Closed));
+        fail_with(&first, SttFailure::Closed);
         assert_eq!(feed.poll(), Err(SttFailure::Settings));
     }
 
@@ -1925,7 +2483,7 @@ mod tests {
     fn a_connection_lost_after_the_review_was_withdrawn_is_not_reopened() {
         let first = Script::default();
         let approved = Arc::new(Mutex::new(true));
-        let (mut feed, _, opened) = counting(&first, approved.clone());
+        let (mut feed, _rx, opened) = counting(&first, approved.clone());
         feed.push(0, 100, &[0.1; 1_600]).unwrap();
         *approved.lock().unwrap() = false;
         first
@@ -1942,7 +2500,7 @@ mod tests {
     fn a_connection_lost_during_stop_or_end_is_not_reopened() {
         for stop in [true, false] {
             let first = Script::default();
-            let (mut feed, _, opened) = counting(&first, Arc::new(Mutex::new(true)));
+            let (mut feed, _rx, opened) = counting(&first, Arc::new(Mutex::new(true)));
             feed.push(0, 100, &[0.1; 1_600]).unwrap();
             first
                 .events
