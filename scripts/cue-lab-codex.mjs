@@ -10,13 +10,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export const CODEX_SUPPORT = Object.freeze({
   provider: 'codex',
-  inspectedVersion: '0.163.0',
+  inspectedVersion: '0.173.0',
   model: 'gpt-6.1-sol',
   efforts: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
   actualProviderRequestBound: false,
   subscriptionAvailable: true,
   featureCatalogHash:
-    '3001caca32452e98a3d61e98a6ff3cdc7efc160b1fd2fd593928c15e8b06aca4',
+    '32fa9e1baeb94cb7f140450fe375c19afdb393786420306a1bee712e6af03631',
   reason:
     'The CLI can issue another model request after rejecting a tool call.',
 });
@@ -44,8 +44,13 @@ export function codexFeatureDisables(catalog) {
     .digest('hex');
   if (hash !== CODEX_SUPPORT.featureCatalogHash)
     throw codexFailure('configuration-mismatch');
+  // A deprecated or removed feature can still be on by default (0.173.0 lists
+  // multi_agent as deprecated/true), so default-on features are disabled
+  // whatever their stage; default-off ones only while they can still be set.
   return rows
-    .filter((row) => !['removed', 'deprecated'].includes(row[1]))
+    .filter(
+      (row) => row[2] === 'true' || !['removed', 'deprecated'].includes(row[1]),
+    )
     .flatMap(([name]) => ['--disable', name]);
 }
 

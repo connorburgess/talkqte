@@ -77,7 +77,7 @@ test('real Codex execution fails closed: a CLI-attempt cap cannot bound provider
     { tools: null, tool_choice: 'auto' },
   ];
   assert.equal(requests.length, 2);
-  assert.equal(CODEX_SUPPORT.inspectedVersion, '0.163.0');
+  assert.equal(CODEX_SUPPORT.inspectedVersion, '0.173.0');
   assert.equal(CODEX_SUPPORT.actualProviderRequestBound, false);
   await rejects(
     openCodexLab(options({ run: undefined })),
@@ -426,8 +426,13 @@ test('process cancellation retires the entire owned process group before returni
 });
 
 test('version and config mismatches never enable real execution', async () => {
-  assertInspectedCodexVersion('codex-cli 0.163.0');
-  for (const version of ['codex-cli 0.164.0', '0.163.0', 'unknown']) {
+  assertInspectedCodexVersion('codex-cli 0.173.0');
+  for (const version of [
+    'codex-cli 0.174.0',
+    'codex-cli 0.163.0',
+    '0.173.0',
+    'unknown',
+  ]) {
     assert.throws(
       () => assertInspectedCodexVersion(version),
       /unsupported-cli-version/,
@@ -459,6 +464,48 @@ test('feature drift and non-loopback audit endpoints fail closed', () => {
       }),
     /configuration/,
   );
+});
+
+test('the 0.173.0 catalog disables every default-on feature whatever its stage', async () => {
+  const catalog = await readFile(
+    new URL('./fixtures/codex-features-0.173.0.txt', import.meta.url),
+    'utf8',
+  );
+  const disables = codexFeatureDisables(catalog);
+  const disabled = new Set(disables.filter((_, index) => index % 2 === 1));
+  // Deprecated or removed in 0.173.0 but still on by default.
+  for (const name of ['multi_agent', 'worktrees', 'realtime_conversation'])
+    assert.ok(disabled.has(name), `${name} must be disabled`);
+  for (const line of catalog.trim().split('\n')) {
+    const [name, stage, enabled] = line.trim().split(/\s{2,}/);
+    const settable = !['removed', 'deprecated'].includes(stage);
+    assert.equal(disabled.has(name), enabled === 'true' || settable, name);
+  }
+  // Removed and off by default: nothing to pass.
+  for (const name of ['transcript_v2', 'code_mode_host_grpc'])
+    assert.ok(!disabled.has(name), name);
+});
+
+test('the runner never passes trust or remote app-server flags', async () => {
+  const catalog = await readFile(
+    new URL('./fixtures/codex-features-0.173.0.txt', import.meta.url),
+    'utf8',
+  );
+  const base = {
+    cwd: '/tmp/fictional',
+    schemaFile: '/tmp/schema',
+    catalog,
+    model: CODEX_SUPPORT.model,
+  };
+  for (const effort of CODEX_SUPPORT.efforts)
+    for (const offlineBaseUrl of [undefined, 'http://127.0.0.1:4321/v1']) {
+      const args = codexExecArgs({ ...base, effort, offlineBaseUrl });
+      for (const flag of ['--trust', '--remote', '--remote-auth-token-env'])
+        assert.ok(
+          !args.some((arg) => arg === flag || arg.startsWith(`${flag}=`)),
+          `${flag} must not be passed`,
+        );
+    }
 });
 
 test('listener nullable anyOf schema and finite JSON input agree with stream contract', async () => {
@@ -546,6 +593,8 @@ test(
         'hooks',
         'image_generation',
         'multi_agent',
+        'worktrees',
+        'realtime_conversation',
         'browser_use',
         'computer_use',
         'skill_search',
