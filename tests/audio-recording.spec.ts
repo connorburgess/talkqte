@@ -61,7 +61,7 @@ test('with recording on, Start says so quietly, and a live session shows it is r
   page,
 }) => {
   await openNative(page);
-  const line = page.getByText('Audio recording enabled.');
+  const line = page.getByText('Audio recording on. Let the others know.');
   await expect(line).toHaveCount(0);
   await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
   await expect(line).toBeVisible();
@@ -70,9 +70,9 @@ test('with recording on, Start says so quietly, and a live session shows it is r
   );
   const details = page.locator('.session-details-disclosure');
   await details.getByText('Processing details', { exact: true }).click();
-  await expect(details).toContainText(
-    'Audio recording is enabled for new sessions on this Mac. Let the others know.',
-  );
+  // Said once, beside Start, not repeated in the details.
+  await expect(details).toContainText('Start begins capture');
+  await expect(details).not.toContainText('Audio recording');
   await details.getByText('Processing details', { exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 

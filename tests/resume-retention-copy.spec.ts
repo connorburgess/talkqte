@@ -40,8 +40,8 @@ for (const width of [1320, 390]) {
       }, mode);
       if (mode === 'kept') {
         await expect(page.locator('.session-badge')).toHaveText('In memory');
-        await expect(page.locator('#resume-meeting-help')).toContainText(
-          'current meeting in memory',
+        await expect(page.locator('#resume-meeting-summary')).toContainText(
+          'this meeting in memory',
         );
         await page
           .getByRole('button', { name: 'Keep meeting', exact: true })
@@ -85,7 +85,7 @@ for (const width of [1320, 390]) {
         exact: true,
       });
       await expect(resume).toHaveAccessibleDescription(
-        `${saved ? 'Resume this meeting continues it in the same saved meeting' : 'Resume this meeting continues the current meeting in memory'}, with a marker for the time not transcribed. It starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.`,
+        `${continuation} new sessions send session audio to Deepgram and lines to Anthropic. Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.`,
       );
       if (!saved) await expect(session).not.toContainText('saved meeting');
       await expect(

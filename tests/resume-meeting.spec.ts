@@ -55,7 +55,7 @@ test('an ended meeting offers Resume this meeting, says what it does, and resume
   await endedSession(page, 2);
   await expect(resume(page)).toBeEnabled();
   await expect(resume(page)).toHaveAccessibleDescription(
-    'Resume this meeting continues it in the same saved meeting, with a marker for the time not transcribed. It starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.',
+    'Resume adds to this saved meeting; new sessions send session audio to Deepgram and lines to Anthropic. Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.',
   );
   // Start live session stays the first choice for a new meeting.
   await expect(

@@ -299,7 +299,9 @@ for (const example of [
       await details.getByText('Processing details', { exact: true }).click();
       await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
       await expect(
-        session.getByText('Audio recording enabled.', { exact: true }),
+        session.getByText('Audio recording on. Let the others know.', {
+          exact: true,
+        }),
       ).toBeVisible();
       await expect(details).not.toHaveAttribute('open');
       await expect(page.getByRole('dialog')).toHaveCount(0);
