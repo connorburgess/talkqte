@@ -18,7 +18,7 @@ on:
         default: ''
         type: string
       expected_host_source_sha:
-        description: Must equal reviewed 070cdbbd8f72011291df2c205491a2e3cfb11c5b in host unit mode
+        description: Must equal reviewed 772cc2dce03bc661f0e36153379cc08f5b2e939b in host unit mode
         required: false
         default: ''
         type: string
@@ -68,7 +68,7 @@ jobs:
               assert not e["LAB"], "Host and legacy lab modes cannot mix"
               assert re.fullmatch(r"[a-f0-9]{40}", e["TOOL"]), "Full tool SHA required"
               assert e["TOOL"] == e["GITHUB_SHA"] == e["WORKFLOW_SHA"], "Tool/event/workflow mismatch"
-              assert e["SOURCE"] == "070cdbbd8f72011291df2c205491a2e3cfb11c5b", "Fixed host source required"
+              assert e["SOURCE"] == "772cc2dce03bc661f0e36153379cc08f5b2e939b", "Fixed host source required"
           PYTHON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +202,7 @@ jobs:
           import hashlib, json, math, os, pathlib, shutil, subprocess, tempfile, time
           e = os.environ
           assert e["EXPECTED_TOOL"] == e["GITHUB_SHA"] == e["WORKFLOW_SHA"]
-          assert e["EXPECTED_SOURCE"] == "070cdbbd8f72011291df2c205491a2e3cfb11c5b" and not e["LAB_SOURCE"]
+          assert e["EXPECTED_SOURCE"] == "772cc2dce03bc661f0e36153379cc08f5b2e939b" and not e["LAB_SOURCE"]
           assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == e["EXPECTED_TOOL"]
           assert not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip()
           loads = os.getloadavg(); free = shutil.disk_usage(e["RUNNER_TEMP"]).free
@@ -238,17 +238,17 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 070cdbbd8f72011291df2c205491a2e3cfb11c5b
+          ref: 772cc2dce03bc661f0e36153379cc08f5b2e939b
           persist-credentials: false
       - name: Verify fixed host source before repository code
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
         run: |
           python3 - <<'PYTHON'
           import hashlib, json, os, pathlib, subprocess
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "070cdbbd8f72011291df2c205491a2e3cfb11c5b"
-          assert subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip() == "978734975d333471dc8a25db75a07043b1ac26b3"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "772cc2dce03bc661f0e36153379cc08f5b2e939b"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip() == "3aae9515f16ad4a1aa6b77f50fb49bd775041c93"
           assert not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip()
-          pins = {'src-tauri/Cargo.toml': 'c747be5171bb223252fb7dc3f32765d803ffe738c8c066ca98f666be4778ad97', 'src-tauri/Cargo.lock': '4dcfee51d519ffd61884bab5634f3f7e77fe2682d5d3d96e634a8d17754c5f2a', 'rust-toolchain.toml': '559f488c181e0e9e77cf17c29de663977f036ec7ff2e2060585714bf53c52d62', 'package.json': '7f0d43e05349ec8619ce53842b8c58ee0a806b6b408e21555950053480108b7e', 'package-lock.json': '134152f7e8a819462f694551106eb17e7b3f6d6af3d07065d6feb2b693bfba36', 'src-tauri/build.rs': '8d513d12a8630f3a442dced0cca54ae1b9b230c192c4ac60889d5acbf258e958', 'src-tauri/src/lib.rs': '89b9a9b7b73fa4189059c4b6eb5f05f8005ee950e8886115dbc189b5cce64d69', 'src-tauri/src/native_acceptance/mod.rs': '88c9afded55f7a1558d82a72cd3905287029cb9d5ea4e1d791cd080682d078fd', 'src-tauri/tauri.acceptance.conf.json': '9250c04ed7d6882cffb7906e74d3ee82bb62ab8d4090ab72f94a0cf988fd0d1f', 'src-tauri/native_acceptance_manifest.rs': 'bad9c6df92c546c5f7979396038ce2636f71e4debd97664ab5746532e0143bc1', 'src-tauri/native-acceptance.entitlements.plist': '2029dc93bcf7d42441f95e6dfa64b98af67e71d4a168542fd208c6e84da6af17', 'src-tauri/src/native_acceptance/driver.js': '478b27d3dcfdc9b64a9032d98e3c434d0e7ed0bdec987024cf7cf994216a9f62', 'scripts/native-acceptance-isolation.mjs': '6542fe6bcc811967bd36b3d127247107e5cd52a97fc56a1a65414f7f86820198', 'scripts/native-acceptance-isolation.test.mjs': 'c84c8fcf71dfd2f32f2ffc76392de8c72d623f9fb1fc81151b11979f64c8421b', 'scripts/is-main.mjs': 'fedb42e5fc8526a5af2189e642c71b9fd5e0183bdb81cca36bec929be4d2a362'}
+          pins = {'src-tauri/Cargo.toml': 'c747be5171bb223252fb7dc3f32765d803ffe738c8c066ca98f666be4778ad97', 'src-tauri/Cargo.lock': '4dcfee51d519ffd61884bab5634f3f7e77fe2682d5d3d96e634a8d17754c5f2a', 'rust-toolchain.toml': '559f488c181e0e9e77cf17c29de663977f036ec7ff2e2060585714bf53c52d62', 'package.json': '7f0d43e05349ec8619ce53842b8c58ee0a806b6b408e21555950053480108b7e', 'package-lock.json': '134152f7e8a819462f694551106eb17e7b3f6d6af3d07065d6feb2b693bfba36', 'src-tauri/build.rs': '8d513d12a8630f3a442dced0cca54ae1b9b230c192c4ac60889d5acbf258e958', 'src-tauri/src/lib.rs': '89b9a9b7b73fa4189059c4b6eb5f05f8005ee950e8886115dbc189b5cce64d69', 'src-tauri/src/native_acceptance/mod.rs': 'c1304d9c8ef5cd82550e91a5c7c8c6d1b0d6d75ea3d4e03fe64ec17583cc89cd', 'src-tauri/tauri.acceptance.conf.json': '9250c04ed7d6882cffb7906e74d3ee82bb62ab8d4090ab72f94a0cf988fd0d1f', 'src-tauri/native_acceptance_manifest.rs': 'bad9c6df92c546c5f7979396038ce2636f71e4debd97664ab5746532e0143bc1', 'src-tauri/native-acceptance.entitlements.plist': '2029dc93bcf7d42441f95e6dfa64b98af67e71d4a168542fd208c6e84da6af17', 'src-tauri/src/native_acceptance/driver.js': '478b27d3dcfdc9b64a9032d98e3c434d0e7ed0bdec987024cf7cf994216a9f62', 'scripts/native-acceptance-isolation.mjs': '6542fe6bcc811967bd36b3d127247107e5cd52a97fc56a1a65414f7f86820198', 'scripts/native-acceptance-isolation.test.mjs': 'c84c8fcf71dfd2f32f2ffc76392de8c72d623f9fb1fc81151b11979f64c8421b', 'scripts/is-main.mjs': 'fedb42e5fc8526a5af2189e642c71b9fd5e0183bdb81cca36bec929be4d2a362'}
           for name, value in pins.items():
               assert hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() == value, "Source hash mismatch"
           root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])

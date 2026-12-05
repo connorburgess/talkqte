@@ -174,7 +174,7 @@ function firstPython(body) {
 test('actual host input validator preserves ordinary mode and rejects mixed or orphan pins', () => {
   const script = firstPython(job('changes'));
   const tool = 'a'.repeat(40);
-  const source = '070cdbbd8f72011291df2c205491a2e3cfb11c5b';
+  const source = '772cc2dce03bc661f0e36153379cc08f5b2e939b';
   const cases = [
     ['pull_request', '', '', '', '', true],
     ['push', '', '', '', '', true],
@@ -329,7 +329,7 @@ finally:
           EXPECTED_TOOL: tool,
           GITHUB_SHA: tool,
           WORKFLOW_SHA: tool,
-          EXPECTED_SOURCE: '070cdbbd8f72011291df2c205491a2e3cfb11c5b',
+          EXPECTED_SOURCE: '772cc2dce03bc661f0e36153379cc08f5b2e939b',
           LAB_SOURCE: '',
           RUNNER_TEMP: temp,
           GITHUB_ENV: join(temp, 'env'),
