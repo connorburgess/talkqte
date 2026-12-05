@@ -646,9 +646,27 @@ pub fn cue_schema(on_screen: OnScreen) -> Value {
 }
 
 /// Normalizes a provider's JSON reply and checks the shared cue rules.
+#[cfg(test)]
 pub fn normalized(text: &str, request: &Request, on_screen: OnScreen) -> Option<String> {
+    normalized_observed(
+        text,
+        request,
+        on_screen,
+        &mut crate::cue_evaluator::ReplyObservation::unobserved(),
+    )
+}
+
+pub fn normalized_observed(
+    text: &str,
+    request: &Request,
+    on_screen: OnScreen,
+    observation: &mut crate::cue_evaluator::ReplyObservation,
+) -> Option<String> {
+    *observation = crate::cue_evaluator::ReplyObservation::unobserved();
     let mut value: Value = serde_json::from_str(text).ok()?;
     let object = value.as_object_mut()?;
+    observation.raw =
+        crate::cue_evaluator::ObservedAction::parse(object.get("action").and_then(Value::as_str));
     if let Some(action) = object.get("action").and_then(Value::as_str) {
         let action = action.to_lowercase();
         object.insert("action".into(), Value::String(action));
@@ -665,6 +683,9 @@ pub fn normalized(text: &str, request: &Request, on_screen: OnScreen) -> Option<
     if reply_problem(&value, request) {
         None
     } else {
+        observation.normalized = crate::cue_evaluator::ObservedAction::parse(
+            value.get("action").and_then(Value::as_str),
+        );
         Some(value.to_string())
     }
 }
@@ -731,16 +752,27 @@ pub fn cue_system_prompt_for_input(input: &str) -> &'static str {
 #[derive(Default)]
 pub struct DecisionValidator {
     invalid_in_a_row: u32,
+    observation: crate::cue_evaluator::ReplyObservation,
 }
 
 impl DecisionValidator {
+    pub(crate) fn reset_observation(&mut self) {
+        self.observation = crate::cue_evaluator::ReplyObservation::unobserved();
+    }
+    pub(crate) fn take_observation(&mut self) -> crate::cue_evaluator::ReplyObservation {
+        std::mem::replace(
+            &mut self.observation,
+            crate::cue_evaluator::ReplyObservation::unobserved(),
+        )
+    }
+
     pub fn check(
         &mut self,
         text: &str,
         request: &Request,
         on_screen: OnScreen,
     ) -> Result<String, Failure> {
-        match normalized(text, request, on_screen) {
+        match normalized_observed(text, request, on_screen, &mut self.observation) {
             Some(reply) => {
                 self.invalid_in_a_row = 0;
                 Ok(reply)
@@ -1309,5 +1341,112 @@ mod tests {
         assert!(!model_echo_matches("gpt-5-mini", Some("gpt-5")));
         assert!(!model_echo_matches("gpt-5-mini", Some("gpt-5-mini2")));
         assert!(!model_echo_matches("gpt-5-mini", None));
+    }
+}
+
+#[cfg(test)]
+mod decision_observation_tests {
+    use super::*;
+    use crate::cue_evaluator::{ExistingCue, ObservedAction, Provenance, ReplyObservation, Source};
+    fn input(existing: bool) -> Request {
+        Request::new(
+            1,
+            1,
+            vec![Source {
+                id: "fictional".into(),
+                revision: 1,
+                provenance: Provenance::Transcript {
+                    at_ms: 10,
+                    speaker: "Fictional".into(),
+                },
+                text: "The fictional garden delivery needs an owner.".into(),
+            }],
+            existing.then(|| ExistingCue {
+                id: "fictional-cue".into(),
+                text: "Who owns the delivery?".into(),
+                source_ids: vec!["fictional".into()],
+                asked: false,
+            }),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn observation_preserves_exact_normalized_bytes_and_invalid_metadata() {
+        for (existing, action, cue, raw, normal) in [
+            (
+                false,
+                "QUIET",
+                serde_json::Value::Null,
+                ObservedAction::Quiet,
+                ObservedAction::Quiet,
+            ),
+            (
+                true,
+                "show",
+                serde_json::json!("Who owns the delivery?"),
+                ObservedAction::Show,
+                ObservedAction::Quiet,
+            ),
+            (
+                false,
+                "show",
+                serde_json::json!("Who owns the delivery?"),
+                ObservedAction::Show,
+                ObservedAction::Show,
+            ),
+        ] {
+            let request = input(existing);
+            let screen = OnScreen::of(&request);
+            let text = serde_json::json!({"action":action,"cue":cue,"sourceIds":["fictional"]})
+                .to_string();
+            let mut observation = ReplyObservation::default();
+            let result = normalized_observed(&text, &request, screen, &mut observation);
+            assert_eq!(result, normalized(&text, &request, screen));
+            let expected=serde_json::json!({"action":if normal==ObservedAction::Show {"show"} else {"quiet"},"cue":if normal==ObservedAction::Show {serde_json::json!("Who owns the delivery?")} else {serde_json::Value::Null},"sourceIds":["fictional"]}).to_string();
+            assert_eq!(result, Some(expected));
+            assert_eq!(observation.raw, raw);
+            assert_eq!(observation.normalized, normal);
+            assert_eq!(
+                observation.support,
+                crate::cue_evaluator::ObservationSupport::Supported
+            );
+        }
+        let request = input(false);
+        let mut observation = ReplyObservation::default();
+        let invalid = r#"{"action":"show","cue":null,"sourceIds":["fictional"]}"#;
+        assert_eq!(
+            normalized_observed(invalid, &request, OnScreen::Nothing, &mut observation),
+            None
+        );
+        assert_eq!(observation.raw, ObservedAction::Show);
+        assert_eq!(observation.normalized, ObservedAction::Unknown);
+        assert_eq!(
+            normalized_observed("not JSON", &request, OnScreen::Nothing, &mut observation),
+            None
+        );
+        assert_eq!(observation.raw, ObservedAction::Unknown);
+    }
+    #[test]
+    fn metadata_does_not_relax_consecutive_invalid_reply_policy() {
+        let request = input(false);
+        let mut validator = DecisionValidator::default();
+        for expected in [Failure::Refused, Failure::Refused, Failure::InvalidDecision] {
+            assert_eq!(
+                validator.check("{}", &request, OnScreen::Nothing),
+                Err(expected)
+            );
+            let observation = validator.take_observation();
+            assert_eq!(
+                observation.support,
+                crate::cue_evaluator::ObservationSupport::Supported
+            );
+            assert_eq!(observation.normalized, ObservedAction::Unknown);
+        }
+        let quiet = r#"{"action":"quiet","cue":null,"sourceIds":["fictional"]}"#;
+        assert!(validator.check(quiet, &request, OnScreen::Nothing).is_ok());
+        assert_eq!(
+            validator.check("{}", &request, OnScreen::Nothing),
+            Err(Failure::Refused)
+        );
     }
 }

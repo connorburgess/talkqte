@@ -832,6 +832,7 @@ pub struct Engine {
     evaluation_revision: u64,
     evaluation: Option<evaluation::State>,
     cue_outcomes: CueOutcomes,
+    decision_diagnostics: evaluation::DecisionDiagnostics,
     /// Stop has begun; transcript ingestion may finish, but processing cannot
     /// be approved or resumed. This does not assert that capture is released.
     live_stopping: bool,
@@ -1009,6 +1010,7 @@ impl Engine {
             evaluation_revision: 0,
             evaluation: None,
             cue_outcomes: CueOutcomes::default(),
+            decision_diagnostics: evaluation::DecisionDiagnostics::default(),
             live_stopping: false,
             evaluated_cue: None,
             shown_cues: vec![],
@@ -1443,6 +1445,8 @@ impl Engine {
         self.last_recorded_cue = None;
         self.generation += 1;
         self.cue_outcomes = CueOutcomes::default();
+        self.decision_diagnostics = evaluation::DecisionDiagnostics::default();
+        self.refresh_diagnostic_identity();
         self.state.auto_started = false;
         self.state.cues_paused = false;
         self.notes_peek_open = false;

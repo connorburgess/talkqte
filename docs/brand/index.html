@@ -7592,12 +7592,22 @@ Current microphone backend: CPAL
 VoiceProcessingIO fallback stage: initialize
 Transcription stopped: stalled
 Transcription reconnects: 2
-Cue processing stopped: -</pre>
+Cue processing stopped: -
+Current-session decision details: memory only; not saved
+Decision identity: anthropicApi; claude-haiku-5-5; effort medium; single
+Raw actions (quiet/show/resolved/withdraw/unknown): 2/1/0/0/0
+Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <p class="panel-muted">
                     The current microphone can also show VoiceProcessingIO or
                     direct CPAL, each with a dash for fallback stage. Both
                     fields show a dash while backend information is unavailable.
-                    Refresh takes a new snapshot.
+                    Refresh takes a new snapshot. Current-session decision
+                    details can also read unavailable or unavailable (overflow);
+                    custom identities are redacted and mixed identities do not
+                    name one model. These details are memory-only and lost on a
+                    new session, Engine replacement or restart; no saved call is
+                    reconstructed. Source/age/screen and accepted-quiet bins
+                    appear in the same report, without meeting text.
                   </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-muted)"

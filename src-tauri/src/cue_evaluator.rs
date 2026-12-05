@@ -490,11 +490,72 @@ impl Cancellation {
     }
 }
 
+/// Parsed enum-only metadata, never a response body or an assertion of validity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObservedAction {
+    Quiet,
+    Show,
+    Resolved,
+    Withdraw,
+    #[default]
+    Unknown,
+}
+impl ObservedAction {
+    pub(crate) fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some(v) if v.eq_ignore_ascii_case("quiet") => Self::Quiet,
+            Some(v) if v.eq_ignore_ascii_case("show") => Self::Show,
+            Some(v) if v.eq_ignore_ascii_case("resolved") => Self::Resolved,
+            Some(v) if v.eq_ignore_ascii_case("withdraw") => Self::Withdraw,
+            _ => Self::Unknown,
+        }
+    }
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Quiet => 0,
+            Self::Show => 1,
+            Self::Resolved => 2,
+            Self::Withdraw => 3,
+            Self::Unknown => 4,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObservationSupport {
+    #[default]
+    Unavailable,
+    Unsupported,
+    Supported,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReplyObservation {
+    pub raw: ObservedAction,
+    pub normalized: ObservedAction,
+    /// Unavailable when retired without an adapter observation; never infer support.
+    pub support: ObservationSupport,
+}
+impl ReplyObservation {
+    pub(crate) fn unobserved() -> Self {
+        Self {
+            support: ObservationSupport::Supported,
+            ..Self::default()
+        }
+    }
+}
+
 /// Runs only on the worker. An adapter must bound its transport/output and
 /// cooperate with cancellation. This trait is not an OS sandbox for providers.
 /// No credentials, retry loop, fallback provider, or model runtime is supplied.
 pub trait Evaluator: Send + 'static {
     fn evaluate(&mut self, request: &Request, cancel: &Cancellation) -> Result<String, Failure>;
+    /// Take metadata from exactly the evaluation just returned, including Err.
+    /// The default cannot invent a raw action for legacy/fictional adapters.
+    fn take_observation(&mut self) -> ReplyObservation {
+        ReplyObservation {
+            support: ObservationSupport::Unsupported,
+            ..ReplyObservation::default()
+        }
+    }
 }
 
 /// Internal lab lifecycle: settlement keeps a broker lease held through Rust
@@ -561,7 +622,8 @@ impl Drop for WorkerExit {
 /// with another thread to conceal a stall. Drop cancels without waiting.
 pub struct Worker {
     jobs: Option<SyncSender<Job>>,
-    replies: Receiver<(u64, Result<Decision, Failure>)>,
+    replies: Receiver<(u64, Result<Decision, Failure>, ReplyObservation)>,
+    observation: ReplyObservation,
     stopped: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
     pending: Option<Pending>,
@@ -592,11 +654,13 @@ impl Worker {
             .spawn(move || {
                 let _exit = WorkerExit(worker_stopped);
                 while let Ok(job) = input.recv() {
+                    let mut observation = ReplyObservation::default();
                     let result = if job.cancel.is_cancelled() {
                         Err(Failure::Cancelled)
                     } else {
-                        evaluator
-                            .evaluate(&job.request, &job.cancel)
+                        let reply = evaluator.evaluate(&job.request, &job.cancel);
+                        observation = evaluator.take_observation();
+                        reply
                             // Keep a backend's fixed codes, so the person
                             // sees why; anything else is an unavailable backend.
                             .map_err(|failure| match failure {
@@ -630,7 +694,7 @@ impl Worker {
                         result
                     };
                     // A bounded mailbox never blocks cancellation or caller teardown.
-                    let _ = output.try_send((job.id, result));
+                    let _ = output.try_send((job.id, result, observation));
                     finished.store(false, Ordering::Release);
                 }
             })
@@ -638,6 +702,7 @@ impl Worker {
         Ok(Self {
             jobs: Some(jobs),
             replies,
+            observation: ReplyObservation::default(),
             stopped,
             active,
             pending: None,
@@ -665,6 +730,7 @@ impl Worker {
         // Discard a cancelled/expired attempt's late completion before reuse.
         while self.replies.try_recv().is_ok() {}
         self.late = None;
+        self.observation = ReplyObservation::default();
         self.expired = None;
         let id = self
             .next_id
@@ -749,7 +815,12 @@ impl Worker {
         self.late.take()
     }
 
+    pub(crate) fn take_observation(&mut self) -> ReplyObservation {
+        std::mem::take(&mut self.observation)
+    }
+
     fn poll_at(&mut self, current: &Request, now: Instant) -> Option<Result<Decision, Failure>> {
+        self.observation = ReplyObservation::default();
         let pending = self.pending.as_ref()?;
         let invalid = if pending.cancelled.load(Ordering::Acquire) {
             Some(Failure::Cancelled)
@@ -764,7 +835,7 @@ impl Worker {
             if error == Failure::Expired {
                 let id = pending.id;
                 self.expired = Some(pending.cancelled.clone());
-                if let Ok((reply, Ok(decision))) = self.replies.try_recv() {
+                if let Ok((reply, Ok(decision), _)) = self.replies.try_recv() {
                     self.late = (reply == id).then_some(decision);
                 }
             } else {
@@ -776,9 +847,10 @@ impl Worker {
             return Some(Err(error));
         }
         match self.replies.try_recv() {
-            Ok((id, result)) => {
+            Ok((id, result, observation)) => {
                 let expected = self.pending.take().expect("pending checked");
                 Some(if id == expected.id {
+                    self.observation = observation;
                     result
                 } else {
                     Err(Failure::Stale)
@@ -999,7 +1071,7 @@ mod tests {
                 wait_idle(&worker);
             }
             // No decision, and so no cue text, is left after Stop.
-            assert!(!matches!(worker.replies.try_recv(), Ok((_, Ok(_)))));
+            assert!(!matches!(worker.replies.try_recv(), Ok((_, Ok(_), _))));
             assert!(worker.take_late_decision().is_none());
         }
     }
@@ -1296,5 +1368,97 @@ mod tests {
             MAX_BUDGET + Duration::from_millis(1)
         )
         .is_err());
+    }
+    struct ObservedFixed {
+        result: Result<String, Failure>,
+        observation: ReplyObservation,
+    }
+    impl Evaluator for ObservedFixed {
+        fn evaluate(&mut self, _: &Request, _: &Cancellation) -> Result<String, Failure> {
+            self.result.clone()
+        }
+        fn take_observation(&mut self) -> ReplyObservation {
+            std::mem::take(&mut self.observation)
+        }
+    }
+    #[test]
+    fn diagnostic_observation_travels_with_success_and_failure_only_once() {
+        for result in [Ok(reply("quiet")), Err(Failure::Refused)] {
+            let observation = ReplyObservation {
+                raw: ObservedAction::Show,
+                normalized: ObservedAction::Quiet,
+                support: ObservationSupport::Supported,
+            };
+            let input = request(false);
+            let mut worker = Worker::start(
+                ObservedFixed {
+                    result: result.clone(),
+                    observation,
+                },
+                MAX_BUDGET,
+            )
+            .unwrap();
+            worker.submit(input.clone()).unwrap();
+            let output = finish(&mut worker, &input);
+            match result {
+                Ok(_) => assert_eq!(output.unwrap().action, Action::Quiet),
+                Err(f) => assert_eq!(output, Err(f)),
+            }
+            assert_eq!(worker.take_observation(), observation);
+            assert_eq!(worker.take_observation(), ReplyObservation::default());
+        }
+    }
+    struct ObservedHeld {
+        started: mpsc::Sender<()>,
+        release: Receiver<()>,
+    }
+    impl Evaluator for ObservedHeld {
+        fn evaluate(&mut self, _: &Request, _: &Cancellation) -> Result<String, Failure> {
+            self.started.send(()).unwrap();
+            self.release.recv_timeout(Duration::from_secs(3)).unwrap();
+            Ok(reply("quiet"))
+        }
+        fn take_observation(&mut self) -> ReplyObservation {
+            ReplyObservation {
+                raw: ObservedAction::Show,
+                normalized: ObservedAction::Quiet,
+                support: ObservationSupport::Supported,
+            }
+        }
+    }
+    #[test]
+    fn retired_ticket_never_amends_observation_after_late_result() {
+        let input = request(false);
+        let (started_tx, started) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let mut worker = Worker::start(
+            ObservedHeld {
+                started: started_tx,
+                release: wait,
+            },
+            MAX_BUDGET,
+        )
+        .unwrap();
+        worker.submit(input.clone()).unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        worker.cancel_pending();
+        assert_eq!(worker.poll(&input), Some(Err(Failure::Cancelled)));
+        assert_eq!(worker.take_observation(), ReplyObservation::default());
+        release.send(()).unwrap();
+        wait_idle(&worker);
+        assert_eq!(worker.poll(&input), None);
+        assert_eq!(worker.take_observation(), ReplyObservation::default());
+        worker.submit(input.clone()).unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(finish(&mut worker, &input).unwrap().action, Action::Quiet);
+        assert_eq!(
+            worker.take_observation(),
+            ReplyObservation {
+                raw: ObservedAction::Show,
+                normalized: ObservedAction::Quiet,
+                support: ObservationSupport::Supported
+            }
+        );
     }
 }

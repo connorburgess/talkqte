@@ -1,5 +1,6 @@
 /** Native status and guarded capture/processing commands for the notebook.
  * Provider activation remains a separate gate; the app registers no evaluator. */
+import type { CueDecisionDiagnostics } from './cueDecisionDiagnostics';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
@@ -96,6 +97,8 @@ export interface ProcessingSnapshot {
   lastDecision: 'quiet' | 'cue' | null;
   /** Absent in older/browser fixture snapshots; absence means unknown. */
   outcomes?: CueOutcomes;
+  /** Optional current Engine memory only; absent means unknown. Never kept/exported. */
+  decisionDiagnostics?: CueDecisionDiagnostics;
   /** Conversation lines are being sent to the processor right now. */
   sending?: boolean;
   approvalBySetting?: boolean;
