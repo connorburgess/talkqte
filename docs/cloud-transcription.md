@@ -405,8 +405,10 @@ not retried.
   replacement connects. A retired approval or Stop cannot publish a late success.
 - The notebook says "Transcription by {Provider} reconnected once after a
   connection problem. About N s of speech was not transcribed." A positive
-  subsecond gap is described as less than one second; a zero or unavailable
-  measurement leaves the amount unknown instead of inventing a one-second loss.
+  subsecond gap is described as less than one second. Every reconnect measures
+  its loss, so a zero is said plainly as "No speech was lost." (nothing when
+  audio was also dropped, which the dropped-audio notice already says); only a
+  report without the measurement says the amount is unknown.
 - The timing log writes `stt_state` `reconnecting` with the failure's code and
   `gap_ms` (the time between the failed stream's last line and its last audio,
   which is now sent again rather than lost), then `connected` for the new

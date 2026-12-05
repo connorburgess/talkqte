@@ -634,10 +634,11 @@ pub struct CloudTranscription {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dropped_audio: bool,
     /// Replacement streams opened after connection failures, and the
-    /// session time (ms) of speech lost with the failed streams.
+    /// session time (ms) of speech lost with the failed streams. Every
+    /// reconnect measures its loss, so `lost_ms` is always sent: 0 means
+    /// nothing was lost, and a missing value is unknown to the frontend.
     #[serde(skip_serializing_if = "is_zero")]
     pub reconnects: u32,
-    #[serde(skip_serializing_if = "is_zero")]
     pub lost_ms: u64,
     /// Whole minutes of the meeting left before this session's transcription
     /// budget runs out, once at most [`LOW_TRANSCRIPTION_MINUTES`] remain.
@@ -4836,6 +4837,8 @@ mod tests {
         let shown = serde_json::to_value(engine.cue_snapshot()).unwrap();
         assert_eq!(shown["transcription"]["provider"], "Deepgram");
         assert_eq!(shown["transcription"]["stopped"], "withdrawn");
+        // A measured zero is sent, so the frontend can tell it from unknown.
+        assert_eq!(shown["transcription"]["lostMs"], 0);
         // A reconnect is counted with the speech it lost; a later session's
         // is ignored.
         engine.cloud_transcription_reconnected(session + 1, 900);
