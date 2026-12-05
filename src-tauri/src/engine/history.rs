@@ -143,7 +143,15 @@ pub(crate) fn merge(
         .map(|line| relabel(earlier.sources, line))
         .collect();
     transcript.extend(later.transcript.into_iter().map(|mut line| {
+        line.end_ms =
+            crate::meeting_history::local_line_end(line.at_ms, line.end_ms, later.duration_ms)
+                .and_then(|end| end.checked_add(offset));
         line.at_ms = line.at_ms.saturating_add(offset);
+        line.end_ms = crate::meeting_history::local_line_end(
+            line.at_ms,
+            line.end_ms,
+            offset.saturating_add(later.duration_ms),
+        );
         line.speaker_id = line.speaker_id.map(|id| id.saturating_add(base));
         relabel(later.sources, line)
     }));
@@ -360,6 +368,11 @@ impl Engine {
                 };
                 Line {
                     at_ms: line.at_ms,
+                    end_ms: crate::meeting_history::local_line_end(
+                        line.at_ms,
+                        line.end_ms,
+                        self.state.elapsed_ms,
+                    ),
                     label,
                     echo,
                     speaker_id,
@@ -560,6 +573,40 @@ mod tests {
         e.start().unwrap();
         assert!(e.keepable_meeting(false).is_none());
         assert_ne!(e.history_session(), before);
+    }
+
+    #[test]
+    fn reported_ends_are_local_only_and_shift_once_across_resume() {
+        let mut first = ended(None, &[("Speaker", "The fictional garden rota.")]);
+        first.state.transcript[0].end_ms = Some(18_000);
+        let earlier = first.keepable_meeting(false).unwrap();
+        assert_eq!(earlier.transcript[0].end_ms, Some(18_000));
+        let live_json = serde_json::to_value(&first.state).unwrap();
+        assert!(live_json["transcript"][0].get("endMs").is_none());
+        let mut second = ended(None, &[("Speaker", "The fictional gate latch.")]);
+        second.state.transcript[0].end_ms = Some(28_000);
+        let merged = merge(
+            &earlier,
+            second.own_part(false),
+            earlier.started_at_ms + 120_000,
+            None,
+        );
+        assert_eq!(merged.transcript[0].end_ms, Some(18_000));
+        assert_eq!(merged.transcript[1].at_ms, 121_000);
+        assert_eq!(merged.transcript[1].end_ms, Some(148_000));
+        let again = merge(
+            &merged,
+            second.own_part(false),
+            earlier.started_at_ms + 300_000,
+            None,
+        );
+        assert_eq!(again.transcript[1].end_ms, Some(148_000));
+        assert_eq!(again.transcript[2].end_ms, Some(328_000));
+        let mut zero_origin = earlier;
+        zero_origin.started_at_ms = 0;
+        let overflow = merge(&zero_origin, second.own_part(false), u64::MAX, None);
+        assert_eq!(overflow.transcript[1].end_ms, None);
+        assert_eq!(overflow.transcript[1].text, "The fictional gate latch.");
     }
 
     // ---- Resume this meeting: one meeting from two sessions ----

@@ -57,7 +57,8 @@ import { speakerQuickLabels } from '../lib/speakerQuickLabels';
 import {
   formatTurnTime,
   groupTranscriptTurns,
-  turnPlaybackEndMs,
+  turnReplay,
+  availableAudioEndMs,
   type GroupableLine,
 } from '../lib/transcriptTurns';
 import './meeting-history.css';
@@ -163,11 +164,14 @@ export function MeetingHistory({
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [exportError, setExportError] = useState('');
   const [showEchoes, setShowEchoes] = useState(false);
+  const [citedEcho, setCitedEcho] =
+    useState<KeptMeeting['transcript'][number]>();
   const exportDialog = useRef<HTMLDialogElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setShowEchoes(false);
+    setCitedEcho(undefined);
   }, [selected?.id]);
 
   // The meeting's local audio recording, if it has one: parts and lengths
@@ -212,6 +216,8 @@ export function MeetingHistory({
 
   const listRequest = useRef(0);
   const openRequestRef = useRef(0);
+  const citationRequest = useRef(0);
+  const transcriptSection = useRef<HTMLElement>(null);
   const handledOpenSeq = useRef(0);
   const clearSelected = () => {
     ++openRequestRef.current;
@@ -671,6 +677,31 @@ export function MeetingHistory({
 
   if (selected) {
     const both = selected.sources === 'both';
+    const focusTranscriptLine = (index: number) => {
+      const line = selected.transcript[index];
+      if (!line) return;
+      const request = ++citationRequest.current;
+      const generation = openRequestRef.current;
+      const section = transcriptSection.current;
+      setCitedEcho(line.echo ? line : undefined);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (
+            request !== citationRequest.current ||
+            generation !== openRequestRef.current ||
+            !section ||
+            section !== transcriptSection.current
+          )
+            return;
+          const target = document.getElementById(
+            `saved-transcript-${selected.id}-${selected.revision}-saved-line-${index}`,
+          );
+          if (!target || !section.contains(target)) return;
+          target.scrollIntoView({ block: 'center' });
+          target.focus({ preventScroll: true });
+        }),
+      );
+    };
     return (
       <div className="history">
         <div className="history-detail-bar">
@@ -943,18 +974,7 @@ export function MeetingHistory({
             const index = selected.transcript.findIndex(
               (line) => clockTime(line.atMs) === time,
             );
-            if (index < 0) return;
-            setShowEchoes(true);
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => {
-                const line =
-                  document.getElementById(
-                    `saved-transcript-${selected.id}-${selected.revision}-saved-line-${index}`,
-                  ) ?? document.getElementById('saved-meeting-transcript');
-                line?.scrollIntoView({ block: 'center' });
-                line?.focus({ preventScroll: true });
-              }),
-            );
+            focusTranscriptLine(index);
           }}
           sourceGeneration={openRequestRef.current}
           isCurrentSource={(generation) =>
@@ -989,7 +1009,7 @@ export function MeetingHistory({
         <SavedNotesRegeneration
           key={`regenerate-${selected.id}-${selected.revision}-${openRequestRef.current}`}
           meeting={selected}
-          onRevealTranscript={() => setShowEchoes(true)}
+          onCitation={focusTranscriptLine}
           onUpdate={(updated) => {
             setSelected((current) =>
               current?.id === updated.id &&
@@ -1035,8 +1055,15 @@ export function MeetingHistory({
         </section>
 
         <SavedMeetingAsk
+          onViewTranscript={() => {
+            ++citationRequest.current;
+            setCitedEcho(undefined);
+            document
+              .getElementById('saved-meeting-transcript')
+              ?.scrollIntoView({ block: 'start' });
+          }}
           meeting={selected}
-          onRevealTranscript={() => setShowEchoes(true)}
+          onCitation={focusTranscriptLine}
         />
 
         {audioParts.length > 0 && (
@@ -1060,7 +1087,13 @@ export function MeetingHistory({
             selected.transcript.length - spokenTranscript.length;
           const visibleTranscript = showEchoes
             ? selected.transcript
-            : spokenTranscript;
+            : citedEcho
+              ? selected.transcript.filter(
+                  (line) => !line.echo || line === citedEcho,
+                )
+              : spokenTranscript;
+          const hiddenCount =
+            selected.transcript.length - visibleTranscript.length;
           // A resumed meeting is split where it was not transcribed.
           const gaps = selected.gaps ?? [];
           const transcriptParts: (typeof visibleTranscript)[] = [];
@@ -1086,6 +1119,7 @@ export function MeetingHistory({
                 } => ({
                   id: `saved-line-${originalIndices.get(line)}`,
                   atMs: line.atMs,
+                  endMs: line.endMs,
                   text: line.text,
                   speaker:
                     line.speakerId !== undefined
@@ -1137,12 +1171,19 @@ export function MeetingHistory({
                   : turn.speaker;
               const nextSpokenTurn =
                 grouped.slice(turnIndex + 1).find((c) => !c.isEcho) ?? null;
-              const endMs = turnPlaybackEndMs(
-                turn.startAtMs,
-                turn.endAtMs,
+              const audioEnd = availableAudioEndMs(audioParts);
+              const replay = turnReplay(
+                turn,
                 nextSpokenTurn ? nextSpokenTurn.startAtMs : null,
+                audioEnd === null
+                  ? null
+                  : Math.min(audioEnd, partGapEndMs ?? audioEnd),
               );
-              const timeLabel = formatTurnTime(turn.startAtMs, turn.endAtMs);
+              const endMs = replay.endMs;
+              const timeLabel = formatTurnTime(
+                turn.startAtMs,
+                turn.spokenEndMs ?? turn.endAtMs,
+              );
               const hasAudio = audioParts.length > 0;
               const isTurnToggleActive =
                 hasAudio &&
@@ -1151,8 +1192,8 @@ export function MeetingHistory({
               const continuousUpperMs = nextSpokenTurn
                 ? nextSpokenTurn.startAtMs
                 : partGapEndMs !== null
-                  ? Math.min(partGapEndMs, endMs)
-                  : endMs;
+                  ? Math.min(partGapEndMs, endMs ?? partGapEndMs)
+                  : (endMs ?? audioEnd ?? turn.endAtMs);
               const isTurnPlaying =
                 hasAudio &&
                 audioPlayback.playing &&
@@ -1199,20 +1240,43 @@ export function MeetingHistory({
                         type="button"
                         className={`transcript-play-time${isTurnToggleActive ? ' is-playing' : ''}`}
                         aria-pressed={isTurnToggleActive}
-                        aria-label={`${isTurnToggleActive ? 'Pause' : 'Play'} ${timeLabel}`}
-                        onClick={() =>
-                          toggleTurnAudio(
-                            turn.id,
-                            turn.startAtMs,
-                            endMs,
-                            isTurnToggleActive,
-                          )
+                        disabled={endMs === null}
+                        aria-label={
+                          endMs === null
+                            ? 'Bounded replay unavailable for ' + timeLabel
+                            : (isTurnToggleActive ? 'Pause' : 'Play') +
+                              ' ' +
+                              timeLabel +
+                              (replay.approximate ? ' (approximate)' : '')
                         }
+                        title={
+                          endMs === null
+                            ? 'Turn end unavailable. Use Audio Play.'
+                            : replay.approximate
+                              ? 'Approximate replay boundary'
+                              : undefined
+                        }
+                        onClick={() => {
+                          if (endMs !== null)
+                            toggleTurnAudio(
+                              turn.id,
+                              turn.startAtMs,
+                              endMs,
+                              isTurnToggleActive,
+                            );
+                        }}
                       >
                         <time>{timeLabel}</time>
                       </button>
                     ) : (
                       <time>{timeLabel}</time>
+                    )}
+                    {hasAudio && (endMs === null || replay.approximate) && (
+                      <span className="muted">
+                        {endMs === null
+                          ? 'Replay unavailable · use Audio Play'
+                          : 'Approximate'}
+                      </span>
                     )}
                   </div>
                   <div className="transcript-turn-body">
@@ -1247,6 +1311,7 @@ export function MeetingHistory({
             <section
               className="history-section"
               aria-labelledby={`${id}-transcript-heading`}
+              ref={transcriptSection}
               id="saved-meeting-transcript"
             >
               <div className="history-section-head">
@@ -1257,12 +1322,16 @@ export function MeetingHistory({
                   <button
                     type="button"
                     className="transcript-echo-toggle"
-                    aria-expanded={showEchoes}
-                    onClick={() => setShowEchoes((open) => !open)}
+                    aria-expanded={hiddenCount === 0}
+                    onClick={() => {
+                      setCitedEcho(undefined);
+                      ++citationRequest.current;
+                      setShowEchoes(hiddenCount > 0);
+                    }}
                   >
-                    {showEchoes
+                    {hiddenCount === 0
                       ? `Hide ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`
-                      : `Show ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`}
+                      : `Show ${hiddenCount} likely echo ${hiddenCount === 1 ? 'line' : 'lines'}`}
                   </button>
                 )}
               </div>

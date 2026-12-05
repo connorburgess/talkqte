@@ -44,6 +44,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         transcribed_by: Some("Deepgram".into()),
         transcript: vec![Line {
             at_ms: 4_000,
+            end_ms: None,
             label: None,
             echo: false,
             speaker_id: None,
@@ -512,6 +513,7 @@ fn a_kept_meeting_exports_notes_cues_and_transcript_without_unkept_fields() {
     both.transcript = vec![
         Line {
             at_ms: 4_000,
+            end_ms: None,
             label: Some(Label::You),
             echo: false,
             speaker_id: None,
@@ -519,6 +521,7 @@ fn a_kept_meeting_exports_notes_cues_and_transcript_without_unkept_fields() {
         },
         Line {
             at_ms: 5_000,
+            end_ms: None,
             label: Some(Label::You),
             echo: true,
             speaker_id: None,
@@ -526,6 +529,7 @@ fn a_kept_meeting_exports_notes_cues_and_transcript_without_unkept_fields() {
         },
         Line {
             at_ms: 5_100,
+            end_ms: None,
             label: Some(Label::Them),
             echo: false,
             speaker_id: None,
@@ -924,6 +928,7 @@ fn v1_meetings_without_speaker_fields_still_load_and_speaker_renames_persist() {
     diarized.transcript = vec![
         Line {
             at_ms: 1_000,
+            end_ms: None,
             label: Some(Label::Them),
             echo: false,
             speaker_id: Some(0),
@@ -931,6 +936,7 @@ fn v1_meetings_without_speaker_fields_still_load_and_speaker_renames_persist() {
         },
         Line {
             at_ms: 2_000,
+            end_ms: None,
             label: Some(Label::Them),
             echo: false,
             speaker_id: Some(1),
@@ -938,6 +944,7 @@ fn v1_meetings_without_speaker_fields_still_load_and_speaker_renames_persist() {
         },
         Line {
             at_ms: 3_000,
+            end_ms: None,
             label: Some(Label::You),
             echo: false,
             speaker_id: None,
@@ -1005,6 +1012,7 @@ fn long_meetings_over_400_lines_keep_and_export_intact() {
     long.transcript = (0..1_500u64)
         .map(|i| Line {
             at_ms: i * 4_000,
+            end_ms: None,
             label: Some(if i % 2 == 0 { Label::You } else { Label::Them }),
             echo: false,
             speaker_id: None,
@@ -2168,6 +2176,7 @@ fn gap_markers_are_kept_exported_between_the_lines_and_bounded() {
     let mut kept = content(1_000, "Before the break.");
     kept.transcript.push(Line {
         at_ms: 900_000,
+        end_ms: None,
         label: None,
         echo: false,
         speaker_id: None,
@@ -2547,6 +2556,7 @@ fn oversized_cue_auxiliary_is_omitted_without_changing_primary_limits_or_content
     copy.transcript = vec![
         Line {
             at_ms: 1,
+            end_ms: None,
             label: None,
             echo: false,
             speaker_id: None,
@@ -2572,6 +2582,7 @@ fn oversized_cue_auxiliary_is_omitted_without_changing_primary_limits_or_content
         let text_len = (MAX_MEETING_BYTES as usize - current - 200).min(MAX_LINE_CHARS);
         meeting.content.transcript.push(Line {
             at_ms: 1,
+            end_ms: None,
             label: None,
             echo: false,
             speaker_id: None,
@@ -2700,4 +2711,92 @@ fn folder_batches_retain_last_diagnostic_bearing_outcome_only_after_publication(
             }
         }
     }
+}
+
+#[test]
+fn local_turn_timing_survives_save_update_and_recovery_without_changing_export() {
+    let folder = Folder::new("turn-timing");
+    let store = folder.store();
+    let mut original = content(5_000, "The fictional garden rota is ready.");
+    let saved = store.keep("Fictional garden", original.clone()).unwrap();
+    let plain_markdown = store.open_meeting(&saved.id).unwrap().markdown();
+    original.transcript[0].end_ms = Some(18_000);
+    let timed = store
+        .keep("Fictional timed garden", original.clone())
+        .unwrap();
+    assert_eq!(
+        store.open_meeting(&timed.id).unwrap().content.transcript[0].end_ms,
+        Some(18_000)
+    );
+    store.update(&saved.id, original.clone()).unwrap();
+    let opened = store.open_meeting(&saved.id).unwrap();
+    assert_eq!(opened.content.transcript[0].end_ms, Some(18_000));
+    assert_eq!(opened.markdown(), plain_markdown);
+    let json = serde_json::to_value(&opened).unwrap();
+    assert_eq!(json["transcript"][0]["endMs"], 18_000);
+    let recovery = Recovery {
+        title: Some("Fictional garden".into()),
+        kept_id: Some(saved.id),
+        content: original,
+        recording: None,
+    };
+    store.write_recovery(&recovery).unwrap();
+    assert_eq!(store.read_recovery(), Some(recovery.clone()));
+    let mut invalid = recovery;
+    invalid.content.transcript[0].end_ms = Some(3_999);
+    store.write_recovery(&invalid).unwrap();
+    assert_eq!(
+        store.read_recovery().unwrap().content.transcript[0].end_ms,
+        None
+    );
+    let recovery_path = folder.root().join(RECOVERY);
+    let mut value: Value = serde_json::from_slice(&fs::read(&recovery_path).unwrap()).unwrap();
+    value["content"]["transcript"][0]["endMs"] = serde_json::json!({"bad": true});
+    assert!(value["content"]["transcript"][0]["endMs"].is_object());
+    fs::write(&recovery_path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let restored = store.read_recovery().unwrap();
+    assert_eq!(restored.content.transcript[0].end_ms, None);
+    assert_eq!(
+        restored.content.transcript[0].text,
+        "The fictional garden rota is ready."
+    );
+}
+
+#[test]
+fn optional_bad_or_legacy_timing_never_hides_a_valid_primary_transcript() {
+    let folder = Folder::new("bad-turn-timing");
+    let store = folder.store();
+    let saved = store
+        .keep(
+            "Fictional garden",
+            content(5_000, "Check the fictional gate."),
+        )
+        .unwrap();
+    let path = Store::meeting_path(&folder.root(), &saved.id);
+    let pristine: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut variants = vec![
+        serde_json::json!(-1),
+        serde_json::json!("bad"),
+        serde_json::json!({}),
+        serde_json::json!([]),
+        serde_json::json!(1.5),
+        serde_json::json!(3_999),
+        serde_json::json!(1_800_001),
+        serde_json::json!(u64::MAX),
+        Value::Null,
+    ];
+    variants.push(serde_json::json!(true));
+    for bad in variants {
+        let mut value = pristine.clone();
+        value["transcript"][0]["endMs"] = bad;
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let read = store.open_meeting(&saved.id).unwrap();
+        assert_eq!(read.content.transcript[0].text, "Check the fictional gate.");
+        assert_eq!(read.content.transcript[0].end_ms, None);
+    }
+    fs::write(&path, serde_json::to_vec(&pristine).unwrap()).unwrap();
+    assert_eq!(
+        store.open_meeting(&saved.id).unwrap().content.transcript[0].end_ms,
+        None
+    );
 }

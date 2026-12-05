@@ -559,6 +559,74 @@
           </article>
         </div>
       </section>
+      <section
+        class="sheet"
+        id="turn-timing"
+        aria-labelledby="turn-timing-heading"
+      >
+        <div class="sheet-head">
+          <h2 id="turn-timing-heading">Bounded turn replay</h2>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Reported end · full grouped utterance</h3>
+            <div class="transcript-head">
+              <strong>You</strong
+              ><button type="button" class="play-time">0:10–0:28</button>
+            </div>
+            <p class="setting-help">
+              The fictional garden rota is ready. Please check the seed labels
+              and watering schedule before we finish.
+            </p>
+            <p class="setting-help">
+              Plays through the reported end of every included segment,
+              including overlap. The active time toggles Pause.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Older timing · bounded estimate</h3>
+            <div class="transcript-head">
+              <strong>You</strong
+              ><button
+                type="button"
+                class="play-time"
+                title="Approximate replay boundary"
+              >
+                0:10–0:20</button
+              ><span class="setting-help">Approximate</span>
+            </div>
+            <p class="setting-help">
+              Uses the next grouped turn, or a validated available audio extent
+              for the final turn. No fixed padding.
+            </p>
+          </article>
+          <article class="card">
+            <h3>No trustworthy boundary</h3>
+            <div class="transcript-head">
+              <button type="button" class="play-time" disabled>0:10</button
+              ><span class="setting-help"
+                >Replay unavailable · use Audio Play</span
+              >
+            </div>
+            <p class="setting-help">
+              The explicit Audio Play control stays available; a timestamp never
+              silently starts unbounded playback.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Audio ends before the requested boundary</h3>
+            <span class="audio-time">0:23 / 1:00</span>
+            <div class="alert-box" role="alert">
+              The selected audio ended before the replay boundary. Use Audio
+              Play to check what is available.
+            </div>
+            <p class="setting-help">
+              Shows actual position; does not imply that the recording was
+              truncated.
+            </p>
+          </article>
+        </div>
+      </section>
     </main>
   </body>
 </html>
