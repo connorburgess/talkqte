@@ -148,6 +148,24 @@ export function processingIssueText(
               : 'the development model connection failed';
   return `Cues stopped: ${reason}. Nothing more will be sent in this lab run. Start a new lab run and session to continue.`;
 }
+
+/** The one word the call dock shows when cues stopped on their own, so a
+ * failure is told apart from a pause at a glance. It has about 42px beside
+ * the capture glyphs on the 320px bar, which "Cues off" (53px) does not
+ * fit; the full reason stays in the title and the accessible name. */
+export function processingIssueWord(
+  issue: keyof typeof issueText,
+): 'Limit' | 'Error' {
+  return issue === 'allowance' ||
+    issue === 'rateLimit' ||
+    issue === 'keyRateLimited' ||
+    issue === 'spendLimit' ||
+    issue === 'requestLimit' ||
+    issue === 'callLimit' ||
+    issue === 'inputLimit'
+    ? 'Limit'
+    : 'Error';
+}
 function NoteLabel({ note }: { note: ProcessingNote }) {
   return (
     <>

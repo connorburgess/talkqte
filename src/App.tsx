@@ -7,6 +7,7 @@ import {
   Calendar,
   ChevronRight,
   Cloud,
+  CloudAlert,
   CloudOff,
   CloudUpload,
   CornerUpLeft,
@@ -43,6 +44,7 @@ import {
 import {
   ProcessingControl,
   processingIssueText,
+  processingIssueWord,
 } from './components/ProcessingControl';
 import { MicrophoneControl } from './components/MicrophoneControl';
 import { CameraCheck } from './components/CameraCheck';
@@ -508,48 +510,74 @@ function FloatingQuestion() {
                 )}
                 {/* Conversation lines may leave the device while this
                     shows; the arrow means a request is on its way. */}
+                {/* Cues that stopped on their own (an error, a rate limit,
+                    the spend limit) show a cloud with an alert in signal
+                    white and one short word, so they are told apart at a
+                    glance from cues the person paused or turned off. The
+                    glyph says it where the bar has no room for words; the
+                    full reason is in the title and the accessible name.
+                    Transcription goes on either way. */}
                 {state?.model === 'stopped' && !state.cuesPaused && (
                   // The state keeps a glyph, so it is still shown when the
                   // bar has no room for its words.
                   <span
-                    className="companion-capture"
+                    className={
+                      state.modelIssue
+                        ? 'companion-capture is-issue'
+                        : 'companion-capture'
+                    }
                     aria-hidden="true"
                     data-tauri-drag-region
                   >
-                    <CloudOff size={16} />
+                    {state.modelIssue ? (
+                      <CloudAlert size={16} />
+                    ) : (
+                      <CloudOff size={16} />
+                    )}
                   </span>
                 )}
-                {state?.model === 'stopped' && !state.cuesPaused && (
-                  <strong
-                    className="companion-title"
-                    title={
-                      state.modelIssue
-                        ? processingIssueText(
-                            state.modelIssue,
-                            modelProvider,
-                            state.modelLab,
-                          )
-                        : audioSent
+                {state?.model === 'stopped' &&
+                  !state.cuesPaused &&
+                  (state.modelIssue ? (
+                    <strong
+                      className="companion-title"
+                      title={processingIssueText(
+                        state.modelIssue,
+                        modelProvider,
+                        state.modelLab,
+                      )}
+                      data-tauri-drag-region
+                    >
+                      <span aria-hidden="true">
+                        {processingIssueWord(state.modelIssue)}
+                      </span>
+                      <span className="visually-hidden">
+                        {processingIssueText(
+                          state.modelIssue,
+                          modelProvider,
+                          state.modelLab,
+                        )}
+                      </span>
+                    </strong>
+                  ) : (
+                    <strong
+                      className="companion-title"
+                      title={
+                        audioSent
                           ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
                           : `Cues off: no lines go to ${modelProvider}.`
-                    }
-                    data-tauri-drag-region
-                  >
-                    Cues off
-                    <span className="visually-hidden">
-                      {': '}
-                      {state.modelIssue
-                        ? processingIssueText(
-                            state.modelIssue,
-                            modelProvider,
-                            state.modelLab,
-                          )
-                        : audioSent
+                      }
+                      data-tauri-drag-region
+                    >
+                      Cues off
+                      <span className="visually-hidden">
+                        {': '}
+                        {audioSent
                           ? `no lines go to ${modelProvider}; transcription continues.`
                           : `no lines go to ${modelProvider}.`}
-                    </span>
-                  </strong>
-                )}
+                      </span>
+                    </strong>
+                  ))}
                 {modelLinked && (
                   <span
                     className={`companion-capture is-on`}
