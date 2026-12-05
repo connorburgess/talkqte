@@ -86,7 +86,8 @@ a raw provider success is insufficient to release that gate.
 
 ## Codex profile and checked evidence — 14 November 2026
 
-The subscription path requires `codex-cli 0.163.0` and its inspected feature catalog.
+The subscription path requires `codex-cli 0.173.0` and its inspected feature catalog
+(re-pinned from 0.163.0 on 6 December 2026 after a feature-by-feature review).
 Version or catalog drift is refused. It checks CLI-reported ChatGPT login status,
 never reads/copies credentials, and starts no automatic login flow. Inherited API,
 endpoint, proxy and runtime overrides are rejected; only approved OS environment
@@ -95,7 +96,9 @@ variables reach the subprocess.
 The named `lab_subscription` provider uses Responses and CLI-managed ChatGPT auth,
 with no custom base URL, token or environment key. The distinct name matters:
 this CLI version does not apply provider overrides to its built-in OpenAI entry.
-The profile disables all inspected active features, web search and update-plan,
+The profile disables every inspected feature that is on by default, whatever its
+stage (0.173.0 lists `multi_agent` as deprecated but still on), every other feature
+that can still be set, web search and update-plan,
 ignores user configuration and rules, uses no daemon and an ephemeral fresh working
 directory, supplies no MCP servers and reads no project instructions. The read-only
 sandbox alone is not tool denial or proof against arbitrary file/network access.
