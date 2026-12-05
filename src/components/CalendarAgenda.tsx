@@ -52,7 +52,8 @@ import './calendar-agenda.css';
 /** The selected meeting, opened in place under its row: when and where it
  * is, Join when the app holds a link it can open, and Start live session
  * for it. Titles, times, calendars and links only; never descriptions or
- * attendees. */
+ * attendees. (Preparing a Google Calendar meeting reads that one event's
+ * attendees natively, for speaker side suggestions; none reach this view.) */
 function PreparedMeeting({
   event,
   dayLabel,

@@ -1435,3 +1435,106 @@ fn a_refresh_refused_for_the_client_is_named_and_an_expired_grant_asks_to_reconn
     );
     assert_eq!(refresh("not json"), Error::Authentication);
 }
+/// 2026-11-29T00:00:00Z, so the fictional events fall in the sync window.
+const PREPARE_AT: u64 = 1_795_910_400_000;
+fn prepared_account(h: &Host, p: Provider, label: &str) -> String {
+    let op = h.begin_connect(p).unwrap();
+    h.finish_connect(
+        &op,
+        "fictional-subject",
+        label.into(),
+        vec![calendar()],
+        tokens(PREPARE_AT),
+    )
+    .unwrap();
+    h.cancel_connect().unwrap();
+    let id = h.status().unwrap().accounts.last().unwrap().id.clone();
+    h.select(&id, &["fictional-calendar".into()]).unwrap();
+    id
+}
+#[test]
+fn attendees_are_read_only_for_a_synced_event_as_names_and_domains() {
+    let s = Script::with(vec![
+        google_calendars(),
+        json!({"items":[google_event("evt-1","Fictional review")],"nextSyncToken":"t"}),
+        json!({"id":"evt-1","attendees":[
+            {"email":"self@example.com","displayName":"Fictional Self","self":true},
+            {"email":"ben.ortiz@example.com","displayName":"Ben Ortiz"},
+            {"email":"cleo@Example.ORG","displayName":"Cleo Ruiz","organizer":true},
+            {"email":"room-4@resource.calendar.google.com","displayName":"Room 4","resource":true},
+            {"email":"fay@gmail.com"}
+        ]}),
+    ]);
+    let (h, _, _) = fixture(s.clone());
+    let id = prepared_account(&h, Provider::Google, "self@example.com");
+    // An event not in the synced copy is never requested.
+    assert_eq!(
+        h.attendees(&id, "fictional-calendar", "evt-1", PREPARE_AT)
+            .err(),
+        Some(Error::Missing)
+    );
+    h.sync(&id, PREPARE_AT).unwrap();
+    let synced = s.urls.lock().unwrap().len();
+    // Background sync still asks for no attendee field.
+    assert!(s
+        .urls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|u| !u.contains("attendees")));
+    assert_eq!(
+        h.attendees(&id, "fictional-calendar", "other-event", PREPARE_AT)
+            .err(),
+        Some(Error::Missing)
+    );
+    assert_eq!(s.urls.lock().unwrap().len(), synced);
+
+    let (own, list) = h
+        .attendees(&id, "fictional-calendar", "evt-1", PREPARE_AT)
+        .unwrap();
+    assert_eq!(own.as_deref(), Some("example.com"));
+    let url = s.urls.lock().unwrap().last().unwrap().clone();
+    let url = tauri::Url::parse(&url).unwrap();
+    assert!(url.path().ends_with("/events/evt-1"));
+    let fields = url.query_pairs().find(|(k, _)| k == "fields").unwrap().1;
+    assert_eq!(fields, "id,attendees(displayName,email,self,resource)");
+    // Rooms are skipped; local parts never kept.
+    assert_eq!(list.len(), 4);
+    assert!(format!("{list:?}").contains("example.org"));
+    assert!(!format!("{list:?}").contains("ben.ortiz") && !format!("{list:?}").contains("fay@"));
+    assert!(!format!("{list:?}").contains("Room 4"));
+    let roster = crate::speaker_name_suggestions::attendees::Roster::classify(own.as_deref(), list);
+    use crate::speaker_name_suggestions::attendees::Side;
+    assert_eq!(roster.side_of("Ben"), Some(Side::Ours));
+    assert_eq!(roster.side_of("Cleo"), Some(Side::Theirs));
+    assert_eq!(roster.side_of("Fictional Self"), None);
+
+    // Expired access reads nothing and leaves the account as it was.
+    let later = PREPARE_AT + 3_600_000;
+    let before = s.urls.lock().unwrap().len();
+    assert_eq!(
+        h.attendees(&id, "fictional-calendar", "evt-1", later).err(),
+        Some(Error::Authentication)
+    );
+    assert_eq!(s.urls.lock().unwrap().len(), before);
+}
+#[test]
+fn attendee_reads_refuse_outlook_and_a_mismatched_event() {
+    let c = Cancel::default();
+    let s = Script::with(vec![json!({"id":"evt-2","attendees":[]})]);
+    assert_eq!(
+        sync::attendees(&s, Provider::Microsoft, ("cal", "evt-1"), "key", &c).err(),
+        Some(Error::Missing)
+    );
+    assert!(s.urls.lock().unwrap().is_empty());
+    assert_eq!(
+        sync::attendees(&s, Provider::Google, ("cal", "evt-1"), "key", &c).err(),
+        Some(Error::Invalid)
+    );
+    let s = Script::with(vec![json!({"id":"evt-1"})]);
+    assert!(
+        sync::attendees(&s, Provider::Google, ("cal", "evt-1"), "key", &c)
+            .unwrap()
+            .is_empty()
+    );
+}

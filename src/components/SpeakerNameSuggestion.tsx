@@ -97,6 +97,7 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
       proposal: SpeakerNameProposal,
       session: string,
       accept: boolean,
+      side = false,
     ) => {
       const ticket = ++decision.current;
       const owner = lifetime.current;
@@ -105,6 +106,7 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
         session,
         candidateId: proposal.id,
         accept,
+        ...(side ? { side: true } : {}),
       });
       // Successful publication normally removes the child before invoke resolves.
       // Notebook owns this completion so normal focus return survives that
@@ -132,7 +134,12 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
         )
           return;
         const name = current.speakerNames?.[proposal.speakerId];
-        if (accept ? name !== proposal.name : !!name) return;
+        const applied = side
+          ? proposal.side === 'ours'
+            ? 'Teammate'
+            : 'External'
+          : proposal.name;
+        if (accept ? name !== applied : !!name) return;
         document
           .getElementById(`transcript-line-${source.id}`)
           ?.focus({ preventScroll: true });
@@ -154,7 +161,7 @@ export function SpeakerNameSuggestion({
   session: string;
   onSource: (id: string) => void;
   onEdit: () => void;
-  onRespond: (accept: boolean) => Promise<void>;
+  onRespond: (accept: boolean, side?: boolean) => Promise<void>;
 }) {
   const mounted = useRef(false);
   const operation = useRef(0);
@@ -170,7 +177,7 @@ export function SpeakerNameSuggestion({
   }, [identity]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const respond = async (accept: boolean) => {
+  const respond = async (accept: boolean, side = false) => {
     if (saving) return;
     const ticket = ++operation.current;
     const current = () =>
@@ -180,7 +187,7 @@ export function SpeakerNameSuggestion({
     setSaving(true);
     setError('');
     try {
-      await onRespond(accept);
+      await onRespond(accept, side);
     } catch {
       if (current())
         setError(
@@ -193,6 +200,18 @@ export function SpeakerNameSuggestion({
   const fromMeet = proposal.evidence === 'callApp';
   const shared = proposal.sharedWith ?? [];
   const usable = !proposal.conflicted && shared.length === 0;
+  const sideLabel = !usable
+    ? null
+    : proposal.side === 'ours'
+      ? 'Teammate'
+      : proposal.side === 'theirs'
+        ? 'External'
+        : null;
+  const sideNote = !sideLabel
+    ? ''
+    : proposal.side === 'ours'
+      ? ' The prepared meeting has an attendee by this name from your organization.'
+      : ' The prepared meeting has an attendee by this name from another organization.';
   return (
     <aside
       className="speaker-name-suggestion"
@@ -217,6 +236,7 @@ export function SpeakerNameSuggestion({
         {fromMeet
           ? 'Google Meet showed this person speaking during these lines. Speaker attribution may be wrong; confirm before using.'
           : 'Suggested from the transcript. Words and speaker attribution may be wrong; confirm before using.'}
+        {sideNote}
       </p>
       {proposal.sources.map((source) => (
         <p className="speaker-name-source" key={source.id}>
@@ -240,6 +260,16 @@ export function SpeakerNameSuggestion({
             onClick={() => void respond(true)}
           >
             Use name
+          </button>
+        )}
+        {sideLabel && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={saving}
+            onClick={() => void respond(true, true)}
+          >
+            Use {sideLabel}
           </button>
         )}
         <button

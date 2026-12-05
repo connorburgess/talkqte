@@ -467,3 +467,55 @@ pub fn meeting_url(s: &str) -> Option<String> {
     }
     Some(u.into())
 }
+/// The attendees of one event, read only when a session is prepared from it.
+/// Asks Google for nothing but each attendee's display name, email, `self`
+/// and `resource` flags; keeps each name and the email's domain, dropping the
+/// part before `@` at once, and skips rooms. Google only: Outlook is hidden.
+pub fn attendees(
+    t: &dyn Transport,
+    p: Provider,
+    (calendar, event): (&str, &str),
+    key: &str,
+    cancel: &Cancel,
+) -> Result<Vec<crate::speaker_name_suggestions::attendees::Attendee>, Error> {
+    use crate::speaker_name_suggestions::attendees::{
+        clean_name, email_domain, Attendee, MAX_ATTENDEES,
+    };
+    if p != Provider::Google {
+        return Err(Error::Missing);
+    }
+    let mut u = Url::parse("https://www.googleapis.com/calendar/v3/calendars/")
+        .map_err(|_| Error::Invalid)?;
+    u.path_segments_mut()
+        .map_err(|_| Error::Invalid)?
+        .pop_if_empty()
+        .push(calendar)
+        .push("events")
+        .push(event);
+    u.query_pairs_mut()
+        .append_pair("fields", "id,attendees(displayName,email,self,resource)");
+    let v = request(t, p, u.as_str(), key, cancel)?;
+    if string(&v, "id")? != event {
+        return Err(Error::Invalid);
+    }
+    let Some(rows) = v.get("attendees") else {
+        return Ok(Vec::new());
+    };
+    let rows = rows.as_array().ok_or(Error::Invalid)?;
+    Ok(rows
+        .iter()
+        .filter(|row| row.get("resource") != Some(&Value::Bool(true)))
+        .take(MAX_ATTENDEES)
+        .map(|row| Attendee {
+            name: row
+                .get("displayName")
+                .and_then(Value::as_str)
+                .and_then(clean_name),
+            domain: row
+                .get("email")
+                .and_then(Value::as_str)
+                .and_then(email_domain),
+            is_self: row.get("self") == Some(&Value::Bool(true)),
+        })
+        .collect())
+}

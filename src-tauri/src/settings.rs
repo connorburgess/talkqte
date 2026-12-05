@@ -109,6 +109,11 @@ pub struct Settings {
     /// (confirmation still required). Off until turned on. No reader exists
     /// yet, so in this build it has no effect and no control.
     pub meet_speaker_names: bool,
+    /// Read the attendee names and email domains of the one calendar event a
+    /// session is prepared from, on this Mac only, to suggest which speakers
+    /// are on the person's side. On unless turned off; off reads nothing and
+    /// clears what is held.
+    pub speaker_sides_from_attendees: bool,
     /// "Mentioned you" cues: a line said to the person by name, at most
     /// once every three minutes. Experimental and off unless turned on.
     /// Saved as `mentionCuesOn`; the earlier `mentionCues` key is ignored,
@@ -175,6 +180,7 @@ impl Default for Settings {
             check_for_updates_at_launch: true,
             auto_prior_context: true,
             meet_speaker_names: false,
+            speaker_sides_from_attendees: true,
             mention_cues: false,
             record_audio: false,
             companion_dragged: None,
@@ -315,6 +321,11 @@ pub fn parse(bytes: &[u8]) -> Settings {
         ),
         auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
         meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
+        speaker_sides_from_attendees: field(
+            &object,
+            "speakerSidesFromAttendees",
+            defaults.speaker_sides_from_attendees,
+        ),
         mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
         companion_dragged: companion_dragged(object.get("companionDragged")),
@@ -354,6 +365,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "checkForUpdatesAtLaunch": settings.check_for_updates_at_launch,
         "autoPriorContext": settings.auto_prior_context,
         "meetSpeakerNames": settings.meet_speaker_names,
+        "speakerSidesFromAttendees": settings.speaker_sides_from_attendees,
     });
     let mut bytes = serde_json::to_vec_pretty(&value).expect("settings serialize");
     bytes.push(b'\n');
@@ -664,6 +676,7 @@ mod tests {
             check_for_updates_at_launch: false,
             auto_prior_context: false,
             meet_speaker_names: true,
+            speaker_sides_from_attendees: false,
             mention_cues: true,
             record_audio: true,
             companion_dragged: Some((1_180, 640)),
@@ -760,6 +773,7 @@ mod tests {
                 "questionSize",
                 "recordAudio",
                 "sensitivity",
+                "speakerSidesFromAttendees",
                 "transcriptionLanguage",
                 "transcriptionProvider",
                 "userName",
@@ -1008,6 +1022,21 @@ mod tests {
         assert!(!parse(&render(&disabled)).auto_prior_context);
         let invalid = parse(br#"{"version": 1, "autoPriorContext": "yes"}"#);
         assert!(invalid.auto_prior_context);
+    }
+
+    #[test]
+    fn speaker_sides_from_attendees_defaults_on_and_parses_safely() {
+        assert!(Settings::default().speaker_sides_from_attendees);
+        assert!(parse(br#"{"version": 1}"#).speaker_sides_from_attendees);
+        let off = Settings {
+            speaker_sides_from_attendees: false,
+            ..Settings::default()
+        };
+        assert!(!parse(&render(&off)).speaker_sides_from_attendees);
+        assert!(
+            parse(br#"{"version": 1, "speakerSidesFromAttendees": "no"}"#)
+                .speaker_sides_from_attendees
+        );
     }
 
     #[test]
