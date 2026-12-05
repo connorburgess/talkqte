@@ -2,6 +2,10 @@
 //! Two kinds of evidence: a remote line that is exactly an introduction, and
 //! (once a reader exists) which participant the call app showed speaking
 //! while a diarized speaker talked ([`call_app`]). Either only offers a name.
+//! A prepared calendar event's attendees ([`attendees`]) add evidence to an
+//! offer: the full attendee name an introduction or call-app name matches,
+//! and which side that attendee is on. They never make an offer alone.
+pub mod attendees;
 pub mod call_app;
 
 use crate::engine::Segment;
@@ -43,6 +47,14 @@ pub struct Proposal {
     /// from here; the person names them by hand.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shared_with: Vec<u32>,
+    /// Calendar attendee evidence: the one attendee of the prepared event
+    /// the spoken or shown name matches, and that attendee's side. When
+    /// present, `name` is the attendee's full name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attendee: Option<attendees::AttendeeMatch>,
+    /// The name as said or shown, before any attendee match.
+    #[serde(skip)]
+    spoken: String,
 }
 
 #[derive(Default)]
@@ -54,6 +66,8 @@ pub(crate) struct Suggestions {
     exhausted: bool,
     /// Speaking intervals from a call-app reader, for this session only.
     pub call_app: call_app::Intervals,
+    /// The prepared event's other attendees, in memory for this session only.
+    attendees: Option<attendees::Roster>,
 }
 
 /// Entire-segment grammar only. Missing valid names is preferable to inventing
@@ -116,9 +130,10 @@ impl Suggestions {
             self.decide(speaker);
             return;
         }
-        let Some(name) = introduction(&line.text) else {
+        let Some(spoken) = introduction(&line.text) else {
             return;
         };
+        let (name, attendee) = self.resolve(&spoken);
         if let Some(existing) = self.speakers.get_mut(&speaker) {
             if let Some(proposal) = existing {
                 if proposal.name.to_lowercase() != name.to_lowercase() && !proposal.conflicted {
@@ -158,6 +173,8 @@ impl Suggestions {
                 }],
                 evidence: Evidence::Introduction,
                 shared_with: Vec::new(),
+                attendee,
+                spoken,
             }),
         );
         self.revision += 1;
@@ -178,10 +195,11 @@ impl Suggestions {
             let Some(first) = sources.first().cloned() else {
                 continue;
             };
+            let (name, attendee) = self.resolve(&finding.name);
             match self.speakers.get_mut(&finding.speaker_id) {
                 Some(None) => {}
                 Some(Some(proposal)) => {
-                    if proposal.name.to_lowercase() != finding.name.to_lowercase() {
+                    if proposal.name.to_lowercase() != name.to_lowercase() {
                         if !proposal.conflicted {
                             proposal.conflicted = true;
                             // At most two sources: one for each name.
@@ -211,17 +229,63 @@ impl Suggestions {
                         Some(Proposal {
                             id: self.next.to_string(),
                             speaker_id: finding.speaker_id,
-                            name: finding.name,
+                            name,
                             conflicted: false,
                             sources,
                             evidence: Evidence::CallApp,
                             shared_with: finding.shared_with,
+                            attendee,
+                            spoken: finding.name,
                         }),
                     );
                     self.revision += 1;
                 }
             }
         }
+    }
+
+    /// The name to offer for a spoken or shown name: the matching attendee's
+    /// full name with its side, or the name as it was.
+    fn resolve(&self, spoken: &str) -> (String, Option<attendees::AttendeeMatch>) {
+        match self.attendees.as_ref().and_then(|r| r.matching(spoken)) {
+            Some(found) => (found.name.clone(), Some(found)),
+            None => (spoken.to_owned(), None),
+        }
+    }
+
+    /// Installs or clears the prepared event's attendees. Pending offers that
+    /// are not conflicted take the new evidence (or lose it); nothing is
+    /// offered or decided by this alone.
+    pub fn set_attendees(&mut self, roster: Option<attendees::Roster>) {
+        let roster = roster.filter(|r| !r.is_empty());
+        // The hints the notebook reads change with the roster.
+        let mut changed = self.attendees != roster;
+        self.attendees = roster;
+        for slot in self.speakers.values_mut() {
+            let Some(proposal) = slot.as_mut().filter(|p| !p.conflicted) else {
+                continue;
+            };
+            let found = self
+                .attendees
+                .as_ref()
+                .and_then(|r| r.matching(&proposal.spoken));
+            let name = found
+                .as_ref()
+                .map_or_else(|| proposal.spoken.clone(), |f| f.name.clone());
+            if proposal.name != name || proposal.attendee != found {
+                proposal.name = name;
+                proposal.attendee = found;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision += 1;
+        }
+    }
+
+    /// What the rename control may offer from the attendees, if any are held.
+    pub fn attendee_hints(&self) -> Option<attendees::Hints> {
+        self.attendees.as_ref().map(attendees::Roster::hints)
     }
 
     pub fn decide(&mut self, speaker: u32) {
@@ -250,6 +314,9 @@ impl Suggestions {
 
     pub fn retire_all(&mut self) {
         self.call_app.clear();
+        if self.attendees.take().is_some() {
+            self.revision += 1;
+        }
         for proposal in self.speakers.values_mut() {
             if proposal.take().is_some() {
                 self.revision += 1;
@@ -388,5 +455,72 @@ mod tests {
         assert_eq!(t.revision, revision + 1);
         t.retire_all();
         assert!(t.list().is_empty());
+    }
+
+    fn roster() -> attendees::Roster {
+        use attendees::{clean_name, email_domain, Attendee};
+        let at = |name: &str, email: &str| Attendee {
+            name: clean_name(name),
+            domain: email_domain(email),
+            is_self: false,
+        };
+        attendees::Roster::classify(
+            Some("example.com"),
+            vec![
+                at("Ben Ortiz", "ben@example.com"),
+                at("Cleo Ruiz", "cleo@example.org"),
+            ],
+        )
+    }
+    #[test]
+    fn attendee_evidence_names_and_sides_offers_but_never_makes_one() {
+        let mut s = Suggestions::default();
+        s.set_attendees(Some(roster()));
+        // Attendees alone offer nothing; the notebook rereads the hints.
+        assert!(s.list().is_empty());
+        assert_eq!(s.revision, 1);
+        s.set_attendees(Some(roster()));
+        assert_eq!(s.revision, 1);
+        let hints = s.attendee_hints().unwrap();
+        assert_eq!(hints.ours_name.as_deref(), Some("Ben Ortiz"));
+        assert_eq!(hints.theirs_name.as_deref(), Some("Cleo Ruiz"));
+
+        s.observe(&line("a", 0, "Ben"));
+        let p = &s.list()[0];
+        assert_eq!(p.name, "Ben Ortiz");
+        assert_eq!(p.evidence, Evidence::Introduction);
+        assert_eq!(
+            p.attendee.as_ref().unwrap().side,
+            Some(attendees::Side::Ours)
+        );
+        // Saying the short name again is the same person, not a conflict.
+        s.observe(&line("b", 0, "Ben Ortiz"));
+        assert!(!s.list()[0].conflicted);
+
+        s.apply_call_app(vec![finding(1, "Cleo", &[])], source);
+        let cleo = s.list().into_iter().find(|p| p.speaker_id == 1).unwrap();
+        assert_eq!(cleo.name, "Cleo Ruiz");
+        assert_eq!(cleo.attendee.unwrap().side, Some(attendees::Side::Theirs));
+
+        // A name matching no attendee is offered as said, without a side.
+        s.observe(&line("c", 2, "Dana"));
+        let dana = s.list().into_iter().find(|p| p.speaker_id == 2).unwrap();
+        assert_eq!(dana.name, "Dana");
+        assert!(dana.attendee.is_none());
+
+        // Off: pending offers go back to what was said; nothing is held.
+        let revision = s.revision;
+        s.set_attendees(None);
+        assert!(s.attendee_hints().is_none());
+        assert_eq!(s.revision, revision + 1);
+        s.set_attendees(Some(attendees::Roster::default()));
+        assert!(s.attendee_hints().is_none());
+        let ben = s.list().into_iter().find(|p| p.speaker_id == 0).unwrap();
+        assert_eq!(ben.name, "Ben");
+        assert!(ben.attendee.is_none());
+        // Stop clears the attendees with every offer.
+        s.set_attendees(Some(roster()));
+        s.retire_all();
+        assert!(s.attendee_hints().is_none() && s.list().is_empty());
     }
 }

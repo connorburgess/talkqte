@@ -93,6 +93,7 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
     result.revision === (state?.speakerNameRevision ?? 0);
   return {
     proposals: current ? result.proposals : [],
+    attendeeHints: current ? (result.attendeeHints ?? null) : null,
     respond: async (
       proposal: SpeakerNameProposal,
       session: string,
@@ -217,6 +218,12 @@ export function SpeakerNameSuggestion({
         {fromMeet
           ? 'Google Meet showed this person speaking during these lines. Speaker attribution may be wrong; confirm before using.'
           : 'Suggested from the transcript. Words and speaker attribution may be wrong; confirm before using.'}
+        {proposal.attendee &&
+          (proposal.attendee.side === 'ours'
+            ? ' Matches an attendee of the prepared meeting from your organization.'
+            : proposal.attendee.side === 'theirs'
+              ? ' Matches an attendee of the prepared meeting from another organization.'
+              : ' Matches an attendee of the prepared meeting.')}
       </p>
       {proposal.sources.map((source) => (
         <p className="speaker-name-source" key={source.id}>

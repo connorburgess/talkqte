@@ -20,6 +20,36 @@ impl Engine {
             .collect())
     }
 
+    /// What the rename control may offer from the prepared event's attendees,
+    /// read the same way as the offers. Never part of any provider request.
+    pub fn speaker_attendee_hints(
+        &self,
+        session: &str,
+    ) -> Option<crate::speaker_name_suggestions::attendees::Hints> {
+        if session != self.state.session
+            || !self.state.live
+            || self.state.status != Status::Running
+            || self.live_stopping
+        {
+            return None;
+        }
+        self.speaker_suggestions.attendee_hints()
+    }
+
+    /// Installs (at a prepared session's start) or clears (setting turned
+    /// off, calendar disconnected) the prepared event's attendees for this
+    /// session's speaker suggestions. Held in memory only; Stop clears them.
+    pub fn set_speaker_attendees(
+        &mut self,
+        roster: Option<crate::speaker_name_suggestions::attendees::Roster>,
+    ) {
+        let before = self.speaker_suggestions.revision;
+        self.speaker_suggestions.set_attendees(roster);
+        if self.speaker_suggestions.revision != before {
+            self.changed();
+        }
+    }
+
     fn check_speaker_proposal_session(&self, session: &str) -> Result<(), String> {
         if session != self.state.session
             || !self.state.live

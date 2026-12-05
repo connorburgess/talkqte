@@ -4332,6 +4332,12 @@ function Notebook() {
                                         quickLabels={speakerQuickLabels(
                                           state.meetingTitle ?? meetingTitle,
                                           displaySpeaker,
+                                          [
+                                            speakerSuggestions.attendeeHints
+                                              ?.theirsName,
+                                            speakerSuggestions.attendeeHints
+                                              ?.oursName,
+                                          ],
                                         )}
                                         disabled={busy}
                                         isEditing={

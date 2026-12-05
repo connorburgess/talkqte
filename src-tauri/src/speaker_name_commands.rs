@@ -1,5 +1,8 @@
 //! Main-window-only local transcript assertions. No provider or capture access.
-use crate::{speaker_name_suggestions::Proposal, AppState};
+use crate::{
+    speaker_name_suggestions::{attendees::Hints, Proposal},
+    AppState,
+};
 use serde::Serialize;
 
 fn require_main(label: &str) -> Result<(), String> {
@@ -15,6 +18,10 @@ pub(crate) struct List {
     session: String,
     revision: u64,
     proposals: Vec<Proposal>,
+    /// Names and side counts from the prepared event's attendees, for the
+    /// rename control's chips. Absent without attendees or with the setting off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attendee_hints: Option<Hints>,
 }
 
 #[tauri::command]
@@ -26,10 +33,12 @@ pub(crate) fn speaker_name_suggestions(
     require_main(window.label())?;
     let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
     let proposals = runtime.engine.speaker_name_proposals(&session)?;
+    let attendee_hints = runtime.engine.speaker_attendee_hints(&session);
     Ok(List {
         session,
         revision: runtime.engine.state.speaker_name_revision,
         proposals,
+        attendee_hints,
     })
 }
 
