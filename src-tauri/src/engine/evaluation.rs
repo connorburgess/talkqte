@@ -4086,4 +4086,66 @@ mod tests {
         h.engine.advance(1);
         assert_eq!(diagnostic_value(&h.engine), fresh);
     }
+    /// The fake model's request, while the session holds a prepared
+    /// event's attendees and an introduction matched one of them, carries no
+    /// attendee name or domain: attendees only shape local suggestions.
+    #[test]
+    fn attendee_names_and_domains_never_reach_the_cue_request() {
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        let mut h = Harness::new();
+        let at = |name: &str, email: &str| Attendee {
+            name: clean_name(name),
+            domain: email_domain(email),
+            is_self: false,
+        };
+        h.engine.set_speaker_attendees(Some(Roster::classify(
+            Some("example.com"),
+            vec![
+                at("Ben Ortiz", "ben@example.com"),
+                at("Cleo Ruiz", "cleo@example.org"),
+            ],
+        )));
+        let session = h.engine.state.session.clone();
+        assert!(h.engine.speaker_attendee_hints(&session).is_some());
+        h.engine.set_sources(SessionSources::both((
+            "Fictional Call",
+            "fictional-selection",
+        )));
+        h.engine.advance(10);
+        h.engine
+            .ingest_from(
+                h.engine.session(),
+                LineOrigin::Application,
+                Segment {
+                    end_ms: None,
+                    id: "intro".into(),
+                    at_ms: h.engine.state.elapsed_ms,
+                    speaker: "Speaker".into(),
+                    speaker_id: Some(1),
+                    text: "My name is Ben.".into(),
+                },
+            )
+            .unwrap();
+        let offered = h.engine.speaker_name_proposals(&session).unwrap();
+        assert_eq!(offered[0].name, "Ben Ortiz");
+        h.line("Who owns the fictional checklist?");
+        let request = h.request();
+        let wire = [
+            serde_json::to_string(&request).unwrap(),
+            request.prompt_input().unwrap(),
+        ]
+        .concat();
+        for private in [
+            "Ortiz",
+            "Cleo",
+            "Ruiz",
+            "example.com",
+            "example.org",
+            "attendee",
+        ] {
+            assert!(!wire.contains(private), "{private}");
+        }
+    }
 }

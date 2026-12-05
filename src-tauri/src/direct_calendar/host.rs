@@ -742,6 +742,59 @@ impl Host {
         s.touch()?;
         Ok(())
     }
+    /// The attendees of one event a session is being prepared from, with the
+    /// account's own email domain. Only an event already in this account's
+    /// synced copy of a selected calendar is read, with the access the last
+    /// sync left: no refresh or rotation happens here, so expired access
+    /// reads nothing and changes no account state.
+    pub fn attendees(
+        &self,
+        id: &str,
+        calendar_id: &str,
+        event_id: &str,
+        now: u64,
+    ) -> Result<
+        (
+            Option<String>,
+            Vec<crate::speaker_name_suggestions::attendees::Attendee>,
+        ),
+        Error,
+    > {
+        let (p, access, label) = {
+            let s = self.state.lock().map_err(|_| Error::Storage)?;
+            let a = s
+                .accounts
+                .iter()
+                .find(|a| a.saved.id == id && !a.saved.disabled)
+                .ok_or(Error::Missing)?;
+            let retry = s.rate_until[provider_index(a.saved.provider)];
+            if now < retry {
+                return Err(Error::RateLimited((retry - now).div_ceil(1000)));
+            }
+            if !a
+                .copies
+                .get(calendar_id)
+                .is_some_and(|c| c.events.contains_key(event_id))
+            {
+                return Err(Error::Missing);
+            }
+            let access = a
+                .access
+                .as_ref()
+                .filter(|t| t.expires_at > now.saturating_add(60_000))
+                .ok_or(Error::Authentication)?
+                .access
+                .clone();
+            (a.saved.provider, access, a.saved.label.clone())
+        };
+        let cancel = Cancel::default();
+        let transport = oauth::Bounded::new(self.transport.as_ref(), &cancel);
+        let list = sync::attendees(&transport, p, (calendar_id, event_id), &access, &cancel)?;
+        Ok((
+            crate::speaker_name_suggestions::attendees::email_domain(&label),
+            list,
+        ))
+    }
     pub fn set_auto_sync(&self, id: &str, enabled: bool, now: u64) -> Result<(), Error> {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         let a = current_without_operation(&mut s, id)?;

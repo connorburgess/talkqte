@@ -136,12 +136,42 @@ pub(crate) async fn direct_calendar_disconnect(
         let r = h.disconnect_notifying(&account_id, || {
             let _ = changed(&app, &h);
         });
+        // Attendees read through any calendar go with a disconnect.
+        crate::clear_attendee_data(&app);
         let status = changed(&app, &h)?;
         r.map_err(message)?;
         Ok(status)
     })
     .await
     .map_err(|_| message(Error::Network))?
+}
+/// The provider, account, calendar and event ids inside a direct agenda
+/// occurrence key (`direct:` and a JSON array of four strings), or none.
+pub(crate) fn direct_event_ref(occurrence_key: &str) -> Option<(Provider, String, String, String)> {
+    let parts: Vec<String> = serde_json::from_str(occurrence_key.strip_prefix("direct:")?).ok()?;
+    let [provider, account, calendar, event]: [String; 4] = parts.try_into().ok()?;
+    let provider = match provider.as_str() {
+        "google" => Provider::Google,
+        "microsoft" => Provider::Microsoft,
+        _ => return None,
+    };
+    (!account.is_empty() && !calendar.is_empty() && !event.is_empty())
+        .then_some((provider, account, calendar, event))
+}
+/// The attendees of the one event a session is being prepared from, sorted
+/// into sides by the account's own domain. Only Google events already synced
+/// from a selected calendar; anything else, or any failure, reads nothing.
+pub(crate) fn prepared_attendees(
+    app: &tauri::AppHandle,
+    occurrence_key: &str,
+) -> Option<crate::speaker_name_suggestions::attendees::Roster> {
+    let (provider, account, calendar, event) = direct_event_ref(occurrence_key)?;
+    if provider != Provider::Google {
+        return None;
+    }
+    let h = app.try_state::<Controller>()?.0.clone().ok()?;
+    let (own, list) = h.attendees(&account, &calendar, &event, now()).ok()?;
+    Some(crate::speaker_name_suggestions::attendees::Roster::classify(own.as_deref(), list))
 }
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -210,7 +240,28 @@ pub(crate) fn joinable_link(
 
 #[cfg(test)]
 mod tests {
-    use super::joinable_link;
+    use super::{direct_event_ref, joinable_link};
+    #[test]
+    fn only_well_formed_direct_keys_name_an_event() {
+        assert_eq!(
+            direct_event_ref(r#"direct:["google","acct-fictional","cal-1","evt-1"]"#),
+            Some((
+                Provider::Google,
+                "acct-fictional".into(),
+                "cal-1".into(),
+                "evt-1".into()
+            ))
+        );
+        for bad in [
+            "0123abcd",
+            r#"direct:["google","acct","cal"]"#,
+            r#"direct:["apple","acct","cal","evt"]"#,
+            r#"direct:["google","","cal","evt"]"#,
+            "direct:not json",
+        ] {
+            assert!(direct_event_ref(bad).is_none(), "{bad}");
+        }
+    }
     use crate::direct_calendar::{Event, EventTime, Provider};
 
     fn event(id: &str, url: Option<&str>) -> Event {

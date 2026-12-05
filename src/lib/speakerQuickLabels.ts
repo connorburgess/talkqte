@@ -192,12 +192,15 @@ function extractTitleParties(meetingTitle: string): string[] {
   return splitPartyExpression(normalized);
 }
 
-/** Builds up to 4 concise, deduplicated 1-click speaker label chips from an
- * optional meeting title plus generic `Teammate` and `External` options,
- * omitting whichever label already matches the speaker's current label. */
+/** Builds up to 4 concise, deduplicated 1-click speaker label chips from
+ * attendee names offered for the prepared meeting (first), an optional
+ * meeting title, plus generic `Teammate` and `External` options, omitting
+ * whichever label already matches the speaker's current label. A chip only
+ * applies when clicked. */
 export function speakerQuickLabels(
   meetingTitle?: string | null,
   currentLabel?: string | null,
+  attendeeNames: readonly (string | null | undefined)[] = [],
 ): string[] {
   const currentKey = (currentLabel ?? '').trim().toLowerCase();
   const generics = GENERIC_LABELS.filter(
@@ -211,7 +214,16 @@ export function speakerQuickLabels(
   );
   if (currentKey) seen.add(currentKey);
 
-  if (meetingTitle) {
+  for (const raw of attendeeNames) {
+    const name = raw?.trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 80) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key) || parties.length >= maxParties) continue;
+    seen.add(key);
+    parties.push(name);
+  }
+
+  if (meetingTitle && parties.length < maxParties) {
     for (const candidate of extractTitleParties(meetingTitle)) {
       const key = candidate.toLowerCase();
       if (seen.has(key)) continue;

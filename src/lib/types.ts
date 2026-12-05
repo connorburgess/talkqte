@@ -149,11 +149,26 @@ export interface SpeakerNameProposal {
   /** Other speakers Meet showed under the same participant (a room device,
    * or one voice split in two): no name can be used from this offer. */
   sharedWith?: number[];
+  /** Calendar attendee evidence: the one attendee of the prepared meeting
+   * the name matches (then `name` is that attendee's full name), and their
+   * side: `ours` shares the account's email domain, `theirs` does not. */
+  attendee?: { name: string; side?: 'ours' | 'theirs' };
+}
+/** From the prepared meeting's attendees, held on this Mac only: a name is
+ * present only where that side has exactly one attendee and no attendee's
+ * side is unknown. */
+export interface SpeakerAttendeeHints {
+  oursName?: string;
+  theirsName?: string;
+  ours: number;
+  theirs: number;
+  unknown: number;
 }
 export interface SpeakerNameList {
   session: string;
   revision: number;
   proposals: SpeakerNameProposal[];
+  attendeeHints?: SpeakerAttendeeHints;
 }
 export interface Snapshot extends CueSnapshot {
   /** Settings: keep a local audio recording of each session (off unless
