@@ -275,8 +275,10 @@ mod tests {
     }
     #[test]
     fn overflow_is_explicit_and_cannot_wrap_or_change_policy() {
-        let mut d = DecisionDiagnostics::default();
-        d.terminal = SAFE;
+        let mut d = DecisionDiagnostics {
+            terminal: SAFE,
+            ..Default::default()
+        };
         d.finish(ReplyObservation::default());
         assert!(d.overflow);
         assert_eq!(d.terminal, SAFE);
