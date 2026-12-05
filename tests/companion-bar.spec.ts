@@ -329,12 +329,46 @@ test('a cue failure reads apart from a pause, and names its reason', async ({
         return strong.textContent!.trim();
       })(),
     }));
+  /** Every word the bar shows fits whole at 320x76: none is cut to an
+   * ellipsis, whatever state cues are in. */
+  const untruncated = (state: string) =>
+    status
+      .evaluate((node) =>
+        [...node.querySelectorAll<HTMLElement>('strong.companion-title')]
+          .filter((el) => el.getBoundingClientRect().width > 1)
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.textContent),
+      )
+      .then((cut) => expect(cut, state).toEqual([]));
+  /** What assistive technology hears from the word: the hidden reason,
+   * not the short word drawn for the eye. */
+  const spokenTitle = () =>
+    title.evaluate((node) =>
+      [...node.childNodes]
+        .filter(
+          (child) =>
+            !(child instanceof Element && child.getAttribute('aria-hidden')),
+        )
+        .map((child) => child.textContent)
+        .join(''),
+    );
   await publish({
     transcription: { provider: 'Deepgram', audioApproved: true },
     model: 'on',
     modelProvider: 'Anthropic',
   });
   expect((await seen()).glyph).toBe('lucide-cloud');
+  await untruncated('on');
+
+  // Started with the call: a short word for the eye, the full state in the
+  // title and the accessible name.
+  await publish({ autoStarted: true });
+  expect(await seen()).toEqual({ glyph: 'lucide-cloud', word: 'Live' });
+  expect(await spokenTitle()).toBe(
+    'Listening: the session started when the call began',
+  );
+  await untruncated('on, auto-started');
+  await publish({ autoStarted: false });
 
   await publish({ cuesPaused: true });
   await expect(title).toHaveText('Cues off');
@@ -342,10 +376,23 @@ test('a cue failure reads apart from a pause, and names its reason', async ({
   await expect(bar.getByRole('status')).toHaveText(
     'Mic still on · audio to Deepgram',
   );
+  await untruncated('paused');
 
+  // Turned off: the crossed cloud says "cues" for the eye, so one word
+  // fits beside it; the full state is in the title and the accessible name.
   await publish({ cuesPaused: false, model: 'stopped' });
-  expect(await seen()).toEqual({ glyph: 'lucide-cloud-off', word: 'Cues off' });
-  await expect(title).toContainText('transcription continues');
+  expect(await seen()).toEqual({ glyph: 'lucide-cloud-off', word: 'Off' });
+  expect(await spokenTitle()).toBe(
+    'Cues off: no lines go to Anthropic; transcription continues.',
+  );
+  await expect(title).toHaveAttribute(
+    'title',
+    'Cues off: no lines go to Anthropic; transcription continues.',
+  );
+  await expect(bar.getByRole('status')).toHaveText(
+    'Mic on · audio to Deepgram',
+  );
+  await untruncated('turned off');
 
   const failures = [
     {
@@ -375,15 +422,7 @@ test('a cue failure reads apart from a pause, and names its reason', async ({
     expect(look.word, failure.issue).toBe(failure.word);
     await expect(status.locator('.companion-capture.is-issue')).toBeVisible();
     // The short word is for the eye; assistive technology hears the reason.
-    const spoken = await title.evaluate((node) =>
-      [...node.childNodes]
-        .filter(
-          (child) =>
-            !(child instanceof Element && child.getAttribute('aria-hidden')),
-        )
-        .map((child) => child.textContent)
-        .join(''),
-    );
+    const spoken = await spokenTitle();
     expect(spoken, failure.issue).toContain(failure.reason);
     expect(spoken, failure.issue).not.toMatch(/^(Error|Limit)/);
     await expect(title).toHaveAttribute(
@@ -397,10 +436,7 @@ test('a cue failure reads apart from a pause, and names its reason', async ({
     );
     await expect(bar.getByRole('button', { name: /Stop/ })).toHaveCount(0);
     // The word fits beside the glyphs without an ellipsis.
-    expect(
-      await title.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
-      failure.issue,
-    ).toBe(true);
+    await untruncated(failure.issue);
     // The alert glyph keeps at least 3:1 against the bar.
     expect(
       await contrast(status.locator('.companion-capture.is-issue')),
@@ -513,7 +549,10 @@ test('nothing in the dock ends the session or its transcription: no Stop, no Tur
   );
 
   await publish({ model: 'on', autoStarted: true });
-  await expect(bar.getByText('Listening', { exact: true })).toBeVisible();
+  await expect(bar.getByText('Live', { exact: true })).toBeVisible();
+  await expect(bar.locator('strong.companion-listening')).toContainText(
+    'Listening: the session started when the call began',
+  );
   await expect(bar.getByRole('button', { name: /Stop/ })).toHaveCount(0);
   expect(
     await page.evaluate(

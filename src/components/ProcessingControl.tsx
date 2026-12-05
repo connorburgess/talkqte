@@ -152,7 +152,8 @@ export function processingIssueText(
 /** The one word the call dock shows when cues stopped on their own, so a
  * failure is told apart from a pause at a glance. It has about 42px beside
  * the capture glyphs on the 320px bar, which "Cues off" (53px) does not
- * fit; the full reason stays in the title and the accessible name. */
+ * fit (processing turned off shows a crossed cloud and "Off" for the same
+ * reason); the full reason stays in the title and the accessible name. */
 export function processingIssueWord(
   issue: keyof typeof issueText,
 ): 'Limit' | 'Error' {
