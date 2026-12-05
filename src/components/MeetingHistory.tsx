@@ -33,6 +33,8 @@ import {
   positionKeptMeeting,
   renameKeptMeeting,
   renameKeptMeetingSpeaker,
+  mergeKeptMeetingSpeaker,
+  unmergeKeptMeetingSpeaker,
   renameMeetingFolder,
   setKeptMeetingFolder,
   setKeptMeetingArchived,
@@ -54,6 +56,11 @@ import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SessionCueOutcomes } from './SessionCueOutcomes';
 import { SpeakerChip } from './SpeakerChip';
 import { speakerQuickLabels } from '../lib/speakerQuickLabels';
+import {
+  mergedSpeaker,
+  speakerLabel,
+  speakerMergeOptions,
+} from '../lib/speakerMerges';
 import {
   formatTurnTime,
   groupTranscriptTurns,
@@ -423,6 +430,60 @@ export function MeetingHistory({
       if (generation === openRequestRef.current) setBusy(false);
     }
   };
+
+  /** Joins or splits speakers on the open meeting; display only. */
+  const changeSpeakerMerge = async (
+    change: (id: string) => Promise<KeptMeeting>,
+    describe: (updated: KeptMeeting) => string,
+    fallback: string,
+  ) => {
+    if (!selected) return;
+    const generation = openRequestRef.current;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await change(selected.id);
+      if (generation !== openRequestRef.current) return;
+      setSelected((current) =>
+        generation === openRequestRef.current &&
+        current?.id === updated.id &&
+        updated.revision >= current.revision
+          ? updated
+          : current,
+      );
+      setEditingSpeaker(null);
+      setNotice(describe(updated));
+    } catch (problem) {
+      if (generation !== openRequestRef.current) return;
+      throw new Error(failure(problem, fallback));
+    } finally {
+      if (generation === openRequestRef.current) setBusy(false);
+    }
+  };
+
+  const submitSpeakerMerge = (speakerId: number, intoSpeakerId: number) =>
+    changeSpeakerMerge(
+      (id) => mergeKeptMeetingSpeaker(id, speakerId, intoSpeakerId),
+      (updated) =>
+        `Speaker ${speakerId + 1} now shows as “${speakerLabel(
+          speakerId,
+          updated.speakerNames,
+          updated.speakerMerges,
+        )}”. Open the speaker to split them again.`,
+      'Those speakers could not be joined.',
+    );
+
+  const submitSpeakerSplit = (speakerId: number) =>
+    changeSpeakerMerge(
+      (id) => unmergeKeptMeetingSpeaker(id, speakerId),
+      (updated) =>
+        `Split “${speakerLabel(
+          speakerId,
+          updated.speakerNames,
+          updated.speakerMerges,
+        )}” back out.`,
+      'That speaker could not be split.',
+    );
 
   const toggleArchived = async (meetingId: string, archived: boolean) => {
     const generation = openRequestRef.current;
@@ -1105,6 +1166,9 @@ export function MeetingHistory({
             rest = rest.slice(at);
           }
           transcriptParts.push(rest);
+          const heardSpeakers = selected.transcript.flatMap((line) =>
+            line.speakerId !== undefined ? [line.speakerId] : [],
+          );
           const renderTurns = (
             lines: typeof visibleTranscript,
             partIndex: number,
@@ -1123,14 +1187,20 @@ export function MeetingHistory({
                   text: line.text,
                   speaker:
                     line.speakerId !== undefined
-                      ? (selected.speakerNames?.[line.speakerId] ??
-                        `Speaker ${line.speakerId + 1}`)
+                      ? speakerLabel(
+                          line.speakerId,
+                          selected.speakerNames,
+                          selected.speakerMerges,
+                        )
                       : line.label === 'them'
                         ? 'Them'
                         : line.label === 'you'
                           ? 'You'
                           : '',
-                  speakerId: line.speakerId,
+                  speakerId:
+                    line.speakerId !== undefined
+                      ? mergedSpeaker(line.speakerId, selected.speakerMerges)
+                      : undefined,
                   source: line.label
                     ? line.label
                     : !both && line.speakerId === undefined
@@ -1166,9 +1236,21 @@ export function MeetingHistory({
               }
               const displaySpeaker =
                 turn.speakerId !== undefined
-                  ? (selected.speakerNames?.[turn.speakerId] ??
-                    `Speaker ${turn.speakerId + 1}`)
+                  ? speakerLabel(
+                      turn.speakerId,
+                      selected.speakerNames,
+                      selected.speakerMerges,
+                    )
                   : turn.speaker;
+              const mergeOptions =
+                turn.speakerId !== undefined
+                  ? speakerMergeOptions(
+                      turn.speakerId,
+                      heardSpeakers,
+                      selected.speakerNames,
+                      selected.speakerMerges,
+                    )
+                  : null;
               const nextSpokenTurn =
                 grouped.slice(turnIndex + 1).find((c) => !c.isEcho) ?? null;
               const audioEnd = availableAudioEndMs(audioParts);
@@ -1229,6 +1311,10 @@ export function MeetingHistory({
                         }}
                         onCancelEdit={() => setEditingSpeaker(null)}
                         onRename={submitSpeakerRename}
+                        mergeTargets={mergeOptions?.targets}
+                        joinedSpeakers={mergeOptions?.joined}
+                        onMerge={submitSpeakerMerge}
+                        onSplit={submitSpeakerSplit}
                       />
                     ) : (
                       both && (

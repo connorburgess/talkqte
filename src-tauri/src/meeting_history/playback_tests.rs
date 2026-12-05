@@ -44,6 +44,7 @@ fn content() -> Content {
         transcribed_by: None,
         transcript: vec![],
         speaker_names: BTreeMap::new(),
+        speaker_merges: BTreeMap::new(),
         notes: "Fictional orchard review.".into(),
         focus: vec![],
         cues: vec![],

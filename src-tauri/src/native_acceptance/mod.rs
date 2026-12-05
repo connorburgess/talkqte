@@ -408,6 +408,7 @@ fn known_content() -> meeting_history::Content {
             },
         ],
         speaker_names: BTreeMap::new(),
+        speaker_merges: BTreeMap::new(),
         notes: "Synthetic checklist: inspect the fictional east gate.".into(),
         focus: vec![],
         cues: vec![],

@@ -134,6 +134,7 @@ pub(crate) fn merge(
         .iter()
         .filter_map(|line| line.speaker_id)
         .chain(earlier.speaker_names.keys().copied())
+        .chain(earlier.speaker_merges.keys().copied())
         .max()
         .map_or(0, |id| id.saturating_add(1));
     let mut transcript: Vec<Line> = earlier
@@ -161,6 +162,13 @@ pub(crate) fn merge(
             .speaker_names
             .into_iter()
             .map(|(id, name)| (id.saturating_add(base), name)),
+    );
+    let mut speaker_merges = earlier.speaker_merges.clone();
+    speaker_merges.extend(
+        later
+            .speaker_merges
+            .into_iter()
+            .map(|(from, into)| (from.saturating_add(base), into.saturating_add(base))),
     );
     let mut cues = earlier.cues.clone();
     cues.extend(later.cues.into_iter().map(|mut cue| {
@@ -197,6 +205,7 @@ pub(crate) fn merge(
             .or_else(|| earlier.transcribed_by.clone()),
         transcript,
         speaker_names,
+        speaker_merges,
         notes: later.notes,
         // A resumed meeting keeps the focus it was resumed with, or else
         // the earlier part's.
@@ -395,6 +404,7 @@ impl Engine {
                 .map(|transcription| transcription.provider.clone()),
             transcript,
             speaker_names: self.state.speaker_names.clone(),
+            speaker_merges: self.state.speaker_merges.clone(),
             notes: self.state.notes.clone(),
             focus: self.state.focus.clone(),
             cues: self
@@ -700,6 +710,15 @@ mod tests {
             text: "A new voice after the resume.".into(),
         });
         second.state.speaker_names.insert(0, "Sam".into());
+        second.state.transcript.push(Segment {
+            end_ms: None,
+            id: "c".into(),
+            at_ms: 2_000,
+            speaker: "Speaker 2".into(),
+            speaker_id: Some(1),
+            text: "The new voice again, numbered twice.".into(),
+        });
+        second.state.speaker_merges.insert(1, 0);
         let merged = merge(
             &earlier,
             second.own_part(false),
@@ -707,7 +726,8 @@ mod tests {
             None,
         );
         let ids: Vec<_> = merged.transcript.iter().map(|l| l.speaker_id).collect();
-        assert_eq!(ids, vec![Some(1), Some(2)]);
+        assert_eq!(ids, vec![Some(1), Some(2), Some(3)]);
+        assert_eq!(merged.speaker_merges, BTreeMap::from([(3, 2)]));
         assert_eq!(
             merged.speaker_names.get(&1).map(String::as_str),
             Some("Priya")

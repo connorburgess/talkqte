@@ -181,19 +181,24 @@ mod speaker_names_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::collections::BTreeMap;
 
-    pub fn serialize<S>(map: &BTreeMap<u32, String>, serializer: S) -> Result<S::Ok, S::Error>
+    pub fn serialize<S, V: Serialize>(
+        map: &BTreeMap<u32, V>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         map.serialize(serializer)
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<u32, String>, D::Error>
+    pub fn deserialize<'de, D, V: Deserialize<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<u32, V>, D::Error>
     where
         D: Deserializer<'de>,
     {
         // Flattened `Meeting.content` buffers JSON object keys as strings.
-        let raw = BTreeMap::<String, String>::deserialize(deserializer)?;
+        let raw = BTreeMap::<String, V>::deserialize(deserializer)?;
         let mut parsed = BTreeMap::new();
         for (key, value) in raw {
             let id = key
@@ -315,6 +320,16 @@ pub struct Content {
         with = "speaker_names_serde"
     )]
     pub speaker_names: BTreeMap<u32, String>,
+    /// Diarized speakers the person marked as the same person as another
+    /// (`speaker_id` -> the speaker it joins). Lines keep their original
+    /// `speaker_id`, so removing an entry restores the split exactly.
+    /// Display only: never applied to anything sent to a provider.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        with = "speaker_names_serde"
+    )]
+    pub speaker_merges: BTreeMap<u32, u32>,
     pub notes: String,
     /// The focus lines set for the meeting, shown read-only with it and
     /// exported beside its notes. Absent in meetings saved before this
@@ -886,6 +901,7 @@ impl Content {
             && self.speaker_names.values().all(|name| {
                 !name.trim().is_empty() && chars(name) <= MAX_SPEAKER_CHARS && !has_controls(name)
             });
+        let merges_ok = valid_speaker_merges(&self.speaker_merges);
         let gaps_ok = self.gaps.len() <= MAX_GAPS
             && self.gaps.iter().all(|gap| {
                 gap.until_ms >= gap.at_ms
@@ -945,6 +961,7 @@ impl Content {
                 || self.meeting_notes_generation.is_some())
             && labels_ok
             && speakers_ok
+            && merges_ok
     }
 }
 
@@ -965,6 +982,7 @@ pub enum Error {
     Full,
     Title,
     SpeakerName,
+    SpeakerMerge,
     Folder,
     FolderExists,
     FolderMissing,
@@ -986,6 +1004,7 @@ impl Error {
             Error::Full => "You have kept 1,000 meetings. Delete one to keep another.",
             Error::Title => "Give the meeting a title of up to 200 characters.",
             Error::SpeakerName => "Give the speaker a name of up to 80 characters.",
+            Error::SpeakerMerge => "Those speakers can no longer be joined or split. Reopen the meeting and try again.",
             Error::Folder => "Give the folder a name of up to 80 characters.",
             Error::FolderExists => "A folder with that name already exists.",
             Error::FolderMissing => "That folder no longer exists.",
@@ -999,6 +1018,39 @@ impl Error {
             Error::Invalid => "This meeting is too large to keep.",
         }
     }
+}
+
+/// Flat: no speaker joins itself or a speaker that is itself joined.
+fn valid_speaker_merges(merges: &BTreeMap<u32, u32>) -> bool {
+    merges.len() <= MAX_SPEAKER_NAMES
+        && merges
+            .iter()
+            .all(|(from, into)| from != into && !merges.contains_key(into))
+}
+
+/// Marks `from` as the same person as `into` (or as whoever `into` already
+/// joins). Speakers that joined `from` follow it, so the map stays flat.
+/// `None` when the two are already one person or the map is full.
+pub(crate) fn merge_speakers(
+    merges: &BTreeMap<u32, u32>,
+    from: u32,
+    into: u32,
+) -> Option<BTreeMap<u32, u32>> {
+    let root = merges.get(&into).copied().unwrap_or(into);
+    if root == from || merges.get(&from) == Some(&root) {
+        return None;
+    }
+    if !merges.contains_key(&from) && merges.len() >= MAX_SPEAKER_NAMES {
+        return None;
+    }
+    let mut next = merges.clone();
+    for target in next.values_mut() {
+        if *target == from {
+            *target = root;
+        }
+    }
+    next.insert(from, root);
+    valid_speaker_merges(&next).then_some(next)
 }
 
 fn valid_summary_edit(text: &str) -> bool {
@@ -1821,6 +1873,39 @@ impl Store {
                 meeting.content.speaker_names.insert(speaker_id, normalized);
             }
             Ok(())
+        })
+    }
+
+    /// Marks diarized speaker `from` as the same person as `into` in a kept
+    /// meeting. Lines keep their own speaker; only the label they show joins.
+    pub fn merge_speaker(&self, id: &str, from: u32, into: u32) -> Result<Meeting, Error> {
+        self.change_meeting(id, |meeting, _| {
+            let heard = |speaker: u32| {
+                meeting
+                    .content
+                    .transcript
+                    .iter()
+                    .any(|line| line.speaker_id == Some(speaker))
+            };
+            if !heard(from) || !heard(into) {
+                return Err(Error::SpeakerMerge);
+            }
+            meeting.content.speaker_merges =
+                merge_speakers(&meeting.content.speaker_merges, from, into)
+                    .ok_or(Error::SpeakerMerge)?;
+            Ok(())
+        })
+    }
+
+    /// Undoes `merge_speaker` for `from`: its lines show their own label again.
+    pub fn unmerge_speaker(&self, id: &str, from: u32) -> Result<Meeting, Error> {
+        self.change_meeting(id, |meeting, _| {
+            meeting
+                .content
+                .speaker_merges
+                .remove(&from)
+                .map(|_| ())
+                .ok_or(Error::SpeakerMerge)
         })
     }
 
