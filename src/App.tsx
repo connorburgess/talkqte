@@ -569,12 +569,14 @@ function FloatingQuestion() {
                       }
                       data-tauri-drag-region
                     >
-                      Cues off
+                      {/* The crossed cloud says "cues" for the eye, so one
+                          word fits beside it on the 320px bar, where "Cues
+                          off" was cut to "Cues…". */}
+                      <span aria-hidden="true">Off</span>
                       <span className="visually-hidden">
-                        {': '}
                         {audioSent
-                          ? `no lines go to ${modelProvider}; transcription continues.`
-                          : `no lines go to ${modelProvider}.`}
+                          ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
+                          : `Cues off: no lines go to ${modelProvider}.`}
                       </span>
                     </strong>
                   ))}
@@ -616,7 +618,14 @@ function FloatingQuestion() {
                       title="Listening: the session started when the call began"
                       data-tauri-drag-region
                     >
-                      Listening
+                      {/* The microphone and its dot already say capture is
+                          on; one short word says the session is live, so it
+                          fits beside the cloud on the 320px bar, where
+                          "Listening" was cut to "Liste…". */}
+                      <span aria-hidden="true">Live</span>
+                      <span className="visually-hidden">
+                        Listening: the session started when the call began
+                      </span>
                     </strong>
                   )}
                 {/* Always there for assistive technology. While capture is

@@ -152,7 +152,7 @@ The count is `TIMEOUTS_TO_STOP` in `src-tauri/src/engine/evaluation.rs`, so chan
 | The reply was unreadable, malformed, from another model, or cited unknown lines | "Cues stopped: the model's reply could not be used."                                                               | No more                  |
 | The request would be too large                                                  | "Cues stopped: the conversation lines were too long to send."                                                      | Nothing for that request |
 
-The wording above is what the notebook shows. The companion shows a cloud with an alert and one word, "Limit" for a usage, rate, spend, request or input limit and "Error" for anything else, so a stop the person did not choose reads apart from their own pause ("Cues off"); the same reason is in its tooltip and for screen readers, and it never says "Local" while lines may be sent. A usage limit and a rate limit share one message, because the CLI's wording does not reliably tell them apart.
+The wording above is what the notebook shows. The companion shows a cloud with an alert and one word, "Limit" for a usage, rate, spend, request or input limit and "Error" for anything else, so a stop the person did not choose reads apart from their own pause ("Cues off") and from processing turned off (a crossed-out cloud and "Off"); the same reason is in its tooltip and for screen readers, and it never says "Local" while lines may be sent. A usage limit and a rate limit share one message, because the CLI's wording does not reliably tell them apart.
 
 ## What leaves the device, and when
 
