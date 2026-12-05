@@ -35,7 +35,9 @@ pub(crate) fn apply(runtime: &mut crate::Runtime, settings: &Settings) {
     engine.set_sensitivity(settings.sensitivity);
     engine.set_mention_cues(settings.mention_cues);
     engine.set_record_audio(settings.record_audio);
-    engine.set_overlay(settings.overlay_enabled);
+    // A previous session's Hide is not a launch preference, even when an
+    // older settings file still contains floatingWindow=false.
+    engine.set_overlay(true);
     if engine.set_user_name(settings.user_name.clone()).is_err() {
         let _ = engine.set_user_name(None);
     }
@@ -233,4 +235,76 @@ pub(crate) fn open_login_items(
     main_only(&window)?;
     login.0.open_settings();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_hidden_dock_does_not_hide_the_next_launch() {
+        crate::test_isolation::run(
+            "settings_commands::tests::saved_hidden_dock_child",
+            &[("TALKQTE_TEST_DOCK_STARTUP", "1")],
+            crate::settings::LAB_SETTINGS,
+        );
+    }
+
+    #[test]
+    #[ignore = "run in an isolated process with synthetic settings"]
+    fn saved_hidden_dock_child() {
+        assert_eq!(std::env::var("TALKQTE_TEST_DOCK_STARTUP").unwrap(), "1");
+        let folder = std::env::current_dir().unwrap();
+        assert!(folder
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("talkqte-isolated-"));
+        let path = folder.join("synthetic-settings.json");
+        let (store, _) = Store::open(Some(path.clone()), false);
+        store.record(|settings| {
+            settings.overlay_enabled = false;
+            settings.cue_provider = crate::llm_provider::CueProvider::Gemini;
+            settings.transcription_provider = crate::transcription::cloud::Provider::ElevenLabs;
+        });
+        let previous = std::fs::read(&path).unwrap();
+        let (_, restored) = Store::open(Some(path.clone()), false);
+        assert!(!restored.overlay_enabled, "read the legacy false value");
+
+        let mut runtime = crate::Runtime::default();
+        runtime.engine.set_overlay(false);
+        apply(&mut runtime, &restored);
+        assert!(runtime.engine.state.overlay_enabled);
+        assert!(!runtime.engine.state.cues_paused);
+        assert!(!runtime.engine.has_processing_permission());
+        assert_eq!(crate::llm_provider::cue_provider(), restored.cue_provider);
+        assert_eq!(
+            crate::transcription::cloud::provider(),
+            restored.transcription_provider
+        );
+        assert_eq!(
+            std::fs::read(path).unwrap(),
+            previous,
+            "launch is read-only"
+        );
+
+        runtime.engine.set_overlay(false);
+        store.record(|settings| settings.sensitivity = crate::engine::Sensitivity::Quiet);
+        assert!(
+            !runtime.engine.state.overlay_enabled,
+            "unrelated writes do not Show"
+        );
+        let (_, after_write) = Store::open(Some(folder.join("synthetic-settings.json")), false);
+        assert!(
+            !after_write.overlay_enabled,
+            "legacy value can remain on disk"
+        );
+        let mut next_launch = crate::Runtime::default();
+        apply(&mut next_launch, &after_write);
+        assert!(next_launch.engine.state.overlay_enabled);
+        assert_eq!(
+            next_launch.engine.state.sensitivity,
+            crate::engine::Sensitivity::Quiet
+        );
+    }
 }

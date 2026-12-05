@@ -43,6 +43,7 @@ mod context_runtime;
 #[cfg(test)]
 mod cue_budget_tests;
 pub mod cue_evaluator;
+pub mod cue_outcome_history;
 #[cfg(all(
     debug_assertions,
     target_os = "macos",
@@ -1069,15 +1070,10 @@ fn set_overlay(
     state: tauri::State<AppState>,
     enabled: bool,
 ) -> Result<(), String> {
-    change_setting(
-        &app,
-        &state,
-        |e| {
-            e.set_overlay(enabled);
-            Ok(())
-        },
-        |s, saved| saved.overlay_enabled = s.overlay_enabled,
-    )
+    change(&app, &state, |e| {
+        e.set_overlay(enabled);
+        Ok(())
+    })
 }
 
 /// Validated native toggle for the floating dock's read-only prepared-notes
