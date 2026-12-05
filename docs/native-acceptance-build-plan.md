@@ -3,10 +3,14 @@
 **Review-only commands. No build, signing, dispatch, upload or launch was run.**
 Read [composition, isolation and acceptance sequence](native-acceptance-host.md)
 first. The coordinator must pin the clean host commit and approve the source
-handoff, runner/resource slot and artifact plan. Publication of the synthetic-only
-branch as a draft PR is approved. The dedicated [manual artifact workflow](../.github/workflows/native-acceptance.yml)
-is prepared, **not dispatched**; it has no push/PR trigger. Ordinary source CI may
-run on the draft PR, without adding the host feature to normal release checks.
+handoff, runner/resource slot and artifact plan. The current default-branch
+[manual workflow](../.github/workflows/native-acceptance.yml) is **registration
+only**: it refuses dispatch without source checkout or artifact creation. No
+builder workflow is introduced by this source composition. Commands below are a
+separately gated proposal, not a working dispatch route or execution authority.
+Ordinary source CI may compile the default product, but does not establish that
+the host feature compiles, bundles, signs or renders. All new seed tests are
+authored and unrun; no artifact is acquired or launched here.
 
 ## Runner and cost envelope
 
@@ -173,3 +177,21 @@ composed capability, modify release.yml, trigger another workflow or dispatch an
 alternative. A separately reviewed fail-closed registration-only file on main can
 register the same path without host code. Protected-tag enforcement needs its own
 review: a normal lightweight tag is mutable and must not be called immutable.
+
+## Saved-turn fixture acceptance boundary
+
+The fixed seed is source-only. After a separately reviewed build and exact
+artifact/isolation approval, one fresh receipt can manually generate the fixed
+32-second two-track fixture through the existing encoder. This is not a packaged
+media download or an arbitrary fixture input. Its irreversible marker refuses
+restart before Store cleanup; failed material is retained. Do not use a seeded
+receipt for live/fault/recovery cases. Keep the worker after timeout and report
+unknown native cleanup rather than killing an SDK call or retrying generation.
+
+A future measured resource/launch packet must account for encoding, the 2 MiB
+between-call track cap, existing 64 MiB/512-entry root cap, dedicated synthetic
+desktop and the retained worker's possible unbounded SDK latency. The 30-second
+publication deadline is not a native-call timeout. No current claim is made that
+the real webview decodes past 29 seconds, plays the 10–28 grouped turn or announces
+controls. These are the 643 HTML acceptance checks; D2/output-host activation is
+not required for that journey and is not authorized by this host source.

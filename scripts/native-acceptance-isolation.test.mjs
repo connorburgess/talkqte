@@ -86,3 +86,57 @@ test('sandbox entitlement policy refuses a network exception', () => {
     ).length,
   );
 });
+
+// The saved seed reuses a closed selector on the existing fixture command. It
+// must not acquire an additional command, permission, or webview capability.
+test('saved fixture keeps the exact four fixture commands on the main window', () => {
+  assert.deepEqual(
+    commands.filter((name) => name.startsWith('native_fixture_')).sort(),
+    [
+      'native_fixture_fault',
+      'native_fixture_issue',
+      'native_fixture_observe',
+      'native_fixture_step',
+    ],
+  );
+  const main = config.app.security.capabilities.find((c) =>
+    c.windows.includes('main'),
+  );
+  const cue = config.app.security.capabilities.find((c) =>
+    c.windows.includes('cue'),
+  );
+  for (const name of commands.filter((name) =>
+    name.startsWith('native_fixture_'),
+  )) {
+    const permission = 'allow-' + name.replaceAll('_', '-');
+    assert.ok(main.permissions.includes(permission));
+    assert.ok(!cue.permissions.includes(permission));
+  }
+});
+
+test('refuses adding a separate seed command even with a matching permission', () => {
+  const c = structuredClone(config);
+  c.app.security.capabilities[0].permissions.push('allow-native-fixture-seed');
+  assert.ok(review(c, [...commands, 'native_fixture_seed']).length);
+});
+
+// Static driver policy: review the startup path, not a simulated media run.
+test('driver startup only mounts controls and does not invoke seed or start', () => {
+  const driver = readFileSync(
+    new URL('../src-tauri/src/native_acceptance/driver.js', import.meta.url),
+    'utf8',
+  );
+  const mount = driver.slice(driver.indexOf('  function mount()'));
+  assert.ok(mount.startsWith('  function mount()'));
+  assert.ok(!/invoke\(|steps\.seedKnownTurn\(|steps\.baseline\(/.test(mount));
+  assert.ok(
+    driver.includes(
+      "await invoke('native_fixture_step', { mode: 'seedKnownTurn' })",
+    ),
+  );
+  assert.ok(
+    driver.includes(
+      'seeded = { receipt: evidence.fixtureId, id: seed.outcome.log.meetingId }',
+    ),
+  );
+});

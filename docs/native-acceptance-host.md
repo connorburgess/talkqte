@@ -7,17 +7,21 @@ ordinary builds; the production setup instructions have not changed.
 
 ## Exact composition
 
-Base main: `ba66d412cdf68b771cbc990a364156f1f1dde7f2`.
+Base main: `e40bad605200af94ced582d12a94f64766917616` (including bounded-turn playback).
+This composition starts from existing PR635 `3f0557cd4ecd47a60981540f84a9c34d46277b46`.
 
-| Tested input | Signed-off composition merge |
-| --- | --- |
-| PR629 `8c0f607b0c3a44e160e46e0282b59bb286e2f734` | `89d24d584bed905a14db854cf205dd03a7019e46` |
-| PR633 `550a34dc734651568a9b1cda736536a8873a487e` | `f1b8e0e7c45695076bd677f06cb830f88a12f161` |
-| PR634 `9d29f8b2ed35a24da2d529083b99db09ad12f640` | `8f329b1c108c40f67256349c649f119f7d93fa26` |
+| Source input                                     | Local signed-off composition merge         |
+| ------------------------------------------------ | ------------------------------------------ |
+| PR634 `f527de8f4069d16d8c0b2f4c697613283ef87418` | `0deb8dac1c7d84a9349e99348fea12769fed9572` |
+| PR629 `baad1a36a6b68b229a73d7da6ff241d83999c477` | `6bc39861b72926633a8072c07737a495c92df806` |
+| PR633 `0393919cf3ecf4ece5eaf5ef182ba08ff5b21ad0` | `aadeeb56a677610921077bd8de370151d88da456` |
+| Current main above                               | `c34e5dfc93a398797db4f0c6733e32f3918cd62c` |
 
-All three ordinary merges completed without conflicts. The source branches and
-PR heads were not changed. Review the host diff against the last composition
-merge, separately from the constituent product changes.
+The PR629 and PR633 merges add ancestry with no tree change. The first merge
+keeps main's registration-only workflow. The final merge combines Store timing
+normalization with optional cue-outcome history and preserves both test tails.
+The constituent PR heads are unchanged. New host source and authored regressions
+have not been compiled or run. No source composition is native acceptance.
 
 ## Boundaries and isolation assertions
 
@@ -39,7 +43,7 @@ merge, separately from the constituent product changes.
 - A new random receipt identifies a newly created owner-only temp directory. No
   arbitrary input path is accepted. Restart accepts only a 32-hex receipt ID in
   the same temp namespace. Root and receipt symlinks are refused before content
-  reads; an exclusive nonblocking file lease prevents simultaneous reuse. Every
+  reads; an exclusive nonblocking file lease prevents simultaneous reuse. Every eligible
   application-command dispatch audits the tree for symlinks/escaped paths and
   bounds it to 512 entries/64 MiB. Atomic-rename `NotFound` races are skipped;
   they are not interpreted as successful writes.
@@ -71,7 +75,7 @@ merge, separately from the constituent product changes.
   prevent part of the normal UI from rendering remains a future runtime check.
 
 [The separate command manifest](../src-tauri/native_acceptance_manifest.rs) and
-inline capabilities allow 28 commands. Four are fixture-only: fixed PCM/text
+inline capabilities allow 28 commands. Four are fixture-only: a closed fixed PCM/text or known-turn seed
 step, one-shot fault arm, fixed unavailable diagnostic fixture, and observation.
 The remaining commands are explicitly listed production snapshot, processing,
 Start/Resume/Stop, notes, settings and kept-meeting controls. The central guard
@@ -80,6 +84,64 @@ strings. The companion gets only snapshot, Hide/Pause and end-prompt actions;
 it cannot invoke fixture controls or browse saved content. Release capability
 files and release command list are unchanged. Generated host permissions must
 not be carried into a normal release artifact.
+
+## Irreversible receipt mode and saved known-turn seed
+
+A fresh receipt permits either the existing live journey or the new saved-only
+seed, never both. The first admitted mutation chooses live mode even if its
+handler later fails or does nothing. This includes settings, saved edits,
+processing, fault/diagnostic routes and `inspect` (which appends evidence).
+Fresh automatic processing/list maintenance is refused without choosing a mode;
+pure snapshot/status/content reads do not choose one. Rust admission is
+independent of the panel's busy flag. Start/Resume checks live mode again at the
+real Runtime boundary before constructing an engine or recorder.
+
+For the saved-only journey, choose `seedKnownTurn` **first** on a fresh receipt.
+The only accepted step selector is `tick` or `seedKnownTurn` (omission means tick).
+The fixed seed creates a permanent `seed-only.v1` marker before the recording
+directory or encoder. It uses the existing encoder on one owned worker, one
+track at a time: 512,000 mono 16 kHz input frames per track, in 1,024-frame chunks,
+32 seconds declared duration, at most 500 writes per lane and a combined 2 MiB
+track-file check between calls. One SDK call can overshoot a checked budget;
+these are source bounds, not an OS quota or measured encoder performance.
+
+The two synthetic tones are distinct (220/330 Hz), with a broad 25–27 second
+amplitude marker. They are not spoken content or evidence of PCM origin,
+acoustic echo removal or sample-accurate transport. The saved Both meeting has
+two same-speaker lines at 10–20 and 20–28 seconds, with reported local ends,
+fixed fictional notes, no gap and zero part offset. The driver reopens the
+returned meeting ID in the same receipt, rather than guessing the first listing.
+The marker and partial outputs are retained on error. Attachment calls
+`Store.attach_audio` directly; no lifecycle discard/rollback wrapper is used.
+
+A successful encoder open reserves exactly one consuming finish on that same
+worker. This cleanup obligation survives a returned write error, cancellation
+or timeout, but allows no new write/open/lane/manifest/Store work. Failed open,
+uncertain finish or panic is Failed; no retry, second lane or Ready. Internal
+cleanup hidden by an encoder error is unknown, not a retained recoverable SDK
+handle. The 30-second deadline bounds admission/publication, not a blocking SDK
+call. The host retains the worker/handle while it is active; late success cannot
+turn Failed into Ready. Normal exit is refused for Preparing/Failed receipts;
+exact-process termination and uncertain native cleanup remain separate gates.
+
+Preparing and retained failure refuse every incoming handler before filesystem
+scan. The timer keeps polling the owned worker without treating Preparing as a
+fatal clock error; no live tick occurs in fresh or seed mode. Audits and worker
+joins occur outside Runtime/mode locks. When both locks are needed, the order is
+Runtime then mode. Ready permits saved/audio reads, cached maintenance and
+bounded evidence append only: no Start, Resume, settings/saved edits, grant,
+fault, tick or repeated seed. Settled failure permits inspection only, not audio.
+All seed receipts, including Ready, refuse `--resume-fixture` before opening the
+Store or invoking launch cleanup. Existing live receipts retain their original
+restart/recovery policy and always restart in live mode.
+
+The manifest's 32-second input duration is **not** proof of decoded extent. Future
+native acceptance must establish both actual HTML media extents exceed 29 seconds
+before claiming literal 10–28 playback. Use the real notebook timestamp, source,
+Pause and replay controls: verify the grouped turn continues beyond the old
+20-second cutoff and stops at 28, distinct from early lead EOF. Top Play remains
+explicit. This is the existing HTML path, not the unwired shared-clock/descriptor
+renderer. Actual Wry IPC/rendering, audibility, focus and VoiceOver remain unrun.
 
 ## One-shot failures and truthful evidence
 
@@ -117,15 +179,16 @@ physical capture release, audio audibility or a useful cue.
 ## Proposed build, resources and artifact review — not executed
 
 1. Coordinator reviews the exact source/isolation diff and pins its clean commit,
-   the three inputs above, Cargo.lock, private config and entitlement hashes.
+   the four input revisions above, Cargo.lock, private config and entitlement hashes.
    Local compilation/launch stays blocked until review. Current source-only
    metadata checks introduce no new Cargo package or target cache; serde_json is
    additionally used by the build script for exact configuration validation.
 2. Use an explicitly reviewed **opt-in macOS hosted build plan**, not the normal
    release job and not another event solely to trigger checks. Source publication
-   handoff uses the approved synthetic-only branch and draft PR. The dedicated
-   [manual artifact workflow](../.github/workflows/native-acceptance.yml) is prepared;
-   it has not been dispatched and does not run on push/PR events.
+   handoff uses the approved synthetic-only branch and draft PR. The current
+   [manual workflow](../.github/workflows/native-acceptance.yml) is registration-only
+   and deliberately fails without checkout or artifact creation. A separately
+   reviewed builder and explicit execution grant are still required.
 3. Proposed job: existing pinned Node/Rust setup and lockfile; run the source/config
    isolation checks; build only the debug host app with feature
    `native-acceptance-host`, explicit `TAURI_CONFIG` equal to the reviewed JSON,
@@ -156,22 +219,23 @@ physical capture release, audio audibility or a useful cue.
 
 ## Acceptance script after authorization
 
-Use a fresh receipt for each independent fault case. The injected panel never
+Use a fresh live receipt for each independent fault case. Do not seed that receipt. The injected panel never
 starts a fixture automatically. `inspect` retains the content-free/file-hash
 report; native visual/VoiceOver/playback observations need separate explicit
 pass/fail records, not merely the panel's assertions.
 
-| Case | Panel/real command sequence | Required evidence / stop condition |
-| --- | --- | --- |
-| Isolation | Launch reviewed bundle with no inherited TalkQTE env; `denyExternal`, `inspect` | All credential/device/camera/network/export commands refused; synthetic paths only; actual private bundle/entitlements verified beforehand. Abort on any ordinary setup, unreviewed path or real resource. |
-| Startup/current controls (633) | `baseline`, `inspect`, `hidePause`; change After-session setting through the real notebook, `inspect` | Legacy false applied enabled at launch/new live; actual native bar shown without focus theft; current Hide/Pause survives ticks and unrelated settings write. Fully idle visibility is not an always-visible empty dock promise. |
-| Grant boundary (633) | `approveFictional`, feed a fresh line, `withdraw`, feed again, `inspect` | Real processing IPC grants/revokes only the fake worker. Show/unpause does not restore permission or dispatch further work. Later new/Resume starts unpaused/visible but with no inherited grant. No real provider request proves anything here. |
-| Checkpoint failure (629) | `baseline`, `feed`; after inspect shows a real nonempty successful manifest, `checkpointFault`; keep feeding until the production warning and fault-completed phase arrive; `inspect` | Exactly requested real worker failure, no leftover obstruction; warning visible/announced in native window; later fictional transcript/notes retained, no session stop. Waiting longer than the reviewed bound is failure, not a reason to change checkpoint timing. |
-| Stop/save/playback (629) | Stop feeder, `endAndSave` (actual stop_capture with save=true), `reopen`; use real Meetings player and seek controls | Production finish/Keep/attach completes after obstruction removal; stable attached bytes/hash and last valid metadata retained; exact text/notes; native WebKit playback/seek observed. No physical device existed, so no hardware-release claim. |
-| Final-only failure (629) | New receipt; baseline and known good checkpoint; stop feeder, `finalFault`, `endAndSave`, `inspect`, `reopen` | Error after encoder close reaches existing production callback and remains visible in ended view through merged warning UI; no false full-duration/saved-audio claim; text/notes saved, no attachment fault. Actual announcement requires a tester. |
-| Repeated sessions (634/633) | New receipt; baseline, optional grant/feed, `hidePause` while running, `stopAsk`, `keepFromPrompt`; `resume` → feed → Stop/Keep; repeat for C; `reopen` | Actual Resume IPC resolves kept copy; Runtime admission/Stop ownership respected; A/B/C distinct evidence, once-shifted offsets, text/notes edits retained. Use actual notebook editing with fixed fictional text. Native source acquisition remains synthetic. |
-| Diagnostic outcome (634) | After a current ended meeting is kept, `diagnosticFailure`, `inspect` | Fixed Limit fixture reaches real main-only status; actual prepared-open refusal makes linked-update IPC fail without changing prior status; next complete linked update clears it; obstruction absent. This does not simulate OS-wide ENOSPC/power loss. |
-| Restart recovery (634) | New receipt; baseline/feed/inspect without Stop/Keep; record receipt ID and terminate only the known synthetic host process; restart reviewed same bundle with `--resume-fixture` ID; use real Unsaved meeting Keep | Real offer reads only that receipt Store; in-progress becomes incomplete without invented outcomes; referenced synthetic audio retained by existing launch cleanup; real recovery command saves; reopen text/notes/known evidence. Preserve failure artifacts. No owner app or unrelated process may be terminated. |
+| Case                           | Panel/real command sequence                                                                                                                                                                                         | Required evidence / stop condition                                                                                                                                                                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Saved bounded turn (643)       | New receipt; `seedKnownTurn` first, `reopen`; use real Meetings timestamp/Play/Pause/source controls                                                                                                                | Checked seed result and exact meeting ID; both actual HTML extents >29 seconds, grouped 10–28 playback includes final marker and stops at28; pause/replay and narrow layout; separate visible/VoiceOver/audible observations. No seed repeat/resume or live controls. Source-only until authorized artifact and isolated GUI exist. |
+| Isolation                      | Launch reviewed bundle with no inherited TalkQTE env; `denyExternal`, `inspect`                                                                                                                                     | All credential/device/camera/network/export commands refused; synthetic paths only; actual private bundle/entitlements verified beforehand. Abort on any ordinary setup, unreviewed path or real resource.                                                                                                                          |
+| Startup/current controls (633) | `baseline`, `inspect`, `hidePause`; change After-session setting through the real notebook, `inspect`                                                                                                               | Legacy false applied enabled at launch/new live; actual native bar shown without focus theft; current Hide/Pause survives ticks and unrelated settings write. Fully idle visibility is not an always-visible empty dock promise.                                                                                                    |
+| Grant boundary (633)           | `approveFictional`, feed a fresh line, `withdraw`, feed again, `inspect`                                                                                                                                            | Real processing IPC grants/revokes only the fake worker. Show/unpause does not restore permission or dispatch further work. Later new/Resume starts unpaused/visible but with no inherited grant. No real provider request proves anything here.                                                                                    |
+| Checkpoint failure (629)       | `baseline`, `feed`; after inspect shows a real nonempty successful manifest, `checkpointFault`; keep feeding until the production warning and fault-completed phase arrive; `inspect`                               | Exactly requested real worker failure, no leftover obstruction; warning visible/announced in native window; later fictional transcript/notes retained, no session stop. Waiting longer than the reviewed bound is failure, not a reason to change checkpoint timing.                                                                |
+| Stop/save/playback (629)       | Stop feeder, `endAndSave` (actual stop_capture with save=true), `reopen`; use real Meetings player and seek controls                                                                                                | Production finish/Keep/attach completes after obstruction removal; stable attached bytes/hash and last valid metadata retained; exact text/notes; native WebKit playback/seek observed. No physical device existed, so no hardware-release claim.                                                                                   |
+| Final-only failure (629)       | New receipt; baseline and known good checkpoint; stop feeder, `finalFault`, `endAndSave`, `inspect`, `reopen`                                                                                                       | Error after encoder close reaches existing production callback and remains visible in ended view through merged warning UI; no false full-duration/saved-audio claim; text/notes saved, no attachment fault. Actual announcement requires a tester.                                                                                 |
+| Repeated sessions (634/633)    | New receipt; baseline, optional grant/feed, `hidePause` while running, `stopAsk`, `keepFromPrompt`; `resume` → feed → Stop/Keep; repeat for C; `reopen`                                                             | Actual Resume IPC resolves kept copy; Runtime admission/Stop ownership respected; A/B/C distinct evidence, once-shifted offsets, text/notes edits retained. Use actual notebook editing with fixed fictional text. Native source acquisition remains synthetic.                                                                     |
+| Diagnostic outcome (634)       | After a current ended meeting is kept, `diagnosticFailure`, `inspect`                                                                                                                                               | Fixed Limit fixture reaches real main-only status; actual prepared-open refusal makes linked-update IPC fail without changing prior status; next complete linked update clears it; obstruction absent. This does not simulate OS-wide ENOSPC/power loss.                                                                            |
+| Restart recovery (634)         | New receipt; baseline/feed/inspect without Stop/Keep; record receipt ID and terminate only the known synthetic host process; restart reviewed same bundle with `--resume-fixture` ID; use real Unsaved meeting Keep | Real offer reads only that receipt Store; in-progress becomes incomplete without invented outcomes; referenced synthetic audio retained by existing launch cleanup; real recovery command saves; reopen text/notes/known evidence. Preserve failure artifacts. No owner app or unrelated process may be terminated.                 |
 
 Do not add automatic retries, generic arbitrary filesystem IPC, normal capture
 startup, provider tokens or retention-policy changes to make a case pass. If the

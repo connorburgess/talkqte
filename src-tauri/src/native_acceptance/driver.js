@@ -7,8 +7,19 @@
     if (!condition) throw new Error(message);
   };
   let feeding;
+  let seeded;
   let busy = false;
   const steps = {
+    async seedKnownTurn() {
+      await invoke('native_fixture_step', { mode: 'seedKnownTurn' });
+      const evidence = await invoke('native_fixture_observe');
+      const seed = evidence.receiptMode.seed;
+      check(seed?.phase === 'Ready', 'seed did not publish Ready');
+      check(!seed.workerRetained, 'seed worker still retained');
+      check(seed.outcome?.log.meetingId, 'seed meeting identity missing');
+      seeded = { receipt: evidence.fixtureId, id: seed.outcome.log.meetingId };
+      report(evidence);
+    },
     async baseline() {
       await invoke('start_live_session', {
         title: 'Fictional Orchard planning',
@@ -115,14 +126,43 @@
     async reopen() {
       const listing = await invoke('kept_meetings', { query: null });
       check(listing.meetings.length > 0, 'no synthetic meeting saved');
-      const id = listing.meetings[0].id;
+      if (seeded) {
+        const evidence = await invoke('native_fixture_observe');
+        check(evidence.fixtureId === seeded.receipt, 'seed receipt changed');
+        check(
+          listing.meetings.some((m) => m.id === seeded.id),
+          'seed meeting missing',
+        );
+      }
+      const id = seeded?.id ?? listing.meetings[0].id;
       const meeting = await invoke('open_kept_meeting', { id });
       check(
         meeting.notes.includes('Synthetic checklist'),
         'fixture notes missing',
       );
       const parts = await invoke('kept_meeting_audio_parts', { id });
-      report({ meeting, parts });
+      if (seeded) {
+        check(meeting.sources === 'both', 'seed source selection changed');
+        check(
+          meeting.transcript.length === 2,
+          'seed segment inventory changed',
+        );
+        check(
+          meeting.transcript[0].atMs === 10000 &&
+            meeting.transcript[0].endMs === 20000,
+          'first saved segment timing changed',
+        );
+        check(
+          meeting.transcript[1].atMs === 20000 &&
+            meeting.transcript[1].endMs === 28000,
+          'final saved segment timing changed',
+        );
+        check(
+          parts.length === 1 && parts[0].tracks.length === 2,
+          'seed Both attachment missing',
+        );
+      }
+      report({ meeting, parts, actualDecodedExtentVerified: false });
       // Open Meetings in the real notebook for playback/seek. This report is
       // not evidence that WebKit decoded/played or VoiceOver announced it.
     },
@@ -223,7 +263,9 @@
     output = document.createElement('pre');
     panel.append(output);
     document.body.append(panel);
-    report('Ready for reviewed manual sequence; no fixture action started.');
+    report(
+      'No action started. Choose seedKnownTurn FIRST on a fresh receipt for saved 10–28 playback, or baseline/inspect for existing live cases. These modes cannot be combined. Input duration is not decoded extent or audible acceptance.',
+    );
   }
   if (document.readyState === 'loading')
     document.addEventListener('DOMContentLoaded', mount, { once: true });
