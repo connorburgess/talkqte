@@ -583,8 +583,9 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_names: BTreeMap<u32, String>,
     /// Per-session speakers the person marked as the same person as another
-    /// (`speaker_id` -> the speaker it joins). Display only: segment labels,
-    /// cue requests and notes requests keep each speaker's own label.
+    /// (`speaker_id` -> the speaker it joins). Segment labels and cue
+    /// requests keep each speaker's own label; the transcript export and the
+    /// meeting-notes request use the joined label, as the notebook shows it.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_merges: BTreeMap<u32, u32>,
     /// Main-window invalidation only; proposal bodies never enter companion state.
@@ -1886,6 +1887,15 @@ impl Engine {
             .get(&speaker_id)
             .cloned()
             .unwrap_or_else(|| default_speaker_label(speaker_id))
+    }
+
+    /// The label a line of `speaker_id` shows in the notebook: the name of
+    /// the speaker it was marked the same person as, if any.
+    pub(crate) fn shown_remote_speaker(&self, speaker_id: u32) -> String {
+        self.resolved_remote_speaker(crate::meeting_history::shown_speaker(
+            &self.state.speaker_merges,
+            speaker_id,
+        ))
     }
 
     /// Reject a delayed rename from a previous meeting before changing names.
@@ -3311,6 +3321,7 @@ impl Engine {
             &self.meeting,
             include_notes.then_some(self.state.notes.as_str()),
             &self.state.speaker_names,
+            &self.state.speaker_merges,
         )?;
         prepared.check_cap()?;
         if !retry {
@@ -3605,14 +3616,14 @@ impl Engine {
             out.push_str("None.\n");
         }
         for (line, echo) in lines {
-            let label = match (two, echo) {
-                (Some(_), Some(false)) => format!(" {YOU} (likely an echo of {THEM}):"),
-                (Some(_), _)
-                    if line.speaker == YOU || line.speaker == THEM || line.speaker_id.is_some() =>
-                {
+            let label = match (two, echo, line.speaker_id) {
+                (Some(_), Some(false), _) => format!(" {YOU} (likely an echo of {THEM}):"),
+                // A remote speaker shows the label it has in the notebook,
+                // following a "same person" merge.
+                (_, _, Some(id)) => format!(" {}:", flat(&self.shown_remote_speaker(id))),
+                (Some(_), _, None) if line.speaker == YOU || line.speaker == THEM => {
                     format!(" {}:", flat(&line.speaker))
                 }
-                (None, _) if line.speaker_id.is_some() => format!(" {}:", flat(&line.speaker)),
                 _ => String::new(),
             };
             out.push_str(&format!(

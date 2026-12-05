@@ -1272,7 +1272,7 @@ fn rename_speaker(
 }
 
 /// Marks a diarized remote speaker as the same person as another in this
-/// session's transcript view. Notebook only; display only.
+/// session's transcript view, transcript export and meeting-notes request.
 #[tauri::command]
 fn merge_speaker(
     window: tauri::WebviewWindow,
