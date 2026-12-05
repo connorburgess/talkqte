@@ -462,7 +462,14 @@ pub fn prepare(
         thinking: None,
         custom: false,
     };
-    prepare_inner(model, target, transcript, notes, &BTreeMap::new())
+    prepare_inner(
+        model,
+        target,
+        transcript,
+        notes,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )
 }
 
 pub fn prepare_for(
@@ -470,17 +477,33 @@ pub fn prepare_for(
     transcript: &[Segment],
     notes: Option<&str>,
 ) -> Result<Prepared, Refusal> {
-    prepare_for_with_speakers(target, transcript, notes, &BTreeMap::new())
+    prepare_for_with_speakers(
+        target,
+        transcript,
+        notes,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )
 }
 
+/// `speaker_merges` relabels joined speakers exactly as the notebook shows
+/// them; each line keeps its own `speaker_id`.
 pub fn prepare_for_with_speakers(
     target: ResolvedModel,
     transcript: &[Segment],
     notes: Option<&str>,
     speaker_names: &BTreeMap<u32, String>,
+    speaker_merges: &BTreeMap<u32, u32>,
 ) -> Result<Prepared, Refusal> {
     let fallback = anthropic_api::model(DEFAULT_MODEL).expect("default model");
-    prepare_inner(fallback, target, transcript, notes, speaker_names)
+    prepare_inner(
+        fallback,
+        target,
+        transcript,
+        notes,
+        speaker_names,
+        speaker_merges,
+    )
 }
 
 fn prepare_inner(
@@ -489,6 +512,7 @@ fn prepare_inner(
     transcript: &[Segment],
     notes: Option<&str>,
     speaker_names: &BTreeMap<u32, String>,
+    speaker_merges: &BTreeMap<u32, u32>,
 ) -> Result<Prepared, Refusal> {
     let spoken: Vec<&Segment> = transcript
         .iter()
@@ -515,6 +539,7 @@ fn prepare_inner(
         let at = clock(line.at_ms);
         let (speaker_prefix, owner_speaker) = if has_speakers {
             if let Some(sid) = line.speaker_id {
+                let sid = crate::meeting_history::shown_speaker(speaker_merges, sid);
                 if let Some(custom) = speaker_names
                     .get(&sid)
                     .map(|name| flat(name))

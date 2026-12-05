@@ -1103,8 +1103,14 @@ fn resolved_speaker_names_flow_into_meeting_notes_and_validate_renamed_owners() 
     let target = active_target();
     let mut names = BTreeMap::new();
     names.insert(0, "Alex Rivera".to_string());
-    let other_prepared =
-        prepare_for_with_speakers(target, &engine.state.transcript, None, &names).unwrap();
+    let other_prepared = prepare_for_with_speakers(
+        target,
+        &engine.state.transcript,
+        None,
+        &names,
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_ne!(prepared.fingerprint(), other_prepared.fingerprint());
 }
 
