@@ -31,6 +31,9 @@ interface PlaybackRange {
 
 const POLL_MS = 150;
 const PREPARE_TIMEOUT_MS = 15_000;
+// Readiness can rise without any media event (loadeddata fires once per
+// load and canplay only at HAVE_FUTURE_DATA), so it is also re-checked.
+const READY_CHECK_MS = 50;
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -63,7 +66,9 @@ function mediaReady(
       'seeked',
       'error',
     ];
+    let timer = 0;
     const clean = () => {
+      window.clearInterval(timer);
       for (const event of events) element.removeEventListener(event, check);
       signal.removeEventListener('abort', cancelled);
     };
@@ -83,6 +88,7 @@ function mediaReady(
     if (signal.aborted) return cancelled();
     for (const event of events) element.addEventListener(event, check);
     signal.addEventListener('abort', cancelled, { once: true });
+    timer = window.setInterval(check, READY_CHECK_MS);
     check();
   });
 }

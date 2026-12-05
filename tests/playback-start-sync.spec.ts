@@ -44,8 +44,9 @@ async function openPlayer(page: Page) {
       releasePlay: null as (() => void) | null,
       holdSeek: false,
       // Linux WebKit (GStreamer) can keep a paused, just-seeked element at
-      // HAVE_CURRENT_DATA until play(); this reproduces that report.
-      capPausedReady: false,
+      // HAVE_CURRENT_DATA until play(), or below it for a while after a seek
+      // with no event when it rises; this caps what a paused element reports.
+      capPausedReady: null as number | null,
     });
     w.Audio = function () {
       const element = new NativeAudio();
@@ -83,8 +84,8 @@ async function openPlayer(page: Page) {
       Object.defineProperty(element, 'readyState', {
         get: () => {
           const ready = readyState.call(element);
-          return probe.capPausedReady && element.paused
-            ? Math.min(ready, 2)
+          return probe.capPausedReady !== null && element.paused
+            ? Math.min(ready, probe.capPausedReady)
             : ready;
         },
       });
@@ -211,7 +212,7 @@ for (const width of [1320, 390]) {
     await page.evaluate(() => {
       const p = (window as any).audioProbe;
       p.events = [];
-      p.capPausedReady = true;
+      p.capPausedReady = 2;
     });
     await player.getByRole('button', { name: 'Play', exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -401,6 +402,44 @@ test('Cancel during seek readiness does not start audio after the seek completes
   await expect(
     player.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
+});
+
+test('readiness that rises after a seek without any media event still starts both tracks', async ({
+  page,
+}) => {
+  await immediateMedia(page);
+  const player = await openPlayer(page);
+  await play(page);
+  await expect(
+    player.getByRole('button', { name: 'Pause', exact: true }),
+  ).toBeVisible();
+  await player.getByRole('button', { name: 'Pause', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => {
+    const p = (window as any).audioProbe;
+    p.capPausedReady = 1;
+    p.playCalls = [];
+  });
+  await play(page);
+  // Held at HAVE_METADATA after the seek: nothing may start yet.
+  await expect(
+    player.getByRole('button', { name: 'Cancel playback', exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(
+    await page.evaluate(() => (window as any).audioProbe.playCalls),
+  ).toEqual([]);
+  expect(await allPaused(page)).toBe(true);
+  // Readiness rises quietly, as Linux WebKit can report it.
+  await page.evaluate(() => {
+    (window as any).audioProbe.capPausedReady = null;
+  });
+  await expect(
+    player.getByRole('button', { name: 'Pause', exact: true }),
+  ).toBeVisible();
+  const calls = await page.evaluate(() => (window as any).audioProbe.playCalls);
+  expect(calls).toHaveLength(2);
+  expect(Math.abs(calls[1].at - calls[0].at)).toBeLessThan(100);
 });
 
 test('stale play completion cannot replace a newer turn or restart an unmounted player', async ({
