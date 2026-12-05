@@ -74,7 +74,8 @@ pub struct Settings {
     pub question_size: QuestionSize,
     pub companion_position: CompanionPosition,
     pub sensitivity: Sensitivity,
-    /// The floating question window (the companion).
+    /// Legacy floating-window value, retained for v1 file compatibility.
+    /// Launch and live-session visibility no longer restore this value.
     pub overlay_enabled: bool,
     pub panels: Panels,
     pub user_name: Option<String>,

@@ -1069,15 +1069,10 @@ fn set_overlay(
     state: tauri::State<AppState>,
     enabled: bool,
 ) -> Result<(), String> {
-    change_setting(
-        &app,
-        &state,
-        |e| {
-            e.set_overlay(enabled);
-            Ok(())
-        },
-        |s, saved| saved.overlay_enabled = s.overlay_enabled,
-    )
+    change(&app, &state, |e| {
+        e.set_overlay(enabled);
+        Ok(())
+    })
 }
 
 /// Validated native toggle for the floating dock's read-only prepared-notes
