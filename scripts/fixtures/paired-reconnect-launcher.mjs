@@ -202,7 +202,9 @@ try {
           );
           assert.equal(existsSync(token), true);
           const connected = await step('last-connected');
-          assert.deepEqual(connected.callbacks, [200]);
+          // The audio the failed streams had not returned was sent again to
+          // the replacement, so none is reported lost.
+          assert.deepEqual(connected.callbacks, [0]);
           await until(
             () =>
               states(launcher).filter((r) => r.state === 'connected').length ===
@@ -241,12 +243,18 @@ try {
             () => launcher.transcription.reconnects === 10,
             'reconnect attempts exhausted to cap',
           );
-          const capped = await step('last-failed');
-          assert.equal(capped.result, 'network');
+          const beyond = await step('last-failed');
+          assert.equal(beyond.result, null, 'native keeps transcribing');
           assert.equal(
-            capped.opens,
-            10,
-            'native cap forbids an eleventh opener',
+            beyond.opens,
+            11,
+            'native has no fixed reconnect limit; it backs off instead',
+          );
+          // The lab launcher keeps its own limit of ten for a lab run and
+          // refuses the eleventh.
+          await until(
+            () => observed.some((r) => r.event === 'dropped'),
+            'lab limit refuses an eleventh reconnect',
           );
           assert.equal(launcher.transcription.reconnects, 10);
         }
