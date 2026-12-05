@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -357,4 +357,107 @@ finally:
   // null stands for NaN, which JSON cannot carry.
   assert.notEqual(run([[null, 1, 1]]).status, 0);
   assert.notEqual(run([settled], 14 * 1024 ** 3).status, 0);
+});
+
+test('host result checks accept real clean Node and libtest summaries and refuse skip or todo', () => {
+  const source = job('macos').match(
+    /python3 - "\$HOST_UNIT_PHASE" "\$\{codes\[0\]\}" "\$\{codes\[1\]\}" <<'PYTHON'\n([\s\S]*?)\n {10}PYTHON/,
+  );
+  assert.ok(source, 'Missing actual host result check');
+  const script = source[1]
+    .split('\n')
+    .map((line) => line.slice(10))
+    .join('\n');
+  const names = (phase) =>
+    JSON.parse(
+      script
+        .match(
+          new RegExp(`name == "${phase}":\\n\\s+expected = (\\[[^\\]]*\\])`),
+        )[1]
+        .replaceAll("'", '"'),
+    );
+  const check = (phase, log) => {
+    const root = mkdtempSync(join(tmpdir(), 'host-result-'));
+    try {
+      writeFileSync(join(root, 'receipt.json'), '{"boundaries": []}');
+      writeFileSync(join(root, `${phase}.log`), log);
+      const child = spawnSync('python3', ['-c', script, phase, '0', '0'], {
+        env: {
+          PATH: process.env.PATH,
+          PYTHONDONTWRITEBYTECODE: '1',
+          HOST_UNIT_ROOT: root,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      assert.equal(child.error, undefined);
+      return child.status;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  // Shape of a real `node --test --test-reporter=tap` run in this repository's CI.
+  const tap = (directive = {}, summary = {}) => {
+    const counts = {
+      tests: 11,
+      suites: 0,
+      pass: 11,
+      fail: 0,
+      cancelled: 0,
+      skipped: 0,
+      todo: 0,
+      ...summary,
+    };
+    return [
+      'TAP version 13',
+      ...names('policy-tests').flatMap((name, index) => [
+        `# Subtest: ${name}`,
+        `ok ${index + 1} - ${name}${directive[index] ?? ''}`,
+        '  ---',
+        '  duration_ms: 1.25',
+        "  type: 'test'",
+        '  ...',
+      ]),
+      '1..11',
+      ...Object.entries(counts).map(([key, value]) => `# ${key} ${value}`),
+      '# duration_ms 149.946028',
+      '',
+    ].join('\n');
+  };
+  assert.equal(check('policy-tests', tap()), 0);
+  assert.notEqual(
+    check('policy-tests', tap({ 3: ' # SKIP' }, { pass: 10, skipped: 1 })),
+    0,
+  );
+  assert.notEqual(
+    check('policy-tests', tap({ 3: ' # TODO' }, { pass: 10, todo: 1 })),
+    0,
+  );
+  // Each refusal holds on its own even when the other counts look clean.
+  assert.notEqual(check('policy-tests', tap({ 3: ' # SKIP' })), 0);
+  assert.notEqual(check('policy-tests', tap({ 3: ' # todo' })), 0);
+  assert.notEqual(check('policy-tests', tap({}, { skipped: 1 })), 0);
+  assert.notEqual(check('policy-tests', tap({}, { todo: 1 })), 0);
+  assert.notEqual(check('policy-tests', tap({}, { cancelled: 1 })), 0);
+  assert.notEqual(check('policy-tests', tap().replace('# todo 0\n', '')), 0);
+  assert.notEqual(check('policy-tests', tap({}, { pass: 10 })), 0);
+  // Shape of a real filtered `cargo test --lib` run in this repository's CI.
+  const libtest = (result = 'ok', summary = '26 passed; 0 failed; 0 ignored') =>
+    [
+      '   Compiling talkqte v0.1.0 (/Users/runner/work/talkqte/talkqte/src-tauri)',
+      '    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 02s',
+      '     Running unittests src/lib.rs (target/debug/deps/talkqte_lib-0123456789abcdef)',
+      '',
+      'running 26 tests',
+      ...names('host-tests').map((name) => `test ${name} ... ${result}`),
+      '',
+      `test result: ok. ${summary}; 0 measured; 1526 filtered out; finished in 0.52s`,
+      '',
+    ].join('\n');
+  assert.equal(check('host-tests', libtest()), 0);
+  assert.notEqual(check('host-tests', libtest('ignored')), 0);
+  assert.notEqual(
+    check('host-tests', libtest('ok', '25 passed; 0 failed; 1 ignored')),
+    0,
+  );
 });
