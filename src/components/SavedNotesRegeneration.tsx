@@ -19,11 +19,11 @@ const money = (value?: number | null) =>
 export function SavedNotesRegeneration({
   meeting,
   onUpdate,
-  onRevealTranscript,
+  onCitation,
 }: {
   meeting: KeptMeeting;
   onUpdate: (meeting: KeptMeeting) => void;
-  onRevealTranscript: () => void;
+  onCitation: (index: number) => void;
 }) {
   const id = useId();
   const [includeNotes, setIncludeNotes] = useState(false);
@@ -343,16 +343,8 @@ export function SavedNotesRegeneration({
                         type="button"
                         className="text-button"
                         onClick={() => {
-                          onRevealTranscript();
-                          requestAnimationFrame(() =>
-                            requestAnimationFrame(() => {
-                              const node = document.getElementById(
-                                `saved-transcript-${meeting.id}-${meeting.revision}-saved-line-${line.sourceIndex}`,
-                              );
-                              node?.scrollIntoView({ block: 'center' });
-                              node?.focus({ preventScroll: true });
-                            }),
-                          );
+                          if (line.sourceIndex != null)
+                            onCitation(line.sourceIndex);
                         }}
                       >
                         {line.label}

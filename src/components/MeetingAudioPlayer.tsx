@@ -213,8 +213,13 @@ export function MeetingAudioPlayer({
         if (next && (range?.endMs == null || next.offsetMs < range.endMs)) {
           void playAt(next.offsetMs);
         } else {
+          for (const element of Object.values(elements.current))
+            element?.pause();
+          setPositionMs(posMs);
           if (range?.endMs != null) {
-            setPositionMs(Math.min(range.endMs, totalMs));
+            setError(
+              'The selected audio ended before the replay boundary. Use Audio Play to check what is available.',
+            );
           }
           clearRange();
           setPlaying(false);

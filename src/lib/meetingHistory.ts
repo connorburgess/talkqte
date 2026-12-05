@@ -26,6 +26,8 @@ export interface KeptSummary {
 
 export interface KeptLine {
   atMs: number;
+  /** Optional local playback end; not part of model or export text. */
+  endMs?: number;
   /** Where the line was heard, in a meeting with both sources. */
   label?: 'you' | 'them';
   /** Marked during the meeting as a likely echo of the application. */

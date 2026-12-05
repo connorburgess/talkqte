@@ -384,6 +384,7 @@ pub struct AnthropicApi<T: Transport> {
     tracker: Option<Arc<crate::llm_provider::CueUsageTracker>>,
     spend_cap: u64,
     invalid_in_a_row: u32,
+    observation: crate::cue_evaluator::ReplyObservation,
 }
 
 impl<T: Transport> AnthropicApi<T> {
@@ -404,6 +405,7 @@ impl<T: Transport> AnthropicApi<T> {
             tracker: None,
             spend_cap: SPEND_CAP_MICRO_USD,
             invalid_in_a_row: 0,
+            observation: crate::cue_evaluator::ReplyObservation::unobserved(),
         }
     }
 
@@ -425,6 +427,7 @@ impl<T: Transport> AnthropicApi<T> {
             tracker: Some(tracker),
             spend_cap: SPEND_CAP_MICRO_USD,
             invalid_in_a_row: 0,
+            observation: crate::cue_evaluator::ReplyObservation::unobserved(),
         }
     }
 
@@ -478,6 +481,7 @@ pub(crate) enum Outcome {
 
 impl<T: Transport> Evaluator for AnthropicApi<T> {
     fn evaluate(&mut self, request: &Request, cancel: &Cancellation) -> Result<String, Failure> {
+        self.observation = crate::cue_evaluator::ReplyObservation::unobserved();
         if cancel.is_cancelled() {
             return Err(Failure::Cancelled);
         }
@@ -596,6 +600,12 @@ impl<T: Transport> Evaluator for AnthropicApi<T> {
             Outcome::Provider => Err(Failure::Unreachable),
         }
     }
+    fn take_observation(&mut self) -> crate::cue_evaluator::ReplyObservation {
+        std::mem::replace(
+            &mut self.observation,
+            crate::cue_evaluator::ReplyObservation::unobserved(),
+        )
+    }
 }
 
 impl<T: Transport> AnthropicApi<T> {
@@ -609,7 +619,7 @@ impl<T: Transport> AnthropicApi<T> {
         request: &Request,
         on_screen: OnScreen,
     ) -> Result<String, Failure> {
-        match normalized(&text, request, on_screen) {
+        match normalized_observed(&text, request, on_screen, &mut self.observation) {
             Some(reply) => {
                 self.invalid_in_a_row = 0;
                 Ok(reply)
@@ -626,9 +636,27 @@ impl<T: Transport> AnthropicApi<T> {
     }
 }
 
+#[cfg(test)]
 fn normalized(text: &str, request: &Request, on_screen: OnScreen) -> Option<String> {
+    normalized_observed(
+        text,
+        request,
+        on_screen,
+        &mut crate::cue_evaluator::ReplyObservation::unobserved(),
+    )
+}
+
+fn normalized_observed(
+    text: &str,
+    request: &Request,
+    on_screen: OnScreen,
+    observation: &mut crate::cue_evaluator::ReplyObservation,
+) -> Option<String> {
+    *observation = crate::cue_evaluator::ReplyObservation::unobserved();
     let mut value: Value = serde_json::from_str(text).ok()?;
     let object = value.as_object_mut()?;
+    observation.raw =
+        crate::cue_evaluator::ObservedAction::parse(object.get("action").and_then(Value::as_str));
     // Enum casing is not guaranteed by the API.
     if let Some(action) = object.get("action").and_then(Value::as_str) {
         let action = action.to_lowercase();
@@ -646,6 +674,9 @@ fn normalized(text: &str, request: &Request, on_screen: OnScreen) -> Option<Stri
     if reply_problem(&value, request) {
         None
     } else {
+        observation.normalized = crate::cue_evaluator::ObservedAction::parse(
+            value.get("action").and_then(Value::as_str),
+        );
         Some(value.to_string())
     }
 }
@@ -951,3 +982,87 @@ mod tests;
 #[cfg(test)]
 #[path = "sustained_tests.rs"]
 mod sustained_tests;
+
+#[cfg(test)]
+mod decision_observation_tests {
+    use super::*;
+    use crate::cue_evaluator::{ExistingCue, ObservedAction, Provenance, ReplyObservation, Source};
+    fn input(existing: bool) -> Request {
+        Request::new(
+            1,
+            1,
+            vec![Source {
+                id: "fictional".into(),
+                revision: 1,
+                provenance: Provenance::Transcript {
+                    at_ms: 10,
+                    speaker: "Fictional".into(),
+                },
+                text: "The fictional garden delivery needs an owner.".into(),
+            }],
+            existing.then(|| ExistingCue {
+                id: "fictional-cue".into(),
+                text: "Who owns the delivery?".into(),
+                source_ids: vec!["fictional".into()],
+                asked: false,
+            }),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn observation_preserves_exact_normalized_bytes_and_invalid_metadata() {
+        for (existing, action, cue, raw, normal) in [
+            (
+                false,
+                "QUIET",
+                serde_json::Value::Null,
+                ObservedAction::Quiet,
+                ObservedAction::Quiet,
+            ),
+            (
+                true,
+                "show",
+                serde_json::json!("Who owns the delivery?"),
+                ObservedAction::Show,
+                ObservedAction::Quiet,
+            ),
+            (
+                false,
+                "show",
+                serde_json::json!("Who owns the delivery?"),
+                ObservedAction::Show,
+                ObservedAction::Show,
+            ),
+        ] {
+            let request = input(existing);
+            let screen = OnScreen::of(&request);
+            let text = serde_json::json!({"action":action,"cue":cue,"sourceIds":["fictional"]})
+                .to_string();
+            let mut observation = ReplyObservation::default();
+            let result = normalized_observed(&text, &request, screen, &mut observation);
+            assert_eq!(result, normalized(&text, &request, screen));
+            let expected=serde_json::json!({"action":if normal==ObservedAction::Show {"show"} else {"quiet"},"cue":if normal==ObservedAction::Show {serde_json::json!("Who owns the delivery?")} else {serde_json::Value::Null},"sourceIds":["fictional"]}).to_string();
+            assert_eq!(result, Some(expected));
+            assert_eq!(observation.raw, raw);
+            assert_eq!(observation.normalized, normal);
+            assert_eq!(
+                observation.support,
+                crate::cue_evaluator::ObservationSupport::Supported
+            );
+        }
+        let request = input(false);
+        let mut observation = ReplyObservation::default();
+        let invalid = r#"{"action":"show","cue":null,"sourceIds":["fictional"]}"#;
+        assert_eq!(
+            normalized_observed(invalid, &request, OnScreen::Nothing, &mut observation),
+            None
+        );
+        assert_eq!(observation.raw, ObservedAction::Show);
+        assert_eq!(observation.normalized, ObservedAction::Unknown);
+        assert_eq!(
+            normalized_observed("not JSON", &request, OnScreen::Nothing, &mut observation),
+            None
+        );
+        assert_eq!(observation.raw, ObservedAction::Unknown);
+    }
+}

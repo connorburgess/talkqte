@@ -41,7 +41,7 @@ npm run desktop
 ## Where your meeting goes
 
 - Audio goes to your chosen transcription provider, and transcript context to your chosen cue provider. Meeting notes and questions send the transcript only when you ask. There is no on-device transcription and no fallback to another service.
-- TalkQTE does not save audio unless you turn on **Keep a local audio recording of each session** in Settings (off by default, on this Mac only). Saved meetings (transcripts, notes, the cues shown, and any local recording) are unencrypted files on your Mac until you delete them.
+- TalkQTE does not save audio unless you turn on **Keep a local audio recording of each session** in Settings (off by default, on this Mac only). Saved meetings (transcripts, notes, the cues shown, and any local recording) are unencrypted files on your Mac until you delete them. Turn replay uses reported end times when available; older timing is labelled **Approximate**, and an unavailable boundary leaves explicit **Audio Play** available.
 
 [Privacy](PRIVACY.md) has the full boundaries.
 
