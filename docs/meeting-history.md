@@ -163,8 +163,16 @@ it does not establish a truncated saved file. Pressing
 the top **Play** button or dragging the position slider clears any active turn
 range and plays continuously through the recording. The notebook alone asks for
 a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
-the asset protocol) and plays each through its own streaming `<audio>` element; Both plays
-the two together and keeps them within 0.1 s. Nothing is decoded whole. In
+the asset protocol) and plays each through its own streaming `<audio>` element. Both
+starts the selected tracks together only once each has loaded its metadata,
+finished seeking and decoded the frame at the start position, so the first click
+no longer lets one track run ahead while the other loads. **Cancel playback**
+cancels that preparation; a newer seek or leaving the meeting also cancels it. A
+load or play failure pauses both tracks and leaves Play available to retry, and
+preparation gives up after 15 seconds with a retry message. During playback the
+player polls every 150 ms and corrects sampled drift greater than 0.1 s; this is
+not sample-accurate synchronization (the native shared playback clock is separate
+work) and cannot remove acoustic echo already in a recording. Nothing is decoded whole. In
 WebKit, measured with a synthetic one-hour 16 kHz ADTS track (10.7 MB): metadata
 in 65 ms, its duration exact, and a seek to 58 minutes in 35 ms; decoding the
 same hour with `decodeAudioData` took about 1 s and held 691 MB of samples (48
