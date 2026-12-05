@@ -5,8 +5,9 @@ const UNAVAILABLE: &str = "Those speakers can no longer be joined or split.";
 
 impl Engine {
     /// Marks diarized speaker `from` as the same person as `into` in this
-    /// session. Display only: segments keep their own `speaker_id` and
-    /// label, so nothing sent to a provider changes and undo is exact.
+    /// session. Segments keep their own `speaker_id` and label, so undo is
+    /// exact; the notebook, the transcript export and the meeting-notes
+    /// request show the joined label (cue requests carry no speaker names).
     pub fn merge_session_speaker(
         &mut self,
         session: &str,
@@ -90,7 +91,7 @@ mod tests {
         let before = serde_json::to_value(&e.state.transcript).unwrap();
         e.merge_session_speaker(&session, 2, 0).unwrap();
         assert_eq!(e.state.speaker_merges, BTreeMap::from([(2, 0)]));
-        // Lines, labels and anything a provider would see are unchanged.
+        // Stored lines and their labels are unchanged.
         assert_eq!(serde_json::to_value(&e.state.transcript).unwrap(), before);
         e.end();
         let kept = e.keepable_meeting(false).unwrap();
@@ -126,5 +127,51 @@ mod tests {
         e.end();
         e.start().unwrap();
         assert!(e.state.speaker_merges.is_empty());
+    }
+
+    /// The meeting-notes request text, built exactly as a send would build it.
+    fn notes_request(e: &mut Engine) -> String {
+        e.meeting_notes_input(false).unwrap().body()["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn the_export_and_notes_request_follow_a_merge_a_rename_and_a_split() {
+        let mut e = live_with_three_speakers();
+        let session = e.state.session.clone();
+        e.set_keep_meeting(true);
+        e.end();
+        let plain_export = e.markdown();
+        let plain_request = notes_request(&mut e);
+        assert!(plain_export.contains("Speaker 3: Fictional follow-up from the same person."));
+        assert!(plain_request.contains("Speaker 3: Fictional follow-up from the same person."));
+
+        // Merged: Speaker 3's line uses Speaker 1's label, as the notebook shows it.
+        e.merge_session_speaker(&session, 2, 0).unwrap();
+        for text in [e.markdown(), notes_request(&mut e)] {
+            assert!(text.contains("Speaker 1: Fictional opening about the orchard."));
+            assert!(text.contains("Speaker 1: Fictional follow-up from the same person."));
+            assert!(text.contains("Speaker 2: A different fictional voice."));
+            assert!(!text.contains("Speaker 3"));
+        }
+
+        // Renaming the merged speaker names both of its lines.
+        e.rename_speaker(0, "Fictional Ines").unwrap();
+        for text in [e.markdown(), notes_request(&mut e)] {
+            assert!(text.contains("Fictional Ines: Fictional opening about the orchard."));
+            assert!(text.contains("Fictional Ines: Fictional follow-up from the same person."));
+            assert!(text.contains("Speaker 2: A different fictional voice."));
+        }
+        e.rename_speaker(0, "").unwrap();
+
+        // Split restores the original labels exactly.
+        e.unmerge_session_speaker(&session, 2).unwrap();
+        assert_eq!(e.markdown(), plain_export);
+        assert_eq!(notes_request(&mut e), plain_request);
+        // Stored line-level speaker numbers never changed.
+        let ids: Vec<_> = e.meeting.iter().map(|line| line.speaker_id).collect();
+        assert_eq!(ids, vec![Some(0), Some(2), Some(1)]);
     }
 }

@@ -585,7 +585,8 @@ pub(crate) async fn rename_kept_meeting_speaker(
 }
 
 /// Marks diarized speaker `speaker_id` as the same person as
-/// `into_speaker_id` in a kept meeting. Display only.
+/// `into_speaker_id` in a kept meeting: labels only (Meetings, its export
+/// and its notes request); lines keep their own speaker.
 #[tauri::command]
 pub(crate) async fn merge_kept_meeting_speaker(
     window: tauri::WebviewWindow,

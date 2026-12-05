@@ -323,7 +323,8 @@ pub struct Content {
     /// Diarized speakers the person marked as the same person as another
     /// (`speaker_id` -> the speaker it joins). Lines keep their original
     /// `speaker_id`, so removing an entry restores the split exactly.
-    /// Display only: never applied to anything sent to a provider.
+    /// Applied to labels only: what Meetings shows, the transcript export
+    /// and the meeting-notes request (see `shown_speaker`).
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",
@@ -610,6 +611,7 @@ impl Meeting {
                 out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
             }
             let speaker_label = line.speaker_id.map(|id| {
+                let id = shown_speaker(&self.content.speaker_merges, id);
                 self.content
                     .speaker_names
                     .get(&id)
@@ -1026,6 +1028,12 @@ fn valid_speaker_merges(merges: &BTreeMap<u32, u32>) -> bool {
         && merges
             .iter()
             .all(|(from, into)| from != into && !merges.contains_key(into))
+}
+
+/// The speaker whose label a line of `speaker_id` shows, following a
+/// "same person" merge; the line itself keeps its own `speaker_id`.
+pub(crate) fn shown_speaker(merges: &BTreeMap<u32, u32>, speaker_id: u32) -> u32 {
+    merges.get(&speaker_id).copied().unwrap_or(speaker_id)
 }
 
 /// Marks `from` as the same person as `into` (or as whoever `into` already
