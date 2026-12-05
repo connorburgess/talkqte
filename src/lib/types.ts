@@ -149,6 +149,11 @@ export interface SpeakerNameProposal {
   /** Other speakers Meet showed under the same participant (a room device,
    * or one voice split in two): no name can be used from this offer. */
   sharedWith?: number[];
+  /** Calendar attendee evidence: the side of the one attendee of the
+   * prepared meeting the name matches. `ours` shares the account's email
+   * domain (offered as Teammate), `theirs` does not (External). Attendee
+   * names are never sent to the notebook. */
+  side?: 'ours' | 'theirs';
 }
 export interface SpeakerNameList {
   session: string;
@@ -237,6 +242,9 @@ export type Commands = {
     session: string;
     candidateId: string;
     accept: boolean;
+    /** Apply the matched attendee's side (Teammate or External) instead of
+     * the name. */
+    side?: boolean;
   };
   /** `application`: the review of an application to hear beside the
    * microphone; the session declares it, and its review names both. */

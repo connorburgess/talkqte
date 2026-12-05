@@ -41,12 +41,17 @@ pub(crate) fn respond_speaker_name(
     session: String,
     candidate_id: String,
     accept: bool,
+    side: Option<bool>,
 ) -> Result<(), String> {
     require_main(window.label())?;
     let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
-    let result = runtime
-        .engine
-        .respond_speaker_name(&session, &candidate_id, accept);
+    let result = if accept && side == Some(true) {
+        runtime.engine.respond_speaker_side(&session, &candidate_id)
+    } else {
+        runtime
+            .engine
+            .respond_speaker_name(&session, &candidate_id, accept)
+    };
     runtime.export = None;
     crate::publish(&app, &mut runtime);
     result

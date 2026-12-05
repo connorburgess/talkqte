@@ -128,6 +128,33 @@ pub(crate) fn set_panel_sizes(
     Ok(panels)
 }
 
+/// Whether a prepared calendar meeting's attendees suggest speaker sides.
+#[tauri::command]
+pub(crate) fn speaker_sides_from_attendees(
+    window: tauri::WebviewWindow,
+    store: tauri::State<Store>,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    Ok(store.saved().speaker_sides_from_attendees)
+}
+
+/// Turns attendee side suggestions on or off. Saved. Off also drops every
+/// attendee already read, for the prepared meeting and the live session.
+#[tauri::command]
+pub(crate) fn set_speaker_sides_from_attendees(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    store: tauri::State<Store>,
+    enabled: bool,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    store.record(|settings| settings.speaker_sides_from_attendees = enabled);
+    if !enabled {
+        crate::clear_attendee_data(&app);
+    }
+    Ok(store.saved().speaker_sides_from_attendees)
+}
+
 /// Deletes the settings file and returns every setting to its default.
 /// Refused during a live session, whose language and choices are fixed.
 #[tauri::command]

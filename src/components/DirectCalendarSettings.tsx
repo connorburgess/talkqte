@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { formatClockTime } from '../lib/calendarAgenda';
 import { notMacos, usePlatform } from '../lib/platform';
@@ -8,7 +8,9 @@ import {
   describeDirectAccountState,
   directProviderScopeSummary,
   formatDirectProviderName,
+  readSpeakerSidesFromAttendees,
   selectedCalendarCount,
+  setSpeakerSidesFromAttendees,
   type DirectCalendarAccount,
   type DirectCalendarProvider,
   type DirectCalendarStatus,
@@ -36,6 +38,54 @@ function ProviderMark({ provider }: { provider: DirectCalendarProvider }) {
     <span className="dc-provider-mark" aria-hidden="true">
       {provider === 'google' ? 'G' : 'M'}
     </span>
+  );
+}
+
+/** The off switch for speaker side suggestions from a prepared meeting's
+ * attendees. Hidden where the build has no such setting. */
+function SpeakerSidesSetting() {
+  const id = useId();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    void readSpeakerSidesFromAttendees().then((value) => {
+      if (live) setEnabled(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (enabled === null) return null;
+  return (
+    <div className="dc-speaker-sides">
+      <label className="processing-option">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={busy}
+          aria-describedby={`${id}-help`}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setBusy(true);
+            setError('');
+            setSpeakerSidesFromAttendees(next)
+              .then(setEnabled)
+              .catch(() => setError('The setting was not changed.'))
+              .finally(() => setBusy(false));
+          }}
+        />
+        <span>Suggest speaker sides from attendees</span>
+      </label>
+      <p className="dc-boundary-note" id={`${id}-help`}>
+        When you prepare a Google Calendar meeting, its attendee names and email
+        domains stay on this Mac and only suggest Teammate or External for a
+        speaker whose name matches an attendee. Nothing is applied until you
+        choose it. Turning this off clears them.
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -152,10 +202,14 @@ export function DirectCalendarSettings({
           <p className="dc-boundary-note">
             <strong>Read-only schedule metadata only.</strong> TalkQTE reads
             upcoming titles, times, and recognized meeting links across a{' '}
-            {status.limits.windowDays}-day window—never attendees or
-            descriptions. Connecting a calendar never starts audio capture or
-            shares calendar data with AI cue models.
+            {status.limits.windowDays}-day window—never descriptions. Attendee
+            names and domains are read only for a meeting you prepare, to
+            suggest speaker sides. Connecting a calendar never starts audio
+            capture or shares calendar data with AI cue models.
           </p>
+        )}
+        {status.accounts.some((account) => account.provider === 'google') && (
+          <SpeakerSidesSetting />
         )}
       </div>
 

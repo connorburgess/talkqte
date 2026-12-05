@@ -1,10 +1,14 @@
-# Calendar attendees for speaker sides (approved, not built)
+# Calendar attendees for speaker sides
 
-Status: **approved by the owner on 5 December 2026, not built.** TalkQTE reads no
-calendar attendees today. Every "never reads attendees" statement in the app
-and in [Privacy](../PRIVACY.md) is true for the current build and stays until
-the implementation lands. This note says what would change, and lists every
-statement that the implementation pull request must rewrite at the same time.
+Status: **approved by the owner on 5 December 2026; built for Google Calendar
+events only** (PR 662). The Apple Calendar agenda and call prompts still read no
+attendees, and their "never reads attendees" statements stay true; Microsoft
+Outlook (hidden) reads none. An account on a public mail domain gets no side
+suggestions. Real Google accounts and browser behaviour are not yet validated
+beyond fictional tests. The design below was written before the build; where it
+names Apple Calendar or call prompts, those parts are not built. The
+[statement list](#statements-the-implementation-must-change) says which rows
+PR 662 changed.
 
 ## Why
 
@@ -105,11 +109,28 @@ request that builds the reading changes them together, with its tests.
 `docs/prepared-meetings.md:20` and `src-tauri/src/prepared_meetings.rs:8` do
 not change: prepared-meeting records still keep no attendees.
 
+### Done in PR 662 (Google Calendar only)
+
+- **Done:** `PRIVACY.md:15` (sentence added, scoped to Google Calendar), the
+  PRIVACY section's status, `src/components/DirectCalendarSettings.tsx` (boundary
+  note and the new setting), `src/lib/directCalendar.ts:280` (Google scope
+  summary), the `src/components/CalendarAgenda.tsx` comment,
+  `docs/direct-calendars.md:39`, `docs/speaker-name-suggestions.md:11`,
+  `docs/speaker-names-and-shared-screen-context.md:14`.
+- **Unchanged, still true:** `PRIVACY.md:16-17`,
+  `src/components/CalendarSettings.tsx:344-347,397`, `src-tauri/Info.plist:10,12`,
+  `tests/settings-clarity.spec.ts:90`, `docs/calendar-agenda.md`,
+  `docs/calendar-prompts.md`, `docs/notebook-calendar-design.md`, and the
+  `src-tauri/src/calendar.rs` / `calendar_agenda_macos.rs` comments: these
+  describe the Apple Calendar paths, which read no attendees.
+  `src/lib/directCalendar.ts:281` (Microsoft) stays true: Outlook reads none.
+
 ## Fictional acceptance for the implementation
 
 A fictional event with "Ada Park" and "Ben Ortiz" at `example.com` (the
-account's domain) and "Cleo Ruiz" at `example.org`. Expected: Ben's
-introduction offers **Teammate**; Cleo's offers **External**;
+account's domain) and "Cleo Ruiz" at `example.org`. Expected (covered by
+fictional Rust tests in PR 662): Ben's introduction offers **Teammate**; Cleo's
+offers **External**;
 nothing is applied without a click; with the setting off, no attendee field is
 read (asserted at the adapter); after Stop, the in-memory list is empty; no
 request body to any provider contains an attendee name or domain unless a

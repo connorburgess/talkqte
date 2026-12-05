@@ -8,10 +8,12 @@ the existing inline editor. Naming/resetting manually takes precedence.
 
 A suggestion is an unverified transcript assertion. Transcription, diarization,
 rehearsed speech or a false introduction can all be wrong. Confirmation is necessary;
-it does not verify a person's identity. No calendar attendee, previous meeting,
-imported note, voice identity or model output is used to infer a name. A second
-kind of evidence, which participant Google Meet showed speaking, has a matcher
-but no reader yet ([below](#google-meet-evidence-matcher-only)).
+it does not verify a person's identity. No previous meeting, imported note, voice
+identity or model output is used to infer a name. A second kind of evidence, which
+participant Google Meet showed speaking, has a matcher but no reader yet
+([below](#google-meet-evidence-matcher-only)). A prepared meeting's calendar
+attendees add evidence to an offer but never make one
+([below](#calendar-attendee-evidence)).
 
 ## Conservative first slice
 
@@ -121,3 +123,29 @@ can offer a name with its original quote and timestamp. **Use name** requires yo
 confirmation; transcription and speaker attribution may be wrong. Manual rename
 and reset always take precedence. Suggestions are local, live-only and introduce
 no provider calls or calendar/voice identity inference. See [scope and limits](speaker-name-suggestions.md).
+
+## Calendar attendee evidence
+
+With **Suggest speaker sides from attendees** on (Settings → Calendar, on by
+default), preparing a session from a connected Google Calendar event reads that one
+event's attendees: display names and the domain of each email address. The part
+before `@` is dropped at once, rooms are skipped, and at most 100 attendees are kept.
+Only an event already synced from a selected calendar is read, with the access the
+last sync left; background sync still asks for no attendee field. The list is held
+in memory, handed to that meeting's live session at start, and cleared at Stop, when
+another meeting is prepared or unselected, on calendar disconnect and when the
+setting is turned off. It is never written to disk and never part of a transcription,
+cue, Ask or notes request.
+
+An attendee whose domain equals the signed-in account's is on **our side**; another
+domain is on **their side**. Public mail domains (personal webmail) put an attendee
+on neither side, and an account on one knows no sides at all.
+
+Attendee names serve only to match: when an introduction or Meet name matches
+exactly one attendee (the full name, or a single first name only one attendee has)
+and that attendee's side is known, the offer gains **Use Teammate** (our side) or
+**Use External** (their side) beside **Use name**. The offered name stays as it was
+said or shown; no attendee name is ever offered, shown or applied, and the rename
+chips are unchanged. A side, like a name, applies only when clicked, uses up the
+offer, and is refused for a conflicted or shared offer. Nothing is stamped on every
+remote speaker.

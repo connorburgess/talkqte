@@ -277,7 +277,7 @@ export function directProviderScopeSummary(
   provider: DirectCalendarProvider,
 ): string {
   return provider === 'google'
-    ? 'Read-only calendars and verified account email (openid, email). Never reads attendees, descriptions, or writes to your calendar.'
+    ? 'Read-only calendars and verified account email (openid, email). Never reads descriptions or writes to your calendar; reads attendees only for a meeting you prepare.'
     : 'Read-only calendars and verified account profile (User.Read). Never reads attendees, descriptions, or writes to your calendar.';
 }
 
@@ -547,6 +547,26 @@ export function mergeAgendaEvents(
 export interface DirectCalendarHostRead {
   status: DirectCalendarStatus;
   backendRegistered: boolean;
+}
+
+/** Whether a prepared Google Calendar meeting's attendee names and email
+ * domains suggest speaker sides, on this Mac only. On unless turned off;
+ * null where the build has no such setting. */
+export async function readSpeakerSidesFromAttendees(): Promise<boolean | null> {
+  if (!desktop) return null;
+  try {
+    const value = await invoke<unknown>('speaker_sides_from_attendees');
+    return typeof value === 'boolean' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Turning it off also drops every attendee already read. */
+export async function setSpeakerSidesFromAttendees(
+  enabled: boolean,
+): Promise<boolean> {
+  return invoke<boolean>('set_speaker_sides_from_attendees', { enabled });
 }
 
 export async function readDirectCalendarStatus(): Promise<DirectCalendarHostRead> {

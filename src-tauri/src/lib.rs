@@ -215,6 +215,12 @@ struct Runtime {
     /// The Home agenda meeting being prepared: while set, the notebook's
     /// notes, focus, and session type are that meeting's and are saved for it.
     prepared: Option<prepared_meetings::Selected>,
+    /// The prepared meeting's other attendees (names, sides), keyed by its
+    /// prepared key: in memory only, never saved or sent to a provider,
+    /// handed to that meeting's live session at start and cleared when
+    /// another meeting is prepared, on Unselect, when the setting is turned
+    /// off and on calendar disconnect.
+    prepared_attendees: Option<(String, speaker_name_suggestions::attendees::Roster)>,
     /// The free working copy of notes, focus, and session type, set aside
     /// while a meeting is prepared; restored on Unselect, or at the next
     /// session that does not start from a prepared meeting.
@@ -274,6 +280,7 @@ impl Default for Runtime {
             calendar_agenda: calendar_agenda::Agenda::default(),
             pending_calendar_title: None,
             prepared: None,
+            prepared_attendees: None,
             free_copy: None,
             end_prompt: None,
             ended_source_session: None,
@@ -810,12 +817,14 @@ impl Runtime {
         }
         let _ = self.engine.set_session_mode(mode);
         self.engine.set_meeting_title(Some(title));
+        self.prepared_attendees = None;
         self.prepared = Some(prepared_meetings::Selected { key, end_epoch_s });
         Ok(working_copy(&self.engine))
     }
 
     fn apply_unselect_prepared(&mut self) -> Result<(WorkingCopy, bool), String> {
         let mut changed = false;
+        self.prepared_attendees = None;
         if self.prepared.take().is_some()
             && !self.engine.state.live
             && self.engine.state.status == engine::Status::Ready
@@ -874,13 +883,67 @@ async fn select_prepared_meeting(
     let copy = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         runtime.sync();
-        let copy =
-            runtime.apply_selected_prepared(key, end_epoch_s, title, saved, allow_interview)?;
+        let copy = runtime.apply_selected_prepared(
+            key.clone(),
+            end_epoch_s,
+            title,
+            saved,
+            allow_interview,
+        )?;
         publish(&app, &mut runtime);
         copy
     };
+    read_prepared_attendees(&app, key, occurrence_key).await;
     refresh_auto_prior_context(&app).await;
     Ok(copy)
+}
+
+fn speaker_sides_on(app: &tauri::AppHandle) -> bool {
+    app.try_state::<settings::Store>()
+        .is_some_and(|store| store.saved().speaker_sides_from_attendees)
+}
+
+/// Reads the attendees of the meeting just prepared, when it comes from a
+/// connected Google calendar and the setting is on, and keeps them for that
+/// meeting only if it is still the one prepared. Any failure reads nothing.
+async fn read_prepared_attendees(app: &tauri::AppHandle, key: String, occurrence_key: String) {
+    if !speaker_sides_on(app) {
+        return;
+    }
+    let worker = app.clone();
+    let Ok(Some(roster)) = tauri::async_runtime::spawn_blocking(move || {
+        direct_calendar_commands::prepared_attendees(&worker, &occurrence_key)
+    })
+    .await
+    else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    let Ok(mut runtime) = state.0.lock() else {
+        return;
+    };
+    // The setting may have been turned off, or another meeting prepared,
+    // while the read was out.
+    if speaker_sides_on(app)
+        && runtime
+            .prepared
+            .as_ref()
+            .is_some_and(|selected| selected.key == key)
+    {
+        runtime.prepared_attendees = Some((key, roster));
+    }
+}
+
+/// Drops every attendee held, prepared or in the live session's
+/// suggestions (setting turned off, calendar disconnected).
+pub(crate) fn clear_attendee_data(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(mut runtime) = state.0.lock() else {
+        return;
+    };
+    runtime.prepared_attendees = None;
+    runtime.engine.set_speaker_attendees(None);
+    publish(app, &mut runtime);
 }
 
 /// Unselect, Ad-hoc session or Clear: the free working copy comes back,
@@ -932,6 +995,7 @@ impl Runtime {
         self.ended_source_session = None;
         self.processing_reviews.clear();
         self.prepared = None;
+        self.prepared_attendees = None;
         self.pending_calendar_title = None;
         self.engine = next;
         Ok(working_copy(&self.engine))
@@ -2670,6 +2734,15 @@ async fn start_live_session_with(
             // session type; its preparation drops them once the session is
             // saved. Any other new session already received the free working
             // copy before start.
+            // Its attendees, if read, go to this session's speaker
+            // suggestions only; any other start holds none.
+            let attendees = runtime.prepared_attendees.take();
+            if let Some(selected) = &runtime.prepared {
+                let roster = attendees
+                    .filter(|(key, _)| *key == selected.key)
+                    .map(|(_, roster)| roster);
+                runtime.engine.set_speaker_attendees(roster);
+            }
             if let Some(selected) = runtime.prepared.take() {
                 let history = runtime.engine.history_session();
                 if let Some(store) = app.try_state::<prepared_meetings::Store>() {
@@ -3216,6 +3289,8 @@ fn run_application() {
             rename_speaker,
             speaker_name_commands::speaker_name_suggestions,
             speaker_name_commands::respond_speaker_name,
+            settings_commands::speaker_sides_from_attendees,
+            settings_commands::set_speaker_sides_from_attendees,
             meeting_qa_commands::question_scope,
             meeting_qa_commands::ask_question,
             meeting_qa_commands::cancel_question,

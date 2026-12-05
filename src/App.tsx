@@ -4427,11 +4427,12 @@ function Notebook() {
                                         key={`${state.session}:${proposal.id}`}
                                         proposal={proposal}
                                         session={state.session}
-                                        onRespond={(accept) =>
+                                        onRespond={(accept, side) =>
                                           speakerSuggestions.respond(
                                             proposal,
                                             state.session,
                                             accept,
+                                            side,
                                           )
                                         }
                                         onSource={(id) => {
