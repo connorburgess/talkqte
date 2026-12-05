@@ -30,7 +30,14 @@ const meeting = {
   transcript: [
     { atMs: 2_000, label: 'you', text: 'The fictional rota has two gaps.' },
     { atMs: 4_000, label: 'them', text: 'I can take the Friday slot.' },
-    { atMs: 730_000, label: 'you', text: 'Back after the break.' },
+    // Inside the stand-in tone (about 5.35 s, whatever a part's declared
+    // length), so the player can really seek there and play it.
+    {
+      atMs: 722_000,
+      endMs: 724_000,
+      label: 'you',
+      text: 'Back after the break.',
+    },
   ],
   notes: '',
   cues: [],
@@ -157,11 +164,19 @@ test('a line’s time plays from there, in the part of the meeting it belongs to
   await open(page, true);
   const transcript = page.getByRole('region', { name: /Transcript/ });
   // The line after the resume lives in the second part.
-  await transcript.getByRole('button', { name: 'Play 12:10' }).click();
+  await transcript.getByRole('button', { name: /^Play 12:02/ }).click();
   const player = page.getByRole('region', { name: 'Audio' });
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(player.getByRole('alert')).toHaveCount(0);
-  await expect(player).toContainText('12:10 / 15:00');
+  // The clock follows the media, so it reads the line's time or just past
+  // it, never the part's start (12:00).
+  await expect(player).toContainText(/12:0[234] \/ 15:00/);
+  // It plays that line only, then stops at its end.
+  await expect(player.getByRole('button', { name: 'Play' })).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect(player).toContainText('12:04 / 15:00');
+  await expect(player.getByRole('alert')).toHaveCount(0);
   expect(await audioCalls(page)).toEqual([
     { id: expect.any(String), part: 1, track: 'microphone' },
   ]);
