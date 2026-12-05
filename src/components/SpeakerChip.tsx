@@ -1,27 +1,40 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
+import type { SpeakerOption } from '../lib/speakerMerges';
 
 /** Clickable remote speaker chip (`Speaker 1`, or a custom name) that opens a
  * lightweight inline rename input and optional 1-click label chips, updating
- * all lines for that speaker. */
+ * all lines for that speaker. When other speakers were heard, it also offers
+ * "Same person as" (join this speaker's lines to another's label) and splits
+ * back out any speaker already joined to this one. */
 export function SpeakerChip({
   speakerId,
   label,
   quickLabels,
+  mergeTargets,
+  joinedSpeakers,
   disabled,
   isEditing,
   onStartEdit,
   onCancelEdit,
   onRename,
+  onMerge,
+  onSplit,
 }: {
   speakerId: number;
   label: string;
   quickLabels?: string[];
+  /** Other speakers this one can be marked as the same person as. */
+  mergeTargets?: SpeakerOption[];
+  /** Speakers already joined to this one, each offered a split. */
+  joinedSpeakers?: SpeakerOption[];
   disabled?: boolean;
   isEditing: boolean;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onRename: (speakerId: number, name: string) => Promise<void> | void;
+  onMerge?: (speakerId: number, intoSpeakerId: number) => Promise<void> | void;
+  onSplit?: (speakerId: number) => Promise<void> | void;
 }) {
   const [draft, setDraft] = useState(label);
   const [saving, setSaving] = useState(false);
@@ -69,6 +82,23 @@ export function SpeakerChip({
     try {
       restoreFocusRef.current = restoreFocus;
       await onRename(speakerId, trimmed);
+    } catch (problem) {
+      restoreFocusRef.current = false;
+      committedRef.current = false;
+      setError(problem instanceof Error ? problem.message : String(problem));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const runAction = async (action: () => Promise<void> | void) => {
+    if (cancellingRef.current || committedRef.current || saving) return;
+    committedRef.current = true;
+    setError('');
+    setSaving(true);
+    try {
+      restoreFocusRef.current = true;
+      await action();
     } catch (problem) {
       restoreFocusRef.current = false;
       committedRef.current = false;
@@ -155,6 +185,52 @@ export function SpeakerChip({
                 onClick={() => void saveName(suggestion, true)}
               >
                 {suggestion}
+              </button>
+            ))}
+          </div>
+        )}
+        {onMerge && mergeTargets && mergeTargets.length > 0 && (
+          <div
+            className="transcript-speaker-quick-labels"
+            role="group"
+            aria-label="Same person as"
+          >
+            <span className="transcript-speaker-merge-label" aria-hidden="true">
+              Same person as
+            </span>
+            {mergeTargets.map((target) => (
+              <button
+                key={target.speakerId}
+                type="button"
+                className="transcript-speaker-quick-chip"
+                disabled={disabled || saving}
+                aria-label={`Same person as ${target.label}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() =>
+                  void runAction(() => onMerge(speakerId, target.speakerId))
+                }
+              >
+                {target.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {onSplit && joinedSpeakers && joinedSpeakers.length > 0 && (
+          <div
+            className="transcript-speaker-quick-labels"
+            role="group"
+            aria-label="Joined speakers"
+          >
+            {joinedSpeakers.map((joined) => (
+              <button
+                key={joined.speakerId}
+                type="button"
+                className="transcript-speaker-quick-chip"
+                disabled={disabled || saving}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void runAction(() => onSplit(joined.speakerId))}
+              >
+                Split {joined.label}
               </button>
             ))}
           </div>

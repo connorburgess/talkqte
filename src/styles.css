@@ -1508,6 +1508,10 @@ svg {
   color: var(--ink);
   border-color: var(--accent-ink);
 }
+.transcript-speaker-merge-label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
 .transcript-echo-toggle-row {
   display: flex;
   align-items: center;

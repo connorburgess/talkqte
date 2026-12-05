@@ -1271,6 +1271,50 @@ fn rename_speaker(
     Ok(())
 }
 
+/// Marks a diarized remote speaker as the same person as another in this
+/// session's transcript view. Notebook only; display only.
+#[tauri::command]
+fn merge_speaker(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    session: String,
+    speaker_id: u32,
+    into_speaker_id: u32,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the notebook can join speakers.".into());
+    }
+    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    runtime
+        .engine
+        .merge_session_speaker(&session, speaker_id, into_speaker_id)?;
+    runtime.export = None;
+    publish(&app, &mut runtime);
+    Ok(())
+}
+
+/// Undoes `merge_speaker`: the speaker's lines show their own label again.
+#[tauri::command]
+fn unmerge_speaker(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    session: String,
+    speaker_id: u32,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the notebook can split speakers.".into());
+    }
+    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    runtime
+        .engine
+        .unmerge_session_speaker(&session, speaker_id)?;
+    runtime.export = None;
+    publish(&app, &mut runtime);
+    Ok(())
+}
+
 #[tauri::command]
 fn set_keep_meeting(
     app: tauri::AppHandle,
@@ -3287,6 +3331,8 @@ fn run_application() {
             set_keep_meeting,
             resolve_echo_line,
             rename_speaker,
+            merge_speaker,
+            unmerge_speaker,
             speaker_name_commands::speaker_name_suggestions,
             speaker_name_commands::respond_speaker_name,
             settings_commands::speaker_sides_from_attendees,
@@ -3315,6 +3361,8 @@ fn run_application() {
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,
             meeting_history_commands::rename_kept_meeting_speaker,
+            meeting_history_commands::merge_kept_meeting_speaker,
+            meeting_history_commands::unmerge_kept_meeting_speaker,
             meeting_history_commands::edit_kept_meeting_notes,
             saved_meeting_notes::commands::saved_notes_plan,
             saved_meeting_notes::commands::write_saved_notes,
