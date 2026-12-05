@@ -7588,9 +7588,27 @@ Build: desktop
 Deepgram key: set, checked
 Anthropic key: set
 Session: live
+Current microphone backend: CPAL
+VoiceProcessingIO fallback stage: initialize
 Transcription stopped: stalled
 Transcription reconnects: 2
-Cue processing stopped: -</pre>
+Cue processing stopped: -
+Current-session decision details: memory only; not saved
+Decision identity: anthropicApi; claude-haiku-5-5; effort medium; single
+Raw actions (quiet/show/resolved/withdraw/unknown): 2/1/0/0/0
+Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
+                  <p class="panel-muted">
+                    The current microphone can also show VoiceProcessingIO or
+                    direct CPAL, each with a dash for fallback stage. Both
+                    fields show a dash while backend information is unavailable.
+                    Refresh takes a new snapshot. Current-session decision
+                    details can also read unavailable or unavailable (overflow);
+                    custom identities are redacted and mixed identities do not
+                    name one model. These details are memory-only and lost on a
+                    new session, Engine replacement or restart; no saved call is
+                    reconstructed. Source/age/screen and accepted-quiet bins
+                    appear in the same report, without meeting text.
+                  </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-muted)"
                   >Diagnostics.tsx</span
@@ -10780,6 +10798,16 @@ Date: 2026-11-23 · Length: 06:42
             exact-line Ask and cue highlights, live partial-to-final updates,
             long-gap breaks, unknown-speaker isolation, and echo callouts.
           </p>
+          <h3>Saved transcript with one cited echo</h3>
+          <p>
+            Following a citation reveals its line. View transcript keeps the
+            reader’s review setting.
+          </p>
+          <div class="panel-echo-card">
+            <strong>You</strong> · Likely echo · 0:01
+            <p>Put the greenhouse thermometer on the shaded shelf.</p>
+          </div>
+          <span class="sk-btn">Show 1 likely echo line</span>
           <iframe
             title="Transcript turn grouping states"
             src="transcript-turns.html"

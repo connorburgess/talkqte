@@ -180,6 +180,9 @@ pub struct ProcessingSnapshot {
     pub issue: Option<Issue>,
     pub last_decision: Option<LastDecision>,
     pub outcomes: CueOutcomes,
+    /// Current Engine memory only; not retained in a kept meeting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision_diagnostics: Option<DecisionDiagnostics>,
     /// Conversation lines are being sent to the processor right now.
     pub sending: bool,
     pub approval_by_setting: bool,
@@ -561,6 +564,7 @@ impl Engine {
             issue,
             last_decision,
             outcomes: self.cue_outcomes(),
+            decision_diagnostics: Some(self.decision_diagnostics.clone()),
             microphone: None,
             source: None,
         }

@@ -209,3 +209,69 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
   }
   expect(reports.capped).toContain('Cue requests: 12 of 100\n');
 });
+
+test('the diagnostics preview samples only a listening microphone with recognized backend provenance', async ({
+  page,
+}) => {
+  await standIn(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Privacy & setup', exact: true })
+    .click();
+  const section = page.getByRole('region', { name: 'Diagnostics' });
+  const report = section.getByLabel('Diagnostics report');
+  await section.getByRole('button', { name: 'Show diagnostics' }).click();
+  const refresh = section.getByRole('button', { name: 'Refresh' });
+  const backend = 'Current microphone backend: ';
+  const stage = 'VoiceProcessingIO fallback stage: ';
+  await expect(report).toContainText(backend + '-');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'listening',
+      currentBackend: { backend: 'voiceProcessingIO' },
+    }),
+  );
+  await expect(report).toContainText(backend + '-');
+  await refresh.click();
+  await expect(report).toContainText(backend + 'VoiceProcessingIO');
+  await expect(report).toContainText(stage + '-');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      currentBackend: { backend: 'cpal', fallbackStage: 'inputFormat' },
+    }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(backend + 'CPAL');
+  await expect(report).toContainText(stage + 'inputFormat');
+  await page.evaluate(() =>
+    window.microphoneTest.send({ currentBackend: { backend: 'cpal' } }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(backend + 'CPAL');
+  await expect(report).toContainText(stage + '-');
+  for (const invalid of [
+    { backend: 'FictionalMicrophone' },
+    { backend: 'cpal', fallbackStage: 'FictionalMicrophone' },
+    { backend: 'voiceProcessingIO', fallbackStage: 'initialize' },
+    { backend: 'cpal', deviceName: 'FictionalMicrophone' },
+  ]) {
+    await page.evaluate(
+      (value) => window.microphoneTest.send({ currentBackend: value as never }),
+      invalid,
+    );
+    await refresh.click();
+    await expect(report).toContainText(backend + '-');
+    await expect(report).toContainText(stage + '-');
+    await expect(report).not.toContainText('FictionalMicrophone');
+  }
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'stopping',
+      currentBackend: { backend: 'cpal', fallbackStage: 'initialize' },
+    }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(backend + '-');
+  await expect(report).toContainText(stage + '-');
+});
