@@ -449,6 +449,102 @@ test('a cue failure reads apart from a pause, and names its reason', async ({
   ).toBe(true);
 });
 
+// With local audio recording on, the red dot stays in every cue state: it
+// is the sign that audio is kept on this Mac. The word "Rec" gives way to
+// the cue-state word when both cannot fit whole at 320x76, and the
+// recording is still named for assistive technology and in the title.
+// Fictional fixtures only, with and without Prepared notes (the densest bar).
+for (const recording of [false, true])
+  for (const dense of [false, true])
+    test(`every cue-state word fits whole, recording ${
+      recording ? 'on' : 'off'
+    }${dense ? ', with Prepared notes' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 76 });
+      const bar = await companion(page);
+      await microphone(page, { status: 'listening', activity: 'active' });
+      const publish = (value: Record<string, unknown>) =>
+        page.evaluate(
+          (value) => window.liveTest.publish(value as never),
+          value,
+        );
+      await publish({
+        recordingAudio: recording,
+        transcription: { provider: 'Deepgram', audioApproved: true },
+        modelProvider: 'Anthropic',
+        ...(dense
+          ? { preparedNotes: { notes: 'Fictional point for the tour.' } }
+          : {}),
+      });
+      if (dense)
+        await expect(
+          bar.getByRole('button', { name: 'Prepared notes', exact: true }),
+        ).toBeVisible();
+      const status = bar.locator('.companion-status');
+      const states: [string, Record<string, unknown>, string | null][] = [
+        ['on', { model: 'on' }, null],
+        ['sending', { model: 'sending' }, null],
+        ['auto-started', { model: 'on', autoStarted: true }, 'Live'],
+        ['paused', { autoStarted: false, cuesPaused: true }, 'Cues off'],
+        ['turned off', { cuesPaused: false, model: 'stopped' }, 'Off'],
+        ['error', { model: 'stopped', modelIssue: 'keyRejected' }, 'Error'],
+        [
+          'rate limit',
+          { model: 'stopped', modelIssue: 'keyRateLimited' },
+          'Limit',
+        ],
+        [
+          'spend limit',
+          { model: 'stopped', modelIssue: 'spendLimit' },
+          'Limit',
+        ],
+      ];
+      for (const [name, value, word] of states) {
+        await publish({ modelIssue: null, ...value });
+        const look = await status.evaluate((node) => {
+          const words = [
+            ...node.querySelectorAll<HTMLElement>('strong.companion-title'),
+          ].filter((el) => el.getBoundingClientRect().width > 1);
+          const eye = (el: Element) => {
+            const copy = el.cloneNode(true) as Element;
+            copy
+              .querySelectorAll('.visually-hidden')
+              .forEach((hidden) => hidden.remove());
+            return copy.textContent!.trim();
+          };
+          return {
+            shown: words.map(eye),
+            cut: words
+              .filter((el) => el.scrollWidth > el.clientWidth + 1)
+              .map(eye),
+            // Whatever the status area clips at its own edge is cut too.
+            clipped: node.scrollWidth > node.clientWidth + 1,
+          };
+        });
+        expect(look.cut, name).toEqual([]);
+        expect(look.clipped, name).toBe(false);
+        // Prepared notes leave the status too narrow for words: the glyphs
+        // carry the state and every word is in the title and accessible name.
+        if (!dense && word) expect(look.shown, name).toContain(word);
+        const dot = bar.getByRole('img', {
+          name: 'Recording audio on this Mac',
+          exact: true,
+        });
+        if (recording) {
+          await expect(dot, name).toBeVisible();
+          await expect(
+            status.locator('.companion-recording'),
+            name,
+          ).toHaveAttribute('title', 'Recording audio on this Mac');
+          // "Rec" shows only when no cue-state word needs its room.
+          if (!dense) expect(look.shown, name).toEqual(word ? [word] : ['Rec']);
+        } else {
+          await expect(dot, name).toHaveCount(0);
+          expect(look.shown, name).not.toContain('Rec');
+        }
+        await expect(bar.getByRole('button', { name: /Stop/ })).toHaveCount(0);
+      }
+    });
+
 test('with cloud transcription, the bar says where audio goes and never says Local', async ({
   page,
 }) => {

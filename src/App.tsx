@@ -394,6 +394,20 @@ function FloatingQuestion() {
     }
   }, [showTranscriptPeek, busy]);
   const densePeekBar = live && hasPreparedNotes;
+  // A word the bar shows for the cue state ("Off", "Limit", "Error", "Cues
+  // off", "Mic only", "Live") or for capture that is not plain listening.
+  // The recording dot stays whatever the bar shows; its word "Rec" gives way
+  // to these, which the 320px bar has no room to show beside it whole.
+  const statusWordShown =
+    (state?.model === 'stopped' && !state.cuesPaused) ||
+    microphoneControl ||
+    (live && !!state?.cuesPaused) ||
+    (live &&
+      !!state?.autoStarted &&
+      !state.cuesPaused &&
+      state.model !== 'stopped' &&
+      mic?.status !== 'error') ||
+    !capturing;
   const setNotesPeek = (open: boolean, restoreFocus = false) => {
     if (!open && restoreFocus) {
       restorePeekFocus.current = true;
@@ -450,7 +464,12 @@ function FloatingQuestion() {
               className={`companion-bar${densePeekBar ? ' has-peek-dense' : ''}`}
               data-tauri-drag-region
             >
-              <div className="companion-status" data-tauri-drag-region>
+              <div
+                className={`companion-status${
+                  live && state.recordingAudio ? ' is-recording' : ''
+                }`}
+                data-tauri-drag-region
+              >
                 {/* What is being captured, as a glyph with a dot while it
                     is on. Nothing here when nothing is captured. */}
                 {(listening || appAudio || live || microphoneControl) && (
@@ -499,13 +518,18 @@ function FloatingQuestion() {
                       aria-label="Recording audio on this Mac"
                       data-tauri-drag-region
                     />
-                    <strong
-                      className="companion-title companion-recording-label"
-                      aria-hidden="true"
-                      data-tauri-drag-region
-                    >
-                      Rec
-                    </strong>
+                    {/* The dot is the signal and never leaves while the
+                        session records; the word is only shown when no
+                        cue-state word needs the room. */}
+                    {!statusWordShown && (
+                      <strong
+                        className="companion-title companion-recording-label"
+                        aria-hidden="true"
+                        data-tauri-drag-region
+                      >
+                        Rec
+                      </strong>
+                    )}
                   </span>
                 )}
                 {/* Conversation lines may leave the device while this

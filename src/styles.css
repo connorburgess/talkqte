@@ -3052,6 +3052,12 @@ svg {
   align-items: center;
   gap: 4px;
 }
+/* While recording, the red dot sits with the capture glyph and the status
+   spacing tightens, so the dot and the cue-state word ("Cues off" when
+   paused, the widest) fit whole beside each other on the 320px bar. */
+.companion-status.is-recording {
+  gap: 4px;
+}
 .companion-status .companion-recording-label {
   font-size: var(--text-xs);
   font-weight: 700;
