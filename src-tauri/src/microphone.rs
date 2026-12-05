@@ -36,6 +36,38 @@ pub enum Activity {
     Active,
 }
 
+/// Fixed operation at which the preferred macOS stream stopped opening.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum FallbackStage {
+    DefaultInput,
+    Component,
+    InputIo,
+    VoiceProcessingProperty,
+    InputCallback,
+    Initialize,
+    InputFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "backend")]
+pub(crate) enum MicrophoneBackend {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[serde(rename = "voiceProcessingIO")]
+    VoiceProcessingIo,
+    #[serde(rename = "cpal")]
+    Cpal {
+        #[serde(rename = "fallbackStage", skip_serializing_if = "Option::is_none")]
+        fallback_stage: Option<FallbackStage>,
+    },
+}
+
+pub(crate) struct OpenedStream {
+    pub(crate) stream: Box<dyn CaptureStream>,
+    pub(crate) backend: MicrophoneBackend,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -45,6 +77,7 @@ pub struct Snapshot {
     pub activity: Activity,
     pub message: Option<String>,
     pub device_name: Option<String>,
+    pub(crate) current_backend: Option<MicrophoneBackend>,
 }
 
 impl Default for Snapshot {
@@ -56,6 +89,7 @@ impl Default for Snapshot {
             activity: Activity::Quiet,
             message: None,
             device_name: None,
+            current_backend: None,
         }
     }
 }
@@ -139,6 +173,7 @@ fn display_device_name(name: Option<&str>) -> Option<String> {
 struct Capture {
     // Dropping the stream releases the input device. Never drop it in a callback.
     _stream: Box<dyn CaptureStream>,
+    backend: MicrophoneBackend,
     meter: Arc<Meter>,
     last_blocks: u64,
     last_callback: Instant,
@@ -164,6 +199,11 @@ impl State {
     fn update(&mut self, status: Status, activity: Activity, message: Option<&str>) {
         self.snapshot.revision += 1;
         self.snapshot.status = status;
+        self.snapshot.current_backend = if status == Status::Listening {
+            self.capture.as_ref().map(|capture| capture.backend)
+        } else {
+            None
+        };
         self.snapshot.can_start =
             matches!(status, Status::Off | Status::Error) && !self.cleanup_pending;
         self.snapshot.activity = activity;
@@ -337,7 +377,7 @@ impl Controller {
         &self,
         generation: u64,
         meter: Arc<Meter>,
-        stream: Result<Box<dyn CaptureStream>, Failure>,
+        stream: Result<OpenedStream, Failure>,
         now: Instant,
     ) -> Option<Update> {
         let Ok(mut state) = self.0.lock() else {
@@ -350,7 +390,7 @@ impl Controller {
             return None;
         }
         match stream {
-            Ok(stream) => {
+            Ok(OpenedStream { stream, backend }) => {
                 // Start is serialized with cancellation. This runs on a worker,
                 // and the audio callback never attempts to acquire this lock.
                 if let Err(failure) = stream.play() {
@@ -364,6 +404,7 @@ impl Controller {
                 state.snapshot.device_name = display_device_name(stream.device_name());
                 state.capture = Some(Capture {
                     _stream: stream,
+                    backend,
                     meter,
                     last_blocks: 0,
                     last_callback: now,
@@ -672,7 +713,8 @@ pub async fn start(
                 }
                 let on_tap = on_tap.lock().ok().and_then(|mut slot| slot.take());
                 let meter = Arc::new(Meter::default());
-                let built = permission.and_then(|()| native::build_stream(meter.clone(), chunk_ms));
+                let built = permission
+                    .and_then(|()| native::build_stream_with_backend(meter.clone(), chunk_ms));
                 let (stream, chunker) = match built {
                     Ok((stream, chunker)) => (Ok(stream), chunker),
                     Err(failure) => (Err(failure), None),
@@ -796,15 +838,20 @@ pub(crate) mod tests {
             self.drops.fetch_add(1, Ordering::SeqCst);
         }
     }
-    fn fake(fail: bool) -> (Box<dyn CaptureStream>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    fn fake(fail: bool) -> (OpenedStream, Arc<AtomicUsize>, Arc<AtomicUsize>) {
         let starts = Arc::new(AtomicUsize::new(0));
         let drops = Arc::new(AtomicUsize::new(0));
         (
-            Box::new(FakeStream {
-                starts: starts.clone(),
-                drops: drops.clone(),
-                fail,
-            }),
+            OpenedStream {
+                backend: MicrophoneBackend::Cpal {
+                    fallback_stage: Some(FallbackStage::Initialize),
+                },
+                stream: Box::new(FakeStream {
+                    starts: starts.clone(),
+                    drops: drops.clone(),
+                    fail,
+                }),
+            },
             starts,
             drops,
         )
@@ -1033,10 +1080,15 @@ pub(crate) mod tests {
             starter.complete_start(
                 generation,
                 Arc::new(Meter::default()),
-                Ok(Box::new(BlockedStart {
-                    entered: entered_tx,
-                    release: Mutex::new(release_rx),
-                })),
+                Ok(OpenedStream {
+                    backend: MicrophoneBackend::Cpal {
+                        fallback_stage: None,
+                    },
+                    stream: Box::new(BlockedStart {
+                        entered: entered_tx,
+                        release: Mutex::new(release_rx),
+                    }),
+                }),
                 Instant::now(),
             )
         });
@@ -1184,6 +1236,7 @@ pub(crate) mod tests {
         assert_eq!(starts.load(Ordering::SeqCst), 0);
         assert_eq!(drops.load(Ordering::SeqCst), 1);
         assert_eq!(controller.snapshot().unwrap().status, Status::Off);
+        assert!(controller.snapshot().unwrap().current_backend.is_none());
     }
 
     #[test]
@@ -1200,6 +1253,7 @@ pub(crate) mod tests {
             [
                 "activity",
                 "canStart",
+                "currentBackend",
                 "deviceName",
                 "message",
                 "revision",
@@ -1212,6 +1266,13 @@ pub(crate) mod tests {
         assert_eq!(sent["activity"], "active");
         assert_eq!(sent["deviceName"], "Garden USB microphone");
         for (name, value) in fields {
+            if name == "currentBackend" {
+                assert_eq!(
+                    value,
+                    &serde_json::json!({"backend": "cpal", "fallbackStage": "initialize"})
+                );
+                continue;
+            }
             assert!(!value.is_array() && !value.is_object(), "{name}");
             assert_eq!(value.is_number(), name == "revision", "{name}");
         }
@@ -1224,7 +1285,15 @@ pub(crate) mod tests {
             controller.snapshot().unwrap().device_name.as_deref(),
             Some("Garden USB microphone")
         );
+        meter.observe([0.0; 32].into_iter());
+        assert!(controller
+            .poll(now)
+            .unwrap()
+            .snapshot
+            .current_backend
+            .is_some());
         let stopping = controller.request_stop().unwrap();
+        assert!(stopping.snapshot.current_backend.is_none());
         assert_eq!(
             stopping.snapshot.device_name.as_deref(),
             Some("Garden USB microphone")
@@ -1264,6 +1333,7 @@ pub(crate) mod tests {
             )
             .unwrap();
         assert_eq!(update.snapshot.status, Status::Error);
+        assert!(update.snapshot.current_backend.is_none());
         assert!(update.snapshot.device_name.is_none());
         assert!(controller.begin_start().is_err());
         finish(&controller, update);
@@ -1281,6 +1351,12 @@ pub(crate) mod tests {
             let listening = controller.poll(now).unwrap().snapshot;
             assert_eq!(listening.status, Status::Listening);
             assert_eq!(listening.activity, Activity::Active);
+            assert_eq!(
+                listening.current_backend,
+                Some(MicrophoneBackend::Cpal {
+                    fallback_stage: Some(FallbackStage::Initialize)
+                })
+            );
             let lost_at = if failed {
                 // Native errors must stop capture even before the watchdog.
                 meter.observe([0.5; 32].into_iter());
@@ -1297,6 +1373,7 @@ pub(crate) mod tests {
             let update = controller.poll(lost_at).unwrap();
             assert_eq!(update.snapshot.status, Status::Error);
             assert!(update.snapshot.device_name.is_none());
+            assert!(update.snapshot.current_backend.is_none());
             assert_eq!(update.snapshot.activity, Activity::Quiet);
             assert!(!update.snapshot.can_start);
             assert!(controller.begin_start().is_err());
@@ -1327,12 +1404,18 @@ pub(crate) mod tests {
             // An explicit retry owns a new stream and ignores the old meter.
             let (generation, _) = controller.begin_start().unwrap();
             let next_meter = Arc::new(Meter::default());
-            let (stream, starts, next_drops) = fake(false);
+            let (mut stream, starts, next_drops) = fake(false);
+            stream.backend = MicrophoneBackend::VoiceProcessingIo;
             let retry_at = lost_at + INPUT_TIMEOUT;
             controller.complete_start(generation, next_meter.clone(), Ok(stream), retry_at);
+            assert!(controller.snapshot().unwrap().current_backend.is_none());
             next_meter.observe([0.0; 32].into_iter());
             let recovered = controller.poll(retry_at).unwrap().snapshot;
             assert_eq!(recovered.status, Status::Listening);
+            assert_eq!(
+                recovered.current_backend,
+                Some(MicrophoneBackend::VoiceProcessingIo)
+            );
             assert_eq!(recovered.activity, Activity::Quiet);
             assert_eq!(starts.load(Ordering::SeqCst), 1);
             finish(&controller, controller.request_stop().unwrap());
@@ -1427,11 +1510,16 @@ pub(crate) mod tests {
             controller.complete_start(
                 generation,
                 meter.clone(),
-                Ok(Box::new(SlowStream {
-                    entered: entered_tx,
-                    release: Mutex::new(release_rx),
-                    drops: drops.clone(),
-                })),
+                Ok(OpenedStream {
+                    backend: MicrophoneBackend::Cpal {
+                        fallback_stage: None,
+                    },
+                    stream: Box::new(SlowStream {
+                        entered: entered_tx,
+                        release: Mutex::new(release_rx),
+                        drops: drops.clone(),
+                    }),
+                }),
                 now,
             );
             meter.failed.store(device_error, Ordering::Release);

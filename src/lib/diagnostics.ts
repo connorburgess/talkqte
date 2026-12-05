@@ -11,7 +11,10 @@ import {
   cueOutcomeMessage,
 } from './cueOutcomes';
 import type { ProcessingSnapshot } from './processing';
-import type { MicrophoneSnapshot } from './microphone';
+import {
+  voiceProcessingFallbackStages,
+  type MicrophoneSnapshot,
+} from './microphone';
 import type {
   CueUsage,
   KeyProvider,
@@ -45,6 +48,36 @@ function code(value: unknown): string {
     : value === null || value === undefined
       ? '-'
       : 'other';
+}
+
+function currentMicrophoneBackend(input: DiagnosticsInput): [string, string] {
+  const mic = input.microphone;
+  const value = mic?.currentBackend;
+  if (
+    input.desktop &&
+    mic?.status === 'listening' &&
+    value &&
+    typeof value === 'object'
+  ) {
+    const keys = Object.keys(value);
+    if (keys.length === 1 && keys[0] === 'backend') {
+      if (value.backend === 'voiceProcessingIO')
+        return ['VoiceProcessingIO', '-'];
+      if (value.backend === 'cpal') return ['CPAL', '-'];
+    }
+    if (
+      keys.length === 2 &&
+      keys.includes('backend') &&
+      keys.includes('fallbackStage') &&
+      value.backend === 'cpal'
+    ) {
+      const stage = voiceProcessingFallbackStages.find(
+        (stage) => value.fallbackStage === stage,
+      );
+      if (stage) return ['CPAL', stage];
+    }
+  }
+  return ['-', '-'];
 }
 
 function count(value: unknown): string {
@@ -90,6 +123,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
         usage.spendCapMicroUsd !== undefined
       ? `${(usage.spentMicroUsd / 1e6).toFixed(3)} of ${(usage.spendCapMicroUsd / 1e6).toFixed(2)}`
       : 'unavailable (custom model)';
+  const [backend, fallbackStage] = currentMicrophoneBackend(input);
   const lines: [string, string][] = [
     ['TalkQTE', APP_VERSION],
     ['Build', input.desktop ? 'desktop' : 'browser preview'],
@@ -165,6 +199,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     ['Application capture', code(processing?.source?.phase)],
     ['Application capture problem', code(processing?.source?.problem)],
     ['Microphone', code(microphone?.status)],
+    ['Current microphone backend', backend],
+    ['VoiceProcessingIO fallback stage', fallbackStage],
     [
       'Cue requests',
       !usage

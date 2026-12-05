@@ -7588,9 +7588,17 @@ Build: desktop
 Deepgram key: set, checked
 Anthropic key: set
 Session: live
+Current microphone backend: CPAL
+VoiceProcessingIO fallback stage: initialize
 Transcription stopped: stalled
 Transcription reconnects: 2
 Cue processing stopped: -</pre>
+                  <p class="panel-muted">
+                    The current microphone can also show VoiceProcessingIO or
+                    direct CPAL, each with a dash for fallback stage. Both
+                    fields show a dash while backend information is unavailable.
+                    Refresh takes a new snapshot.
+                  </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-muted)"
                   >Diagnostics.tsx</span
