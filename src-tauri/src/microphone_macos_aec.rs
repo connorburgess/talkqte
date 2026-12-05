@@ -12,7 +12,7 @@
 
 use crate::{
     audio_tap::{Chunker, TapInput},
-    microphone::{CaptureStream, Failure, Meter},
+    microphone::{CaptureStream, Failure, FallbackStage, Meter, MicrophoneBackend, OpenedStream},
 };
 use objc2_core_audio_types::{
     kAudioFormatFlagIsBigEndian, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
@@ -414,20 +414,36 @@ pub(crate) fn build_stream_with_fallback<A, C>(
     tap_chunk_ms: Option<u64>,
     open_aec: A,
     open_cpal: C,
-) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), Failure>
+) -> Result<(OpenedStream, Option<Chunker>), Failure>
 where
     A: FnOnce(
         Arc<Meter>,
         Option<u64>,
-    ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), Failure>,
+    ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), FallbackStage>,
     C: FnOnce(
         Arc<Meter>,
         Option<u64>,
     ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), Failure>,
 {
     match open_aec(meter.clone(), tap_chunk_ms) {
-        Ok(stream) => Ok(stream),
-        Err(_) => open_cpal(meter, tap_chunk_ms),
+        Ok((stream, chunker)) => Ok((
+            OpenedStream {
+                stream,
+                backend: MicrophoneBackend::VoiceProcessingIo,
+            },
+            chunker,
+        )),
+        Err(stage) => open_cpal(meter, tap_chunk_ms).map(|(stream, chunker)| {
+            (
+                OpenedStream {
+                    stream,
+                    backend: MicrophoneBackend::Cpal {
+                        fallback_stage: Some(stage),
+                    },
+                },
+                chunker,
+            )
+        }),
     }
 }
 
@@ -441,7 +457,7 @@ pub(crate) fn build_stream(
         Arc<Meter>,
         Option<u64>,
     ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), Failure>,
-) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), Failure> {
+) -> Result<(OpenedStream, Option<Chunker>), Failure> {
     build_stream_with_fallback(meter, tap_chunk_ms, native::open, open_cpal)
 }
 
@@ -463,7 +479,7 @@ mod native {
     };
     use crate::{
         audio_tap::tap,
-        microphone::{CaptureStream, Failure, Meter},
+        microphone::{CaptureStream, Failure, FallbackStage, Meter},
     };
     use objc2_core_audio_types::{
         AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
@@ -987,8 +1003,9 @@ mod native {
     pub(crate) fn open(
         meter: Arc<Meter>,
         tap_chunk_ms: Option<u64>,
-    ) -> Result<(Box<dyn CaptureStream>, Option<crate::audio_tap::Chunker>), Failure> {
-        let (_device_id, device_name) = default_input_device_info()?;
+    ) -> Result<(Box<dyn CaptureStream>, Option<crate::audio_tap::Chunker>), FallbackStage> {
+        let (_device_id, device_name) =
+            default_input_device_info().map_err(|_| FallbackStage::DefaultInput)?;
 
         let desc = AudioComponentDescription {
             component_type: K_AUDIO_UNIT_TYPE_OUTPUT,
@@ -999,13 +1016,13 @@ mod native {
         };
         let component = unsafe { AudioComponentFindNext(std::ptr::null_mut(), &desc) };
         if component.is_null() {
-            return Err(Failure::Unsupported);
+            return Err(FallbackStage::Component);
         }
 
         let mut unit: AudioUnit = std::ptr::null_mut();
         let status = unsafe { AudioComponentInstanceNew(component, &mut unit) };
         if status != 0 || unit.is_null() {
-            return Err(Failure::Device);
+            return Err(FallbackStage::Component);
         }
 
         let placeholder_format = ValidatedFormat {
@@ -1032,7 +1049,7 @@ mod native {
                 1,
             ) != 0
             {
-                return Err(Failure::Device);
+                return Err(FallbackStage::InputIo);
             }
 
             let has_input = get_u32_property(
@@ -1043,7 +1060,7 @@ mod native {
             )
             .unwrap_or(0);
             if has_input == 0 {
-                return Err(Failure::NoDevice);
+                return Err(FallbackStage::InputIo);
             }
 
             // Ensure hardware/OS AEC is active and uplink is unmuted.
@@ -1055,7 +1072,7 @@ mod native {
                 0,
             ) != 0
             {
-                return Err(Failure::Device);
+                return Err(FallbackStage::VoiceProcessingProperty);
             }
             let _ = set_u32_property(
                 unit,
@@ -1123,7 +1140,7 @@ mod native {
                 std::mem::size_of::<AURenderCallbackStruct>() as u32,
             ) != 0
             {
-                return Err(Failure::Device);
+                return Err(FallbackStage::InputCallback);
             }
 
             let output_cb = AURenderCallbackStruct {
@@ -1169,13 +1186,13 @@ mod native {
             }
 
             if !initialized {
-                return Err(Failure::Device);
+                return Err(FallbackStage::Initialize);
             }
             guard.initialized = true;
 
             let actual_asbd = get_asbd(unit, K_AUDIO_UNIT_SCOPE_OUTPUT, K_INPUT_BUS)
-                .ok_or(Failure::Unsupported)?;
-            let validated = validate_asbd(&actual_asbd)?;
+                .ok_or(FallbackStage::InputFormat)?;
+            let validated = validate_asbd(&actual_asbd).map_err(|_| FallbackStage::InputFormat)?;
             let (tap_input, chunker) = match tap_chunk_ms {
                 Some(chunk_ms) => {
                     let (input, chunker) = tap(validated.sample_rate, 1, chunk_ms);
@@ -1568,29 +1585,36 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(stream.device_name(), Some("VoiceProcessingIO"));
+        assert_eq!(stream.stream.device_name(), Some("VoiceProcessingIO"));
         assert!(chunker.is_some());
+        assert_eq!(stream.backend, MicrophoneBackend::VoiceProcessingIo);
         assert!(!cpal_called.load(Ordering::SeqCst));
 
         // VoiceProcessingIO fails -> falls back to CPAL cleanly.
         let (stream, chunker) = build_stream_with_fallback(
             Arc::new(Meter::default()),
             Some(100),
-            |_, _| Err(Failure::Device),
+            |_, _| Err(FallbackStage::Initialize),
             |_, chunk_ms| {
                 let (_input, chunker) = tap(48_000, 1, chunk_ms.unwrap());
                 Ok((Box::new(StubStream("CPAL Fallback")), Some(chunker)))
             },
         )
         .unwrap();
-        assert_eq!(stream.device_name(), Some("CPAL Fallback"));
+        assert_eq!(stream.stream.device_name(), Some("CPAL Fallback"));
         assert!(chunker.is_some());
 
+        assert_eq!(
+            stream.backend,
+            MicrophoneBackend::Cpal {
+                fallback_stage: Some(FallbackStage::Initialize)
+            }
+        );
         // Both fail -> surfaces CPAL's error cleanly.
         let err = build_stream_with_fallback(
             Arc::new(Meter::default()),
             None,
-            |_, _| Err(Failure::Unsupported),
+            |_, _| Err(FallbackStage::InputFormat),
             |_, _| Err(Failure::NoDevice),
         )
         .err();

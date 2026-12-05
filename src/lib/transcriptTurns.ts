@@ -22,6 +22,8 @@ const SENTENCE_END_RE = /[.!?]["'”’)\]]*$/;
 export interface GroupableLine {
   id: string;
   atMs: number;
+  /** Optional end retained only for local saved replay. */
+  endMs?: number;
   text: string;
   /** Display speaker label (empty when single-source saved transcript has none). */
   speaker: string;
@@ -44,6 +46,8 @@ export interface TranscriptTurn<T extends GroupableLine> {
   isEcho: boolean;
   startAtMs: number;
   endAtMs: number;
+  /** Known only when every included segment has a valid reported end. */
+  spokenEndMs: number | null;
   /** All original immutable segments in chronological order. */
   lines: T[];
   /** Deterministic, append-only paragraph groups of the underlying segments. */
@@ -158,6 +162,14 @@ export function groupTranscriptTurns<T extends GroupableLine>(
       isEcho: turn.isEcho,
       startAtMs: first.atMs,
       endAtMs: last.atMs,
+      spokenEndMs: turn.lines.every((line) =>
+        validTurnEnd(line.atMs, line.endMs),
+      )
+        ? turn.lines.reduce(
+            (end, line) => Math.max(end, line.endMs!),
+            first.atMs,
+          )
+        : null,
       lines: turn.lines,
       paragraphs: turn.isEcho ? [turn.lines] : splitTurnParagraphs(turn.lines),
     };
@@ -172,33 +184,74 @@ export function formatTurnTime(startAtMs: number, endAtMs: number): string {
   return start === end ? start : `${start}–${end}`;
 }
 
-const TURN_TAIL_PAD_MS = 1_500;
-const SINGLE_LINE_MIN_MS = 2_500;
-const SINGLE_LINE_MAX_MS = 12_000;
-const LAST_SINGLE_LINE_MS = 4_000;
+/** Invalid optional timing is unknown, never a reason to discard text. */
+export function validTurnEnd(start: number, end: unknown): end is number {
+  return (
+    Number.isSafeInteger(start) &&
+    start >= 0 &&
+    typeof end === 'number' &&
+    Number.isSafeInteger(end) &&
+    end >= start
+  );
+}
 
-/** Computes the end timestamp (in meeting ms) for playing a single transcript
- * turn without continuing into the rest of the meeting. Multi-line turns keep
- * a short trailing pad clamped to the next turn's start; single-line turns
- * stop at the next turn within a 2.5–12 s window (or play 4 s at the end). */
-export function turnPlaybackEndMs(
-  startAtMs: number,
-  endAtMs: number,
+export interface TurnReplay {
+  endMs: number | null;
+  approximate: boolean;
+}
+
+/** Known timing wins, including overlap. Legacy replay needs a real bound,
+ * never a guessed duration or an implicit unbounded request. */
+export function turnReplay(
+  turn: Pick<
+    TranscriptTurn<GroupableLine>,
+    'startAtMs' | 'endAtMs' | 'spokenEndMs'
+  >,
   nextStartAtMs: number | null,
-): number {
-  if (endAtMs > startAtMs) {
-    const paddedEnd = endAtMs + TURN_TAIL_PAD_MS;
-    if (nextStartAtMs !== null && nextStartAtMs > endAtMs) {
-      return Math.min(paddedEnd, nextStartAtMs);
+  availableEndMs: number | null,
+): TurnReplay {
+  if (validTurnEnd(turn.startAtMs, turn.spokenEndMs)) {
+    return {
+      endMs: turn.spokenEndMs > turn.startAtMs ? turn.spokenEndMs : null,
+      approximate: false,
+    };
+  }
+  const bound = nextStartAtMs ?? availableEndMs;
+  return {
+    endMs:
+      validTurnEnd(turn.endAtMs, bound) && bound > turn.startAtMs
+        ? bound
+        : null,
+    approximate: true,
+  };
+}
+
+/** Manifest extents are an approximate legacy bound, not decoded EOF proof.
+ * Refuse malformed or overflowed metadata rather than inventing a duration. */
+export function availableAudioEndMs(
+  parts: readonly {
+    offsetMs: number;
+    tracks: readonly { durationMs: number }[];
+  }[],
+): number | null {
+  if (!parts.length) return null;
+  let end = 0;
+  for (const part of parts) {
+    if (
+      !Number.isSafeInteger(part.offsetMs) ||
+      part.offsetMs < 0 ||
+      !part.tracks.length
+    )
+      return null;
+    for (const track of part.tracks) {
+      if (
+        !Number.isSafeInteger(track.durationMs) ||
+        track.durationMs < 0 ||
+        !Number.isSafeInteger(part.offsetMs + track.durationMs)
+      )
+        return null;
+      end = Math.max(end, part.offsetMs + track.durationMs);
     }
-    return paddedEnd;
   }
-  if (nextStartAtMs !== null && nextStartAtMs > startAtMs) {
-    const span = nextStartAtMs - startAtMs;
-    return (
-      startAtMs +
-      Math.min(SINGLE_LINE_MAX_MS, Math.max(SINGLE_LINE_MIN_MS, span))
-    );
-  }
-  return startAtMs + LAST_SINGLE_LINE_MS;
+  return end > 0 ? end : null;
 }

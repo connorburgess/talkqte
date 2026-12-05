@@ -30,6 +30,44 @@ A positive request count records attempts to send to the provider, not successfu
 decisions, shown cues, exact billing, or usefulness. No request count distinguishes
 quiet, failures and display gates on its own.
 
+## Current-session decision details
+
+The existing **Show diagnostics**, **Refresh** and **Copy diagnostics** report
+can include optional current-Engine decision details. Read them before copying.
+They are held **only in memory**, not in saved meetings, recovery files,
+transcript exports or provider payloads. Restarting TalkQTE, a new successful
+Start or replacing the Engine loses them. An old preview/report can be stale;
+Refresh reads only the currently retained session, never reconstructs an earlier
+one. Absence or malformed details mean unavailable, not zero.
+
+The safe identity names a catalog model and fixed effort, or says customRedacted /
+unknown. A redacted custom identity cannot establish that the same custom model
+was used throughout; different observed safe identities latch mixed and suppress
+a specific identity claim. No arbitrary custom model ID or its hash is copied.
+
+Raw-action bins record a parsed action enum before adapter normalization, **not**
+a valid raw decision or proof of an HTTP request. Normalized bins describe what
+was observed at terminal ticket settlement, including replies later rejected as
+stale; they are not accepted/shown counts. Unsupported or unobserved replies use
+unknown. The accepted-quiet transition rows distinguish raw quiet from show or
+withdraw rewritten to quiet while an existing cue/Asked cue was supplied.
+
+Dispatched-input and accepted-quiet-input bins count the sources, speech sources,
+newest speech age, prior-source presence and on-screen category from the actual
+submitted request. They are frozen with that ticket, not recalculated from a
+later transcript or display. Age bins are none, under2s, under6s, under18s,
+18s-or-more and future; source-count bins are0,1,2–3,4–6,7-or-more. These are
+aggregate counts, not a retained per-request log. No text, source IDs, request
+bodies, response bodies, timestamps or explanations are added. Overflow is
+explicitly unavailable; it never changes processing or supplies zero counts.
+
+These details can separate normalization and input-category hypotheses for a
+future session whose Engine is still retained. They cannot explain an earlier
+unobserved call, establish that quiet was appropriate, recover request wording,
+measure echo cancellation, or prove what the floating companion painted. The
+[current microphone backend](provider-keys.md) remains a separate current-only
+capture observation, not a historical cue model or acoustic-quality diagnosis.
+
 ## Source paths and scope
 
 In the standard own-key path, Start registers the selected keyed provider and
