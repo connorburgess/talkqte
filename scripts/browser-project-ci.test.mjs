@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -460,4 +466,107 @@ test('host result checks accept real clean Node and libtest summaries and refuse
     check('host-tests', libtest('ok', '25 passed; 0 failed; 1 ignored')),
     0,
   );
+});
+
+test('host commands keep Node compile cache out of fixture scratch and cleanup still refuses leftovers', () => {
+  const macos = job('macos');
+  const command = macos
+    .split('        run: &host-unit-command |\n')[1]
+    .split('\n      - name:')[0];
+  const exportLine = '          export NODE_DISABLE_COMPILE_CACHE=1\n';
+  assert.ok(command.startsWith(`          set -euo pipefail\n`));
+  assert.ok(command.includes(exportLine));
+  assert.ok(command.indexOf(exportLine) < command.indexOf('run_selected() {'));
+  // Vite calls module.enableCompileCache(), which writes to os.tmpdir(); in
+  // dispatch 47503435568 that left node-compile-cache/ (1,157,868 bytes) in
+  // the fixture TMPDIR. Prove the exported variable stops that write.
+  const nodeRun = (extraEnv) => {
+    const root = mkdtempSync(join(tmpdir(), 'host-compile-cache-'));
+    try {
+      const fixtures = join(root, 'fixtures');
+      mkdirSync(fixtures, { mode: 0o700 });
+      writeFileSync(join(root, 'mod.cjs'), 'module.exports = 1;\n');
+      const child = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          "require('node:module').enableCompileCache?.(); require(process.argv[1]);",
+          join(root, 'mod.cjs'),
+        ],
+        {
+          env: { PATH: process.env.PATH, TMPDIR: fixtures, ...extraEnv },
+          encoding: 'utf8',
+          timeout: 5000,
+        },
+      );
+      assert.equal(child.status, 0, child.stderr);
+      return spawnSync('find', [fixtures, '-mindepth', '1'], {
+        encoding: 'utf8',
+      }).stdout.trim();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  assert.match(nodeRun({}), /node-compile-cache/);
+  assert.equal(nodeRun({ NODE_DISABLE_COMPILE_CACHE: '1' }), '');
+
+  // The actual cleanup step still fails closed on that leftover shape.
+  const step = macos.split(
+    '      - name: Close only owned host unit fixture scratch and report status\n',
+  )[1];
+  const script = firstPython(step);
+  const harness = `
+import collections, os, shutil, subprocess, sys
+os.getloadavg = lambda: (1.0, 1.0, 1.0)
+usage = collections.namedtuple("usage", "total used free")
+shutil.disk_usage = lambda path: usage(0, 0, 50 * 1024**3)
+subprocess.check_output = lambda args, text: ""
+exec(compile(sys.argv[1], "step", "exec"), {"__name__": "__main__"})
+`;
+  const cleanup = (leftover) => {
+    const temp = mkdtempSync(join(tmpdir(), 'host-cleanup-'));
+    try {
+      const root = join(temp, 'host-unit-test');
+      mkdirSync(join(root, 'fixtures'), { recursive: true, mode: 0o700 });
+      const phases = ['policy-source', 'policy-tests', 'frontend-assets'];
+      writeFileSync(
+        join(root, 'receipt.json'),
+        JSON.stringify({
+          boundaries: phases.map((phase) => ({ phase: `before-${phase}` })),
+          commands: phases.map((phase) => ({
+            phase,
+            primary_exit: 0,
+            capture_exit: 0,
+            oracle: 'accepted',
+          })),
+        }),
+      );
+      if (leftover) {
+        const cache = join(root, 'fixtures', leftover);
+        mkdirSync(cache, { recursive: true });
+        writeFileSync(join(cache, '5f0b1b85'), Buffer.alloc(2604));
+      }
+      const child = spawnSync('python3', ['-c', harness, script], {
+        env: {
+          PATH: process.env.PATH,
+          PYTHONDONTWRITEBYTECODE: '1',
+          HOST_UNIT_ROOT: root,
+          RUNNER_TEMP: temp,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      assert.equal(child.error, undefined);
+      return child;
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  const clean = cleanup(null);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, /"fixture_remaining_bytes": 0,/);
+  const left = cleanup('node-compile-cache/v22.23.2-arm64-2b4477fa-501');
+  assert.notEqual(left.status, 0);
+  assert.match(left.stdout, /"fixture_remaining_bytes": 2604,/);
+  assert.match(left.stderr, /Fixture\/source cleanup refused/);
 });

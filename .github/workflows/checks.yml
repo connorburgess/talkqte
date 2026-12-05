@@ -382,6 +382,9 @@ jobs:
         shell: bash
         run: &host-unit-command |
           set -euo pipefail
+          # Vite turns on Node's compile cache, which writes node-compile-cache/
+          # under os.tmpdir(), the fixture scratch. Keep that scratch for tests only.
+          export NODE_DISABLE_COMPILE_CACHE=1
           # Boundary observations only; action/target growth is not continuously fenced.
           python3 - "before-$HOST_UNIT_PHASE" <<'PYTHON'
           import json, math, os, pathlib, shutil, sys
