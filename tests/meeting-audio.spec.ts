@@ -263,11 +263,19 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
 });
 
 // Deterministic software transport only: no codec/device/acoustic acceptance.
-async function installControlledAudio(page: Page) {
-  await page.addInitScript(() => {
+// With `running`, a playing element's position advances with the page clock
+// at its playbackRate (unless `stalled`), and every position write by the
+// player is logged in `seeks`; `shift` moves it without counting as a seek.
+async function installControlledAudio(page: Page, running = false) {
+  await page.addInitScript((runs) => {
     const instances: ControlledAudio[] = [];
     class ControlledAudio {
-      currentTime = 0;
+      base = 0;
+      since = performance.now();
+      rate = 1;
+      stall = false;
+      seeks: number[] = [];
+      rates: number[] = [];
       ended = false;
       paused = true;
       src = '';
@@ -280,14 +288,49 @@ async function installControlledAudio(page: Page) {
       constructor() {
         instances.push(this);
       }
+      get currentTime() {
+        const moving = runs && !this.paused && !this.stall;
+        return (
+          this.base +
+          (moving ? ((performance.now() - this.since) / 1000) * this.rate : 0)
+        );
+      }
+      set currentTime(at: number) {
+        this.seeks.push(at);
+        this.rebase(at);
+      }
+      get playbackRate() {
+        return this.rate;
+      }
+      set playbackRate(rate: number) {
+        this.rebase(this.currentTime);
+        this.rate = rate;
+        this.rates.push(rate);
+      }
+      get stalled() {
+        return this.stall;
+      }
+      set stalled(stall: boolean) {
+        this.rebase(this.currentTime);
+        this.stall = stall;
+      }
+      rebase(at: number) {
+        this.base = at;
+        this.since = performance.now();
+      }
+      shift(by: number) {
+        this.rebase(this.currentTime + by);
+      }
       addEventListener() {}
       removeEventListener() {}
       load() {}
       play() {
+        this.rebase(this.currentTime);
         this.paused = false;
         return Promise.resolve();
       }
       pause() {
+        this.rebase(this.currentTime);
         this.paused = true;
       }
       removeAttribute(name: string) {
@@ -300,7 +343,7 @@ async function installControlledAudio(page: Page) {
     });
     (window as unknown as { timingAudio: ControlledAudio[] }).timingAudio =
       instances;
-  });
+  }, running);
 }
 
 async function positionControlledAudio(
@@ -610,4 +653,245 @@ test('keyboard unknown final turn without a trustworthy audio extent cannot star
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeEnabled();
   await captureTimingState(page, testInfo, 'unavailable');
+});
+
+// "Both" keeps the call track in step with the microphone track by nudging
+// its rate. Controlled Audio on the page clock: transport logic only, no
+// codec, device or audible alignment.
+interface Follower {
+  lead: number;
+  follower: number;
+  leadRate: number;
+  rate: number;
+  seeks: number;
+  rates: number[];
+}
+
+const syncState = (page: Page): Promise<Follower> =>
+  page.evaluate(() => {
+    const [lead, follower] = (
+      window as unknown as {
+        timingAudio: {
+          src: string;
+          currentTime: number;
+          playbackRate: number;
+          seeks: number[];
+          rates: number[];
+        }[];
+      }
+    ).timingAudio.filter((audio) => audio.src);
+    return {
+      lead: lead!.currentTime,
+      follower: follower!.currentTime,
+      leadRate: lead!.playbackRate,
+      rate: follower!.playbackRate,
+      seeks: follower!.seeks.length,
+      rates: [...follower!.rates],
+    };
+  });
+
+const onFollower = (page: Page, change: 'shift' | 'stall' | 'resume') =>
+  page.evaluate((what) => {
+    const follower = (
+      window as unknown as {
+        timingAudio: {
+          src: string;
+          stalled: boolean;
+          shift(by: number): void;
+        }[];
+      }
+    ).timingAudio.filter((audio) => audio.src)[1]!;
+    if (what === 'shift') follower.shift(-0.12);
+    else follower.stalled = what === 'stall';
+  }, change);
+
+const gapOf = (state: Follower) => Math.abs(state.follower - state.lead);
+
+async function openBoth(page: Page) {
+  await installControlledAudio(page, true);
+  await open(page, true, timingMeeting, [
+    {
+      part: 0,
+      offsetMs: 0,
+      tracks: [
+        { track: 'microphone', durationMs: 60_000 },
+        { track: 'call', durationMs: 60_000 },
+      ],
+    },
+  ]);
+  const player = page.getByRole('region', { name: 'Audio' });
+  await player.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(
+    player.getByRole('button', { name: 'Pause', exact: true }),
+  ).toBeVisible();
+  return player;
+}
+
+test('both tracks stay in step by nudging the follower’s rate, without re-seeking it', async ({
+  page,
+}) => {
+  const player = await openBoth(page);
+  const start = await syncState(page);
+
+  // The follower falls 120 ms behind: it speeds up, never re-seeks, and
+  // comes back to exactly rate 1 once within 20 ms.
+  await onFollower(page, 'shift');
+  await expect
+    .poll(async () => (await syncState(page)).rate, { timeout: 2_000 })
+    .toBeGreaterThan(1);
+  await expect
+    .poll(
+      async () => {
+        const state = await syncState(page);
+        return gapOf(state) <= 0.02 && state.rate === 1;
+      },
+      { timeout: 6_000 },
+    )
+    .toBe(true);
+  const settled = await syncState(page);
+  expect(settled.seeks).toBe(start.seeks);
+  expect(settled.leadRate).toBe(1);
+  for (const rate of settled.rates) {
+    expect(rate).toBeGreaterThanOrEqual(0.95);
+    expect(rate).toBeLessThanOrEqual(1.05);
+  }
+
+  // Steady play: no re-seeks, rate stays 1, gap stays within 20 ms.
+  await page.waitForTimeout(1_500);
+  const steady = await syncState(page);
+  expect(steady.seeks).toBe(start.seeks);
+  expect(steady.rate).toBe(1);
+  expect(gapOf(steady)).toBeLessThanOrEqual(0.02);
+
+  // A nudge does not survive Pause, or the next start.
+  await onFollower(page, 'shift');
+  await expect
+    .poll(async () => (await syncState(page)).rate, { timeout: 2_000 })
+    .toBeGreaterThan(1);
+  await player.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(
+    player.getByRole('button', { name: 'Play', exact: true }),
+  ).toBeVisible();
+  expect((await syncState(page)).rate).toBe(1);
+  await player.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(
+    player.getByRole('button', { name: 'Pause', exact: true }),
+  ).toBeVisible();
+  const restarted = await syncState(page);
+  expect(restarted.rate).toBe(1);
+  expect(restarted.leadRate).toBe(1);
+
+  // Nor a Track switch: the single track plays at rate 1.
+  await onFollower(page, 'shift');
+  await expect
+    .poll(async () => (await syncState(page)).rate, { timeout: 2_000 })
+    .toBeGreaterThan(1);
+  await player.getByRole('combobox', { name: 'Track' }).selectOption('call');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            timingAudio: { playbackRate: number }[];
+          }
+        ).timingAudio.every(({ playbackRate }) => playbackRate === 1),
+      ),
+    )
+    .toBe(true);
+});
+
+test('a real stall in both tracks re-seeks the follower exactly once', async ({
+  page,
+}) => {
+  await openBoth(page);
+  const start = await syncState(page);
+  await onFollower(page, 'stall');
+  await page.waitForTimeout(700);
+  await onFollower(page, 'resume');
+  await page.waitForTimeout(1_500);
+  const after = await syncState(page);
+  expect(after.seeks - start.seeks).toBe(1);
+  expect(after.leadRate).toBe(1);
+  await expect
+    .poll(async () => gapOf(await syncState(page)), { timeout: 4_000 })
+    .toBeLessThanOrEqual(0.02);
+  expect((await syncState(page)).seeks - start.seeks).toBe(1);
+});
+
+// Real Chromium media elements on the generated tone in both tracks: once
+// started together they stay within 20 ms with no follower seek. This is the
+// element clock only, not audible output; WebKit is left to the Controlled
+// Audio cases above because CI's WebKitGTK may treat a rate change as a seek.
+test('real media elements play both tracks within 20 ms of each other without re-seeking', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium element clock only');
+  await page.addInitScript(() => {
+    const made: HTMLAudioElement[] = [];
+    const seeks = new Map<HTMLAudioElement, number>();
+    const Real = window.Audio;
+    window.Audio = function () {
+      const element = new Real();
+      made.push(element);
+      seeks.set(element, 0);
+      element.addEventListener('seeking', () =>
+        seeks.set(element, seeks.get(element)! + 1),
+      );
+      return element;
+    } as unknown as typeof Audio;
+    (window as unknown as { realAudio: unknown }).realAudio = { made, seeks };
+  });
+  await open(page, true, timingMeeting, [
+    {
+      part: 0,
+      offsetMs: 0,
+      tracks: [
+        { track: 'microphone', durationMs: 5_000 },
+        { track: 'call', durationMs: 5_000 },
+      ],
+    },
+  ]);
+  const player = page.getByRole('region', { name: 'Audio' });
+  await player.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(
+    player.getByRole('button', { name: 'Pause', exact: true }),
+  ).toBeVisible();
+  const sample = () =>
+    page.evaluate(() => {
+      const { made, seeks } = (
+        window as unknown as {
+          realAudio: {
+            made: HTMLAudioElement[];
+            seeks: Map<HTMLAudioElement, number>;
+          };
+        }
+      ).realAudio;
+      const [lead, follower] = made.filter(
+        (element) => element.src && !element.paused,
+      );
+      if (!lead || !follower) return null;
+      return {
+        gap: Math.abs(follower.currentTime - lead.currentTime),
+        seeks: seeks.get(follower)!,
+        rate: follower.playbackRate,
+      };
+    });
+  await expect.poll(sample).not.toBeNull();
+  const first = (await sample())!;
+  let worst = 0;
+  let samples = 0;
+  for (let i = 0; i < 25; i++) {
+    await page.waitForTimeout(100);
+    const now = await sample();
+    if (!now) break;
+    samples += 1;
+    worst = Math.max(worst, now.gap);
+    expect(now.seeks).toBe(first.seeks);
+    expect(now.rate).toBeGreaterThanOrEqual(0.95);
+    expect(now.rate).toBeLessThanOrEqual(1.05);
+  }
+  // The tone is about five seconds long; most of the window is sampled.
+  expect(samples).toBeGreaterThanOrEqual(15);
+  expect(worst).toBeLessThanOrEqual(0.02);
 });

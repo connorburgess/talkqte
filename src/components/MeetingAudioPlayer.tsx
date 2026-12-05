@@ -34,6 +34,18 @@ const PREPARE_TIMEOUT_MS = 15_000;
 // Readiness can rise without any media event (loadeddata fires once per
 // load and canplay only at HAVE_FUTURE_DATA), so it is also re-checked.
 const READY_CHECK_MS = 50;
+// "Both" keeps the follower track in step by nudging its playback rate,
+// not by re-seeking it: a re-seek lands late in WebKit, so the gap kept
+// swinging and every correction was an audible jump. Within the dead band
+// the follower plays at 1; up to the re-seek limit its rate moves by
+// SYNC_GAIN per second of gap, at most SYNC_MAX_NUDGE either way; past
+// the limit (a real stall) it re-seeks once and goes back to nudging.
+const SYNC_DEAD_BAND_S = 0.02;
+const SYNC_RESEEK_S = 0.5;
+const SYNC_MAX_NUDGE = 0.05;
+const SYNC_GAIN = 2;
+// The gap is averaged over this many polls so the nudge does not hunt.
+const SYNC_SMOOTHING = 3;
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -134,6 +146,7 @@ export function MeetingAudioPlayer({
   onPlaybackRef.current = onPlaybackChange;
   const generation = useRef(0);
   const preparation = useRef<AbortController | null>(null);
+  const gaps = useRef(new Map<HTMLAudioElement, number[]>());
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -197,11 +210,19 @@ export function MeetingAudioPlayer({
     setActiveTurnId(null);
   };
 
+  // A nudge never carries over into a new start, turn, part or Track.
+  const resetRates = () => {
+    gaps.current.clear();
+    for (const element of Object.values(elements.current))
+      if (element) element.playbackRate = 1;
+  };
+
   const stop = (clear = true) => {
     generation.current += 1;
     preparation.current?.abort();
     setBusy(false);
     for (const element of Object.values(elements.current)) element?.pause();
+    resetRates();
     if (clear) clearRange();
     setPlaying(false);
   };
@@ -278,6 +299,7 @@ export function MeetingAudioPlayer({
       );
       if (generation.current !== gen) return;
       current.current = { part: part.part, tracks };
+      resetRates();
       setPositionMs(part.offsetMs + at * 1000);
       // Both start in the same task. A webview can play a track yet never
       // settle its play() promise (WebKitGTK at HAVE_CURRENT_DATA), so the
@@ -305,6 +327,29 @@ export function MeetingAudioPlayer({
     }
   };
 
+  // The lead always plays at rate 1, so position, turn ends and part
+  // advance are unaffected by the follower's nudge.
+  const follow = (other: HTMLAudioElement, lead: HTMLAudioElement) => {
+    const recent = gaps.current.get(other) ?? [];
+    recent.push(other.currentTime - lead.currentTime);
+    if (recent.length > SYNC_SMOOTHING) recent.shift();
+    gaps.current.set(other, recent);
+    const gap = recent.reduce((sum, value) => sum + value, 0) / recent.length;
+    if (Math.abs(gap) > SYNC_RESEEK_S) {
+      other.playbackRate = 1;
+      other.currentTime = lead.currentTime;
+      gaps.current.delete(other);
+    } else if (Math.abs(gap) <= SYNC_DEAD_BAND_S) {
+      if (other.playbackRate !== 1) other.playbackRate = 1;
+    } else {
+      const nudge = Math.max(
+        -SYNC_MAX_NUDGE,
+        Math.min(SYNC_MAX_NUDGE, gap * SYNC_GAIN),
+      );
+      other.playbackRate = 1 - nudge;
+    }
+  };
+
   // The first playing track leads: it moves the position, keeps the other
   // in step, stops at a bounded turn's end, and moves on to the next part at
   // part end during continuous playback.
@@ -324,9 +369,7 @@ export function MeetingAudioPlayer({
         return;
       }
       setPositionMs(posMs);
-      for (const other of rest)
-        if (Math.abs(other.currentTime - lead.currentTime) > 0.1)
-          other.currentTime = lead.currentTime;
+      for (const other of rest) follow(other, lead);
       if (lead.ended) {
         const next = parts.find(
           (candidate) => candidate.offsetMs > part.offsetMs,
