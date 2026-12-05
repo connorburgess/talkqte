@@ -256,9 +256,18 @@ async function installControlledAudio(page: Page) {
       ended = false;
       paused = true;
       src = '';
+      preload = '';
+      // Always ready and never seeking, so the player's readiness wait
+      // passes at once; the timing tests drive position by hand.
+      readyState = 4;
+      seeking = false;
+      error = null;
       constructor() {
         instances.push(this);
       }
+      addEventListener() {}
+      removeEventListener() {}
+      load() {}
       play() {
         this.paused = false;
         return Promise.resolve();
