@@ -7,6 +7,21 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
+      native_host_unit_tests:
+        description: Compile fixed synthetic host feature and run only its 26 Rust and 11 policy cases
+        required: false
+        default: false
+        type: boolean
+      expected_host_tool_sha:
+        description: Full reviewed workflow commit, required only for host unit mode
+        required: false
+        default: ''
+        type: string
+      expected_host_source_sha:
+        description: Must equal reviewed 772cc2dce03bc661f0e36153379cc08f5b2e939b in host unit mode
+        required: false
+        default: ''
+        type: string
       lab_native_sha:
         description: Must equal reviewed c329b2b511095a8e46c371a765033e1fd8ff82ea for its unsigned artifact; empty runs normal checks
         required: false
@@ -32,6 +47,29 @@ jobs:
     outputs:
       native: ${{ steps.filter.outputs.native }}
     steps:
+      - name: Validate host unit mode inputs before setup
+        env:
+          EVENT: ${{ github.event_name }}
+          HOST: ${{ inputs.native_host_unit_tests }}
+          TOOL: ${{ inputs.expected_host_tool_sha }}
+          SOURCE: ${{ inputs.expected_host_source_sha }}
+          LAB: ${{ inputs.lab_native_sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          python3 - <<'PYTHON'
+          import os, re
+          e = os.environ
+          mode = e["HOST"]
+          assert mode in ("", "false", "true"), "Invalid mode"
+          if e["EVENT"] != "workflow_dispatch" or mode != "true":
+              assert not e["TOOL"] and not e["SOURCE"], "Orphan host pins"
+              assert mode != "true", "Host mode requires dispatch"
+          else:
+              assert not e["LAB"], "Host and legacy lab modes cannot mix"
+              assert re.fullmatch(r"[a-f0-9]{40}", e["TOOL"]), "Full tool SHA required"
+              assert e["TOOL"] == e["GITHUB_SHA"] == e["WORKFLOW_SHA"], "Tool/event/workflow mismatch"
+              assert e["SOURCE"] == "772cc2dce03bc661f0e36153379cc08f5b2e939b", "Fixed host source required"
+          PYTHON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -64,7 +102,7 @@ jobs:
           fi
 
   frontend-projects:
-    if: github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == ''
+    if: (github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == '')) && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '')
     name: Browser behavior (${{ matrix.browser }})
     strategy:
       fail-fast: false
@@ -128,7 +166,7 @@ jobs:
   frontend:
     name: Frontend and browser behavior
     needs: frontend-projects
-    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') }}
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == '')) && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -151,14 +189,147 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Pin host unit tool and admit initial resources
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        timeout-minutes: 9
+        env:
+          EXPECTED_TOOL: ${{ inputs.expected_host_tool_sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          EXPECTED_SOURCE: ${{ inputs.expected_host_source_sha }}
+          LAB_SOURCE: ${{ inputs.lab_native_sha }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, math, os, pathlib, shutil, subprocess, tempfile, time
+          e = os.environ
+          assert e["EXPECTED_TOOL"] == e["GITHUB_SHA"] == e["WORKFLOW_SHA"]
+          assert e["EXPECTED_SOURCE"] == "772cc2dce03bc661f0e36153379cc08f5b2e939b" and not e["LAB_SOURCE"]
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == e["EXPECTED_TOOL"]
+          assert not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip()
+          loads = os.getloadavg(); free = shutil.disk_usage(e["RUNNER_TEMP"]).free
+          root = pathlib.Path(tempfile.mkdtemp(prefix="host-unit-", dir=e["RUNNER_TEMP"]))
+          root.chmod(0o700); (root / "fixtures").mkdir(mode=0o700)
+          receipt = {"tool": e["EXPECTED_TOOL"], "source": e["EXPECTED_SOURCE"],
+                     "workflow_sha256": hashlib.sha256(pathlib.Path(".github/workflows/checks.yml").read_bytes()).hexdigest(),
+                     "boundaries": [{"phase": "initial", "load": loads, "free_bytes": free}]}
+          (root / "receipt.json").write_text(json.dumps(receipt))
+          with open(e["GITHUB_ENV"], "a") as output:
+              output.write(f"HOST_UNIT_ROOT={root}\nHOST_UNIT_TOOL={e['EXPECTED_TOOL']}\n")
+          print(json.dumps({"phase": "initial", "load": loads, "free_bytes": free}, allow_nan=False))
+          # Hosted runners can start with provisioning load. Before any build
+          # work, wait a bounded time for every average to fall below the
+          # unchanged limit; the later boundaries apply the same predicate.
+          interval, ceiling = 15, 480
+          started = time.monotonic()
+          while not (len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)):
+              waited = time.monotonic() - started
+              if waited + interval > ceiling:
+                  break
+              time.sleep(interval)
+              loads = os.getloadavg(); free = shutil.disk_usage(e["RUNNER_TEMP"]).free
+              waited = time.monotonic() - started
+              print(json.dumps({"phase": "initial-settle", "waited_seconds": round(waited), "load": loads, "free_bytes": free}, allow_nan=False))
+              receipt["boundaries"][0] = {"phase": "initial", "load": loads, "free_bytes": free}
+              receipt["initial_settle_seconds"] = round(waited)
+              (root / "receipt.json").write_text(json.dumps(receipt))
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 15 * 1024**3
+          PYTHON
+      - name: Check out only the fixed host test source
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 772cc2dce03bc661f0e36153379cc08f5b2e939b
+          persist-credentials: false
+      - name: Verify fixed host source before repository code
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib, subprocess
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "772cc2dce03bc661f0e36153379cc08f5b2e939b"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip() == "3aae9515f16ad4a1aa6b77f50fb49bd775041c93"
+          assert not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip()
+          pins = {'src-tauri/Cargo.toml': 'c747be5171bb223252fb7dc3f32765d803ffe738c8c066ca98f666be4778ad97', 'src-tauri/Cargo.lock': '4dcfee51d519ffd61884bab5634f3f7e77fe2682d5d3d96e634a8d17754c5f2a', 'rust-toolchain.toml': '559f488c181e0e9e77cf17c29de663977f036ec7ff2e2060585714bf53c52d62', 'package.json': '7f0d43e05349ec8619ce53842b8c58ee0a806b6b408e21555950053480108b7e', 'package-lock.json': '134152f7e8a819462f694551106eb17e7b3f6d6af3d07065d6feb2b693bfba36', 'src-tauri/build.rs': '8d513d12a8630f3a442dced0cca54ae1b9b230c192c4ac60889d5acbf258e958', 'src-tauri/src/lib.rs': '89b9a9b7b73fa4189059c4b6eb5f05f8005ee950e8886115dbc189b5cce64d69', 'src-tauri/src/native_acceptance/mod.rs': 'c1304d9c8ef5cd82550e91a5c7c8c6d1b0d6d75ea3d4e03fe64ec17583cc89cd', 'src-tauri/tauri.acceptance.conf.json': '9250c04ed7d6882cffb7906e74d3ee82bb62ab8d4090ab72f94a0cf988fd0d1f', 'src-tauri/native_acceptance_manifest.rs': 'bad9c6df92c546c5f7979396038ce2636f71e4debd97664ab5746532e0143bc1', 'src-tauri/native-acceptance.entitlements.plist': '2029dc93bcf7d42441f95e6dfa64b98af67e71d4a168542fd208c6e84da6af17', 'src-tauri/src/native_acceptance/driver.js': '478b27d3dcfdc9b64a9032d98e3c434d0e7ed0bdec987024cf7cf994216a9f62', 'scripts/native-acceptance-isolation.mjs': '6542fe6bcc811967bd36b3d127247107e5cd52a97fc56a1a65414f7f86820198', 'scripts/native-acceptance-isolation.test.mjs': 'c84c8fcf71dfd2f32f2ffc76392de8c72d623f9fb1fc81151b11979f64c8421b', 'scripts/is-main.mjs': 'fedb42e5fc8526a5af2189e642c71b9fd5e0183bdb81cca36bec929be4d2a362'}
+          for name, value in pins.items():
+              assert hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() == value, "Source hash mismatch"
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          receipt = json.loads((root / "receipt.json").read_text()); receipt["source_hashes"] = pins
+          (root / "receipt.json").write_text(json.dumps(receipt))
+          PYTHON
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
           cache: npm
+      - if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Host unit resource boundary before-npm
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, shutil
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": "before-npm", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) < 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
       - run: npm ci
+      - name: Host unit resource boundary after-npm
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, shutil
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": "after-npm", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) < 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
+      - name: Host unit resource boundary before-toolchain
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, shutil
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": "before-toolchain", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) < 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
-      - name: Test standalone paired playback core
+      - name: Host unit resource boundary after-toolchain
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, shutil
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": "after-toolchain", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) < 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        name: Test standalone paired playback core
         shell: bash
         run: |
           set -euo pipefail
@@ -167,22 +338,216 @@ jobs:
       # Restores compiled dependencies; this repository's own crate is always
       # rebuilt. Only runs on main save the cache, so pull requests share it
       # and cannot fill the repository's cache quota.
+      - name: Host unit resource boundary before-cache
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, shutil
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": "before-cache", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) < 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
       - name: Restore compiled Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features native-audio-spike,timing-log,claude-cli,lab-evaluator
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features native-audio-spike,timing-log,claude-cli,lab-evaluator -- -D warnings
-      - name: Third-party notices match the linked crates and bundled packages
+          save-if: ${{ github.ref == 'refs/heads/main' && !inputs.native_host_unit_tests }}
+      - name: Host unit resource boundary after-cache
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, shutil
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": "after-cache", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) < 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
+      - name: Check fixed host isolation source
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        timeout-minutes: 1
+        env:
+          HOST_UNIT_PHASE: policy-source
+          TMPDIR: ${{ env.HOST_UNIT_ROOT }}/fixtures
+        shell: bash
+        run: &host-unit-command |
+          set -euo pipefail
+          # Vite turns on Node's compile cache, which writes node-compile-cache/
+          # under os.tmpdir(), the fixture scratch. Keep that scratch for tests only.
+          export NODE_DISABLE_COMPILE_CACHE=1
+          # Boundary observations only; action/target growth is not continuously fenced.
+          python3 - "before-$HOST_UNIT_PHASE" <<'PYTHON'
+          import json, math, os, pathlib, shutil, sys
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": sys.argv[1], "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) <= 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
+          run_selected() {
+            case "$HOST_UNIT_PHASE" in
+              policy-source) node scripts/native-acceptance-isolation.mjs ;;
+              policy-tests) node --test --test-reporter=tap --test-concurrency=1 scripts/native-acceptance-isolation.test.mjs ;;
+              frontend-assets) npm run build ;;
+              host-tests) TAURI_CONFIG="$(cat src-tauri/tauri.acceptance.conf.json)" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never cargo +1.97.1 test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native-acceptance-host --lib native_acceptance::tests:: -- --test-threads=1 ;;
+              *) return 1 ;;
+            esac
+          }
+          set +e
+          run_selected 2>&1 | python3 -c 'import os, pathlib, sys
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          name = sys.argv[1]
+          assert name in ("policy-source", "policy-tests", "frontend-assets", "host-tests")
+          cap = 10 * 1024**2 - 128 * 1024
+          used = sum(p.stat().st_size for p in root.glob("*.log"))
+          failed = False
+          stream = None
+          try:
+              stream = (root / (name + ".log")).open("xb")
+          except OSError:
+              failed = True
+          while True:
+              block = sys.stdin.buffer.read(65536)
+              if not block:
+                  break
+              if used + len(block) > cap:
+                  failed = True
+              if not failed:
+                  try:
+                      written = stream.write(block)
+                      if written != len(block):
+                          failed = True
+                      used += written
+                  except OSError:
+                      failed = True
+              # Drain after refusal without further storage or raw stdout forwarding.
+          if stream is not None:
+              try:
+                  stream.flush()
+                  stream.close()
+              except OSError:
+                  failed = True
+          sys.exit(1 if failed else 0)' "$HOST_UNIT_PHASE"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          set +e
+          python3 - "$HOST_UNIT_PHASE" "${codes[0]}" "${codes[1]}" <<'PYTHON'
+          import json, os, pathlib, re, sys
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          name, primary, capture = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+          result = {"phase": name, "primary_exit": primary, "capture_exit": capture, "oracle": "not-accepted"}
+          try:
+              assert primary == 0 and capture == 0
+              text = (root / (name + ".log")).read_text(errors="strict")
+              if name == "policy-tests":
+                  expected = ['host ACL stays local and separate', 'refuses production identity', 'refuses ambient capability file', 'refuses remote webview', 'refuses companion fixture mutation', 'refuses credential command even when ACL is expanded to match', 'refuses live_status credential-presence lookup even with matching ACL', 'sandbox entitlement policy refuses a network exception', 'saved fixture keeps the exact four fixture commands on the main window', 'refuses adding a separate seed command even with a matching permission', 'driver startup only mounts controls and does not invoke seed or start']
+                  rows = re.findall(r"(?m)^ok \d+ - (.+)$", text)
+                  assert len(rows) == len(set(rows)) == 11 and set(rows) == set(expected)
+                  assert re.search(r"(?m)^# tests 11$", text) and re.search(r"(?m)^# pass 11$", text)
+                  assert re.search(r"(?m)^# fail 0$", text) and re.search(r"(?m)^# skipped 0$", text)
+                  assert re.search(r"(?m)^# todo 0$", text)
+                  # Directives only on result lines; Node's summary always prints "# todo 0".
+                  assert not re.search(r"(?im)^not ok|^(?:not )?ok \d+ - .*# (?:SKIP|TODO)\b|^# (?:cancelled|todo) [1-9]", text)
+                  result["passed_names"] = rows
+              elif name == "host-tests":
+                  expected = ['native_acceptance::tests::every_acl_command_is_classified_without_expansion', 'native_acceptance::tests::every_accepted_mutator_permanently_excludes_seed_even_without_handler_success', 'native_acceptance::tests::fresh_queries_do_not_choose_mode_but_maintenance_is_not_admitted', 'native_acceptance::tests::restored_receipt_cannot_seed_or_reset_mode', 'native_acceptance::tests::preparing_refuses_every_handler_including_second_seed_and_start', 'native_acceptance::tests::ready_allows_inspection_and_audio_but_no_product_mutation_or_second_start', 'native_acceptance::tests::settled_failure_only_allows_diagnostics_not_audio_or_maintenance', 'native_acceptance::tests::timeout_retains_settling_owner_and_late_success_cannot_publish_ready', 'native_acceptance::tests::failed_during_handle_publication_keeps_ownership_and_refuses_every_handler', 'native_acceptance::tests::proven_no_child_failure_releases_starting_custody_without_resetting_failure', 'native_acceptance::tests::final_audit_failure_preserves_primary_worker_error_and_phase_log', 'native_acceptance::tests::audit_failure_alone_cannot_promote_successful_worker_to_ready', 'native_acceptance::tests::expired_success_is_failed_and_fatal_never_reopens_admission', 'native_acceptance::tests::admission_order_linearizes_seed_versus_already_accepted_mutator', 'native_acceptance::tests::two_lanes_are_bounded_and_finished_once_each', 'native_acceptance::tests::returned_write_error_still_finishes_once_and_prevents_second_lane', 'native_acceptance::tests::finish_error_is_terminal_without_retry_or_second_open', 'native_acceptance::tests::ambiguous_open_never_invents_finish_or_second_lane', 'native_acceptance::tests::cancellation_during_admitted_write_keeps_only_reserved_finish', 'native_acceptance::tests::held_write_timeout_retains_worker_then_performs_reserved_finish_without_ready', 'native_acceptance::tests::pre_cancelled_worker_never_opens', 'native_acceptance::tests::checked_byte_cap_prevents_finish_success_from_admitting_second_lane', 'native_acceptance::tests::unexpected_track_symlink_is_not_a_successful_budget_check', 'native_acceptance::tests::fixed_marker_is_one_shot_and_blocks_resume_without_touching_receipt_files', 'native_acceptance::tests::symlink_marker_also_refuses_resume', 'native_acceptance::tests::known_content_is_both_and_exact_grouped_ten_to_twenty_eight']
+                  rows = re.findall(r"(?m)^test (\S+) \.\.\. ok$", text)
+                  assert len(rows) == len(set(rows)) == 26 and set(rows) == set(expected)
+                  assert re.search(r"test result: ok\. 26 passed; 0 failed; 0 ignored;", text)
+                  assert not re.search(r"(?m)^test .+ \.\.\. (?:FAILED|ignored)", text)
+                  result["passed_names"] = rows
+              elif name == "policy-source":
+                  assert text.strip() == "Reviewed 28 explicit commands and two inline capabilities; no execution evidence implied."
+              elif name == "frontend-assets":
+                  assert pathlib.Path("dist/index.html").is_file()
+              else:
+                  raise AssertionError("fixed phase")
+              result["oracle"] = "accepted"
+          except (AssertionError, OSError, ValueError, UnicodeError):
+              result["oracle"] = "refused"
+          receipt_path = root / "receipt.json"
+          receipt = json.loads(receipt_path.read_text())
+          receipt.setdefault("commands", []).append(result)
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) <= 65536
+          receipt_path.write_text(encoded)
+          print(json.dumps(result, sort_keys=True))
+          sys.exit(0 if result["oracle"] == "accepted" else 1)
+          PYTHON
+          oracle=$?
+          set -e
+          # Independent primary/capture/oracle status, never overwrite primary failure.
+          printf 'Host unit phase=%s primary=%s capture=%s oracle=%s\n' "$HOST_UNIT_PHASE" "${codes[0]}" "${codes[1]}" "$oracle"
+          if [ "${codes[0]}" -ne 0 ]; then exit "${codes[0]}"; fi
+          if [ "${codes[1]}" -ne 0 ] || [ "$oracle" -ne 0 ]; then exit 1; fi
+          python3 - "after-$HOST_UNIT_PHASE" <<'PYTHON'
+          import json, math, os, pathlib, shutil, sys
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt = json.loads((root / "receipt.json").read_text())
+          receipt["boundaries"].append({"phase": sys.argv[1], "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) <= 65536
+          (root / "receipt.json").write_text(encoded)
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
+          assert free >= 6 * 1024**3
+          PYTHON
+      - name: Run only the eleven host policy cases
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        timeout-minutes: 1
+        env:
+          HOST_UNIT_PHASE: policy-tests
+          TMPDIR: ${{ env.HOST_UNIT_ROOT }}/fixtures
+        shell: bash
+        run: *host-unit-command
+      - name: Build only frontend assets for feature compilation
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        timeout-minutes: 3
+        env:
+          HOST_UNIT_PHASE: frontend-assets
+          TMPDIR: ${{ env.HOST_UNIT_ROOT }}/fixtures
+        shell: bash
+        run: *host-unit-command
+      - name: Compile fixed host feature and run only its twenty-six synthetic tests
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        timeout-minutes: 10
+        env:
+          HOST_UNIT_PHASE: host-tests
+          TMPDIR: ${{ env.HOST_UNIT_ROOT }}/fixtures
+        shell: bash
+        run: *host-unit-command
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features native-audio-spike,timing-log,claude-cli,lab-evaluator
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features native-audio-spike,timing-log,claude-cli,lab-evaluator -- -D warnings
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        name: Third-party notices match the linked crates and bundled packages
         run: npm run check:notices
       # Test/Clippy steps above retain debug/default and development-feature coverage.
       # Package only the existing release profile with no development features;
       # release-build remaps build paths and rejects development-feature inputs.
-      - name: Build the release-profile bundle
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        name: Build the release-profile bundle
         # Public OAuth client IDs for the PKCE desktop sign-in to Google
         # Calendar and Microsoft Outlook, from repository variables. They are
         # not secrets, and no client secret is ever passed. Unset variables
@@ -192,7 +557,8 @@ jobs:
           TALKQTE_GOOGLE_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_GOOGLE_CALENDAR_CLIENT_ID }}
           TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID: ${{ vars.TALKQTE_MICROSOFT_CALENDAR_CLIENT_ID }}
         run: npm run build:release -- --bundles app
-      - name: Report release bundle composition (metadata only)
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        name: Report release bundle composition (metadata only)
         run: |
           python3 - <<'PYTHON'
           from pathlib import Path
@@ -202,17 +568,151 @@ jobs:
                   print(f"{path.relative_to(bundle).as_posix()}: {path.stat().st_size} bytes")
           PYTHON
           xcrun size -m src-tauri/target/release/bundle/macos/TalkQTE.app/Contents/MacOS/talkqte
-      - name: Pre-flight the unsigned release-profile bundle (no publication)
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        name: Pre-flight the unsigned release-profile bundle (no publication)
         run: node scripts/release-preflight.mjs --strict-paths --max-size-mib 40 src-tauri/target/release/bundle/macos/TalkQTE.app
       # The lab's ScreenCaptureKit helper is otherwise compiled only on the
       # owner's Mac at the start of a recording. Build it the same way here;
       # it is not run, so nothing is captured.
-      - name: Build the lab window-capture helper (not run)
+      - if: ${{ github.event_name != 'workflow_dispatch' || !inputs.native_host_unit_tests }}
+        name: Build the lab window-capture helper (not run)
         run: node --input-type=module -e "const lab = await import('./scripts/lab-window-record.mjs'); console.log(await lab.ensureHelper());"
+      - name: Close only owned host unit fixture scratch and report status
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests && env.HOST_UNIT_ROOT != '' }}
+        timeout-minutes: 1
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os, pathlib, re, shutil, subprocess, sys
+          root = pathlib.Path(os.environ["HOST_UNIT_ROOT"])
+          parent = pathlib.Path(os.environ["RUNNER_TEMP"])
+          assert root.parent == parent and root.name.startswith("host-unit-") and not root.is_symlink()
+          fixture = root / "fixtures"
+          assert fixture.is_dir() and not fixture.is_symlink()
+          receipt = json.loads((root / "receipt.json").read_text())
+          phases = {"policy-source", "policy-tests", "frontend-assets", "host-tests"}
+          started = {v["phase"][7:] for v in receipt["boundaries"] if v["phase"].startswith("before-") and v["phase"][7:] in phases}
+          completed = {v["phase"] for v in receipt.get("commands", [])}
+          # Forward before ANY cleanup/custody assertion. Only strict diagnostic
+          # atoms survive: never raw text, env, build-script JSON or quoted values.
+          # The 32-KiB console budget shares the existing 128-KiB metadata reserve.
+          budget = 32 * 1024
+          forwarded = 0
+          diagnostic_counts = {}
+          expected_rust = set(['native_acceptance::tests::every_acl_command_is_classified_without_expansion', 'native_acceptance::tests::every_accepted_mutator_permanently_excludes_seed_even_without_handler_success', 'native_acceptance::tests::fresh_queries_do_not_choose_mode_but_maintenance_is_not_admitted', 'native_acceptance::tests::restored_receipt_cannot_seed_or_reset_mode', 'native_acceptance::tests::preparing_refuses_every_handler_including_second_seed_and_start', 'native_acceptance::tests::ready_allows_inspection_and_audio_but_no_product_mutation_or_second_start', 'native_acceptance::tests::settled_failure_only_allows_diagnostics_not_audio_or_maintenance', 'native_acceptance::tests::timeout_retains_settling_owner_and_late_success_cannot_publish_ready', 'native_acceptance::tests::failed_during_handle_publication_keeps_ownership_and_refuses_every_handler', 'native_acceptance::tests::proven_no_child_failure_releases_starting_custody_without_resetting_failure', 'native_acceptance::tests::final_audit_failure_preserves_primary_worker_error_and_phase_log', 'native_acceptance::tests::audit_failure_alone_cannot_promote_successful_worker_to_ready', 'native_acceptance::tests::expired_success_is_failed_and_fatal_never_reopens_admission', 'native_acceptance::tests::admission_order_linearizes_seed_versus_already_accepted_mutator', 'native_acceptance::tests::two_lanes_are_bounded_and_finished_once_each', 'native_acceptance::tests::returned_write_error_still_finishes_once_and_prevents_second_lane', 'native_acceptance::tests::finish_error_is_terminal_without_retry_or_second_open', 'native_acceptance::tests::ambiguous_open_never_invents_finish_or_second_lane', 'native_acceptance::tests::cancellation_during_admitted_write_keeps_only_reserved_finish', 'native_acceptance::tests::held_write_timeout_retains_worker_then_performs_reserved_finish_without_ready', 'native_acceptance::tests::pre_cancelled_worker_never_opens', 'native_acceptance::tests::checked_byte_cap_prevents_finish_success_from_admitting_second_lane', 'native_acceptance::tests::unexpected_track_symlink_is_not_a_successful_budget_check', 'native_acceptance::tests::fixed_marker_is_one_shot_and_blocks_resume_without_touching_receipt_files', 'native_acceptance::tests::symlink_marker_also_refuses_resume', 'native_acceptance::tests::known_content_is_both_and_exact_grouped_ten_to_twenty_eight'])
+          safe_titles = {"mismatched types", "type annotations needed", "unresolved import",
+                         "unresolved imports", "cannot find type", "cannot find value",
+                         "cannot find function", "cannot find module", "expected item",
+                         "expected expression", "expected one of", "unexpected closing delimiter",
+                         "this file contains an unclosed delimiter", "unused import",
+                         "unused imports", "variable does not need to be mutable",
+                         "could not compile", "failed to run custom build command"}
+          safe_locations = {"src/native_acceptance/mod.rs", "src/lib.rs", "build.rs",
+                            "scripts/native-acceptance-isolation.mjs",
+                            "scripts/native-acceptance-isolation.test.mjs"}
+          def forward(value):
+              global forwarded
+              line = json.dumps(value, sort_keys=True, ensure_ascii=True) + "\n"
+              encoded = line.encode()
+              if forwarded + len(encoded) > budget:
+                  return False
+              written = sys.stdout.write(line)
+              if written != len(line):
+                  raise OSError("Diagnostic forwarding refused")
+              sys.stdout.flush()
+              forwarded += len(encoded)
+              return True
+          for phase in sorted(started):
+              outcomes = [entry for entry in receipt.get("commands", []) if entry["phase"] == phase]
+              status = outcomes[-1] if outcomes else None
+              failed = status is None or status["primary_exit"] != 0 or status["capture_exit"] != 0 or status["oracle"] != "accepted"
+              if not failed:
+                  continue
+              assert forward({"schema": "host-unit-diagnostic-v1", "phase": phase,
+                              "completion": "recorded" if status else "unknown-timeout-or-interruption",
+                              "primary_exit": status["primary_exit"] if status else None,
+                              "capture_exit": status["capture_exit"] if status else None,
+                              "oracle": status["oracle"] if status else "unknown"})
+              log = root / (phase + ".log")
+              kept = suppressed = overlong = 0
+              phase_bytes = forwarded
+              truncated = False
+              if log.exists():
+                  assert log.is_file() and not log.is_symlink()
+                  with log.open("rb") as stream:
+                      continuation = False
+                      while True:
+                          raw = stream.readline(4096)
+                          if not raw:
+                              break
+                          long = not raw.endswith(b"\n")
+                          if continuation or long:
+                              continuation = long
+                              overlong += 1
+                              continue
+                          text = raw.decode("utf-8", errors="replace").strip()
+                          atom = None
+                          match = re.fullmatch(r"(?:error|warning)(?:\[(E\d{4})\])?: (.*)", text)
+                          if match:
+                              title = match[2]
+                              atom = {"kind": "compiler-diagnostic", "code": match[1],
+                                      "title": title if title in safe_titles else "message-redacted"}
+                          match = re.fullmatch(r"(?:-->|:::) ([A-Za-z0-9_./-]+):(\d{1,6}):(\d{1,6})", text)
+                          if match and match[1] in safe_locations:
+                              atom = {"kind": "source-location", "file": match[1],
+                                      "line": int(match[2]), "column": int(match[3])}
+                          match = re.fullmatch(r"test (\S+) \.\.\. FAILED", text)
+                          if match and match[1] in expected_rust:
+                              atom = {"kind": "host-test-failed", "name": match[1]}
+                          # Assertion arguments/stacks are intentionally withheld.
+                          if re.search(r"(?:ERR_ASSERTION|AssertionError|assertion .* failed)", text):
+                              atom = {"kind": "assertion-failed", "detail": "arguments-redacted"}
+                          match = re.search(r"error (TS\d{4}):", text)
+                          if match:
+                              atom = {"kind": "typescript-diagnostic", "code": match[1]}
+                          if atom is None:
+                              suppressed += 1
+                              continue
+                          if forwarded - phase_bytes >= 7 * 1024 or not forward({"phase": phase, **atom}):
+                              truncated = True
+                              break
+                          kept += 1
+              else:
+                  suppressed = 0
+              diagnostic_counts[phase] = {"kept": kept, "suppressed": suppressed,
+                                          "overlong_chunks": overlong, "truncated": truncated,
+                                          "log_present": log.exists()}
+              assert forward({"phase": phase, "diagnostic_summary": diagnostic_counts[phase],
+                              "marker": "bounded-excerpt-truncated" if truncated else
+                                        "unrecognized-content-refused" if suppressed or overlong else
+                                        "no-safe-diagnostics" if kept == 0 else "bounded-excerpt-complete"})
+          receipt["diagnostic_forwarding"] = {"bytes": forwarded, "cap": budget,
+                                              "phases": diagnostic_counts, "raw_forwarded": False}
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) <= 65536
+          (root / "receipt.json").write_text(encoded)
+          # Missing pipeline completion (including timeout) means custody unknown:
+          # retain scratch, do not race possible live work with cleanup.
+          assert started <= completed, "Command completion unknown; fixture cleanup held"
+          remaining = sum(p.stat().st_size for p in fixture.rglob("*") if p.is_file() and not p.is_symlink())
+          receipt["fixture_remaining_bytes"] = remaining
+          # No target/cache/process/image cleanup. Preserve bounded logs and statuses.
+          shutil.rmtree(fixture)
+          receipt["fixtures_removed"] = not fixture.exists()
+          receipt["source_clean"] = not subprocess.check_output(["git", "diff", "--name-only", "HEAD"], text=True).strip()
+          loads = os.getloadavg(); free = shutil.disk_usage(root).free
+          receipt["boundaries"].append({"phase": "final", "load": loads, "free_bytes": free})
+          encoded = json.dumps(receipt, allow_nan=False)
+          assert len(encoded.encode()) <= 65536
+          (root / "receipt.json").write_text(encoded)
+          assert sum(p.stat().st_size for p in root.iterdir() if p.is_file()) <= 10 * 1024**2
+          print(encoded)
+          assert remaining == 0 and receipt["fixtures_removed"] and receipt["source_clean"], "Fixture/source cleanup refused"
+          assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads) and free >= 6 * 1024**3
+          PYTHON
 
   windows:
     needs: changes
-    if: (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') && needs.changes.outputs.native == 'true'
+    if: (github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == '')) && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') && needs.changes.outputs.native == 'true'
     name: Windows Arm Rust and desktop build
     runs-on: windows-11-arm
     timeout-minutes: 45
@@ -277,7 +777,15 @@ jobs:
         env:
           NATIVE_SHA: c329b2b511095a8e46c371a765033e1fd8ff82ea
           REQUESTED_NATIVE_SHA: ${{ inputs.lab_native_sha }}
+          HOST_MODE: ${{ inputs.native_host_unit_tests }}
+          HOST_TOOL: ${{ inputs.expected_host_tool_sha }}
+          HOST_SOURCE: ${{ inputs.expected_host_source_sha }}
         run: |
+          case "$HOST_MODE" in ''|false) ;; *) exit 1 ;; esac
+          if [ -n "$HOST_TOOL" ] || [ -n "$HOST_SOURCE" ]; then
+            echo '::error::Legacy lab rejects every host pin input.'
+            exit 1
+          fi
           test "$REQUESTED_NATIVE_SHA" = "$NATIVE_SHA"
           test "$(uname -m)" = arm64
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
