@@ -30,6 +30,7 @@ remains separate and unchanged.
   (36% where both agreed), against 8%, 22% and 8% for the app as it was.
   Clearly useful cues remain rare. `echo_overlap` runs only with the running
   list on, which stays off by default pending the owner's decision.
+
 - `stale`: a ticket retired because its result/input was stale, not a quiet choice.
 - `cancelled`: tickets retired by controls/new speech, or cancelled/busy worker
   results. Revocation and Stop can retire a ticket before its adapter returns.
@@ -77,3 +78,28 @@ Next acceptance: compare the rendered exact-session token and counts with a
 consented native run. Keep native permission/capture/Stop, provider credential behavior and human
 cue-usefulness acceptance separate. No Sessionpipe or Antigravity integration is
 introduced by this projection.
+
+## Optional decision details are not saved outcome history
+
+The processing snapshot can also carry `decisionDiagnostics`, a separate,
+strictly projected current-Engine memory object. It does **not** add fields to
+`CueOutcomes`, `cueOutcomes` in a saved meeting, or any Store/history schema.
+Older snapshots omit it and remain compatible. See [current-session details](cue-diagnostics.md#current-session-decision-details).
+
+Its terminal histogram totals count each existing worker ticket once, separately
+from its accepted engine outcome. Retirement without observed metadata records
+unknown; a late reply cannot amend a retired or replacement session. Accepted
+quiet profiles count only actual accepted quiet. For non-overflowing diagnostics,
+dispatch profile totals equal dispatched, terminal histogram totals equal
+terminal, terminal plus pending equals dispatched, and accepted-quiet profile
+and transition totals equal quiet. Unsupported raw observation is explicit.
+
+The snapshot is typed and fixed-size. Copy diagnostics rejects extra fields,
+unsafe counters, mismatched current-session tokens, malformed arrays, invalid
+catalog/provider combinations and inconsistent totals. The model value is drawn
+only from the curated catalog or a fixed redacted/unknown label; no arbitrary
+strings or custom-model hashes. This metadata is not a complete evidence archive,
+HTTP/billing telemetry, cue-quality score or semantic reason for choosing quiet.
+Fictional regressions must separately establish normalization/error equivalence,
+worker retirement ownership, reset/loss behavior and strict projection; neither
+source wiring nor those tests establishes real-service or native UI behavior.

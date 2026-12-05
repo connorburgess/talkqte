@@ -167,6 +167,18 @@ impl ProcessorConfiguration {
 
     /// Names the effort a model backend asks for, so the development log
     /// can say which settings a run used.
+    pub(super) fn diagnostic_effort(&self) -> &'static str {
+        match self.effort.as_deref() {
+            Some("low") => "low",
+            Some("medium") => "medium",
+            Some("high") => "high",
+            Some("xhigh") => "xhigh",
+            Some("max") => "max",
+            Some("none") => "none",
+            _ => "unknown",
+        }
+    }
+
     pub fn with_effort(mut self, effort: String) -> Self {
         self.effort = Some(effort);
         self

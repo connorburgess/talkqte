@@ -312,6 +312,7 @@ impl<T: Transport> GeminiApi<T> {
 
 impl<T: Transport> Evaluator for GeminiApi<T> {
     fn evaluate(&mut self, request: &Request, cancel: &Cancellation) -> Result<String, Failure> {
+        self.validator.reset_observation();
         if cancel.is_cancelled() {
             return Err(Failure::Cancelled);
         }
@@ -409,6 +410,9 @@ impl<T: Transport> Evaluator for GeminiApi<T> {
             }
             Outcome::Provider => Err(Failure::Unreachable),
         }
+    }
+    fn take_observation(&mut self) -> crate::cue_evaluator::ReplyObservation {
+        self.validator.take_observation()
     }
 }
 

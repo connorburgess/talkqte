@@ -3,6 +3,9 @@
 use super::*;
 use crate::cue_evaluator::{Action, Decision, Failure, Provenance, Request, Source, Worker};
 
+mod decision_diagnostics;
+pub use decision_diagnostics::DecisionDiagnostics;
+use decision_diagnostics::{Identity as DiagnosticIdentity, InputProfile};
 mod outcomes;
 pub use outcomes::CueOutcomes;
 mod conflict_wording;
@@ -142,6 +145,7 @@ struct Pending {
     /// The session time it was sent: which lines were fresh is judged as of
     /// then when its reply comes back, so a line ageing out is no change.
     sent_at_ms: u64,
+    diagnostic_input: InputProfile,
 }
 
 /// Whether a model cue restates the transcript lines it cites (the
@@ -170,11 +174,21 @@ fn cites_only_an_earlier_cues_lines(request: &Request, cited: &[Source]) -> bool
 }
 
 impl Engine {
+    pub(super) fn refresh_diagnostic_identity(&mut self) {
+        if let Some(state) = &self.evaluation {
+            self.decision_diagnostics
+                .observe_identity(DiagnosticIdentity::of(&state.permission.processor));
+        }
+    }
+
     /// Register a trusted Rust adapter without granting processing permission.
     /// A session must review/approve its scope separately. Native commands still
     /// construct `live()` and run phrase rules. Never runs both cue paths.
     pub fn live_with_evaluator(worker: Worker, processor: ProcessorConfiguration) -> Self {
         let mut engine = Self::live();
+        engine
+            .decision_diagnostics
+            .observe_identity(DiagnosticIdentity::of(&processor));
         engine.evaluation = Some(State {
             worker,
             pending: None,
@@ -495,6 +509,8 @@ impl Engine {
             state.worker.cancel_pending();
             if let Some(pending) = state.pending.take() {
                 self.cue_outcomes.cancelled = self.cue_outcomes.cancelled.saturating_add(1);
+                self.decision_diagnostics
+                    .finish(crate::cue_evaluator::ReplyObservation::default());
                 // Drain the cancelled ticket without waiting for the adapter.
                 // Stop need not receive another clock tick to release the
                 // caller's copies of the request and its source text.
@@ -884,6 +900,10 @@ impl Engine {
             match state.worker.submit(request.clone()) {
                 Ok(()) => {
                     self.cue_outcomes.dispatched = self.cue_outcomes.dispatched.saturating_add(1);
+                    let diagnostic_input = InputProfile::of(&request, now);
+                    self.decision_diagnostics
+                        .observe_identity(DiagnosticIdentity::of(&state.permission.processor));
+                    self.decision_diagnostics.dispatch(diagnostic_input);
                     state.last_dispatch_ms = Some(now);
                     state.requests_sent += 1;
                     let number = state.requests_sent;
@@ -918,6 +938,7 @@ impl Engine {
                         number,
                         sent: std::time::Instant::now(),
                         sent_at_ms: self.state.elapsed_ms,
+                        diagnostic_input,
                     });
                     self.set_evaluation_status(EvaluationStatus::Pending);
                 }
@@ -987,6 +1008,8 @@ impl Engine {
         let pending = state.pending.as_ref().expect("pending checked");
         let permission_current = pending.permission_generation == state.permission.generation;
         let submitted = state.pending.take().expect("pending checked");
+        let observation = state.worker.take_observation();
+        self.decision_diagnostics.finish(observation);
         // A reply that completed before the deadline but was read after it is
         // never applied; only its action is logged.
         let late = if result == Err(Failure::Expired) {
@@ -1068,7 +1091,12 @@ impl Engine {
             // the guards above keep every one of them in the transcript.
             match result {
                 Ok(decision) => {
-                    self.apply_evaluation(&submitted.request, decision, submitted.number)
+                    let quiet_before = self.cue_outcomes.quiet;
+                    self.apply_evaluation(&submitted.request, decision, submitted.number);
+                    if self.cue_outcomes.quiet > quiet_before {
+                        self.decision_diagnostics
+                            .quiet(submitted.diagnostic_input, observation);
+                    }
                 }
                 Err(error) => self.fail_evaluation(error),
             }
@@ -3984,5 +4012,54 @@ mod tests {
         let second = h.request();
         assert_eq!(second.sources().last().unwrap().text, "check?");
         h.reply("quiet", None, &[&second.sources().last().unwrap().id]);
+    }
+    fn diagnostic_value(engine: &Engine) -> serde_json::Value {
+        serde_json::to_value(&engine.decision_diagnostics).unwrap()
+    }
+    #[test]
+    fn decision_diagnostics_settle_frozen_context_and_do_not_enter_history() {
+        let mut h = Harness::new();
+        h.line("The fictional seed delivery needs an owner.");
+        h.request();
+        let pending = diagnostic_value(&h.engine);
+        assert_eq!(pending["dispatched"], 1);
+        assert_eq!(pending["terminal"], 0);
+        h.reply("quiet", None, &["transcript:line-1"]);
+        let ended = diagnostic_value(&h.engine);
+        assert_eq!(ended["terminal"], 1);
+        assert_eq!(ended["unsupported"], 1);
+        assert_eq!(ended["dispatchInput"], ended["quietInput"]);
+        assert_eq!(ended["quietTransitions"][4][0], 1);
+        h.engine.end();
+        assert_eq!(diagnostic_value(&h.engine), ended);
+        let kept = serde_json::to_value(h.engine.keepable_meeting(false).unwrap()).unwrap();
+        assert!(kept.get("decisionDiagnostics").is_none());
+        h.engine.start().unwrap();
+        let fresh = diagnostic_value(&h.engine);
+        assert_eq!(fresh["dispatched"], 0);
+        assert_eq!(fresh["terminal"], 0);
+    }
+    #[test]
+    fn decision_diagnostics_retire_once_before_new_session() {
+        let mut h = Harness::new();
+        h.line("The fictional seed delivery needs an owner.");
+        h.request();
+        h.engine.revoke_processing();
+        let retired = diagnostic_value(&h.engine);
+        assert_eq!(retired["terminal"], 1);
+        assert_eq!(retired["raw"][4], 1);
+        h.engine.revoke_processing();
+        assert_eq!(diagnostic_value(&h.engine), retired);
+        h.engine.end();
+        h.engine.start().unwrap();
+        let fresh = diagnostic_value(&h.engine);
+        h.replies
+            .send(
+                serde_json::json!({"action":"quiet","cue":null,"sourceIds":["transcript:line-1"]})
+                    .to_string(),
+            )
+            .unwrap();
+        h.engine.advance(1);
+        assert_eq!(diagnostic_value(&h.engine), fresh);
     }
 }
