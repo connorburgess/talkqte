@@ -40,6 +40,7 @@ export async function respond(args: {
   session: string;
   candidateId: string;
   accept: boolean;
+  side?: boolean;
 }) {
   decisions.push(args);
   if (respondFail) {
@@ -50,6 +51,19 @@ export async function respond(args: {
   const proposal = proposals.find((p) => p.id === args.candidateId);
   if (args.session !== state.session || !proposal || state.status !== 'running')
     throw Error('Stale fictional suggestion.');
+  // Like the native side: a side applies only from a usable offer that has one.
+  const sideName =
+    proposal.side === 'ours'
+      ? 'Teammate'
+      : proposal.side === 'theirs'
+        ? 'External'
+        : undefined;
+  if (
+    args.side &&
+    (!sideName || proposal.conflicted || (proposal.sharedWith ?? []).length)
+  )
+    throw Error('This fictional suggestion has no side.');
+  const name = args.side ? sideName! : proposal.name;
   proposals = proposals.filter((p) => p.id !== args.candidateId);
   await publish({
     speakerNameRevision: (state.speakerNameRevision ?? 0) + 1,
@@ -57,11 +71,11 @@ export async function respond(args: {
       ? {
           speakerNames: {
             ...state.speakerNames,
-            [proposal.speakerId]: proposal.name,
+            [proposal.speakerId]: name,
           },
           transcript: state.transcript.map((line) =>
             line.speakerId === proposal.speakerId
-              ? { ...line, speaker: proposal.name }
+              ? { ...line, speaker: name }
               : line,
           ),
         }
