@@ -375,16 +375,30 @@ transcribed and is marked as a gap in the kept meeting
 
 A stream that fails for a network reason (lost, closed, `stalled`, a server
 error, or an unreadable reply) is replaced by a new one, under the same approval, the same
-session and the same minute budget, up to ten times per session for each
-capture source. A refused token, a spent budget, rate limiting, a session
-whose transcription consent no longer holds and the end of a lab run are not
-retried.
+session and the same minute budget, for as long as the session runs: there is
+no fixed number of reconnects (`CloudFeed` in
+`src-tauri/src/transcription/cloud.rs`). A refused or unreadable key or token,
+a spent budget or quota, rate limiting, bad settings, a session whose
+transcription consent no longer holds, Stop, End and the end of a lab run are
+not retried.
 
-- Speech the failed stream had been sent but had not yet returned as a line is
-  lost: it is not sent again. The time between its last line and its last audio
-  is recorded as the gap.
-- Audio captured after the failure goes to the new stream, so the transcript
-  carries on from there. Line numbers continue, so line ids stay unique.
+- The first replacement after a working stream fails opens at once. If it, or
+  the next, fails too, each further attempt waits longer: 1 s, then 2, 4, 8 and
+  16 s, then 30 s between attempts for as long as the network stays down
+  (`RECONNECT_BACKOFF_BASE_MS`, `RECONNECT_BACKOFF_MAX_MS`). A replacement that
+  returns a line, or stays connected for 60 s, starts the waits over. Stop or
+  End during a wait opens nothing.
+- Audio the failed stream had been given but had not yet returned as a line,
+  and audio captured while no stream is open, is kept and sent to the
+  replacement first, in order, then the live audio after it. At most two
+  minutes of audio is kept per capture source (`REPLAY_MAX_MS`, about 7.3 MiB);
+  older audio beyond that is dropped, the notebook says "Some audio was not
+  sent to {Provider} because the connection fell behind; lines from it are
+  missing.", and the dropped time is counted as speech not transcribed. Only
+  this kept audio is sent again; nothing else about the request changes.
+- Audio captured after the failure follows the kept audio, so the transcript
+  carries on. Line numbers continue, so line ids stay unique, and lines already
+  returned are not sent again.
 - Only a replacement's confirmed connection reports a successful reconnect;
   starting its worker does not. A pending or refused connection cannot report
   success. Loss across failed pending attempts is included when a later
@@ -394,13 +408,15 @@ retried.
   subsecond gap is described as less than one second; a zero or unavailable
   measurement leaves the amount unknown instead of inventing a one-second loss.
 - The timing log writes `stt_state` `reconnecting` with the failure's code and
-  `gap_ms`, then `connected` for the new stream.
+  `gap_ms` (the time between the failed stream's last line and its last audio,
+  which is now sent again rather than lost), then `connected` for the new
+  stream.
 - The new stream reads the token file again, so the token must still be there.
   For a lab run that means the launcher keeps the short-lived token in the
   owner-only run folder until Stop, rather than deleting it once connected.
   That is a trade: a valid token on disk, in a 0700 folder, for the length of
-  the run, in exchange for surviving a network drop.
-- A third failure in the same session ends it, as before.
+  the run, in exchange for surviving a network drop. The lab launcher still
+  accepts at most ten reconnects in a lab run.
 
 In every case the notebook shows "Transcription by {Provider} stopped: …
 nothing fell back to another transcription service." No provider message
@@ -454,7 +470,11 @@ Offline tests with a fake socket and scripted streams only:
   capture clock with no speaker label, failure without fallback, withdrawal,
   the lab run ending as its own reason, the last audio sent during Stop but no
   stream opened by it, a full queue reported once, one budget shared by the
-  launch, the settings, and the token file rules.
+  launch, the settings, and the token file rules; for reconnecting, a two-hour
+  call with forty drops and no repeated line, the waits growing to the 30 s
+  ceiling and starting over once a replacement works, the two-minute bound on
+  kept audio with the dropped time reported, a refused key ending retries, and
+  Stop or End during a wait opening nothing.
 - `transcription::deepgram` tests also cover queued audio not going out once
   the stream is stopped, two streams sharing the launch's cap, a token handed
   over after approval being waited for with no audio lost, the connected
