@@ -464,7 +464,8 @@ fn generate_seed(app: &tauri::AppHandle, gate: &SeedGate, log: &mut SeedLog) -> 
         .attach_audio(&kept.id, &dir, 0)
         .map_err(|_| "Seed attachment failed; preserve all paths.")?;
     gate.work()?;
-    host.audit().map_err(|_| "Seed final root audit failed.")
+    host.audit()
+        .map_err(|_| "Seed final root audit failed.".to_string())
 }
 
 struct Host {
@@ -1383,7 +1384,7 @@ pub(super) fn run() {
     host.assert_runtime(&runtime)
         .expect("synthetic runtime invariant");
     let closing = host.closing.clone();
-    let handler = tauri::generate_handler![
+    let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
         native_fixture_step,
         native_fixture_fault,
         native_fixture_observe,
