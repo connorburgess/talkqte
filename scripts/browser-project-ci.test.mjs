@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
@@ -275,4 +277,84 @@ test('legacy first guard refuses each host pin independently before native setup
     assert.equal(child.status === 0, accepted);
     assert.equal(child.stdout.includes('ADMITTED'), accepted);
   }
+});
+
+test('first host admission waits a bounded time for load to settle and then fails closed', () => {
+  const step = job('macos').split(
+    '      - name: Pin host unit tool and admit initial resources\n',
+  )[1];
+  assert.ok(
+    step.startsWith(
+      "        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}\n        timeout-minutes: 9\n",
+    ),
+  );
+  const script = firstPython(step);
+  assert.match(script, /^interval, ceiling = 15, 480$/m);
+  // Fake clock, load samples, disk and Git only; the step's own Python runs.
+  const harness = `
+import collections, json, os, shutil, subprocess, sys, time
+samples = json.loads(os.environ["LOADS"]); clock = [0.0]; sleeps = []
+def loadavg():
+    values = samples.pop(0) if len(samples) > 1 else samples[0]
+    return tuple(float("nan") if value is None else value for value in values)
+def sleep(seconds):
+    sleeps.append(seconds); clock[0] += seconds
+os.getloadavg = loadavg
+time.sleep = sleep
+time.monotonic = lambda: clock[0]
+usage = collections.namedtuple("usage", "total used free")
+shutil.disk_usage = lambda path: usage(0, 0, int(os.environ["FREE"]))
+subprocess.check_output = lambda args, text: os.environ["EXPECTED_TOOL"] if "rev-parse" in args else ""
+try:
+    exec(compile(sys.argv[1], "step", "exec"), {"__name__": "__main__"})
+finally:
+    print(json.dumps({"sleeps": sleeps}), file=sys.stderr)
+`;
+  const tool = 'a'.repeat(40);
+  const run = (loads, free = 50 * 1024 ** 3) => {
+    const temp = mkdtempSync(join(tmpdir(), 'host-admission-'));
+    try {
+      const child = spawnSync('python3', ['-c', harness, script], {
+        env: {
+          PATH: process.env.PATH,
+          PYTHONDONTWRITEBYTECODE: '1',
+          LOADS: JSON.stringify(loads),
+          FREE: String(free),
+          EXPECTED_TOOL: tool,
+          GITHUB_SHA: tool,
+          WORKFLOW_SHA: tool,
+          EXPECTED_SOURCE: '070cdbbd8f72011291df2c205491a2e3cfb11c5b',
+          LAB_SOURCE: '',
+          RUNNER_TEMP: temp,
+          GITHUB_ENV: join(temp, 'env'),
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      assert.equal(child.error, undefined);
+      const record = child.stderr.match(/^\{"sleeps": .*\}$/m);
+      assert.ok(record, child.stderr);
+      const sleeps = JSON.parse(record[0]).sleeps;
+      // The scratch root is published before any wait, so cleanup can find it.
+      assert.match(readFileSync(join(temp, 'env'), 'utf8'), /^HOST_UNIT_ROOT=/);
+      return { status: child.status, sleeps, stdout: child.stdout };
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  const settled = [1, 1, 1];
+  const ready = run([settled]);
+  assert.equal(ready.status, 0);
+  assert.deepEqual(ready.sleeps, []);
+  const late = run([[15.5, 32.8, 17.8], [19, 25, 18], settled]);
+  assert.equal(late.status, 0);
+  assert.deepEqual(late.sleeps, [15, 15]);
+  assert.match(late.stdout, /"phase": "initial-settle", "waited_seconds": 30/);
+  const never = run([[98, 40, 25]]);
+  assert.notEqual(never.status, 0);
+  assert.equal(never.sleeps.length, 32);
+  assert.ok(never.sleeps.reduce((a, b) => a + b, 0) <= 480);
+  // null stands for NaN, which JSON cannot carry.
+  assert.notEqual(run([[null, 1, 1]]).status, 0);
+  assert.notEqual(run([settled], 14 * 1024 ** 3).status, 0);
 });

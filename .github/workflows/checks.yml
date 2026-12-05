@@ -191,6 +191,7 @@ jobs:
           persist-credentials: false
       - name: Pin host unit tool and admit initial resources
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_host_unit_tests }}
+        timeout-minutes: 9
         env:
           EXPECTED_TOOL: ${{ inputs.expected_host_tool_sha }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
@@ -198,7 +199,7 @@ jobs:
           LAB_SOURCE: ${{ inputs.lab_native_sha }}
         run: |
           python3 - <<'PYTHON'
-          import hashlib, json, math, os, pathlib, shutil, subprocess, tempfile
+          import hashlib, json, math, os, pathlib, shutil, subprocess, tempfile, time
           e = os.environ
           assert e["EXPECTED_TOOL"] == e["GITHUB_SHA"] == e["WORKFLOW_SHA"]
           assert e["EXPECTED_SOURCE"] == "070cdbbd8f72011291df2c205491a2e3cfb11c5b" and not e["LAB_SOURCE"]
@@ -214,6 +215,22 @@ jobs:
           with open(e["GITHUB_ENV"], "a") as output:
               output.write(f"HOST_UNIT_ROOT={root}\nHOST_UNIT_TOOL={e['EXPECTED_TOOL']}\n")
           print(json.dumps({"phase": "initial", "load": loads, "free_bytes": free}, allow_nan=False))
+          # Hosted runners can start with provisioning load. Before any build
+          # work, wait a bounded time for every average to fall below the
+          # unchanged limit; the later boundaries apply the same predicate.
+          interval, ceiling = 15, 480
+          started = time.monotonic()
+          while not (len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)):
+              waited = time.monotonic() - started
+              if waited + interval > ceiling:
+                  break
+              time.sleep(interval)
+              loads = os.getloadavg(); free = shutil.disk_usage(e["RUNNER_TEMP"]).free
+              waited = time.monotonic() - started
+              print(json.dumps({"phase": "initial-settle", "waited_seconds": round(waited), "load": loads, "free_bytes": free}, allow_nan=False))
+              receipt["boundaries"][0] = {"phase": "initial", "load": loads, "free_bytes": free}
+              receipt["initial_settle_seconds"] = round(waited)
+              (root / "receipt.json").write_text(json.dumps(receipt))
           assert len(loads) == 3 and all(math.isfinite(n) and 0 <= n < 20 for n in loads)
           assert free >= 15 * 1024**3
           PYTHON
