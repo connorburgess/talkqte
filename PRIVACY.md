@@ -107,14 +107,14 @@ Expired data must be unavailable to search, prompts, exports, and integrations, 
 
 A private-session option should discard its transcript and temporary analysis when the session ends, retaining only items the user explicitly saves. Deletion must cover indexes, temporary files, cached snippets, and derived data.
 
-## Proposed: calendar attendees for speaker sides
+## Calendar attendees for speaker sides (approved, not built)
 
-Not built, and not yet approved. Today TalkQTE reads no calendar attendees, and the statements above that say so remain true until this ships. If approved, it would change them as follows:
+Approved by the owner on 5 December 2026, not built yet. Today TalkQTE reads no calendar attendees, and the statements above that say so remain true until this ships. When it ships, it changes them as follows:
 
 - **What is read:** for the one event you prepare a session from, and nothing else, the attendees' display names and the domains of their email addresses (the part before `@` is dropped at once; full addresses are never kept). Rooms, resources and response details are not read.
-- **Where it stays:** on this Mac, in memory for that session only; it is cleared at Stop, when you prepare another event, on disconnect and when the setting is turned off. It is not saved, except a name or **Teammate** / **External** label you accept for a speaker, which is saved with the meeting like any speaker name.
+- **Where it stays:** on this Mac, in memory for that session only; it is cleared at Stop, when you prepare another event, on disconnect and when the setting is turned off. It is not saved, except a **Teammate** or **External** label you accept for a speaker, which is saved with the meeting like any speaker label.
 - **What leaves the Mac:** nothing from the attendee list is sent to the transcription provider, the cue provider, Ask, integrations or TalkQTE's server. A label you accept becomes a speaker name, which goes only where speaker names already go: **Generate notes** after its own review, and Markdown export.
-- **What it is for:** only suggesting which speakers are on your side (same domain as your account suggests **Teammate**, another domain **External**) and offering those names when you rename a speaker. Nothing is applied until you choose it.
+- **What it is for:** only suggesting which speakers are on your side (same domain as your account suggests **Teammate**, another domain **External**). Attendee names serve only to match a speaker to an attendee for that suggestion. Nothing is applied until you choose it.
 - **How to turn it off:** **Settings → Calendar → Suggest speaker sides from attendees**. Off stops all attendee reads and clears what was held.
 
 See [Calendar attendees for speaker sides](docs/calendar-attendee-sides.md) for the design and the list of statements that change with it.

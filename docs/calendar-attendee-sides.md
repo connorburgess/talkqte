@@ -1,6 +1,6 @@
-# Calendar attendees for speaker sides (proposal)
+# Calendar attendees for speaker sides (approved, not built)
 
-Status: **proposed, not built, needs the owner's approval.** TalkQTE reads no
+Status: **approved by the owner on 5 December 2026, not built.** TalkQTE reads no
 calendar attendees today. Every "never reads attendees" statement in the app
 and in [Privacy](../PRIVACY.md) is true for the current build and stays until
 the implementation lands. This note says what would change, and lists every
@@ -42,9 +42,8 @@ access already cover the list, which current code discards.
 On this Mac. The name and domain list is held in memory for that prepared
 session only, and is cleared at Stop, when another event is prepared, on
 calendar disconnect, and when the setting is turned off. It is not written to
-the local store, logs or crash reports. Only a label you accept (a name or
-**Teammate** / **External**) is saved, as speaker names are saved today, with
-that meeting.
+the local store, logs or crash reports. Only a **Teammate** or **External** label you accept is saved, as speaker
+labels are saved today, with that meeting.
 
 ## What is never sent
 
@@ -66,7 +65,7 @@ Only to suggest which speakers are on your side:
   shared domain there says nothing about sides;
 - a suggestion attaches to a speaker only through evidence TalkQTE already
   uses for names (a confirmed name or an introduction that matches an attendee
-  name), and attendee names are offered in the rename control;
+  name); attendee names are not offered or applied as speaker names;
 - nothing is applied until you pick it, a manual label always wins, and
   dismissing holds for the session, as with [name suggestions](speaker-name-suggestions.md).
 
@@ -110,7 +109,7 @@ not change: prepared-meeting records still keep no attendees.
 
 A fictional event with "Ada Park" and "Ben Ortiz" at `example.com` (the
 account's domain) and "Cleo Ruiz" at `example.org`. Expected: Ben's
-introduction offers **Ben Ortiz, Teammate**; Cleo's offers **External**;
+introduction offers **Teammate**; Cleo's offers **External**;
 nothing is applied without a click; with the setting off, no attendee field is
 read (asserted at the adapter); after Stop, the in-memory list is empty; no
 request body to any provider contains an attendee name or domain unless a
