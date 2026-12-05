@@ -4,8 +4,9 @@ Status: **approved by the owner on 5 December 2026; built for Google Calendar
 events only** (PR 662). The Apple Calendar agenda and call prompts still read no
 attendees, and their "never reads attendees" statements stay true; Microsoft
 Outlook (hidden) reads none. An account on a public mail domain gets no side
-suggestions. Real Google accounts and browser behaviour are not yet validated
-beyond fictional tests. The design below was written before the build; where it
+suggestions. Fictional Rust tests and a fictional browser test
+(`tests/calendar-attendee-sides.spec.ts`) cover it; real Google accounts are
+not yet validated. The design below was written before the build; where it
 names Apple Calendar or call prompts, those parts are not built. The
 [statement list](#statements-the-implementation-must-change) says which rows
 PR 662 changed.
@@ -135,3 +136,15 @@ nothing is applied without a click; with the setting off, no attendee field is
 read (asserted at the adapter); after Stop, the in-memory list is empty; no
 request body to any provider contains an attendee name or domain unless a
 label was accepted and **Generate notes** was sent.
+
+The browser test (`tests/calendar-attendee-sides.spec.ts`, authored native
+replies) checks the window's half: for a prepared Google meeting, **Use
+Teammate** and **Use External** appear beside **Use name** with the side note,
+send `side: true`, and apply only on click; a conflicted, shared or unmatched
+offer has no side button; neither surname nor domain appears in the notebook,
+speaker labels or rename chips; the setting shows only with a Google account,
+is on by default, saves, says when it was not changed, and turning it off
+removes the side offers; preparing a Microsoft Outlook or Apple Calendar
+meeting, the setting being off, or an ad-hoc session offers no side. Which
+speaker matches which attendee, and the public-mail-domain rule, are native
+and covered by the Rust tests only.

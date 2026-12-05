@@ -431,7 +431,7 @@ export function MeetingHistory({
     }
   };
 
-  /** Joins or splits speakers on the open meeting; display only. */
+  /** Joins or splits speakers on the open meeting (labels only). */
   const changeSpeakerMerge = async (
     change: (id: string) => Promise<KeptMeeting>,
     describe: (updated: KeptMeeting) => string,

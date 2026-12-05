@@ -110,6 +110,7 @@ fn input(
         &transcript,
         include_notes.then_some(meeting.content.notes.as_str()),
         &meeting.content.speaker_names,
+        &meeting.content.speaker_merges,
     )
     .map_err(|e| e.message_for(provider).to_string())?;
     prepared
@@ -574,5 +575,67 @@ mod tests {
             original.content.meeting_notes.as_deref(),
             Some("Previous kept summary must survive.")
         );
+    }
+
+    #[test]
+    fn saved_export_and_notes_request_follow_a_merge_a_rename_and_a_split() {
+        let mut meeting: Meeting = serde_json::from_value(serde_json::json!({
+            "id":"00000000000000000000000000000001", "revision":1,
+            "title":"Fictional orchard call", "startedAtMs":1, "durationMs":100,
+            "sources":"both", "application":"Fictional Call", "notes":"",
+            "transcript":[
+                {"atMs":1000,"label":"them","speakerId":0,"text":"Fictional opening about the orchard."},
+                {"atMs":2000,"label":"them","speakerId":2,"text":"Fictional follow-up from the same person."},
+                {"atMs":3000,"label":"them","speakerId":1,"text":"A different fictional voice."},
+                {"atMs":4000,"label":"you","text":"Fictional reply from this Mac."}
+            ], "cues":[]
+        }))
+        .unwrap();
+        let model = target(CueProvider::Anthropic);
+        let request = |meeting: &Meeting| {
+            input(meeting, false, model.clone()).unwrap().body()["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let plain_export = meeting.markdown();
+        let plain_request = request(&meeting);
+        assert!(plain_export.contains("Speaker 3: Fictional follow-up from the same person."));
+        assert!(plain_request.contains("Speaker 3: Fictional follow-up from the same person."));
+
+        // Merged: Speaker 3's line uses Speaker 1's label, as Meetings shows it.
+        meeting.content.speaker_merges =
+            crate::meeting_history::merge_speakers(&meeting.content.speaker_merges, 2, 0).unwrap();
+        for text in [meeting.markdown(), request(&meeting)] {
+            assert!(text.contains("Speaker 1: Fictional opening about the orchard."));
+            assert!(text.contains("Speaker 1: Fictional follow-up from the same person."));
+            assert!(text.contains("Speaker 2: A different fictional voice."));
+            assert!(text.contains("You: Fictional reply from this Mac."));
+            assert!(!text.contains("Speaker 3"));
+        }
+
+        // Renaming the merged speaker names both of its lines.
+        meeting
+            .content
+            .speaker_names
+            .insert(0, "Fictional Ines".into());
+        for text in [meeting.markdown(), request(&meeting)] {
+            assert!(text.contains("Fictional Ines: Fictional opening about the orchard."));
+            assert!(text.contains("Fictional Ines: Fictional follow-up from the same person."));
+            assert!(text.contains("Speaker 2: A different fictional voice."));
+        }
+        meeting.content.speaker_names.clear();
+
+        // Split restores the original labels exactly; line numbers never moved.
+        meeting.content.speaker_merges.remove(&2);
+        assert_eq!(meeting.markdown(), plain_export);
+        assert_eq!(request(&meeting), plain_request);
+        let ids: Vec<_> = meeting
+            .content
+            .transcript
+            .iter()
+            .map(|line| line.speaker_id)
+            .collect();
+        assert_eq!(ids, vec![Some(0), Some(2), Some(1), None]);
     }
 }
