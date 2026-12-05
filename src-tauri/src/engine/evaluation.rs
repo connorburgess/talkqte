@@ -1863,6 +1863,30 @@ mod tests {
     }
 
     #[test]
+    fn showing_the_dock_and_resetting_cue_pause_never_restore_revoked_processing() {
+        let mut h = Harness::new();
+        assert!(h.engine.has_processing_permission());
+        h.engine.revoke_processing();
+        h.engine.set_overlay(false);
+        h.engine.set_live_cues_paused(true).unwrap();
+        h.engine.set_overlay(true);
+        assert!(h.engine.state.cues_paused);
+        h.engine.set_live_cues_paused(false).unwrap();
+        assert!(!h.engine.has_processing_permission());
+        h.line("Who owns the fictional garden checklist?");
+        assert!(h.requests.try_recv().is_err());
+
+        h.engine.set_overlay(false);
+        h.engine.end();
+        h.engine.start().unwrap();
+        assert!(h.engine.state.overlay_enabled);
+        assert!(!h.engine.state.cues_paused);
+        assert!(!h.engine.has_processing_permission());
+        h.line("When should we inspect the fictional gate?");
+        assert!(h.requests.try_recv().is_err());
+    }
+
+    #[test]
     fn session_cap_stops_before_extra_dispatch_and_cannot_be_reset_by_review() {
         let mut h = Harness::new();
         h.engine.set_model_call_limit(1);
