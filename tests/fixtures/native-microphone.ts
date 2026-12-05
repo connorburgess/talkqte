@@ -11,6 +11,7 @@ import * as historyFixture from './native-meeting-history';
 import * as preparedFixture from './native-prepared-meetings';
 import * as speakerNamesFixture from './native-speaker-names';
 import { mockIPC } from '@tauri-apps/api/mocks';
+import { previewMergeSpeakers } from '../../src/lib/speakerMerges';
 import { emit } from '@tauri-apps/api/event';
 import * as preview from '../../src/lib/preview';
 import type { MicrophoneSnapshot } from '../../src/lib/microphone';
@@ -1647,6 +1648,35 @@ mockIPC(
               ? { ...segment, speaker: resolved }
               : segment,
           ),
+        });
+        return;
+      }
+      case 'merge_speaker':
+      case 'unmerge_speaker': {
+        const {
+          session: expectedSession,
+          speakerId,
+          intoSpeakerId,
+        } = args as Commands['merge_speaker'];
+        if (expectedSession !== session.session)
+          throw new Error(
+            'This meeting has changed. Open its transcript and try again.',
+          );
+        let next: Record<number, number>;
+        if (command === 'merge_speaker') {
+          next = previewMergeSpeakers(
+            session.speakerMerges,
+            speakerId,
+            intoSpeakerId,
+          );
+        } else {
+          if (session.speakerMerges?.[speakerId] === undefined)
+            throw new Error('Those speakers can no longer be joined or split.');
+          next = { ...session.speakerMerges };
+          delete next[speakerId];
+        }
+        await publish({
+          speakerMerges: Object.keys(next).length > 0 ? next : undefined,
         });
         return;
       }

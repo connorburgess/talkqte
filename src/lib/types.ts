@@ -190,6 +190,9 @@ export interface Snapshot extends CueSnapshot {
   meetingTitle?: string;
   /** Session-only: custom names for diarized remote speakers (0-based ID -> name). */
   speakerNames?: Record<number, string>;
+  /** Session-only: speakers marked as the same person as another
+   * (0-based ID -> the ID it joins). Display only. */
+  speakerMerges?: Record<number, number>;
 }
 export type EndPromptState = 'ask' | 'saved' | 'kept';
 export type EndPromptAction =
@@ -238,6 +241,10 @@ export type Commands = {
   resolve_echo_line: { id: string; keep: boolean };
   /** Rename a diarized remote speaker across this session's transcript. */
   rename_speaker: { session: string; speakerId: number; name: string };
+  /** Mark a diarized speaker as the same person as another (display only). */
+  merge_speaker: { session: string; speakerId: number; intoSpeakerId: number };
+  /** Undo `merge_speaker`: the speaker's lines show their own label again. */
+  unmerge_speaker: { session: string; speakerId: number };
   respond_speaker_name: {
     session: string;
     candidateId: string;

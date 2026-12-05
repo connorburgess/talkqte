@@ -61,6 +61,8 @@ export interface KeptMeeting {
   endedAutomatically?: string;
   transcript: KeptLine[];
   speakerNames?: Record<number, string>;
+  /** Speakers marked as the same person as another (ID -> the ID it joins). */
+  speakerMerges?: Record<number, number>;
   notes: string;
   /** Focus lines set for the meeting; absent in older meetings. */
   focus?: string[];
@@ -232,6 +234,27 @@ export function renameKeptMeetingSpeaker(
     id,
     speakerId,
     name,
+  });
+}
+
+export function mergeKeptMeetingSpeaker(
+  id: string,
+  speakerId: number,
+  intoSpeakerId: number,
+) {
+  if (!desktop) return browserOnly();
+  return invoke<KeptMeeting>('merge_kept_meeting_speaker', {
+    id,
+    speakerId,
+    intoSpeakerId,
+  });
+}
+
+export function unmergeKeptMeetingSpeaker(id: string, speakerId: number) {
+  if (!desktop) return browserOnly();
+  return invoke<KeptMeeting>('unmerge_kept_meeting_speaker', {
+    id,
+    speakerId,
   });
 }
 

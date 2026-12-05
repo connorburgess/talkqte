@@ -584,6 +584,78 @@ pub(crate) async fn rename_kept_meeting_speaker(
     Ok(meeting)
 }
 
+/// Marks diarized speaker `speaker_id` as the same person as
+/// `into_speaker_id` in a kept meeting. Display only.
+#[tauri::command]
+pub(crate) async fn merge_kept_meeting_speaker(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    speaker_id: u32,
+    into_speaker_id: u32,
+) -> Result<Meeting, String> {
+    main_only(&window)?;
+    let target = id.clone();
+    let meeting = blocking(&app, move |store| {
+        store.merge_speaker(&target, speaker_id, into_speaker_id)
+    })
+    .await?
+    .map_err(message)?;
+    sync_kept_speaker_merges(&app, &meeting);
+    Ok(meeting)
+}
+
+/// Undoes `merge_kept_meeting_speaker` for `speaker_id`.
+#[tauri::command]
+pub(crate) async fn unmerge_kept_meeting_speaker(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    speaker_id: u32,
+) -> Result<Meeting, String> {
+    main_only(&window)?;
+    let target = id.clone();
+    let meeting = blocking(&app, move |store| {
+        store.unmerge_speaker(&target, speaker_id)
+    })
+    .await?
+    .map_err(message)?;
+    sync_kept_speaker_merges(&app, &meeting);
+    Ok(meeting)
+}
+
+/// Same order as `rename_kept_meeting_speaker`: Keeping first, released
+/// before Runtime.
+fn sync_kept_speaker_merges(app: &tauri::AppHandle, meeting: &Meeting) {
+    let linked_session = if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+        let linked = keeping
+            .kept
+            .as_mut()
+            .filter(|kept| kept.id == meeting.id)
+            .map(|kept| {
+                kept.content.speaker_merges = meeting.content.speaker_merges.clone();
+                kept.session
+            });
+        keeping.export = None;
+        linked
+    } else {
+        None
+    };
+    if let Some(session) = linked_session {
+        let state = app.state::<AppState>();
+        if let Ok(mut runtime) = state.0.lock() {
+            if sync_ended_speaker_merges(
+                &mut runtime.engine,
+                session,
+                meeting.content.speaker_merges.clone(),
+            ) {
+                runtime.export = None;
+                crate::publish(app, &mut runtime);
+            }
+        };
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn create_meeting_folder(
     window: tauri::WebviewWindow,
@@ -1506,6 +1578,20 @@ fn sync_ended_speaker(
         && engine.rename_speaker(speaker_id, name).is_ok()
 }
 
+/// Like `sync_ended_speaker`, for merges changed on the kept meeting.
+fn sync_ended_speaker_merges(
+    engine: &mut crate::engine::Engine,
+    session: u64,
+    merges: std::collections::BTreeMap<u32, u32>,
+) -> bool {
+    let linked =
+        engine.history_session() == session && engine.state.status == crate::engine::Status::Ended;
+    if linked {
+        engine.set_ended_speaker_merges(merges);
+    }
+    linked
+}
+
 /// The kept meeting of `session`, and whether it keeps the application's
 /// name: what Resume this meeting continues.
 pub(crate) fn kept_for_session(app: &tauri::AppHandle, session: u64) -> Option<(String, bool)> {
@@ -1608,6 +1694,66 @@ mod speaker_sync_tests {
             .keepable_meeting(false)
             .unwrap()
             .speaker_names
+            .is_empty());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn saved_speaker_merge_survives_reopening_and_undo_restores_the_split() {
+        let mut engine = ended_meeting();
+        let session = engine.history_session();
+        let folder = std::env::temp_dir().join(format!(
+            "talkqte-fictional-speaker-merge-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let store = Store::open(Some(folder.clone()), false);
+        let mut content = engine.keepable_meeting(false).unwrap();
+        let mut second = content.transcript[0].clone();
+        second.speaker_id = Some(2);
+        second.text = "The same fictional voice, numbered again.".into();
+        content.transcript.push(second);
+        let saved = store.keep("Fictional orchard review", content).unwrap();
+        assert!(store.merge_speaker(&saved.id, 2, 2).is_err());
+        assert!(store.merge_speaker(&saved.id, 2, 5).is_err());
+        let merged = store.merge_speaker(&saved.id, 2, 0).unwrap();
+        assert_eq!(
+            merged.content.speaker_merges,
+            std::collections::BTreeMap::from([(2, 0)])
+        );
+        assert!(sync_ended_speaker_merges(
+            &mut engine,
+            session,
+            merged.content.speaker_merges.clone()
+        ));
+        drop(store);
+
+        let reopened = Store::open(Some(folder.clone()), false);
+        let loaded = reopened.open_meeting(&saved.id).unwrap();
+        assert_eq!(loaded.content.speaker_merges, merged.content.speaker_merges);
+        // Lines keep their own speaker; only the shown label joins.
+        assert_eq!(loaded.content.transcript[1].speaker_id, Some(2));
+        assert!(loaded.content.speaker_names.is_empty());
+
+        let undone = reopened.unmerge_speaker(&saved.id, 2).unwrap();
+        assert!(undone.content.speaker_merges.is_empty());
+        assert!(reopened.unmerge_speaker(&saved.id, 2).is_err());
+        assert!(sync_ended_speaker_merges(
+            &mut engine,
+            session,
+            undone.content.speaker_merges.clone()
+        ));
+        assert!(engine.state.speaker_merges.is_empty());
+        drop(reopened);
+        let again = Store::open(Some(folder.clone()), false);
+        assert!(again
+            .open_meeting(&saved.id)
+            .unwrap()
+            .content
+            .speaker_merges
             .is_empty());
         std::fs::remove_dir_all(folder).unwrap();
     }

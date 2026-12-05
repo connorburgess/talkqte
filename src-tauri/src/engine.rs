@@ -1,6 +1,7 @@
 mod addressed;
 #[cfg(test)]
 mod addressed_tests;
+mod speaker_merges;
 mod speaker_names;
 use crate::context::ContextItem;
 use serde::{Deserialize, Serialize};
@@ -581,6 +582,11 @@ pub struct Snapshot {
     /// speakers (keyed by 0-based `speaker_id`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_names: BTreeMap<u32, String>,
+    /// Per-session speakers the person marked as the same person as another
+    /// (`speaker_id` -> the speaker it joins). Display only: segment labels,
+    /// cue requests and notes requests keep each speaker's own label.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub speaker_merges: BTreeMap<u32, u32>,
     /// Main-window invalidation only; proposal bodies never enter companion state.
     #[serde(default)]
     pub speaker_name_revision: u64,
@@ -1004,6 +1010,7 @@ impl Engine {
                 meeting_notes: crate::meeting_notes::Phase::None,
                 meeting_title: None,
                 speaker_names: BTreeMap::new(),
+                speaker_merges: BTreeMap::new(),
                 speaker_name_revision: 0,
             },
             script,
@@ -1489,6 +1496,7 @@ impl Engine {
         self.call_forming_at = None;
         self.unconfirmed.clear();
         self.state.speaker_names.clear();
+        self.state.speaker_merges.clear();
         self.speaker_suggestions = Default::default();
         self.state.cue = None;
         self.state.transcription = (self.state.live && crate::transcription::cloud::selected())
