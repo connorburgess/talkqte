@@ -866,6 +866,14 @@ svg {
      read as a paragraph rather than a ragged-left block. */
   text-align: left;
 }
+/* The start column's text shares one measure, so the summary, the recording
+   line and the details start on one left edge under the buttons instead of
+   each sitting flush right at its own width. */
+.session-start-group > .session-start-disclosure,
+.session-start-group > .session-details-disclosure {
+  width: 100%;
+  max-width: 21.25rem;
+}
 @media (max-width: 760px) {
   .session-start-group {
     align-items: flex-start;

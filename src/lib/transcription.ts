@@ -10,6 +10,8 @@ export interface CloudTranscription {
   /** Replacement streams opened after connection problems, and the speech
    * (ms) lost with the failed ones. */
   reconnects?: number;
+  /** Always sent by the app, 0 when a reconnect lost nothing; missing
+   * means the loss is unknown. */
   lostMs?: number;
   /** Minutes of the meeting left before the session's transcription cap,
    * once ten or fewer remain. */
@@ -52,24 +54,29 @@ const STOP_REASONS: Record<string, string> = {
   stalled: 'the connection stopped responding',
 };
 
-/** Said while a session continues after a reconnect. Lost speech is not
- * sent again, so the transcript has a gap there. */
+/** Said while a session continues after a reconnect. Held audio is sent
+ * to the replacement; only speech counted in `lostMs` leaves a gap. With
+ * audio also dropped, a zero says nothing here: the drop notice covers it. */
 export function transcriptionReconnectText(
   transcription: CloudTranscription | undefined,
 ): string | null {
   if (!transcription?.reconnects || transcription.stopped) return null;
-  const lostMs = transcription.lostMs ?? 0;
+  const lostMs = transcription.lostMs;
   const gap =
-    lostMs <= 0
-      ? 'The amount of speech not transcribed is unknown.'
-      : lostMs < 1000
-        ? 'Less than 1 s of speech was not transcribed.'
-        : `About ${Math.round(lostMs / 1000)} s of speech was not transcribed.`;
+    lostMs === undefined
+      ? ' The amount of speech not transcribed is unknown.'
+      : lostMs <= 0
+        ? transcription.droppedAudio
+          ? ''
+          : ' No speech was lost.'
+        : lostMs < 1000
+          ? ' Less than 1 s of speech was not transcribed.'
+          : ` About ${Math.round(lostMs / 1000)} s of speech was not transcribed.`;
   const times =
     transcription.reconnects === 1
       ? 'once'
       : `${transcription.reconnects} times`;
-  return `Transcription by ${transcription.provider} reconnected ${times} after a connection problem. ${gap}`;
+  return `Transcription by ${transcription.provider} reconnected ${times} after a connection problem.${gap}`;
 }
 
 /** Said while a session continues after audio was dropped. */

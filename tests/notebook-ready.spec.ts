@@ -41,9 +41,20 @@ for (const width of [320, 390, 1320]) {
     await expect(details).toContainText(
       'Stop the live session in the notebook or the menu bar',
     );
-    await expect(details).toContainText(
-      'Separately approved prior context can also be sent under its processing review.',
+    // With no notes selected as prior context there is nothing more to send.
+    await expect(details).not.toContainText(
+      'Separately approved prior context',
     );
+    // The start column's text starts on one left edge (one column, ragged
+    // right) in the wide layout, and flush left when narrow.
+    const edges = await Promise.all(
+      [
+        session.getByText('Start sends session audio', { exact: false }),
+        session.getByText('Audio recording off.', { exact: true }),
+        details,
+      ].map(async (item) => Math.round((await item.boundingBox())!.x)),
+    );
+    expect(new Set(edges).size).toBe(1);
     await page.keyboard.press('Enter');
     await expect(details).not.toHaveAttribute('open');
     await expect(disclosure).toBeFocused();
@@ -129,6 +140,26 @@ for (const width of [320, 390, 1320]) {
     ).toBeVisible();
   });
 }
+
+test('Processing details mention prior context only once notes are selected', async ({
+  page,
+}) => {
+  await standIn(page, '/?live-from-keys');
+  const session = page.getByRole('region', { name: 'Session', exact: true });
+  const details = session.locator('.session-details-disclosure');
+  await details.getByText('Processing details', { exact: true }).click();
+  await expect(details).not.toContainText('Separately approved prior context');
+  const panel = page.getByRole('region', { name: 'Prior context' });
+  await panel.locator('summary').click();
+  await panel.getByRole('button', { name: 'Add notes from files' }).click();
+  const chooser = page.getByRole('dialog', { name: /Choose notes/ });
+  await chooser.getByRole('checkbox').nth(0).check();
+  await chooser.getByRole('button', { name: /^Import/ }).click();
+  await expect(panel.locator('summary')).toContainText('1 note selected');
+  await expect(details).toContainText(
+    'Separately approved prior context can also be sent under its processing review.',
+  );
+});
 
 test('Transcript and Ask cross-link cleanly, highlight cited lines, and Settings groups stay accessible', async ({
   page,

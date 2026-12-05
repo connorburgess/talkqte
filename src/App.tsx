@@ -3796,10 +3796,15 @@ function Notebook() {
                                       ? ' Pause cues stops cue requests; transcription continues.'
                                       : ' Pause cues stops cue requests.')}
                                 </p>
-                                <p className="session-start-disclosure">
-                                  Separately approved prior context can also be
-                                  sent under its processing review.
-                                </p>
+                                {/* Only when notes are selected as prior
+                                  context; otherwise there is nothing more
+                                  that could be sent. */}
+                                {contextItems.length > 0 && (
+                                  <p className="session-start-disclosure">
+                                    Separately approved prior context can also
+                                    be sent under its processing review.
+                                  </p>
+                                )}
                                 {/* Before a session the line above already
                                   says this; after one it reports that
                                   session's recording instead. */}
