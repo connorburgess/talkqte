@@ -128,3 +128,5 @@ There is no support service for this prototype. Open an issue on the [GitHub rep
 - for microphone and live-session problems, the input device and whether headphones were in use.
 
 Do not include meeting content, transcripts, or recordings. The app writes no diagnostic file. **Settings → Diagnostics → Show diagnostics** shows the app version, your settings, whether each key is set and the fixed codes of what last went wrong, with nothing from a meeting; read it, choose **Copy diagnostics** and paste it into the issue.
+
+While the microphone is listening, choose **Show diagnostics** or **Refresh** to see the current microphone backend. VoiceProcessingIO and CPAL identify the stream delivering input. When macOS falls back to CPAL, the fallback stage identifies where opening VoiceProcessingIO ended. A dash means the field is unavailable or inapplicable. Each preview describes the microphone at refresh time. Assessing echo suppression requires a separate audio check.
