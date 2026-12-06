@@ -174,9 +174,9 @@ changed." After every change the main window also receives
 `provider-keys:changed` with the same payload.
 
 `cue_usage` (no arguments) returns the current session's
-`{ provider, model, requests, requestCap, spentMicroUsd, spendCapMicroUsd, customModel }`
+`{ provider, model, requests, requestCap, spentMicroUsd, customModel }`
 for the active cue connection (`requestCap` is `null` for own-key live
-sessions; `spentMicroUsd` and `spendCapMicroUsd` are `null` when
+sessions, and there is no fixed spend cap; `spentMicroUsd` is `null` when
 `customModel` is `true`), or `null` before a session has used it.
 
 ## Evidence
