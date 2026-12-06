@@ -1123,4 +1123,130 @@ mod tests {
             .as_ref()
             .is_none_or(|view| view.items.is_empty()));
     }
+
+    /// A fictional history folder of its own, removed afterwards.
+    struct History(std::path::PathBuf);
+    impl History {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "talkqte-list-history-{name}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            Self(path)
+        }
+        fn store(&self) -> crate::meeting_history::Store {
+            crate::meeting_history::Store::open(Some(self.0.clone()), false)
+        }
+        fn recovery_text(&self) -> String {
+            std::fs::read_to_string(self.0.join("recovery.json")).unwrap()
+        }
+    }
+    impl Drop for History {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn recovery_of(engine: &Engine) -> crate::meeting_history::Recovery {
+        crate::meeting_history::Recovery {
+            title: None,
+            kept_id: None,
+            content: engine.meeting_so_far(false).unwrap(),
+            recording: None,
+        }
+    }
+
+    #[test]
+    fn the_list_reaches_the_recovery_file_and_kept_meeting_and_goes_with_them() {
+        let history = History::new("on");
+        let store = history.store();
+        let mut h = Harness::new();
+        let line = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "I will book the fictional village hall.",
+        );
+        h.until(60_000);
+        h.sent();
+        h.answer(Ok(serde_json::json!({"ops": [action(
+            "Book the fictional village hall", &[&line], None, None
+        )]})
+        .to_string()));
+        // While the session runs, the recovery file holds the list so far.
+        store.write_recovery(&recovery_of(&h.engine)).unwrap();
+        assert!(history
+            .recovery_text()
+            .contains("Book the fictional village hall"));
+        h.say(LineOrigin::Application, Some(0), "Thanks, that is all.");
+        h.engine.begin_live_stop();
+        assert_eq!(h.sent()["closing"], true);
+        let session = h.engine.session();
+        assert!(h.engine.finish_live_stop(session));
+        h.answer(Ok(r#"{"ops":[]}"#.into()));
+        let kept = store
+            .keep(
+                "Fictional hall booking",
+                h.engine.keepable_meeting(false).unwrap(),
+            )
+            .unwrap();
+        store.clear_recovery();
+        assert!(store.read_recovery().is_none());
+        let meeting = store.open_meeting(&kept.id).unwrap();
+        assert_eq!(
+            meeting.content.live_list.as_ref().unwrap()[0].text,
+            "Book the fictional village hall"
+        );
+        // Never in the Markdown export.
+        assert!(!meeting.markdown().contains("Book the fictional"));
+        store.delete(&kept.id).unwrap();
+        assert!(!history.0.join(&kept.id).exists());
+    }
+
+    #[test]
+    fn with_the_list_off_nothing_of_it_is_sent_recovered_or_kept() {
+        let history = History::new("off");
+        let store = history.store();
+        // Turned off for the session before anything was said.
+        let mut h = Harness::new();
+        h.engine.set_live_list_off(true).unwrap();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "I will book the fictional village hall.",
+        );
+        h.until(70_000);
+        store.write_recovery(&recovery_of(&h.engine)).unwrap();
+        assert!(!history.recovery_text().contains("liveList"));
+        h.engine.begin_live_stop();
+        let session = h.engine.session();
+        assert!(h.engine.finish_live_stop(session));
+        assert!(h.inputs.try_recv().is_err());
+        let kept = h.engine.keepable_meeting(false).unwrap();
+        assert_eq!(kept.live_list, None);
+        assert!(!serde_json::to_string(&kept).unwrap().contains("liveList"));
+
+        // Off in Settings: the session has no list at all.
+        let mut engine = Engine::live();
+        engine.start().unwrap();
+        engine.advance(2_000);
+        engine
+            .ingest(
+                engine.session(),
+                Segment {
+                    end_ms: None,
+                    id: "plain".into(),
+                    at_ms: 1_000,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "I will book the fictional village hall.".into(),
+                },
+            )
+            .unwrap();
+        assert!(!engine.has_live_list());
+        store.write_recovery(&recovery_of(&engine)).unwrap();
+        assert!(!history.recovery_text().contains("liveList"));
+        engine.end();
+        assert_eq!(engine.keepable_meeting(false).unwrap().live_list, None);
+    }
 }
