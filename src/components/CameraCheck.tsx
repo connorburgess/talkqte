@@ -957,7 +957,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
           <p className="camera-check-banner-title">Camera access was denied</p>
           <p>
             {displayError ||
-              'Allow camera access for TalkQTE in System Settings → Privacy & Security → Camera, then press Try again.'}
+              (platform?.os === 'windows'
+                ? 'Allow camera access for desktop apps in Settings → Privacy & security → Camera, then press Try again.'
+                : 'Allow camera access for TalkQTE in System Settings → Privacy & Security → Camera, then press Try again.')}
           </p>
           {(!platform || platform.os === 'macos') && (
             <div className="camera-check-actions">

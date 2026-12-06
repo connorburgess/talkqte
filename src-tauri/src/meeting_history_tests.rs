@@ -2875,3 +2875,186 @@ fn a_kept_microphone_backend_round_trips_and_an_unknown_one_reads_as_absent() {
     let read: Content = serde_json::from_value(value).unwrap();
     assert_eq!(read.microphone, None);
 }
+
+/// A kept meeting with every field added since the last privacy evidence:
+/// the live list, speaker names and merges, and cue request counts.
+fn meeting_with_newest_fields() -> Content {
+    let mut kept = content(9_000, "I will order the fictional trellis wire.");
+    kept.sources = Sources::Application;
+    kept.transcript[0].speaker_id = Some(0);
+    kept.transcript.push(Line {
+        at_ms: 6_000,
+        end_ms: None,
+        label: None,
+        echo: false,
+        speaker_id: Some(2),
+        text: "Same fictional person, new diarization label.".into(),
+    });
+    kept.speaker_names = BTreeMap::from([(0, "Ilse".to_string())]);
+    kept.speaker_merges = BTreeMap::from([(2, 0)]);
+    kept.cue_outcomes = Some(crate::engine::CueOutcomes {
+        registered: true,
+        dispatched: 4,
+        quiet: 3,
+        shown: 1,
+        ..Default::default()
+    });
+    kept.live_list = Some(vec![ListItem {
+        section: crate::live_list::Section::Action,
+        text: "Order the fictional trellis wire".into(),
+        owner: Some("Ilse".into()),
+        due: Some("Friday".into()),
+        state: crate::live_list::ItemState::Open,
+        at_ms: 4_000,
+        sources_at_ms: vec![4_000],
+    }]);
+    kept
+}
+
+/// Every file under `root`, read as text where it is text.
+fn every_file_text(root: &Path) -> String {
+    let mut out = String::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push_str(&String::from_utf8_lossy(&fs::read(&path).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_live_list_merges_and_cue_counts_are_kept_go_with_delete_and_stay_out_of_the_export() {
+    let folder = Folder::new("newest-fields");
+    let store = folder.store();
+    let full = meeting_with_newest_fields();
+    let kept = store.keep("Fictional trellis sync", full.clone()).unwrap();
+    // PRIVACY.md: a kept meeting holds the live list as it stood, the
+    // speaker names and merges, and counts of cue requests (no content).
+    let file = fs::read_to_string(folder.root().join(&kept.id).join(MEETING)).unwrap();
+    for field in ["liveList", "speakerMerges", "speakerNames", "cueOutcomes"] {
+        assert!(file.contains(field), "the kept meeting lacks {field}");
+    }
+    // Local audio recording off: nothing of audio is written.
+    assert!(!folder.root().join(RECORDINGS).exists());
+    assert!(!folder.root().join(&kept.id).join(AUDIO).exists());
+
+    // The export is the same with or without the live list and cue counts,
+    // and with a recording attached: none of them reaches it. Merged
+    // speakers show under the one name.
+    let recording = fictional_recording(&store);
+    store.attach_audio(&kept.id, &recording, 0).unwrap();
+    let markdown = store.open_meeting(&kept.id).unwrap().markdown();
+    let mut bare = full.clone();
+    bare.live_list = None;
+    bare.cue_outcomes = None;
+    bare.cue_outcome_history = None;
+    let other = store.keep("Fictional trellis sync", bare).unwrap();
+    assert_eq!(markdown, store.open_meeting(&other.id).unwrap().markdown());
+    assert!(!markdown.contains("Order the fictional"));
+    assert!(markdown.contains("Ilse: Same fictional person, new diarization label."));
+    assert!(!markdown.contains("Speaker 3"));
+
+    // Delete meeting takes the list, merges, counts and both audio tracks'
+    // folder with it; the other meeting is untouched.
+    store.delete(&kept.id).unwrap();
+    assert!(!folder.root().join(&kept.id).exists());
+    assert!(store.audio_parts(&kept.id).is_empty());
+    let left = every_file_text(&folder.root());
+    assert!(!left.contains(&kept.id));
+    assert!(!left.contains("Order the fictional trellis wire"));
+    assert!(!left.contains("synthetic"));
+
+    // Delete all meetings takes the rest, a recovery file and a live
+    // recording folder included.
+    store
+        .write_recovery(&Recovery {
+            title: None,
+            kept_id: None,
+            content: meeting_with_newest_fields(),
+            recording: None,
+        })
+        .unwrap();
+    let live = fictional_recording(&store);
+    store.delete_all().unwrap();
+    assert!(!live.exists());
+    assert!(!folder.root().exists());
+}
+
+#[test]
+fn the_recovery_file_holds_the_kept_meeting_fields_title_and_recording_name_never_audio() {
+    let folder = Folder::new("recovery-fields");
+    let store = folder.store();
+    let recording = fictional_recording(&store);
+    let name = recording.file_name().unwrap().to_str().unwrap().to_string();
+    let recovery = Recovery {
+        title: Some("Fictional trellis sync".into()),
+        kept_id: Some("0123456789abcdef0123456789abcdef".into()),
+        content: meeting_with_newest_fields(),
+        recording: Some(RecoveredAudio {
+            folder: name.clone(),
+            offset_ms: 0,
+        }),
+    };
+    store.write_recovery(&recovery).unwrap();
+    let path = folder.root().join(RECOVERY);
+    let file: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    // PRIVACY.md: the session so far (the fields a kept meeting holds, the
+    // live list among them), its title, the kept meeting it continues and
+    // the recording folder's name; nothing else.
+    let keys = |value: &Value| -> std::collections::BTreeSet<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(
+        keys(&file),
+        ["version", "title", "keptId", "content", "recording"]
+            .map(String::from)
+            .into()
+    );
+    let stored = store
+        .keep("Fictional comparison", recovery.content.clone())
+        .unwrap();
+    let kept_file: Value =
+        serde_json::from_slice(&fs::read(folder.root().join(&stored.id).join(MEETING)).unwrap())
+            .unwrap();
+    let mut kept_fields = keys(&kept_file);
+    for meeting_only in ["id", "title", "revision", "version"] {
+        kept_fields.remove(meeting_only);
+    }
+    assert_eq!(keys(&file["content"]), kept_fields);
+    assert!(file["content"]["liveList"].is_array());
+    store.delete(&stored.id).unwrap();
+    assert_eq!(
+        file["recording"],
+        serde_json::json!({"folder": name, "offsetMs": 0})
+    );
+    // Never audio itself: the recording stays in its own folder.
+    assert!(!fs::read_to_string(&path).unwrap().contains("synthetic"));
+    // Removed once the meeting is kept (the app clears it after a keep).
+    let kept = store
+        .keep("Fictional trellis sync", recovery.content.clone())
+        .unwrap();
+    store.clear_recovery();
+    assert!(!path.exists());
+    assert!(store.read_recovery().is_none());
+    assert!(folder.root().join(&kept.id).exists());
+
+    // With the live list off and no recording, the file holds neither.
+    let mut plain = recovery.clone();
+    plain.content.live_list = None;
+    plain.recording = None;
+    store.clean_recordings(None);
+    store.write_recovery(&plain).unwrap();
+    let file: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(file["content"].get("liveList").is_none());
+    assert!(file.get("recording").is_none());
+    assert!(!folder.root().join(RECORDINGS).join(&name).exists());
+}
