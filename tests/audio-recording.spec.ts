@@ -30,6 +30,14 @@ test('the setting is off by default, says where audio is kept and whose responsi
 }) => {
   await openNative(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  // Live transcription says whether audio is written to disk, by the setting.
+  const transcription = page.locator('#live-transcription').locator('..');
+  const notKept =
+    'Audio is not written to disk unless local audio recording is on (off by default).';
+  const kept =
+    'Local audio recording is on, so each session’s audio is also kept on this Mac.';
+  await expect(transcription).toContainText(notKept);
+  await expect(transcription).not.toContainText('never written to disk');
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capture & prompts' })
@@ -44,6 +52,8 @@ test('the setting is off by default, says where audio is kept and whose responsi
   );
   await toggle.check();
   await expect(toggle).toBeChecked();
+  await expect(transcription).toContainText(kept);
+  await expect(transcription).not.toContainText(notKept);
   // No dialog and no acknowledgement: the choice is the person's, once.
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -55,6 +65,7 @@ test('the setting is off by default, says where audio is kept and whose responsi
   expect(axe.violations).toEqual([]);
   await toggle.uncheck();
   await expect(toggle).not.toBeChecked();
+  await expect(transcription).toContainText(notKept);
 });
 
 test('with recording on, Start says so quietly, and a live session shows it is recording', async ({
