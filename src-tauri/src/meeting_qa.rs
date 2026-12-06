@@ -454,11 +454,11 @@ fn shorten(text: &str) -> String {
     let cut: String = text.chars().take(MAX_ANSWER_CHARS - 1).collect();
     let boundary = cut
         .char_indices()
-        .filter(|&(i, c)| {
+        .rev()
+        .find(|&(i, c)| {
             c == '\n' || (matches!(c, '.' | '!' | '?') && cut[i + 1..].starts_with(' '))
         })
         .map(|(i, c)| i + c.len_utf8())
-        .last()
         .filter(|&end| cut[..end].chars().count() >= MAX_ANSWER_CHARS / 2);
     match boundary {
         Some(end) => cut[..end].trim_end().to_string(),
