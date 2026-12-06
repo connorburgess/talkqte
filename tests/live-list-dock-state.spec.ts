@@ -43,12 +43,13 @@ const list = (phase: LiveList['phase'], stopReason?: string): LiveList => ({
   phase,
   updatedAtMs: 130_000,
   ...(stopReason ? { stopReason } : {}),
-  sections: ['action', 'topic'],
+  // As shipped, the list keeps topics only.
+  sections: ['topic'],
   items: [
     {
       id: 'D1',
-      section: 'action',
-      text: 'Fictional: label the seed trays',
+      section: 'topic',
+      text: 'Fictional: seed tray labels',
       state: 'open',
       addedAtMs: 120_000,
       changedAtMs: 120_000,
@@ -140,7 +141,7 @@ for (const [phase, name, description, status, stopReason] of [
     const peek = page.getByRole('region', { name: 'Live list' });
     await expect(peek).toBeVisible();
     await expect(peek.locator('.companion-list-status')).toHaveText(status);
-    await expect(peek).toContainText('Fictional: label the seed trays');
+    await expect(peek).toContainText('Fictional: seed tray labels');
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     await expect(button).toHaveAccessibleName(name);
     expect(await violations(page)).toEqual([]);
