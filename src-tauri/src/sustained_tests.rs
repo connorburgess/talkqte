@@ -315,8 +315,8 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
         "{low_warned:?}"
     );
     // Requests: one at a time, at least two seconds apart, with no fixed
-    // per-session request cap; cues keep running past 400 requests within
-    // the spend estimate.
+    // per-session request or spend cap; cues keep running past 400 requests
+    // while the spend estimate keeps counting.
     assert_eq!(spent.request_cap, None);
     assert!(
         spent.requests > 400,
@@ -324,7 +324,7 @@ fn an_hour_with_both_sources_stays_bounded_and_counts_its_caps() {
         spent.requests
     );
     assert_eq!(*transport.0.lock().unwrap(), spent.requests);
-    assert!(spent.spent_micro_usd <= SPEND_CAP_MICRO_USD);
+    assert!(spent.spent_micro_usd > 0);
     assert_eq!(
         request_cap_ms, None,
         "own-key sessions have no fixed per-session request limit"

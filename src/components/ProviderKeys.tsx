@@ -270,13 +270,11 @@ export function ProviderKeys({
     if (
       usage.customModel ||
       usage.spentMicroUsd === null ||
-      usage.spentMicroUsd === undefined ||
-      usage.spendCapMicroUsd === null ||
-      usage.spendCapMicroUsd === undefined
+      usage.spentMicroUsd === undefined
     ) {
       return `This session: ${requestsLabel}. Estimated spend unavailable for custom model ${usage.model}.`;
     }
-    return `This session: ${requestsLabel}, about ${dollars(usage.spentMicroUsd)} of ${dollars(usage.spendCapMicroUsd)} (an estimate, not your bill), model ${usage.model}.`;
+    return `This session: ${requestsLabel}, about ${dollars(usage.spentMicroUsd)} (an estimate, not your bill), model ${usage.model}.`;
   };
 
   const applyPrefs = (next: ProviderPreferences) => {

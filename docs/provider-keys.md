@@ -22,8 +22,8 @@ password field with **Save key** and **Cancel**) when a key is saved, or the
 password field directly when not set, rejected, or unreadable, plus **Test key**
 and **Remove key**. Errors are the fixed messages below, announced as alerts.
 Below the key forms, the current session's cue requests and estimated spend are
-shown as `"This session: 12 cue requests, about $0.03 of $0.50 (an
-estimate, not your bill), model claude-haiku-5-5."` for built-in models, or
+shown as `"This session: 12 cue requests, about $0.03 (an estimate, not
+your bill), model claude-haiku-5-5."` (no fixed spend cap) for built-in models, or
 `"This session: 7 cue requests. Estimated spend unavailable for custom
 model …."` when a custom model ID is used, read when Settings opens. Below the
 usage line, Settings also holds **Transcription provider** (**Deepgram**,
@@ -174,9 +174,9 @@ changed." After every change the main window also receives
 `provider-keys:changed` with the same payload.
 
 `cue_usage` (no arguments) returns the current session's
-`{ provider, model, requests, requestCap, spentMicroUsd, spendCapMicroUsd, customModel }`
+`{ provider, model, requests, requestCap, spentMicroUsd, customModel }`
 for the active cue connection (`requestCap` is `null` for own-key live
-sessions; `spentMicroUsd` and `spendCapMicroUsd` are `null` when
+sessions, and there is no fixed spend cap; `spentMicroUsd` is `null` when
 `customModel` is `true`), or `null` before a session has used it.
 
 ## Evidence

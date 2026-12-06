@@ -61,8 +61,6 @@ export const issueText = {
     'Cues stopped: your Anthropic account has no credit left for API requests. Nothing more will be sent; add credit in the Anthropic Console, then turn the model connection on again.',
   keyUnavailable:
     'Cues stopped: your Anthropic key could not be read from the Keychain, or it was removed. Check it in Settings, then start a new session.',
-  spendLimit:
-    "Cues stopped: this session's estimated spend limit was reached. Nothing more will be sent in this session, and no other service will be used.",
   requestLimit:
     "Cues stopped: this session's request limit was reached. Nothing more will be sent in this session, and no other service will be used.",
 };
@@ -160,7 +158,6 @@ export function processingIssueWord(
   return issue === 'allowance' ||
     issue === 'rateLimit' ||
     issue === 'keyRateLimited' ||
-    issue === 'spendLimit' ||
     issue === 'requestLimit' ||
     issue === 'callLimit' ||
     issue === 'inputLimit'
@@ -471,7 +468,6 @@ export function ProcessingControl({
     !status?.failed &&
     snapshot?.issue !== 'callLimit' &&
     snapshot?.issue !== 'requestLimit' &&
-    snapshot?.issue !== 'spendLimit' &&
     snapshot?.issue !== 'devSettings' &&
     !!snapshot.processor &&
     (!snapshot.approved || canUpdateNotes);

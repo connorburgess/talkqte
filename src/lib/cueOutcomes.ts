@@ -33,6 +33,7 @@ const issues: Record<string, string> = {
   keyUnavailable: 'The processing credential was unavailable.',
   keyRateLimited: 'The provider limited requests.',
   billing: 'The provider reported a billing restriction.',
+  // Only in history saved before the fixed session spend cap was removed.
   spendLimit: 'The session estimated-spend limit was reached.',
   requestLimit: 'The session request limit was reached.',
 };
