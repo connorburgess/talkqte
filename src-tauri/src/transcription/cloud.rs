@@ -798,6 +798,16 @@ impl CloudFeed {
         self.poll_stream()
     }
 
+    /// The call's feed drained its device: `delivered` if the device had
+    /// delivered any audio since the last drain. Microphone audio held for
+    /// the call's goes out at once once the device has been silent for
+    /// [`crate::echo_cancel::link::QUIET`]. Other feeds ignore it.
+    pub fn drained(&mut self, delivered: bool) {
+        if let Some(Echo::Reference(writer)) = self.echo.as_ref() {
+            writer.drained(delivered, std::time::Instant::now());
+        }
+    }
+
     /// Waits `duration` before the caller's next drain. Microphone audio
     /// held for the call's goes out the moment the call's audio covering it
     /// is written; the call's feed returns early when the microphone is

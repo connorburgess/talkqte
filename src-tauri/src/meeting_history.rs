@@ -1514,6 +1514,11 @@ impl Store {
         }
     }
 
+    /// The `meetings` folder, if there is one for this launch.
+    pub fn folder(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
     pub fn availability(&self) -> Availability {
         self.availability
             .lock()

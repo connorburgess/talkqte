@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { SessionMode as Mode } from '../lib/types';
 import './session-mode.css';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 export function SessionMode({
   mode = 'meeting',
@@ -15,6 +16,7 @@ export function SessionMode({
   prepared?: boolean;
   onChange: (mode: Mode) => Promise<unknown>;
 }) {
+  const platform = usePlatform();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const select = useRef<HTMLSelectElement>(null);
@@ -66,7 +68,7 @@ export function SessionMode({
         {locked
           ? ' Stop the session to change its type.'
           : prepared
-            ? ' Kept for this meeting on this Mac.'
+            ? ` Kept for this meeting on ${thisDevice(platform)}.`
             : ' Session type stays selected until you quit.'}
       </p>
       {mode === 'interview' && !locked && (

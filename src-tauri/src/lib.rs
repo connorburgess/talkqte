@@ -44,6 +44,8 @@ pub mod claude_cli;
 mod companion;
 #[cfg(target_os = "macos")]
 mod companion_macos;
+#[cfg(windows)]
+mod companion_windows;
 pub mod context;
 mod context_import;
 pub mod context_refresh;

@@ -47,7 +47,11 @@ const DENIED_MESSAGE: &str = concat!(
     crate::platform::allow_in_privacy_settings!(camera),
     ", then try again."
 );
-const MISSING_MESSAGE: &str = "No camera was found on this Mac. Connect a camera and try again.";
+const MISSING_MESSAGE: &str = concat!(
+    "No camera was found on ",
+    crate::platform::this_device!(),
+    ". Connect a camera and try again."
+);
 const BUSY_HARDWARE_MESSAGE: &str =
     "The selected camera is currently busy or unavailable. Try another camera or try again.";
 const DISCONNECTED_MESSAGE: &str =

@@ -84,6 +84,24 @@ macro_rules! key_store {
 }
 pub(crate) use key_store;
 
+/// Where something is kept, mid-sentence ("on …", "… 's disk"): "this Mac"
+/// on macOS and "this computer" elsewhere. The same words the notebook uses
+/// (`thisDevice` in src/lib/platform.ts). Expands to a string literal like
+/// `key_store!`.
+#[cfg(target_os = "macos")]
+macro_rules! this_device {
+    () => {
+        "this Mac"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! this_device {
+    () => {
+        "this computer"
+    };
+}
+pub(crate) use this_device;
+
 /// The sentence telling the person where to allow the microphone or camera,
 /// without the closing ", then try again." Starts with a capital so a message
 /// can begin a sentence with it. macOS lists TalkQTE by name; Windows has one
@@ -116,6 +134,33 @@ macro_rules! allow_in_privacy_settings {
     };
 }
 pub(crate) use allow_in_privacy_settings;
+
+/// A data folder as the notebook shows it: under the home folder as
+/// `~/…` on macOS and Linux, under the roaming app data folder as
+/// `%APPDATA%\…` on Windows, and otherwise in full. `windows` is
+/// `cfg!(windows)` outside tests, so either form can be checked anywhere.
+pub fn shown_folder(
+    folder: &std::path::Path,
+    home: Option<&std::path::Path>,
+    app_data: Option<&std::path::Path>,
+    windows: bool,
+) -> String {
+    let (base, prefix, separator) = if windows {
+        (app_data, "%APPDATA%", "\\")
+    } else {
+        (home, "~", "/")
+    };
+    match base.and_then(|base| folder.strip_prefix(base).ok()) {
+        Some(rest) => std::iter::once(prefix.into())
+            .chain(
+                rest.components()
+                    .map(|part| part.as_os_str().to_string_lossy()),
+            )
+            .collect::<Vec<_>>()
+            .join(separator),
+        None => folder.display().to_string(),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -154,6 +199,7 @@ mod tests {
     #[test]
     fn platform_words_name_this_platforms_store_and_settings() {
         let words = [
+            this_device!(),
             key_store!(),
             allow_in_privacy_settings!(microphone),
             allow_in_privacy_settings!(camera),
@@ -162,6 +208,7 @@ mod tests {
         assert_eq!(
             words,
             [
+                "this Mac",
                 "your Mac's Keychain",
                 "Allow TalkQTE in System Settings → Privacy & Security → Microphone",
                 "Allow TalkQTE in System Settings → Privacy & Security → Camera",
@@ -171,6 +218,7 @@ mod tests {
         assert_eq!(
             words,
             [
+                "this computer",
                 "Windows Credential Manager",
                 "Allow microphone access for desktop apps in Settings → Privacy & security → Microphone",
                 "Allow camera access for desktop apps in Settings → Privacy & security → Camera",
@@ -180,6 +228,7 @@ mod tests {
         assert_eq!(
             words,
             [
+                "this computer",
                 "your desktop keyring",
                 "Allow microphone access for TalkQTE in your desktop's privacy settings",
                 "Allow camera access for TalkQTE in your desktop's privacy settings",
@@ -187,8 +236,57 @@ mod tests {
         );
         if !cfg!(target_os = "macos") {
             for text in words {
-                assert!(!text.contains("Keychain") && !text.contains("System Settings"));
+                assert!(
+                    !text.contains("Keychain")
+                        && !text.contains("System Settings")
+                        && !text.contains("Mac")
+                );
             }
         }
+    }
+
+    /// Settings shows the meetings folder as each platform writes it, not
+    /// the macOS path everywhere.
+    #[test]
+    fn shown_folder_abbreviates_the_home_or_app_data_folder() {
+        use std::path::Path;
+        let home = Path::new("/home/ada");
+        let data = Path::new("/roaming");
+        assert_eq!(
+            shown_folder(
+                Path::new("/home/ada/Library/Application Support/com.talkqte.desktop/meetings"),
+                Some(home),
+                Some(data),
+                false,
+            ),
+            "~/Library/Application Support/com.talkqte.desktop/meetings"
+        );
+        assert_eq!(
+            shown_folder(
+                Path::new("/home/ada/.local/share/com.talkqte.desktop/meetings"),
+                Some(home),
+                None,
+                false,
+            ),
+            "~/.local/share/com.talkqte.desktop/meetings"
+        );
+        assert_eq!(
+            shown_folder(
+                Path::new("/roaming/com.talkqte.desktop/meetings"),
+                Some(home),
+                Some(data),
+                true,
+            ),
+            "%APPDATA%\\com.talkqte.desktop\\meetings"
+        );
+        // Outside the expected base, the full path.
+        assert_eq!(
+            shown_folder(Path::new("/srv/meetings"), Some(home), Some(data), false),
+            "/srv/meetings"
+        );
+        assert_eq!(
+            shown_folder(Path::new("/srv/meetings"), Some(home), None, true),
+            "/srv/meetings"
+        );
     }
 }

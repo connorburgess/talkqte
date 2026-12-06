@@ -83,7 +83,8 @@ libc = "0.2"
 # CredWriteW, CredDeleteW), and for application and call audio the process
 # list, process times and the Windows build number. The same windows-sys
 # release Tauri, tokio and others already link on Windows; only API families
-# are added.
+# are added. Window management (ShowWindow) shows the companion without
+# activating it.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
@@ -91,6 +92,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 # WASAPI process loopback for application and call audio
 # (src/application_audio/windows_loopback/native.rs). windows-sys has no COM

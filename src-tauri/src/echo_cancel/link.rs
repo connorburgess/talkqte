@@ -7,6 +7,10 @@
 //! Neither side waits for its own next drain: a held microphone chunk goes
 //! out as soon as the call's audio covering it is written, and while the
 //! microphone waits for the call, the call side is asked to drain early.
+//! When the call side drains and its device has delivered nothing for a
+//! while (nobody on the call is talking and the tap sends nothing, or the
+//! tap stalls), no call audio is coming for what the microphone holds, so
+//! that goes out at once instead of after the full wait.
 
 use super::{Canceller, Stats, RATE};
 use std::{
@@ -19,12 +23,17 @@ use std::{
 const PER_MS: u64 = (RATE / 1_000) as u64;
 /// Reference kept: four seconds, more than the largest lag plus a wait.
 const KEEP: u64 = 4 * RATE as u64;
-/// The longest a microphone chunk waits for the call's audio. The call's
-/// silent chunks are never sent, so its audio may never come.
+/// The longest a microphone chunk waits for the call's audio, if the call
+/// side neither covers it nor reports its device silent (a stalled drain).
 pub const HOLD: Duration = Duration::from_millis(300);
 /// While the microphone waits for the call, the call side drains at most
 /// this often instead of at its usual pace.
 pub const CALL_RETRY: Duration = Duration::from_millis(20);
+/// How long the call's device must have delivered nothing before a drain
+/// that finds nothing counts as a silent call: a few device periods (512
+/// frames at 48 kHz is under 11 ms), so a drain between two periods of a
+/// talking call does not count.
+pub const QUIET: Duration = Duration::from_millis(50);
 
 /// The call's audio for one session, shared by both feeds.
 #[derive(Default)]
@@ -46,6 +55,27 @@ struct Ring {
     /// One past the last call sample the microphone is waiting for; no more
     /// than `covered` when it waits for nothing.
     wanted: u64,
+    /// When the call side last drained its device, and when a drain last
+    /// found audio the device had delivered.
+    checked: Option<Instant>,
+    heard: Option<Instant>,
+}
+
+impl Ring {
+    /// The last drain, if the call's device had delivered nothing for
+    /// [`QUIET`] by then: no call audio is coming for microphone audio held
+    /// before it. Only with one call feed, which is the one that reported.
+    fn quiet(&self) -> Option<Instant> {
+        let checked = self.checked.filter(|_| self.writers == 1)?;
+        self.heard
+            .is_none_or(|heard| checked.saturating_duration_since(heard) >= QUIET)
+            .then_some(checked)
+    }
+
+    /// Whether audio held since `since` need not wait for the call.
+    fn quiet_since(&self, since: Instant) -> bool {
+        self.quiet().is_some_and(|checked| checked >= since)
+    }
 }
 
 impl Reference {
@@ -101,6 +131,25 @@ impl Reference {
     fn attach(&self) {
         if let Ok(mut ring) = self.inner.lock() {
             ring.writers += 1;
+            ring.checked = None;
+            ring.heard = None;
+        }
+    }
+
+    /// The call side drained its device at `now`; `delivered`: it found
+    /// audio there (written or still being cut into a chunk).
+    fn drained(&self, delivered: bool, now: Instant) {
+        let Ok(mut ring) = self.inner.lock() else {
+            return;
+        };
+        ring.checked = Some(now);
+        if delivered {
+            ring.heard = Some(now);
+        }
+        let quiet = ring.quiet().is_some();
+        drop(ring);
+        if quiet {
+            self.changed.notify_all();
         }
     }
 
@@ -115,8 +164,11 @@ impl Reference {
         self.inner.lock().is_ok_and(|ring| ring.writers > 0)
     }
 
-    fn covered(&self) -> u64 {
-        self.inner.lock().map_or(0, |ring| ring.covered)
+    /// How far the call is known, and the drain by which it was known silent.
+    fn known(&self) -> (u64, Option<Instant>) {
+        self.inner
+            .lock()
+            .map_or((0, None), |ring| (ring.covered, ring.quiet()))
     }
 
     /// The microphone waits for the call up to sample `end` (0: for nothing).
@@ -133,8 +185,9 @@ impl Reference {
     }
 
     /// Blocks until the call covers sample `end`, no call feed is attached,
-    /// or `until`, whichever is first. May return early.
-    fn wait_for(&self, end: u64, until: Instant) {
+    /// the call side finds it has nothing for audio held since `since`, or
+    /// `until`, whichever is first. May return early.
+    fn wait_for(&self, end: u64, since: Instant, until: Instant) {
         let Ok(ring) = self.inner.lock() else {
             std::thread::sleep(until.saturating_duration_since(Instant::now()));
             return;
@@ -142,7 +195,7 @@ impl Reference {
         let _ = self.changed.wait_timeout_while(
             ring,
             until.saturating_duration_since(Instant::now()),
-            |ring| ring.writers > 0 && ring.covered < end,
+            |ring| ring.writers > 0 && ring.covered < end && !ring.quiet_since(since),
         );
     }
 
@@ -175,6 +228,14 @@ impl Writer {
 
     pub fn write(&self, start_ms: u64, samples: &[f32]) {
         self.0.write(start_ms, samples);
+    }
+
+    /// Reports one drain of the call's device at `now`, after writing what
+    /// it gave: `delivered` if the device had delivered any audio since the
+    /// last drain. Microphone audio held before a drain that finds the
+    /// device silent for [`QUIET`] goes out without waiting for the call.
+    pub fn drained(&self, delivered: bool, now: Instant) {
+        self.0.drained(delivered, now);
     }
 
     /// Blocks until `until`, or returns early so the call side drains now:
@@ -272,14 +333,16 @@ impl Microphone {
         self.release(now, false)
     }
 
-    /// Releases chunks the reference now covers, or that waited long enough.
+    /// Releases chunks the reference now covers, held before the call side
+    /// found it silent, or that waited long enough.
     pub fn poll(&mut self, now: Instant) -> Vec<Ready> {
         self.release(now, false)
     }
 
     /// Blocks until held audio is ready or `until`, and returns what is
     /// ready: a held chunk is released as soon as the call's audio covering
-    /// it is written, or when it has waited [`HOLD`], not at the next poll.
+    /// it is written or the call side finds it has none, or when it has
+    /// waited [`HOLD`], not at the next poll.
     /// Empty only once `until` has passed.
     pub fn wait(&mut self, until: Instant) -> Vec<Ready> {
         loop {
@@ -291,7 +354,8 @@ impl Microphone {
             match self.held.front() {
                 Some(front) => {
                     let end = front.start + front.samples.len() as u64;
-                    self.reference.wait_for(end, until.min(front.since + HOLD));
+                    self.reference
+                        .wait_for(end, front.since, until.min(front.since + HOLD));
                 }
                 None => {
                     std::thread::sleep(until - now);
@@ -311,11 +375,14 @@ impl Microphone {
     fn release(&mut self, now: Instant, all: bool) -> Vec<Ready> {
         let mut ready = Vec::new();
         let attached = self.reference.attached();
-        let covered = self.reference.covered();
+        let (covered, quiet) = self.reference.known();
         while let Some(front) = self.held.front() {
             let end = front.start + front.samples.len() as u64;
             let waited = now.saturating_duration_since(front.since) >= HOLD;
-            if !(all || !attached || covered >= end || waited) {
+            // Nothing is coming from the call for it: cancelled against
+            // zeros where the call wrote nothing, as at the end of the wait.
+            let silent = quiet.is_some_and(|checked| checked >= front.since);
+            if !(all || !attached || covered >= end || silent || waited) {
                 break;
             }
             let chunk = self.held.pop_front().expect("front exists");

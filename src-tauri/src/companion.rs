@@ -503,7 +503,7 @@ pub fn refresh(app: &tauri::AppHandle) {
         let result = if let Some(frame) = layout {
             set_frame(&window, frame, scale).and_then(|_| show_window(&window))
         } else {
-            window.hide()
+            hide_window(&window)
         };
         if result.is_ok() {
             placement.applied = Some((mode, layout));
@@ -749,9 +749,26 @@ fn show_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     crate::companion_macos::show(window).or_else(|()| window.show())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows activates a window that tao shows, so the companion is shown and
+/// hidden without tao there; see `companion_windows`.
+#[cfg(windows)]
+fn show_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    crate::companion_windows::show(window)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn show_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.show()
+}
+
+#[cfg(windows)]
+fn hide_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    crate::companion_windows::hide(window)
+}
+
+#[cfg(not(windows))]
+fn hide_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.hide()
 }
 
 #[cfg(target_os = "macos")]

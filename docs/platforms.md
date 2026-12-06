@@ -33,12 +33,13 @@ As of this branch. "CI" is the hosted-runner evidence above; "VM" is the owner's
 | Install, launch, window | CI: installs, launches, uninstalls | CI: launches under Xvfb on 24.04 and, installed, on 26.04; the ARM64 AppImage of `2fdd123` opened its window in the VM's Wayland session ([7 December](#ci-appimage-in-the-signed-in-session-7-december-2026)) | — |
 | Notebook, onboarding, settings, export | Built; in the Arm64 VM the installed CI build of `a96fd11` opened onboarding, the notebook and Settings for a signed-in user ([6 December](#signed-in-launch-in-the-vm-6-december-2026)); the fictional demo ran on an older commit and is no longer in the app. Onboarding and the session start name Windows and say what this build does not do (browser tests against a Windows stand-in) | The same for Linux; in the Arm64 VM the CI AppImage of `2fdd123` showed onboarding, the notebook and Settings under Wayland, read through AT-SPI with the screen locked ([7 December](#ci-appimage-in-the-signed-in-session-7-december-2026)) | `src-tauri/src/platform.rs` reports the platform; `src/lib/platform.ts` words it |
 | Provider keys | Credential Manager; CI round-trips a fictional key in the runner's real store | Desktop keyring through the Secret Service; CI round-trips a fictional key in a throwaway GNOME Keyring; with no keyring service, keys cannot be saved and Settings says so | `src-tauri/src/provider_keys.rs` (Keychain); `provider_keys/windows.rs`, `provider_keys/secret_service.rs` |
-| Microphone check and microphone-only live session | Built on cpal's WASAPI host (shared mode, default input). No access prompt; if Windows' microphone privacy switch for desktop apps is off, the start reports a device error naming it. **Not run on a device**: hosted runners have no microphone | Built on cpal's ALSA host (default input, which desktop Ubuntu routes to PipeWire or PulseAudio). In the Arm64 VM the microphone check opened the default input through PipeWire and released it on Stop; no live session, and no physical device | `src-tauri/src/microphone/native.rs` (AVFoundation permission is macOS only) |
+| Microphone check and microphone-only live session | Built on cpal's WASAPI host (shared mode, default input). No access prompt. In the Arm64 VM, with "Let desktop apps access your microphone" turned off on the Settings page, the check stopped with an error naming that setting ([recheck, 7 December](#focus-recheck-after-705-7-december-2026)); writing only the switch's registry value earlier had not stopped it. **Not run with real audio** | Built on cpal's ALSA host (default input, which desktop Ubuntu routes to PipeWire or PulseAudio). In the Arm64 VM the microphone check opened the default input through PipeWire and released it on Stop; no live session, and no physical device | `src-tauri/src/microphone/native.rs` (AVFoundation permission is macOS only) |
 | Another application's audio | Built on WASAPI process loopback (Windows 10 version 2004, build 19041, and later); see [Windows application and call audio](#windows-application-and-call-audio). A live session hears the microphone and, as a second stream, every app except TalkQTE, as on macOS; one chosen application goes through the application-audio host. Compiled and clippy-checked by the CI Windows job and its logic tested with fakes on macOS. **Not run on a device**: nothing has run on Windows, in the VM or elsewhere | Not built; the notebook says so | `src-tauri/src/application_audio*`, `native_source.rs` (ScreenCaptureKit), `system_audio_tap.rs` (Core Audio tap); Windows: `application_audio/windows_loopback*` |
-| Companion window | Always on top and not focusable through Tauri; placement in steps; focus over full-screen apps unverified | The same; GNOME Wayland neither lets an app keep a window on top nor report its position. In the Arm64 VM it appeared during the microphone check and closed after; its place on screen was not seen | `src-tauri/src/companion_macos.rs` |
+| Companion window | Always on top and not focusable through Tauri; placement in steps. In the Arm64 VM ([7 December](#companion-keyboard-and-scaling-in-the-vm-7-december-2026)) it stayed above maximized and full-screen Edge and inside the work area at 200%, 150% and 100%, and, since [#705](https://github.com/connorburgess/talkqte/pull/705), appears without taking the foreground ([recheck](#focus-recheck-after-705-7-december-2026)); before #705 it took the foreground each time it appeared. Screen sharing and real meeting apps unverified | The same; GNOME Wayland neither lets an app keep a window on top nor report its position. In the Arm64 VM it appeared during the microphone check and closed after; its place on screen was not seen | `src-tauri/src/companion_macos.rs` |
 | Call-starting offer | Not built; Settings says it is not available on Windows yet | The same for Linux | `src-tauri/src/call_prompt.rs` (Core Audio, NSWorkspace) |
 | Menu bar item and Open at login | Not built; Settings says it is not available on Windows yet, and closing the notebook quits | The same for Linux | `src-tauri/src/menu_bar.rs`, `login_item.rs` (status item, SMAppService) |
 | Saved settings file | Built: the same file in Tauri's app data folder (`%APPDATA%\com.talkqte.desktop`, the roaming profile folder, so a domain profile may copy it to other PCs), relying on the profile's permissions; not run on a device | Built: `~/.local/share/com.talkqte.desktop`, mode 0600; not run on a device | `src-tauri/src/settings.rs` is cross-platform |
+| Kept meetings folder | Built: `meetings` in the same app data folder (`%APPDATA%\com.talkqte.desktop\meetings`), relying on the profile's permissions; Settings → Meetings shows that folder and names no backup tool (browser tests against a Windows stand-in); not run on a device | Built: `~/.local/share/com.talkqte.desktop/meetings`, folders 0700 and files 0600; Settings shows it the same way; not run on a device | `src-tauri/src/meeting_history.rs` is cross-platform; `platform::shown_folder` words the path |
 
 ### Designs for what is not built yet
 
@@ -176,6 +177,80 @@ Found: Settings shows the **Permissions** panel on Windows with macOS-only wordi
 The fictional demo named in the [11 November](#current-build-and-installer-packaging-11-november-2026) next-acceptance list is no longer in the app, so it was not run. Screenshots were taken through the guest and kept out of the repository. App data written by the run was deleted; an earlier development build's WebView2 cache in the user's profile was moved aside for a clean first run and put back. The scratch folder was removed, no TalkQTE process or scheduled task was left, and the VM was left running and signed in.
 
 **UI/UX checkpoint:** install, launch, first-run onboarding, the notebook, Settings, close and uninstall work for a signed-in user on Windows 11 Arm in Parallels. Not validated: the companion window (its placement, stacking and focus), keyboard-only use and screen readers, any live session or cue, audio capture, provider keys, real meetings, display-scaling changes, signing and updates, x64 and physical PCs. Those belong to D2–D4.
+
+### Companion, keyboard and scaling in the VM, 7 December 2026
+
+This was a first pass at D2 in the same Arm64 VM, done the same way as the [6 December launch](#signed-in-launch-in-the-vm-6-december-2026):
+
+- The CI installer was installed for the signed-in user and launched in their session.
+- Steps ran through short-lived scheduled tasks as that user, and were observed with UI Automation and Win32 window queries (`GetForegroundWindow`, z-order, `WindowFromPoint`, `GetDpiForWindow`).
+- Keys were sent with `SendKeys`. Nothing was clicked by hand.
+
+The build was main at `39a4bcf`, from the [Windows and Ubuntu builds run 47686514896](https://github.com/connorburgess/talkqte/actions/runs/47686514896) (its Windows Arm64 job passed):
+
+- Installer: 5,221,600 bytes, SHA-256 `70e7c1ec…dc10a43f`, matching the artifact.
+- `talkqte.exe`: 21,303,808 bytes.
+
+The VM configuration is unchanged from 6 December. The display is 3156 × 1980 physical pixels at 200% scaling; Windows recommends 250%.
+
+A live session needs provider keys, so none could run. To make the companion appear, the **microphone check** in Settings → Capture & prompts was used instead. It shows the companion's compact "Mic only" bar, not a cue.
+
+| Check | Result |
+| --- | --- |
+| Onboarding by keyboard | Tab goes to the step heading, **Skip setup**, **Next: Your keys**, then the sidebar. Escape opens "Skip setup for now?" with focus on **Keep setting up**. Tab and Shift+Tab stay inside the dialog. Enter on **Skip setup** goes to the notebook with focus on "No session yet". |
+| Notebook by keyboard | With no keys, Tab cycles through 11 stops and wraps without a trap. The main area comes first (**Configure keys**, the Notes tab, the notes field, the Notes/Transcript divider, **This meeting**, **Prior context**), then the sidebar (TalkQTE, Notebook, Meetings, Settings, the sidebar divider). |
+| Settings by keyboard | Enter on **Settings** opens it, and focus stays on that sidebar button. Tab then reaches the six section links, every control on Providers & keys, and the sidebar. Enter on a section link opens that section. Escape does nothing in Settings, as expected with no dialog open. |
+| Companion window | It exists from launch as a hidden window with `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`. Starting the check showed it in about 0.3 s at the bottom right: 666 × 167 px at (2476, 1692), inside the 3156 × 1884 work area, 14 px from the right edge and 25 px above the taskbar. It showed "Mic only", **Stop microphone** and **Hide companion**. Stopping the check hid it. |
+| Focus | **The companion took the foreground every time it appeared.** This happened with the notebook in front (check started by keyboard), with a maximized Edge window in front, with Edge in F11 full-screen (check started through UI Automation), and at 150%. Keyboard focus left the window in front. Cause: tao shows an existing window with `SW_SHOW`, which activates it despite `WS_EX_NOACTIVATE`. The fix, showing it with `SW_SHOWNOACTIVATE`, is in review as [#705](https://github.com/connorburgess/talkqte/pull/705). With Edge in front, the notebook also rose above Edge. That may come from UI Automation invoking the notebook's button rather than from the companion. |
+| Staying on top | Edge was then brought back to the front, maximized and in F11 full-screen. The companion stayed above it: it is first in the z-order, and a hit test at its centre returns it. |
+| Scaling without signing out | The scale was changed for the user while the companion was showing, then set back to 200%. At 150% it rescaled to 502 × 127 px at (2646, 1764), inside the 3156 × 1908 work area. It took the same frame when shown again at 150%. At 100% it was 336 × 85 px at (2816, 1836), inside a 3156 × 1932 work area. The notebook followed each change. |
+| Microphone privacy switch | The per-user value for "Let desktop apps access your microphone" was set to off in the registry, not through the Settings page. The check then started and showed **On · Quiet input**, not the device error the code expects, and Windows logged no microphone use by TalkQTE. The value was put back afterwards. |
+
+The VM's microphone input is the host's, passed through by Parallels. For the later companion runs, that endpoint was disabled through Plug and Play. Windows reported the disable as pending (status `Error`), and the check still ran with Windows' microphone-in-use icon showing. So for about three minutes in total the check may have had the host microphone open. It only meters: nothing was recorded, transcribed or sent, and it read "Quiet input" throughout. The endpoint was re-enabled afterwards and reads OK.
+
+Notes on method:
+
+- Parallels' "Activate Windows now" prompt (the VM is not activated) appeared once over the app and took the keys meant for it. It was closed through UI Automation and that step was repeated.
+- While the display was at 100%, new PowerShell processes in the user's session hung before running anything. The scale was set back with a small compiled program, after which PowerShell started normally. This affected the test harness, not TalkQTE.
+- Edge ran with a scratch profile that was deleted afterwards.
+
+Clean-up:
+
+- Closing the notebook ended the app within 1 s, with no TalkQTE WebView2 process left.
+- The silent uninstall exited 0 and removed the install folder and uninstall entry.
+- The test's app data and settings file were deleted, and the earlier development build's cache was put back. No TalkQTE credential exists.
+- The privacy value, the microphone endpoint and the 200% scale were restored.
+- The scratch folder and scheduled tasks were removed. The VM was left running and signed in.
+
+**UI/UX checkpoint:** on Windows 11 Arm in Parallels, onboarding, the notebook and Settings can be used by keyboard alone, and the companion stays on top of maximized and full-screen windows and inside the work area across scaling changes. It must not take focus, and in this build it does. That is fixed in #705, which needs the same check on its build.
+
+Still needs a person or a real PC:
+
+- Screen sharing.
+- A real meeting app (Teams, Meet in a browser) in full-screen.
+- A real cue, which uses a larger frame than the compact bar.
+- Reaching the companion's own buttons by keyboard. It is not focusable, so Tab never gets there.
+- Screen readers.
+- Multiple displays.
+- Real audio devices.
+- x64 and physical PCs.
+
+### Focus recheck after #705, 7 December 2026
+
+The same checks were repeated with the CI Arm64 installer for main at `57a36b8`, which contains [#705](https://github.com/connorburgess/talkqte/pull/705), from the [Windows and Ubuntu builds run 47703375837](https://github.com/connorburgess/talkqte/actions/runs/47703375837) (all four jobs passed). The installer was 5,238,105 bytes, SHA-256 `bf769801…3f54947f`, matching the artifact.
+
+First, "Let desktop apps access your microphone" was turned off on the Settings page, through UI Automation, so the microphone check could not open the input. The page wrote the same per-user value (`ConsentStore\microphone\NonPackaged` = `Deny`) that was set directly in the first pass. A host-side screenshot during the check showed no microphone-in-use icon.
+
+| Check | Result |
+| --- | --- |
+| Privacy switch off | The check stopped with "Microphone monitoring stopped. Check your input device, and that Settings › Privacy & security › Microphone lets desktop apps use it, then try again." The companion bar read "Mic only · Unavailable". This differs from the first pass, where the same registry value was written without the Settings page and the check ran. |
+| Notebook in front | Focus was on **Start microphone** and Enter started the check. The companion appeared in about 0.4 s, and the foreground stayed on the notebook. Keyboard focus stayed in the notebook, moving from the button to the page after the error. |
+| Maximized Edge in front | The check was started through UI Automation, and the companion appeared in about 0.3 s. The foreground went to the notebook, never to the companion. A control showed the cause: with Edge in front, invoking a notebook link that does not show the companion also brought the notebook to the front. So in the first pass, the notebook rising above Edge came from the test's UI Automation invoke, not from the companion. |
+| Full-screen Edge in front | The same: the foreground went to the notebook through the invoke, and never to the companion. With Edge back in front, the companion stayed first in the z-order and on top at its centre. |
+
+UI Automation into the notebook timed out once while full-screen Edge covered it. A leftover window menu, opened by the harness's Alt key, also swallowed keys. Restarting the app cleared both, and the checks above ran on the fresh instance. Clean-up was as in the first pass: the switch was turned back on through the Settings page, Edge's scratch profile was closed, TalkQTE was uninstalled and its data removed, earlier data was put back, and the scratch folder and tasks were deleted.
+
+**UI/UX checkpoint:** since #705, the companion no longer takes the foreground on Windows. Still open: a cue arriving while another app has been in front for a while with no UI Automation involved (here the check had to be started from the notebook), screen sharing, real meeting apps, keyboard access to the companion's own buttons, screen readers, multiple displays, real devices, x64 and physical PCs.
 
 ## Ubuntu exploration
 

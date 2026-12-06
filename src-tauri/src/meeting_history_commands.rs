@@ -100,6 +100,10 @@ pub(crate) struct Status {
     cue_outcome_history_issue: Option<crate::cue_outcome_history::Issue>,
     after_session_keep: AfterSessionKeep,
     auto_prior_context: bool,
+    /// Where kept meetings are written, as Settings shows it
+    /// (`platform::shown_folder`); absent when nothing is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
     /// The current session's number, so a choice in the notebook (Not this
     /// one) applies to that session only.
     session: u64,
@@ -250,11 +254,21 @@ pub(crate) fn meeting_history_status(
         lines: recovery.content.transcript.len(),
         continues_kept: recovery.kept_id.is_some(),
     });
+    let folder = store.folder().map(|folder| {
+        let path = app.path();
+        crate::platform::shown_folder(
+            folder,
+            path.home_dir().ok().as_deref(),
+            path.data_dir().ok().as_deref(),
+            cfg!(windows),
+        )
+    });
     Ok(Status {
         availability: store.availability(),
         cue_outcome_history_issue: store.cue_outcome_history_issue(),
         after_session_keep,
         auto_prior_context,
+        folder,
         session,
         kept,
         recovery,
@@ -493,7 +507,11 @@ pub(crate) async fn kept_meeting_audio(
         (size <= MAX_TRACK_BYTES).then(|| std::fs::read(path).ok())?
     })
     .await?
-    .ok_or("This meeting's audio is not on this Mac.")?;
+    .ok_or(concat!(
+        "This meeting's audio is not on ",
+        crate::platform::this_device!(),
+        "."
+    ))?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -1799,6 +1817,7 @@ mod cue_history_status_tests {
             cue_outcome_history_issue: None,
             after_session_keep: AfterSessionKeep::Auto,
             auto_prior_context: true,
+            folder: None,
             session: 7,
             kept: None,
             recovery: None,
@@ -1810,5 +1829,11 @@ mod cue_history_status_tests {
         assert_eq!(unavailable["cueOutcomeHistoryIssue"], "conflict");
         status.cue_outcome_history_issue = None;
         assert_eq!(serde_json::to_value(&status).unwrap(), clean);
+        assert!(clean.get("folder").is_none());
+        status.folder = Some("~/.local/share/com.talkqte.desktop/meetings".into());
+        assert_eq!(
+            serde_json::to_value(&status).unwrap()["folder"],
+            "~/.local/share/com.talkqte.desktop/meetings"
+        );
     }
 }
