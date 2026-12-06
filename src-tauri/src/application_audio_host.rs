@@ -755,23 +755,41 @@ impl Host {
     }
 
     fn view(&self, state: &mut State, now: Instant) -> View {
+        // What the worker reports is read before its outcome is taken. The
+        // worker records an outcome before it lets go of the start, which
+        // cancels the control, and it does so without the host lock. Read
+        // after settling, a refusal that arrived in between showed a start
+        // that never ran as Stopping. Read first, a cancellation seen here
+        // means the outcome is already there for settle to take.
+        let reported = state.active.as_ref().map(|active| {
+            (
+                active.monitor.abandoned(),
+                active.monitor.status().map(|status| status.stage),
+                active.control.is_cancelled(),
+            )
+        });
         self.settle(state);
-        let (phase, stalled, can_retry) = match &mut state.active {
-            None if state.listing.is_some() => (Phase::Listing, false, false),
-            None if state.review.is_some() => (Phase::Reviewing, false, false),
-            None => (Phase::Off, false, false),
-            Some(active) => {
+        let (phase, stalled, can_retry) = match (&mut state.active, reported) {
+            (None, _) if state.listing.is_some() => (Phase::Listing, false, false),
+            (None, _) if state.review.is_some() => (Phase::Reviewing, false, false),
+            (None, _) => (Phase::Off, false, false),
+            (Some(active), reported) => {
+                // Settling only ever clears the active operation, so this is
+                // the one read above; the fallback is never taken.
+                let (abandoned, stage, cancelled) = reported.unwrap_or_else(|| {
+                    (
+                        active.monitor.abandoned(),
+                        active.monitor.status().map(|status| status.stage),
+                        active.control.is_cancelled(),
+                    )
+                });
                 // Only an unwound worker. An outcome that arrived since the
                 // check above is taken on the next read.
                 let unwound = matches!(
                     *active.ended.lock().unwrap_or_else(|e| e.into_inner()),
                     Some(Ended::Unwound)
                 );
-                let phase = active_phase(
-                    unwound || active.monitor.abandoned(),
-                    active.monitor.status().map(|status| status.stage),
-                    active.control.is_cancelled(),
-                );
+                let phase = active_phase(unwound || abandoned, stage, cancelled);
                 if phase == Phase::Stopping {
                     active.stopping_since.get_or_insert(now);
                 } else {

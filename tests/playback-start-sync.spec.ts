@@ -133,6 +133,12 @@ async function openPlayer(page: Page) {
     .getByRole('button', { name: /^Fictional playback timing/ })
     .focus();
   await page.keyboard.press('Enter');
+  // Opening a meeting moves focus to Back on the next animation frame. Until
+  // that lands, a test that focuses Play and presses Enter can have the
+  // Enter go to Back instead (CI WebKit returned to the list this way).
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings', exact: true }),
+  ).toBeFocused();
   return page.getByRole('region', { name: 'Audio', exact: true });
 }
 const tone = readFileSync('tests/fixtures/audio/fictional-tone.aac');

@@ -107,6 +107,11 @@ async function open(
     await nav.click();
     await item.click();
   }
+  // Opening a meeting moves focus to Back on the next animation frame; a
+  // keyboard step taken before then can have its Enter land on Back.
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings', exact: true }),
+  ).toBeFocused();
 }
 
 const audioCalls = (page: Page) =>
@@ -824,6 +829,10 @@ test('a real stall in both tracks re-seeks the follower exactly once', async ({
 // started together they stay within 20 ms with no follower seek. This is the
 // element clock only, not audible output; WebKit is left to the Controlled
 // Audio cases above because CI's WebKitGTK may treat a rate change as a seek.
+// Both play() calls run in one task, but each element's audio sink starts on
+// its own, so on a loaded runner the clocks can begin tens of ms apart (CI
+// saw 30 ms growing to 80 ms in the first 300 ms). The follower's nudge
+// closes that without a seek; the 20 ms bound is for play after it settles.
 test('real media elements play both tracks within 20 ms of each other without re-seeking', async ({
   page,
   browserName,
@@ -881,6 +890,26 @@ test('real media elements play both tracks within 20 ms of each other without re
     });
   await expect.poll(sample).not.toBeNull();
   const first = (await sample())!;
+  // Start-up: no seek and the rate stays inside the nudge band until the
+  // pair has settled (gap within 20 ms and the follower back at rate 1). At
+  // the 5% maximum nudge an 80 ms start-up gap closes in under two seconds.
+  const startup = { seeks: new Set<number>(), lowest: 1, highest: 1 };
+  await expect
+    .poll(
+      async () => {
+        const now = await sample();
+        if (!now) return 'not playing';
+        startup.seeks.add(now.seeks);
+        startup.lowest = Math.min(startup.lowest, now.rate);
+        startup.highest = Math.max(startup.highest, now.rate);
+        return now.gap <= 0.02 && now.rate === 1 ? 'settled' : 'settling';
+      },
+      { intervals: [50], timeout: 3_000 },
+    )
+    .toBe('settled');
+  expect([...startup.seeks]).toEqual([first.seeks]);
+  expect(startup.lowest).toBeGreaterThanOrEqual(0.95);
+  expect(startup.highest).toBeLessThanOrEqual(1.05);
   let worst = 0;
   let samples = 0;
   for (let i = 0; i < 25; i++) {
@@ -893,7 +922,8 @@ test('real media elements play both tracks within 20 ms of each other without re
     expect(now.rate).toBeGreaterThanOrEqual(0.95);
     expect(now.rate).toBeLessThanOrEqual(1.05);
   }
-  // The tone is about five seconds long; most of the window is sampled.
+  // The tone is about five seconds long; at least 1.5 s of settled play is
+  // sampled.
   expect(samples).toBeGreaterThanOrEqual(15);
   expect(worst).toBeLessThanOrEqual(0.02);
 });

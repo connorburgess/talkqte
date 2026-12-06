@@ -1596,6 +1596,47 @@ mod by_setting {
         assert_eq!(g.script.lists.load(Ordering::SeqCst), 0, "nothing is asked");
     }
 
+    /// The worker records a refusal and then drops the start, which cancels
+    /// its control, without the host lock. A status read that settled before
+    /// the refusal and read the control after it showed Stopping for a start
+    /// that never ran, and the setting then said `stopped_before_capture`
+    /// (macOS CI, 6 December 2026). Whatever the interleaving, a refused
+    /// start reads Starting and then Off, and never Stopping.
+    #[test]
+    fn a_refused_start_never_reads_as_stopping_to_any_reader() {
+        for attempt in 0..300 {
+            let f = Arc::new(fixture(false));
+            f.script.microphone_open.store(true, Ordering::SeqCst);
+            let done = Arc::new(AtomicBool::new(false));
+            let reader = {
+                let (f, done) = (f.clone(), done.clone());
+                std::thread::spawn(move || {
+                    let mut seen = Vec::new();
+                    while !done.load(Ordering::SeqCst) {
+                        let phase = f.view().phase;
+                        if seen.last() != Some(&phase) {
+                            seen.push(phase);
+                        }
+                    }
+                    seen
+                })
+            };
+            let outcome = f.host.start_by_setting(&named("Fictional player"), waits());
+            done.store(true, Ordering::SeqCst);
+            let seen = reader.join().unwrap();
+            assert_eq!(
+                outcome,
+                Outcome::Refused("start_refused"),
+                "attempt {attempt}"
+            );
+            assert!(
+                !seen.contains(&Phase::Stopping),
+                "attempt {attempt}: {seen:?}"
+            );
+            assert_eq!(f.view().problem, Some(Problem::SessionBusy));
+        }
+    }
+
     fn joining(application: &str) -> Settings {
         Settings {
             with_microphone: Ok(true),
