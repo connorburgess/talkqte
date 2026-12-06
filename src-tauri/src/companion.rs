@@ -22,6 +22,10 @@ pub enum Mode {
     /// Read-only live transcript peek; starts at question height and can be
     /// adjusted up to `TRANSCRIPT_PEEK_MAX_HEIGHT`, clamped to the work area.
     TranscriptPeek,
+    /// Read-only Live list peek at question height, or the tall height.
+    ListPeek {
+        tall: bool,
+    },
 }
 
 impl Mode {
@@ -38,6 +42,10 @@ impl Mode {
             Self::Question
         } else if session_active && state.transcript_peek_open {
             Self::TranscriptPeek
+        } else if session_active && state.list_peek_open {
+            Self::ListPeek {
+                tall: state.list_peek_tall,
+            }
         } else if !companion_bar && state.call_prompt.is_some() {
             Self::Prompt
         } else if !companion_bar {
@@ -87,6 +95,8 @@ const TRANSCRIPT_PEEK_MAX_HEIGHT: f64 = 520.0;
 /// adds `LARGE_EXTRA`.
 const PROMPT_HEIGHT: f64 = 160.0;
 const LARGE_EXTRA: f64 = 44.0;
+/// The Live list peek's tall height in logical pixels.
+const LIST_PEEK_TALL_HEIGHT: f64 = 392.0;
 
 fn max_logical_transcript_height(area_height: u32, scale: f64) -> f64 {
     let scale = if scale.is_finite() && scale > 0.0 {
@@ -133,8 +143,10 @@ fn frame_at(
         1.0
     };
     let margin = (20.0 * scale).round() as u32;
-    let question = matches!(mode, Mode::Question | Mode::Prompt)
-        || (mode == Mode::TranscriptPeek && transcript_height.is_none());
+    let question = matches!(
+        mode,
+        Mode::Question | Mode::Prompt | Mode::ListPeek { tall: false }
+    ) || (mode == Mode::TranscriptPeek && transcript_height.is_none());
     let logical_width = COMPACT_WIDTH;
     let width =
         ((logical_width * scale).round() as u32).min(area.0.saturating_sub(2 * margin).max(1));
@@ -144,6 +156,8 @@ fn frame_at(
             .map(|custom| custom.clamp(TRANSCRIPT_PEEK_MIN_HEIGHT, TRANSCRIPT_PEEK_MAX_HEIGHT))
             .unwrap_or(QUESTION_HEIGHT),
         Mode::Prompt => PROMPT_HEIGHT,
+        Mode::ListPeek { tall: false } => QUESTION_HEIGHT,
+        Mode::ListPeek { tall: true } => LIST_PEEK_TALL_HEIGHT,
         _ => 76.0,
     } + if question && text_size == QuestionSize::Large {
         // Large text wraps more in the narrow window.

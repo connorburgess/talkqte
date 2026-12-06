@@ -105,6 +105,7 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
     case 'turn_off_processing':
     case 'set_companion_notes_peek':
     case 'set_companion_transcript_peek':
+    case 'set_companion_list_peek':
       throw new Error('Live sessions are available in the desktop app.');
     case 'return_to_notebook_home':
       return {

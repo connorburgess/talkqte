@@ -161,6 +161,7 @@ The wording above is what the notebook shows. The companion shows a cloud with a
 - **Where:** to Anthropic, through the Claude Code CLI on this Mac, using the person's own signed-in Claude subscription and its usage allowance.
 - **What:** the request above. That is up to six recent transcript lines and the lines the cue on screen cites (plus, only with the optional running list on, up to 8 older lines of the session), the cue on screen, up to four earlier cue texts with how each ended, and the session name if one is set.
 - **When:** after a new transcript line, at most once every two seconds, one request at a time, until the session stops, the person turns the connection off, or a failure stops it.
+- **Live list:** this development backend never sends list requests. The quiet live list (off by default) runs only in own-key sessions, as separate requests described in [own-key cues](own-key-cues.md#live-list-off-by-default).
 
 **Never sent:**
 

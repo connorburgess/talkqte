@@ -72,6 +72,7 @@ export const commands = [
   'set_cue_provider',
   'set_cue_model_override',
   'set_cue_running_list',
+  'set_live_list',
   'set_notes_model_override',
 ];
 let sttProvider: 'deepgram' | 'elevenlabs' = 'deepgram';
@@ -84,6 +85,10 @@ let cueModelOverride: string | null = null;
 let anthropicNotesModel = 'claude-opus-5-5';
 let notesModelOverride: string | null = null;
 let cueRunningList = true;
+/** Off by default, as in the app; `?liveList` starts with it turned on. */
+let liveList =
+  typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).has('liveList');
 
 export function currentPreferences(): ProviderPreferences {
   const effectiveCueModel = cueModelOverride ?? defaultCueModel(cueProvider);
@@ -106,6 +111,7 @@ export function currentPreferences(): ProviderPreferences {
     effectiveNotesModel,
     effectiveNotesCustom: !isCuratedNotes,
     cueRunningList,
+    liveList,
   };
 }
 
@@ -415,6 +421,14 @@ async function answer(name: string, args?: Record<string, string>) {
       cueRunningList = (args?.on as unknown) === true;
       return currentPreferences();
     }
+    case 'set_live_list': {
+      if (sessionRunning)
+        throw new Error(
+          'Change the live list when no live session is running.',
+        );
+      liveList = (args?.on as unknown) === true;
+      return currentPreferences();
+    }
     case 'set_notes_model_override': {
       notesModelOverride = validateModelId(args?.model ?? '');
       return currentPreferences();
@@ -434,6 +448,10 @@ export const providerKeysTest = {
   providerName,
   setUsage(next: CueUsage | null) {
     usage = next;
+  },
+  /** Starts with the live list setting on, as if turned on in Settings. */
+  setLiveList(on: boolean) {
+    liveList = on;
   },
   setSessionRunning(running: boolean) {
     sessionRunning = running;

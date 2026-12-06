@@ -30,6 +30,10 @@ impl ProcessorDisclosure {
 /// What the review adds when the running list is on.
 pub(crate) const RUNNING_LIST_DISCLOSURE: &str = " Running list on: each request also sends up to 8 earlier lines of this session that state a date, commitment, decision or number, picked in the app by fixed word rules.";
 
+/// What the review adds when the live list is on.
+/// Names what the list keeps: keep in step with `live_list::sections_on`.
+pub(crate) const LIVE_LIST_DISCLOSURE: &str = " Live list on: about once a minute, and once more when the session stops, a separate request sends the lines since the last list request plus up to 8 earlier lines (at most 48, labelled only Speaker), the list so far and the session name, if you set one, to keep a quiet list of the topics talked about beside the cues.";
+
 fn valid_label(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.len() <= limit && !value.chars().any(char::is_control)
 }
@@ -59,6 +63,9 @@ pub struct ProcessorConfiguration {
     /// Opt-in running list of older qualifying session lines, bound to this
     /// reviewed configuration and named in its disclosure.
     pub(super) running_list: bool,
+    /// The quiet live list's once-a-minute requests to this same backend,
+    /// bound to this reviewed configuration and named in its disclosure.
+    pub(super) live_list: bool,
 }
 
 impl ProcessorConfiguration {
@@ -91,6 +98,7 @@ impl ProcessorConfiguration {
             audio_destination: None,
             bounded_history: false,
             running_list: false,
+            live_list: false,
         })
     }
 
@@ -155,6 +163,20 @@ impl ProcessorConfiguration {
             return Err(ProcessingError::InvalidScope);
         }
         self.running_list = true;
+        Ok(self)
+    }
+
+    /// Opt into the live list: a separate request about once a minute, and
+    /// once more at Stop, to this same backend. This changes the reviewed
+    /// configuration and its disclosure, so no existing grant covers it.
+    pub fn with_live_list(mut self) -> Result<Self, ProcessingError> {
+        if !self.live_list {
+            self.disclosure.data_policy.push_str(LIVE_LIST_DISCLOSURE);
+        }
+        if !valid_label(&self.disclosure.data_policy, 2_048) {
+            return Err(ProcessingError::InvalidScope);
+        }
+        self.live_list = true;
         Ok(self)
     }
 
@@ -560,6 +582,21 @@ impl Engine {
         self.state.cue = None;
         self.unshown = None;
         self.changed();
+    }
+
+    /// Whether this engine's connection was configured with the live list,
+    /// so its review names it.
+    pub(crate) fn live_list_configured(&self) -> bool {
+        self.evaluation
+            .as_ref()
+            .is_some_and(|state| state.permission.processor.live_list)
+    }
+
+    /// Whether the session's current approval covers the live list's
+    /// requests: approved, the reviewed configuration names the list, and
+    /// cues are not stopped. Never true after Stop begins.
+    pub(crate) fn live_list_approved(&self) -> bool {
+        self.has_processing_permission() && self.live_list_configured()
     }
 
     pub fn has_processing_permission(&self) -> bool {

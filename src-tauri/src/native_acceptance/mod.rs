@@ -418,6 +418,7 @@ fn known_content() -> meeting_history::Content {
         meeting_notes_generation: None,
         ended_automatically: None,
         gaps: vec![],
+        live_list: None,
     }
 }
 fn generate_seed(app: &tauri::AppHandle, gate: &SeedGate, log: &mut SeedLog) -> Result<(), String> {

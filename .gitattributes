@@ -1,0 +1,3 @@
+# The live list prompt is hash-pinned to the lab-tested bytes: keep LF
+# line endings on every checkout, Windows included.
+src-tauri/src/live_list/prompt.md text eol=lf

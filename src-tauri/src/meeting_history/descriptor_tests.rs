@@ -52,6 +52,7 @@ impl Seed {
             meeting_notes_generation: None,
             ended_automatically: None,
             gaps: vec![],
+            live_list: None,
         };
         let id = store.keep("Fictional orchard", content).unwrap().id;
         Self { base, store, id }
