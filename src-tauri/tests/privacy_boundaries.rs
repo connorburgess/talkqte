@@ -268,6 +268,11 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         // Clamped window-height placement adjustment for the transcript peek
         // in WindowState; touches no notes, transcripts, or provider data.
         "allow-set-companion-transcript-height",
+        // Native-validated read-only toggle for the live list peek: only while
+        // open during a running live session, the companion receives the
+        // list's open items as the notebook shows them. It writes and sends
+        // nothing; opening it only marks the list's changes seen.
+        "allow-set-companion-list-peek",
     ]);
     assert!(
         cue.is_subset(&companion),

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 mod evaluation;
 mod history;
+mod live_list;
 mod sources;
 pub use evaluation::{
     CaptureState, ConversationScope, CueOutcomes, EvaluationIssue, EvaluationOutcome,
@@ -18,6 +19,7 @@ pub use evaluation::{
     StartupState, StopTarget,
 };
 pub use history::{EndPrompt, EndPromptAction, EndPromptState, Resumed};
+pub use live_list::{ListPeek, LiveListView};
 pub use sources::{Declared, SessionSources, SourcesStatus, SYSTEM_AUDIO, THEM, YOU};
 
 const CUE_MS: u64 = 18_000;
@@ -591,6 +593,10 @@ pub struct Snapshot {
     /// Main-window invalidation only; proposal bodies never enter companion state.
     #[serde(default)]
     pub speaker_name_revision: u64,
+    /// The quiet live list of a session whose review included it. Absent
+    /// when the list is off or there is no live session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_list: Option<LiveListView>,
 }
 
 /// A cue that appeared in this session, for the export when the person
@@ -803,6 +809,20 @@ pub struct CueSnapshot {
     /// shows them, serialized only while `transcript_peek_open` is true.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transcript_peek: Option<Vec<PeekLine>>,
+    /// The running session keeps a live list: the bar offers its control.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub live_list: bool,
+    /// Live list items added or changed since its peek was last open. A
+    /// count only, never content.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub list_count: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub list_peek_open: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub list_peek_tall: bool,
+    /// The list's read-only peek, serialized only while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_peek: Option<ListPeek>,
     /// Whether conversation lines may leave the device for a model, and
     /// whether a request is being sent. Absent without a model connection.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -942,6 +962,12 @@ pub struct Engine {
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
+    /// The quiet live list, when this engine's connection keeps one.
+    live_list: Option<live_list::Run>,
+    /// Native-owned dock Live list peek state, opened only by the person.
+    /// A cue takes the slot while it shows; the peek returns after.
+    list_peek_open: bool,
+    list_peek_tall: bool,
 }
 
 impl Default for Engine {
@@ -1014,6 +1040,7 @@ impl Engine {
                 speaker_names: BTreeMap::new(),
                 speaker_merges: BTreeMap::new(),
                 speaker_name_revision: 0,
+                live_list: None,
             },
             script,
             generation: 0,
@@ -1065,6 +1092,9 @@ impl Engine {
             transcript_peek_cue_id: None,
             forming: [None, None],
             call_forming_at: None,
+            live_list: None,
+            list_peek_open: false,
+            list_peek_tall: false,
         }
     }
 
@@ -1150,6 +1180,8 @@ impl Engine {
         if self.notes_peek_open {
             return Ok(());
         }
+        self.list_peek_open = false;
+        self.list_peek_tall = false;
         self.transcript_peek_open = false;
         self.transcript_peek_cue_id = None;
         self.notes_peek_open = true;
@@ -1287,6 +1319,8 @@ impl Engine {
         }
         self.notes_peek_open = false;
         self.notes_peek_cue_id = None;
+        self.list_peek_open = false;
+        self.list_peek_tall = false;
         self.transcript_peek_open = true;
         self.transcript_peek_cue_id = self.state.cue.as_ref().map(|cue| cue.id.clone());
         self.changed();
@@ -1298,6 +1332,7 @@ impl Engine {
         let prepared_notes = self.prepared_notes_projection();
         let notes_peek_open = prepared_notes.is_some();
         let transcript_peek = self.transcript_peek_projection();
+        let list_peek = self.list_peek_projection();
         CueSnapshot {
             revision: self.state.revision,
             status: self.state.status,
@@ -1324,6 +1359,11 @@ impl Engine {
             },
             transcript_peek_open: transcript_peek.is_some(),
             transcript_peek,
+            live_list: self.dock_has_live_list(),
+            list_count: self.list_unseen(),
+            list_peek_open: list_peek.is_some(),
+            list_peek_tall: list_peek.is_some() && self.list_peek_tall,
+            list_peek,
             model: match self.evaluation_status() {
                 Some(EvaluationStatus::Unavailable(_)) if self.state.live => {
                     Some(ModelLink::Stopped)
@@ -1389,6 +1429,11 @@ impl Engine {
                 self.notes_peek_cue_id = None;
             }
         }
+        if self.list_peek_open && (!self.state.overlay_enabled || !self.dock_has_live_list()) {
+            self.list_peek_open = false;
+            self.list_peek_tall = false;
+        }
+        self.refresh_live_list_view();
         self.state.speaker_name_revision = self.speaker_suggestions.revision;
         self.state.session = self.generation.to_string();
         self.sync_audio_approved();
@@ -1470,6 +1515,7 @@ impl Engine {
         self.notes_peek_cue_id = None;
         self.transcript_peek_open = false;
         self.transcript_peek_cue_id = None;
+        self.reset_live_list();
         self.cues_after_ms = None;
         self.last_shown.clear();
         self.shown_notes.clear();
@@ -1607,6 +1653,9 @@ impl Engine {
     /// ends this exact session. A failed cleanup cannot reopen permission.
     pub fn begin_live_stop(&mut self) {
         if self.state.live && self.state.status == Status::Running && !self.live_stopping {
+            // The list's last request goes while the session's approval
+            // still holds; then processing closes as before.
+            self.close_live_list();
             self.live_stopping = true;
             self.speaker_suggestions.retire_all();
             self.revoke_processing();
@@ -1674,6 +1723,7 @@ impl Engine {
             }
         }
         self.poll_evaluation();
+        self.poll_live_list();
         self.changed();
     }
 

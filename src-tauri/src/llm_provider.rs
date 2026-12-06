@@ -320,6 +320,9 @@ pub struct Preferences {
     /// On unless the person turns it off: the next session's review and
     /// requests then include the running list of older session lines.
     pub cue_running_list: bool,
+    /// On unless the person turns it off: the next session keeps the quiet
+    /// live list (`live_list.rs`), named in its review.
+    pub live_list: bool,
 }
 
 impl Default for Preferences {
@@ -330,6 +333,7 @@ impl Default for Preferences {
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
             cue_running_list: true,
+            live_list: true,
         }
     }
 }
@@ -371,6 +375,7 @@ impl Preferences {
             effective_notes_model: notes.id,
             effective_notes_custom: notes.custom,
             cue_running_list: self.cue_running_list,
+            live_list: self.live_list,
         }
     }
 }
@@ -388,6 +393,7 @@ pub struct ProviderPreferences {
     pub effective_notes_model: String,
     pub effective_notes_custom: bool,
     pub cue_running_list: bool,
+    pub live_list: bool,
 }
 
 fn store() -> &'static Mutex<Preferences> {
@@ -446,6 +452,15 @@ pub fn set_cue_model_override(override_id: Option<String>) -> ProviderPreference
 pub fn set_cue_running_list(on: bool) -> ProviderPreferences {
     if let Ok(mut prefs) = store().lock() {
         prefs.cue_running_list = on;
+        return prefs.snapshot();
+    }
+    Preferences::default().snapshot()
+}
+
+/// Turns the live list on or off for the next live session.
+pub fn set_live_list(on: bool) -> ProviderPreferences {
+    if let Ok(mut prefs) = store().lock() {
+        prefs.live_list = on;
         return prefs.snapshot();
     }
     Preferences::default().snapshot()
@@ -886,6 +901,9 @@ pub struct CueUsageTracker {
     pub model: String,
     pub custom_model: bool,
     pub requests: AtomicU64,
+    /// Live list requests this session, counted apart from cue requests;
+    /// their spend is in `spent_micro_usd` with the cues'.
+    pub list_requests: AtomicU64,
     pub spent_micro_usd: AtomicU64,
 }
 
@@ -896,6 +914,7 @@ impl CueUsageTracker {
             model: model.into(),
             custom_model,
             requests: AtomicU64::new(0),
+            list_requests: AtomicU64::new(0),
             spent_micro_usd: AtomicU64::new(0),
         }
     }
@@ -905,6 +924,7 @@ impl CueUsageTracker {
             provider: self.provider,
             model: self.model.clone(),
             requests: self.requests.load(Ordering::Acquire),
+            list_requests: self.list_requests.load(Ordering::Acquire),
             request_cap: None,
             spent_micro_usd: (!self.custom_model)
                 .then(|| self.spent_micro_usd.load(Ordering::Acquire)),
@@ -914,6 +934,10 @@ impl CueUsageTracker {
 
     pub fn record_request(&self) {
         self.requests.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn record_list_request(&self) {
+        self.list_requests.fetch_add(1, Ordering::AcqRel);
     }
 
     pub fn charge(&self, micro_usd: u64) {
@@ -929,9 +953,15 @@ pub struct CueUsageSnapshot {
     pub provider: CueProvider,
     pub model: String,
     pub requests: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub list_requests: u64,
     pub request_cap: Option<u64>,
     pub spent_micro_usd: Option<u64>,
     pub custom_model: bool,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 fn current_tracker() -> &'static Mutex<Option<Arc<CueUsageTracker>>> {
@@ -943,6 +973,12 @@ pub fn register_usage(tracker: Arc<CueUsageTracker>) {
     if let Ok(mut current) = current_tracker().lock() {
         *current = Some(tracker);
     }
+}
+
+/// The usage tracker of the latest cue connection, so the live list counts
+/// its requests and spend in the same session usage line.
+pub fn current_usage_tracker() -> Option<Arc<CueUsageTracker>> {
+    current_tracker().lock().ok()?.clone()
 }
 
 pub fn cue_usage() -> Option<CueUsageSnapshot> {
@@ -1041,6 +1077,30 @@ pub fn register_cue_engine<E: Evaluator>(
             config = with_list;
         }
     }
+    // The live list, read once like the running list: the review names it
+    // and every list request goes to this same provider, model and key.
+    // Never in unit tests, which must not reach a network adapter.
+    #[cfg(not(test))]
+    let list = preferences()
+        .live_list
+        .then(|| config.clone().with_live_list().ok())
+        .flatten()
+        .and_then(|with_list| {
+            let model = preferences().resolved_cue_model();
+            (model.provider == provider && model.id == model_id)
+                .then(|| crate::live_list::net::worker_for(model, current_usage_tracker()))
+                .flatten()
+                .map(|worker| (with_list, worker))
+        });
+    #[cfg(test)]
+    let list: Option<(
+        crate::engine::ProcessorConfiguration,
+        crate::live_list::net::ListWorker,
+    )> = None;
+    let list = list.map(|(with_list, worker)| {
+        config = with_list;
+        worker
+    });
     if let (Some(_), Some(destination)) = (
         transcription,
         crate::transcription::cloud::audio_destination(),
@@ -1049,10 +1109,14 @@ pub fn register_cue_engine<E: Evaluator>(
     }
     let worker =
         Worker::start(adapter, DEADLINE).expect("the deadline is within the worker's ceiling");
-    crate::engine::Engine::live_with_evaluator(worker, config)
+    let engine = crate::engine::Engine::live_with_evaluator(worker, config)
         .with_lab_lifecycle(Arc::new(InApp))
         .with_min_gap_ms(MIN_GAP_MS)
-        .with_short_trigger_skip(true)
+        .with_short_trigger_skip(true);
+    match list {
+        Some(worker) => engine.with_live_list(worker),
+        None => engine,
+    }
 }
 
 /// The worst-case estimated cost of one request for a built-in model, charged

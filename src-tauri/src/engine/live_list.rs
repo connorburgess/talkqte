@@ -1,0 +1,917 @@
+//! The engine's side of the quiet live list (`crate::live_list`): which
+//! lines it may send, when, who owns an action on this Mac, and what the
+//! notebook and the dock show. A list failure never touches capture, cues
+//! or the cue status; it changes only the list's own status line.
+
+use super::*;
+use crate::live_list::{
+    self as list, net::ListWorker, LineSpeaker, LiveList, Owner, Prepared, Section,
+};
+
+/// The list's run in one engine: its worker, its state for the current
+/// session, and the request in flight.
+pub(crate) struct Run {
+    worker: ListWorker,
+    list: LiveList,
+    /// The request in flight and the session it belongs to.
+    pending: Option<(Prepared, u64)>,
+    /// Lines from before this session time are never sent: the list was
+    /// off (cues paused or turned off) when they were said.
+    floor_ms: u64,
+    /// Whether the session's approval allowed the list at the last tick.
+    permitted: bool,
+    /// Whether it ever did this session.
+    ever: bool,
+}
+
+/// How the list stands, for the notebook's status line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ListPhase {
+    /// Nothing updated yet: waiting for the conversation.
+    Waiting,
+    Updated,
+    /// The last minute was skipped; earlier items stay.
+    Skipped,
+    /// Cues are paused or off, so the list is too.
+    Paused,
+    Stopped,
+    /// The session ended; the list stays as it ended.
+    Ended,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListCitation {
+    pub id: String,
+    pub at_ms: u64,
+    /// The first 80 characters of the line, for the tooltip. Local only.
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListItemView {
+    pub id: String,
+    pub section: Section,
+    pub text: String,
+    /// The owner as this Mac resolves it: "You", a name, or "Them".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub you: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+    pub state: list::ItemState,
+    pub added_at_ms: u64,
+    pub changed_at_ms: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub current: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    /// Newest first.
+    pub citations: Vec<ListCitation>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub source_removed: bool,
+}
+
+/// The notebook's Live list section.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveListView {
+    pub phase: ListPhase,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<&'static str>,
+    /// The sections this build shows, in order.
+    pub sections: Vec<Section>,
+    pub items: Vec<ListItemView>,
+}
+
+/// One line of the dock peek: no times, one line each.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListPeekItem {
+    pub id: String,
+    pub section: Section,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub you: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+    pub changed_at_ms: u64,
+    /// The newest cited line, to open the notebook at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+}
+
+/// The dock's read-only peek, only while the person has it open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListPeek {
+    pub phase: ListPhase,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at_ms: Option<u64>,
+    pub elapsed_ms: u64,
+    /// Open actions, decisions and (when on) open questions, newest first
+    /// within each, then the current topic.
+    pub items: Vec<ListPeekItem>,
+    pub sections: Vec<Section>,
+}
+
+/// A line's id in list requests: the cue requests' own `transcript:` form.
+fn wire_id(segment: &str) -> String {
+    format!("transcript:{segment}")
+}
+
+fn segment_id(wire: &str) -> Option<&str> {
+    wire.strip_prefix("transcript:")
+}
+
+impl Engine {
+    /// Attach the live list's worker. The list runs only in sessions whose
+    /// approved review names it (`ProcessorConfiguration::with_live_list`).
+    pub fn with_live_list(mut self, worker: ListWorker) -> Self {
+        self.live_list = Some(Run {
+            worker,
+            list: LiveList::new(0),
+            pending: None,
+            floor_ms: 0,
+            permitted: false,
+            ever: false,
+        });
+        self.refresh_live_list_view();
+        self
+    }
+
+    /// Whether this engine keeps a live list in its sessions.
+    pub(crate) fn has_live_list(&self) -> bool {
+        self.live_list.is_some() && self.live_list_configured()
+    }
+
+    /// A new session: a fresh, empty list. Work for the last one stops.
+    pub(super) fn reset_live_list(&mut self) {
+        self.list_peek_open = false;
+        self.list_peek_tall = false;
+        if let Some(run) = &mut self.live_list {
+            run.worker.cancel();
+            run.pending = None;
+            run.list = LiveList::new(0);
+            run.floor_ms = 0;
+            run.permitted = false;
+            run.ever = false;
+        }
+        self.refresh_live_list_view();
+    }
+
+    /// The lines the list may send: this session's final lines that are not
+    /// echoes, past the echo hold, and said while the list was on.
+    fn list_lines(&self, floor_ms: u64) -> Vec<list::Line> {
+        let both = self.sources().is_some_and(SessionSources::both_sources);
+        self.meeting
+            .iter()
+            .filter(|line| line.at_ms >= floor_ms && !self.is_unconfirmed(&line.id))
+            .map(|line| list::Line {
+                id: wire_id(&line.id),
+                at_ms: line.at_ms,
+                text: line.text.clone(),
+                speaker: if line.speaker_id.is_some() {
+                    LineSpeaker::Remote(line.speaker_id)
+                } else if both && line.speaker == YOU {
+                    LineSpeaker::You
+                } else if line.speaker == THEM {
+                    LineSpeaker::Remote(None)
+                } else {
+                    LineSpeaker::Unknown
+                },
+            })
+            .collect()
+    }
+
+    fn list_permitted(&self) -> bool {
+        self.live_running() && !self.state.cues_paused && self.live_list_approved()
+    }
+
+    /// Polls the request in flight and sends the next one when it is due.
+    /// Called on every clock tick, also after the session ended, so the
+    /// close request's reply still lands.
+    pub fn poll_live_list(&mut self) {
+        let Some(run) = self.live_list.as_mut() else {
+            return;
+        };
+        let mut changed = false;
+        if let Some(result) = run.worker.poll() {
+            let (prepared, session) = run.pending.take().expect("a request was in flight");
+            if session == self.generation {
+                match result {
+                    Ok(reply) => {
+                        let lines = self.list_lines(0);
+                        let now = self.state.elapsed_ms;
+                        let run = self.live_list.as_mut().expect("run");
+                        let _ = run.list.apply(&prepared, &reply, now, &lines);
+                    }
+                    Err(failure) => {
+                        let run = self.live_list.as_mut().expect("run");
+                        run.list.fail(list::Failure::of(failure));
+                    }
+                }
+                changed = true;
+            }
+        }
+        let permitted = self.list_permitted();
+        let now = self.state.elapsed_ms;
+        let run = self.live_list.as_mut().expect("run");
+        if permitted != run.permitted {
+            run.permitted = permitted;
+            changed = true;
+            if permitted {
+                // Cues on again: speech from while they were off is never
+                // sent, and a list stopped by failures starts afresh.
+                // The first approval keeps the session's first minute.
+                if run.ever {
+                    run.floor_ms = now;
+                    run.list.restart(now);
+                }
+                run.ever = true;
+            } else {
+                run.worker.cancel();
+                run.pending = None;
+            }
+        }
+        if permitted && run.pending.is_none() && run.list.due(now) {
+            self.send_live_list(false);
+            changed = true;
+        }
+        if changed {
+            self.refresh_live_list_view();
+            self.changed();
+        }
+    }
+
+    /// Prepares and sends one request; with `closing`, the last one, at Stop.
+    fn send_live_list(&mut self, closing: bool) {
+        let Some(run) = self.live_list.as_ref() else {
+            return;
+        };
+        let lines = self.list_lines(run.floor_ms);
+        let now = self.state.elapsed_ms;
+        let user_name = self.state.user_name.clone();
+        let session = self.generation;
+        let run = self.live_list.as_mut().expect("run");
+        let Some(prepared) = run.list.prepare(&lines, now, user_name.as_deref(), closing) else {
+            run.list.quiet(now);
+            return;
+        };
+        if run.worker.submit(prepared.input.clone()).is_ok() {
+            run.list.sent(now);
+            run.pending = Some((prepared, session));
+        } else {
+            run.list.fail(list::Failure::Skip);
+        }
+    }
+
+    /// Stop was pressed: one last request covers the lines since the
+    /// previous one, while the session's approval still holds. It is part
+    /// of ending the session, never a prompt.
+    pub(super) fn close_live_list(&mut self) {
+        if !self.list_permitted() {
+            return;
+        }
+        if let Some(run) = self.live_list.as_mut() {
+            if run.list.stopped() {
+                return;
+            }
+            // Requests never overlap: the one in flight gives way, and its
+            // lines go in the closing request instead.
+            run.worker.cancel();
+            run.pending = None;
+        }
+        self.send_live_list(true);
+        self.refresh_live_list_view();
+    }
+
+    /// The owner of an action as this Mac knows it: "You", the custom name
+    /// the person gave that voice, or "Them". Never sent anywhere.
+    fn list_owner(&self, owner: &Owner) -> Option<(String, bool)> {
+        let is_user = |name: &str| {
+            self.state.user_name.as_deref().is_some_and(|user| {
+                let user = user.trim().to_lowercase();
+                let name = name.trim().to_lowercase();
+                name == user || user.split_whitespace().next() == Some(name.as_str())
+            })
+        };
+        match owner {
+            Owner::Named(name) if is_user(name) => Some((YOU.into(), true)),
+            Owner::Named(name) => Some((name.clone(), false)),
+            Owner::SpeakerOf { speaker, .. } => match speaker {
+                LineSpeaker::You => Some((YOU.into(), true)),
+                LineSpeaker::Remote(Some(id)) => {
+                    let shown =
+                        crate::meeting_history::shown_speaker(&self.state.speaker_merges, *id);
+                    Some((
+                        self.state
+                            .speaker_names
+                            .get(&shown)
+                            .cloned()
+                            .unwrap_or_else(|| THEM.into()),
+                        false,
+                    ))
+                }
+                LineSpeaker::Remote(None) => Some((THEM.into(), false)),
+                LineSpeaker::Unknown => None,
+            },
+        }
+    }
+
+    /// Rebuilds the notebook's view of the list.
+    pub(super) fn refresh_live_list_view(&mut self) {
+        let Some(run) = self.live_list.as_ref() else {
+            self.state.live_list = None;
+            return;
+        };
+        if !self.live_list_configured() || !self.state.live || self.state.status == Status::Ready {
+            self.state.live_list = None;
+            return;
+        }
+        let list = &run.list;
+        let phase = if self.state.status == Status::Ended || self.live_stopping {
+            ListPhase::Ended
+        } else if list.stopped() {
+            ListPhase::Stopped
+        } else if !run.permitted {
+            ListPhase::Paused
+        } else {
+            match list.status() {
+                list::Status::Waiting => ListPhase::Waiting,
+                list::Status::Updated => ListPhase::Updated,
+                list::Status::Skipped => ListPhase::Skipped,
+                list::Status::Stopped => ListPhase::Stopped,
+            }
+        };
+        let wanted: std::collections::HashSet<&str> = list
+            .items()
+            .iter()
+            .flat_map(|item| item.sources.iter().filter_map(|id| segment_id(id)))
+            .collect();
+        let lines: std::collections::HashMap<&str, &Segment> = self
+            .meeting
+            .iter()
+            .filter(|line| wanted.contains(line.id.as_str()))
+            .map(|line| (line.id.as_str(), line))
+            .collect();
+        let items = list
+            .items()
+            .iter()
+            .filter(|item| item.section.on())
+            .map(|item| {
+                let owner = item.owner.as_ref().and_then(|owner| self.list_owner(owner));
+                let citations: Vec<ListCitation> = item
+                    .sources
+                    .iter()
+                    .rev()
+                    .filter_map(|id| segment_id(id).and_then(|id| lines.get(id)))
+                    .map(|line| ListCitation {
+                        id: line.id.clone(),
+                        at_ms: line.at_ms,
+                        text: line.text.chars().take(80).collect(),
+                    })
+                    .collect();
+                ListItemView {
+                    id: item.id.clone(),
+                    section: item.section,
+                    text: item.text.clone(),
+                    you: owner.as_ref().is_some_and(|(_, you)| *you),
+                    owner: owner.map(|(name, _)| name),
+                    due: item.due.clone(),
+                    state: item.state,
+                    added_at_ms: item.added_ms,
+                    changed_at_ms: item.changed_ms,
+                    current: list.current_topic() == Some(item.id.as_str()),
+                    replaces: item.replaces.clone(),
+                    source_removed: citations.is_empty(),
+                    citations,
+                }
+            })
+            .collect();
+        self.state.live_list = Some(LiveListView {
+            phase,
+            updated_at_ms: list.updated_ms(),
+            stop_reason: list.stop_reason().map(list::StopReason::sentence),
+            sections: list::sections_on(),
+            items,
+        });
+    }
+
+    /// Items added or changed since the dock peek was last open.
+    pub(super) fn list_unseen(&self) -> usize {
+        if !self.live_running() {
+            return 0;
+        }
+        self.live_list.as_ref().map_or(0, |run| run.list.unseen())
+    }
+
+    /// Whether the dock offers the Live list control.
+    pub(super) fn dock_has_live_list(&self) -> bool {
+        self.live_running() && self.has_live_list()
+    }
+
+    /// Validated native open/close control for the dock's Live list peek.
+    /// Opening it is the person's action; it never sends anything.
+    pub fn set_companion_list_peek(&mut self, open: bool, tall: bool) -> Result<(), String> {
+        if !open {
+            if self.list_peek_open {
+                self.list_peek_open = false;
+                self.list_peek_tall = false;
+                self.changed();
+            }
+            return Ok(());
+        }
+        if !self.state.overlay_enabled {
+            return Err("Show the companion in Settings before opening the live list.".into());
+        }
+        if !self.dock_has_live_list() {
+            return Err("The live list is available only during a live session.".into());
+        }
+        self.notes_peek_open = false;
+        self.notes_peek_cue_id = None;
+        self.transcript_peek_open = false;
+        self.transcript_peek_cue_id = None;
+        self.list_peek_open = true;
+        self.list_peek_tall = tall;
+        if let Some(run) = &mut self.live_list {
+            run.list.mark_seen();
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// The peek's read-only projection, only while open.
+    pub(super) fn list_peek_projection(&self) -> Option<ListPeek> {
+        if !self.list_peek_open || !self.dock_has_live_list() {
+            return None;
+        }
+        let view = self.state.live_list.as_ref()?;
+        let open = |section: Section| {
+            let mut items: Vec<&ListItemView> = view
+                .items
+                .iter()
+                .filter(|item| item.section == section && item.state == list::ItemState::Open)
+                .collect();
+            items.sort_by_key(|item| std::cmp::Reverse(item.changed_at_ms));
+            items
+        };
+        let mut items: Vec<&ListItemView> = Vec::new();
+        for section in [Section::Action, Section::Decision, Section::Question] {
+            if section.on() {
+                items.extend(open(section));
+            }
+        }
+        items.extend(view.items.iter().filter(|item| item.current));
+        Some(ListPeek {
+            phase: view.phase,
+            updated_at_ms: view.updated_at_ms,
+            elapsed_ms: self.state.elapsed_ms,
+            sections: view.sections.clone(),
+            items: items
+                .into_iter()
+                .map(|item| ListPeekItem {
+                    id: item.id.clone(),
+                    section: item.section,
+                    text: item.text.clone(),
+                    owner: item.owner.clone(),
+                    you: item.you,
+                    due: item.due.clone(),
+                    changed_at_ms: item.changed_at_ms,
+                    line: item.citations.first().map(|citation| citation.id.clone()),
+                })
+                .collect(),
+        })
+    }
+
+    /// The list as it ended, for a meeting the person keeps: each item with
+    /// the times of the lines it cites, and its owner as shown.
+    pub(super) fn kept_live_list(&self) -> Option<Vec<crate::meeting_history::ListItem>> {
+        let view = self.state.live_list.as_ref()?;
+        if view.items.is_empty() {
+            return None;
+        }
+        Some(
+            view.items
+                .iter()
+                .map(|item| crate::meeting_history::ListItem {
+                    section: item.section,
+                    text: item.text.clone(),
+                    owner: item.owner.clone(),
+                    due: item.due.clone(),
+                    state: item.state,
+                    at_ms: item.added_at_ms,
+                    sources_at_ms: item
+                        .citations
+                        .iter()
+                        .rev()
+                        .map(|citation| citation.at_ms)
+                        .collect(),
+                })
+                .collect(),
+        )
+    }
+
+    /// Tests only: the request in flight, as sent.
+    #[cfg(test)]
+    pub(crate) fn live_list_pending_input(&self) -> Option<String> {
+        self.live_list
+            .as_ref()?
+            .pending
+            .as_ref()
+            .map(|(prepared, _)| prepared.input.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The engine's live list on fictional lines: what leaves the Mac, who
+    //! owns an action, and that a list failure never touches capture or cues.
+    use super::*;
+    use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
+    use crate::live_list::net::ListEvaluator;
+    use std::{
+        sync::{atomic::AtomicBool, mpsc},
+        time::{Duration, Instant},
+    };
+
+    /// A cue model that always stays quiet, so cues keep running.
+    struct Quiet;
+    impl Evaluator for Quiet {
+        fn evaluate(&mut self, request: &Request, _: &Cancellation) -> Result<String, Failure> {
+            let id = request
+                .sources()
+                .last()
+                .map(|s| s.id.clone())
+                .unwrap_or_default();
+            Ok(serde_json::json!({"action": "quiet", "cue": null, "sourceIds": [id]}).to_string())
+        }
+    }
+
+    /// A list model the test answers by hand.
+    struct Scripted {
+        inputs: mpsc::Sender<String>,
+        replies: mpsc::Receiver<Result<String, Failure>>,
+    }
+    impl ListEvaluator for Scripted {
+        fn evaluate(&mut self, input: &str, _: Instant, _: &AtomicBool) -> Result<String, Failure> {
+            self.inputs.send(input.into()).unwrap();
+            self.replies
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or(Err(Failure::Unreachable))
+        }
+    }
+
+    struct Harness {
+        engine: Engine,
+        inputs: mpsc::Receiver<String>,
+        replies: mpsc::Sender<Result<String, Failure>>,
+        next: usize,
+    }
+
+    fn processor() -> ProcessorConfiguration {
+        ProcessorConfiguration::new(
+            "fictional".into(),
+            1,
+            "fixture-v1".into(),
+            ProcessingLocation::OnDevice,
+            "fictional-policy-v1".into(),
+            ProcessorDisclosure::new(
+                "Fictional worker".into(),
+                "Fictional in-memory test only.".into(),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .with_live_list()
+        .unwrap()
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let (inputs_tx, inputs) = mpsc::channel();
+            let (replies, replies_rx) = mpsc::channel();
+            let worker = Worker::start(Quiet, Duration::from_secs(5)).unwrap();
+            let list = ListWorker::start(
+                Scripted {
+                    inputs: inputs_tx,
+                    replies: replies_rx,
+                },
+                Duration::from_secs(5),
+            )
+            .unwrap();
+            let mut engine = Engine::live_with_evaluator(worker, processor()).with_live_list(list);
+            engine.set_user_name(Some("Mara".into())).unwrap();
+            engine.start().unwrap();
+            engine.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+            let review = engine
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            engine.approve_processing(review).unwrap();
+            Self {
+                engine,
+                inputs,
+                replies,
+                next: 0,
+            }
+        }
+
+        fn say(&mut self, origin: LineOrigin, speaker_id: Option<u32>, text: &str) -> String {
+            self.engine.advance(2_000);
+            self.next += 1;
+            let id = format!("line-{}", self.next);
+            self.engine
+                .ingest_from(
+                    self.engine.session(),
+                    origin,
+                    Segment {
+                        end_ms: None,
+                        id: id.clone(),
+                        at_ms: self.engine.state.elapsed_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id,
+                        text: text.into(),
+                    },
+                )
+                .unwrap();
+            format!("transcript:{id}")
+        }
+
+        fn until(&mut self, at_ms: u64) {
+            while self.engine.state.elapsed_ms < at_ms {
+                let step = (at_ms - self.engine.state.elapsed_ms).min(1_000);
+                self.engine.advance(step);
+            }
+        }
+
+        fn sent(&self) -> serde_json::Value {
+            serde_json::from_str(
+                &self
+                    .inputs
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("a list request"),
+            )
+            .unwrap()
+        }
+
+        fn answer(&mut self, reply: Result<String, Failure>) {
+            self.replies.send(reply).unwrap();
+            let until = Instant::now() + Duration::from_secs(2);
+            while self.engine.live_list_pending_input().is_some() {
+                assert!(Instant::now() < until, "the list reply did not settle");
+                std::thread::sleep(Duration::from_millis(1));
+                self.engine.poll_live_list();
+            }
+        }
+
+        fn view(&self) -> &LiveListView {
+            self.engine.state.live_list.as_ref().unwrap()
+        }
+    }
+
+    fn action(
+        text: &str,
+        sources: &[&str],
+        owner_name: Option<&str>,
+        speaker_of: Option<&str>,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "op": "add", "id": null, "into": null, "section": "action", "text": text,
+            "ownerName": owner_name, "ownerSpeakerOf": speaker_of, "due": null,
+            "reason": null, "sourceIds": sources
+        })
+    }
+
+    #[test]
+    fn the_list_sends_speaker_labelled_lines_and_nothing_else_of_the_meeting() {
+        let mut h = Harness::new();
+        h.engine
+            .update_notes("Fictional private note about the budget.".into())
+            .unwrap();
+        h.engine
+            .set_focus(vec!["Fictional focus on the harvest fair".into()])
+            .unwrap();
+        h.engine
+            .set_meeting_title(Some("Fictional calendar title with attendees".into()));
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Shall we pilot the compost rota with two plots?",
+        );
+        h.engine.rename_speaker(0, "Fictional Dana").unwrap();
+        h.say(
+            LineOrigin::Microphone,
+            None,
+            "Yes, I'll draft the rota by Friday.",
+        );
+        h.until(60_000);
+        let sent = h.sent();
+        let text = sent.to_string();
+        for absent in [
+            "Fictional private note",
+            "Fictional focus",
+            "Fictional calendar title",
+            "Fictional Dana",
+            "Fictional Call",
+            "\"You\"",
+            "Them",
+            "speakerId",
+            "atMs",
+        ] {
+            assert!(!text.contains(absent), "{absent} left the Mac");
+        }
+        let events = sent["events"].as_array().unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| event["speaker"] == "Speaker"));
+        assert_eq!(sent["userName"], "Mara");
+        assert_eq!(sent["closing"], false);
+        h.answer(Ok(r#"{"ops":[]}"#.into()));
+        assert_eq!(h.view().phase, ListPhase::Updated);
+    }
+
+    #[test]
+    fn owners_resolve_on_this_mac_as_you_a_given_name_or_them() {
+        let mut h = Harness::new();
+        let dana = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "I can book the venue for the fair.",
+        );
+        let other = h.say(
+            LineOrigin::Application,
+            Some(1),
+            "And I'll bring the seed catalogue.",
+        );
+        let asked = h.say(
+            LineOrigin::Application,
+            Some(1),
+            "Mara, can you send the planting plan?",
+        );
+        h.engine.rename_speaker(0, "Fictional Dana").unwrap();
+        let mine = h.say(LineOrigin::Microphone, None, "I'll order the compost bins.");
+        h.until(60_000);
+        let _ = h.sent();
+        let ops = serde_json::json!({"ops": [
+            action("Book the fair venue", &[&dana], None, Some(&dana)),
+            action("Bring the seed catalogue", &[&other], None, Some(&other)),
+            action("Send the planting plan", &[&asked], Some("Mara"), None),
+            action("Order the compost bins", &[&mine], None, Some(&mine)),
+        ]});
+        h.answer(Ok(ops.to_string()));
+        let owners: Vec<(Option<&str>, bool)> = h
+            .view()
+            .items
+            .iter()
+            .map(|item| (item.owner.as_deref(), item.you))
+            .collect();
+        assert_eq!(
+            owners,
+            [
+                (Some("Fictional Dana"), false),
+                (Some("Them"), false),
+                (Some("You"), true),
+                (Some("You"), true),
+            ]
+        );
+        // Each item cites its line, newest first, for the Transcript tab.
+        assert_eq!(h.view().items[0].citations[0].id, "line-1");
+        // The dock counts the changes until its peek is opened.
+        assert_eq!(h.engine.cue_snapshot().list_count, 4);
+        h.engine.set_companion_list_peek(true, false).unwrap();
+        let dock = h.engine.cue_snapshot();
+        assert_eq!(dock.list_count, 0);
+        let peek = dock.list_peek.unwrap();
+        assert!(peek
+            .items
+            .iter()
+            .all(|item| item.section == Section::Action));
+        // The model is told only that someone earlier owns it.
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "The venue is booked for Saturday.",
+        );
+        h.until(125_000);
+        let sent = h.sent();
+        assert_eq!(
+            sent["list"][0]["owner"],
+            crate::live_list::SPEAKER_OF_EARLIER_LINE
+        );
+        assert_eq!(sent["list"][2]["owner"], "Mara");
+    }
+
+    #[test]
+    fn three_failed_minutes_stop_the_list_but_never_cues_or_capture() {
+        let mut h = Harness::new();
+        for minute in 1..=3u64 {
+            h.say(
+                LineOrigin::Application,
+                Some(0),
+                "The compost rota needs another volunteer.",
+            );
+            h.until(minute * 60_000 + 1_000);
+            let _ = h.sent();
+            h.answer(Err(Failure::Unreachable));
+            let phase = h.view().phase;
+            assert_eq!(
+                phase,
+                if minute < 3 {
+                    ListPhase::Skipped
+                } else {
+                    ListPhase::Stopped
+                }
+            );
+        }
+        assert!(h.engine.has_processing_permission());
+        assert!(!matches!(
+            h.engine.evaluation_status(),
+            Some(EvaluationStatus::Unavailable(_))
+        ));
+        assert_eq!(h.engine.state.status, Status::Running);
+        assert_eq!(
+            h.view().stop_reason,
+            Some("the provider did not answer three times.")
+        );
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Still talking after the list stopped.",
+        );
+        h.until(300_000);
+        assert!(h.inputs.try_recv().is_err());
+    }
+
+    #[test]
+    fn pausing_cues_pauses_the_list_and_speech_from_the_pause_is_never_sent() {
+        let mut h = Harness::new();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Before the pause we agreed on two plots.",
+        );
+        h.engine.set_live_cues_paused(true).unwrap();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Said while cues were paused.",
+        );
+        h.until(70_000);
+        assert!(h.inputs.try_recv().is_err());
+        assert_eq!(h.view().phase, ListPhase::Paused);
+        h.engine.set_live_cues_paused(false).unwrap();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "After the pause we pick a date.",
+        );
+        h.until(140_000);
+        let text = h.sent().to_string();
+        assert!(text.contains("After the pause"));
+        assert!(!text.contains("Said while cues were paused"));
+        assert!(!text.contains("Before the pause"));
+    }
+
+    #[test]
+    fn stop_sends_one_closing_request_and_the_kept_meeting_holds_the_list() {
+        let mut h = Harness::new();
+        let line = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "I will confirm the fair for the ninth.",
+        );
+        h.until(20_000);
+        h.engine.begin_live_stop();
+        let sent = h.sent();
+        assert_eq!(sent["closing"], true);
+        assert!(!h.engine.has_processing_permission());
+        let session = h.engine.session();
+        assert!(h.engine.finish_live_stop(session));
+        let ops = serde_json::json!({"ops": [{
+            "op": "add", "id": null, "into": null, "section": "action",
+            "text": "Confirm the fair for the ninth", "ownerName": null, "ownerSpeakerOf": null,
+            "due": null, "reason": null, "sourceIds": [line]
+        }]});
+        h.answer(Ok(ops.to_string()));
+        assert_eq!(h.view().phase, ListPhase::Ended);
+        let kept = h.engine.keepable_meeting(false).unwrap();
+        let list = kept.live_list.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].text, "Confirm the fair for the ninth");
+        assert_eq!(list[0].sources_at_ms, [kept.transcript[0].at_ms]);
+        // A new session starts with an empty list.
+        h.engine.start().unwrap();
+        assert!(h
+            .engine
+            .state
+            .live_list
+            .as_ref()
+            .is_none_or(|view| view.items.is_empty()));
+    }
+}

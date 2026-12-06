@@ -223,6 +223,24 @@ pub(crate) fn merge(
         meeting_notes_generation: None,
         ended_automatically: later.ended_automatically,
         gaps,
+        // Both parts' lists, the later one's times moved after the earlier.
+        live_list: {
+            let items: Vec<crate::meeting_history::ListItem> = earlier
+                .live_list
+                .iter()
+                .flatten()
+                .cloned()
+                .chain(later.live_list.into_iter().flatten().map(|mut item| {
+                    item.at_ms = item.at_ms.saturating_add(offset);
+                    for at in &mut item.sources_at_ms {
+                        *at = at.saturating_add(offset);
+                    }
+                    item
+                }))
+                .take(crate::live_list::MAX_ITEMS)
+                .collect();
+            (!items.is_empty()).then_some(items)
+        },
     }
 }
 
@@ -423,6 +441,7 @@ impl Engine {
             meeting_notes_generation: None,
             ended_automatically: self.ended_automatically.clone(),
             gaps: Vec::new(),
+            live_list: self.kept_live_list(),
         }
     }
 

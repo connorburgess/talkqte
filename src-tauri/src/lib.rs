@@ -108,6 +108,7 @@ pub mod integration_catalog;
 mod lab_evaluator;
 pub mod live;
 mod live_control;
+pub mod live_list;
 mod live_source;
 pub mod llm_provider;
 mod login_item;
@@ -339,6 +340,9 @@ impl Runtime {
                 Duration::from_nanos(u64::from(elapsed.subsec_nanos() % 1_000_000));
             self.engine
                 .advance(u64::try_from(millis).unwrap_or(u64::MAX));
+        } else {
+            // The close request's reply may land after the session ended.
+            self.engine.poll_live_list();
         }
         self.processing_reviews.reconcile(&self.engine);
         self.reconcile_live_source();
@@ -1200,6 +1204,35 @@ fn set_companion_transcript_peek(
             return Err("Answer the call-ended prompt before opening the transcript.".into());
         }
         let result = runtime.engine.set_companion_transcript_peek(open);
+        publish(&app, &mut runtime);
+        result
+    };
+    companion::refresh(&app);
+    result
+}
+
+/// Validated native toggle for the dock's read-only Live list peek, at the
+/// standard or tall height. Opening it marks the list's changes seen; it
+/// never sends, stores, or widens anything.
+#[tauri::command]
+fn set_companion_list_peek(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    open: bool,
+    tall: Option<bool>,
+) -> Result<(), String> {
+    let result = {
+        let mut runtime = state
+            .0
+            .lock()
+            .map_err(|_| "The session is unavailable. Please restart TalkQTE.")?;
+        runtime.sync();
+        if open && runtime.call_prompt.call_end_prompt().is_some() {
+            return Err("Answer the call-ended prompt before opening the live list.".into());
+        }
+        let result = runtime
+            .engine
+            .set_companion_list_peek(open, tall.unwrap_or(false));
         publish(&app, &mut runtime);
         result
     };
@@ -3325,6 +3358,7 @@ fn run_application() {
             set_overlay,
             set_companion_notes_peek,
             set_companion_transcript_peek,
+            set_companion_list_peek,
             set_companion_transcript_height,
             export_preview,
             export_markdown,
@@ -3411,6 +3445,7 @@ fn run_application() {
             provider_key_commands::set_cue_provider,
             provider_key_commands::set_cue_model_override,
             provider_key_commands::set_cue_running_list,
+            provider_key_commands::set_live_list,
             provider_key_commands::set_notes_model_override,
             provider_key_commands::transcription_language,
             provider_key_commands::set_transcription_language,
