@@ -460,9 +460,6 @@ pub enum Failure {
     /// The provider's reply reached its output limit before a decision. A
     /// recorded non-decision for the lab, like a refusal; never a cue.
     OutputLimit,
-    /// The session's estimated spend would pass its cap with the next
-    /// request, so nothing more is sent.
-    SpendLimit,
 }
 
 pub struct Cancellation {
@@ -671,8 +668,7 @@ impl Worker {
                                 | Failure::Unreachable
                                 | Failure::InvalidDecision
                                 | Failure::Refused
-                                | Failure::OutputLimit
-                                | Failure::SpendLimit => failure,
+                                | Failure::OutputLimit => failure,
                                 _ => Failure::EvaluatorUnavailable,
                             })
                             .and_then(|text| {

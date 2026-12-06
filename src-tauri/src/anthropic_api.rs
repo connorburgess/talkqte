@@ -35,8 +35,6 @@ use std::{
 pub const PROCESSOR_ID: &str = "anthropic-api";
 /// The model used unless the owner decides otherwise.
 pub const MODEL: &str = "claude-haiku-5-5";
-/// Most estimated spend one session may reach, in micro-dollars ($0.50).
-pub const SPEND_CAP_MICRO_USD: u64 = 500_000;
 /// Each request's deadline, as in the lab.
 pub const DEADLINE: Duration = Duration::from_secs(8);
 /// The shortest time between two requests on the session clock, as in the lab.
@@ -334,7 +332,6 @@ pub struct UsageSnapshot {
     pub requests: u64,
     pub request_cap: Option<u64>,
     pub spent_micro_usd: u64,
-    pub spend_cap_micro_usd: u64,
 }
 
 impl Usage {
@@ -344,7 +341,6 @@ impl Usage {
             requests: self.requests.load(Ordering::Acquire),
             request_cap: None,
             spent_micro_usd: self.spent_micro_usd.load(Ordering::Acquire),
-            spend_cap_micro_usd: SPEND_CAP_MICRO_USD,
         }
     }
 
@@ -382,7 +378,6 @@ pub struct AnthropicApi<T: Transport> {
     on_rejected: OnRejected,
     usage: Arc<Usage>,
     tracker: Option<Arc<crate::llm_provider::CueUsageTracker>>,
-    spend_cap: u64,
     invalid_in_a_row: u32,
     observation: crate::cue_evaluator::ReplyObservation,
 }
@@ -403,7 +398,6 @@ impl<T: Transport> AnthropicApi<T> {
             on_rejected,
             usage,
             tracker: None,
-            spend_cap: SPEND_CAP_MICRO_USD,
             invalid_in_a_row: 0,
             observation: crate::cue_evaluator::ReplyObservation::unobserved(),
         }
@@ -425,16 +419,9 @@ impl<T: Transport> AnthropicApi<T> {
             on_rejected,
             usage,
             tracker: Some(tracker),
-            spend_cap: SPEND_CAP_MICRO_USD,
             invalid_in_a_row: 0,
             observation: crate::cue_evaluator::ReplyObservation::unobserved(),
         }
-    }
-
-    #[cfg(test)]
-    fn with_spend_cap(mut self, cap: u64) -> Self {
-        self.spend_cap = cap;
-        self
     }
 
     fn effective_model_id(&self) -> &str {
@@ -495,18 +482,10 @@ impl<T: Transport> Evaluator for AnthropicApi<T> {
         if body.len() > MAX_REQUEST_BYTES {
             return Err(Failure::InvalidInput);
         }
-        // Refuse before sending if this call's worst case could pass the
-        // session's estimate cap (for built-in models); custom models have no
-        // fixed request or spend cap and never fabricate dollar spend.
-        let worst = if let Some(p) = price {
-            let w = worst_case_for_price(p, &input, on_screen);
-            if self.usage.spent_micro_usd.load(Ordering::Acquire) + w > self.spend_cap {
-                return Err(Failure::SpendLimit);
-            }
-            w
-        } else {
-            0
-        };
+        // The worst case is charged if the reply does not report its usage.
+        // There is no fixed request or spend cap; custom models never
+        // fabricate dollar spend.
+        let worst = price.map_or(0, |p| worst_case_for_price(p, &input, on_screen));
         // Request preparation can outlast the deadline. Avoid a Keychain
         // access prompt for work that has already been cancelled.
         if cancel.is_cancelled() {
@@ -857,8 +836,7 @@ fn data_policy(model: Model) -> String {
 #[cfg(test)]
 fn data_policy_for(model: Model, audio_provider: &str) -> String {
     format!(
-        "Sends to the Anthropic API (US), with your own Anthropic API key, billed to your Anthropic account per token: up to six recent transcript lines and any lines the cue on screen cites, the cue on screen, up to four earlier cues with how each ended, and your session name if you set one. It sends after new lines, at most once every two seconds and one request at a time, until you turn this off, stop the session, or a failure stops it, so nearly every transcript line is sent, a few at a time. No fixed per-session request limit; up to an estimated ${:.2} per session (an estimate, not your bill; there is no daily cap). Pause and Off stop these requests but not the audio to {audio_provider}; only ending the session ends both. Model {}. It never sends Anthropic audio, the full transcript, your notes, imported notes or focus lines. Anthropic handles what is sent under your API account's terms (https://www.anthropic.com/legal/commercial-terms); lines already sent cannot be recalled. If it fails, no other service is used.",
-        SPEND_CAP_MICRO_USD as f64 / 1_000_000.0,
+        "Sends to the Anthropic API (US), with your own Anthropic API key, billed to your Anthropic account per token: up to six recent transcript lines and any lines the cue on screen cites, the cue on screen, up to four earlier cues with how each ended, and your session name if you set one. It sends after new lines, at most once every two seconds and one request at a time, until you turn this off, stop the session, or a failure stops it, so nearly every transcript line is sent, a few at a time. No fixed per-session request or spend cap; spend so far is shown as an estimate, not your bill, and there is no daily cap. Pause and Off stop these requests but not the audio to {audio_provider}; only ending the session ends both. Model {}. It never sends Anthropic audio, the full transcript, your notes, imported notes or focus lines. Anthropic handles what is sent under your API account's terms (https://www.anthropic.com/legal/commercial-terms); lines already sent cannot be recalled. If it fails, no other service is used.",
         model.id
     )
 }

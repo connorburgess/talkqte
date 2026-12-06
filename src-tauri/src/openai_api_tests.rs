@@ -324,7 +324,7 @@ struct Run {
 fn run(
     model: ResolvedModel,
     transport: Scripted,
-    cap: Option<u64>,
+    already_spent: Option<u64>,
     key: Option<&'static str>,
 ) -> Run {
     let usage = Arc::new(CueUsageTracker::new(
@@ -334,7 +334,7 @@ fn run(
     ));
     let rejected = Arc::new(Mutex::new(0));
     let counted = rejected.clone();
-    let mut adapter = OpenAiApi::new(
+    let adapter = OpenAiApi::new(
         model,
         transport,
         Box::new(move || {
@@ -344,8 +344,8 @@ fn run(
         Box::new(move || *counted.lock().unwrap() += 1),
         usage.clone(),
     );
-    if let Some(cap) = cap {
-        adapter = adapter.with_spend_cap(cap);
+    if let Some(spent) = already_spent {
+        usage.charge(spent);
     }
     Run {
         usage,
@@ -415,14 +415,13 @@ fn custom_model_reports_no_request_cap_and_no_fabricated_spend() {
         &decision("quiet", None, &["transcript:line-2"]),
     );
     let transport = Scripted::default().answer(Ok((200, body)));
-    let mut r = run(custom_model(), transport, Some(1), Some(KEY));
+    let mut r = run(custom_model(), transport, None, Some(KEY));
     let out = r.evaluate(&request(None)).unwrap();
     assert_eq!(out.action, Action::Quiet);
     let snap = r.usage.snapshot();
     assert_eq!(snap.requests, 1);
     assert_eq!(snap.request_cap, None);
     assert_eq!(snap.spent_micro_usd, None);
-    assert_eq!(snap.spend_cap_micro_usd, None);
     assert!(snap.custom_model);
 }
 
@@ -465,11 +464,33 @@ fn error_statuses_and_refusals_map_truthfully() {
 }
 
 #[test]
-fn spend_cap_and_three_invalid_replies_stop_cues() {
-    let transport = Scripted::default();
-    let mut capped = run(built_in_model(), transport, Some(10), Some(KEY));
-    assert_eq!(capped.evaluate(&request(None)), Err(Failure::SpendLimit));
+fn a_session_past_fifty_cents_keeps_sending_and_counting() {
+    // No fixed spend cap: an estimate past $0.50 sends as before, and each
+    // reply's reported usage is still added to the estimate.
+    let reply = sse(
+        "gpt-5-mini",
+        &decision("quiet", None, &["transcript:line-2"]),
+    );
+    let transport = Scripted::default()
+        .answer(Ok((200, reply.clone())))
+        .answer(Ok((200, reply)));
+    let mut r = run(
+        built_in_model(),
+        transport.clone(),
+        Some(600_000),
+        Some(KEY),
+    );
+    assert_eq!(r.evaluate(&request(None)).unwrap().action, Action::Quiet);
+    assert_eq!(r.usage.snapshot().spent_micro_usd, Some(600_000 + 260));
+    assert_eq!(r.evaluate(&request(None)).unwrap().action, Action::Quiet);
+    assert_eq!(transport.sent().len(), 2);
+    let snap = r.usage.snapshot();
+    assert_eq!(snap.requests, 2);
+    assert_eq!(snap.spent_micro_usd, Some(600_000 + 2 * 260));
+}
 
+#[test]
+fn three_invalid_replies_stop_cues() {
     let bad = sse("gpt-5-mini", "{\"not\":\"schema\"}");
     let transport = Scripted::default()
         .answer(Ok((200, bad.clone())))

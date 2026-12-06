@@ -534,8 +534,8 @@ function FloatingQuestion() {
                 )}
                 {/* Conversation lines may leave the device while this
                     shows; the arrow means a request is on its way. */}
-                {/* Cues that stopped on their own (an error, a rate limit,
-                    the spend limit) show a cloud with an alert in signal
+                {/* Cues that stopped on their own (an error or a provider
+                    rate limit) show a cloud with an alert in signal
                     white and one short word, so they are told apart at a
                     glance from cues the person paused or turned off. The
                     glyph says it where the bar has no room for words; the

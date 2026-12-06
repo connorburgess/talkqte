@@ -298,7 +298,8 @@ test('a model connection shows while lines may be sent, and why it stopped', asy
 });
 
 // Fictional dock states: cues on, paused by the person, turned off, and
-// stopped on their own by an error, a rate limit or the spend limit. A
+// stopped on their own by an error, a provider rate limit or a lab
+// request limit. A
 // stop the person did not choose is told apart from a pause at a glance (a
 // different glyph and word), and its accessible name and title carry the
 // reason. Transcription is said to go on throughout.
@@ -407,9 +408,9 @@ test('a cue failure reads apart from a pause, and names its reason', async ({
       reason: 'Cues stopped: Anthropic is limiting requests for your API key.',
     },
     {
-      issue: 'spendLimit',
+      issue: 'requestLimit',
       word: 'Limit',
-      reason: "Cues stopped: this session's estimated spend limit was reached.",
+      reason: "Cues stopped: this session's request limit was reached.",
     },
   ];
   for (const failure of failures) {
@@ -493,8 +494,8 @@ for (const recording of [false, true])
           'Limit',
         ],
         [
-          'spend limit',
-          { model: 'stopped', modelIssue: 'spendLimit' },
+          'request limit',
+          { model: 'stopped', modelIssue: 'requestLimit' },
           'Limit',
         ],
       ];
