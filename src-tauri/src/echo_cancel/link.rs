@@ -3,11 +3,15 @@
 //! microphone feed holds each chunk until the reference covers it (or a
 //! short wait has passed), cancels it, and hands it on with its own times.
 //! Without an attached call feed the microphone passes straight through.
+//!
+//! Neither side waits for its own next drain: a held microphone chunk goes
+//! out as soon as the call's audio covering it is written, and while the
+//! microphone waits for the call, the call side is asked to drain early.
 
 use super::{Canceller, Stats, RATE};
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 
@@ -18,11 +22,17 @@ const KEEP: u64 = 4 * RATE as u64;
 /// The longest a microphone chunk waits for the call's audio. The call's
 /// silent chunks are never sent, so its audio may never come.
 pub const HOLD: Duration = Duration::from_millis(300);
+/// While the microphone waits for the call, the call side drains at most
+/// this often instead of at its usual pace.
+pub const CALL_RETRY: Duration = Duration::from_millis(20);
 
 /// The call's audio for one session, shared by both feeds.
 #[derive(Default)]
 pub struct Reference {
     inner: Mutex<Ring>,
+    /// Signalled when the call writes, a call feed detaches, or the
+    /// microphone starts waiting for more of the call.
+    changed: Condvar,
 }
 
 #[derive(Default)]
@@ -33,6 +43,9 @@ struct Ring {
     /// One past the last sample written: how far the call is known.
     covered: u64,
     writers: usize,
+    /// One past the last call sample the microphone is waiting for; no more
+    /// than `covered` when it waits for nothing.
+    wanted: u64,
 }
 
 impl Reference {
@@ -81,6 +94,8 @@ impl Reference {
         let excess = ring.samples.len().saturating_sub(KEEP as usize);
         ring.samples.drain(..excess);
         ring.start += excess as u64;
+        drop(ring);
+        self.changed.notify_all();
     }
 
     fn attach(&self) {
@@ -93,6 +108,7 @@ impl Reference {
         if let Ok(mut ring) = self.inner.lock() {
             ring.writers = ring.writers.saturating_sub(1);
         }
+        self.changed.notify_all();
     }
 
     fn attached(&self) -> bool {
@@ -101,6 +117,33 @@ impl Reference {
 
     fn covered(&self) -> u64 {
         self.inner.lock().map_or(0, |ring| ring.covered)
+    }
+
+    /// The microphone waits for the call up to sample `end` (0: for nothing).
+    fn want(&self, end: u64) {
+        let Ok(mut ring) = self.inner.lock() else {
+            return;
+        };
+        let changed = end > ring.covered && end != ring.wanted;
+        ring.wanted = end;
+        drop(ring);
+        if changed {
+            self.changed.notify_all();
+        }
+    }
+
+    /// Blocks until the call covers sample `end`, no call feed is attached,
+    /// or `until`, whichever is first. May return early.
+    fn wait_for(&self, end: u64, until: Instant) {
+        let Ok(ring) = self.inner.lock() else {
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
+            return;
+        };
+        let _ = self.changed.wait_timeout_while(
+            ring,
+            until.saturating_duration_since(Instant::now()),
+            |ring| ring.writers > 0 && ring.covered < end,
+        );
     }
 
     /// The call's samples from `start` (a session sample index), zeros
@@ -122,16 +165,45 @@ impl Reference {
 }
 
 /// The call feed's handle: writes the reference while it lives.
-pub struct Writer(Arc<Reference>);
+pub struct Writer(Arc<Reference>, Instant);
 
 impl Writer {
     pub fn new(reference: Arc<Reference>) -> Self {
         reference.attach();
-        Self(reference)
+        Self(reference, Instant::now())
     }
 
     pub fn write(&self, start_ms: u64, samples: &[f32]) {
         self.0.write(start_ms, samples);
+    }
+
+    /// Blocks until `until`, or returns early so the call side drains now:
+    /// when the microphone waits for call audio not yet written, at most
+    /// once every [`CALL_RETRY`].
+    pub fn wait(&mut self, until: Instant) {
+        let Ok(mut ring) = self.0.inner.lock() else {
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
+            return;
+        };
+        loop {
+            let now = Instant::now();
+            if now >= until {
+                return;
+            }
+            let wake = if ring.wanted > ring.covered {
+                if now >= self.1 {
+                    self.1 = now + CALL_RETRY;
+                    return;
+                }
+                until.min(self.1)
+            } else {
+                until
+            };
+            ring = match self.0.changed.wait_timeout(ring, wake - now) {
+                Ok((ring, _)) => ring,
+                Err(_) => return,
+            };
+        }
     }
 }
 
@@ -205,6 +277,30 @@ impl Microphone {
         self.release(now, false)
     }
 
+    /// Blocks until held audio is ready or `until`, and returns what is
+    /// ready: a held chunk is released as soon as the call's audio covering
+    /// it is written, or when it has waited [`HOLD`], not at the next poll.
+    /// Empty only once `until` has passed.
+    pub fn wait(&mut self, until: Instant) -> Vec<Ready> {
+        loop {
+            let now = Instant::now();
+            let ready = self.release(now, false);
+            if !ready.is_empty() || now >= until {
+                return ready;
+            }
+            match self.held.front() {
+                Some(front) => {
+                    let end = front.start + front.samples.len() as u64;
+                    self.reference.wait_for(end, until.min(front.since + HOLD));
+                }
+                None => {
+                    std::thread::sleep(until - now);
+                    return Vec::new();
+                }
+            }
+        }
+    }
+
     /// Everything held, for a normal stop.
     pub fn finish(&mut self) -> Vec<Ready> {
         let mut ready = self.release(Instant::now(), true);
@@ -225,6 +321,12 @@ impl Microphone {
             let chunk = self.held.pop_front().expect("front exists");
             self.cancel(chunk, &mut ready);
         }
+        // What the call side should drain early for.
+        let wanted = self
+            .held
+            .front()
+            .map_or(0, |front| front.start + front.samples.len() as u64);
+        self.reference.want(wanted);
         ready
     }
 

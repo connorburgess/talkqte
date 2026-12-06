@@ -290,7 +290,10 @@ microphone is measured from call speech and checked again every minute, and an
 it still reaches the transcriber, and the text guard below stays. The
 microphone passes through unchanged while no call audio plays, before a delay
 is found, when no copy is found (headphones), and in any 16 ms block that
-cancelling would make louder; its audio may wait up to 300 ms for the call's.
+cancelling would make louder; its audio may wait up to 300 ms for the call's,
+and goes out as soon as the call's audio covering it arrives: the call side
+drains early (at most every 20 ms) while the microphone waits, instead of on
+its own 250 ms pace.
 `TALKQTE_ECHO_CANCEL=off` turns it off for comparisons. The guard runs live, on each microphone line as it
 arrives and again on recent microphone lines when an application line
 arrives (`engine/sources.rs`). A microphone line is treated as a likely echo

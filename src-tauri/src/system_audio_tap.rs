@@ -233,7 +233,9 @@ impl Handle {
                         stream_stopped = true;
                         break;
                     }
-                    std::thread::sleep(DRAIN_EVERY);
+                    // Returns early when the microphone is waiting for call
+                    // audio not yet drained.
+                    feed.wait(DRAIN_EVERY);
                 }
 
                 if !stream_stopped {
