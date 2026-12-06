@@ -197,6 +197,9 @@ test('saved meeting outcomes remain bound to the selected record and older histo
           notes: '',
           cues: [],
           cueOutcomes: outcomes,
+          microphone: outcomes
+            ? { backend: 'cpal', fallbackStage: 'initialize' }
+            : undefined,
         });
       }
     },
@@ -210,19 +213,28 @@ test('saved meeting outcomes remain bound to the selected record and older histo
   );
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await page.getByRole('button', { name: /^Garden review/ }).click();
-  await page.getByText('Cue diagnostics', { exact: true }).click();
+  await page.getByText('Meeting diagnostics', { exact: true }).click();
   const outcomes = page.getByRole('region', { name: 'Session cue outcomes' });
   await expect(outcomes).toContainText('Some cue requests failed');
   await expect(outcomes).toContainText(
     'Outcome details apply only to this saved meeting',
   );
   await expect(outcomes).toContainText('The provider could not be reached');
+  // Which microphone backend ran is kept with the meeting, beside its cue
+  // outcomes, so an echo can be traced to voice processing.
+  await expect(
+    page.getByText(
+      'Microphone: voice processing failed at initialize, fell back to CPAL',
+      { exact: true },
+    ),
+  ).toBeVisible();
   await page
     .getByRole('button', { name: 'Back to meetings', exact: true })
     .click();
   await page.getByRole('button', { name: /^Legacy review/ }).click();
-  await page.getByText('Cue diagnostics', { exact: true }).click();
+  await page.getByText('Meeting diagnostics', { exact: true }).click();
   await expect(outcomes).toContainText('Outcome details are unavailable');
+  await expect(page.getByText(/^Microphone:/)).toHaveCount(0);
   await expect(outcomes).not.toContainText('Some cue requests failed');
 });
 

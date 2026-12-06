@@ -13,12 +13,37 @@ export const voiceProcessingFallbackStages = [
   'inputFormat',
 ] as const;
 
-type MicrophoneBackend =
+export type MicrophoneBackend =
   | { backend: 'voiceProcessingIO' }
   | {
       backend: 'cpal';
       fallbackStage?: (typeof voiceProcessingFallbackStages)[number];
     };
+
+/**
+ * What a kept meeting's microphone backend says about voice processing, or
+ * null when it is absent or not one this build knows.
+ */
+export function keptMicrophoneLabel(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return null;
+  const { backend, fallbackStage } = value as {
+    backend?: unknown;
+    fallbackStage?: unknown;
+  };
+  if (backend === 'voiceProcessingIO') {
+    return 'Microphone: voice processing on (VoiceProcessingIO)';
+  }
+  if (backend !== 'cpal') return null;
+  if (fallbackStage === undefined) {
+    return 'Microphone: no voice processing (CPAL)';
+  }
+  const stage = voiceProcessingFallbackStages.find(
+    (stage) => stage === fallbackStage,
+  );
+  return stage
+    ? `Microphone: voice processing failed at ${stage}, fell back to CPAL`
+    : null;
+}
 
 export interface MicrophoneSnapshot {
   revision: number;

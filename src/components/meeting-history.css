@@ -154,6 +154,9 @@
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
+.history-diagnostics-disclosure .history-microphone-backend {
+  margin: 0;
+}
 .history-diagnostics-disclosure .session-cue-outcomes {
   margin-top: var(--space-8);
 }

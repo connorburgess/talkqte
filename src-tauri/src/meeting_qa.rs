@@ -48,6 +48,24 @@ pub struct Line {
     pub at_ms: u64,
     pub text: String,
 }
+/// The lines of a kept meeting Ask sends. A likely echo the person did not
+/// keep as theirs is left out, as cues and the live list leave it out during
+/// the meeting; "It was me" saves it as an ordinary line, which is sent. IDs
+/// stay positional within this exact saved ID and revision, so a citation
+/// still points at the right line.
+pub fn saved_lines(meeting: &crate::meeting_history::Meeting) -> impl Iterator<Item = Line> + '_ {
+    meeting
+        .content
+        .transcript
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.echo)
+        .map(|(index, line)| Line {
+            id: format!("saved-line-{index}"),
+            at_ms: line.at_ms,
+            text: line.text.clone(),
+        })
+}
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scope {
@@ -181,17 +199,7 @@ impl Record {
                     id: meeting.id.clone(),
                     revision: meeting.revision,
                 })
-                && scope.lines.len() == meeting.content.transcript.len()
-                && scope
-                    .lines
-                    .iter()
-                    .zip(&meeting.content.transcript)
-                    .enumerate()
-                    .all(|(index, (sent, now))| {
-                        sent.id == format!("saved-line-{index}")
-                            && sent.at_ms == now.at_ms
-                            && sent.text == now.text
-                    })
+                && scope.lines.iter().cloned().eq(saved_lines(meeting))
         })
     }
     pub fn source(&self) -> Option<&Source> {
@@ -748,6 +756,42 @@ mod tests {
             citations: vec!["line-2".into()],
             checks: vec![],
         })
+    }
+    #[test]
+    fn saved_ask_leaves_out_unkept_likely_echoes_and_keeps_raw_line_ids() {
+        let mut meeting: crate::meeting_history::Meeting =
+            serde_json::from_value(serde_json::json!({
+                "id":"00000000000000000000000000000003", "revision":1,
+                "title":"Fictional seed swap", "startedAtMs":1, "durationMs":100,
+                "sources":"both", "application":"Fictional Call", "notes":"",
+                "transcript":[
+                    {"atMs":1000,"label":"them","text":"The fictional seed swap moves to Thursday."},
+                    {"atMs":1400,"label":"you","echo":true,"text":"The fictional seed swap moves to Thursday."},
+                    {"atMs":3000,"label":"you","text":"Thursday suits the fictional allotment."}
+                ], "cues":[]
+            }))
+            .unwrap();
+        let ids = |meeting: &crate::meeting_history::Meeting| {
+            saved_lines(meeting).map(|line| line.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&meeting), ["saved-line-0", "saved-line-2"]);
+        let mut record = Record::default();
+        let source = Source::Saved {
+            id: meeting.id.clone(),
+            revision: meeting.revision,
+        };
+        record
+            .prepare_source(saved_lines(&meeting), source, false, target())
+            .unwrap();
+        assert!(record.matches_saved(&meeting));
+        // "It was me" saves the line as the person's: Ask then sends it, and
+        // a scope prepared without it no longer matches.
+        meeting.content.transcript[1].echo = false;
+        assert_eq!(
+            ids(&meeting),
+            ["saved-line-0", "saved-line-1", "saved-line-2"]
+        );
+        assert!(!record.matches_saved(&meeting));
     }
     #[test]
     fn all_provider_streams_validate_grounded_answer_and_reject_wrong_model() {
