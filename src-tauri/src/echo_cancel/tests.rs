@@ -2,7 +2,7 @@
 //! fictional room at a fixed delay, a near-end talker, and microphone noise.
 
 use super::{
-    link::{Microphone, Ready, Reference, Writer, HOLD},
+    link::{Microphone, Ready, Reference, Writer, CALL_RETRY, HOLD},
     Canceller, State, RATE,
 };
 use std::time::{Duration, Instant};
@@ -395,6 +395,245 @@ fn microphone_cancels_through_the_shared_reference() {
     let tail = 30 * RATE..40 * RATE;
     let erle = db(power(&scene.mic[tail.clone()]) / power(&out[tail]));
     assert!(erle >= 10.0, "ERLE {erle:.1} dB");
+}
+
+/// Cancels `scene` in 100 ms chunks; `poll_after_call` releases on every
+/// call write (the call-side release), otherwise only at the microphone's
+/// own 250 ms drains (the schedule before it). No chunk times out.
+fn cancel_on_schedule(scene: &Scene, poll_after_call: bool) -> Vec<Ready> {
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let now = Instant::now();
+    let chunk = RATE / 10;
+    let chunks = scene.mic.len() / chunk;
+    let mut ready = Vec::new();
+    let (mut mic_next, mut call_next) = (0, 0);
+    // Session time in ms; the call drains 10 ms after the microphone.
+    let mut t = 0;
+    while mic_next < chunks || call_next < chunks {
+        t += 5;
+        if t % 250 == 0 {
+            while mic_next < chunks && (mic_next + 1) * 100 <= t {
+                let m = &scene.mic[mic_next * chunk..(mic_next + 1) * chunk];
+                ready.extend(microphone.push(mic_next as u64 * 100, m, now));
+                mic_next += 1;
+            }
+            ready.extend(microphone.poll(now));
+        }
+        if t % 250 == 10 || mic_next == chunks {
+            while call_next < chunks && (call_next + 1) * 100 <= t.max(chunks * 100) {
+                let f = &scene.far[call_next * chunk..(call_next + 1) * chunk];
+                writer.write(call_next as u64 * 100, f);
+                call_next += 1;
+            }
+            if poll_after_call {
+                ready.extend(microphone.poll(now));
+            }
+        }
+    }
+    ready.extend(microphone.finish());
+    ready
+}
+
+#[test]
+fn releasing_from_the_call_side_cancels_exactly_as_before() {
+    let scene = scene(20, 25, -12.0, &[(0.0, 20.0)], &[(5.0, 9.0), (14.0, 17.0)]);
+    let before = cancel_on_schedule(&scene, false);
+    let after = cancel_on_schedule(&scene, true);
+    assert_eq!(samples(&before).len(), scene.mic.len());
+    // Bit for bit: the same samples, and the same spans and times.
+    let bits =
+        |ready: &[Ready]| -> Vec<u32> { samples(ready).iter().map(|x| x.to_bits()).collect() };
+    assert_eq!(bits(&before), bits(&after));
+    let spans = |ready: &[Ready]| -> Vec<(u64, u64)> {
+        ready.iter().map(|r| (r.start_ms, r.end_ms)).collect()
+    };
+    assert_eq!(spans(&before), spans(&after));
+}
+
+#[test]
+fn a_waiting_microphone_is_released_when_the_call_writes() {
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let started = Instant::now();
+    assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
+    let call = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        writer.write(0, &[0.0; 1_600]);
+        writer
+    });
+    let ready = microphone.wait(started + Duration::from_millis(250));
+    let took = started.elapsed();
+    assert_eq!(samples(&ready).len(), 1_536);
+    assert!(took >= Duration::from_millis(30), "{took:?}");
+    assert!(took < Duration::from_millis(200), "{took:?}");
+    let _writer = call.join().unwrap();
+}
+
+#[test]
+fn a_waiting_microphone_is_released_at_the_hold_without_call_audio() {
+    let reference = Reference::new();
+    let _writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let started = Instant::now();
+    assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
+    let ready = microphone.wait(started + Duration::from_secs(2));
+    let took = started.elapsed();
+    assert_eq!(samples(&ready).len(), 1_536);
+    assert!(took >= HOLD, "{took:?}");
+    assert!(took < HOLD + Duration::from_millis(150), "{took:?}");
+}
+
+#[test]
+fn the_call_side_drains_early_only_while_the_microphone_waits() {
+    let reference = Reference::new();
+    let mut writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    // Nothing waiting: the call side keeps its own pace.
+    let started = Instant::now();
+    writer.wait(started + Duration::from_millis(40));
+    assert!(started.elapsed() >= Duration::from_millis(40));
+    // The microphone holds a chunk the call has not covered: drain now.
+    let started = Instant::now();
+    assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
+    writer.wait(started + Duration::from_millis(250));
+    assert!(started.elapsed() < Duration::from_millis(200));
+    // Still not covered: again, but not sooner than the retry.
+    let again = Instant::now();
+    writer.wait(again + Duration::from_millis(250));
+    let took = again.elapsed();
+    assert!(took >= CALL_RETRY / 2, "{took:?}");
+    assert!(took < Duration::from_millis(200), "{took:?}");
+    // Covered: back to its own pace.
+    writer.write(0, &[0.0; 1_600]);
+    assert_eq!(samples(&microphone.poll(Instant::now())).len(), 1_536);
+    let started = Instant::now();
+    writer.wait(started + Duration::from_millis(40));
+    assert!(started.elapsed() >= Duration::from_millis(40));
+}
+
+/// Two live loops on synthetic timing, 250 ms drains each, 100 ms
+/// chunks: the microphone's from 0, the call's from `call_offset_ms`, the
+/// call draining `call_phase_ms` after the microphone. Returns the ms each
+/// microphone chunk waited between being pushed and being released.
+fn added_latency(waits: bool, call_phase_ms: u64, call_offset_ms: u64) -> Vec<u64> {
+    const DRAIN: u64 = 250;
+    const RUN: u64 = 3_000;
+    let reference = Reference::new();
+    let mut writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let t0 = Instant::now();
+    let ms = move || t0.elapsed().as_millis() as u64;
+    let at = move |ms: u64| t0 + Duration::from_millis(ms);
+    let call = std::thread::spawn(move || {
+        // Call chunks: [0, offset), then 100 ms each.
+        let mut end = call_offset_ms;
+        let mut next_drain = call_phase_ms;
+        while end <= RUN {
+            let wake = at(next_drain);
+            if waits {
+                writer.wait(wake);
+            } else {
+                std::thread::sleep(wake.saturating_duration_since(Instant::now()));
+            }
+            if Instant::now() >= wake {
+                next_drain += DRAIN;
+            }
+            while end <= ms() && end <= RUN {
+                let start = end.saturating_sub(if end == call_offset_ms { end } else { 100 });
+                writer.write(start, &vec![0.0; ((end - start) * 16) as usize]);
+                end += 100;
+            }
+        }
+        writer
+    });
+    let mut pushed = Vec::new();
+    let mut added = Vec::new();
+    let mut record = |ready: Vec<Ready>, pushed: &[Instant]| {
+        let now = Instant::now();
+        for r in ready {
+            for idx in r.start_ms.div_ceil(100)..r.end_ms.div_ceil(100) {
+                if let Some(p) = pushed.get(idx as usize) {
+                    added.push(now.saturating_duration_since(*p).as_millis() as u64);
+                }
+            }
+        }
+    };
+    let mut next_drain = DRAIN;
+    while next_drain <= RUN {
+        let wake = at(next_drain);
+        if waits {
+            loop {
+                let ready = microphone.wait(wake);
+                if ready.is_empty() {
+                    break;
+                }
+                record(ready, &pushed);
+            }
+        } else {
+            std::thread::sleep(wake.saturating_duration_since(Instant::now()));
+        }
+        next_drain += DRAIN;
+        while ((pushed.len() as u64) + 1) * 100 <= ms() && (pushed.len() as u64) < RUN / 100 {
+            let start = pushed.len() as u64 * 100;
+            pushed.push(Instant::now());
+            let ready = microphone.push(start, &[0.01; 1_600], Instant::now());
+            record(ready, &pushed);
+        }
+        let ready = microphone.poll(Instant::now());
+        record(ready, &pushed);
+    }
+    let _writer = call.join().unwrap();
+    added
+}
+
+fn median_p95(mut values: Vec<u64>) -> (u64, u64) {
+    values.sort_unstable();
+    let pick = |q: f64| values[((values.len() - 1) as f64 * q) as usize];
+    (pick(0.5), pick(0.95))
+}
+
+/// Added latency before and after the call-side release, measured on real
+/// threads with synthetic timing. Runs on macOS, where the canceller runs.
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "timing harness for macOS")]
+fn the_call_side_release_cuts_the_added_latency() {
+    let cases = [(10, 40), (130, 70), (200, 10)];
+    let runs: Vec<_> = cases
+        .iter()
+        .flat_map(|&(phase, offset)| [false, true].map(|waits| (waits, phase, offset)))
+        .map(|(waits, phase, offset)| {
+            std::thread::spawn(move || (waits, phase, added_latency(waits, phase, offset)))
+        })
+        .collect();
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for run in runs {
+        let (waits, phase, added) = run.join().unwrap();
+        let (median, p95) = median_p95(added.clone());
+        eprintln!(
+            "call {phase} ms after the microphone, {}: median {median} ms, p95 {p95} ms over {} chunks",
+            if waits { "call-side release" } else { "drain-paced (before)" },
+            added.len()
+        );
+        assert!(added.len() >= 20);
+        if waits {
+            assert!(
+                median < 60,
+                "median {median} ms with the call {phase} ms after"
+            );
+            after.extend(added);
+        } else {
+            before.extend(added);
+        }
+    }
+    let (before_median, before_p95) = median_p95(before);
+    let (after_median, after_p95) = median_p95(after);
+    eprintln!("all: before median {before_median} ms, p95 {before_p95} ms; after median {after_median} ms, p95 {after_p95} ms");
+    assert!(after_median < 60, "median {after_median} ms");
+    assert!(after_p95 < 150, "p95 {after_p95} ms");
+    assert!(after_median * 2 < before_median);
 }
 
 /// Replays a two-track recording through the microphone side as the live
