@@ -133,6 +133,12 @@ async function openPlayer(page: Page) {
     .getByRole('button', { name: /^Fictional playback timing/ })
     .focus();
   await page.keyboard.press('Enter');
+  // Opening a meeting moves focus to Back on the next animation frame. Until
+  // that lands, a test that focuses Play and presses Enter can have the
+  // Enter go to Back instead (CI WebKit returned to the list this way).
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings', exact: true }),
+  ).toBeFocused();
   return page.getByRole('region', { name: 'Audio', exact: true });
 }
 const tone = readFileSync('tests/fixtures/audio/fictional-tone.aac');
@@ -532,14 +538,17 @@ test('both tracks remain audible and pause together at the existing turn boundar
   await expect(
     player.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
-  expect(
-    await page.evaluate(
-      () =>
-        (window as any).audioProbe.elements.filter(
-          (e: HTMLAudioElement) => !e.paused && !e.muted && e.volume === 1,
-        ).length,
-    ),
-  ).toBe(2);
+  // "Both" is muted until the two are in step, then heard together.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as any).audioProbe.elements.filter(
+            (e: HTMLAudioElement) => !e.paused && !e.muted && e.volume === 1,
+          ).length,
+      ),
+    )
+    .toBe(2);
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeVisible({ timeout: 5000 });
