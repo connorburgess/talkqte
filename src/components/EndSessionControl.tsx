@@ -1,6 +1,7 @@
 import { Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HistoryAvailability } from '../lib/meetingHistory';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 /** The notebook's only way to end a live session by hand. Ending is
  * deliberate: Stop live session asks first, and the safe answer has focus,
@@ -20,6 +21,7 @@ export function EndSessionControl({
   confirmRequest?: number;
   onEnd: () => void;
 }) {
+  const platform = usePlatform();
   const [confirming, setConfirming] = useState(false);
   // Only a request made while this session's control is shown opens it;
   // one left from an earlier session never does.
@@ -56,7 +58,7 @@ export function EndSessionControl({
       ? 'the transcript so far is saved to Meetings'
       : history === null
         ? 'the transcript so far is saved to Meetings if meeting history is available'
-        : 'nothing is saved, because meeting history is not available on this Mac';
+        : `nothing is saved, because meeting history is not available on ${thisDevice(platform)}`;
   return (
     <div className="end-session">
       <button

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { formatClockTime } from '../lib/calendarAgenda';
-import { notMacos, usePlatform } from '../lib/platform';
+import { notMacos, thisDevice, usePlatform } from '../lib/platform';
 import {
   configuredDirectProviders,
   connectableProvidersPhrase,
@@ -44,6 +44,7 @@ function ProviderMark({ provider }: { provider: DirectCalendarProvider }) {
 /** The off switch for speaker side suggestions from a prepared meeting's
  * attendees. Hidden where the build has no such setting. */
 function SpeakerSidesSetting() {
+  const platform = usePlatform();
   const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,9 +81,9 @@ function SpeakerSidesSetting() {
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
         When you prepare a Google Calendar meeting, its attendee names and email
-        domains stay on this Mac and only suggest Teammate or External for a
-        speaker whose name matches an attendee. Nothing is applied until you
-        choose it. Turning this off clears them.
+        domains stay on {thisDevice(platform)} and only suggest Teammate or
+        External for a speaker whose name matches an attendee. Nothing is
+        applied until you choose it. Turning this off clears them.
       </p>
       {error && <p role="alert">{error}</p>}
     </div>

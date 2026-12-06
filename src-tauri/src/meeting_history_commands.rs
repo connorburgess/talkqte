@@ -493,7 +493,11 @@ pub(crate) async fn kept_meeting_audio(
         (size <= MAX_TRACK_BYTES).then(|| std::fs::read(path).ok())?
     })
     .await?
-    .ok_or("This meeting's audio is not on this Mac.")?;
+    .ok_or(concat!(
+        "This meeting's audio is not on ",
+        crate::platform::this_device!(),
+        "."
+    ))?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 

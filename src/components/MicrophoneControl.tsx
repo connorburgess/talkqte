@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import { desktop } from '../lib/bridge';
-import { usePlatform } from '../lib/platform';
+import { thisDevice, usePlatform } from '../lib/platform';
 import type { CloudTranscription } from '../lib/transcription';
 import {
   microphoneLabel,
@@ -123,12 +123,13 @@ export function MicrophoneControl({
   /** This session's audio is being recorded on this Mac. */
   recording?: boolean;
 }) {
+  const platform = usePlatform();
   const { state, error, busy, active, start, stop } = microphone;
   // Every live session names its transcription service.
   const provider = transcription?.provider ?? 'the transcription service';
   if (live || preparing) {
     const kept = recording
-      ? 'TalkQTE keeps a recording of it on this Mac only.'
+      ? `TalkQTE keeps a recording of it on ${thisDevice(platform)} only.`
       : 'TalkQTE does not record audio.';
     const routingLine =
       processingConfigured && !processingApproved
