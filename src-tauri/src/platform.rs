@@ -59,6 +59,63 @@ pub fn platform_capabilities() -> Capabilities {
     capabilities()
 }
 
+/// Where this build keeps saved provider keys, as named mid-sentence in a
+/// message ("could not be read from …"). The same words the notebook uses
+/// (`keyStoreName` in src/lib/providerKeys.ts). Expands to a string literal so
+/// fixed messages can `concat!` it and stay `&'static str`.
+#[cfg(target_os = "macos")]
+macro_rules! key_store {
+    () => {
+        "your Mac's Keychain"
+    };
+}
+#[cfg(windows)]
+macro_rules! key_store {
+    () => {
+        "Windows Credential Manager"
+    };
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+macro_rules! key_store {
+    () => {
+        "your desktop keyring"
+    };
+}
+pub(crate) use key_store;
+
+/// The sentence telling the person where to allow the microphone or camera,
+/// without the closing ", then try again." Starts with a capital so a message
+/// can begin a sentence with it. macOS lists TalkQTE by name; Windows has one
+/// switch for every desktop app; Linux desktops differ, so it names none.
+#[cfg(target_os = "macos")]
+macro_rules! allow_in_privacy_settings {
+    (microphone) => {
+        "Allow TalkQTE in System Settings → Privacy & Security → Microphone"
+    };
+    (camera) => {
+        "Allow TalkQTE in System Settings → Privacy & Security → Camera"
+    };
+}
+#[cfg(windows)]
+macro_rules! allow_in_privacy_settings {
+    (microphone) => {
+        "Allow microphone access for desktop apps in Settings → Privacy & security → Microphone"
+    };
+    (camera) => {
+        "Allow camera access for desktop apps in Settings → Privacy & security → Camera"
+    };
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+macro_rules! allow_in_privacy_settings {
+    (microphone) => {
+        "Allow microphone access for TalkQTE in your desktop's privacy settings"
+    };
+    (camera) => {
+        "Allow camera access for TalkQTE in your desktop's privacy settings"
+    };
+}
+pub(crate) use allow_in_privacy_settings;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +142,48 @@ mod tests {
         assert_eq!(json["os"], "linux");
         #[cfg(target_os = "macos")]
         assert_eq!(json["os"], "macos");
+    }
+
+    /// Messages built in Rust name the store and the settings the way the
+    /// notebook does on the same platform, never macOS words elsewhere.
+    #[test]
+    fn platform_words_name_this_platforms_store_and_settings() {
+        let words = [
+            key_store!(),
+            allow_in_privacy_settings!(microphone),
+            allow_in_privacy_settings!(camera),
+        ];
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            words,
+            [
+                "your Mac's Keychain",
+                "Allow TalkQTE in System Settings → Privacy & Security → Microphone",
+                "Allow TalkQTE in System Settings → Privacy & Security → Camera",
+            ]
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            words,
+            [
+                "Windows Credential Manager",
+                "Allow microphone access for desktop apps in Settings → Privacy & security → Microphone",
+                "Allow camera access for desktop apps in Settings → Privacy & security → Camera",
+            ]
+        );
+        #[cfg(not(any(target_os = "macos", windows)))]
+        assert_eq!(
+            words,
+            [
+                "your desktop keyring",
+                "Allow microphone access for TalkQTE in your desktop's privacy settings",
+                "Allow camera access for TalkQTE in your desktop's privacy settings",
+            ]
+        );
+        if !cfg!(target_os = "macos") {
+            for text in words {
+                assert!(!text.contains("Keychain") && !text.contains("System Settings"));
+            }
+        }
     }
 }

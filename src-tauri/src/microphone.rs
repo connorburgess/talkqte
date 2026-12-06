@@ -110,7 +110,11 @@ pub(crate) enum Failure {
 impl Failure {
     fn message(self) -> &'static str {
         match self {
-            Self::Permission => "Microphone access is unavailable. Check TalkQTE in System Settings → Privacy & Security → Microphone, then try again.",
+            Self::Permission => concat!(
+                "Microphone access is unavailable. ",
+                crate::platform::allow_in_privacy_settings!(microphone),
+                ", then try again."
+            ),
             Self::NoDevice => "No microphone is available. Connect an input device, then try again.",
             Self::Unsupported => "This microphone or platform is not supported by the activity monitor yet.",
             Self::Device if cfg!(windows) => "Microphone monitoring stopped. Check your input device, and that Settings → Privacy & security → Microphone lets desktop apps use it, then try again.",
@@ -1332,7 +1336,10 @@ pub(crate) mod tests {
             .snapshot;
         assert_eq!(snapshot.status, Status::Error);
         assert!(snapshot.device_name.is_none());
-        assert!(snapshot.message.unwrap().contains("System Settings"));
+        assert!(snapshot
+            .message
+            .unwrap()
+            .contains(crate::platform::allow_in_privacy_settings!(microphone)));
         let (generation, _) = controller.begin_start().unwrap();
         let (stream, _, drops) = fake(true);
         let update = controller
