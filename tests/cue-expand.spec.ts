@@ -278,16 +278,23 @@ test('a question put to you by name is told apart from other cues without relyin
 
   // Every other kind keeps the calm default: no @ mark, 1px neutral border,
   // and a distinct untinted card surface.
-  for (const kind of ['Owner', 'Suggestion', 'Open question', 'Said']) {
+  // Each kind asks about a different draft, so the wait below only passes
+  // once that kind's card has replaced the one before it.
+  for (const [kind, draft] of [
+    ['Owner', 'second'],
+    ['Suggestion', 'third'],
+    ['Open question', 'fourth'],
+    ['Said', 'fifth'],
+  ]) {
     await show(
       page,
       cue({
         id: `fictional-${kind}`,
         kind,
-        question: 'Who will take the first draft?',
+        question: `Who will take the ${draft} draft?`,
       }),
     );
-    await expect(question.getByRole('heading')).toContainText('first draft');
+    await expect(question.getByRole('heading')).toContainText(`${draft} draft`);
     const calm = await marks();
     expect(calm.mark, kind).toBe(false);
     expect(calm.hasEdge, kind).toBe(false);
@@ -300,6 +307,9 @@ test('a question put to you by name is told apart from other cues without relyin
   // With forced colours the full border all round stays in a system colour.
   await page.emulateMedia({ forcedColors: 'active' });
   await show(page, asked);
+  // setCue only schedules the render; read the card once it is the asked one.
+  await expect(question.getByRole('heading')).toHaveText(asked.question);
+  await expect(question.getByText('Asked you', { exact: true })).toBeVisible();
   const forced = await marks();
   expect(forced.mark).toBe(true);
   expect(forced.hasEdge).toBe(false);
