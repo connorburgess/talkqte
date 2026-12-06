@@ -200,7 +200,7 @@ test('a stopped list says why, keeps its items, and cues and transcription carry
   await expect(section(page).getByRole('alert')).toHaveCount(0);
 });
 
-test('the dock shows a count of new items, and its peek lists open actions then the topic now', async ({
+test('the dock shows a count of new items, and its peek lists open actions with the topic now pinned in view', async ({
   page,
 }) => {
   await openCompanion(page);
@@ -221,10 +221,13 @@ test('the dock shows a count of new items, and its peek lists open actions then 
   await expect(peek).toBeVisible();
   await expect(peek).toContainText('Updated 2:10');
   const rows = peek.getByRole('listitem');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Book the potting benches');
   await expect(rows.nth(1)).toContainText('Send the seed swap flyer');
-  await expect(rows.nth(2)).toContainText('Bench bookings');
+  // The topic talked about now stays in view below the items.
+  const now = peek.locator('.companion-list-now');
+  await expect(now).toContainText('Bench bookings');
+  await expect(now).toBeInViewport();
   // Opening the peek counts the items as seen.
   await expect(control).toHaveAccessibleName('Live list');
   await expect(control).toHaveAttribute('aria-expanded', 'true');
@@ -307,4 +310,52 @@ test('Settings: the live list is on by default and turns off as a boolean; a run
     page.getByText('Change the live list when no live session is running.'),
   ).toBeVisible();
   await expect(box).not.toBeChecked();
+});
+
+test('before Start, the processing details beside Start name the list and where it goes', async ({
+  page,
+}) => {
+  await serveFixture(page);
+  await page.goto('/?live&keys=set');
+  const details = page.locator('details.session-details-disclosure');
+  await details.locator('summary').click();
+  await expect(details).toContainText(
+    'Live list on: about once a minute, recent lines and the list so far go to Anthropic',
+  );
+});
+
+test('beside Pause cues, the list turns off for this session while cues carry on', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await serveFixture(page);
+  await page.goto('/?live&processor&hosted&keys=set');
+  await page.waitForFunction(() => !!window.liveTest);
+  await page.evaluate(() => window.liveTest.start());
+  await expect(
+    page.getByRole('button', { name: 'Turn off live list' }),
+  ).toHaveCount(0);
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
+    midMeeting(150_000),
+  );
+  const off = page.getByRole('button', { name: 'Turn off live list' });
+  await expect(off).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause cues' })).toBeVisible();
+  await off.click();
+  await expect(section(page)).toContainText(
+    'List off for this session · cues carry on',
+  );
+  await expect(section(page)).toContainText('Book the potting benches');
+  const on = page.getByRole('button', { name: 'Turn on live list' });
+  await expect(on).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.liveTest.session().cuesPaused)).toBe(
+    false,
+  );
+  await on.click();
+  await expect(section(page)).toContainText('next in about a minute');
+  expect(await page.evaluate(() => window.liveTest.listOffCalls())).toEqual([
+    true,
+    false,
+  ]);
 });

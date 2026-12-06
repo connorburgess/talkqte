@@ -190,6 +190,41 @@
   font-size: var(--text-micro);
 }
 
+.companion-list-now {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 8px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+
+.companion-list-peek.is-large .companion-list-now {
+  font-size: var(--text-md);
+}
+
+.companion-list-now-label {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+
+.companion-list-now-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .companion-list-status {
   flex-shrink: 0;
   margin: 0;

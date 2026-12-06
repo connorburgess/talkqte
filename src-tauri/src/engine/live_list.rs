@@ -22,6 +22,9 @@ pub(crate) struct Run {
     permitted: bool,
     /// Whether it ever did this session.
     ever: bool,
+    /// The person turned the list off for this session (beside the cue
+    /// controls). Cues and transcription carry on.
+    off: bool,
 }
 
 /// How the list stands, for the notebook's status line.
@@ -35,6 +38,8 @@ pub enum ListPhase {
     Skipped,
     /// Cues are paused or off, so the list is too.
     Paused,
+    /// The person turned the list off for this session.
+    Off,
     Stopped,
     /// The session ended; the list stays as it ended.
     Ended,
@@ -142,6 +147,7 @@ impl Engine {
             floor_ms: 0,
             permitted: false,
             ever: false,
+            off: false,
         });
         self.refresh_live_list_view();
         self
@@ -163,6 +169,7 @@ impl Engine {
             run.floor_ms = 0;
             run.permitted = false;
             run.ever = false;
+            run.off = false;
         }
         self.refresh_live_list_view();
     }
@@ -192,7 +199,30 @@ impl Engine {
     }
 
     fn list_permitted(&self) -> bool {
-        self.live_running() && !self.state.cues_paused && self.live_list_approved()
+        self.live_running()
+            && !self.state.cues_paused
+            && self.live_list_approved()
+            && !self.live_list.as_ref().is_some_and(|run| run.off)
+    }
+
+    /// Turns the list off or back on for this session only, beside Pause
+    /// cues and Turn off cues. Off cancels a request in flight and sends
+    /// nothing more; back on, only speech from then on is sent. Cues and
+    /// transcription are untouched.
+    pub fn set_live_list_off(&mut self, off: bool) -> Result<(), String> {
+        if !self.live_running() || !self.has_live_list() {
+            return Err(
+                "The live list is available only during a live session that keeps one.".into(),
+            );
+        }
+        let run = self.live_list.as_mut().expect("has_live_list");
+        if run.off == off {
+            return Ok(());
+        }
+        run.off = off;
+        self.poll_live_list();
+        self.changed();
+        Ok(())
     }
 
     /// Polls the request in flight and sends the next one when it is due.
@@ -341,6 +371,8 @@ impl Engine {
             ListPhase::Ended
         } else if list.stopped() {
             ListPhase::Stopped
+        } else if run.off {
+            ListPhase::Off
         } else if !run.permitted {
             ListPhase::Paused
         } else {
@@ -876,6 +908,38 @@ mod tests {
         assert!(text.contains("After the pause"));
         assert!(!text.contains("Said while cues were paused"));
         assert!(!text.contains("Before the pause"));
+    }
+
+    #[test]
+    fn turning_the_list_off_for_the_session_leaves_cues_on_and_sends_nothing_said_meanwhile() {
+        let mut h = Harness::new();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Before the switch we sort seeds.",
+        );
+        h.engine.set_live_list_off(true).unwrap();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Said while the list was off.",
+        );
+        h.until(70_000);
+        assert!(h.inputs.try_recv().is_err());
+        assert_eq!(h.view().phase, ListPhase::Off);
+        assert!(!h.engine.state.cues_paused);
+        assert!(h.engine.has_processing_permission());
+        h.engine.set_live_list_off(false).unwrap();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Back on, we pick the stall.",
+        );
+        h.until(140_000);
+        let text = h.sent().to_string();
+        assert!(text.contains("Back on"));
+        assert!(!text.contains("Said while the list was off"));
+        assert!(!text.contains("Before the switch"));
     }
 
     #[test]

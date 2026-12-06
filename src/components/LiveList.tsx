@@ -47,6 +47,8 @@ export function listStatusLine(
         : 'Waiting for the conversation · the last minute was skipped';
     case 'paused':
       return 'List paused while cues are off';
+    case 'off':
+      return 'List off for this session · cues carry on';
     case 'stopped':
       return `List stopped: ${stopReason ?? 'the provider did not answer.'}`;
     case 'ended':

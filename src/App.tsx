@@ -3433,6 +3433,21 @@ function Notebook() {
                   <ProcessingControl
                     unified={unifiedLiveHeader}
                     hasCue={!!state?.cue}
+                    liveList={
+                      state?.liveList &&
+                      state.live &&
+                      state.status === 'running' &&
+                      state.liveList.phase !== 'ended'
+                        ? {
+                            off: state.liveList.phase === 'off',
+                            onToggle: async () => {
+                              await bridge.command('set_live_list_off', {
+                                off: state.liveList?.phase !== 'off',
+                              });
+                            },
+                          }
+                        : undefined
+                    }
                     transcriptionProvider={
                       state?.transcription?.provider ??
                       liveStatus?.transcription
@@ -3958,6 +3973,15 @@ function Notebook() {
                                       ? ' Pause cues stops cue requests; transcription continues.'
                                       : ' Pause cues stops cue requests.')}
                                 </p>
+                                {liveStatus.liveList && (
+                                  <p className="session-start-disclosure">
+                                    Live list on: about once a minute, recent
+                                    lines and the list so far go to{' '}
+                                    {liveStatus.cueProvider} to keep actions and
+                                    topics. Pause cues stops it too; turn it off
+                                    beside the cue controls.
+                                  </p>
+                                )}
                                 {/* Only when notes are selected as prior
                                   context; otherwise there is nothing more
                                   that could be sent. */}

@@ -76,7 +76,7 @@ export type ListSection = 'decision' | 'action' | 'question' | 'topic';
 export type ListItemState =
   'open' | 'done' | 'cancelled' | 'reversed' | 'parked' | 'answered';
 export type ListPhase =
-  'waiting' | 'updated' | 'skipped' | 'paused' | 'stopped' | 'ended';
+  'waiting' | 'updated' | 'skipped' | 'paused' | 'off' | 'stopped' | 'ended';
 export interface ListCitation {
   /** The transcript line's id, to focus it in the notebook. */
   id: string;
@@ -276,6 +276,8 @@ export interface EndPrompt {
 }
 export type Commands = {
   set_live_cues_paused: { paused: boolean };
+  /** Turn the live list off or on for this session; cues carry on. */
+  set_live_list_off: { off: boolean };
   respond_to_cue: { id: string; response: 'dismiss' };
   /** Holds the cue until it is dismissed. */
   inspect_cue: { id: string };
@@ -454,6 +456,8 @@ export interface LiveStatus {
   transcription?: string;
   /** The cue provider configured for live sessions, when available. */
   cueProvider?: string | null;
+  /** The next session keeps the quiet live list (own key, setting on). */
+  liveList?: boolean;
 }
 export function clockTime(ms: number) {
   const seconds = Math.floor(ms / 1000);

@@ -651,6 +651,16 @@ fn set_live_cues_paused(
 ) -> Result<(), String> {
     change(&app, &state, |e| e.set_live_cues_paused(paused))
 }
+/// Turns the live list off or on for this session only; cues and
+/// transcription carry on.
+#[tauri::command]
+fn set_live_list_off(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    off: bool,
+) -> Result<(), String> {
+    change(&app, &state, |e| e.set_live_list_off(off))
+}
 #[tauri::command]
 fn respond_to_cue(
     app: tauri::AppHandle,
@@ -1405,6 +1415,10 @@ struct LiveStatus {
     /// The cue provider configured for live sessions, when one is available.
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_provider: Option<&'static str>,
+    /// The next session keeps a live list: an own-key cue connection with
+    /// the setting on. Named before Start, beside the processing details.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    live_list: bool,
 }
 
 /// Why a live session cannot start, if it cannot. Audio is sent to
@@ -1704,13 +1718,17 @@ fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
     let reason = live_availability_with_status(&status)
         .err()
         .map(|err| err.message_for(llm_provider::cue_provider()));
+    let cue_provider = cue_provider_name(&status);
     LiveStatus {
         available: reason.is_none(),
         reason,
         transcription: (transcription::cloud::dev_selected()
             || transcription::cloud::selected_with_status(&status()))
         .then_some(transcription::cloud::active_provider_name()),
-        cue_provider: cue_provider_name(&status),
+        cue_provider,
+        // Development connections report as "Claude" and never keep a list.
+        live_list: cue_provider.is_some_and(|name| name != "Claude")
+            && llm_provider::preferences().live_list,
     }
 }
 
@@ -3341,6 +3359,7 @@ fn run_application() {
             processing_snapshot,
             snapshot,
             set_live_cues_paused,
+            set_live_list_off,
             respond_to_cue,
             inspect_cue,
             set_companion_position,

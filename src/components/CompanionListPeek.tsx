@@ -39,7 +39,11 @@ export function CompanionListPeek({
   onOpenNotebook: () => void;
 }) {
   const groups: { section: ListSection; items: ListPeekItem[] }[] = [];
+  // The topic talked about now is pinned below the scroll, so it shows at
+  // every height; the scroll holds the open items.
+  const topic = peek.items.find((item) => item.section === 'topic');
   for (const item of peek.items) {
+    if (item.section === 'topic') continue;
     const last = groups[groups.length - 1];
     if (last && last.section === item.section) last.items.push(item);
     else groups.push({ section: item.section, items: [item] });
@@ -115,9 +119,11 @@ export function CompanionListPeek({
         tabIndex={0}
         aria-label="Live list items"
       >
-        {groups.length === 0 ? (
+        {groups.length === 0 && !topic ? (
           <p className="companion-list-empty">
-            {peek.phase === 'stopped' || peek.phase === 'paused'
+            {peek.phase === 'stopped' ||
+            peek.phase === 'paused' ||
+            peek.phase === 'off'
               ? status
               : 'Nothing on the list yet. Actions and topics appear here as the meeting goes.'}
           </p>
@@ -166,8 +172,19 @@ export function CompanionListPeek({
           ))
         )}
       </div>
+      {topic && (
+        <p className="companion-list-now">
+          <span className="companion-list-now-label">Now</span>
+          <span className="visually-hidden">: topic talked about now, </span>
+          <span className="companion-list-now-text" title={topic.text}>
+            {topic.text}
+          </span>
+        </p>
+      )}
       {groups.length > 0 &&
-        (peek.phase === 'stopped' || peek.phase === 'paused') && (
+        (peek.phase === 'stopped' ||
+          peek.phase === 'paused' ||
+          peek.phase === 'off') && (
           <p className="companion-list-status" role="status">
             {status}
           </p>

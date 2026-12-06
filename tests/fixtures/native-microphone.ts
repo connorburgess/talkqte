@@ -455,6 +455,7 @@ let transcriptPeekOpen = false;
 let transcriptPeekCueId: string | null = null;
 let companionTranscriptHeight: number | null = null;
 let listPeekOpen = false;
+const listOffCalls: boolean[] = [];
 let listPeekTall = false;
 /** Item changes seen in the dock: id -> changedAtMs when the peek was open. */
 const listSeen = new Map<string, number>();
@@ -1005,6 +1006,25 @@ mockIPC(
         }
         return;
       }
+      case 'set_live_list_off': {
+        const { off } = args as Commands['set_live_list_off'];
+        if (!session.live || session.status !== 'running' || !session.liveList)
+          throw new Error(
+            'The live list is available only during a live session that keeps one.',
+          );
+        listOffCalls.push(off);
+        await publish({
+          liveList: {
+            ...session.liveList,
+            phase: off
+              ? 'off'
+              : session.liveList.updatedAtMs
+                ? 'updated'
+                : 'waiting',
+          },
+        });
+        return;
+      }
       case 'set_companion_list_peek': {
         const { open, tall } = args as Commands['set_companion_list_peek'];
         if (!open) {
@@ -1349,6 +1369,9 @@ mockIPC(
               reason: null,
               transcription: provider,
               cueProvider: 'Anthropic',
+              ...(providerKeysFixture.currentPreferences().liveList
+                ? { liveList: true }
+                : {}),
             }
           : {
               available: false,
@@ -1970,6 +1993,8 @@ declare global {
       setQuestionSize: (size: Snapshot['questionSize']) => Promise<void>;
       /** A fictional live list, as Rust would keep it. */
       setLiveList: (liveList: LiveList | undefined) => Promise<void>;
+      /** What each Turn off / Turn on live list asked for, in order. */
+      listOffCalls: () => boolean[];
       /** The edge the native companion window keeps when it grows. */
       anchor: (edge: 'top' | 'bottom') => Promise<void>;
       /** Whether the page has asked for the edge; it listens first. */
@@ -2130,6 +2155,7 @@ window.liveTest = {
   setPreparedNotes: (preparedNotes) => publish({ preparedNotes }),
   setQuestionSize: (questionSize) => publish({ questionSize }),
   setLiveList: (liveList) => publish({ liveList }),
+  listOffCalls: () => [...listOffCalls],
   anchor: (edge) => {
     companionEdge = edge;
     return emit('companion:anchor', edge);

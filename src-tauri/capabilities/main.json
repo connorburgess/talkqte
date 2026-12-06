@@ -17,6 +17,7 @@
     "allow-turn-off-processing",
     "allow-set-processing-paused",
     "allow-set-live-cues-paused",
+    "allow-set-live-list-off",
     "allow-respond-to-cue",
     "allow-inspect-cue",
     "allow-set-companion-position",

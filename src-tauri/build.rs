@@ -81,6 +81,7 @@ fn main() {
             "turn_off_processing",
             "set_processing_paused",
             "set_live_cues_paused",
+            "set_live_list_off",
             "respond_to_cue",
             "inspect_cue",
             "set_companion_position",
