@@ -178,7 +178,11 @@ test('a stopped list says why, keeps its items, and cues and transcription carry
     (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
     stopped,
   );
-  await expect(section(page).getByRole('alert')).toHaveText(
+  await expect(section(page).locator('.live-list-status')).toHaveText(
+    'List stopped: the provider did not answer three times.',
+  );
+  // Said once, politely, as a cue stop is; nothing in the list interrupts.
+  await expect(section(page).getByRole('status')).toHaveText(
     'List stopped: the provider did not answer three times.',
   );
   await expect(section(page)).toContainText('Book the potting benches');
@@ -198,6 +202,7 @@ test('a stopped list says why, keeps its items, and cues and transcription carry
   );
   await expect(section(page)).toContainText('List paused while cues are off');
   await expect(section(page).getByRole('alert')).toHaveCount(0);
+  await expect(section(page).getByRole('status')).toHaveText('');
 });
 
 test('the dock shows a count of new items, and its peek lists open actions with the topic now pinned in view', async ({
@@ -234,9 +239,11 @@ test('the dock shows a count of new items, and its peek lists open actions with 
   await expect(control).toHaveAttribute('aria-expanded', 'true');
 
   await peek.getByRole('button', { name: 'Expand live list' }).click();
+  // The name says what the button does now; it is not also a pressed
+  // toggle, which would read "Compact live list, pressed".
   await expect(
     peek.getByRole('button', { name: 'Compact live list' }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  ).not.toHaveAttribute('aria-pressed');
 
   await page.keyboard.press('Escape');
   await expect(peek).toHaveCount(0);
@@ -258,7 +265,12 @@ test('the dock shows a count of new items, and its peek lists open actions with 
     many,
   );
   await expect(control).toHaveText('9+');
-  await expect(control).toHaveAccessibleName('Live list, 12 new items');
+  // The name holds what the pill shows, so a spoken "9+" finds it; the
+  // exact count is its description.
+  await expect(control).toHaveAccessibleName('Live list, 9+ new items');
+  await expect(control).toHaveAccessibleDescription(
+    'Live list: 12 new or changed. Show the list',
+  );
 });
 
 test('the dense bar keeps every control inside 320px with the live list and prepared notes', async ({
@@ -406,7 +418,9 @@ test('beside Pause cues, the list turns off for this session while cues carry on
   );
   await expect(section(page)).toContainText('Book the potting benches');
   const on = page.getByRole('button', { name: 'Turn on live list' });
-  await expect(on).toHaveAttribute('aria-pressed', 'true');
+  // The name carries the state, as Pause and Resume cues do; a pressed
+  // toggle would read "Turn on live list, pressed".
+  await expect(on).not.toHaveAttribute('aria-pressed');
   expect(await page.evaluate(() => window.liveTest.session().cuesPaused)).toBe(
     false,
   );
@@ -416,4 +430,102 @@ test('beside Pause cues, the list turns off for this session while cues carry on
     true,
     false,
   ]);
+});
+
+test('the list is never read out when it updates; only a stop is said, once and politely', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  await page.evaluate((list) => window.liveTest.publish({ liveList: list }), {
+    phase: 'waiting',
+    sections: ['action', 'topic'],
+    items: [],
+  } satisfies LiveList);
+  // One polite region, there before anything is added, and empty.
+  const spoken = section(page).locator('[role="status"], [aria-live]');
+  await expect(spoken).toHaveCount(1);
+  await expect(spoken).not.toHaveAttribute('aria-live', 'assertive');
+  await expect(spoken).toHaveText('');
+  await page.evaluate(() => {
+    const target = document.querySelector(
+      '.live-list [role="status"], .live-list [aria-live]',
+    )!;
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(target.textContent ?? '')).observe(
+      target,
+      { childList: true, characterData: true, subtree: true },
+    );
+    (window as unknown as { listSaid: string[] }).listSaid = seen;
+  });
+  const said = () =>
+    page.evaluate(() => (window as unknown as { listSaid: string[] }).listSaid);
+  // Two minutes of updates, items added and changed: nothing is said.
+  for (const elapsed of [150_000, 210_000]) {
+    await page.evaluate(
+      ({ list, elapsedMs }) =>
+        window.liveTest.publish({ liveList: list, elapsedMs }),
+      { list: midMeeting(elapsed), elapsedMs: elapsed },
+    );
+    await expect(section(page)).toContainText(
+      `Updated ${elapsed === 150_000 ? '2:10' : '3:10'}`,
+    );
+  }
+  expect(await said()).toEqual([]);
+  await expect(spoken).toHaveText('');
+
+  const stopped = midMeeting(240_000);
+  stopped.phase = 'stopped';
+  stopped.stopReason = 'the provider did not answer three times.';
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 240_000 }),
+    stopped,
+  );
+  await expect(spoken).toHaveText(
+    'List stopped: the provider did not answer three times.',
+  );
+  await expect(section(page).getByRole('alert')).toHaveCount(0);
+  expect(await said()).toEqual([
+    'List stopped: the provider did not answer three times.',
+  ]);
+});
+
+test('with forced colours the new mark stays visible in the notebook and the dock peek', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
+    midMeeting(150_000),
+  );
+  const markAgainstCanvas = (mark: import('@playwright/test').Locator) =>
+    mark.evaluate((node) => {
+      const own = getComputedStyle(node).backgroundColor;
+      let parent = node.parentElement;
+      let behind = 'rgba(0, 0, 0, 0)';
+      while (parent && /rgba\(.*, 0\)$/.test(behind)) {
+        behind = getComputedStyle(parent).backgroundColor;
+        parent = parent.parentElement;
+      }
+      return { own, behind };
+    });
+  const notebookMark = section(page).locator('.live-list-new').first();
+  await expect(notebookMark).toBeVisible();
+  const inNotebook = await markAgainstCanvas(notebookMark);
+  expect(inNotebook.own).not.toBe(inNotebook.behind);
+
+  await openCompanion(page, 232);
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
+    midMeeting(150_000),
+  );
+  await page.locator('header.companion-bar .companion-list-toggle').click();
+  const peekMark = page
+    .getByRole('region', { name: 'Live list' })
+    .locator('.live-list-new')
+    .first();
+  await expect(peekMark).toBeVisible();
+  const inPeek = await markAgainstCanvas(peekMark);
+  expect(inPeek.own).not.toBe(inPeek.behind);
 });

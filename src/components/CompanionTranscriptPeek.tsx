@@ -248,7 +248,6 @@ export function CompanionTranscriptPeek({
                 ? 'Compact transcript height'
                 : 'Expand transcript height'
             }
-            aria-pressed={isExpanded}
             title={
               isExpanded
                 ? 'Return to compact transcript height'

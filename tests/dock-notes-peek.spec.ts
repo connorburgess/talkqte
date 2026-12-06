@@ -162,7 +162,7 @@ test('dense 5-control live bar with cloud processing and Prepared notes fits 320
   for (const name of [
     'Pause cues',
     'Prepared notes',
-    'Live transcript, nothing transcribed yet',
+    'Live transcript, 0 lines',
     'Transcript and Ask',
     'Hide companion',
   ]) {

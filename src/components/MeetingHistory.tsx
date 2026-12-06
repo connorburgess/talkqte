@@ -1325,7 +1325,6 @@ export function MeetingHistory({
                       <button
                         type="button"
                         className={`transcript-play-time${isTurnToggleActive ? ' is-playing' : ''}`}
-                        aria-pressed={isTurnToggleActive}
                         disabled={endMs === null}
                         aria-label={
                           endMs === null
