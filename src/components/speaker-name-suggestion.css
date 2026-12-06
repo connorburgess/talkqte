@@ -26,6 +26,14 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+/* Rename and Dismiss wrap together, so a narrow column never leaves one of
+   them alone on a line under the confirm buttons. */
+.speaker-name-other-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
 .speaker-name-actions button {
   min-height: 36px;
 }
