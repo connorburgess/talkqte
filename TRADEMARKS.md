@@ -11,6 +11,10 @@ Connor Burgess claims these as unregistered marks identifying this project. No t
 
 This guide is about using the name and logo to identify software, not about copyright in the image files.
 
+## Seatbelt Labs and Looptender
+
+Seatbelt Labs is the studio name Connor Burgess publishes his work under, including TalkQTE. It is not a company or other legal entity, and it does not hold the copyright in TalkQTE or the marks above; Connor Burgess does. He also uses "Seatbelt Labs" and "Looptender" (another of his projects) as unregistered names. No registration is claimed for either. Referring to them by name to describe or link to them needs no permission; this guide grants no other use of them.
+
 ## Uses that need no permission
 
 - Referring to TalkQTE by name to describe it, review it, write about it, or link to it.
