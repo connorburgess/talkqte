@@ -8,9 +8,11 @@ and Start carries them into its session.
 
 ## What is kept, and where
 
-- **One file:** `~/Library/Application Support/com.talkqte.desktop/prepared-meetings.json`,
-  readable by your macOS account only (mode 600) and replaced whole on each
-  change (`src-tauri/src/prepared_meetings.rs`).
+- **One file:** `~/Library/Application Support/com.talkqte.desktop/prepared-meetings.json`
+  on macOS (in the Windows and Linux test builds, the same file name in
+  `%APPDATA%\com.talkqte.desktop` or `~/.local/share/com.talkqte.desktop`),
+  readable by your account only (mode 600; on Windows, the profile folder's
+  permissions) and replaced whole on each change (`src-tauri/src/prepared_meetings.rs`).
 - **The key:** each entry's key is a SHA-256 of the agenda occurrence key and the
   meeting's start time. The file holds no calendar, account or event ids, and a
   recurring meeting keeps preparation per occurrence.
