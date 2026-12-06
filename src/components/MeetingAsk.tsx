@@ -9,11 +9,14 @@ export function MeetingAsk({
   savedMeeting,
   onCitation,
   onViewTranscript,
+  onWriteNotes,
 }: {
   snapshot?: Snapshot;
   savedMeeting?: KeptMeeting;
   onCitation: (id: string) => void;
   onViewTranscript?: () => void;
+  /** Where a whole-meeting summary is written, when that is available. */
+  onWriteNotes?: () => void;
 }) {
   const savedId = savedMeeting?.id;
   const savedRevision = savedMeeting?.revision;
@@ -202,6 +205,7 @@ export function MeetingAsk({
   const first = scope?.lines[0],
     last = scope?.lines.at(-1);
   const scopeCount = scope?.lines.length ?? 0;
+  const unchecked = error.startsWith(qa.UNCHECKED);
   const isLiveRunning = snapshot?.live && snapshot.status === 'running';
 
   if (lineCount === 0 && entries.length === 0) {
@@ -273,6 +277,11 @@ export function MeetingAsk({
                 {entry.answer.insufficient ? ' · insufficient evidence' : ''}
               </p>
               <p className="ask-answer">{entry.answer.answer}</p>
+              {entry.answer.checks?.map((check) => (
+                <p className="ask-check" key={check}>
+                  {check}
+                </p>
+              ))}
               <div
                 className="ask-citations"
                 role="group"
@@ -390,6 +399,25 @@ export function MeetingAsk({
         {error && (
           <div ref={errorBox} tabIndex={-1} role="alert" className="ask-error">
             <p>{error}</p>
+            {unchecked && (
+              <p className="ask-error-help">
+                Only answers that point to lines of this transcript are shown.
+                Ask again, or ask about one part of the meeting.
+                {onWriteNotes &&
+                  ' For a summary of the whole meeting, write meeting notes.'}
+              </p>
+            )}
+            {unchecked && onWriteNotes && (
+              <div className="ask-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={onWriteNotes}
+                >
+                  Write meeting notes
+                </button>
+              </div>
+            )}
             {!scope && !busy && (
               <div className="ask-actions">
                 <button
