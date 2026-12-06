@@ -15,9 +15,11 @@ import {
   FileText,
   History,
   MessageCircle,
+  CircleAlert,
   ListChecks,
   MessageSquareText,
   Mic,
+  Minus,
   Pause,
   Play,
   RotateCcw,
@@ -180,6 +182,13 @@ import {
   microphoneNotCapturing,
   sourceOnlyApplication,
 } from './lib/processing';
+
+/** How the dock's list control names a list that is not running. */
+const LIST_STATE_WORDS = {
+  off: 'off for this session',
+  paused: 'paused with cues',
+  stopped: 'stopped',
+} as const;
 
 const floating = new URLSearchParams(location.search).get('window') === 'cue';
 
@@ -399,7 +408,11 @@ function FloatingQuestion() {
   // The live list: a count of items added or changed since its peek was
   // last open, and the peek itself only while the person opens it.
   const listOn = live && Boolean(state?.listOn);
-  const listCount = state?.listCount ?? 0;
+  // Off for this session, paused with cues, or stopped: the control says
+  // so instead of a count. Absent (older snapshots) reads as on.
+  const listState = state?.listState ?? 'on';
+  const listQuiet = listState !== 'on';
+  const listCount = listQuiet ? 0 : (state?.listCount ?? 0);
   const showListPeek =
     listOn &&
     Boolean(state?.listPeekOpen) &&
@@ -787,14 +800,17 @@ function FloatingQuestion() {
                   type="button"
                   className={`companion-control companion-transcript-toggle companion-list-toggle${
                     listCount > 0 ? ' has-lines' : ''
-                  }${showListPeek ? ' is-active' : ''}`}
+                  }${listQuiet ? ' is-quiet' : ''}${showListPeek ? ' is-active' : ''}`}
+                  data-list-state={listState}
                   // The name carries the count as the pill shows it ("9+"),
                   // so a spoken "click 9+" finds it; the exact count is in
                   // the title, read as its description.
                   aria-label={
-                    listCount > 0
-                      ? `Live list, ${listCount > 9 ? '9+' : listCount} new ${listCount === 1 ? 'item' : 'items'}`
-                      : 'Live list'
+                    listQuiet
+                      ? `Live list, ${LIST_STATE_WORDS[listState]}`
+                      : listCount > 0
+                        ? `Live list, ${listCount > 9 ? '9+' : listCount} new ${listCount === 1 ? 'item' : 'items'}`
+                        : 'Live list'
                   }
                   aria-expanded={showListPeek}
                   aria-controls={
@@ -803,14 +819,31 @@ function FloatingQuestion() {
                   title={
                     showListPeek
                       ? 'Close live list'
-                      : listCount > 0
-                        ? `Live list: ${listCount} new or changed. Show the list`
-                        : 'Show the live list'
+                      : listState === 'stopped'
+                        ? `Live list stopped: ${state.listStopReason ?? 'the provider did not answer.'} Show the list`
+                        : listState === 'off'
+                          ? 'Live list off for this session; cues carry on. Show the list'
+                          : listState === 'paused'
+                            ? 'Live list paused while cues are off. Show the list'
+                            : listCount > 0
+                              ? `Live list: ${listCount} new or changed. Show the list`
+                              : 'Show the live list'
                   }
                   disabled={busy}
                   onClick={() => setListPeek(!showListPeek, showListPeek)}
                 >
                   <ListChecks size={16} aria-hidden="true" />
+                  {listQuiet && (
+                    <span className="companion-list-state" aria-hidden="true">
+                      {listState === 'paused' ? (
+                        <Pause size={8} strokeWidth={3} />
+                      ) : listState === 'stopped' ? (
+                        <CircleAlert size={9} strokeWidth={2.5} />
+                      ) : (
+                        <Minus size={9} strokeWidth={3} />
+                      )}
+                    </span>
+                  )}
                   {listCount > 0 && (
                     <span
                       className="companion-transcript-count"
