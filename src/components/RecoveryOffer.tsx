@@ -8,6 +8,7 @@ import {
   type HistoryStatus,
 } from '../lib/meetingHistory';
 import './meeting-history.css';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 /** At launch, after a session that did not end normally (a crash, or a quit
  * mid-meeting): offers to keep its unsaved transcript in Meetings, or to
@@ -19,6 +20,7 @@ export function RecoveryOffer({
   historyRevision?: number;
   onAnswered?: () => void;
 }) {
+  const platform = usePlatform();
   const id = useId();
   const [offer, setOffer] = useState<HistoryStatus['recovery'] | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -76,7 +78,7 @@ export function RecoveryOffer({
         meeting was saved.{' '}
         {offer.continuesKept
           ? 'Keeping it updates the saved meeting it continued.'
-          : 'Keeping it adds it to Meetings on this Mac.'}
+          : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}
       </p>
       {confirmDiscard ? (
         <div className="keep-history-actions">

@@ -83,6 +83,24 @@ macro_rules! key_store {
 }
 pub(crate) use key_store;
 
+/// Where something is kept, mid-sentence ("on …", "… 's disk"): "this Mac"
+/// on macOS and "this computer" elsewhere. The same words the notebook uses
+/// (`thisDevice` in src/lib/platform.ts). Expands to a string literal like
+/// `key_store!`.
+#[cfg(target_os = "macos")]
+macro_rules! this_device {
+    () => {
+        "this Mac"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! this_device {
+    () => {
+        "this computer"
+    };
+}
+pub(crate) use this_device;
+
 /// The sentence telling the person where to allow the microphone or camera,
 /// without the closing ", then try again." Starts with a capital so a message
 /// can begin a sentence with it. macOS lists TalkQTE by name; Windows has one
@@ -149,6 +167,7 @@ mod tests {
     #[test]
     fn platform_words_name_this_platforms_store_and_settings() {
         let words = [
+            this_device!(),
             key_store!(),
             allow_in_privacy_settings!(microphone),
             allow_in_privacy_settings!(camera),
@@ -157,6 +176,7 @@ mod tests {
         assert_eq!(
             words,
             [
+                "this Mac",
                 "your Mac's Keychain",
                 "Allow TalkQTE in System Settings → Privacy & Security → Microphone",
                 "Allow TalkQTE in System Settings → Privacy & Security → Camera",
@@ -166,6 +186,7 @@ mod tests {
         assert_eq!(
             words,
             [
+                "this computer",
                 "Windows Credential Manager",
                 "Allow microphone access for desktop apps in Settings → Privacy & security → Microphone",
                 "Allow camera access for desktop apps in Settings → Privacy & security → Camera",
@@ -175,6 +196,7 @@ mod tests {
         assert_eq!(
             words,
             [
+                "this computer",
                 "your desktop keyring",
                 "Allow microphone access for TalkQTE in your desktop's privacy settings",
                 "Allow camera access for TalkQTE in your desktop's privacy settings",
@@ -182,7 +204,11 @@ mod tests {
         );
         if !cfg!(target_os = "macos") {
             for text in words {
-                assert!(!text.contains("Keychain") && !text.contains("System Settings"));
+                assert!(
+                    !text.contains("Keychain")
+                        && !text.contains("System Settings")
+                        && !text.contains("Mac")
+                );
             }
         }
     }

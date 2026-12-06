@@ -85,7 +85,11 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
     set_state(app, session, true, None);
 }
 
-const NOT_STARTED: &str = "the recording could not be started on this Mac.";
+const NOT_STARTED: &str = concat!(
+    "the recording could not be started on ",
+    crate::platform::this_device!(),
+    "."
+);
 
 fn set_state(app: &tauri::AppHandle, session: u64, on: bool, stopped: Option<String>) {
     let state = app.state::<AppState>();

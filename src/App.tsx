@@ -109,7 +109,12 @@ import {
   type TranscriptionProvider,
 } from './lib/providerKeys';
 import { Onboarding } from './components/Onboarding';
-import { notMacos, platformName, usePlatform } from './lib/platform';
+import {
+  notMacos,
+  platformName,
+  thisDevice,
+  usePlatform,
+} from './lib/platform';
 import { Diagnostics } from './components/Diagnostics';
 import { listen } from '@tauri-apps/api/event';
 import { CompanionTranscriptPeek } from './components/CompanionTranscriptPeek';
@@ -238,6 +243,7 @@ function useSession<T extends CueSnapshot>() {
 function FloatingQuestion() {
   const { state, error, busy, run } = useSession<CueSnapshot>();
   const microphone = useMicrophone();
+  const platform = usePlatform();
   // The bar sits on the window's edge that stays put, so a cue grows out of
   // it without the bar moving on screen: the bottom one for the default
   // bottom-right placement. The native side says which, before each move.
@@ -572,13 +578,13 @@ function FloatingQuestion() {
                 {live && state.recordingAudio && (
                   <span
                     className="companion-recording"
-                    title="Recording audio on this Mac"
+                    title={`Recording audio on ${thisDevice(platform)}`}
                     data-tauri-drag-region
                   >
                     <span
                       className="status-dot is-recording"
                       role="img"
-                      aria-label="Recording audio on this Mac"
+                      aria-label={`Recording audio on ${thisDevice(platform)}`}
                       data-tauri-drag-region
                     />
                     {/* The dot is the signal and never leaves while the
@@ -2954,7 +2960,7 @@ function Notebook() {
 
   // Said beside the capture source: whether this session's audio is kept.
   const audioKept = state?.recording?.on
-    ? 'audio recorded on this Mac'
+    ? `audio recorded on ${thisDevice(platform)}`
     : 'audio not recorded';
   // Resume continues the ended meeting, whether kept or still in memory.
   const canResume =
@@ -3278,7 +3284,7 @@ function Notebook() {
                         <p>
                           {preparing
                             ? state.recordAudio
-                              ? 'Audio will be recorded on this Mac once started.'
+                              ? `Audio will be recorded on ${thisDevice(platform)} once started.`
                               : // The microphone row says how to cancel and the
                                 // Cues panel says it is starting; the sources are
                                 // not declared yet, so only this is certain.
@@ -4927,7 +4933,7 @@ function Notebook() {
                           {isEnded
                             ? 'Up to 5 short topics, word-matched for cues during this session.'
                             : preparedCalendarEvent && !sessionLive
-                              ? 'Up to 5 short topics you want to cover, word-matched and kept for this meeting on this Mac.'
+                              ? `Up to 5 short topics you want to cover, word-matched and kept for this meeting on ${thisDevice(platform)}.`
                               : 'Up to 5 short topics you want to cover, word-matched for this session until you quit.'}
                         </p>
                       </div>
@@ -5089,7 +5095,7 @@ function Notebook() {
                           <p className="small muted">
                             Asks Granola’s assistant once about your last 30
                             days of notes. Nothing else leaves{' '}
-                            {notMacos(platform) ? 'this computer' : 'this Mac'}.
+                            {thisDevice(platform)}.
                           </p>
                         </div>
                       )}
@@ -5186,7 +5192,7 @@ function Notebook() {
                       ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
                       : 'In memory until you quit or start another session, unless you save or export it.'
                     : preparedCalendarEvent
-                      ? 'Notes, focus, and session type for this meeting stay on this Mac until its session is saved to Meetings, or for 30 days after it.'
+                      ? `Notes, focus, and session type for this meeting stay on ${thisDevice(platform)} until its session is saved to Meetings, or for 30 days after it.`
                       : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
               </p>
             </footer>
@@ -5233,7 +5239,7 @@ function Notebook() {
               <h1>Settings</h1>
               <p className="settings-page-summary">
                 Configure providers, cues, local device checks, calendars, and
-                privacy on {notMacos(platform) ? 'this computer' : 'this Mac'}.
+                privacy on {thisDevice(platform)}.
               </p>
               <nav className="settings-nav" aria-label="Settings sections">
                 {(
@@ -5322,7 +5328,7 @@ function Notebook() {
                     {liveStatus?.cueProvider ?? 'your chosen cue provider'} with
                     your keys until you stop or turn off processing.{' '}
                     {state?.recordAudio
-                      ? 'Local audio recording is on, so each session’s audio is also kept on this Mac.'
+                      ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
                       : 'Audio is not written to disk unless local audio recording is on (off by default).'}
                   </p>
                   <p className="small muted" role="status">
@@ -5356,8 +5362,7 @@ function Notebook() {
                   <h2>Your name</h2>
                   <p id="user-name-help">
                     Highlights questions asked of you by name as Asked you so
-                    they stay while you answer. Saved on{' '}
-                    {notMacos(platform) ? 'this computer' : 'this Mac'}.
+                    they stay while you answer. Saved on {thisDevice(platform)}.
                   </p>
                 </div>
                 <div className="setting-control">
@@ -5616,11 +5621,12 @@ function Notebook() {
                   </h2>
                   <p id="record-audio-help">
                     Off unless you turn it on. Each session&apos;s microphone
-                    and call audio is kept with its meeting, only on this Mac,
-                    never uploaded by TalkQTE, and deleted with the meeting. The
-                    other people on the call are recorded too: recording other
-                    people can require their consent, and telling them is your
-                    responsibility. Applies from the next session.
+                    and call audio is kept with its meeting, only on{' '}
+                    {thisDevice(platform)}, never uploaded by TalkQTE, and
+                    deleted with the meeting. The other people on the call are
+                    recorded too: recording other people can require their
+                    consent, and telling them is your responsibility. Applies
+                    from the next session.
                     {platform &&
                       platform.os !== 'macos' &&
                       ' Available in the macOS app only.'}
@@ -5780,9 +5786,9 @@ function Notebook() {
                     sends images to providers. During a live session, audio and
                     recent lines go only to your chosen providers until you
                     stop. Transcripts and notes stay in memory unless saved to
-                    Meetings or exported, and audio is kept on this Mac only
-                    when local audio recording is turned on. Exports contain
-                    only the text you review.
+                    Meetings or exported, and audio is kept on{' '}
+                    {thisDevice(platform)} only when local audio recording is
+                    turned on. Exports contain only the text you review.
                   </p>
                 </div>
                 <ShieldCheck size={24} />

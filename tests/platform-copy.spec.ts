@@ -88,6 +88,40 @@ for (const [os, name] of [
       page.getByText(/Highlights questions asked of you by name/),
     ).toContainText('Saved on this computer.');
   });
+
+  test(`${name}: where audio and meetings are kept says this computer, never this Mac`, async ({
+    page,
+  }) => {
+    await standIn(page, `/?platform=${os}&live`);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settingsNav = page.getByRole('navigation', {
+      name: 'Settings sections',
+    });
+    await settingsNav
+      .getByRole('link', { name: 'Capture & prompts', exact: true })
+      .click();
+    const recordHelp = page.locator('#record-audio-help');
+    await expect(recordHelp).toContainText(
+      'kept with its meeting, only on this computer, never uploaded by TalkQTE',
+    );
+    await expect(recordHelp).not.toContainText('Mac');
+    await settingsNav
+      .getByRole('link', { name: 'Meetings & storage', exact: true })
+      .click();
+    const meetings = page.locator('#settings-meetings');
+    await expect(meetings).toContainText(
+      'and then only on this computer. Saved meetings are not encrypted',
+    );
+    await expect(meetings).not.toContainText('this Mac');
+    await settingsNav
+      .getByRole('link', { name: 'Privacy & setup', exact: true })
+      .click();
+    const privacy = page.locator('#settings-privacy');
+    await expect(privacy).toContainText(
+      'audio is kept on this computer only when local audio recording is turned on',
+    );
+    await expect(privacy).not.toContainText('this Mac');
+  });
 }
 
 test('macOS: no platform note at the session start, and setup reads as before', async ({

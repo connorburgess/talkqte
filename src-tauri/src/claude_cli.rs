@@ -28,7 +28,10 @@ pub const DEADLINE: Duration = Duration::from_secs(8);
 pub const MIN_GAP_MS: u64 = 2_000;
 
 /// What the review screen says before anything is sent.
-pub const DATA_POLICY: &str = "Sends to Anthropic, through Claude Code on this Mac and your own \
+pub const DATA_POLICY: &str = concat!(
+    "Sends to Anthropic, through Claude Code on ",
+    crate::platform::this_device!(),
+    " and your own \
 Claude subscription: up to six recent transcript lines and any lines the cue on screen cites, \
 the cue on screen, up to four earlier cues with how each ended, and your session name if you set \
 one. It sends after each new line, at most once every two seconds and one request at a time, \
@@ -36,7 +39,8 @@ until you turn this off, stop the session, or a failure stops it, so over a sess
 transcript line is sent, a few at a time. It never sends Anthropic audio, the \
 full transcript, your notes, imported notes or focus lines. Anthropic handles what is sent under \
 your Claude account's terms and settings, and lines already sent cannot be recalled. A \
-development connection for the owner's own use; it is not a supported product feature.";
+development connection for the owner's own use; it is not a supported product feature."
+);
 
 /// What the review screen says when the development settings name an
 /// option this build does not have.
@@ -56,7 +60,11 @@ pub fn connected_engine(sources: &crate::engine::SessionSources) -> crate::engin
             1,
             model,
             ProcessingLocation::Hosted {
-                service: "Anthropic, through Claude Code on this Mac".into(),
+                service: concat!(
+                    "Anthropic, through Claude Code on ",
+                    crate::platform::this_device!()
+                )
+                .into(),
             },
             format!("cue-model-2026-11-14:{effort}"),
             ProcessorDisclosure::new("Claude (development connection)".into(), policy.into())

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../lib/bridge';
-import { notMacos, usePlatform } from '../lib/platform';
+import { thisDevice, usePlatform } from '../lib/platform';
 import {
   resetSettings,
   settingsStatus,
@@ -62,8 +62,7 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
         )}
         {status?.saving === 'unavailable' && (
           <p className="small muted" role="status">
-            Settings cannot be saved on{' '}
-            {notMacos(platform) ? 'this computer' : 'this Mac'}, so they last
+            Settings cannot be saved on {thisDevice(platform)}, so they last
             until you quit.
           </p>
         )}

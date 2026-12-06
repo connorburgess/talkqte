@@ -7,6 +7,7 @@ import {
   type AudioTrackName,
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 type Choice = AudioTrackName | 'both';
 
@@ -138,6 +139,7 @@ export function MeetingAudioPlayer({
   onPlaybackChange?: (playback: AudioPlaybackState) => void;
 }) {
   const id = useId();
+  const platform = usePlatform();
   const has = (track: AudioTrackName) =>
     parts.some((part) => part.tracks.some((t) => t.track === track));
   const both = has('microphone') && has('call');
@@ -528,7 +530,8 @@ export function MeetingAudioPlayer({
         <h2 id={`${id}-heading`}>Audio</h2>
       </div>
       <p className="history-help" id={`${id}-help`}>
-        Kept only on this Mac. Click a turn&apos;s time to play that turn.
+        Kept only on {thisDevice(platform)}. Click a turn&apos;s time to play
+        that turn.
       </p>
       <div className="meeting-audio-controls">
         <button
