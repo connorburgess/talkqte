@@ -131,9 +131,17 @@ export function setCuratedNotesModel(model: string): string {
 
 const keysParam = new URLSearchParams(location.search).get('keys');
 const unavailable = keysParam === 'unavailable';
-/** Which platform store answers: the Keychain unless a test names another;
- * `none` is a Linux system with no keyring service. */
-const storeParam = new URLSearchParams(location.search).get('store');
+/** Which platform store answers: the Keychain unless a test names another
+ * or `?platform=` names Windows or Linux; `none` is a Linux system with no
+ * keyring service. */
+const platformParam = new URLSearchParams(location.search).get('platform');
+const storeParam =
+  new URLSearchParams(location.search).get('store') ??
+  (platformParam === 'windows'
+    ? 'credentialManager'
+    : platformParam === 'linux'
+      ? 'secretService'
+      : null);
 const store: NonNullable<KeysStatus['store']> =
   storeParam === 'credentialManager'
     ? { kind: 'credentialManager', available: true }
@@ -269,7 +277,11 @@ async function answer(name: string, args?: Record<string, string>) {
       return {
         keys,
         microphone: refused ? 'denied' : 'ready',
-        systemAudio: 'atFirstSession',
+        // As Rust reports it: only macOS asks for system audio later.
+        systemAudio:
+          platformParam === 'windows' || platformParam === 'linux'
+            ? 'unavailable'
+            : 'atFirstSession',
       };
     }
     case 'provider_keys_status':
