@@ -80,11 +80,35 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 libc = "0.2"
 
 # The person's own provider keys in Windows Credential Manager (CredReadW,
-# CredWriteW, CredDeleteW). The same windows-sys release Tauri, tokio and
-# others already link on Windows; only these API families are added. Window
-# management (ShowWindow) shows the companion without activating it.
+# CredWriteW, CredDeleteW), and for application and call audio the process
+# list, process times and the Windows build number. The same windows-sys
+# release Tauri, tokio and others already link on Windows; only API families
+# are added. Window management (ShowWindow) shows the companion without
+# activating it.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# WASAPI process loopback for application and call audio
+# (src/application_audio/windows_loopback/native.rs). windows-sys has no COM
+# interface methods and cannot implement the activation completion handler,
+# so these use the `windows` and `windows-core` releases cpal already builds
+# into the app on Windows (pinned to the locked versions; no new crate).
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+windows-core = "=0.62.2"
 
 # The person's own provider keys in the desktop keyring through the
 # freedesktop Secret Service. Built on the `dbus` crate (libdbus) that the

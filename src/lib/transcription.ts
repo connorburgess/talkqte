@@ -171,7 +171,14 @@ export function applicationEndedText(
   if (!sources || !bothSources(sources) || !sources.applicationEnded)
     return null;
   const isSystemAudio = sources.application === 'System audio';
-  if (isSystemAudio) {
+  if (isSystemAudio && knownPlatform()?.os === 'windows') {
+    if (sources.applicationEnded === 'unsupported') {
+      return 'System audio needs Windows 10 version 2004 (build 19041) or later. Only your microphone is heard now.';
+    }
+    if (sources.applicationEnded === 'not_started') {
+      return 'Windows did not start capturing system audio. Only your microphone is heard now.';
+    }
+  } else if (isSystemAudio) {
     if (sources.applicationEnded === 'unsupported') {
       return 'System audio requires macOS 14.2 or later. Only your microphone is heard now.';
     }

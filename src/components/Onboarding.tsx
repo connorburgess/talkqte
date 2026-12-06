@@ -319,9 +319,11 @@ export function Onboarding({
                   <li>
                     <strong>Stop live session</strong>, in the notebook and
                     after you confirm, ends the session, releases{' '}
-                    {other
-                      ? 'the microphone'
-                      : 'the microphone and system audio tap'}
+                    {platform?.os === 'windows'
+                      ? 'the microphone and system audio capture'
+                      : other
+                        ? 'the microphone'
+                        : 'the microphone and system audio tap'}
                     , and stops sending.
                   </li>
                 </ol>
@@ -442,10 +444,10 @@ function PlatformLimits({ platform }: { platform: PlatformCapabilities }) {
         <span className="ob-chip">Unsigned · not checked on hardware</span>
       </div>
       <p>
-        Live sessions here hear your microphone only. Hearing another
-        application, such as the app your call is in, is not available on {name}{' '}
-        yet; with headphones, the microphone hears your side of a call only. The
-        offer to start when a call begins is macOS-only for now, and the
+        {platform.os === 'windows'
+          ? 'Live sessions here hear your microphone and system audio: every app except TalkQTE, including the one your call is in (Windows 10 version 2004 or later; older versions hear the microphone only).'
+          : `Live sessions here hear your microphone only. Hearing another application, such as the app your call is in, is not available on ${name} yet; with headphones, the microphone hears your side of a call only.`}{' '}
+        The offer to start when a call begins is macOS-only for now, and the
         companion stays on top of other windows but may not show over a
         full-screen meeting. This build has not yet been checked on a real{' '}
         {platform.os === 'windows' ? 'Windows PC' : 'Linux machine'}.
@@ -478,16 +480,32 @@ function OtherPlatformPermissions({
             : 'TalkQTE uses the default input from your sound settings, through ALSA (PipeWire or PulseAudio on a desktop). It is opened only when you start a live session or microphone check.'}
         </p>
       </div>
-      <div className="ob-perm-card">
-        <div className="ob-card-head">
-          <h2>Application audio</h2>
-          <span className="ob-chip">Not available on {name} yet</span>
+      {platform.os === 'windows' ? (
+        <div className="ob-perm-card">
+          <div className="ob-card-head">
+            <h2>System audio</h2>
+            <span className="ob-card-meta">Used from session start</span>
+          </div>
+          <p>
+            Beside your microphone, a live session hears every app except
+            TalkQTE, including the one your call is in. Windows does not ask
+            before an app hears this, so starting a session is the only consent
+            step; Stop live session releases it. Needs Windows 10 version 2004
+            or later; on an older Windows, sessions hear your microphone only.
+          </p>
         </div>
-        <p>
-          Hearing one application, instead of or beside your microphone, is
-          macOS-only for now. Live sessions on {name} use the microphone only.
-        </p>
-      </div>
+      ) : (
+        <div className="ob-perm-card">
+          <div className="ob-card-head">
+            <h2>Application audio</h2>
+            <span className="ob-chip">Not available on {name} yet</span>
+          </div>
+          <p>
+            Hearing one application, instead of or beside your microphone, is
+            macOS-only for now. Live sessions on {name} use the microphone only.
+          </p>
+        </div>
+      )}
     </>
   );
 }

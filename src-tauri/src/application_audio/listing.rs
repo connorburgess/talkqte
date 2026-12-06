@@ -6,6 +6,8 @@
 //! at least one window at the normal level, on any Space, is offered. Its helpers, whose bundle
 //! identifiers extend its own, are captured with it rather than listed.
 //! Whether an application is playing audio cannot be told from the listing.
+//! On Windows the listing is already one entry per process tree with an
+//! audio session (`windows_loopback::candidates`) and carries no traits.
 
 use super::Application;
 
@@ -19,9 +21,12 @@ pub struct Traits {
     pub on_screen: bool,
 }
 
-/// Meeting and playback applications, listed first, in this order.
+/// Meeting and playback applications, listed first, in this order. A
+/// Windows listing has no bundle identifiers, so its applications match by
+/// name; the rows with an empty identifier are Windows names only.
 const FIRST: &[(&str, &str)] = &[
     ("us.zoom.xos", "zoom.us"),
+    ("", "Zoom"),
     ("com.microsoft.teams2", "Microsoft Teams"),
     ("com.microsoft.teams", "Microsoft Teams"),
     ("com.cisco.webexmeetingsapp", "Webex"),
@@ -30,10 +35,12 @@ const FIRST: &[(&str, &str)] = &[
     ("com.tinyspeck.slackmacgap", "Slack"),
     ("com.google.Chrome", "Google Chrome"),
     ("com.google.chrome.for.testing", "Google Chrome for Testing"),
+    ("", "Microsoft Edge"),
     ("com.apple.Safari", "Safari"),
     ("company.thebrowser.Browser", "Arc"),
     ("org.mozilla.firefox", "Firefox"),
     ("com.apple.QuickTimePlayerX", "QuickTime Player"),
+    ("", "Media Player"),
 ];
 
 /// Whether a person would recognise this application in the list. Without
@@ -60,7 +67,7 @@ fn rank(application: &Application) -> usize {
     FIRST
         .iter()
         .position(|(bundle, name)| match application.traits() {
-            Some(traits) => traits.bundle_id == *bundle,
+            Some(traits) => !bundle.is_empty() && traits.bundle_id == *bundle,
             None => application.name() == *name,
         })
         .unwrap_or(FIRST.len())

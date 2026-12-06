@@ -195,6 +195,40 @@ test('system audio tap labels You/Them, counts echoes, and falls back calmly whe
   );
 });
 
+test('on Windows, call audio that cannot start says why in Windows words and the microphone carries on', async ({
+  page,
+}) => {
+  await notebook(page, '&platform=windows');
+  const systemAudio = {
+    microphone: true,
+    application: 'System audio',
+    applicationAttached: false,
+  };
+  for (const [ended, words] of [
+    [
+      'unsupported',
+      'System audio needs Windows 10 version 2004 (build 19041) or later. Only your microphone is heard now.',
+    ],
+    [
+      'not_started',
+      'Windows did not start capturing system audio. Only your microphone is heard now.',
+    ],
+  ] as const) {
+    await page.evaluate(
+      ({ sources, ended }) =>
+        window.liveTest.publish({
+          sources: { ...sources, applicationEnded: ended },
+        }),
+      { sources: systemAudio, ended },
+    );
+    await expect(page.getByRole('alert')).toContainText(words);
+    await expect(page.getByRole('alert')).not.toContainText('macOS');
+  }
+  await expect(
+    page.getByRole('button', { name: 'Stop live session' }),
+  ).toBeVisible();
+});
+
 test('a microphone-only session keeps its plain wording', async ({ page }) => {
   await notebook(page);
   await page.evaluate(() =>

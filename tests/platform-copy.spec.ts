@@ -13,7 +13,7 @@ for (const [os, name] of [
   ['windows', 'Windows'],
   ['linux', 'Linux'],
 ] as const) {
-  test(`${name}: setup says live sessions use the microphone only and what is macOS-only`, async ({
+  test(`${name}: setup says what live sessions hear and what is macOS-only`, async ({
     page,
   }) => {
     await standIn(page, `/?platform=${os}&keys=none`);
@@ -21,12 +21,19 @@ for (const [os, name] of [
     await expect(setup).toContainText(`Alpha · ${name}`);
     await expect(setup).toContainText(`beside your meeting on ${name}`);
     const limits = page.getByLabel(`What the ${name} build does`);
-    await expect(limits).toContainText(
-      'Live sessions here hear your microphone only.',
-    );
-    await expect(limits).toContainText(
-      `Hearing another application, such as the app your call is in, is not available on ${name} yet`,
-    );
+    if (os === 'windows') {
+      await expect(limits).toContainText(
+        'Live sessions here hear your microphone and system audio: every app except TalkQTE, including the one your call is in',
+      );
+      await expect(limits).toContainText('Windows 10 version 2004 or later');
+    } else {
+      await expect(limits).toContainText(
+        'Live sessions here hear your microphone only.',
+      );
+      await expect(limits).toContainText(
+        `Hearing another application, such as the app your call is in, is not available on ${name} yet`,
+      );
+    }
     await expect(limits).toContainText('Unsigned · not checked on hardware');
     await expect(setup).not.toContainText('on macOS');
     await expect(setup).not.toContainText('your Mac');
@@ -40,7 +47,16 @@ for (const [os, name] of [
     await expect(permissions).toContainText(
       `${name} does not ask TalkQTE for microphone access with a prompt`,
     );
-    await expect(permissions).toContainText(`Not available on ${name} yet`);
+    if (os === 'windows') {
+      await expect(permissions).toContainText(
+        'Windows does not ask before an app hears this, so starting a session is the only consent step',
+      );
+      await expect(permissions).not.toContainText(
+        'Not available on Windows yet',
+      );
+    } else {
+      await expect(permissions).toContainText(`Not available on ${name} yet`);
+    }
     await expect(permissions).not.toContainText('Screen & System Audio');
     await page.getByRole('button', { name: 'Next: First session' }).click();
     await expect(
@@ -48,7 +64,7 @@ for (const [os, name] of [
     ).not.toContainText('your Mac');
   });
 
-  test(`${name}: the session start says it hears the microphone only, and the call prompt setting says it is not available`, async ({
+  test(`${name}: the session start says what it hears, and the call prompt setting says it is not available`, async ({
     page,
   }) => {
     await standIn(page, `/?platform=${os}&live`);
@@ -56,7 +72,9 @@ for (const [os, name] of [
       page.getByRole('button', { name: 'Start live session' }),
     ).toBeVisible();
     await expect(session(page)).toContainText(
-      `On ${name}, live sessions hear your microphone only: with headphones, that is your side of a call. Hearing another application is not available on ${name} yet.`,
+      os === 'windows'
+        ? 'On Windows, live sessions hear your microphone and, as a second stream, system audio: every app except TalkQTE, including the one your call is in. Windows does not ask before an app hears this, so starting a session is the only consent step.'
+        : `On ${name}, live sessions hear your microphone only: with headphones, that is your side of a call. Hearing another application is not available on ${name} yet.`,
     );
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settingsNav = page.getByRole('navigation', {

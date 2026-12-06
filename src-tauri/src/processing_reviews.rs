@@ -135,7 +135,6 @@ mod tests {
             session: runtime.engine.session(),
             microphone: None,
             runner: None,
-            #[cfg(target_os = "macos")]
             system_audio: None,
         });
         (runtime, rx)
@@ -709,7 +708,6 @@ mod tests {
             session: r.engine.session(),
             microphone: None,
             runner: None,
-            #[cfg(target_os = "macos")]
             system_audio: None,
         });
         let pending = prepare(&mut r, &[]);
@@ -788,7 +786,6 @@ mod tests {
             session: r.engine.session(),
             microphone: None,
             runner: None,
-            #[cfg(target_os = "macos")]
             system_audio: None,
         });
         let id = prepare(&mut r, &[]);

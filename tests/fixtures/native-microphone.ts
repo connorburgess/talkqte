@@ -888,7 +888,7 @@ mockIPC(
         return {
           os: other ? os : 'macos',
           microphone: true,
-          applicationAudio: !other,
+          applicationAudio: os !== 'linux',
           callPrompt: !other,
           calendarPrompts: !other,
           companionOverFullScreen: !other,

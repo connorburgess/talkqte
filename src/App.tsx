@@ -3664,14 +3664,26 @@ function Notebook() {
                       })()
                     )}
                     {state.live && state.status === 'ended' && recordingWarning}
-                    {notMacos(platform) && isReady && (
+                    {platform?.os === 'windows' && isReady && (
                       <p className="session-hint">
-                        On {platformName(platform)}, live sessions hear your
-                        microphone only: with headphones, that is your side of a
-                        call. Hearing another application is not available on{' '}
-                        {platformName(platform)} yet.
+                        On Windows, live sessions hear your microphone and, as a
+                        second stream, system audio: every app except TalkQTE,
+                        including the one your call is in. Windows does not ask
+                        before an app hears this, so starting a session is the
+                        only consent step. Windows 10 version 2004 or later; on
+                        an older Windows, sessions hear your microphone only.
                       </p>
                     )}
+                    {notMacos(platform) &&
+                      platform?.os !== 'windows' &&
+                      isReady && (
+                        <p className="session-hint">
+                          On {platformName(platform)}, live sessions hear your
+                          microphone only: with headphones, that is your side of
+                          a call. Hearing another application is not available
+                          on {platformName(platform)} yet.
+                        </p>
+                      )}
                     {state.live && state.meetingTitle && !preparing && (
                       <p className="session-hint">
                         Meeting: {state.meetingTitle}
@@ -5320,8 +5332,8 @@ function Notebook() {
                   </h2>
                   <p>
                     TalkQTE does not transcribe on this device. Pressing Start
-                    live session sends audio (from your mic and, on macOS 14.2+,
-                    system audio) to{' '}
+                    live session sends audio (from your mic and, on macOS 14.2+
+                    and Windows 10 version 2004+, system audio) to{' '}
                     {liveStatus?.transcription ??
                       'your chosen transcription provider (Deepgram or ElevenLabs)'}{' '}
                     and recent lines to{' '}
