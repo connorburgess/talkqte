@@ -307,7 +307,17 @@ release", stays the person's. An exact copy of eight words or more may sit up
 to 8 seconds before its estimated time (a copy cut to start early; a person repeating words can only be timed after them). Replies such as "I don't know", "yes I
 agree" or "Yes, the budget is 4,500." are kept. Text alone cannot tell an echo from the person repeating the exact
 words at the same moment; such a line is marked, not deleted, and **It was
-me** keeps it. When the microphone line arrives
+me** keeps it. Once three microphone lines have been marked within five
+minutes of a new line, the call is evidently playing through speakers, and a
+looser copy counts too: a line of 3 to 80 words is a likely echo when at
+least 85% of its words appear, in order, among the pooled application words
+close together; the first of them is within 2 seconds of the line; the line
+starts no later than 600 ms after the last of them (a copy overlaps what it
+copies, while a person can only repeat words after hearing them); and no
+word left over is a number or a negation. This catches copies the speakers'
+path garbled or split across application lines. With headphones the strict
+rules mark nothing, so it never arms; keeping a marked line with **It was
+me** stops it counting. When the microphone line arrives
 slightly ahead of the application line, the engine retroactively moves that
 microphone line into the suppressed echo list once the matching application line
 arrives.

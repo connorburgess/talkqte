@@ -31,7 +31,7 @@ As of this branch. "CI" is the hosted-runner evidence above; "VM" is the owner's
 | Capability | Windows (x64, Arm64) | Ubuntu (x64, Arm64) | Where macOS-only code lives |
 | --- | --- | --- | --- |
 | Install, launch, window | CI: installs, launches, uninstalls | CI: launches under Xvfb on 24.04 and, installed, on 26.04 | — |
-| Notebook, onboarding, settings, export | Built; Arm64 VM ran the fictional demo on an older commit. Onboarding and the session start name Windows and say what this build does not do (browser tests against a Windows stand-in) | The same for Linux; Arm64 VM ran the demo under Wayland on an older commit | `src-tauri/src/platform.rs` reports the platform; `src/lib/platform.ts` words it |
+| Notebook, onboarding, settings, export | Built; in the Arm64 VM the installed CI build of `a96fd11` opened onboarding, the notebook and Settings for a signed-in user ([6 December](#signed-in-launch-in-the-vm-6-december-2026)); the fictional demo ran on an older commit and is no longer in the app. Onboarding and the session start name Windows and say what this build does not do (browser tests against a Windows stand-in) | The same for Linux; Arm64 VM ran the demo under Wayland on an older commit | `src-tauri/src/platform.rs` reports the platform; `src/lib/platform.ts` words it |
 | Provider keys | Credential Manager; CI round-trips a fictional key in the runner's real store | Desktop keyring through the Secret Service; CI round-trips a fictional key in a throwaway GNOME Keyring; with no keyring service, keys cannot be saved and Settings says so | `src-tauri/src/provider_keys.rs` (Keychain); `provider_keys/windows.rs`, `provider_keys/secret_service.rs` |
 | Microphone check and microphone-only live session | Built on cpal's WASAPI host (shared mode, default input). No access prompt; if Windows' microphone privacy switch for desktop apps is off, the start reports a device error naming it. **Not run on a device**: hosted runners have no microphone | Built on cpal's ALSA host (default input, which desktop Ubuntu routes to PipeWire or PulseAudio). **Not run on a device** | `src-tauri/src/microphone/native.rs` (AVFoundation permission is macOS only) |
 | Another application's audio | Not built; the notebook says it is not available on Windows yet | Not built; the notebook says so | `src-tauri/src/application_audio*`, `native_source.rs` (ScreenCaptureKit) |
@@ -142,6 +142,28 @@ Configuration: Windows 11 Pro 26H2 ARM64 (10.0.26300.9974), four virtual CPUs an
 The installer copy and launch-check script were removed from the VM afterwards; the VM was already running and was left running.
 
 **UI/UX checkpoint:** the interface was not opened. The next step needs someone to sign in to the VM's Windows desktop once; with a session present, the same installer can be installed per user and launched in it, then the fictional demo, keyboard disclosure and dismissal, and companion placement and focus checked as in the [11 November](#current-build-and-installer-packaging-11-november-2026) next-acceptance list. Not validated here: anything in the window, audio capture, provider keys, real meetings, x64 and physical PCs. The build/install/launch roadmap item stays open.
+
+### Signed-in launch in the VM, 6 December 2026
+
+With the owner signed in to the VM's Windows desktop, the CI Arm64 installer for current main was installed for that user, launched in their session, used through UI Automation, closed and uninstalled. Main was at `a96fd11`; the artifact came from the [Windows and Ubuntu builds run 47658152206](https://github.com/connorburgess/talkqte/actions/runs/47658152206) on that commit (its Windows Arm64 job passed; the Ubuntu x64 job in the same run failed, which does not affect this installer). The hosted `windows-11-arm` runner built and packaged the release app, as before; the last build inside the VM is the [11 November](#current-build-and-installer-packaging-11-november-2026) one, whose toolchain is recorded there.
+
+Configuration: Windows 11 Pro 26H2 ARM64 (build 26300.9974; the registry still names it "Windows 10 Pro"), four virtual CPUs and 12 GiB memory, Parallels 27.1.0 (58756) with 27.1.0 guest tools, WebView2 Runtime 158.0.4370.61, primary display 1578 × 990 logical pixels at 200% scaling. Windows in the VM is not activated. Commands ran as the signed-in standard user in session 1 through a short-lived scheduled task (`prlctl exec` runs as the system account); nothing was clicked by hand.
+
+| Check | Result |
+| --- | --- |
+| Installer | `TalkQTE_0.1.0_arm64-setup.exe`, 5,199,341 bytes; SHA-256 `5b261dfb…19b6bbc`, matching the artifact's `SHA256SUMS.txt` inside the VM. |
+| Silent per-user install (`/S`) | Exit code 0 in about 8 s, into `%LOCALAPPDATA%\TalkQTE`, with a TalkQTE 0.1.0 uninstall entry for that user. No administrator prompt. |
+| Installed app | `talkqte.exe`, 21,181,440 bytes, Authenticode `NotSigned`. |
+| Launch | The `TalkQTE` window appeared about 6 s after start, with WebView2 child processes, and stayed responsive. With no earlier app data, onboarding showed **Step 1 of 4** with the **Alpha · Windows** tag, "The Windows test build · Unsigned · not checked on hardware" with the microphone-only and companion caveats worded for Windows, the fictional example cue, and Free (alpha) and Pro (planned). The sidebar footer read `0.1.0 · a96fd11`. |
+| Notebook after **Skip setup** | "No session yet" with the Anthropic-key prompt, the Windows microphone-only note, Notes / Transcript / Ask, and Cues **Unavailable**. **Configure keys** and dictation were shown; no key was entered. |
+| Settings | Opened from the sidebar on **Providers & keys**: transcription Deepgram / English, cue provider Anthropic with `claude-haiku-5-5`, every provider key **Not set**, and key storage named as Windows Credential Manager. No key was saved or tested. |
+| Close and uninstall | Closing the window through UI Automation ended the app within 1 s and left no WebView2 process. Silent uninstall exited 0 and removed the install folder and uninstall entry. No TalkQTE credential was created. |
+
+Found: Settings shows the **Permissions** panel on Windows with macOS-only wording ("macOS asks before TalkQTE can use your saved keys and your microphone… choose Always Allow"); it is shown on every desktop platform (`src/components/PermissionCheck.tsx`). The **Providers & keys** summary also says keys are "stored in your system keychain", while the section below it correctly names Windows Credential Manager. Both are copy fixes for a later change, not launch failures.
+
+The fictional demo named in the [11 November](#current-build-and-installer-packaging-11-november-2026) next-acceptance list is no longer in the app, so it was not run. Screenshots were taken through the guest and kept out of the repository. App data written by the run was deleted; an earlier development build's WebView2 cache in the user's profile was moved aside for a clean first run and put back. The scratch folder was removed, no TalkQTE process or scheduled task was left, and the VM was left running and signed in.
+
+**UI/UX checkpoint:** install, launch, first-run onboarding, the notebook, Settings, close and uninstall work for a signed-in user on Windows 11 Arm in Parallels. Not validated: the companion window (its placement, stacking and focus), keyboard-only use and screen readers, any live session or cue, audio capture, provider keys, real meetings, display-scaling changes, signing and updates, x64 and physical PCs. Those belong to D2–D4.
 
 ## Ubuntu exploration
 
