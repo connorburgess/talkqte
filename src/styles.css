@@ -1485,12 +1485,33 @@ svg {
   padding: 2px 8px;
   font-size: var(--text-xs);
 }
-.transcript-speaker-quick-labels {
+/* The rename form's choices sit under the name field as one block: each row
+   names what its chips do in a muted label, and the labels share one column
+   so "Label as", "Same person as" and "Joined here" read as one list. */
+.transcript-speaker-options {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-8);
+  row-gap: var(--space-4);
+  flex-basis: 100%;
+  margin-top: var(--space-4);
+}
+.transcript-speaker-option-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.transcript-speaker-option-label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.transcript-speaker-option-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-  flex-basis: 100%;
+  min-width: 0;
 }
 .transcript-speaker-quick-chip {
   min-height: var(--control-h-sm);
@@ -1515,10 +1536,6 @@ svg {
   outline-offset: 2px;
   color: var(--ink);
   border-color: var(--accent-ink);
-}
-.transcript-speaker-merge-label {
-  color: var(--muted);
-  font-size: var(--text-xs);
 }
 .transcript-echo-toggle-row {
   display: flex;

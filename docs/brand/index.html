@@ -1774,6 +1774,16 @@
         padding: 2px 8px;
       }
 
+      .speaker-spec-options {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 4px 8px;
+        align-items: center;
+        margin-top: 8px;
+        color: var(--g-muted);
+        font-size: 12px;
+      }
+
       .sk-password {
         flex: 1 1 220px;
         min-height: 44px;
@@ -10821,6 +10831,26 @@ Date: 2026-11-23 · Length: 06:42
               <p>
                 Enter or Save commits; leaving saves; Escape or Cancel discards.
                 Clear the name to restore Speaker 1.
+              </p>
+              <h3>Choices under the name</h3>
+              <div class="speaker-spec-options">
+                <span>Label as</span>
+                <span
+                  ><button class="sk-btn">Teammate</button>
+                  <button class="sk-btn">External</button></span
+                >
+                <span>Same person as</span>
+                <span
+                  ><button class="sk-btn">Avery</button>
+                  <button class="sk-btn">Speaker 4</button></span
+                >
+                <span>Joined here</span>
+                <span><button class="sk-btn">Split Speaker 3</button></span>
+              </div>
+              <p>
+                Each row names what its chips do, in one muted label column.
+                Rows appear only when they have a choice. Nothing applies until
+                a chip is clicked.
               </p>
             </div>
             <div class="km-pane">

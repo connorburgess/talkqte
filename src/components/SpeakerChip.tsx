@@ -109,6 +109,12 @@ export function SpeakerChip({
   };
 
   if (isEditing) {
+    const hasQuickLabels = !!quickLabels && quickLabels.length > 0;
+    const hasMergeTargets =
+      !!onMerge && !!mergeTargets && mergeTargets.length > 0;
+    const hasJoined =
+      !!onSplit && !!joinedSpeakers && joinedSpeakers.length > 0;
+    const hasOptions = hasQuickLabels || hasMergeTargets || hasJoined;
     return (
       <form
         className="transcript-speaker-rename"
@@ -169,70 +175,99 @@ export function SpeakerChip({
         >
           Cancel
         </button>
-        {quickLabels && quickLabels.length > 0 && (
-          <div
-            className="transcript-speaker-quick-labels"
-            role="group"
-            aria-label="Quick speaker labels"
-          >
-            {quickLabels.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                className="transcript-speaker-quick-chip"
-                disabled={disabled || saving}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void saveName(suggestion, true)}
+        {hasOptions && (
+          <div className="transcript-speaker-options">
+            {hasQuickLabels && (
+              <div
+                className="transcript-speaker-option-row"
+                role="group"
+                aria-label="Quick speaker labels"
               >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        )}
-        {onMerge && mergeTargets && mergeTargets.length > 0 && (
-          <div
-            className="transcript-speaker-quick-labels"
-            role="group"
-            aria-label="Same person as"
-          >
-            <span className="transcript-speaker-merge-label" aria-hidden="true">
-              Same person as
-            </span>
-            {mergeTargets.map((target) => (
-              <button
-                key={target.speakerId}
-                type="button"
-                className="transcript-speaker-quick-chip"
-                disabled={disabled || saving}
-                aria-label={`Same person as ${target.label}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() =>
-                  void runAction(() => onMerge(speakerId, target.speakerId))
-                }
+                <span
+                  className="transcript-speaker-option-label"
+                  aria-hidden="true"
+                >
+                  Label as
+                </span>
+                <div className="transcript-speaker-option-chips">
+                  {quickLabels.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      className="transcript-speaker-quick-chip"
+                      disabled={disabled || saving}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => void saveName(suggestion, true)}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {hasMergeTargets && (
+              <div
+                className="transcript-speaker-option-row"
+                role="group"
+                aria-label="Same person as"
               >
-                {target.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {onSplit && joinedSpeakers && joinedSpeakers.length > 0 && (
-          <div
-            className="transcript-speaker-quick-labels"
-            role="group"
-            aria-label="Joined speakers"
-          >
-            {joinedSpeakers.map((joined) => (
-              <button
-                key={joined.speakerId}
-                type="button"
-                className="transcript-speaker-quick-chip"
-                disabled={disabled || saving}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void runAction(() => onSplit(joined.speakerId))}
+                <span
+                  className="transcript-speaker-option-label"
+                  aria-hidden="true"
+                >
+                  Same person as
+                </span>
+                <div className="transcript-speaker-option-chips">
+                  {mergeTargets.map((target) => (
+                    <button
+                      key={target.speakerId}
+                      type="button"
+                      className="transcript-speaker-quick-chip"
+                      disabled={disabled || saving}
+                      aria-label={`Same person as ${target.label}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() =>
+                        void runAction(() =>
+                          onMerge(speakerId, target.speakerId),
+                        )
+                      }
+                    >
+                      {target.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {hasJoined && (
+              <div
+                className="transcript-speaker-option-row"
+                role="group"
+                aria-label="Joined speakers"
               >
-                Split {joined.label}
-              </button>
-            ))}
+                <span
+                  className="transcript-speaker-option-label"
+                  aria-hidden="true"
+                >
+                  Joined here
+                </span>
+                <div className="transcript-speaker-option-chips">
+                  {joinedSpeakers.map((joined) => (
+                    <button
+                      key={joined.speakerId}
+                      type="button"
+                      className="transcript-speaker-quick-chip"
+                      disabled={disabled || saving}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() =>
+                        void runAction(() => onSplit(joined.speakerId))
+                      }
+                    >
+                      Split {joined.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
         {error && (
