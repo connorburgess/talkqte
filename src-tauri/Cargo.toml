@@ -2,6 +2,7 @@
 name = "talkqte"
 version = "0.1.0"
 description = "A meeting companion that surfaces the right cue at the right moment to help keep meetings on target"
+authors = ["Connor Burgess"]
 edition = "2021"
 license-file = "../LICENSE"
 rust-version = "1.97.1"
