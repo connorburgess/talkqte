@@ -39,6 +39,7 @@ As of this branch. "CI" is the hosted-runner evidence above; "VM" is the owner's
 | Call-starting offer | Not built; Settings says it is not available on Windows yet | The same for Linux | `src-tauri/src/call_prompt.rs` (Core Audio, NSWorkspace) |
 | Menu bar item and Open at login | Not built; Settings says it is not available on Windows yet, and closing the notebook quits | The same for Linux | `src-tauri/src/menu_bar.rs`, `login_item.rs` (status item, SMAppService) |
 | Saved settings file | Built: the same file in Tauri's app data folder (`%APPDATA%\com.talkqte.desktop`, the roaming profile folder, so a domain profile may copy it to other PCs), relying on the profile's permissions; not run on a device | Built: `~/.local/share/com.talkqte.desktop`, mode 0600; not run on a device | `src-tauri/src/settings.rs` is cross-platform |
+| Kept meetings folder | Built: `meetings` in the same app data folder (`%APPDATA%\com.talkqte.desktop\meetings`), relying on the profile's permissions; Settings → Meetings shows that folder and names no backup tool (browser tests against a Windows stand-in); not run on a device | Built: `~/.local/share/com.talkqte.desktop/meetings`, folders 0700 and files 0600; Settings shows it the same way; not run on a device | `src-tauri/src/meeting_history.rs` is cross-platform; `platform::shown_folder` words the path |
 
 ### Designs for what is not built yet
 

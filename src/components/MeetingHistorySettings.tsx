@@ -10,9 +10,26 @@ import {
   type HistoryStatus,
 } from '../lib/meetingHistory';
 import './meeting-history.css';
-import { thisDevice, usePlatform } from '../lib/platform';
+import {
+  notMacos,
+  thisDevice,
+  usePlatform,
+  type PlatformCapabilities,
+} from '../lib/platform';
 
-const where = '~/Library/Application Support/com.talkqte.desktop/meetings';
+/** Tauri's app data folder for `com.talkqte.desktop`, for a build whose
+ * status does not say where (older than `folder`). */
+function defaultFolder(platform: PlatformCapabilities | null) {
+  switch (platform?.os) {
+    case 'windows':
+      return '%APPDATA%\\com.talkqte.desktop\\meetings';
+    case 'linux':
+    case 'other':
+      return '~/.local/share/com.talkqte.desktop/meetings';
+    default:
+      return '~/Library/Application Support/com.talkqte.desktop/meetings';
+  }
+}
 
 /** Settings → Kept meetings: whether ended meetings are kept automatically,
  * asked about, or left unsaved; where kept meetings live; and Delete all
@@ -45,6 +62,7 @@ export function MeetingHistorySettings({
   }, []);
 
   if (!status) return null;
+  const mac = !notMacos(platform);
   const off =
     status.availability === 'labRun' || status.availability === 'unavailable';
 
@@ -134,15 +152,18 @@ export function MeetingHistorySettings({
               kept meeting notes, never keys. Audio is saved only when Keep a
               local audio recording of each session is on (Settings, Capture
               &amp; prompts), and then only on {thisDevice(platform)}. Saved
-              meetings are not encrypted by TalkQTE, and backups such as Time
-              Machine may keep copies after you delete them.
+              meetings are not encrypted by TalkQTE, and{' '}
+              {mac ? 'backups such as Time Machine' : 'system backups'} may keep
+              copies after you delete them.
             </p>
             <details className="settings-more">
               <summary>Where meetings are stored</summary>
               <p className="history-help">
-                Stored unencrypted in <code>{where}</code>, readable only by
-                your account (FileVault encrypts the disk). The call app’s name
-                is not saved.
+                Stored unencrypted in{' '}
+                <code>{status.folder ?? defaultFolder(platform)}</code>,
+                readable only by your account
+                {mac ? ' (FileVault encrypts the disk)' : ''}. The call app’s
+                name is not saved.
               </p>
             </details>
             {!confirming && (

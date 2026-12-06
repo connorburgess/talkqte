@@ -113,6 +113,19 @@ for (const [os, name] of [
       'and then only on this computer. Saved meetings are not encrypted',
     );
     await expect(meetings).not.toContainText('this Mac');
+    await expect(meetings).toContainText(
+      'and system backups may keep copies after you delete them',
+    );
+    await expect(meetings).not.toContainText('Time Machine');
+    await meetings.getByText('Where meetings are stored').click();
+    await expect(meetings.locator('code')).toHaveText(
+      os === 'windows'
+        ? '%APPDATA%\\com.talkqte.desktop\\meetings'
+        : '~/.local/share/com.talkqte.desktop/meetings',
+    );
+    await expect(meetings).toContainText('readable only by your account.');
+    await expect(meetings).not.toContainText('Library/Application Support');
+    await expect(meetings).not.toContainText('FileVault');
     await settingsNav
       .getByRole('link', { name: 'Privacy & setup', exact: true })
       .click();
@@ -151,6 +164,20 @@ test('macOS: no platform note at the session start, and setup reads as before', 
       name: 'Offer in the companion when a call seems to start',
     }),
   ).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .click();
+  const meetings = page.locator('#settings-meetings');
+  await expect(meetings).toContainText(
+    'and backups such as Time Machine may keep copies after you delete them',
+  );
+  await expect(meetings.locator('code')).toHaveText(
+    '~/Library/Application Support/com.talkqte.desktop/meetings',
+  );
+  await expect(meetings).toContainText(
+    'readable only by your account (FileVault encrypts the disk).',
+  );
 });
 
 test('Windows setup has no automated accessibility violations on its platform-specific steps', async ({

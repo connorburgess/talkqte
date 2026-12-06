@@ -115,6 +115,9 @@ export interface HistoryStatus {
   availability: HistoryAvailability;
   afterSessionKeep: AfterSessionKeep;
   autoPriorContext: boolean;
+  /** Where kept meetings are written, as Rust shows it (`~/…` on macOS
+   * and Linux, `%APPDATA%\…` on Windows). Absent from older builds. */
+  folder?: string;
   /** The current session's number: Not this one applies to it alone. */
   session: number;
   /** The ended session's kept meeting, once the person kept it or it was
