@@ -1,6 +1,6 @@
 # Operating estimates
 
-Status: artifact evidence updated 30 November 2026 for the source delivered through PR #519; provider-price estimates retain their 27 November 2026 date and have not been rechecked in this update. Historical artifact measurements retain their original dates. It separates what was measured from what is estimated or still unknown. It is planning input for the [product readiness plan](product-readiness.md#production-and-scaling-approach), not a budget or a commitment. Nothing here is a current call to download.
+Status: artifact evidence updated 30 November 2026 for the source delivered through PR #519; provider prices rechecked 6 December 2026 (one row unverified, marked below); cue request rates and costs per call measured on saved sessions and lab replays up to 6 December 2026. Historical artifact measurements retain their original dates. It separates what was measured from what is estimated or still unknown. It is planning input for the [product readiness plan](product-readiness.md#production-and-scaling-approach), not a budget or a commitment. Nothing here is a current call to download.
 
 ## Measured
 
@@ -38,50 +38,92 @@ For a measured artifact of `A` MB, `N` new installations and `U` full updates pe
 
 ## Provider cost assumptions
 
-Prices checked **27 November 2026**, USD before tax, using public first-party API rates. These are planning inputs, not quotes, account access checks or billing receipts. Alpha users pay their chosen transcription and cue providers through their own keys; there is no TalkQTE-run inference server. Free credits, subscription allowances, negotiated discounts, batch discounts, cached tokens, tools, generation of synthetic voices and support are excluded from the examples. Model availability, region/tier and price changes need rechecking before dispatch or release.
+Prices rechecked against the provider pages on **6 December 2026** (first recorded 27 November 2026), USD before tax, using public first-party API rates. One row could not be rechecked: the Google page did not show Gemini 2.5 Flash, so that row keeps its 27 November figures and is marked unverified. These are planning inputs, not quotes, account access checks or billing receipts. Alpha users pay their chosen transcription and cue providers through their own keys; there is no TalkQTE-run inference server. Free credits, subscription allowances, negotiated discounts, batch discounts, tools, generation of synthetic voices and support are excluded. Model availability, region/tier and price changes need rechecking before dispatch, release or any pricing decision.
 
-### Transcription: count audio duration per stream
+### Transcription: two streams per meeting hour is the expected case
 
-Source uses Nova-3 with `diarize=true` and `mip_opt_out=true` ([request contract](../src-tauri/src/transcription/deepgram.rs)). [Deepgram pricing](https://deepgram.com/pricing) currently lists promotional Pay-as-you-go Nova-3 rates of $0.0048/minute monolingual or $0.0058 multilingual, plus $0.0020/minute for diarization. Its [MIP pricing update](https://developers.deepgram.com/changelog/2026/3/5) states opt-out does not change listed rates. Do not budget from the base transcription price alone.
+Source uses Nova-3 with `diarize=true` and `mip_opt_out=true` ([request contract](../src-tauri/src/transcription/deepgram.rs)). [Deepgram pricing](https://deepgram.com/pricing) (checked 6 December) lists promotional Pay-as-you-go streaming rates of $0.0048/minute monolingual or $0.0058 multilingual, plus $0.0020/minute for speaker diarization. The page labels these "Promo pricing" with no end date. Its [MIP pricing update](https://developers.deepgram.com/changelog/2026/3/5) still states that opt-out does not change listed rates. Do not budget from the base transcription price alone.
 
 | Assumed Nova-3 configuration | One stream, 60 audio minutes | Two streams, 60 audio minutes each |
 | ---------------------------- | ---------------------------: | ---------------------------------: |
 | Monolingual + diarization    |                       $0.408 |                             $0.816 |
 | Multilingual + diarization   |                       $0.468 |                             $0.936 |
 
-These are derived totals: `sum(stream minutes) × (base rate + diarization rate)`. Microphone and remote audio can be separate streams, so one wall-clock hour can produce 120 billable audio minutes. Silence, overlap, reconnects and Stop's bounded drain can change submitted duration; a speaker talking for half the call does not by itself halve the audio sent. Promotional rates can end; the same page lists regular base rates of $0.0077/$0.0092 per minute, giving $0.582/$0.672 for one hour with diarization before other charges.
+These are derived totals: `sum(stream minutes) × (base rate + diarization rate)`. The microphone and the meeting's system audio are separate streams. In the 20 sessions saved in the installed app from 25 November to 5 December (334.9 wall minutes), 331.4 minutes used both sources. So **120 billable audio minutes per wall-clock hour is the expected case**, not the worst case. The regular rates the promotion replaces are $0.0077/$0.0092 per minute. With diarization that is $1.164 (monolingual) or $1.344 (multilingual) for two streams over one hour.
 
-The alternate adapter selects `scribe_v2_realtime`, not a batch model. [ElevenLabs API pricing](https://elevenlabs.io/pricing/api) currently lists Scribe v2 Realtime at $0.22/audio hour, billed per second with no minimum; two fully submitted streams would be $0.44 before optional features/tax. Account terms, actual metering and compatibility need separate validation; this is not a recommendation to switch providers.
+A local silence gate ([`vad.rs`](../src-tauri/src/transcription/vad.rs)) sends KeepAlive messages instead of audio while a stream is quiet. **Whether Deepgram bills the gated silence has not been verified.** If it bills only the audio the gate lets through, a typical meeting hour could cost about half the two-stream figure (about $0.41 at the promotional English rate). Until a usage-console reading for a known session settles it, count all transmitted time, as the [transcription cost evaluation](transcription-cost-evaluation.md#official-rates-and-billing-boundaries) does. Reconnects and Stop's bounded drain can also change submitted duration.
 
-### Cues: count every evaluated request, including quiet replies
+The alternate adapter selects `scribe_v2_realtime`. [ElevenLabs API pricing](https://elevenlabs.io/pricing/api) (checked 6 December) still lists Scribe v2 Realtime at $0.22/audio hour, so two fully submitted streams would be $0.44 before optional features and tax. It has no local silence gate. Account terms, actual metering and compatibility need separate validation; this is not a recommendation to switch providers.
 
-These are the app's curated Anthropic choices and the default OpenAI/Gemini text choices ([source table](../src-tauri/src/llm_provider.rs)); a configured model ID does not prove current provider availability. Standard uncached input/output rates per million tokens:
+### Cues: measured request rates and cost per call
 
-| Cue model                                 | Input | Output | Illustrative cue cost per hour below |
-| ----------------------------------------- | ----: | -----: | -----------------------------------: |
-| Claude Haiku 5.5, prompts ≤100,000 tokens | $0.10 |  $0.50 |                               $0.036 |
-| Claude Sonnet 5.5                         | $2.00 | $10.00 |                               $0.720 |
-| Claude Opus 5.5                           | $4.00 | $20.00 |                               $1.440 |
-| GPT-5 mini                                | $0.25 |  $2.00 |                               $0.108 |
-| Gemini 2.5 Flash, text input              | $0.30 |  $2.50 |                               $0.132 |
+The app sends a cue request as the transcript grows, at most one every 2 seconds, and every request counts, including the quiet replies that show nothing. These are the app's curated Anthropic choices and the default OpenAI/Gemini text choices ([source table](../src-tauri/src/llm_provider.rs)); a configured model ID does not prove current provider availability.
 
-References: [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing), [official OpenAI GPT-5 mini rates](https://developers.openai.com/api/docs/models/gpt-5-mini), [Google Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-2.5-flash). Haiku prompts over 100,000 tokens have different rates. Google includes thinking tokens in output pricing; budget billable reasoning/output, not just displayed cue text. OpenAI marks GPT-5 mini deprecated. Google marks Gemini 2.5 Flash deprecated and states that on **1 December 2026** its requests will route to Gemini 3.5 Flash-Lite at that model's rates. Review model selection, response compatibility and estimates before that date; do not silently treat this table as durable pricing or verified account access.
+**Request rate, measured on real sessions:** 8 saved sessions that record cue outcomes (212.5 minutes, one person's meetings) dispatched 2,071 requests, about **585 per hour**. The rate per session ranged from **83 to 1,259 per hour**, depending on how much was said. Lab replays of real transcripts (round 18: 34 runs, 12.62 replayed hours) made 7,414 Haiku 5.5 calls, **588 per hour**. The app does not save spend or token counts with a session, so the cost of a real session is its request count multiplied by the cost per call measured in the lab.
 
-**Illustration, not a measured usage rate:** assume 120 evaluations per wall-clock hour, 2,000 uncached input tokens and 200 billable output tokens each. That is 240,000 input and 24,000 output tokens; cost is `requests × (input tokens × input rate + output tokens × output rate) / 1,000,000`. Every repeat of context/system/schema tokens counts. Quiet, rejected or failed work may still incur provider usage; the number of displayed cues is not the request count. The table scales linearly under these fixed assumptions: twice the requests doubles cue cost. Request frequency, token size, reasoning and cache behavior have not been measured for a representative hour.
+**Cost per call, measured in lab replays** (estimated from recorded token usage at list rates, not invoices). Round 18 averaged 1,366 uncached input tokens, 2,591 cache-read tokens (the system prompt) and 277 output tokens per Haiku call: about 302 µ$ per call (p90 467 µ$, maximum 902 µ$).
 
-For example, the monolingual Deepgram + Haiku scenario is $0.444 for one full audio stream or $0.852 for two, plus any excluded charges. These totals combine hypothetical cue usage with submitted-audio assumptions; they are not a TalkQTE hourly price, a cap guarantee, or evidence that either provider meets the latency/quality budget. Separately requested meeting notes add their own full-transcript token usage. Custom models can have no known in-app estimate. Current source cache-rate tables also need periodic reconciliation with provider rates; uncached examples avoid assuming cache savings.
+| Cue model                                 | Input | Output | Cue cost per meeting hour                                                |
+| ----------------------------------------- | ----: | -----: | ------------------------------------------------------------------------ |
+| Claude Haiku 5.5, prompts ≤100,000 tokens | $0.10 |  $0.50 | **$0.18** measured (round 18); $0.11 across all 594 replayed Haiku hours |
+| Claude Sonnet 5.5                         | $2.00 | $10.00 | **$1.20** measured (17 runs, 9.6 replayed hours)                         |
+| Claude Opus 5.5                           | $4.00 | $20.00 | **$3.04** measured (2 runs only; too few to rely on)                     |
+| GPT-5 mini                                | $0.25 |  $2.00 | about $0.56, estimated from the round 18 request shape; not measured     |
+| Gemini 2.5 Flash, text input (unverified) | $0.30 |  $2.50 | about $0.76, estimated from the round 18 request shape; not measured     |
 
-**Live list (own-key sessions, on by default):** about one extra request a minute plus one at Stop, to the same cue provider and model. In two pre-registered lab rounds replaying 2.8 to 5 hours of recorded meetings with Claude Haiku 5.5 at a 60-second cadence, token-priced cost was **$0.033 per meeting hour** with the prompt this build uses (round 2, 6 December 2026; round 1's shorter prompt was $0.023). That is a lab estimate on replayed meetings, not a billing measurement; other models scale it by their rates in the table above. The session's usage line counts list requests separately from cue requests.
+The Anthropic rates and the GPT-5 mini rates were rechecked on 6 December and are unchanged. Haiku prompts over 100,000 tokens are billed at $0.50/$2.50, and the prompt length includes cache reads. The two estimated rows apply each provider's own cached-input rate to the round 18 token counts and assume the same cache hits; they leave out reasoning tokens.
 
-### Bounded lab evidence is not an hourly operating measurement
+References: [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing), [official OpenAI GPT-5 mini rates](https://developers.openai.com/api/docs/models/gpt-5-mini), [Google Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-2.5-flash). OpenAI marks GPT-5 mini deprecated (no shutdown date shown on 6 December). On 27 November, Google marked Gemini 2.5 Flash deprecated and said its requests would route to Gemini 3.5 Flash-Lite from 1 December 2026. That date has passed, and the source still sends `gemini-2.5-flash` at $0.30/$2.50. On 6 December the Google pricing page no longer showed Gemini 2.5 Flash, so its price, deprecation and routing could not be rechecked. The same page lists Gemini 3.5 Flash-Lite at $0.30 input and $2.50 output, including thinking tokens, so the routed rates match the row above. Model selection and response compatibility still need review.
 
-At this checkpoint, the reported cumulative token-priced estimate for bounded development comparisons is **$0.239555**. It is an estimate from experiment usage, not a verified invoice, complete cloud bill or realistic hour of conversation. Short, selected samples, different request shapes/models and retries do not establish sustained production request rate, transcription cost, useful cues per dollar or participant benefit. Do not divide that total by sample playback length and advertise an hourly cost. No new paid call was made for this documentation review.
+The measured request rate comes from one person's meetings (8 sessions, 3.5 hours) and is not representative of other users. Replays use the same request as the app but are not live sessions. Quiet, rejected or failed work may still incur provider usage; the number of displayed cues is not the request count.
 
-Next measurement, only after a separately approved scope/budget: one representative fictional sustained session on an exact build, recording wall duration, each submitted audio stream's duration, provider/model/rate date, evaluations (including quiet/failures), billable input/output/reasoning/cache tokens and bounded-drain/reconnect usage. Compare the estimate with user-reviewed provider metering, separate any voice generation or meeting-note requests, and report uncertainty and quality/latency alongside cost. No account or content access is authorized by this plan.
+### Meeting notes and Ask
+
+**Notes** are one request per meeting, made when someone asks for them. The default notes model is **Claude Opus 5.5** at medium effort ([`meeting_notes.rs`](../src-tauri/src/meeting_notes.rs)). The app's own estimate is 3,000 output tokens (16,000 maximum), with a $1 worst-case estimate per request. An hour's transcript is about 26,000 input tokens, so an hour-long meeting costs about **$0.16** for notes, and up to about $0.42 at the output maximum. The same notes on Haiku 5.5 would cost about $0.004. No real notes request has been measured, and how often people ask for notes is unknown.
+
+**Ask** answers a question from the transcript and uses the cue model ([`meeting_qa.rs`](../src-tauri/src/meeting_qa.rs)), with at most 1,200 output tokens. Over an hour's transcript a question costs about **$0.003** on Haiku 5.5 or about $0.06 on Sonnet 5.5. Its estimate is capped at $1 per question and $5 per session. How often people use Ask is unknown.
+
+### Live list
+
+The quiet live list (own-key sessions, on by default) makes about one extra request a minute, plus one at Stop, to the same cue provider and model. In two pre-registered lab rounds replaying 2.8 to 5 hours of recorded meetings with Claude Haiku 5.5 at a 60-second cadence, its token-priced cost was **$0.033 per meeting hour** with the prompt this build uses (round 2, 6 December 2026; round 1's shorter prompt was $0.023). That is a lab estimate on replayed meetings, not a billing measurement, and the totals below do not include it; other models scale it by their rates above. The session's usage line counts list updates separately from cue requests.
+
+### Total per meeting hour with today's defaults
+
+Two Deepgram streams, Haiku 5.5 cues and Opus 5.5 notes. These are estimates built from the figures above, not measured bills.
+
+| Case    | Transcription | Cues | Notes |  Ask |     Total |
+| ------- | ------------: | ---: | ----: | ---: | --------: |
+| Low     |          0.41 | 0.05 |     0 |    0 | **$0.46** |
+| Typical |          0.82 | 0.18 |  0.16 | 0.01 | **$1.17** |
+| High    |          1.16 | 0.59 |  0.42 | 0.03 | **$2.20** |
+
+Low assumes Deepgram bills only gated audio (unverified), about 300 requests per hour at 180 µ$ each, and no notes or Ask. Typical assumes two full streams at the promotional rate, about 600 requests per hour at 300 µ$ each, one hour-long meeting's notes and a few questions. High assumes the regular Deepgram rate, the busiest real session's 1,260 requests per hour at the p90 cost per call, the notes output maximum and ten questions. Multilingual transcription with Sonnet cues comes to about $5 per hour. Payment fees, tax, retries, reconnects and billed failures are excluded.
+
+### Lab evidence is replayed, not live
+
+The cue lab's cumulative token-priced estimate on 6 December 2026 is about **$96.47** across 2,036 recorded runs, including judging and design rounds that are not cue-cost measurements. It is an estimate from recorded usage, not an invoice. The cost per hour above comes from replay runs with receipts (594 replayed Haiku hours at $0.106 per hour; the middle 80% of runs fell between $0.051 and $0.175). Replays use the app's request, but they are not live sessions: they do not include live transcription, reconnects or real speaking patterns. No paid call was made for this documentation update.
+
+Next measurements, each needing owner approval: one Deepgram usage-console reading of billed minutes for a known two-stream session, to settle whether gated silence is billed; the app saving each session's cue request count, token totals and estimated spend (counts only), so that real cost per hour can be read directly; and one measured notes request on an hour-long fictional transcript, for both Opus and Haiku.
+
+## Pro (planned): what $1 per meeting hour would cover
+
+Pro is planned as pay-as-you-go with prepaid top-ups (owner decision, 24 November 2026), with TalkQTE choosing and paying for the providers. **No price is set.** About $1 per meeting hour has been discussed. The figures below are estimates built from the measured rates and the 6 December prices above, not quotes.
+
+| Pro assumption (TalkQTE chooses the models)                        |   Low | Typical |  High |   Left from $1 at typical |
+| ------------------------------------------------------------------ | ----: | ------: | ----: | ------------------------: |
+| Today's defaults: two Deepgram streams, Haiku cues, Opus notes     | $0.46 |   $1.17 | $2.20 |             −$0.17 (loss) |
+| Two Deepgram streams at the promotional rate, Haiku cues and notes | $0.87 |   $1.01 | $1.45 | about −$0.01 (break-even) |
+| Deepgram bills gated audio only (unverified), Haiku cues and notes | $0.46 |   $0.60 | $1.04 |                    +$0.40 |
+| ElevenLabs Scribe v2 Realtime, two streams, Haiku cues and notes   | $0.49 |   $0.63 | $1.07 |                    +$0.37 |
+| Deepgram regular rate, two streams, Haiku cues and notes           | $1.21 |   $1.35 | $1.79 |                    −$0.35 |
+
+Each row fixes the transcription cost except the first, which uses the three transcription cases from the table above. The low, typical and high columns then add the same cue and Ask cases as that table, with Haiku notes at about $0.004 per meeting (up to $0.01 at the output maximum). The ElevenLabs row has not been validated for compatibility or transcript quality. Card fees of about 2.9% + $0.30 per top-up (about 6% of a $10 top-up, 3.5% of a $50 one) come out of what is left. So does support.
+
+At $1 per meeting hour, the price covers typical costs only with Haiku notes **and** either gated-audio billing or a cheaper speech provider. With today's defaults, a typical hour loses money; about 70% of its cost is the two Deepgram streams. A Pro build would also need server-side metering and a per-hour ceiling, since the app does not record spend per session today. For comparison, a $14-per-month notes subscription equals 14 meeting hours a month at $1 per hour.
 
 ## Operating costs
 
-- **Inference in the app:** per-stream transcription and per-token cue decisions are core operating costs under the own-key alpha. The scenarios above do not replace a measured sustained-session estimate. A future hosted service needs a separate operating model ([cloud providers](product-readiness.md#cloud-providers-for-a-shipped-product)).
+- **Inference in the app:** per-stream transcription and per-token cue decisions are core operating costs under the own-key alpha. The per-hour figures above multiply measured request rates by lab costs per call; they do not replace a measured bill for a live session. Pro (above) needs a separate operating model ([cloud providers](product-readiness.md#cloud-providers-for-a-shipped-product)).
 - **Inference in development:** the [cue lab](claude-cue-lab.md) has separately selected subscription and paid API paths. Subscription allowance is not an API budget or a production distribution entitlement. Paid development calls require explicit owner approval and a cumulative cap; no provider calls run in CI/tests.
 - **Hosting:** none for app delivery today; see above. The public concept site is a separate repository with its own hosting and domain, outside this estimate.
 - **Signing and notarization:** needs a paid annual Apple Developer Program membership, an owner decision that is not yet made. Signed updates also need an update-signing key whose custody (where it is kept, who can use it, and how it is recovered) must be decided before the first signed release.
