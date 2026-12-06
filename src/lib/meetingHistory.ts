@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { desktop } from './bridge';
+import type { MicrophoneBackend } from './microphone';
 import type { CueOutcomes } from './processing';
 
 /** Whether kept meetings can be used in this launch. */
@@ -59,6 +60,8 @@ export interface KeptMeeting {
   transcribedBy?: string;
   /** The fixed sentence saying the session stopped and saved itself. */
   endedAutomatically?: string;
+  /** Which microphone backend the session opened with; absent in older meetings. */
+  microphone?: MicrophoneBackend;
   transcript: KeptLine[];
   speakerNames?: Record<number, string>;
   /** Speakers marked as the same person as another (ID -> the ID it joins). */

@@ -1493,55 +1493,21 @@ impl LiveUnavailable {
             Self::KeyRejected(SttProvider::ElevenLabs) => {
                 "ElevenLabs rejected your API key. Replace it in Settings to start a live session."
             }
-            Self::KeyUnreadable(SttProvider::Deepgram) if cfg!(windows) => {
-                "Your Deepgram key could not be read from Windows Credential Manager. Check it in Settings."
-            }
-            Self::KeyUnreadable(SttProvider::ElevenLabs) if cfg!(windows) => {
-                "Your ElevenLabs key could not be read from Windows Credential Manager. Check it in Settings."
-            }
-            Self::CueKeyUnreadable if cfg!(windows) => match provider {
-                CueProvider::Anthropic => {
-                    "Your Anthropic key could not be read from Windows Credential Manager. Check it in Settings."
-                }
-                CueProvider::OpenAi => {
-                    "Your OpenAI key could not be read from Windows Credential Manager. Check it in Settings."
-                }
-                CueProvider::Gemini => {
-                    "Your Gemini key could not be read from Windows Credential Manager. Check it in Settings."
-                }
-            },
-            Self::KeyUnreadable(SttProvider::Deepgram) if cfg!(target_os = "linux") => {
-                "Your Deepgram key could not be read from the keyring. Check it in Settings."
-            }
-            Self::KeyUnreadable(SttProvider::ElevenLabs) if cfg!(target_os = "linux") => {
-                "Your ElevenLabs key could not be read from the keyring. Check it in Settings."
-            }
-            Self::CueKeyUnreadable if cfg!(target_os = "linux") => match provider {
-                CueProvider::Anthropic => {
-                    "Your Anthropic key could not be read from the keyring. Check it in Settings."
-                }
-                CueProvider::OpenAi => {
-                    "Your OpenAI key could not be read from the keyring. Check it in Settings."
-                }
-                CueProvider::Gemini => {
-                    "Your Gemini key could not be read from the keyring. Check it in Settings."
-                }
-            },
             Self::KeyUnreadable(SttProvider::Deepgram) => {
-                "Your Deepgram key could not be read from the Keychain. Check it in Settings."
+                concat!("Your Deepgram key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
             }
             Self::KeyUnreadable(SttProvider::ElevenLabs) => {
-                "Your ElevenLabs key could not be read from the Keychain. Check it in Settings."
+                concat!("Your ElevenLabs key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
             }
             Self::CueKeyUnreadable => match provider {
                 CueProvider::Anthropic => {
-                    "Your Anthropic key could not be read from the Keychain. Check it in Settings."
+                    concat!("Your Anthropic key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
                 }
                 CueProvider::OpenAi => {
-                    "Your OpenAI key could not be read from the Keychain. Check it in Settings."
+                    concat!("Your OpenAI key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
                 }
                 CueProvider::Gemini => {
-                    "Your Gemini key could not be read from the Keychain. Check it in Settings."
+                    concat!("Your Gemini key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
                 }
             },
         }
@@ -1581,8 +1547,16 @@ pub(crate) fn session_key_failure(
             provider.name()
         ),
         _ => format!(
-            "TalkQTE could not read your {} key from the Keychain, so the session did not start and nothing was captured. If macOS asked for your Keychain password, choose Always Allow, then start again.",
-            provider.name()
+            "TalkQTE could not read your {} key from {}, so the session did not start and nothing was captured. {}",
+            provider.name(),
+            platform::key_store!(),
+            if cfg!(target_os = "macos") {
+                "If macOS asked for your Keychain password, choose Always Allow, then start again."
+            } else if cfg!(windows) {
+                "Check the key in Settings → Providers & keys, then start again."
+            } else {
+                "Unlock your desktop keyring or allow access, then start again."
+            }
         ),
     }
 }
@@ -2878,6 +2852,9 @@ async fn start_live_session_with(
             let reconnect_app = handle.clone();
             let forming_app = handle.clone();
             let sink_app = handle.clone();
+            // Read before the session lock: kept with the meeting so an echo
+            // analysis can tell whether voice processing ran.
+            let backend = stopper.capture_backend(generation);
             let sink = move |session, segment| {
                 let state = sink_app.state::<AppState>();
                 let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
@@ -2980,6 +2957,7 @@ async fn start_live_session_with(
                         })
                         .with_reopener(reopener),
                     ));
+                    runtime.engine.microphone_opened(session, backend);
                     true
                 });
             if !kept {
@@ -5261,9 +5239,23 @@ mod session_key_tests {
     #[test]
     fn a_key_that_cannot_be_read_names_the_provider_and_what_to_do() {
         let refused = session_key_failure(Provider::Deepgram, KeyError::Store);
-        assert!(refused.starts_with("TalkQTE could not read your Deepgram key from the Keychain"));
+        assert!(refused.starts_with(concat!(
+            "TalkQTE could not read your Deepgram key from ",
+            crate::platform::key_store!()
+        )));
+        #[cfg(target_os = "macos")]
+        {
+            assert!(refused
+                .starts_with("TalkQTE could not read your Deepgram key from your Mac's Keychain"));
+            assert!(refused.contains("choose Always Allow"));
+        }
+        #[cfg(windows)]
+        assert!(
+            refused.ends_with("Check the key in Settings → Providers & keys, then start again.")
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert!(!refused.contains("Keychain") && !refused.contains("macOS"));
         assert!(refused.contains("nothing was captured"));
-        assert!(refused.contains("choose Always Allow"));
         assert_eq!(
             session_key_failure(Provider::Anthropic, KeyError::NotSet(Provider::Anthropic)),
             "Add your Anthropic key in Settings → Providers & keys, then start again. Nothing was captured."

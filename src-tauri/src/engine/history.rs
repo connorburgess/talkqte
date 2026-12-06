@@ -222,6 +222,7 @@ pub(crate) fn merge(
         meeting_notes_original_retained: false,
         meeting_notes_generation: None,
         ended_automatically: later.ended_automatically,
+        microphone: later.microphone.or(earlier.microphone),
         gaps,
         // Both parts' lists, the later one's times moved after the earlier.
         live_list: {
@@ -344,7 +345,11 @@ impl Engine {
         let code = self.state.transcription.as_ref()?.stopped.as_deref()?;
         let reason = match code {
             "auth" => "the transcription service refused the key.",
-            "key_unavailable" => "the transcription key could not be read from the Keychain.",
+            "key_unavailable" => concat!(
+                "the transcription key could not be read from ",
+                crate::platform::key_store!(),
+                "."
+            ),
             "quota" => "the transcription account could not pay for more audio.",
             "rate_limited" => "the transcription service was limiting requests.",
             "cap_reached" => "the session reached its transcription minute limit.",
@@ -440,6 +445,7 @@ impl Engine {
             meeting_notes_original_retained: false,
             meeting_notes_generation: None,
             ended_automatically: self.ended_automatically.clone(),
+            microphone: self.microphone_backend,
             gaps: Vec::new(),
             live_list: self.kept_live_list(),
         }
@@ -546,6 +552,45 @@ mod tests {
         assert_eq!(kept.notes, "Ask about the fictional greenhouse rota.");
         assert!(kept.cues.is_empty());
         assert_eq!(kept.meeting_notes, None);
+    }
+
+    #[test]
+    fn the_microphone_backend_the_session_opened_with_is_kept_and_survives_a_resume() {
+        use crate::microphone::{FallbackStage, MicrophoneBackend};
+        let mut e = ended(None, &[(YOU, "I can bring the ladder.")]);
+        assert_eq!(e.keepable_meeting(false).unwrap().microphone, None);
+        let session = e.session();
+        let fell_back = MicrophoneBackend::Cpal {
+            fallback_stage: Some(FallbackStage::VoiceProcessingProperty),
+        };
+        // An earlier session's capture is not this one's.
+        e.microphone_opened(
+            session.wrapping_sub(1),
+            Some(MicrophoneBackend::VoiceProcessingIo),
+        );
+        e.microphone_opened(session, None);
+        assert_eq!(e.keepable_meeting(false).unwrap().microphone, None);
+        e.microphone_opened(session, Some(fell_back));
+        let kept = e.keepable_meeting(false).unwrap();
+        assert_eq!(kept.microphone, Some(fell_back));
+        let saved = serde_json::to_value(&kept).unwrap();
+        assert_eq!(
+            saved["microphone"],
+            serde_json::json!({"backend": "cpal", "fallbackStage": "voiceProcessingProperty"})
+        );
+        // A resumed part without a capture keeps the earlier part's.
+        let mut later = kept.clone();
+        later.microphone = None;
+        let at = kept.started_at_ms + kept.duration_ms;
+        assert_eq!(
+            merge(&kept, later.clone(), at, None).microphone,
+            Some(fell_back)
+        );
+        later.microphone = Some(MicrophoneBackend::VoiceProcessingIo);
+        assert_eq!(
+            merge(&kept, later, at, None).microphone,
+            Some(MicrophoneBackend::VoiceProcessingIo)
+        );
     }
 
     #[test]

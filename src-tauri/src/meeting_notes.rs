@@ -229,9 +229,9 @@ impl Refusal {
             (Self::KeyRejected, CueProvider::Anthropic) => "Anthropic rejected your key. Replace it in Settings. Nothing was sent.",
             (Self::KeyRejected, CueProvider::OpenAi) => "OpenAI rejected your key. Replace it in Settings. Nothing was sent.",
             (Self::KeyRejected, CueProvider::Gemini) => "Gemini rejected your key. Replace it in Settings. Nothing was sent.",
-            (Self::KeyUnreadable, CueProvider::Anthropic) => "Your Anthropic key could not be read from the Keychain. Nothing was sent.",
-            (Self::KeyUnreadable, CueProvider::OpenAi) => "Your OpenAI key could not be read from the Keychain. Nothing was sent.",
-            (Self::KeyUnreadable, CueProvider::Gemini) => "Your Gemini key could not be read from the Keychain. Nothing was sent.",
+            (Self::KeyUnreadable, CueProvider::Anthropic) => concat!("Your Anthropic key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
+            (Self::KeyUnreadable, CueProvider::OpenAi) => concat!("Your OpenAI key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
+            (Self::KeyUnreadable, CueProvider::Gemini) => concat!("Your Gemini key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
             (Self::Changed, _) => "What would be sent has changed since you looked (the transcript, your notes or the notes setting). Review it again. Nothing was sent.",
             (Self::Cancelled, _) => "Stopped before anything was sent. Nothing was sent.",
         }

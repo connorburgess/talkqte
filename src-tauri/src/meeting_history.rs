@@ -239,6 +239,12 @@ pub struct Line {
 }
 
 // Optional timing must never make an otherwise readable transcript fail.
+fn lenient_microphone<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<crate::microphone::MicrophoneBackend>, D::Error> {
+    Ok(Option::<Value>::deserialize(d)?.and_then(|value| serde_json::from_value(value).ok()))
+}
+
 fn optional_line_end<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
     let value = Value::deserialize(d)?;
     Ok(value.as_u64())
@@ -353,6 +359,17 @@ pub struct Content {
     /// Call ended prompt unanswered): the fixed sentence saying so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_automatically: Option<String>,
+    /// Which microphone backend the session's capture opened with, so an
+    /// echo analysis can tell whether voice processing ran: VoiceProcessingIO,
+    /// or CPAL with the fixed stage where opening voice processing failed.
+    /// No audio, device name or content. Absent in meetings saved before this
+    /// field or without a microphone; an unknown value reads as absent.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_microphone"
+    )]
+    pub microphone: Option<crate::microphone::MicrophoneBackend>,
     /// Where a resumed meeting was not transcribed, oldest first. Older
     /// builds ignore it and show the lines on either side as one stretch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

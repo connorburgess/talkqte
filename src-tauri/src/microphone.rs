@@ -2,7 +2,7 @@
 //! leave the capture callback. The UI receives a small status snapshot.
 pub(crate) mod native;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -38,9 +38,9 @@ pub enum Activity {
 
 /// Fixed operation at which the preferred macOS stream stopped opening.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum FallbackStage {
+pub enum FallbackStage {
     DefaultInput,
     Component,
     InputIo,
@@ -50,9 +50,11 @@ pub(crate) enum FallbackStage {
     InputFormat,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// Also kept with a meeting, so an echo analysis can tell whether voice
+/// processing ran: a name and a fixed stage only, never audio or a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "backend")]
-pub(crate) enum MicrophoneBackend {
+pub enum MicrophoneBackend {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     #[serde(rename = "voiceProcessingIO")]
     VoiceProcessingIo,
@@ -108,7 +110,11 @@ pub(crate) enum Failure {
 impl Failure {
     fn message(self) -> &'static str {
         match self {
-            Self::Permission => "Microphone access is unavailable. Check TalkQTE in System Settings → Privacy & Security → Microphone, then try again.",
+            Self::Permission => concat!(
+                "Microphone access is unavailable. ",
+                crate::platform::allow_in_privacy_settings!(microphone),
+                ", then try again."
+            ),
             Self::NoDevice => "No microphone is available. Connect an input device, then try again.",
             Self::Unsupported => "This microphone or platform is not supported by the activity monitor yet.",
             Self::Device if cfg!(windows) => "Microphone monitoring stopped. Check your input device, and that Settings → Privacy & security → Microphone lets desktop apps use it, then try again.",
@@ -361,6 +367,15 @@ impl Controller {
     }
 
     /// True while this start's stream is the active capture.
+    /// Which backend delivers this capture's input, while it captures.
+    pub(crate) fn capture_backend(&self, generation: u64) -> Option<MicrophoneBackend> {
+        let state = self.0.lock().ok()?;
+        if state.generation != generation {
+            return None;
+        }
+        state.capture.as_ref().map(|capture| capture.backend)
+    }
+
     pub fn is_capturing(&self, generation: u64) -> bool {
         self.0
             .lock()
@@ -1321,7 +1336,10 @@ pub(crate) mod tests {
             .snapshot;
         assert_eq!(snapshot.status, Status::Error);
         assert!(snapshot.device_name.is_none());
-        assert!(snapshot.message.unwrap().contains("System Settings"));
+        assert!(snapshot
+            .message
+            .unwrap()
+            .contains(crate::platform::allow_in_privacy_settings!(microphone)));
         let (generation, _) = controller.begin_start().unwrap();
         let (stream, _, drops) = fake(true);
         let update = controller

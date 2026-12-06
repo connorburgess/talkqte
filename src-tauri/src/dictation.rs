@@ -853,23 +853,19 @@ fn readiness_error(provider: SttProvider, failure: ReadinessFailure) -> &'static
         (SttProvider::ElevenLabs, ReadinessFailure::KeyRejected) => {
             "ElevenLabs rejected your API key. Replace it in Settings to dictate."
         }
-        (SttProvider::Deepgram, ReadinessFailure::KeyUnreadable) if cfg!(windows) => {
-            "Your Deepgram key could not be read from Windows Credential Manager. Check it in Settings."
-        }
-        (SttProvider::ElevenLabs, ReadinessFailure::KeyUnreadable) if cfg!(windows) => {
-            "Your ElevenLabs key could not be read from Windows Credential Manager. Check it in Settings."
-        }
-        (SttProvider::Deepgram, ReadinessFailure::KeyUnreadable) if cfg!(target_os = "linux") => {
-            "Your Deepgram key could not be read from the keyring. Check it in Settings."
-        }
-        (SttProvider::ElevenLabs, ReadinessFailure::KeyUnreadable) if cfg!(target_os = "linux") => {
-            "Your ElevenLabs key could not be read from the keyring. Check it in Settings."
-        }
         (SttProvider::Deepgram, ReadinessFailure::KeyUnreadable) => {
-            "Your Deepgram key could not be read from the Keychain. Check it in Settings."
+            concat!(
+                "Your Deepgram key could not be read from ",
+                crate::platform::key_store!(),
+                ". Check it in Settings."
+            )
         }
         (SttProvider::ElevenLabs, ReadinessFailure::KeyUnreadable) => {
-            "Your ElevenLabs key could not be read from the Keychain. Check it in Settings."
+            concat!(
+                "Your ElevenLabs key could not be read from ",
+                crate::platform::key_store!(),
+                ". Check it in Settings."
+            )
         }
         (_, ReadinessFailure::Settings | ReadinessFailure::TokenMetadata) => {
             "The cloud transcription settings are not usable."
@@ -879,7 +875,11 @@ fn readiness_error(provider: SttProvider, failure: ReadinessFailure) -> &'static
 
 fn capture_failure_message(failure: Failure) -> &'static str {
     match failure {
-        Failure::Permission => "Microphone access is unavailable. Check TalkQTE in System Settings → Privacy & Security → Microphone, then try again.",
+        Failure::Permission => concat!(
+            "Microphone access is unavailable. ",
+            crate::platform::allow_in_privacy_settings!(microphone),
+            ", then try again."
+        ),
         Failure::NoDevice => "No microphone is available. Connect an input device, then try again.",
         Failure::Unsupported => "This microphone or platform is not supported for dictation yet.",
         Failure::Device if cfg!(windows) => "Dictation stopped. Check your input device, and that Settings → Privacy & security → Microphone lets desktop apps use it, then try again.",
@@ -897,23 +897,11 @@ fn stt_failure_message(provider: SttProvider, failure: SttFailure) -> &'static s
         (SttProvider::ElevenLabs, SttFailure::Auth) => {
             "ElevenLabs refused your API key. Replace it in Settings to dictate."
         }
-        (SttProvider::Deepgram, SttFailure::KeyUnavailable) if cfg!(windows) => {
-            "Your Deepgram key could not be read from Windows Credential Manager. Check it in Settings."
-        }
-        (SttProvider::ElevenLabs, SttFailure::KeyUnavailable) if cfg!(windows) => {
-            "Your ElevenLabs key could not be read from Windows Credential Manager. Check it in Settings."
-        }
-        (SttProvider::Deepgram, SttFailure::KeyUnavailable) if cfg!(target_os = "linux") => {
-            "Your Deepgram key could not be read from the keyring. Check it in Settings."
-        }
-        (SttProvider::ElevenLabs, SttFailure::KeyUnavailable) if cfg!(target_os = "linux") => {
-            "Your ElevenLabs key could not be read from the keyring. Check it in Settings."
-        }
         (SttProvider::Deepgram, SttFailure::KeyUnavailable) => {
-            "Your Deepgram key could not be read from the Keychain. Check it in Settings."
+            concat!("Your Deepgram key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
         }
         (SttProvider::ElevenLabs, SttFailure::KeyUnavailable) => {
-            "Your ElevenLabs key could not be read from the Keychain. Check it in Settings."
+            concat!("Your ElevenLabs key could not be read from ", crate::platform::key_store!(), ". Check it in Settings.")
         }
         (SttProvider::Deepgram, SttFailure::Quota) => {
             "Your Deepgram account cannot pay for more audio. Check credit in your Deepgram account."

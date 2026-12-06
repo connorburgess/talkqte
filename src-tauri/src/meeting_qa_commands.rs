@@ -94,17 +94,7 @@ pub async fn question_scope(
                 record.forget();
             }
             record.prepare_source(
-                meeting
-                    .content
-                    .transcript
-                    .iter()
-                    .enumerate()
-                    .map(|(index, line)| meeting_qa::Line {
-                        // Positional only within this exact saved ID + revision.
-                        id: format!("saved-line-{index}"),
-                        at_ms: line.at_ms,
-                        text: line.text.clone(),
-                    }),
+                meeting_qa::saved_lines(meeting),
                 source,
                 false,
                 llm_provider::resolved_cue_model(),
