@@ -773,7 +773,6 @@ export function ProcessingControl({
         {approved && liveList && (
           <button
             className="secondary-button"
-            aria-pressed={liveList.off}
             title={
               liveList.off
                 ? 'Turn the live list back on; only speech from now on is sent'

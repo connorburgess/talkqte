@@ -229,9 +229,11 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(firstTurn).toHaveClass(/is-playing/);
   await expect(secondTurn).not.toHaveClass(/is-playing/);
+  // The name says Play or Pause; it is not also a pressed toggle, which
+  // would read "Pause 0:00–0:01, pressed".
   await expect(
     firstTurn.getByRole('button', { name: 'Pause 0:00–0:01' }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  ).not.toHaveAttribute('aria-pressed');
 
   // Playback automatically pauses at the turn boundary (~0:02–0:03), well before 0:04.
   await expect(player.getByRole('button', { name: 'Play' })).toBeVisible({
@@ -240,7 +242,7 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
   await expect(firstTurn).not.toHaveClass(/is-playing/);
   await expect(
     firstTurn.getByRole('button', { name: 'Play 0:00–0:01' }),
-  ).toHaveAttribute('aria-pressed', 'false');
+  ).not.toHaveAttribute('aria-pressed');
   await expect(player).toContainText(/0:0[23] \/ 1:00/);
 
   // Clicking the active turn's timestamp button again toggles pause immediately.
@@ -254,7 +256,7 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
   await expect(firstTurn).not.toHaveClass(/is-playing/);
   await expect(
     firstTurn.getByRole('button', { name: 'Play 0:00–0:01' }),
-  ).toHaveAttribute('aria-pressed', 'false');
+  ).not.toHaveAttribute('aria-pressed');
 
   // Top Play clears any active turn boundary and continues smoothly past the turn boundary.
   await player.getByRole('button', { name: 'Play' }).click();
@@ -532,7 +534,7 @@ for (const viewport of [
     ]);
     await positionControlledAudio(page, 21.6);
     await expect(player).toContainText('0:21 / 1:00');
-    await expect(pauseTurn()).toHaveAttribute('aria-pressed', 'true');
+    await expect(pauseTurn()).not.toHaveAttribute('aria-pressed');
     await expect(turn).toHaveClass(/is-playing/);
 
     // Activation adds segment padding: resolve each locator afresh so ordinary
@@ -556,7 +558,7 @@ for (const viewport of [
     ).toBeVisible();
     await expect(player).toContainText('0:28 / 1:00');
     await expect(turn).not.toHaveClass(/is-playing/);
-    await expect(playTurn()).toHaveAttribute('aria-pressed', 'false');
+    await expect(playTurn()).not.toHaveAttribute('aria-pressed');
     await expect
       .poll(async () => (await activeTracks()).map(({ paused }) => paused))
       .toEqual([true, true]);

@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { cue, firstCue, firstLine, standIn } from './fixtures/stand-in';
+import type { LiveList } from '../src/lib/types';
 
 // Automated accessibility checks of each screen in the states a person
 // meets during a session, on the fictional native stand-in. axe-core checks
@@ -272,6 +273,179 @@ test('the companion with a cue and with the call-starting offer has no automated
   );
   await expect(page.getByRole('status')).toHaveText('Call in Fictional Call');
   expect(await violations(page), 'call-starting offer').toEqual([]);
+});
+
+// A fictional live list mid-meeting: two open actions, one done, and two
+// topics, the second talked about now.
+const fictionalList = (phase: LiveList['phase'], elapsed = 150_000) =>
+  ({
+    phase,
+    updatedAtMs: elapsed - 20_000,
+    ...(phase === 'stopped'
+      ? { stopReason: 'the provider did not answer three times.' }
+      : {}),
+    sections: ['action', 'topic'],
+    items: [
+      {
+        id: 'L1',
+        section: 'action',
+        text: 'Book the potting benches',
+        owner: 'You',
+        you: true,
+        due: 'Friday',
+        state: 'open',
+        addedAtMs: elapsed - 30_000,
+        changedAtMs: elapsed - 30_000,
+        citations: [{ id: 't1', atMs: 75_000, text: 'Fictional line.' }],
+      },
+      {
+        id: 'L2',
+        section: 'action',
+        text: 'Send the seed swap flyer',
+        state: 'open',
+        addedAtMs: 30_000,
+        changedAtMs: 30_000,
+        citations: [],
+      },
+      {
+        id: 'L3',
+        section: 'action',
+        text: 'Order compost',
+        state: 'done',
+        addedAtMs: 20_000,
+        changedAtMs: 40_000,
+        citations: [],
+      },
+      {
+        id: 'L4',
+        section: 'topic',
+        text: 'Seed swap venue',
+        state: 'open',
+        addedAtMs: 10_000,
+        changedAtMs: 10_000,
+        citations: [],
+      },
+      {
+        id: 'L5',
+        section: 'topic',
+        text: 'Bench bookings',
+        current: true,
+        state: 'open',
+        addedAtMs: elapsed - 30_000,
+        changedAtMs: elapsed - 30_000,
+        citations: [],
+      },
+    ],
+  }) satisfies LiveList;
+
+const listPhases = ['updated', 'skipped', 'paused', 'off', 'stopped'] as const;
+
+test('the live list in the notebook has no automated accessibility violations in any phase', async ({
+  page,
+}) => {
+  await liveSession(page);
+  await page.evaluate(
+    (list) =>
+      window.liveTest.publish({ liveList: list, elapsedMs: 150_000 } as never),
+    { phase: 'waiting', sections: ['action', 'topic'], items: [] },
+  );
+  const section = page.getByRole('region', { name: 'Live list', exact: true });
+  await expect(section).toContainText('Waiting for the conversation');
+  expect(await violations(page), 'list waiting').toEqual([]);
+  for (const phase of [...listPhases, 'ended'] as const) {
+    await page.evaluate(
+      (list) =>
+        window.liveTest.publish({
+          liveList: list,
+          elapsedMs: 150_000,
+        } as never),
+      fictionalList(phase),
+    );
+    await expect(section).toHaveAttribute('data-phase', phase);
+    expect(await violations(page), `list ${phase}`).toEqual([]);
+  }
+});
+
+test('the live dock bar, its live list peek and each cue state have no automated accessibility violations', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 232 });
+  await standIn(page, '/?window=cue&live');
+  await page.evaluate(() => window.liveTest.start());
+  await page.evaluate(() =>
+    window.microphoneTest.send({ status: 'listening', activity: 'active' }),
+  );
+  const bar = page.locator('header.companion-bar');
+  await expect(
+    bar.getByRole('button', { name: 'Live transcript, 0 lines' }),
+  ).toBeVisible();
+  expect(await violations(page), 'live bar').toEqual([]);
+  // Cue states the bar shows: paused, off, and stopped by a limit or an
+  // error, each with its reason in the name.
+  for (const [label, state] of [
+    ['paused', { cuesPaused: true }],
+    ['off', { cuesPaused: false, model: 'stopped', modelIssue: null }],
+    ['limit', { model: 'stopped', modelIssue: 'rateLimit' }],
+    ['error', { model: 'stopped', modelIssue: 'keyRejected' }],
+    ['on', { model: 'linked', modelIssue: null }],
+  ] as const) {
+    await page.evaluate(
+      (value) => window.liveTest.publish(value as never),
+      state,
+    );
+    expect(await violations(page), `cues ${label}`).toEqual([]);
+  }
+  // A busy bar: a list with more new items than the pill shows, and more
+  // lines than the transcript pill shows.
+  const many = fictionalList('updated', 400_000);
+  many.items = Array.from({ length: 12 }, (_, index) => ({
+    ...many.items[1],
+    id: `M${index}`,
+    text: `Fictional task ${index}`,
+    addedAtMs: 390_000,
+    changedAtMs: 390_000,
+  }));
+  await page.evaluate(
+    (list) =>
+      window.liveTest.publish({
+        liveList: list,
+        elapsedMs: 400_000,
+        transcript: Array.from({ length: 120 }, (_, index) => ({
+          id: `t-${index}`,
+          atMs: index * 1_000,
+          speaker: 'Them',
+          text: `Fictional line ${index}.`,
+        })),
+      } as never),
+    many,
+  );
+  const toggle = bar.locator('.companion-list-toggle');
+  await expect(toggle).toHaveText('9+');
+  await expect(
+    bar.getByRole('button', { name: 'Live transcript, 99+ lines' }),
+  ).toBeVisible();
+  expect(await violations(page), 'busy bar').toEqual([]);
+  for (const phase of listPhases) {
+    await page.evaluate(
+      (list) =>
+        window.liveTest.publish({
+          liveList: list,
+          elapsedMs: 150_000,
+        } as never),
+      fictionalList(phase),
+    );
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
+    const peek = page.getByRole('region', { name: 'Live list' });
+    await expect(peek).toBeVisible();
+    expect(await violations(page), `peek ${phase}`).toEqual([]);
+  }
+  await page
+    .getByRole('region', { name: 'Live list' })
+    .getByRole('button', { name: 'Expand live list' })
+    .click();
+  expect(await violations(page), 'peek tall').toEqual([]);
 });
 
 const cueRegion = (page: Page) =>

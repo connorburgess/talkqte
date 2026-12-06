@@ -52,9 +52,7 @@ test('the bar shows that transcription is working, and the peek says so when not
   page,
 }) => {
   await openCompanion(page);
-  await expect(toggle(page)).toHaveAccessibleName(
-    'Live transcript, nothing transcribed yet',
-  );
+  await expect(toggle(page)).toHaveAccessibleName('Live transcript, 0 lines');
   await expect(toggle(page)).toHaveAttribute(
     'title',
     'Nothing transcribed yet. Show live transcript',
@@ -267,7 +265,8 @@ test('transcript peek keeps up to 120 lines and supports height toggle, keyboard
 
   // Header height toggle expands from 232 to 392 and back cleanly.
   const expand = view.getByRole('button', { name: 'Expand transcript height' });
-  await expect(expand).toHaveAttribute('aria-pressed', 'false');
+  // The name says what the button does; it is not also a pressed toggle.
+  await expect(expand).not.toHaveAttribute('aria-pressed');
   await expand.click();
   await page.setViewportSize({ width: 320, height: 392 });
   await expect
@@ -276,7 +275,7 @@ test('transcript peek keeps up to 120 lines and supports height toggle, keyboard
   const compact = view.getByRole('button', {
     name: 'Compact transcript height',
   });
-  await expect(compact).toHaveAttribute('aria-pressed', 'true');
+  await expect(compact).not.toHaveAttribute('aria-pressed');
   await compact.click();
   await page.setViewportSize({ width: 320, height: 232 });
   await expect
