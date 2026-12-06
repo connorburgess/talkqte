@@ -18,7 +18,7 @@ Items in progress on 6 December 2026. They come from first real-meeting use of a
 - **V4**: the live interface beside a meeting: the notebook and the call dock, with no permission prompts once capture starts.
 - **U6**: kept meetings and their local audio playback.
 - **U1**–**U5**: cue rules and model cue quality, judged blind; no cue design change ships until an independent blind judge has compared it.
-- The quiet live list: a non-interrupting list of decisions, actions, open questions and topics beside the rare cues, in review as draft PR #682. It is not merged and has no item ID yet.
+- The quiet live list: a non-interrupting list beside the rare cues, in review as draft PR #682. It ships off by default and keeps topics only; actions, decisions and open questions stay off until a section passes the lab rule. It is not merged and has no item ID yet.
 - **P3**, **P6**: privacy statements against source, and cost per meeting hour.
 - **P1**: the release path.
 - **U7**: browser keyboard and reduced-motion coverage.
