@@ -91,6 +91,7 @@ mod dev_user_name;
 pub mod dictation;
 pub mod direct_calendar;
 mod direct_calendar_commands;
+pub mod echo_cancel;
 pub mod engine;
 mod export_file;
 pub mod fireflies;
@@ -2929,6 +2930,13 @@ async fn start_live_session_with(
                             },
                             sink,
                         )
+                        // Before the recording: both get the microphone
+                        // with the call's echo removed.
+                        .with_echo_cancelling(if cfg!(target_os = "macos") {
+                            echo_cancel::link::reference_for(session)
+                        } else {
+                            None
+                        })
                         .with_recording(
                             audio_recording::tee_for(session),
                             audio_recording::Track::Microphone,
@@ -3101,6 +3109,7 @@ fn start_system_audio_tap(
         audio_recording::tee_for(session),
         audio_recording::Track::Call,
     )
+    .with_echo_reference(echo_cancel::link::reference_for(session))
     .stop_sending_when(move || {
         keep_app.state::<AppState>().0.lock().map_or(
             Some(transcription::cloud::SttFailure::Withdrawn),
