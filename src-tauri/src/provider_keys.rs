@@ -235,12 +235,18 @@ impl From<KeyError> for String {
 
 /// What the store failure message names, per platform.
 fn store_failure_message() -> &'static str {
-    if cfg!(windows) {
-        "Windows Credential Manager could not be used. Nothing was changed."
-    } else if cfg!(target_os = "linux") {
-        "The keyring could not be used. Unlock it or allow access, then try again. Nothing was changed."
+    if cfg!(any(target_os = "macos", windows)) {
+        concat!(
+            "TalkQTE could not use ",
+            crate::platform::key_store!(),
+            ". Nothing was changed."
+        )
     } else {
-        "The Keychain could not be used. Nothing was changed."
+        concat!(
+            "TalkQTE could not use ",
+            crate::platform::key_store!(),
+            ". Unlock it or allow access, then try again. Nothing was changed."
+        )
     }
 }
 
@@ -1507,17 +1513,17 @@ mod tests {
         #[cfg(target_os = "macos")]
         assert_eq!(
             KeyError::Store.message(),
-            "The Keychain could not be used. Nothing was changed."
+            "TalkQTE could not use your Mac's Keychain. Nothing was changed."
         );
         #[cfg(windows)]
         assert_eq!(
             KeyError::Store.message(),
-            "Windows Credential Manager could not be used. Nothing was changed."
+            "TalkQTE could not use Windows Credential Manager. Nothing was changed."
         );
         #[cfg(target_os = "linux")]
         assert_eq!(
             KeyError::Store.message(),
-            "The keyring could not be used. Unlock it or allow access, then try again. Nothing was changed."
+            "TalkQTE could not use your desktop keyring. Unlock it or allow access, then try again. Nothing was changed."
         );
     }
 

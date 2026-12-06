@@ -185,7 +185,13 @@ impl StopReason {
         match self {
             Self::ThreeFailures => "the provider did not answer three times.",
             Self::KeyRejected => "the provider refused the API key.",
-            Self::KeyUnavailable => "the API key could not be read from the Keychain.",
+            Self::KeyUnavailable => {
+                concat!(
+                    "the API key could not be read from ",
+                    crate::platform::key_store!(),
+                    "."
+                )
+            }
             Self::RateLimited => "the provider is limiting requests.",
             Self::Billing => "the provider account cannot pay for more requests.",
         }
