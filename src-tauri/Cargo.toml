@@ -153,3 +153,8 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 
 # Exercise the macOS import regression against the generated production ACL.
 tauri = { version = "2.13", features = ["test"] }
+
+# The application-audio command's access, against the generated production
+# ACL, on Windows too (application_audio_host/acl_tests.rs).
+[target.'cfg(windows)'.dev-dependencies]
+tauri = { version = "2.13", features = ["test"] }

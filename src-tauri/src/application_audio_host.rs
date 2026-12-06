@@ -1548,5 +1548,7 @@ pub(crate) use dev_start::{Settings as DevSettings, Waits as DevWaits};
 
 // The host's tests drive the macOS ScreenCaptureKit owner's fakes; the
 // Windows backend's logic is tested in `windows_loopback`.
+#[cfg(all(test, any(target_os = "macos", windows)))]
+mod acl_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;

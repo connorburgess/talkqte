@@ -2,10 +2,16 @@ mod build_metadata;
 mod native_acceptance_manifest;
 
 /// The application-audio command exists, and is allowed for the main window,
-/// only in a macOS build: ScreenCaptureKit is macOS's.
+/// only in macOS and Windows builds, the platforms with an application-audio
+/// host (ScreenCaptureKit and WASAPI process loopback). The host adds this
+/// permission at startup, so a build with the host but without the command
+/// here fails to start.
 fn with_development_commands(commands: &[&'static str]) -> &'static [&'static str] {
     let mut commands = commands.to_vec();
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+    if matches!(
+        std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+        Ok("macos" | "windows")
+    ) {
         commands.push("application_audio");
     }
     commands.leak()
