@@ -48,7 +48,7 @@ export function CompanionListPeek({
     if (last && last.section === item.section) last.items.push(item);
     else groups.push({ section: item.section, items: [item] });
   }
-  const status = listStatusLine(peek.phase, peek.updatedAtMs);
+  const status = listStatusLine(peek.phase, peek.updatedAtMs, peek.stopReason);
   return (
     <section
       id="companion-list-peek"

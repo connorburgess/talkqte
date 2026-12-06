@@ -537,7 +537,19 @@ function projectCueSnapshot(base: Snapshot): Snapshot {
     const unseen = list.items.filter(
       (item) => (listSeen.get(item.id) ?? -1) < item.changedAtMs,
     ).length;
-    if (unseen > 0) cueSnapshot.listCount = unseen;
+    // Mirrors engine::live_list::dock_list_state: a list that is not
+    // running shows its state, not a count.
+    const state =
+      list.phase === 'off' ||
+      list.phase === 'paused' ||
+      list.phase === 'stopped'
+        ? list.phase
+        : 'on';
+    cueSnapshot.listState = state;
+    if (state === 'stopped' && list.stopReason)
+      cueSnapshot.listStopReason = list.stopReason;
+    else delete cueSnapshot.listStopReason;
+    if (unseen > 0 && state === 'on') cueSnapshot.listCount = unseen;
     else delete cueSnapshot.listCount;
     if (listPeekOpen) {
       cueSnapshot.listPeekOpen = true;
@@ -602,6 +614,7 @@ function projectListPeek(list: LiveList, elapsedMs: number) {
     ...(list.updatedAtMs !== undefined
       ? { updatedAtMs: list.updatedAtMs }
       : {}),
+    ...(list.stopReason ? { stopReason: list.stopReason } : {}),
     elapsedMs,
     items,
     sections: list.sections,
@@ -641,6 +654,8 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
   delete next.transcriptPeek;
   delete next.listOn;
   delete next.listCount;
+  delete next.listState;
+  delete next.listStopReason;
   delete next.listPeekOpen;
   delete next.listPeekTall;
   delete next.listPeek;
