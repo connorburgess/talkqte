@@ -97,6 +97,26 @@ const POOL_SHORT_TOLERANCE_MS: u64 = 1_500;
 const POOL_DRIFT_PER_WORD_MS: u64 = 60;
 /// Suppressed lines a session keeps for the person to review.
 const MAX_ECHO_LINES: usize = 2_000;
+/// Once this many microphone lines were marked as echoes within
+/// [`BLEED_ARM_WINDOW_MS`] of a new line, the call is evidently playing
+/// through speakers into the microphone, and [`EchoGuard::bleed_echo`] also
+/// looks for copies the speakers' path garbled. With headphones the strict
+/// rules mark nothing, so this never arms.
+const BLEED_ARM_MARKS: usize = 3;
+const BLEED_ARM_WINDOW_MS: u64 = 300_000;
+/// Marked lines remembered for arming.
+const BLEED_MARKS_KEPT: usize = 32;
+/// While armed: a microphone line of at least this many words ...
+const BLEED_MIN_WORDS: usize = 3;
+/// ... with at least this share of its words, in order, among the recent
+/// application words run together ...
+const BLEED_SHARE_PERCENT: usize = 85;
+/// ... its first copied word timed within this of the application's ...
+const BLEED_TOLERANCE_MS: u64 = 2_000;
+/// ... and starting no later than this after the last copied application
+/// word: a copy through the speakers overlaps what it copies, while a
+/// person can only repeat words after hearing them.
+const BLEED_OVERLAP_MS: u64 = 600;
 
 /// The capture sources a live session was started with. Fixed at the start:
 /// the session's review names exactly these, and an application can feed
@@ -319,6 +339,8 @@ impl SourcesStatus {
 #[derive(Default)]
 pub(super) struct EchoGuard {
     recent: VecDeque<(u64, Vec<String>)>,
+    /// Session times of microphone lines marked as echoes, newest last.
+    marked: VecDeque<u64>,
     /// Measurement only: the guard as it was before the pooled comparison.
     #[cfg(test)]
     pub(super) one_line_only: bool,
@@ -332,6 +354,33 @@ impl EchoGuard {
 
     pub(super) fn clear(&mut self) {
         self.recent.clear();
+        self.marked.clear();
+    }
+
+    /// Remember that the microphone line at `at_ms` was marked as an echo.
+    pub(super) fn marked(&mut self, at_ms: u64) {
+        self.marked.push_back(at_ms);
+        while self.marked.len() > BLEED_MARKS_KEPT {
+            self.marked.pop_front();
+        }
+    }
+
+    /// The person kept the line at `at_ms` as theirs: it no longer counts
+    /// towards arming.
+    pub(super) fn unmarked(&mut self, at_ms: u64) {
+        if let Some(index) = self.marked.iter().rposition(|at| *at == at_ms) {
+            self.marked.remove(index);
+        }
+    }
+
+    /// Whether enough echoes were marked near `at_ms` to show the call is
+    /// reaching the microphone through speakers.
+    fn bleeding(&self, at_ms: u64) -> bool {
+        self.marked
+            .iter()
+            .filter(|at| at.abs_diff(at_ms) <= BLEED_ARM_WINDOW_MS)
+            .count()
+            >= BLEED_ARM_MARKS
     }
 
     /// Remember an accepted application line.
@@ -350,6 +399,8 @@ impl EchoGuard {
     ///   similarity within [`SHORT_ECHO_WINDOW_MS`].
     /// - 4 to 80 words: also a contiguous copy of a stretch of the recent
     ///   application words run together ([`EchoGuard::pooled_echo`]).
+    /// - 3 to 80 words, once echoes are evidently coming through speakers:
+    ///   a looser copy overlapping what it copies ([`EchoGuard::bleed_echo`]).
     pub(super) fn is_echo(&self, at_ms: u64, text: &str) -> bool {
         let line = words(text);
         if line.is_empty() {
@@ -359,6 +410,61 @@ impl EchoGuard {
             .iter()
             .any(|(at, heard)| pair_matches(at_ms, &line, *at, heard))
             || self.pooled_echo(at_ms, &line)
+            || self.bleed_echo(at_ms, &line)
+    }
+
+    /// Once armed ([`BLEED_ARM_MARKS`]), whether the microphone line is a
+    /// copy that the speakers' path and a second recognition garbled more
+    /// than [`EchoGuard::pooled_echo`] allows: at least
+    /// [`BLEED_SHARE_PERCENT`] of its words appear in order among the
+    /// application words pooled as there; those words lie close together;
+    /// the first is timed within [`BLEED_TOLERANCE_MS`] of the line; the
+    /// line starts no later than [`BLEED_OVERLAP_MS`] after the last; and no
+    /// word left over is a number or a negation.
+    fn bleed_echo(&self, at_ms: u64, mic: &[String]) -> bool {
+        if mic.len() < BLEED_MIN_WORDS || mic.len() > POOL_MAX_WORDS || !self.bleeding(at_ms) {
+            return false;
+        }
+        let pool: Vec<(&String, u64)> = self
+            .recent
+            .iter()
+            .filter(|(at, _)| {
+                *at + POOL_BEFORE_MS >= at_ms && *at <= at_ms.saturating_add(POOL_AFTER_MS)
+            })
+            .flat_map(|(at, heard)| {
+                heard
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, word)| (word, at + index as u64 * WORD_MS))
+            })
+            .collect();
+        let pairs = aligned(mic, &pool);
+        let (Some(&(first_mic, first_pool)), Some(&(_, last_pool))) = (pairs.first(), pairs.last())
+        else {
+            return false;
+        };
+        if pairs.len() * 100 < mic.len() * BLEED_SHARE_PERCENT {
+            return false;
+        }
+        // The copied words lie close together, not scattered over a turn.
+        if (last_pool - first_pool + 1) * 2 > mic.len() * 3 + 4 {
+            return false;
+        }
+        let said_at = at_ms + first_mic as u64 * WORD_MS;
+        let drift = first_mic as u64 * POOL_DRIFT_PER_WORD_MS;
+        if pool[first_pool].1.abs_diff(said_at) > BLEED_TOLERANCE_MS + drift
+            || said_at > pool[last_pool].1 + BLEED_OVERLAP_MS
+        {
+            return false;
+        }
+        let mut copied = pairs.iter().map(|(index, _)| *index).peekable();
+        !mic.iter().enumerate().any(|(index, word)| {
+            if copied.peek() == Some(&index) {
+                copied.next();
+                return false;
+            }
+            meaning_word(word)
+        })
     }
 
     /// Whether the microphone line is a contiguous copy of a stretch of
@@ -545,6 +651,41 @@ fn bigram_dice_percent(a: &[char], b: &[char]) -> usize {
         }
     }
     (matches * 2 * 100) / total
+}
+
+/// The longest common subsequence of `mic` and the pooled words, with
+/// [`same_word`] for equality, as (microphone index, pool index) pairs in
+/// order. Lines are at most 80 words and the pool 16 lines, so this is a
+/// small table.
+fn aligned(mic: &[String], pool: &[(&String, u64)]) -> Vec<(usize, usize)> {
+    let width = pool.len() + 1;
+    let mut table = vec![0_u16; (mic.len() + 1) * width];
+    for (i, word) in mic.iter().enumerate() {
+        for (j, (other, _)) in pool.iter().enumerate() {
+            table[(i + 1) * width + j + 1] = if same_word(word, other) {
+                table[i * width + j] + 1
+            } else {
+                table[i * width + j + 1].max(table[(i + 1) * width + j])
+            };
+        }
+    }
+    let (mut i, mut j) = (mic.len(), pool.len());
+    let mut pairs = Vec::new();
+    while i > 0 && j > 0 {
+        if same_word(&mic[i - 1], pool[j - 1].0)
+            && table[i * width + j] == table[(i - 1) * width + j - 1] + 1
+        {
+            pairs.push((i - 1, j - 1));
+            i -= 1;
+            j -= 1;
+        } else if table[(i - 1) * width + j] >= table[i * width + j - 1] {
+            i -= 1;
+        } else {
+            j -= 1;
+        }
+    }
+    pairs.reverse();
+    pairs
 }
 
 /// `a` and `b` are the same words in the same order, give or take a few.
@@ -793,6 +934,93 @@ mod tests {
         assert!(!guard.is_echo(71_000, copy), "9 s before is too far");
         // The same words 6 s after are how a repeat would be timed: kept.
         assert!(!guard.is_echo(86_000, copy));
+    }
+
+    /// Three echoes marked within five minutes: the call is playing through
+    /// speakers into the microphone.
+    fn armed(guard: &mut EchoGuard) {
+        for at in [10_000, 20_000, 30_000] {
+            guard.marked(at);
+        }
+    }
+
+    #[test]
+    fn once_echoes_keep_coming_through_speakers_a_garbled_copy_is_found_too() {
+        let mut guard = EchoGuard::default();
+        guard.heard_application(
+            40_000,
+            "The fictional harbour crane needs a new safety inspection before the spring season",
+        );
+        // The speakers' copy lost "a" and "the": too loose for the strict
+        // rules, which stay the only ones with headphones.
+        // Split over two application lines, one word lost and one misheard.
+        guard.heard_application(60_000, "so we can move the fictional");
+        guard.heard_application(61_900, "depot rota to thursday afternoon instead");
+        let copies = [
+            (
+                41_000,
+                "harbour crane needs new safety inspection before spring",
+            ),
+            (
+                61_100,
+                "move fictional deep rota to thursday afternoon instead",
+            ),
+        ];
+        for (at, copy) in copies {
+            assert!(!guard.is_echo(at, copy), "{copy}");
+        }
+        armed(&mut guard);
+        for (at, copy) in copies {
+            assert!(guard.is_echo(at, copy), "{copy}");
+        }
+    }
+
+    #[test]
+    fn while_armed_replies_stay_theirs() {
+        let mut guard = EchoGuard::default();
+        armed(&mut guard);
+        guard.heard_application(
+            80_000,
+            "The fictional crane order is 12 units for the north quay",
+        );
+        // A changed number is the person's correction.
+        assert!(!guard.is_echo(80_300, "the crane order is 14 units for the quay"));
+        // A changed negation too.
+        guard.heard_application(
+            90_000,
+            "the fictional quay can open for the ferry this weekend",
+        );
+        assert!(!guard.is_echo(90_400, "the quay can't open for the ferry this weekend"));
+        // Repeating words after hearing them is a reply, not a copy that
+        // overlaps them.
+        guard.heard_application(100_000, "fictional quay drawings");
+        assert!(!guard.is_echo(101_600, "fictional quay drawings"));
+        // Words scattered over a turn are not a copy.
+        guard.heard_application(
+            110_000,
+            "the fictional rota is fine and the depot team said the cover plan works",
+        );
+        assert!(!guard.is_echo(110_500, "the rota team plan"));
+    }
+
+    #[test]
+    fn arming_lapses_after_five_minutes_and_when_a_marked_line_is_kept() {
+        let mut guard = EchoGuard::default();
+        armed(&mut guard);
+        let copy = "harbour crane needs new safety inspection before spring";
+        let original =
+            "The fictional harbour crane needs a new safety inspection before the spring season";
+        guard.heard_application(400_000, original);
+        assert!(!guard.is_echo(401_000, copy), "marks over five minutes old");
+        guard.clear();
+        armed(&mut guard);
+        guard.heard_application(40_000, original);
+        assert!(guard.is_echo(41_000, copy));
+        guard.unmarked(20_000);
+        assert!(
+            !guard.is_echo(41_000, copy),
+            "the person kept one as theirs"
+        );
     }
 
     #[test]
