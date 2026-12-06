@@ -1900,7 +1900,9 @@ svg {
 .settings-nav {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  /* All six sections fit one row in the default 1320px window; at narrow
+   * widths they wrap. */
+  gap: 2px;
   margin-top: var(--space-12);
   padding: 4px;
   border: 1px solid var(--line);
@@ -1912,7 +1914,7 @@ svg {
   display: inline-flex;
   align-items: center;
   min-height: var(--control-h-sm);
-  padding: 4px 10px;
+  padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -2046,6 +2048,32 @@ svg {
   display: grid;
   gap: 6px;
   min-width: 14rem;
+}
+/* One right-hand control column: a labelled control, a bare select and a
+ * text field share the same 14rem width and right edge on the rule. */
+.setting > .setting-control:has(> select, > input),
+.setting > select {
+  flex: 0 0 14rem;
+  width: 14rem;
+}
+.setting .setting-control input[type='text'] {
+  width: 100%;
+}
+/* A checkbox's help sits right under its label, indented to the label text
+ * (20px box + 12px gap), not floating halfway to the next control. */
+.settings-group .setting .processing-option:has(+ p) {
+  padding-bottom: 0;
+}
+.settings-group .setting .processing-option + p {
+  margin-top: 4px;
+  padding-left: 32px;
+}
+/* In the grid groups the 12px row gap already separates them. */
+.settings-group
+  :is(.history-settings, .calendar-setting-group)
+  > .processing-option
+  + p {
+  margin-top: calc(4px - var(--space-12));
 }
 .setting-control label {
   font-size: var(--text-sm);
@@ -2781,7 +2809,10 @@ svg {
     flex-direction: column;
     align-items: stretch;
   }
-  .setting-control {
+  .setting-control,
+  .setting > .setting-control:has(> select, > input),
+  .setting > select {
+    flex: none;
     min-width: 0;
     width: 100%;
   }
