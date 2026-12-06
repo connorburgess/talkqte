@@ -1370,14 +1370,14 @@ mockIPC(
                 'Anthropic rejected your API key. Replace it in Settings to start a live session.';
             } else if (keyStatus.anthropic.state === 'unreadable') {
               reason =
-                'Your Anthropic key could not be read from the Keychain. Check it in Settings.';
+                "Your Anthropic key could not be read from your Mac's Keychain. Check it in Settings.";
             } else if (keyStatus.anthropic.state === 'notSet') {
               reason =
                 'Add your Anthropic API key in Settings to start a live session.';
             } else if (sttState === 'rejected') {
               reason = `${provider} rejected your API key. Replace it in Settings to start a live session.`;
             } else if (sttState === 'unreadable') {
-              reason = `Your ${provider} key could not be read from the Keychain. Check it in Settings.`;
+              reason = `Your ${provider} key could not be read from your Mac's Keychain. Check it in Settings.`;
             } else {
               reason = `Add your ${provider} API key in Settings to start a live session.`;
             }

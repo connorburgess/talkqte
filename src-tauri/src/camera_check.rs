@@ -42,7 +42,11 @@ pub const WATCHDOG_POLL: Duration = Duration::from_millis(500);
 const DATA_URL_PREFIX: &str = "data:image/jpeg;base64,";
 const UNAVAILABLE_NON_MAC: &str = "Local camera preview is available on macOS only.";
 const UNAVAILABLE_LAB: &str = "Local camera preview is unavailable in lab runs.";
-const DENIED_MESSAGE: &str = "Camera permission is off. Allow TalkQTE in System Settings → Privacy & Security → Camera, then try again.";
+const DENIED_MESSAGE: &str = concat!(
+    "Camera permission is off. ",
+    crate::platform::allow_in_privacy_settings!(camera),
+    ", then try again."
+);
 const MISSING_MESSAGE: &str = "No camera was found on this Mac. Connect a camera and try again.";
 const BUSY_HARDWARE_MESSAGE: &str =
     "The selected camera is currently busy or unavailable. Try another camera or try again.";

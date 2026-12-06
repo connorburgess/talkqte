@@ -344,7 +344,11 @@ impl Engine {
         let code = self.state.transcription.as_ref()?.stopped.as_deref()?;
         let reason = match code {
             "auth" => "the transcription service refused the key.",
-            "key_unavailable" => "the transcription key could not be read from the Keychain.",
+            "key_unavailable" => concat!(
+                "the transcription key could not be read from ",
+                crate::platform::key_store!(),
+                "."
+            ),
             "quota" => "the transcription account could not pay for more audio.",
             "rate_limited" => "the transcription service was limiting requests.",
             "cap_reached" => "the session reached its transcription minute limit.",
