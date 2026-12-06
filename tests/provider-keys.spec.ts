@@ -247,7 +247,6 @@ test('native fixture: the session spend estimate is shown as an estimate', async
       requests: 12,
       requestCap: null,
       spentMicroUsd: 31_000,
-      spendCapMicroUsd: 500_000,
     }),
   );
   // Settings reads usage when it opens.
@@ -255,7 +254,7 @@ test('native fixture: the session spend estimate is shown as an estimate', async
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(
     page.getByText(
-      'This session: 12 cue requests, about $0.03 of $0.50 (an estimate, not your bill), model claude-haiku-5-5.',
+      'This session: 12 cue requests, about $0.03 (an estimate, not your bill), model claude-haiku-5-5.',
     ),
   ).toBeVisible();
 
@@ -266,14 +265,30 @@ test('native fixture: the session spend estimate is shown as an estimate', async
       requests: 12,
       requestCap: 100,
       spentMicroUsd: 31_000,
-      spendCapMicroUsd: 500_000,
     }),
   );
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(
     page.getByText(
-      'This session: 12 of 100 cue requests, about $0.03 of $0.50 (an estimate, not your bill), model claude-haiku-5-5.',
+      'This session: 12 of 100 cue requests, about $0.03 (an estimate, not your bill), model claude-haiku-5-5.',
+    ),
+  ).toBeVisible();
+
+  // No fixed spend cap: an estimate past $0.50 is shown as it is.
+  await page.evaluate(() =>
+    window.providerKeysTest.setUsage({
+      model: 'claude-haiku-5-5',
+      requests: 240,
+      requestCap: null,
+      spentMicroUsd: 612_000,
+    }),
+  );
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(
+    page.getByText(
+      'This session: 240 cue requests, about $0.61 (an estimate, not your bill), model claude-haiku-5-5.',
     ),
   ).toBeVisible();
 });
@@ -531,7 +546,6 @@ test('native fixture: cue provider switching, custom model validation, and hones
       requests: 7,
       requestCap: null,
       spentMicroUsd: null,
-      spendCapMicroUsd: null,
       customModel: true,
     }),
   );

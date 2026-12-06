@@ -158,7 +158,6 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
         requests: 12,
         requestCap: null,
         spentMicroUsd: 1_000,
-        spendCapMicroUsd: 500_000,
         customModel: false,
       },
       keys: null,
@@ -203,9 +202,7 @@ test('diagnostics do not attribute stale usage to a provider-free or unrelated s
   }
   for (const name of ['current', 'ended'] as const) {
     expect(reports[name], name).toContain('Cue requests: 12\n');
-    expect(reports[name], name).toContain(
-      'Estimated cue spend (USD): 0.001 of 0.50\n',
-    );
+    expect(reports[name], name).toContain('Estimated cue spend (USD): 0.001\n');
   }
   expect(reports.capped).toContain('Cue requests: 12 of 100\n');
 });
