@@ -5,18 +5,19 @@
 //! started or native cleanup was confirmed. A failed, unanswered or abandoned
 //! cleanup stays visible as such.
 //!
-//! Compiled only with `native-audio-spike` on macOS. The app wiring at the end
-//! of this file was compiled but never run, and no test creates a stream,
+//! Compiled on macOS (ScreenCaptureKit) and Windows (WASAPI process loopback,
+//! `application_audio::windows_loopback`). The app wiring at the end of this
+//! file was compiled but never run on Windows, and no test creates a stream,
 //! lists real applications or asks for permission.
 
 use crate::{
     application_audio::{
-        native::{Problem as NativeProblem, Stage},
+        status::{Problem as NativeProblem, Stage},
         timing::TimingError,
         Application, Control, Failure, Gate, Review, Start, SCOPE_NOTICE,
     },
     engine::{CaptureState, SourceCapture},
-    native_source::{Monitor, Refused, Report},
+    source_feed::{Monitor, Refused, Report},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -1027,15 +1028,19 @@ pub(crate) fn overall_capture(microphone: CaptureState, source: Phase) -> Captur
 
 pub(crate) mod app {
     use super::*;
+    #[cfg(windows)]
+    use crate::application_audio::windows_loopback::{self, native::Selection};
+    #[cfg(target_os = "macos")]
     use crate::{
         application_audio::native::{shareable_applications, Selection},
-        native_source::{self, Access, Limits},
-        AppState, Runtime,
+        native_source::{self, Limits},
     };
+    use crate::{source_feed::Access, transcription::cloud::Streams, AppState, Runtime};
     use tauri::{Emitter, Manager};
 
     /// Host policy for the clock read, not measured budgets: the read bracket
     /// may be at most 2 ms wide and the snapshot at most 250 ms old.
+    #[cfg(target_os = "macos")]
     const LIMITS: Limits = Limits {
         max_width: Duration::from_millis(2),
         max_age: Duration::from_millis(250),
@@ -1062,32 +1067,74 @@ pub(crate) mod app {
     struct Native {
         app: tauri::AppHandle,
         selections: Vec<Selection>,
+        /// Counts listings, so a selection's identity is never reused.
+        #[cfg(windows)]
+        listing: u64,
     }
 
+    /// Start a live session for the source alone: the same check the start
+    /// makes before any native request, then the session.
+    fn begin_session_for(
+        app: &tauri::AppHandle,
+        control: &Control,
+    ) -> Result<Box<dyn FnOnce()>, Failure> {
+        #[cfg(all(debug_assertions, target_os = "macos", feature = "lab-evaluator"))]
+        if !crate::dev_lab_source::current() {
+            return Err(Failure::SourceUnavailable);
+        }
+        let availability = crate::live_availability();
+        let controller = app.state::<crate::microphone::Controller>().inner().clone();
+        let access = AppAccess(app.clone());
+        let session = begin_session_checked(
+            &access,
+            control,
+            availability,
+            || controller.try_not_capturing(),
+            record_startup,
+        )?;
+        Ok(Box::new(move || {
+            access.with(|runtime| runtime.end_source_session(session));
+        }))
+    }
+
+    /// The approved start for the listed selection `source`, on this worker:
+    /// every check before a native request, then `go` with the chosen
+    /// selection. Whatever the answer, the listed selections are spent.
+    fn run_listed<T>(
+        app: &tauri::AppHandle,
+        selections: &mut Vec<T>,
+        id: impl Fn(&T) -> &str,
+        source: &str,
+        start: Start,
+        monitor: Monitor,
+        go: impl FnOnce(AppAccess, Start, T, Streams, Monitor) -> Result<Report, Refused>,
+    ) -> Result<Report, Refused> {
+        let access = AppAccess(app.clone());
+        let listed: Vec<&str> = selections.iter().map(&id).collect();
+        let ready = before_native_start(&access, &start.control(), source, &listed, || {
+            recognizer(app)
+        });
+        let (chosen, opener) = match ready {
+            Ok(ready) => ready,
+            Err(refused) => {
+                selections.clear();
+                application_not_heard(&access);
+                return Err(refused);
+            }
+        };
+        let selection = selections.swap_remove(chosen);
+        selections.clear();
+        let outcome = go(access.clone(), start, selection, opener, monitor);
+        if outcome.is_err() {
+            application_not_heard(&access);
+        }
+        outcome
+    }
+
+    #[cfg(target_os = "macos")]
     impl Backend for Native {
         fn begin_session(&mut self, control: &Control) -> Result<Box<dyn FnOnce()>, Failure> {
-            #[cfg(all(debug_assertions, feature = "lab-evaluator"))]
-            if !crate::dev_lab_source::current() {
-                return Err(Failure::SourceUnavailable);
-            }
-            // The same check the start makes before any native request.
-            let availability = crate::live_availability();
-            let controller = self
-                .app
-                .state::<crate::microphone::Controller>()
-                .inner()
-                .clone();
-            let access = AppAccess(self.app.clone());
-            let session = begin_session_checked(
-                &access,
-                control,
-                availability,
-                || controller.try_not_capturing(),
-                record_startup,
-            )?;
-            Ok(Box::new(move || {
-                access.with(|runtime| runtime.end_source_session(session));
-            }))
+            begin_session_for(&self.app, control)
         }
 
         fn list(&mut self, cancelled: &AtomicBool) -> Result<Vec<Application>, Failure> {
@@ -1110,37 +1157,66 @@ pub(crate) mod app {
         }
 
         fn run(&mut self, source: &str, start: Start, monitor: Monitor) -> Result<Report, Refused> {
-            let access = AppAccess(self.app.clone());
-            let listed: Vec<&str> = self
+            run_listed(
+                &self.app,
+                &mut self.selections,
+                |selection| selection.application().selection_id(),
+                source,
+                start,
+                monitor,
+                |access, start, selection, opener, monitor| {
+                    // SAFETY: the person reviewed and approved this exact
+                    // selection through the gate, and this is the worker that
+                    // constructed it. The remaining obligations of
+                    // NativeOwner::begin are unverified device gates; see
+                    // docs/native-audio-owner.md.
+                    unsafe { native_source::run(access, start, selection, LIMITS, opener, monitor) }
+                },
+            )
+        }
+    }
+
+    #[cfg(windows)]
+    impl Backend for Native {
+        fn begin_session(&mut self, control: &Control) -> Result<Box<dyn FnOnce()>, Failure> {
+            begin_session_for(&self.app, control)
+        }
+
+        fn list(&mut self, cancelled: &AtomicBool) -> Result<Vec<Application>, Failure> {
+            self.selections.clear();
+            self.listing = self.listing.wrapping_add(1);
+            self.selections = windows_loopback::native::list(self.listing)?;
+            if cancelled.load(Ordering::Acquire) {
+                self.selections.clear();
+                return Err(Failure::Cancelled);
+            }
+            Ok(self
                 .selections
                 .iter()
-                .map(|selection| selection.application().selection_id())
-                .collect();
-            let ready = before_native_start(&access, &start.control(), source, &listed, || {
-                recognizer(&self.app)
-            });
-            // Whatever the answer, the listed selections are spent.
-            let (chosen, opener) = match ready {
-                Ok(ready) => ready,
-                Err(refused) => {
-                    self.selections.clear();
-                    application_not_heard(&access);
-                    return Err(refused);
-                }
-            };
-            let selection = self.selections.swap_remove(chosen);
-            self.selections.clear();
-            // SAFETY: the person reviewed and approved this exact selection
-            // through the gate, and this is the worker that constructed it.
-            // The remaining obligations of NativeOwner::begin are unverified
-            // device gates; see docs/native-audio-owner.md.
-            let outcome = unsafe {
-                native_source::run(access.clone(), start, selection, LIMITS, opener, monitor)
-            };
-            if outcome.is_err() {
-                application_not_heard(&access);
-            }
-            outcome
+                .map(|selection| selection.application.clone())
+                .collect())
+        }
+
+        fn run(&mut self, source: &str, start: Start, monitor: Monitor) -> Result<Report, Refused> {
+            run_listed(
+                &self.app,
+                &mut self.selections,
+                |selection| selection.application.selection_id(),
+                source,
+                start,
+                monitor,
+                |access, start, selection, opener, monitor| {
+                    windows_loopback::run_with(
+                        access,
+                        start,
+                        move |_, control| {
+                            windows_loopback::native::open_application(&selection, control)
+                        },
+                        opener,
+                        monitor,
+                    )
+                },
+            )
         }
     }
 
@@ -1338,7 +1414,8 @@ pub(crate) mod app {
     }
 
     /// Allow the one application-audio command for the main window only. It
-    /// is added at startup because only a macOS build has the command.
+    /// is added at startup because only macOS and Windows builds have the
+    /// command.
     pub(crate) fn allow<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
         app.add_capability(
             tauri::ipc::CapabilityBuilder::new("application-audio")
@@ -1355,6 +1432,8 @@ pub(crate) mod app {
             Box::new(Native {
                 app: backend_app,
                 selections: Vec::new(),
+                #[cfg(windows)]
+                listing: 0,
             })
         });
         app.manage(host.clone());

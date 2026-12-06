@@ -365,7 +365,6 @@ impl Runtime {
             session,
             microphone: None,
             runner: None,
-            #[cfg(target_os = "macos")]
             system_audio: None,
         });
         Ok(session)
@@ -594,7 +593,6 @@ mod tests {
             session,
             microphone: Some(12),
             runner: None,
-            #[cfg(target_os = "macos")]
             system_audio: None,
         });
         let live = runtime.take_live_for_stop().unwrap();
@@ -773,7 +771,6 @@ mod tests {
         // operation reserved, which correctly blocks Resume admission.
         let stopped = runtime.take_live_for_stop().unwrap();
         assert!(stopped.microphone.is_none() && stopped.runner.is_none());
-        #[cfg(target_os = "macos")]
         assert!(stopped.system_audio.is_none());
         assert!(
             runtime.begin_live_start().is_err(),

@@ -21,7 +21,7 @@ static DEVELOPMENT_MARKER: [u8; 46] = *b"talkqte-development-feature:native-audi
 
 pub mod anthropic_api;
 pub mod application_audio;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod application_audio_host;
 pub mod audio_recording;
 pub mod audio_tap;
@@ -155,6 +155,8 @@ mod saved_meeting_notes;
 mod selected_attestation;
 pub mod settings;
 mod settings_commands;
+#[cfg(any(target_os = "macos", windows))]
+mod source_feed;
 mod speaker_name_commands;
 mod speaker_name_suggestions;
 pub mod system_audio_tap;
@@ -449,12 +451,12 @@ fn publish_processing(app: &tauri::AppHandle, runtime: &mut Runtime) -> engine::
     let controller = app.state::<microphone::Controller>();
     let (generation, microphone) = controller.control_snapshot();
     let capture = capture_state(microphone);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     let source = application_audio_host::source_status(app).map(|source| {
         let combined = application_audio_host::overall_capture(capture, source.phase);
         (combined, (capture, source))
     });
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     let source: Option<(
         engine::CaptureState,
         (engine::CaptureState, engine::SourceCapture),
@@ -2535,7 +2537,6 @@ struct Live {
     session: u64,
     microphone: Option<u64>,
     runner: Option<live::LiveSession>,
-    #[cfg(target_os = "macos")]
     system_audio: Option<system_audio_tap::Handle>,
 }
 
@@ -2560,7 +2561,6 @@ fn finish_live_with(app: &tauri::AppHandle, live: Live, flush: bool, force_save:
         let controller = app.state::<microphone::Controller>().inner().clone();
         microphone::stop_blocking(app, controller, generation);
     }
-    #[cfg(target_os = "macos")]
     if let Some(system_audio) = live.system_audio {
         system_audio.stop(flush);
     }
@@ -2758,8 +2758,9 @@ async fn start_live_session_with(
                     continue;
                 }
                 let has_joining = joining.is_some() || runtime.dev_join_application.is_some();
-                let use_system_audio =
-                    cfg!(target_os = "macos") && !has_joining && !crate::settings::lab_run();
+                let use_system_audio = cfg!(any(target_os = "macos", windows))
+                    && !has_joining
+                    && !crate::settings::lab_run();
                 let sources = if use_system_audio {
                     engine::SessionSources::system_audio()
                 } else {
@@ -2999,9 +3000,9 @@ async fn start_live_session_with(
                         }
                     }
                 } else if use_system_audio {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", windows))]
                     start_system_audio_tap(&app, session, session_started_at, budget);
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(any(target_os = "macos", windows)))]
                     let _ = (session_started_at, budget);
                 }
                 Ok(())
@@ -3032,10 +3033,13 @@ async fn start_live_session_with(
     }
 }
 
-/// Starts the macOS 14.2+ Core Audio global system audio tap (`Them`) beside
-/// the running microphone (`You`) for `session`. If system audio is unavailable
-/// (macOS < 14.2 or permission denied), falls back cleanly to microphone-only.
-#[cfg(target_os = "macos")]
+/// Starts the call audio (`Them`) beside the running microphone (`You`) for
+/// `session`: every application except TalkQTE, through the macOS 14.2+ Core
+/// Audio global tap or, on Windows 10 version 2004 and later, WASAPI process
+/// loopback excluding TalkQTE's own process tree. If it is unavailable (an
+/// older system, permission denied, or any start failure), the session falls
+/// back cleanly to microphone-only and says so.
+#[cfg(any(target_os = "macos", windows))]
 fn start_system_audio_tap(
     app: &tauri::AppHandle,
     session: u64,
@@ -3164,7 +3168,7 @@ fn start_system_audio_tap(
 mod application_source {
     /// The name of the application under `review`, and the review, if that
     /// review is the host's current one.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn reviewed(
         app: &tauri::AppHandle,
         review: &str,
@@ -3177,7 +3181,7 @@ mod application_source {
     }
 
     /// Start the reviewed application into the running microphone session.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn join(app: &tauri::AppHandle, review: &str) -> Result<(), ()> {
         use tauri::Manager;
         let host = app
@@ -3186,7 +3190,7 @@ mod application_source {
         host.start(review).map_err(drop)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     pub(crate) fn reviewed(
         _: &tauri::AppHandle,
         _: &str,
@@ -3194,7 +3198,7 @@ mod application_source {
         Err("This build cannot hear another application.".into())
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     pub(crate) fn join(_: &tauri::AppHandle, _: &str) -> Result<(), ()> {
         Err(())
     }
@@ -3319,7 +3323,7 @@ fn run_application() {
         .manage(login_item::LoginItems(login_item::for_app()))
         .manage(calendar_commands::CalendarBackend(calendar::for_app()))
         .invoke_handler(tauri::generate_handler![
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             application_audio_host::app::application_audio,
             capture_control::stop_capture,
             platform::platform_capabilities,
@@ -3556,7 +3560,7 @@ fn run_application() {
             }
             #[cfg(target_os = "macos")]
             companion_macos::hide_controls(app)?;
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             application_audio_host::install(app.handle())?;
             call_prompt_commands::install(app.handle());
             meeting_history_commands::install_recovery_writer(app.handle());
@@ -3708,7 +3712,7 @@ fn run_application() {
                 // End any model call still in flight, and its helpers.
                 #[cfg(feature = "claude-cli")]
                 claude_cli::end_all();
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 application_audio_host::exit(app);
             }
         });
@@ -3820,7 +3824,6 @@ mod lab_clock_tests {
             session: runtime.engine.session(),
             microphone: None,
             runner: None,
-            #[cfg(target_os = "macos")]
             system_audio: None,
         });
         runtime

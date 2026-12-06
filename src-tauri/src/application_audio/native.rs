@@ -16,6 +16,8 @@ mod position;
 mod select;
 mod stream;
 mod task;
+/// Shared with the Windows owner; see `application_audio::status`.
+pub use super::status::{Problem, Stage, Status};
 #[cfg(test)]
 pub(crate) use clock::tests::Feed;
 pub use clock::{ClockBinding, NativeBlock, NativeReader};
@@ -28,37 +30,6 @@ const SUCCEEDED: u8 = 1;
 const FAILED: u8 = 2;
 // Only a Stop completion may report the framework's specific not-running error.
 const ALREADY_STOPPED: u8 = 3;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    Starting,
-    CancellingStart,
-    Running,
-    Stopping,
-    StopFailed,
-    RemoveFailed,
-    Draining,
-    Released,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Problem {
-    StreamFailed,
-    StartFailed,
-    StopFailed,
-    RemoveFailed,
-    /// macOS refused capture to this process. Just after the Screen
-    /// Recording grant, that means TalkQTE must be quit and reopened.
-    PermissionNeeded,
-    /// The selected application quit or can no longer be captured.
-    SourceGone,
-    /// The stream began but macOS could not capture the application's audio.
-    AudioFailed,
-    /// Capture was stopped outside TalkQTE, by the person or the system.
-    StoppedByMacOS,
-    /// Audio arrived in a form TalkQTE could not read.
-    AudioUnreadable,
-}
 
 /// No error was reported.
 pub(crate) const NO_CODE: i64 = 0;
@@ -136,12 +107,6 @@ fn label(problem: Problem, code: i64) -> &'static str {
         Problem::StoppedByMacOS => "stopped_by_macos",
         Problem::AudioUnreadable => "audio_unreadable",
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Status {
-    pub stage: Stage,
-    pub problem: Option<Problem>,
 }
 
 // A private seam for completion-order tests of this native owner, not a public

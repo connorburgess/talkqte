@@ -3,6 +3,7 @@
 import type { CueDecisionDiagnostics } from './cueDecisionDiagnostics';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { PlatformCapabilities } from './platform';
 
 export interface ProcessingNote {
   provider: 'file' | 'granola' | 'history';
@@ -212,8 +213,32 @@ export type ApplicationAudioAction =
   | { kind: 'review'; source: string }
   | { kind: 'startSession'; review: string };
 
-/** Why the source's last attempt did not start, in words. */
-export function sourceProblem(problem: string | null | undefined) {
+/** The same reasons in Windows' words: process loopback asks for no
+ * permission and has no outside Stop control. */
+function windowsSourceProblem(problem: string | null | undefined) {
+  switch (problem) {
+    case 'applicationEnded':
+      return 'That application quit or can no longer be heard. Open it, then list applications again.';
+    case 'audioCaptureFailed':
+    case 'startFailed':
+      return 'Windows did not start capturing that application. It needs Windows 10 version 2004 (build 19041) or later.';
+    case 'streamFailed':
+      return 'Windows stopped capturing that application soon after it started.';
+    default:
+      return undefined;
+  }
+}
+
+/** Why the source's last attempt did not start, in words, for the platform
+ * `os` names (macOS when it names none). */
+export function sourceProblem(
+  problem: string | null | undefined,
+  os?: PlatformCapabilities['os'],
+) {
+  if (os === 'windows') {
+    const windows = windowsSourceProblem(problem);
+    if (windows !== undefined) return windows;
+  }
   switch (problem) {
     case null:
     case undefined:
@@ -281,12 +306,12 @@ export const noteKey = (note: NoteSelection) =>
   JSON.stringify([note.provider, note.sourceId, note.revision]);
 export const processingApi = {
   snapshot: () => invoke<ProcessingSnapshot>('processing_snapshot'),
-  /** macOS builds: Stop exactly this application source. */
+  /** macOS and Windows builds: Stop exactly this application source. */
   stopSource: (operation: string) =>
     invoke<unknown>('application_audio', {
       action: { kind: 'stop', operation },
     }).then(() => {}),
-  /** macOS builds: the application-audio host's command. */
+  /** macOS and Windows builds: the application-audio host's command. */
   applicationAudio: (action: ApplicationAudioAction) =>
     invoke<ApplicationAudioStatus>('application_audio', { action }),
   listenApplicationAudio: (receive: (status: ApplicationAudioStatus) => void) =>

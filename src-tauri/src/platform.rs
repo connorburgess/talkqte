@@ -21,7 +21,8 @@ pub struct Capabilities {
     /// The microphone check and microphone-only live sessions have a capture
     /// adapter here (Core Audio on macOS, WASAPI on Windows, ALSA on Linux).
     pub microphone: bool,
-    /// Another application's audio (ScreenCaptureKit): macOS only so far.
+    /// Another application's audio: ScreenCaptureKit and the Core Audio
+    /// system tap on macOS, WASAPI process loopback on Windows.
     pub application_audio: bool,
     /// The "a call seems to be starting" offer: macOS only so far.
     pub call_prompt: bool,
@@ -47,7 +48,7 @@ pub const fn capabilities() -> Capabilities {
     Capabilities {
         os,
         microphone: !matches!(os, Os::Other),
-        application_audio: macos,
+        application_audio: macos || matches!(os, Os::Windows),
         call_prompt: macos,
         calendar_prompts: macos,
         companion_over_full_screen: macos,
@@ -121,11 +122,15 @@ mod tests {
     use super::*;
 
     /// The notebook's claims follow the adapters compiled in: application
-    /// audio and the call prompt exist only where their macOS adapters do.
+    /// audio exists on macOS and Windows; the call prompt only where its
+    /// macOS adapter does.
     #[test]
     fn capabilities_match_the_adapters_built_for_this_platform() {
         let caps = capabilities();
-        assert_eq!(caps.application_audio, cfg!(target_os = "macos"));
+        assert_eq!(
+            caps.application_audio,
+            cfg!(any(target_os = "macos", windows))
+        );
         assert_eq!(caps.call_prompt, cfg!(target_os = "macos"));
         assert_eq!(caps.calendar_prompts, cfg!(target_os = "macos"));
         assert_eq!(

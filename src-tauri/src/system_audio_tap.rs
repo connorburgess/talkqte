@@ -1,6 +1,10 @@
 //! macOS 14.2+ Core Audio global system audio tap (`AudioHardwareCreateProcessTap`
 //! + `CATapDescription` excluding TalkQTE's own process).
 //!
+//! On Windows the same handle runs WASAPI process loopback excluding
+//! TalkQTE's process tree (`application_audio::windows_loopback`); its
+//! capture thread polls the client and never runs a real-time callback.
+//!
 //! Real-time audio rule: the Core Audio IOProc callback never allocates, locks,
 //! blocks, logs, or performs I/O. It downmixes incoming PCM frames to mono f32
 //! and pushes them straight into the lock-free `audio_tap` ring buffer (`rtrb`).
@@ -23,18 +27,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use crate::application_audio::windows_loopback::native::open_call_audio as open_native;
+#[cfg(target_os = "macos")]
+use native::open as open_native;
+
 /// Chunk size (ms) matching the microphone cloud transcription stream.
-const CLOUD_CHUNK_MS: u64 = 100;
+pub(crate) const CLOUD_CHUNK_MS: u64 = 100;
 /// If no Core Audio buffer arrives for longer than this, re-align chunk times
 /// to the session clock when audio resumes (e.g. after `tapautostart` delay).
 const GAP_REALIGN_MS: u64 = 1_500;
 
-/// Why the macOS global system audio tap could not start.
+/// Why the global system audio capture could not start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TapError {
-    /// Core Audio process taps require macOS 14.2 or later.
+    /// Core Audio process taps require macOS 14.2 or later; Windows process
+    /// loopback requires Windows 10 version 2004 (build 19041) or later.
     Unsupported,
-    /// System Audio Recording Only permission was denied or unavailable.
+    /// System Audio Recording Only permission was denied or unavailable
+    /// (macOS only; Windows asks for none).
     PermissionDenied,
     /// Core Audio could not create or start the tap or aggregate device.
     StartFailed,
@@ -140,9 +151,10 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Starts the macOS Core Audio global system audio tap on a dedicated
-    /// worker thread, feeding `feed` (`Them`) alongside the microphone (`You`).
-    #[cfg(target_os = "macos")]
+    /// Starts the global system audio capture on a dedicated worker thread,
+    /// feeding `feed` (`Them`) alongside the microphone (`You`): the Core
+    /// Audio tap on macOS, process loopback excluding TalkQTE on Windows.
+    #[cfg(any(target_os = "macos", windows))]
     pub fn start(
         session: u64,
         session_start_ms: u64,
@@ -154,7 +166,7 @@ impl Handle {
             session,
             session_start_ms,
             feed,
-            native::open,
+            open_native,
             on_attached,
             on_unavailable,
         )
@@ -298,14 +310,14 @@ impl Drop for Handle {
 /// Aligns relative `Chunker` timestamps (`start_ms` from 0) onto the session
 /// clock, accounting for `tapautostart` delays before the first audio arrives
 /// or after long idle silences.
-struct TapClock {
+pub(crate) struct TapClock {
     session_start_ms: u64,
     base_ms: Option<u64>,
     last_audio_at: Option<Duration>,
 }
 
 impl TapClock {
-    fn new(session_start_ms: u64) -> Self {
+    pub(crate) fn new(session_start_ms: u64) -> Self {
         Self {
             session_start_ms,
             base_ms: None,
@@ -323,7 +335,7 @@ impl TapClock {
     /// the end of these chunks. After a stall the ring keeps its oldest
     /// audio and counts what it dropped as a gap after it; anchoring the
     /// chunks' own end to now would date them late by that gap.
-    fn align_accounted(
+    pub(crate) fn align_accounted(
         &mut self,
         mut chunks: Vec<AudioChunk>,
         now_elapsed: Duration,
@@ -370,7 +382,11 @@ impl TapClock {
     }
 }
 
-fn chunk_end_ms(chunk: &AudioChunk, session_start_ms: u64, now_elapsed: Duration) -> u64 {
+pub(crate) fn chunk_end_ms(
+    chunk: &AudioChunk,
+    session_start_ms: u64,
+    now_elapsed: Duration,
+) -> u64 {
     let dur_ms = (chunk.samples.len() as u64 * 1_000) / SAMPLE_RATE as u64;
     let now_session_ms =
         session_start_ms.saturating_add(u64::try_from(now_elapsed.as_millis()).unwrap_or(u64::MAX));

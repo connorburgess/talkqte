@@ -183,7 +183,8 @@ impl SessionSources {
         Self::with(true, declared.into())
     }
 
-    /// Microphone plus macOS global system audio tap (all apps except TalkQTE).
+    /// Microphone plus the global call audio (all apps except TalkQTE): the
+    /// Core Audio tap on macOS, process loopback on Windows.
     pub fn system_audio() -> Self {
         Self {
             microphone: true,
