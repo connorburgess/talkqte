@@ -134,6 +134,33 @@ macro_rules! allow_in_privacy_settings {
 }
 pub(crate) use allow_in_privacy_settings;
 
+/// A data folder as the notebook shows it: under the home folder as
+/// `~/…` on macOS and Linux, under the roaming app data folder as
+/// `%APPDATA%\…` on Windows, and otherwise in full. `windows` is
+/// `cfg!(windows)` outside tests, so either form can be checked anywhere.
+pub fn shown_folder(
+    folder: &std::path::Path,
+    home: Option<&std::path::Path>,
+    app_data: Option<&std::path::Path>,
+    windows: bool,
+) -> String {
+    let (base, prefix, separator) = if windows {
+        (app_data, "%APPDATA%", "\\")
+    } else {
+        (home, "~", "/")
+    };
+    match base.and_then(|base| folder.strip_prefix(base).ok()) {
+        Some(rest) => std::iter::once(prefix.into())
+            .chain(
+                rest.components()
+                    .map(|part| part.as_os_str().to_string_lossy()),
+            )
+            .collect::<Vec<_>>()
+            .join(separator),
+        None => folder.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,5 +238,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Settings shows the meetings folder as each platform writes it, not
+    /// the macOS path everywhere.
+    #[test]
+    fn shown_folder_abbreviates_the_home_or_app_data_folder() {
+        use std::path::Path;
+        let home = Path::new("/home/ada");
+        let data = Path::new("/roaming");
+        assert_eq!(
+            shown_folder(
+                Path::new("/home/ada/Library/Application Support/com.talkqte.desktop/meetings"),
+                Some(home),
+                Some(data),
+                false,
+            ),
+            "~/Library/Application Support/com.talkqte.desktop/meetings"
+        );
+        assert_eq!(
+            shown_folder(
+                Path::new("/home/ada/.local/share/com.talkqte.desktop/meetings"),
+                Some(home),
+                None,
+                false,
+            ),
+            "~/.local/share/com.talkqte.desktop/meetings"
+        );
+        assert_eq!(
+            shown_folder(
+                Path::new("/roaming/com.talkqte.desktop/meetings"),
+                Some(home),
+                Some(data),
+                true,
+            ),
+            "%APPDATA%\\com.talkqte.desktop\\meetings"
+        );
+        // Outside the expected base, the full path.
+        assert_eq!(
+            shown_folder(Path::new("/srv/meetings"), Some(home), Some(data), false),
+            "/srv/meetings"
+        );
+        assert_eq!(
+            shown_folder(Path::new("/srv/meetings"), Some(home), None, true),
+            "/srv/meetings"
+        );
     }
 }
