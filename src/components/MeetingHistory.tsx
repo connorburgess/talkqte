@@ -70,6 +70,7 @@ import {
   type GroupableLine,
 } from '../lib/transcriptTurns';
 import './meeting-history.css';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 function sourceDescription(meeting: KeptMeeting) {
   if (meeting.sources === 'both' && meeting.application) {
@@ -92,6 +93,7 @@ export function MeetingHistory({
   openRequest?: { id: string; seq: number } | null;
 }) {
   const id = useId();
+  const platform = usePlatform();
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [notesOnly, setNotesOnly] = useState(false);
@@ -872,7 +874,8 @@ export function MeetingHistory({
             }}
           >
             <p id={`${id}-delete-title`}>
-              Delete “{selected.title}” from this Mac? This cannot be undone.
+              Delete “{selected.title}” from {thisDevice(platform)}? This cannot
+              be undone.
             </p>
             <div className="history-actions">
               <button
@@ -1721,7 +1724,9 @@ export function MeetingHistory({
         <h1 ref={listHeading} tabIndex={-1}>
           Meetings
         </h1>
-        <p className="page-description">Saved locally on this Mac.</p>
+        <p className="page-description">
+          Saved locally on {thisDevice(platform)}.
+        </p>
       </div>
 
       <p className="visually-hidden" role="status">
