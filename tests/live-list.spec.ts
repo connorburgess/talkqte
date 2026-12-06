@@ -1,0 +1,310 @@
+// The quiet live list: its notebook section under Cues, the dock's control
+// and read-only peek, its off switch in Settings, and how a stopped list
+// reads. Rust keeps the list (src-tauri/src/live_list.rs, tested there);
+// these tests publish fictional lists through the stand-in fixture. No
+// microphone, provider or network request is involved.
+import { expect, test, type Page } from '@playwright/test';
+import type {} from './fixtures/native-microphone';
+import type { ListItem, LiveList, Segment } from '../src/lib/types';
+
+function serveFixture(page: Page) {
+  return page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace(
+        '/src/main.tsx',
+        '/tests/fixtures/native-microphone.ts',
+      ),
+    });
+  });
+}
+
+async function openNotebook(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await serveFixture(page);
+  await page.goto('/?live&keys=set');
+  await page.waitForFunction(() => !!window.liveTest);
+  await page.evaluate(() => window.liveTest.start());
+}
+
+async function openCompanion(page: Page, height = 76) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height });
+  await serveFixture(page);
+  await page.goto('/?window=cue&live');
+  await page.waitForFunction(() => !!window.liveTest);
+  await page.evaluate(() => window.liveTest.start());
+}
+
+const lines: Segment[] = [
+  {
+    id: 'g1',
+    atMs: 61_000,
+    speaker: 'Speaker 1',
+    speakerId: 0,
+    text: 'Fictional: we move the seed swap to the north greenhouse.',
+  },
+  {
+    id: 'g2',
+    atMs: 75_000,
+    speaker: 'You',
+    text: 'Fictional: I will book the potting benches by Friday.',
+  },
+];
+
+const item = (value: Partial<ListItem> & Pick<ListItem, 'id' | 'section'>) =>
+  ({
+    text: '',
+    state: 'open',
+    addedAtMs: 60_000,
+    changedAtMs: 60_000,
+    citations: [],
+    ...value,
+  }) as ListItem;
+
+const midMeeting = (elapsed: number): LiveList => ({
+  phase: 'updated',
+  updatedAtMs: elapsed - 20_000,
+  sections: ['action', 'topic'],
+  items: [
+    item({
+      id: 'L1',
+      section: 'action',
+      text: 'Book the potting benches',
+      owner: 'You',
+      you: true,
+      due: 'Friday',
+      addedAtMs: elapsed - 30_000,
+      changedAtMs: elapsed - 30_000,
+      citations: [{ id: 'g2', atMs: 75_000, text: lines[1].text }],
+    }),
+    item({
+      id: 'L2',
+      section: 'action',
+      text: 'Send the seed swap flyer',
+      addedAtMs: 30_000,
+      changedAtMs: 30_000,
+    }),
+    item({
+      id: 'L3',
+      section: 'action',
+      text: 'Order compost',
+      owner: 'Them',
+      state: 'done',
+      addedAtMs: 20_000,
+      changedAtMs: 40_000,
+    }),
+    item({
+      id: 'L4',
+      section: 'topic',
+      text: 'Seed swap venue',
+      addedAtMs: 10_000,
+      changedAtMs: 10_000,
+    }),
+    item({
+      id: 'L5',
+      section: 'topic',
+      text: 'Bench bookings',
+      current: true,
+      addedAtMs: elapsed - 30_000,
+      changedAtMs: elapsed - 30_000,
+      citations: [{ id: 'g1', atMs: 61_000, text: lines[0].text }],
+    }),
+  ],
+});
+
+const section = (page: Page) =>
+  page.getByRole('region', { name: 'Live list', exact: true });
+
+test('the notebook keeps the list under Cues: status, owners, new marks, retired items and topics', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  await expect(section(page)).toHaveCount(0);
+
+  await page.evaluate((list) => window.liveTest.publish({ liveList: list }), {
+    phase: 'waiting',
+    sections: ['action', 'topic'],
+    items: [],
+  } satisfies LiveList);
+  await expect(section(page)).toContainText('Waiting for the conversation');
+  await expect(section(page)).toContainText('Nothing here interrupts you.');
+
+  const elapsed = 150_000;
+  await page.evaluate(
+    ({ list, transcript, elapsedMs }) =>
+      window.liveTest.publish({ liveList: list, transcript, elapsedMs }),
+    { list: midMeeting(elapsed), transcript: lines, elapsedMs: elapsed },
+  );
+  const list = section(page);
+  await expect(list).toContainText('Updated 2:10 · next in about a minute');
+  const actions = list.getByRole('listitem');
+  await expect(actions).toHaveCount(3);
+  // Open first, newest change first; the done item after, with its word.
+  await expect(actions.nth(0)).toContainText('New: Book the potting benches');
+  await expect(actions.nth(0)).toContainText('You');
+  await expect(actions.nth(0)).toContainText('Friday');
+  await expect(actions.nth(1)).toContainText('Send the seed swap flyer');
+  await expect(actions.nth(1)).toContainText('Owner not named');
+  await expect(actions.nth(1)).not.toContainText('New:');
+  await expect(actions.nth(2)).toContainText('Order compost');
+  await expect(actions.nth(2)).toContainText('Done');
+  // Topics read inline in the order raised; the one talked about now is
+  // marked, in words for screen readers.
+  await expect(list.locator('.live-list-topic')).toHaveText([
+    'Seed swap venue',
+    / · ● Bench bookings \(talked about now\)$/,
+  ]);
+  // The list never takes focus when it changes.
+  await expect(list.locator(':focus')).toHaveCount(0);
+
+  // A citation opens the transcript at its line.
+  await list
+    .getByRole('button', { name: 'Show the line at 1:15 in the transcript' })
+    .click();
+  await expect(page.locator('#transcript-line-g2')).toBeFocused();
+});
+
+test('a stopped list says why, keeps its items, and cues and transcription carry on', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  const stopped = midMeeting(150_000);
+  stopped.phase = 'stopped';
+  stopped.stopReason = 'the provider did not answer three times.';
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
+    stopped,
+  );
+  await expect(section(page).getByRole('alert')).toHaveText(
+    'List stopped: the provider did not answer three times.',
+  );
+  await expect(section(page)).toContainText('Book the potting benches');
+  const session = await page.evaluate(() => window.liveTest.session());
+  expect(session.status).toBe('running');
+  expect(session.cuesPaused).toBe(false);
+
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      liveList: {
+        phase: 'paused',
+        sections: ['action', 'topic'],
+        items: [],
+      },
+      cuesPaused: true,
+    }),
+  );
+  await expect(section(page)).toContainText('List paused while cues are off');
+  await expect(section(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('the dock shows a count of new items, and its peek lists open actions then the topic now', async ({
+  page,
+}) => {
+  await openCompanion(page);
+  const control = page.locator('header.companion-bar .companion-list-toggle');
+  await expect(control).toHaveCount(0);
+
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
+    midMeeting(150_000),
+  );
+  await expect(control).toHaveAccessibleName('Live list, 5 new items');
+  await expect(control).toHaveText('5');
+  await expect(control).toHaveAttribute('aria-expanded', 'false');
+
+  await page.setViewportSize({ width: 320, height: 232 });
+  await control.click();
+  const peek = page.getByRole('region', { name: 'Live list' });
+  await expect(peek).toBeVisible();
+  await expect(peek).toContainText('Updated 2:10');
+  const rows = peek.getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('Book the potting benches');
+  await expect(rows.nth(1)).toContainText('Send the seed swap flyer');
+  await expect(rows.nth(2)).toContainText('Bench bookings');
+  // Opening the peek counts the items as seen.
+  await expect(control).toHaveAccessibleName('Live list');
+  await expect(control).toHaveAttribute('aria-expanded', 'true');
+
+  await peek.getByRole('button', { name: 'Expand live list' }).click();
+  await expect(
+    peek.getByRole('button', { name: 'Compact live list' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  await page.keyboard.press('Escape');
+  await expect(peek).toHaveCount(0);
+  await expect(control).toBeFocused();
+
+  // Ten or more changes read 9+ on the pill.
+  const many = midMeeting(400_000);
+  many.items = Array.from({ length: 12 }, (_, index) =>
+    item({
+      id: `M${index}`,
+      section: 'action',
+      text: `Fictional task ${index}`,
+      addedAtMs: 390_000,
+      changedAtMs: 390_000,
+    }),
+  );
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 400_000 }),
+    many,
+  );
+  await expect(control).toHaveText('9+');
+  await expect(control).toHaveAccessibleName('Live list, 12 new items');
+});
+
+test('the dense bar keeps every control inside 320px with the live list and prepared notes', async ({
+  page,
+}) => {
+  await openCompanion(page);
+  await page.evaluate(
+    (list) =>
+      window.liveTest.publish({
+        liveList: list,
+        elapsedMs: 150_000,
+        preparedNotes: { notes: 'Fictional talking point.' },
+      }),
+    midMeeting(150_000),
+  );
+  const bar = page.locator('header.companion-bar');
+  await expect(bar).toHaveClass(/has-six-controls/);
+  const box = await bar.boundingBox();
+  const controls = bar.locator('.companion-control');
+  await expect(controls).toHaveCount(6);
+  for (let i = 0; i < 6; i++) {
+    const control = await controls.nth(i).boundingBox();
+    expect(control!.x + control!.width).toBeLessThanOrEqual(
+      box!.x + box!.width + 0.5,
+    );
+    expect(control!.width).toBeGreaterThanOrEqual(40);
+  }
+});
+
+test('Settings: the live list is on by default and turns off as a boolean; a running session refuses a change', async ({
+  page,
+}) => {
+  await serveFixture(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const box = page.getByRole('checkbox', { name: 'Keep a quiet live list' });
+  await expect(box).toBeChecked();
+  await expect(box).toHaveAccessibleDescription(/labelled only Speaker/);
+  await box.click();
+  await expect(
+    page.getByText('Live list off from the next live session.'),
+  ).toBeVisible();
+  await expect(box).not.toBeChecked();
+  expect(
+    await page.evaluate(() => window.providerKeysTest.preferences().liveList),
+  ).toBe(false);
+  await page.evaluate(() => window.providerKeysTest.setSessionRunning(true));
+  await box.click();
+  await expect(
+    page.getByText('Change the live list when no live session is running.'),
+  ).toBeVisible();
+  await expect(box).not.toBeChecked();
+});

@@ -811,7 +811,7 @@ pub struct CueSnapshot {
     pub transcript_peek: Option<Vec<PeekLine>>,
     /// The running session keeps a live list: the bar offers its control.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub live_list: bool,
+    pub list_on: bool,
     /// Live list items added or changed since its peek was last open. A
     /// count only, never content.
     #[serde(skip_serializing_if = "is_zero")]
@@ -1359,7 +1359,7 @@ impl Engine {
             },
             transcript_peek_open: transcript_peek.is_some(),
             transcript_peek,
-            live_list: self.dock_has_live_list(),
+            list_on: self.dock_has_live_list(),
             list_count: self.list_unseen(),
             list_peek_open: list_peek.is_some(),
             list_peek_tall: list_peek.is_some() && self.list_peek_tall,

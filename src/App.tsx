@@ -15,6 +15,7 @@ import {
   FileText,
   History,
   MessageCircle,
+  ListChecks,
   MessageSquareText,
   Mic,
   Pause,
@@ -109,6 +110,8 @@ import { notMacos, platformName, usePlatform } from './lib/platform';
 import { Diagnostics } from './components/Diagnostics';
 import { listen } from '@tauri-apps/api/event';
 import { CompanionTranscriptPeek } from './components/CompanionTranscriptPeek';
+import { CompanionListPeek } from './components/CompanionListPeek';
+import { LiveList } from './components/LiveList';
 import { CallPrompt } from './components/CallPrompt';
 import { CalendarPrompt } from './components/CalendarPrompt';
 import { CallEndPrompt } from './components/CallEndPrompt';
@@ -393,7 +396,51 @@ function FloatingQuestion() {
       restoreTranscriptPeekFocus.current = false;
     }
   }, [showTranscriptPeek, busy]);
-  const densePeekBar = live && hasPreparedNotes;
+  // The live list: a count of items added or changed since its peek was
+  // last open, and the peek itself only while the person opens it.
+  const listOn = live && Boolean(state?.listOn);
+  const listCount = state?.listCount ?? 0;
+  const showListPeek =
+    listOn &&
+    Boolean(state?.listPeekOpen) &&
+    !!state?.listPeek &&
+    !state?.callEndPrompt &&
+    !!active;
+  const listPeekButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreListPeekFocus = useRef(false);
+  const prevShowListPeek = useRef(false);
+  const setListPeek = (open: boolean, restoreFocus = false, tall = false) => {
+    if (!open && restoreFocus) restoreListPeekFocus.current = true;
+    void run(() =>
+      bridge.command('set_companion_list_peek', {
+        open,
+        ...(open && tall ? { tall: true } : {}),
+      }),
+    );
+  };
+  useEffect(() => {
+    const wasOpen = prevShowListPeek.current;
+    prevShowListPeek.current = showListPeek;
+    if (wasOpen && !showListPeek && restoreListPeekFocus.current) {
+      restoreListPeekFocus.current = false;
+      requestAnimationFrame(() => {
+        if (
+          document.hasFocus() &&
+          (document.activeElement === document.body ||
+            !document.activeElement ||
+            document.activeElement.closest('#companion-list-peek'))
+        ) {
+          listPeekButtonRef.current?.focus();
+        }
+      });
+    } else if (!showListPeek && !busy) {
+      restoreListPeekFocus.current = false;
+    }
+  }, [showListPeek, busy]);
+  const densePeekBar = live && (hasPreparedNotes || listOn);
+  // Six controls (Pause, Prepared notes, Live list, Live transcript,
+  // Transcript/Ask, Hide) need the narrower control width.
+  const densestBar = live && hasPreparedNotes && listOn;
   // A word the bar shows for the cue state ("Off", "Limit", "Error", "Cues
   // off", "Mic only", "Live") or for capture that is not plain listening.
   // The recording dot stays whatever the bar shows; its word "Rec" gives way
@@ -461,7 +508,9 @@ function FloatingQuestion() {
             {/* The bar is the handle: the native window follows a drag on
                 it or on its text, and remembers where it was put. */}
             <header
-              className={`companion-bar${densePeekBar ? ' has-peek-dense' : ''}`}
+              className={`companion-bar${densePeekBar ? ' has-peek-dense' : ''}${
+                densestBar ? ' has-six-controls' : ''
+              }`}
               data-tauri-drag-region
             >
               <div
@@ -732,6 +781,43 @@ function FloatingQuestion() {
                   <FileText size={16} aria-hidden="true" />
                 </button>
               )}
+              {listOn && (
+                <button
+                  ref={listPeekButtonRef}
+                  type="button"
+                  className={`companion-control companion-transcript-toggle companion-list-toggle${
+                    listCount > 0 ? ' has-lines' : ''
+                  }${showListPeek ? ' is-active' : ''}`}
+                  aria-label={
+                    listCount > 0
+                      ? `Live list, ${listCount} new ${listCount === 1 ? 'item' : 'items'}`
+                      : 'Live list'
+                  }
+                  aria-expanded={showListPeek}
+                  aria-controls={
+                    showListPeek ? 'companion-list-peek' : undefined
+                  }
+                  title={
+                    showListPeek
+                      ? 'Close live list'
+                      : listCount > 0
+                        ? `Live list: ${listCount} new or changed. Show the list`
+                        : 'Show the live list'
+                  }
+                  disabled={busy}
+                  onClick={() => setListPeek(!showListPeek, showListPeek)}
+                >
+                  <ListChecks size={16} aria-hidden="true" />
+                  {listCount > 0 && (
+                    <span
+                      className="companion-transcript-count"
+                      aria-hidden="true"
+                    >
+                      {listCount > 9 ? '9+' : listCount}
+                    </span>
+                  )}
+                </button>
+              )}
               {live && (
                 <button
                   ref={transcriptPeekButtonRef}
@@ -813,6 +899,21 @@ function FloatingQuestion() {
                         answer,
                       }),
                     )
+                  }
+                />
+              ) : showListPeek && state.listPeek ? (
+                <CompanionListPeek
+                  peek={state.listPeek}
+                  size={state.questionSize}
+                  tall={!!state.listPeekTall}
+                  hasLiveCue={!!state.cue}
+                  onClose={() => setListPeek(false, true)}
+                  onToggleTall={() =>
+                    setListPeek(true, false, !state.listPeekTall)
+                  }
+                  onShowLiveCue={() => setListPeek(false, true)}
+                  onOpenNotebook={() =>
+                    void run(() => openMeetingPanel('transcript'))
                   }
                 />
               ) : showTranscriptPeek ? (
@@ -4704,6 +4805,17 @@ function Notebook() {
                           : 'Fictional replay with pre-authored cues.'}
                     </p>
                   )}
+                {state.liveList && (
+                  <LiveList
+                    list={state.liveList}
+                    elapsedMs={state.elapsedMs}
+                    onCitation={(id) => {
+                      setCitedLine(id);
+                      setTab('transcript');
+                      setCitation(id);
+                    }}
+                  />
+                )}
               </aside>
               <div className="meeting-prep-group">
                 <section

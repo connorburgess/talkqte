@@ -180,6 +180,57 @@ and owner feedback, the running list is on by default for own-key sessions.
   knew the setups and counted "partly useful" generously. The two judges agreed
   on 66% of cues, which is only fair agreement (Cohen's kappa about 0.3).
 
+## Live list (on by default)
+
+**Settings → Your API keys → Keep a quiet live list** is on by default
+(`liveListOn` in settings). Like the running list, it can be changed only
+when no live session is running and applies from the next one. It runs only
+in own-key sessions, beside cues, and is named in the session review.
+
+- **Separate requests.** About once a minute while cues run, and once more
+  when the session stops, the app sends a list request with its own system
+  prompt (`src-tauri/src/live_list/prompt.md`, behind one constant) to the
+  same provider, model and key as cues. One request at a time, 20-second
+  deadline, no retries.
+- **What each request holds.** The transcript lines since the previous list
+  request plus up to 8 earlier lines, at most 48 lines and 16 KiB, each
+  labelled only `Speaker`; the list so far (id, section, text, owner, due date
+  and state of each item); and the session name if one is set. Owners the
+  model attributes to "the speaker of an earlier line" are resolved on this
+  Mac, from the line's source and custom speaker names, to the session name,
+  a speaker's name, "You" or "Them"; speaker labels and names are not sent.
+  It never holds audio, the full transcript, notes, focus lines or imported
+  notes.
+- **Sections.** Each section has a constant in `src-tauri/src/live_list.rs`.
+  This build keeps **actions** and **topics**; decisions and open questions are
+  off, and an open question, when that section is on, shows only as asked
+  (the model may park it, not mark it answered). Topics are capped at 12 per
+  meeting hour (at least 3): an extra topic is folded into the closest one.
+- **Checks on every reply.** Each operation must cite line ids from that
+  request; an owner name must be said in a cited line; at most 6 operations,
+  60 items and 4 sources per item; text at most 12 words. Anything else is
+  dropped, not repaired.
+- **Failures.** A slow, unreadable or oversized reply skips that minute and
+  the next request covers those lines again. Three failures in a row stop the
+  list for the session; a refused key, a rate or usage limit or a billing
+  refusal stops it at once. A list failure never stops transcription or cues
+  and raises no prompt; only the list's status line changes. Pause cues and
+  **Turn off cues** stop list requests too; speech during a pause is never sent
+  to the list.
+- **Usage.** List requests count in the session's usage line ("N cue requests
+  and M list updates") and in the spend estimate.
+- **After the session.** The list stays in the notebook as it ended. A kept
+  meeting (and its recovery file while the session runs) holds the list as it
+  stood when kept, each item with the times of the lines it cites.
+- **Evidence.** Two pre-registered, blind lab rounds on public meetings and the
+  owner's saved meetings. Round 2 (prompt v2, the prompt in this build) rated
+  every section REVISE, not KEEP: recall rose to 74–81% while decisions were
+  often overstated and question states were wrong about half the time, which
+  is why decisions and questions are off and questions cannot be marked
+  answered. Whether the list ships on by default is the owner's decision.
+  Measured cost: about $0.033 per meeting hour with Claude Haiku 5.5
+  (see `operating-estimates.md`).
+
 ## Usefulness policy and limits
 
 The shared live prompt asks for information that helps now: a relevant sourced

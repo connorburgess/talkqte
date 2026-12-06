@@ -2202,6 +2202,11 @@ svg {
   gap: 1px;
   padding: 0 2px 0 6px;
 }
+/* Six controls (the live list joins them): each keeps a 40px target. */
+.companion-bar.has-six-controls .companion-control {
+  width: 40px;
+  min-width: 40px;
+}
 .companion-bar.has-peek-dense .companion-status {
   gap: 4px;
   padding-right: 2px;

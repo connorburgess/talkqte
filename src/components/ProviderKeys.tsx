@@ -19,6 +19,7 @@ import {
   removeKey,
   setCueModelOverride,
   setCueRunningList,
+  setLiveList,
   setCueProvider,
   setKey,
   setTranscriptionLanguage,
@@ -263,7 +264,7 @@ export function ProviderKeys({
     if (!usage) {
       return `No session has used your ${activeProviderName} key yet.`;
     }
-    const requestsLabel =
+    let requestsLabel =
       usage.requestCap === null || usage.requestCap === undefined
         ? `${usage.requests} cue requests`
         : `${usage.requests} of ${usage.requestCap} cue requests`;
@@ -273,6 +274,9 @@ export function ProviderKeys({
       usage.spentMicroUsd === undefined
     ) {
       return `This session: ${requestsLabel}. Estimated spend unavailable for custom model ${usage.model}.`;
+    }
+    if (usage.listRequests) {
+      requestsLabel += ` and ${usage.listRequests} list ${usage.listRequests === 1 ? 'update' : 'updates'}`;
     }
     return `This session: ${requestsLabel}, about ${dollars(usage.spentMicroUsd)} (an estimate, not your bill), model ${usage.model}.`;
   };
@@ -434,6 +438,29 @@ function CueProviderAndModelChoice({
     } catch (failure) {
       setListError(
         message(failure, 'The running list setting was not changed.'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const [liveListNote, setLiveListNote] = useState('');
+  const [liveListError, setLiveListError] = useState('');
+  const changeLiveList = async (on: boolean) => {
+    setBusy(true);
+    setLiveListError('');
+    setLiveListNote('');
+    try {
+      const updated = await setLiveList(on);
+      onChange(updated);
+      setLiveListNote(
+        updated.liveList
+          ? 'Live list on from the next live session.'
+          : 'Live list off from the next live session.',
+      );
+    } catch (failure) {
+      setLiveListError(
+        message(failure, 'The live list setting was not changed.'),
       );
     } finally {
       setBusy(false);
@@ -608,6 +635,43 @@ function CueProviderAndModelChoice({
           listNote && (
             <p className="provider-key-note" role="status">
               {listNote}
+            </p>
+          )
+        )}
+      </div>
+
+      <div className="provider-key provider-language provider-running-list-row">
+        <label className="provider-running-list">
+          <input
+            type="checkbox"
+            data-testid="live-list-setting"
+            checked={prefs?.liveList ?? true}
+            disabled={!prefs || busy}
+            aria-describedby={`${id}-live-list-help${liveListError ? ` ${id}-live-list-error` : ''}`}
+            onChange={(event) => void changeLiveList(event.target.checked)}
+          />
+          <span>Keep a quiet live list</span>
+        </label>
+        <p id={`${id}-live-list-help`} className="provider-key-role">
+          On by default. About once a minute, and once more when the session
+          stops, a separate request sends the lines since the last list request
+          plus up to 8 earlier lines, labelled only Speaker, with the list so
+          far and your name. The answer keeps actions and topics in the notebook
+          and the dock. It never interrupts, and it stops when cues are paused
+          or off. Off, no list requests are sent.
+        </p>
+        {liveListError ? (
+          <p
+            id={`${id}-live-list-error`}
+            className="provider-keys-error"
+            role="alert"
+          >
+            {liveListError}
+          </p>
+        ) : (
+          liveListNote && (
+            <p className="provider-key-note" role="status">
+              {liveListNote}
             </p>
           )
         )}
