@@ -65,8 +65,12 @@ These details can separate normalization and input-category hypotheses for a
 future session whose Engine is still retained. They cannot explain an earlier
 unobserved call, establish that quiet was appropriate, recover request wording,
 measure echo cancellation, or prove what the floating companion painted. The
-[current microphone backend](provider-keys.md) remains a separate current-only
-capture observation, not a historical cue model or acoustic-quality diagnosis.
+[current microphone backend](provider-keys.md) remains a separate capture
+observation, not a cue model or acoustic-quality diagnosis. Since PR #700 a kept
+meeting also records which backend its capture opened with (VoiceProcessingIO,
+or CPAL with the fixed fallback stage), shown in **Meetings** under **Meeting
+diagnostics** (`microphone` in `meeting.json`; `keptMicrophoneLabel` in
+`src/lib/microphone.ts`); it does not say how much echo was removed.
 
 ## Source paths and scope
 

@@ -20,7 +20,7 @@ The [Windows and Ubuntu builds workflow](../.github/workflows/platform-builds.ym
 | `talkqte-ubuntu-x64-unsigned-<sha>` | `.deb` and `.AppImage` | `ubuntu-24.04` | Rust tests and Clippy; the built app opens its `TalkQTE` window under Xvfb; the `.deb` installs with its dependencies in an `ubuntu:26.04` container and the installed app opens its window there |
 | `talkqte-ubuntu-arm64-unsigned-<sha>` | `.deb` and `.AppImage` | `ubuntu-24.04-arm` | The same as x64 |
 
-The Ubuntu packages are built on 24.04 so their library requirements are met on 24.04 and on the current LTS, 26.04, where the installed package is launched. The AppImage is built but not launched in CI; it also carries Ubuntu 24.04 system libraries (WebKitGTK, GTK and others) under their own licences, which the artifact's notices do not list. The installed `.deb` is launched as an ordinary user.
+The Ubuntu packages are built on 24.04 so their library requirements are met on 24.04 and on the current LTS, 26.04, where the installed package is launched. The AppImage is built but not launched in CI (it was launched by hand in the [Arm64 VM](#ci-appimage-in-the-signed-in-session-7-december-2026)); it also carries Ubuntu 24.04 system libraries (WebKitGTK, GTK and others) under their own licences, which the artifact's notices do not list. The installed `.deb` is launched as an ordinary user.
 
 A launch check proves that the app starts and creates its window on that runner. It does not show that anything in the window works, and it involves no microphone, display a person sees, meeting app, keyring prompt or network provider. Windows SmartScreen and an unsigned-publisher warning will appear on a real machine; Ubuntu installs the `.deb` without any signature check. The installed apps do not yet carry their own copy of the third-party notices; it is beside the installer in the artifact.
 
@@ -30,12 +30,12 @@ As of this branch. "CI" is the hosted-runner evidence above; "VM" is the owner's
 
 | Capability | Windows (x64, Arm64) | Ubuntu (x64, Arm64) | Where macOS-only code lives |
 | --- | --- | --- | --- |
-| Install, launch, window | CI: installs, launches, uninstalls | CI: launches under Xvfb on 24.04 and, installed, on 26.04 | — |
-| Notebook, onboarding, settings, export | Built; in the Arm64 VM the installed CI build of `a96fd11` opened onboarding, the notebook and Settings for a signed-in user ([6 December](#signed-in-launch-in-the-vm-6-december-2026)); the fictional demo ran on an older commit and is no longer in the app. Onboarding and the session start name Windows and say what this build does not do (browser tests against a Windows stand-in) | The same for Linux; Arm64 VM ran the demo under Wayland on an older commit | `src-tauri/src/platform.rs` reports the platform; `src/lib/platform.ts` words it |
+| Install, launch, window | CI: installs, launches, uninstalls | CI: launches under Xvfb on 24.04 and, installed, on 26.04; the ARM64 AppImage of `2fdd123` opened its window in the VM's Wayland session ([7 December](#ci-appimage-in-the-signed-in-session-7-december-2026)) | — |
+| Notebook, onboarding, settings, export | Built; in the Arm64 VM the installed CI build of `a96fd11` opened onboarding, the notebook and Settings for a signed-in user ([6 December](#signed-in-launch-in-the-vm-6-december-2026)); the fictional demo ran on an older commit and is no longer in the app. Onboarding and the session start name Windows and say what this build does not do (browser tests against a Windows stand-in) | The same for Linux; in the Arm64 VM the CI AppImage of `2fdd123` showed onboarding, the notebook and Settings under Wayland, read through AT-SPI with the screen locked ([7 December](#ci-appimage-in-the-signed-in-session-7-december-2026)) | `src-tauri/src/platform.rs` reports the platform; `src/lib/platform.ts` words it |
 | Provider keys | Credential Manager; CI round-trips a fictional key in the runner's real store | Desktop keyring through the Secret Service; CI round-trips a fictional key in a throwaway GNOME Keyring; with no keyring service, keys cannot be saved and Settings says so | `src-tauri/src/provider_keys.rs` (Keychain); `provider_keys/windows.rs`, `provider_keys/secret_service.rs` |
-| Microphone check and microphone-only live session | Built on cpal's WASAPI host (shared mode, default input). No access prompt; if Windows' microphone privacy switch for desktop apps is off, the start reports a device error naming it. **Not run on a device**: hosted runners have no microphone | Built on cpal's ALSA host (default input, which desktop Ubuntu routes to PipeWire or PulseAudio). **Not run on a device** | `src-tauri/src/microphone/native.rs` (AVFoundation permission is macOS only) |
+| Microphone check and microphone-only live session | Built on cpal's WASAPI host (shared mode, default input). No access prompt. The code expects a device error naming Windows' privacy switch for desktop apps when it is off, but in the Arm64 VM, with the switch's per-user value set to off, the check started and showed "Quiet input" ([7 December](#companion-keyboard-and-scaling-in-the-vm-7-december-2026)); to be checked through the Settings page on a real PC. **Not run with real audio** | Built on cpal's ALSA host (default input, which desktop Ubuntu routes to PipeWire or PulseAudio). In the Arm64 VM the microphone check opened the default input through PipeWire and released it on Stop; no live session, and no physical device | `src-tauri/src/microphone/native.rs` (AVFoundation permission is macOS only) |
 | Another application's audio | Not built; the notebook says it is not available on Windows yet | Not built; the notebook says so | `src-tauri/src/application_audio*`, `native_source.rs` (ScreenCaptureKit) |
-| Companion window | Always on top and not focusable through Tauri; placement in steps; focus over full-screen apps unverified | The same; GNOME Wayland neither lets an app keep a window on top nor report its position | `src-tauri/src/companion_macos.rs` |
+| Companion window | Always on top and not focusable through Tauri; placement in steps. In the Arm64 VM ([7 December](#companion-keyboard-and-scaling-in-the-vm-7-december-2026)) it stayed above maximized and full-screen Edge and inside the work area at 200%, 150% and 100%, but **took the foreground each time it appeared**; the fix is in review ([#705](https://github.com/connorburgess/talkqte/pull/705)). Screen sharing and real meeting apps unverified | The same; GNOME Wayland neither lets an app keep a window on top nor report its position. In the Arm64 VM it appeared during the microphone check and closed after; its place on screen was not seen | `src-tauri/src/companion_macos.rs` |
 | Call-starting offer | Not built; Settings says it is not available on Windows yet | The same for Linux | `src-tauri/src/call_prompt.rs` (Core Audio, NSWorkspace) |
 | Menu bar item and Open at login | Not built; Settings says it is not available on Windows yet, and closing the notebook quits | The same for Linux | `src-tauri/src/menu_bar.rs`, `login_item.rs` (status item, SMAppService) |
 | Saved settings file | Built: the same file in Tauri's app data folder (`%APPDATA%\com.talkqte.desktop`, the roaming profile folder, so a domain profile may copy it to other PCs), relying on the profile's permissions; not run on a device | Built: `~/.local/share/com.talkqte.desktop`, mode 0600; not run on a device | `src-tauri/src/settings.rs` is cross-platform |
@@ -165,6 +165,64 @@ The fictional demo named in the [11 November](#current-build-and-installer-packa
 
 **UI/UX checkpoint:** install, launch, first-run onboarding, the notebook, Settings, close and uninstall work for a signed-in user on Windows 11 Arm in Parallels. Not validated: the companion window (its placement, stacking and focus), keyboard-only use and screen readers, any live session or cue, audio capture, provider keys, real meetings, display-scaling changes, signing and updates, x64 and physical PCs. Those belong to D2–D4.
 
+### Companion, keyboard and scaling in the VM, 7 December 2026
+
+This was a first pass at D2 in the same Arm64 VM, done the same way as the [6 December launch](#signed-in-launch-in-the-vm-6-december-2026):
+
+- The CI installer was installed for the signed-in user and launched in their session.
+- Steps ran through short-lived scheduled tasks as that user, and were observed with UI Automation and Win32 window queries (`GetForegroundWindow`, z-order, `WindowFromPoint`, `GetDpiForWindow`).
+- Keys were sent with `SendKeys`. Nothing was clicked by hand.
+
+The build was main at `39a4bcf`, from the [Windows and Ubuntu builds run 47686514896](https://github.com/connorburgess/talkqte/actions/runs/47686514896) (its Windows Arm64 job passed):
+
+- Installer: 5,221,600 bytes, SHA-256 `70e7c1ec…dc10a43f`, matching the artifact.
+- `talkqte.exe`: 21,303,808 bytes.
+
+The VM configuration is unchanged from 6 December. The display is 3156 × 1980 physical pixels at 200% scaling; Windows recommends 250%.
+
+A live session needs provider keys, so none could run. To make the companion appear, the **microphone check** in Settings → Capture & prompts was used instead. It shows the companion's compact "Mic only" bar, not a cue.
+
+| Check | Result |
+| --- | --- |
+| Onboarding by keyboard | Tab goes to the step heading, **Skip setup**, **Next: Your keys**, then the sidebar. Escape opens "Skip setup for now?" with focus on **Keep setting up**. Tab and Shift+Tab stay inside the dialog. Enter on **Skip setup** goes to the notebook with focus on "No session yet". |
+| Notebook by keyboard | With no keys, Tab cycles through 11 stops and wraps without a trap. The main area comes first (**Configure keys**, the Notes tab, the notes field, the Notes/Transcript divider, **This meeting**, **Prior context**), then the sidebar (TalkQTE, Notebook, Meetings, Settings, the sidebar divider). |
+| Settings by keyboard | Enter on **Settings** opens it, and focus stays on that sidebar button. Tab then reaches the six section links, every control on Providers & keys, and the sidebar. Enter on a section link opens that section. Escape does nothing in Settings, as expected with no dialog open. |
+| Companion window | It exists from launch as a hidden window with `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`. Starting the check showed it in about 0.3 s at the bottom right: 666 × 167 px at (2476, 1692), inside the 3156 × 1884 work area, 14 px from the right edge and 25 px above the taskbar. It showed "Mic only", **Stop microphone** and **Hide companion**. Stopping the check hid it. |
+| Focus | **The companion took the foreground every time it appeared.** This happened with the notebook in front (check started by keyboard), with a maximized Edge window in front, with Edge in F11 full-screen (check started through UI Automation), and at 150%. Keyboard focus left the window in front. Cause: tao shows an existing window with `SW_SHOW`, which activates it despite `WS_EX_NOACTIVATE`. The fix, showing it with `SW_SHOWNOACTIVATE`, is in review as [#705](https://github.com/connorburgess/talkqte/pull/705). With Edge in front, the notebook also rose above Edge. That may come from UI Automation invoking the notebook's button rather than from the companion. |
+| Staying on top | Edge was then brought back to the front, maximized and in F11 full-screen. The companion stayed above it: it is first in the z-order, and a hit test at its centre returns it. |
+| Scaling without signing out | The scale was changed for the user while the companion was showing, then set back to 200%. At 150% it rescaled to 502 × 127 px at (2646, 1764), inside the 3156 × 1908 work area. It took the same frame when shown again at 150%. At 100% it was 336 × 85 px at (2816, 1836), inside a 3156 × 1932 work area. The notebook followed each change. |
+| Microphone privacy switch | The per-user value for "Let desktop apps access your microphone" was set to off in the registry, not through the Settings page. The check then started and showed **On · Quiet input**, not the device error the code expects, and Windows logged no microphone use by TalkQTE. The value was put back afterwards. |
+
+The VM's microphone input is the host's, passed through by Parallels. For the later companion runs, that endpoint was disabled through Plug and Play. Windows reported the disable as pending (status `Error`), and the check still ran with Windows' microphone-in-use icon showing. So for about three minutes in total the check may have had the host microphone open. It only meters: nothing was recorded, transcribed or sent, and it read "Quiet input" throughout. The endpoint was re-enabled afterwards and reads OK.
+
+Notes on method:
+
+- Parallels' "Activate Windows now" prompt (the VM is not activated) appeared once over the app and took the keys meant for it. It was closed through UI Automation and that step was repeated.
+- While the display was at 100%, new PowerShell processes in the user's session hung before running anything. The scale was set back with a small compiled program, after which PowerShell started normally. This affected the test harness, not TalkQTE.
+- Edge ran with a scratch profile that was deleted afterwards.
+
+Clean-up:
+
+- Closing the notebook ended the app within 1 s, with no TalkQTE WebView2 process left.
+- The silent uninstall exited 0 and removed the install folder and uninstall entry.
+- The test's app data and settings file were deleted, and the earlier development build's cache was put back. No TalkQTE credential exists.
+- The privacy value, the microphone endpoint and the 200% scale were restored.
+- The scratch folder and scheduled tasks were removed. The VM was left running and signed in.
+
+**UI/UX checkpoint:** on Windows 11 Arm in Parallels, onboarding, the notebook and Settings can be used by keyboard alone, and the companion stays on top of maximized and full-screen windows and inside the work area across scaling changes. It must not take focus, and in this build it does. That is fixed in #705, which needs the same check on its build.
+
+Still needs a person or a real PC:
+
+- Screen sharing.
+- A real meeting app (Teams, Meet in a browser) in full-screen.
+- A real cue, which uses a larger frame than the compact bar.
+- The privacy switch through the Settings page.
+- Reaching the companion's own buttons by keyboard. It is not focusable, so Tab never gets there.
+- Screen readers.
+- Multiple displays.
+- Real audio devices.
+- x64 and physical PCs.
+
 ## Ubuntu exploration
 
 Parallels supports Ubuntu guests and documents installation from an ARM image on Apple silicon. Start with a supported Ubuntu LTS guest; record its exact version, architecture, desktop environment, display session, and audio configuration. [Ubuntu installation guide](https://kb.parallels.com/en/128445)
@@ -213,6 +271,29 @@ Next acceptance: launch this build in an available signed-in session, start and 
 ### Save dialog through the desktop portal, 30 November 2026
 
 On Linux the notes export save dialog now goes through xdg-desktop-portal instead of a GTK 3 dialog, so the desktop needs a running portal service. The Tauri 2.13 update required this: the dialog plugin's GTK 3 backend cannot be built alongside the GTK bindings Tauri 2.13 uses. macOS and Windows dialogs are unchanged. The save dialog has not been opened on a real Linux desktop since the change: the hosted Ubuntu job installs and launches the package but opens no dialog.
+
+### CI AppImage in the signed-in session, 7 December 2026
+
+Main was at `2fdd123` when the check ran. Its ARM64 AppImage came from the [Windows and Ubuntu builds run 47684656717](https://github.com/connorburgess/talkqte/actions/runs/47684656717) on that commit (all four jobs passed). Nothing was built or installed in the VM; the AppImage ran from a scratch folder.
+
+Configuration: Ubuntu 26.04 LTS ARM64, Linux 7.0.0-44, two virtual CPUs and 4 GiB memory, Parallels 27.1.0 (58756) with 27.1.0 guest tools. GNOME Shell 50.1, **Wayland** session (`XDG_SESSION_TYPE=wayland`, Xwayland present), PipeWire with WirePlumber, GNOME Keyring running. The guest's own WebKitGTK is 2.52.6 (`2.52.6-0ubuntu0.26.04.1`) and GTK 3.24.52, but the AppImage carries its own: WebKitGTK `2.52.6-0ubuntu0.24.04.2` from the Ubuntu 24.04 runner that built it. The guest has no `libfuse2`; the AppImage's static runtime mounted itself through FUSE 3 anyway, with no extraction flag.
+
+The owner's desktop session was signed in but its screen was locked and blank, and it was not unlocked. Nothing could be seen or captured from the screen, so every result below comes from the accessibility interface (AT-SPI): reading the app's window tree and pressing its buttons through AT-SPI actions, as on [8 November](#first-vm-result-8-november-2026). The app ran as the signed-in user, with its data, settings and caches redirected to the scratch folder, so this was a first run.
+
+| Check | Result |
+| --- | --- |
+| AppImage | `TalkQTE_0.1.0_aarch64.AppImage`, 85,625,352 bytes; SHA-256 `1f7c1d6c…7566698`, matching the artifact's `SHA256SUMS.txt` inside the VM. |
+| Main window | Opened: one `TalkQTE` frame, 1024 × 736, with version `0.1.0 · 2fdd123` in the sidebar. The app stayed running until stopped. Its only console output was a Fontconfig warning and "GStreamer element appsink not found"; neither affected anything checked here. |
+| First-run onboarding | Shown on first launch. Step 1, "One quiet cue beside your live call", is marked **Alpha · Linux** and says live sessions on Linux hear the microphone only. Step 2 lists the five provider keys, all **Not set**. Step 3, "What TalkQTE will use later", says Linux asks for no microphone permission and that hearing another application is not available on Linux yet. Step 4 explains starting and stopping a live session. **Go to the notebook** finished setup. |
+| Notebook with no keys | "No session yet. Nothing is captured. Add your Anthropic API key in Settings to start a live session", the Linux microphone-only note, and **Configure keys**. Dictation asks for a Deepgram key; the cue panel reads "Live cues are unavailable". |
+| Settings, key store | Providers & keys says keys are "stored in your desktop keyring" and "kept in your desktop keyring"; the Permissions block offers **Check permissions** against "your desktop keyring". That check was not pressed and no key was entered. |
+| Microphone check | **Start microphone** turned the check On with "Quiet input" and "Input: Default Audio Device". PipeWire showed a `talkqte` capture stream on the guest's only source (Parallels "Built-in Audio Analog Stereo"). **Stop microphone** returned it to Off and the stream left PipeWire's list. The check was on for about four seconds; nothing was recorded or sent. |
+| Companion | Appeared only during the microphone check: a `TalkQTE companion` frame, 320 × 200, showing "Mic only", On, **Stop microphone**, **Hide companion** and a position control. It closed when the check stopped. Wayland reports every window at `(0, 0)` to AT-SPI, so where it appeared and whether it stays on top are unknown. |
+| Other Settings wording | Camera check, call-start offers, calendar prompts and agenda, and the menu bar and login item each say "Not available on Linux yet". One slip: the audio recording setting says the recording is kept "only on this Mac" on Linux too. |
+
+Afterwards the app was stopped, the scratch folder (AppImage, scripts and app data) removed, and no TalkQTE process or mount was left. The session was left signed in and locked, as found.
+
+Not validated: anything visual (layout, rendering, the companion's place on screen, stacking over other apps, focus), keyboard and screen-reader use, saving or reading a key in the keyring (and its unlock prompt), a live session, providers, the save dialog, X11, real meetings and physical machines. The `.deb` was not installed in the VM. The roadmap item stays open: companion placement and audio behaviour beyond the microphone check still need an unlocked session or a real machine.
 
 ## Mobile validation
 

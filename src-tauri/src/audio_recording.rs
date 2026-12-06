@@ -374,8 +374,16 @@ fn place(writer: &mut Writer, start_ms: u64, samples: &[f32]) -> Result<(), Stri
     Ok(())
 }
 
-const WRITE_FAILED: &str = "the recording could not be written to this Mac's disk.";
-const MANIFEST_FAILED: &str = "the recording timing could not be saved to this Mac's disk.";
+const WRITE_FAILED: &str = concat!(
+    "the recording could not be written to ",
+    crate::platform::this_device!(),
+    "'s disk."
+);
+const MANIFEST_FAILED: &str = concat!(
+    "the recording timing could not be saved to ",
+    crate::platform::this_device!(),
+    "'s disk."
+);
 
 #[cfg(unix)]
 fn owner_only_dir(path: &Path) -> std::io::Result<()> {
@@ -673,6 +681,23 @@ mod aac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed write names this platform's device: "this Mac" on macOS,
+    /// "this computer" on Windows and Linux.
+    #[test]
+    fn failure_messages_name_this_platforms_device() {
+        let device = if cfg!(target_os = "macos") {
+            "this Mac's disk."
+        } else {
+            "this computer's disk."
+        };
+        for message in [WRITE_FAILED, MANIFEST_FAILED] {
+            assert!(message.ends_with(device), "{message}");
+            if !cfg!(target_os = "macos") {
+                assert!(!message.contains("Mac"), "{message}");
+            }
+        }
+    }
 
     /// Writes 16-bit PCM, so a test can read back exactly what was placed.
     struct Pcm(std::fs::File);

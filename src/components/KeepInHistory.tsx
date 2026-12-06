@@ -8,6 +8,7 @@ import {
 } from '../lib/meetingHistory';
 import type { Snapshot } from '../lib/types';
 import './meeting-history.css';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 /** After a non-empty live session has ended: keeps session history status in
  * sync and offers to keep the meeting when `afterSessionKeep` is `"ask"`.
@@ -26,6 +27,7 @@ export function KeepInHistory({
   onJustKept?: () => void;
   onStatus?: (status: HistoryStatus | null) => void;
 }) {
+  const platform = usePlatform();
   const id = useId();
   const ended =
     snapshot.live &&
@@ -107,8 +109,8 @@ export function KeepInHistory({
       <h2 id={`${id}-title`}>Keep this meeting?</h2>
       <p className="keep-history-help" id={`${id}-help`}>
         {snapshot.recording?.captured
-          ? 'Saves the transcript, your notes and Focus lines, the cues shown, meeting notes, and this session’s audio recording on this Mac. Note reminders are left out.'
-          : 'Saves the transcript, your notes and Focus lines, the cues shown, and meeting notes on this Mac. Note reminders are left out.'}
+          ? `Saves the transcript, your notes and Focus lines, the cues shown, meeting notes, and this session’s audio recording on ${thisDevice(platform)}. Note reminders are left out.`
+          : `Saves the transcript, your notes and Focus lines, the cues shown, and meeting notes on ${thisDevice(platform)}. Note reminders are left out.`}
       </p>
       <label className="keep-history-field" htmlFor={`${id}-name`}>
         Title

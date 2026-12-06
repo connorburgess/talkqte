@@ -65,6 +65,7 @@ async function open(
   customMeeting = meeting,
   customParts = parts,
   navigation: 'pointer' | 'keyboard' = 'pointer',
+  path = '/',
 ) {
   await page.addInitScript(
     ([item, audio]) => {
@@ -93,7 +94,7 @@ async function open(
       ),
     });
   });
-  await page.goto('/');
+  await page.goto(path);
   const nav = page.getByRole('button', { name: 'Meetings', exact: true });
   const item = page
     .getByRole('list', { name: 'Meetings' })
@@ -112,6 +113,29 @@ async function open(
   await expect(
     page.getByRole('button', { name: 'Back to meetings', exact: true }),
   ).toBeFocused();
+}
+
+for (const [os, name] of [
+  ['windows', 'Windows'],
+  ['linux', 'Linux'],
+] as const) {
+  test(`${name}: the player and the Meetings page say this computer, never this Mac`, async ({
+    page,
+  }) => {
+    await open(page, true, meeting, parts, 'pointer', `/?platform=${os}`);
+    const player = page.getByRole('region', { name: 'Audio' });
+    await expect(player).toContainText(
+      "Kept only on this computer. Click a turn's time to play that turn.",
+    );
+    await expect(player).not.toContainText('Mac');
+    await page
+      .getByRole('button', { name: 'Back to meetings', exact: true })
+      .click();
+    await expect(
+      page.getByText('Saved locally on this computer.'),
+    ).toBeVisible();
+    await expect(page.getByText('Saved locally on this Mac.')).toHaveCount(0);
+  });
 }
 
 const audioCalls = (page: Page) =>

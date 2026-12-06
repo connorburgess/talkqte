@@ -43,9 +43,15 @@ for (const width of [1320, 390]) {
         await expect(page.locator('#resume-meeting-summary')).toContainText(
           'this meeting in memory',
         );
-        await page
-          .getByRole('button', { name: 'Keep meeting', exact: true })
-          .focus();
+        // The offer first renders with an empty title (so Keep is disabled)
+        // and fills the title in an effect; focusing then would land nowhere.
+        const keep = page.getByRole('button', {
+          name: 'Keep meeting',
+          exact: true,
+        });
+        await expect(keep).toBeEnabled();
+        await keep.focus();
+        await expect(keep).toBeFocused();
         await page.keyboard.press('Enter');
       }
       const saved = mode === 'auto' || mode === 'kept';

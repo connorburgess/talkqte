@@ -96,6 +96,13 @@ export function deviceName(platform: PlatformCapabilities | null) {
   }
 }
 
+/** Where something is kept, in a sentence: "this Mac" on macOS (and the
+ * browser preview), "this computer" on Windows and Linux. Rust-built
+ * messages use `this_device!` (src-tauri/src/platform.rs) for the same words. */
+export function thisDevice(platform: PlatformCapabilities | null) {
+  return notMacos(platform) ? 'this computer' : 'this Mac';
+}
+
 /** True once Rust has said this is not the macOS build. */
 export function notMacos(platform: PlatformCapabilities | null) {
   return !!platform && platform.os !== 'macos';
