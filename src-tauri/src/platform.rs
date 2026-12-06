@@ -21,7 +21,8 @@ pub struct Capabilities {
     /// The microphone check and microphone-only live sessions have a capture
     /// adapter here (Core Audio on macOS, WASAPI on Windows, ALSA on Linux).
     pub microphone: bool,
-    /// Another application's audio (ScreenCaptureKit): macOS only so far.
+    /// Another application's audio: ScreenCaptureKit and the Core Audio
+    /// system tap on macOS, WASAPI process loopback on Windows.
     pub application_audio: bool,
     /// The "a call seems to be starting" offer: macOS only so far.
     pub call_prompt: bool,
@@ -47,7 +48,7 @@ pub const fn capabilities() -> Capabilities {
     Capabilities {
         os,
         microphone: !matches!(os, Os::Other),
-        application_audio: macos,
+        application_audio: macos || matches!(os, Os::Windows),
         call_prompt: macos,
         calendar_prompts: macos,
         companion_over_full_screen: macos,
@@ -134,16 +135,47 @@ macro_rules! allow_in_privacy_settings {
 }
 pub(crate) use allow_in_privacy_settings;
 
+/// A data folder as the notebook shows it: under the home folder as
+/// `~/…` on macOS and Linux, under the roaming app data folder as
+/// `%APPDATA%\…` on Windows, and otherwise in full. `windows` is
+/// `cfg!(windows)` outside tests, so either form can be checked anywhere.
+pub fn shown_folder(
+    folder: &std::path::Path,
+    home: Option<&std::path::Path>,
+    app_data: Option<&std::path::Path>,
+    windows: bool,
+) -> String {
+    let (base, prefix, separator) = if windows {
+        (app_data, "%APPDATA%", "\\")
+    } else {
+        (home, "~", "/")
+    };
+    match base.and_then(|base| folder.strip_prefix(base).ok()) {
+        Some(rest) => std::iter::once(prefix.into())
+            .chain(
+                rest.components()
+                    .map(|part| part.as_os_str().to_string_lossy()),
+            )
+            .collect::<Vec<_>>()
+            .join(separator),
+        None => folder.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The notebook's claims follow the adapters compiled in: application
-    /// audio and the call prompt exist only where their macOS adapters do.
+    /// audio exists on macOS and Windows; the call prompt only where its
+    /// macOS adapter does.
     #[test]
     fn capabilities_match_the_adapters_built_for_this_platform() {
         let caps = capabilities();
-        assert_eq!(caps.application_audio, cfg!(target_os = "macos"));
+        assert_eq!(
+            caps.application_audio,
+            cfg!(any(target_os = "macos", windows))
+        );
         assert_eq!(caps.call_prompt, cfg!(target_os = "macos"));
         assert_eq!(caps.calendar_prompts, cfg!(target_os = "macos"));
         assert_eq!(
@@ -211,5 +243,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Settings shows the meetings folder as each platform writes it, not
+    /// the macOS path everywhere.
+    #[test]
+    fn shown_folder_abbreviates_the_home_or_app_data_folder() {
+        use std::path::Path;
+        let home = Path::new("/home/ada");
+        let data = Path::new("/roaming");
+        assert_eq!(
+            shown_folder(
+                Path::new("/home/ada/Library/Application Support/com.talkqte.desktop/meetings"),
+                Some(home),
+                Some(data),
+                false,
+            ),
+            "~/Library/Application Support/com.talkqte.desktop/meetings"
+        );
+        assert_eq!(
+            shown_folder(
+                Path::new("/home/ada/.local/share/com.talkqte.desktop/meetings"),
+                Some(home),
+                None,
+                false,
+            ),
+            "~/.local/share/com.talkqte.desktop/meetings"
+        );
+        assert_eq!(
+            shown_folder(
+                Path::new("/roaming/com.talkqte.desktop/meetings"),
+                Some(home),
+                Some(data),
+                true,
+            ),
+            "%APPDATA%\\com.talkqte.desktop\\meetings"
+        );
+        // Outside the expected base, the full path.
+        assert_eq!(
+            shown_folder(Path::new("/srv/meetings"), Some(home), Some(data), false),
+            "/srv/meetings"
+        );
+        assert_eq!(
+            shown_folder(Path::new("/srv/meetings"), Some(home), None, true),
+            "/srv/meetings"
+        );
     }
 }

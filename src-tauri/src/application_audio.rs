@@ -10,7 +10,10 @@ pub mod handoff;
 pub mod listing;
 #[cfg(target_os = "macos")]
 pub mod native;
+pub mod status;
 pub mod timing;
+#[cfg(any(windows, all(test, target_os = "macos")))]
+pub mod windows_loopback;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -126,13 +129,13 @@ impl Control {
     }
 
     /// The reviewed application this operation was approved for.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", windows, test))]
     pub(crate) fn application(&self) -> &Application {
         &self.0.application
     }
 
     /// Identity of the reviewed operation, not of its application or name.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", windows, test))]
     pub(crate) fn same_operation(&self, other: &Control) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -368,6 +371,16 @@ impl Start {
 pub struct Capture<S> {
     stream: Option<S>,
     lease: Lease,
+}
+
+#[cfg(any(windows, all(test, target_os = "macos")))]
+impl<S> Capture<S> {
+    /// The adapter resource, for the owner that reads and stops it.
+    pub(crate) fn stream_mut(&mut self) -> &mut S {
+        self.stream
+            .as_mut()
+            .expect("the stream is present until the capture is dropped")
+    }
 }
 
 impl<S> Drop for Capture<S> {
