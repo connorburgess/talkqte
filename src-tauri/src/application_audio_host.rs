@@ -1537,7 +1537,10 @@ pub(crate) mod app {
 pub(crate) use app::{exit, install, source_status};
 
 #[cfg_attr(
-    not(any(all(debug_assertions, feature = "native-audio-spike"), test)),
+    not(any(
+        all(debug_assertions, feature = "native-audio-spike"),
+        all(test, target_os = "macos")
+    )),
     allow(dead_code)
 )]
 mod dev_start;
