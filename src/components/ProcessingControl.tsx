@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { knownPlatform } from '../lib/platform';
+import { knownPlatform, notMacos } from '../lib/platform';
 import { ListChecks, Pause, Play, Square } from 'lucide-react';
 import {
   describeSource,
@@ -617,7 +617,9 @@ export function ProcessingControl({
       {!status && startup && startup !== 'idle' && (
         <p role="status" className="processing-muted">
           {startup === 'loading'
-            ? 'Preparing the live session… you can cancel before it starts. If macOS asks for your Keychain password, choose Always Allow so it does not ask during the meeting.'
+            ? notMacos(knownPlatform())
+              ? 'Preparing the live session… you can cancel before it starts.'
+              : 'Preparing the live session… you can cancel before it starts. If macOS asks for your Keychain password, choose Always Allow so it does not ask during the meeting.'
             : startup === 'cancelling'
               ? 'Start cancelled. Waiting for preparation to finish before you can start again.'
               : 'Live startup status is unavailable. You can still request Stop capture.'}
