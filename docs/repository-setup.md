@@ -2,7 +2,9 @@
 
 ## Workflow
 
-Bootstrap project instructions, docs, and tooling on `main`. Subsequent work uses feature branches and pull requests. Owner branches begin with `cb/`; titles describe the behavior or outcome. Do not automatically merge feature PRs.
+Bootstrap project instructions, docs, and tooling on `main`. Subsequent work uses feature branches and pull requests. Owner branches begin with `cb/`; titles describe the behavior or outcome.
+
+Feature PRs are squash-merged once the four required jobs (**macOS Rust and desktop build**, **Windows Arm Rust and desktop build**, **Frontend and browser behavior** and **Contribution metadata**) have each concluded success on the PR's exact head commit. Skipped is not success: a docs- or frontend-only diff skips the two Rust jobs, so dispatch the [Checks workflow](../.github/workflows/checks.yml) once on the branch (a manual run always builds the native jobs) and wait for that run on the same head. Bring `main` in last with an ordinary merge commit rather than a force-push, then merge with `gh pr merge <number> --squash --match-head-commit <head>` so nothing pushed after the checks can land. If GitHub refuses because `main` moved, update and re-check once; after a second refusal, stop and report the PR as blocked. Repository auto-merge stays off. The PR body states what ran and what was not validated, such as real meetings or real devices.
 
 ## Automated checks
 
@@ -16,7 +18,7 @@ The macOS and Windows jobs restore compiled Rust dependencies from a cache that 
 
 Native tests currently exercise the engine; the app build is not an automated interactive window test. A successful browser run does not establish macOS focus or screen-sharing behavior.
 
-Dedicated secret scanning and branch-rule enforcement remain to be configured. Public fixtures and build artifacts still require manual privacy review. Once the check names exist, protect `main` against force pushes and deletion and require the applicable checks. Do not require an impossible self-approval while the project has one maintainer.
+A repository ruleset on `main` blocks deletion and force pushes, requires a pull request, and requires the four jobs above to pass on a branch that is up to date with `main`. It requires no approving review, since the project has one maintainer. Repository admins can bypass the ruleset; the merge practice above does not use that bypass. GitHub secret scanning and push protection are on. Public fixtures and build artifacts still require manual privacy review.
 
 ## External automated review
 

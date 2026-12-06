@@ -1,9 +1,26 @@
-# Selected snapshot wire format — inert preparation
+# Selected snapshot wire format
 
-This change prepares an opt-in input format; no processor, launcher, broker or
-worker entrypoint selects it. Real registrations retain `without_notes()` and
-the legacy serializer still refuses prior notes. Importing a snapshot does not
-grant processing permission. No Tactiq adapter or provider support is added.
+This page began as an inert preparation; the format is now in use. One
+serializer, `selected_input` in
+[`selected_snapshot.rs`](../src-tauri/src/cue_evaluator/selected_snapshot.rs),
+builds two projections with the same fields and byte caps:
+
+- `selected_prior_context_input` (`selected-prior-context-v2`) is used by the
+  lab path: [`lab_evaluator.rs`](../src-tauri/src/lab_evaluator.rs) sends it
+  to the worker when the launch selects prior context (processor
+  `lab-api-selected-prior-v2`), and the JS side checks it in
+  [`cue-selected-context.mjs`](../scripts/cue-selected-context.mjs), called from
+  the lab broker, launcher and Anthropic worker. Own-key cue requests also use
+  it through `own_key_prompt_input` when the request holds approved prior
+  notes (the Anthropic, OpenAI and Gemini adapters and the engine's
+  evaluation path); with no notes they keep the legacy `prompt_input` bytes.
+  See [selected prior context in the lab](selected-context-lab-opt-in.md).
+- `selected_snapshot_input` (`selected-snapshots-v1`) and
+  `selected_snapshot_frame` remain inert: only tests call them.
+
+Default registrations retain `without_notes()` and the legacy serializer still
+refuses prior notes. Importing a snapshot does not grant processing
+permission. No Tactiq adapter or provider support is added.
 
 `Request::selected_snapshot_input` serializes only the immutable request built
 by the existing permission bridge, keeping current conversation in `events`
@@ -28,7 +45,7 @@ inside their gated scripted worker, preserving checks of explicit approval,
 source changes/removal, Stop/revoke, held evidence and no rollback. Execution
 results belong to the exact reviewed commit; adding tests alone is not a pass.
 
-Next blocker: explicitly align and review the real API broker/request-builder
+When the v1 helpers were added, the next blocker was to explicitly align and review the real API broker/request-builder
 ancestry, then review the input policy, prompt identity, data disclosure and
 source/citation validation before any activation assignment. The JS API
 contract is a separate change on a distinct source baseline. No real account,

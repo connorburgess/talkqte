@@ -99,7 +99,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Selected-note diagnostic attestation](selected-note-attestation.md)
 - [Selected-note refresh: proposed boundary](selected-note-refresh-plan.md)
 - [Selected snapshot request preparation and explicit v2 wiring](selected-snapshot-api-wire.md)
-- [Selected snapshot wire format — inert preparation](selected-snapshot-native-wire.md)
+- [Selected snapshot wire format](selected-snapshot-native-wire.md)
 
 ## Readiness and release
 
