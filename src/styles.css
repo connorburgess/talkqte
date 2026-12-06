@@ -2412,6 +2412,25 @@ svg {
   color: var(--companion-live);
   background: var(--companion-hover);
 }
+/* A live list that is off, paused or stopped: the glyph goes muted and a
+ * small state mark sits where the count would, inside the 44×44 slot. */
+.companion-control.companion-list-toggle.is-quiet:not(.is-active) {
+  color: var(--companion-muted);
+}
+.companion-list-state {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--companion-border);
+  border-radius: 7px;
+  background: #181f28;
+  color: var(--companion-muted);
+}
 .floating-surface button:focus-visible {
   outline: 3px solid var(--companion-focus);
   outline-offset: 2px;

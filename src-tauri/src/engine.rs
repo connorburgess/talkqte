@@ -19,7 +19,7 @@ pub use evaluation::{
     StartupState, StopTarget,
 };
 pub use history::{EndPrompt, EndPromptAction, EndPromptState, Resumed};
-pub use live_list::{ListPeek, LiveListView};
+pub use live_list::{DockListState, ListPeek, LiveListView};
 pub use sources::{Declared, SessionSources, SourcesStatus, SYSTEM_AUDIO, THEM, YOU};
 
 const CUE_MS: u64 = 18_000;
@@ -816,6 +816,14 @@ pub struct CueSnapshot {
     /// count only, never content.
     #[serde(skip_serializing_if = "is_zero")]
     pub list_count: usize,
+    /// How the list stands while `list_on`: on, off for this session,
+    /// paused with cues, or stopped. A state only, never content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_state: Option<DockListState>,
+    /// Why the list stopped, when `list_state` is `stopped`: the notebook's
+    /// fixed sentence, never transcript text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_stop_reason: Option<&'static str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub list_peek_open: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1333,6 +1341,7 @@ impl Engine {
         let notes_peek_open = prepared_notes.is_some();
         let transcript_peek = self.transcript_peek_projection();
         let list_peek = self.list_peek_projection();
+        let (list_state, list_stop_reason) = self.dock_list_state();
         CueSnapshot {
             revision: self.state.revision,
             status: self.state.status,
@@ -1360,7 +1369,14 @@ impl Engine {
             transcript_peek_open: transcript_peek.is_some(),
             transcript_peek,
             list_on: self.dock_has_live_list(),
-            list_count: self.list_unseen(),
+            // A list that is not running shows its state, not a count.
+            list_count: if list_state == Some(DockListState::On) {
+                self.list_unseen()
+            } else {
+                0
+            },
+            list_state,
+            list_stop_reason,
             list_peek_open: list_peek.is_some(),
             list_peek_tall: list_peek.is_some() && self.list_peek_tall,
             list_peek,

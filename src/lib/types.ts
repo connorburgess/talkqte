@@ -128,6 +128,8 @@ export interface ListPeekItem {
 export interface ListPeek {
   phase: ListPhase;
   updatedAtMs?: number;
+  /** Why the list stopped, as the notebook's status line says it. */
+  stopReason?: string;
   elapsedMs: number;
   items: ListPeekItem[];
   sections: ListSection[];
@@ -175,6 +177,10 @@ export interface CueSnapshot {
   listOn?: boolean;
   /** Live list items added or changed since its peek was last open. */
   listCount?: number;
+  /** How the list stands while `listOn`; a state only, never content. */
+  listState?: 'on' | 'off' | 'paused' | 'stopped';
+  /** Why the list stopped, when `listState` is `stopped`. */
+  listStopReason?: string;
   listPeekOpen?: boolean;
   listPeekTall?: boolean;
   /** The read-only list peek, only while it is open. */

@@ -54,6 +54,19 @@ pub enum ListPhase {
     Ended,
 }
 
+/// How the list stands for the dock's control, which has no room for the
+/// notebook's status line: running, or why it is not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DockListState {
+    On,
+    /// The person turned the list off for this session.
+    Off,
+    /// Cues are paused or off, so the list is too.
+    Paused,
+    Stopped,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListCitation {
@@ -132,6 +145,9 @@ pub struct ListPeek {
     pub phase: ListPhase,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at_ms: Option<u64>,
+    /// Why the list stopped, as the notebook's status line says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<&'static str>,
     pub elapsed_ms: u64,
     /// Open actions, decisions and open questions (those switched on),
     /// newest first within each, then earlier topics, newest first, then
@@ -464,6 +480,29 @@ impl Engine {
         self.live_running() && self.has_live_list()
     }
 
+    /// The list's state for the dock's control, with the stop sentence
+    /// when it stopped. None when the dock offers no list control.
+    pub(super) fn dock_list_state(&self) -> (Option<DockListState>, Option<&'static str>) {
+        if !self.dock_has_live_list() {
+            return (None, None);
+        }
+        let Some(view) = self.state.live_list.as_ref() else {
+            return (None, None);
+        };
+        let state = match view.phase {
+            ListPhase::Off => DockListState::Off,
+            ListPhase::Paused => DockListState::Paused,
+            ListPhase::Stopped => DockListState::Stopped,
+            ListPhase::Waiting | ListPhase::Updated | ListPhase::Skipped => DockListState::On,
+            // The dock offers no list control once the session ends.
+            ListPhase::Ended => return (None, None),
+        };
+        let reason = (state == DockListState::Stopped)
+            .then_some(view.stop_reason)
+            .flatten();
+        (Some(state), reason)
+    }
+
     /// Validated native open/close control for the dock's Live list peek.
     /// Opening it is the person's action; it never sends anything.
     pub fn set_companion_list_peek(&mut self, open: bool, tall: bool) -> Result<(), String> {
@@ -528,6 +567,7 @@ impl Engine {
         Some(ListPeek {
             phase: view.phase,
             updated_at_ms: view.updated_at_ms,
+            stop_reason: view.stop_reason,
             elapsed_ms: self.state.elapsed_ms,
             sections: view.sections.clone(),
             items: items
@@ -964,6 +1004,87 @@ mod tests {
         assert!(text.contains("Back on"));
         assert!(!text.contains("Said while the list was off"));
         assert!(!text.contains("Before the switch"));
+    }
+
+    /// The dock's list fields as the companion window receives them.
+    fn dock(h: &Harness) -> serde_json::Value {
+        let snapshot = serde_json::to_value(h.engine.cue_snapshot()).unwrap();
+        serde_json::json!({
+            "listOn": snapshot.get("listOn"),
+            "listState": snapshot.get("listState"),
+            "listStopReason": snapshot.get("listStopReason"),
+            "listCount": snapshot.get("listCount"),
+        })
+    }
+
+    #[test]
+    fn the_dock_is_told_whether_the_list_is_on_off_paused_or_stopped_and_never_what_was_said() {
+        let mut h = Harness::new();
+        let said = "Fictional: the dock never carries this line.";
+        let line = h.say(LineOrigin::Application, Some(0), said);
+        assert_eq!(
+            dock(&h),
+            serde_json::json!({"listOn": true, "listState": "on",
+                "listStopReason": null, "listCount": null})
+        );
+        h.until(60_000);
+        let _ = h.sent();
+        h.answer(Ok(serde_json::json!({"ops": [
+            action("Fictional: water the seedlings", &[&line], None, None)
+        ]})
+        .to_string()));
+        assert_eq!(dock(&h)["listCount"], 1);
+
+        // Off for this session: a state, no count.
+        h.engine.set_live_list_off(true).unwrap();
+        assert_eq!(
+            dock(&h),
+            serde_json::json!({"listOn": true, "listState": "off",
+                "listStopReason": null, "listCount": null})
+        );
+        h.engine.set_live_list_off(false).unwrap();
+        assert_eq!(dock(&h)["listState"], "on");
+
+        // Paused with cues.
+        h.engine.set_live_cues_paused(true).unwrap();
+        // The list follows cues on the next clock tick, as the notebook does.
+        h.engine.advance(1_000);
+        assert_eq!(dock(&h)["listState"], "paused");
+        assert_eq!(dock(&h)["listCount"], serde_json::Value::Null);
+        h.engine.set_live_cues_paused(false).unwrap();
+        h.engine.advance(1_000);
+        assert_eq!(dock(&h)["listState"], "on");
+
+        // Stopped, with the notebook's fixed sentence.
+        h.say(LineOrigin::Application, Some(0), said);
+        h.until(h.engine.state.elapsed_ms + 61_000);
+        let _ = h.sent();
+        h.answer(Err(Failure::SignIn));
+        assert_eq!(
+            dock(&h),
+            serde_json::json!({"listOn": true, "listState": "stopped",
+                "listStopReason": "the provider refused the API key.", "listCount": null})
+        );
+        // The peek says the same status line.
+        h.engine.set_companion_list_peek(true, false).unwrap();
+        let snapshot = h.engine.cue_snapshot();
+        assert_eq!(
+            snapshot.list_peek.as_ref().unwrap().stop_reason,
+            Some("the provider refused the API key.")
+        );
+        h.engine.set_companion_list_peek(false, false).unwrap();
+        let closed = serde_json::to_string(&h.engine.cue_snapshot()).unwrap();
+        for absent in [said, "water the seedlings"] {
+            assert!(!closed.contains(absent), "{absent} reached the dock");
+        }
+
+        // Ended: the dock offers no list control at all.
+        h.engine.begin_live_stop();
+        assert_eq!(
+            dock(&h),
+            serde_json::json!({"listOn": null, "listState": null,
+                "listStopReason": null, "listCount": null})
+        );
     }
 
     #[test]
