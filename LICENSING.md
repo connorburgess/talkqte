@@ -1,6 +1,6 @@
 # Licensing TalkQTE
 
-TalkQTE uses the [Sustainable Use License, Version 1.0](LICENSE), with separate commercial agreements for uses outside that license. Connor Burgess is the licensor and project steward. This guide explains the policy; it does not add restrictions to or replace the license text.
+TalkQTE uses the [Sustainable Use License, Version 1.0](LICENSE), with separate commercial agreements for uses outside that license. Connor Burgess is the copyright holder, licensor and project steward. Seatbelt Labs is the studio name he publishes under; it is not a company and is not a party to the license. This guide explains the policy; it does not add restrictions to or replace the license text.
 
 The source is public, but the commercial-use restrictions mean this is **source-available**, not OSI-approved open source. The same rules apply to everyone, including companies that make other meeting tools. There is no list of prohibited competitors.
 
