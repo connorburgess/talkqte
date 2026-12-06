@@ -79,31 +79,36 @@ fn input(
     if meeting.content.transcript_cut == Some(true) {
         return Err("The saved transcript is known to omit earlier lines. It cannot be regenerated as a whole source. Nothing was sent.".into());
     }
-    let transcript: Vec<_> = meeting
+    // A likely echo the person did not keep as theirs ("It was me" saves it
+    // as an ordinary line) is left out, as cues and the live list leave it
+    // out during the meeting: the model would otherwise see the call's words
+    // twice. Saved positions stay the raw ones, so citations still point at
+    // the right line.
+    let (positions, transcript): (Vec<usize>, Vec<Segment>) = meeting
         .content
         .transcript
         .iter()
         .enumerate()
-        .map(|(index, line)| Segment {
-            end_ms: None,
-            id: format!("saved-line-{index}"),
-            at_ms: line.at_ms,
-            // A likely echo was not accepted as the person's own speech.
-            // Preserve its raw position/text without inventing ownership.
-            speaker: if line.echo {
-                "Unknown speaker"
-            } else {
-                match line.label {
-                    Some(Label::You) => YOU,
-                    Some(Label::Them) => THEM,
-                    None => "Unknown speaker",
-                }
-            }
-            .into(),
-            speaker_id: if line.echo { None } else { line.speaker_id },
-            text: line.text.clone(),
+        .filter(|(_, line)| !line.echo)
+        .map(|(index, line)| {
+            (
+                index,
+                Segment {
+                    end_ms: None,
+                    id: format!("saved-line-{index}"),
+                    at_ms: line.at_ms,
+                    speaker: match line.label {
+                        Some(Label::You) => YOU,
+                        Some(Label::Them) => THEM,
+                        None => "Unknown speaker",
+                    }
+                    .into(),
+                    speaker_id: line.speaker_id,
+                    text: line.text.clone(),
+                },
+            )
         })
-        .collect();
+        .unzip();
     let provider = target.provider;
     let mut prepared = meeting_notes::prepare_for_with_speakers(
         target,
@@ -120,9 +125,9 @@ fn input(
         return Err("Saved regeneration requires known model pricing to bound this launch's cumulative allowance. Nothing was sent.".into());
     }
     prepared.bind_saved_positions(
-        transcript
-            .iter()
-            .enumerate()
+        positions
+            .into_iter()
+            .zip(&transcript)
             .filter(|(_, line)| !line.text.trim().is_empty())
             .map(|(index, _)| index),
     );
@@ -637,5 +642,40 @@ mod tests {
             .map(|line| line.speaker_id)
             .collect();
         assert_eq!(ids, vec![Some(0), Some(2), Some(1), None]);
+    }
+
+    #[test]
+    fn unkept_likely_echoes_stay_out_of_notes_regeneration_and_kept_ones_go_in_as_the_persons() {
+        let meeting: Meeting = serde_json::from_value(serde_json::json!({
+            "id":"00000000000000000000000000000002", "revision":1,
+            "title":"Fictional seed swap", "startedAtMs":1, "durationMs":100,
+            "sources":"both", "application":"Fictional Call", "notes":"",
+            "transcript":[
+                {"atMs":1000,"label":"them","text":"The fictional seed swap moves to Thursday."},
+                {"atMs":1400,"label":"you","echo":true,"text":"The fictional seed swap moves to Thursday."},
+                {"atMs":3000,"label":"you","text":"Thursday suits the fictional allotment."}
+            ], "cues":[]
+        }))
+        .unwrap();
+        let model = target(CueProvider::Anthropic);
+        let prepared = input(&meeting, false, model.clone()).unwrap();
+        let body = prepared.body()["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(body.matches("seed swap moves to Thursday").count(), 1);
+        assert!(!body.contains("Unknown speaker"));
+        assert!(body.contains("Thursday suits the fictional allotment."));
+        // Citations still point at the raw saved lines, skipping the echo.
+        assert_eq!(prepared.saved_positions_for_test(), vec![Some(0), Some(2)]);
+
+        // "It was me" saves the line as the person's: it is sent as theirs.
+        let mut kept = meeting.clone();
+        kept.content.transcript[1].echo = false;
+        let prepared = input(&kept, false, model).unwrap();
+        assert_eq!(
+            prepared.saved_positions_for_test(),
+            vec![Some(0), Some(1), Some(2)]
+        );
     }
 }
