@@ -293,7 +293,10 @@ is found, when no copy is found (headphones), and in any 16 ms block that
 cancelling would make louder; its audio may wait up to 300 ms for the call's,
 and goes out as soon as the call's audio covering it arrives: the call side
 drains early (at most every 20 ms) while the microphone waits, instead of on
-its own 250 ms pace.
+its own 250 ms pace. When the call is silent the tap may deliver nothing at
+all; a call-side drain that finds its device has delivered nothing for 50 ms
+releases the microphone audio held before it at once, cancelled against
+silence as at the end of the 300 ms wait.
 `TALKQTE_ECHO_CANCEL=off` turns it off for comparisons. The guard runs live, on each microphone line as it
 arrives and again on recent microphone lines when an application line
 arrives (`engine/sources.rs`). A microphone line is treated as a likely echo

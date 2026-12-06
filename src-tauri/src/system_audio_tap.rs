@@ -208,10 +208,15 @@ impl Handle {
                 let tap_started = Instant::now();
                 let mut clock = TapClock::new(session_start_ms);
                 let mut stream_stopped = false;
+                let mut accounted_ms = chunker.accounted_ms();
 
                 while !stop_flag.load(Ordering::Acquire) {
                     let chunks = chunker.drain(0);
                     let now_elapsed = tap_started.elapsed();
+                    // Whether the device delivered anything since the last
+                    // drain: a silent call may deliver nothing at all.
+                    let delivered = chunker.accounted_ms() != accounted_ms;
+                    accounted_ms = chunker.accounted_ms();
                     if !chunks.is_empty() {
                         let accounted = Some(chunker.accounted_ms());
                         let timed = clock.align_accounted(chunks, now_elapsed, accounted);
@@ -227,6 +232,9 @@ impl Handle {
                             let _ = feed.push(start_ms, end_ms, &chunk.samples);
                         }
                     }
+                    // After its audio is written: a microphone waiting on
+                    // call audio the device never delivered goes out now.
+                    feed.drained(delivered);
                     let _ = feed.poll();
                     if feed.failure().is_some() {
                         stream.stop();
