@@ -82,8 +82,13 @@ with the same exclusions as an export that keeps the meeting.
 
 ## Storage
 
-`src-tauri/src/meeting_history.rs`, under the app's Application Support
-folder (`~/Library/Application Support/com.talkqte.desktop/` on macOS):
+`src-tauri/src/meeting_history.rs`, under the app's data folder
+(`~/Library/Application Support/com.talkqte.desktop/` on macOS; in the Windows
+and Linux test builds `%APPDATA%\com.talkqte.desktop\` or
+`~/.local/share/com.talkqte.desktop/`). Settings → Meetings shows the folder
+the store actually uses (`platform::shown_folder`). The modes below apply on
+macOS and Linux; on Windows the folder relies on the user profile's
+permissions:
 
 ```text
 meetings/                 mode 700
@@ -225,11 +230,11 @@ Chromium misreads an ADTS file's duration.
   power-loss durability guarantee.
   **Delete all meetings** (Settings, with an inline confirmation) removes the
   whole `meetings` folder, including files that could not be read. Files are
-  unlinked, not overwritten; copies in backups (Time Machine) or exports are
-  outside TalkQTE's control.
-- **Not encrypted.** The files are plain JSON on the Mac's disk under the
+  unlinked, not overwritten; copies in backups (Time Machine on macOS, system
+  backups elsewhere) or exports are outside TalkQTE's control.
+- **Not encrypted.** The files are plain JSON on the computer's disk under the
   person's account, protected by the folder's permissions and, if it is on,
-  FileVault. [PRIVACY.md](../PRIVACY.md) says so.
+  disk encryption (FileVault on macOS). [PRIVACY.md](../PRIVACY.md) says so.
 - **Lab and development runs.** A launch with any lab setting
   (`TALKQTE_DEV_LAB_RUN_ID`, `TALKQTE_TIMING_LOG`, `TALKQTE_DEV_CUE_BACKEND`,
   `TALKQTE_DEV_LAB_DESCRIPTOR`, `TALKQTE_DEV_LAB_CONTEXT`,

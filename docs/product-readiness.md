@@ -51,6 +51,21 @@ Added to the [6 December checkpoint](#current-capability-checkpoint--6-december-
 
 **Unclosed acceptance gates at `91162e5d`:** no roadmap checkbox or release gate closes here; the roadmap adds **U11** for the live list. Every gate open at `7def5045` stays open at `91162e5d`; **D1** was ticked later, in PR #695, on a signed-in launch in the Parallels Windows VM ([platforms](platforms.md)).
 
+## Second capability note — 7 December 2026
+
+Added to the [6 December checkpoint](#current-capability-checkpoint--6-december-2026) and the [first 7 December note](#capability-note--7-december-2026) without changing them. Reviewed merged `main` at MAINSHA, covering PR #704 to PR #713 (PR #707 is the first 7 December note itself). The same three states apply. The installed build is still `main` at `bf742fa0`, installed on 7 December 2026, so none of the pull requests below is installed. Nothing below is validated in a real meeting or on a physical device; the Windows and Ubuntu passes ran in Parallels VMs on the project's test Mac.
+
+| Merged capability | Automated evidence on `main` | Not validated |
+| --- | --- | --- |
+| The Windows companion appears without taking the foreground: it is shown with `SW_SHOWNOACTIVATE` instead of through tao (PR #705, **D2**). Rechecked in the Windows Arm VM on the CI build of `57a36b8` with the notebook, maximized Edge and full-screen Edge in front ([recheck](platforms.md#focus-recheck-after-705-7-december-2026)) | `companion_windows::tests::showing_the_companion_leaves_the_foreground_window_in_front` in the Windows Arm Rust job | A cue arriving during a real meeting with another app in front; screen sharing; x64 and physical PCs |
+| Wording that names the device says "this computer" on Windows and Linux and stays "this Mac" on macOS, in the notebook, its components and Rust-built messages (PR #708, found in the **D5** run) | `tests/platform-copy.spec.ts`; the platform words test in `src-tauri/src/platform.rs` | Read on a real Windows or Linux machine |
+| Held microphone audio is released at once when the call is silent: a call-side drain that finds the device delivered nothing for 50 ms releases the microphone audio held before it, instead of waiting the 300 ms cap; in the synthetic harness the added delay with a silent call fell from a median of 303–308 ms to 0 ms (PR #709, **T6**; [cloud transcription](cloud-transcription.md)) | `src-tauri/src/echo_cancel/tests.rs` (harness medians asserted under 60 ms, p95 under 200 ms) | Which silent case a real silent call produces on a given Mac; a live call |
+ROWS
+| Documentation only: CI ARM64 AppImage run in the Ubuntu VM's signed-in GNOME Wayland session (PR #704, **D5**); the first **D2** pass in the Windows Arm VM (PR #706) and its focus recheck after PR #705 (PR #713) ([platforms](platforms.md)) | `npm run check:docs` | Not product capability; the VM passes are recorded evidence for **D2** and **D5**, not acceptance |
+| Test only: the kept-meeting Resume check waits for **Keep meeting** to be enabled before pressing it, fixing a WebKit flake (PR #711) | `tests/resume-retention-copy.spec.ts` | Not product capability |
+
+**Unclosed acceptance gates at MAINSHORT:** no roadmap checkbox or release gate closes here. **D2**, **D3** and **D5** have new VM or CI evidence but stay open: their real-meeting, physical-device and screen-sharing checks are not done. **T6** and **P3** stay open for the reasons in the first 7 December note.
+
 ## Capability note — 7 December 2026
 
 Added to the [6 December checkpoint](#current-capability-checkpoint--6-december-2026) and its [evening note](#capability-note--6-december-2026-evening) without changing them. Reviewed merged `main` at [`bf742fa0`](https://github.com/connorburgess/talkqte/commit/bf742fa0411505fd97754dcea581918d04e4debd), covering PR #692 to PR #703 (PR #691 is the evening note itself). The same three states apply. The installed build is now `main` at `bf742fa0`, installed on 7 December 2026 with the owner's approval, so every pull request below is installed; none has been used in a real meeting since. The owner meeting in the offline echo analysis ran on the earlier installed build `ebe76802` (PR #683). Nothing below is validated in a real meeting or on a real device.
