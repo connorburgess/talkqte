@@ -281,7 +281,17 @@ inline in the transcript. These labels stay on the Mac for the live cue
 model, which still receives the fixed label "Speaker". A kept meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
-words arrive twice. The guard runs live, on each microphone line as it
+words arrive twice. On macOS, a session with both sources first removes that
+copy from the microphone's audio, on this Mac, before it is sent or recorded
+(`echo_cancel.rs`): the call's own audio is the reference, its delay in the
+microphone is measured from call speech and checked again every minute, and an
+80 ms adaptive filter subtracts the copy. On saved meetings it removed about
+10 dB of the copy (median, seconds where only the call was heard), so some of
+it still reaches the transcriber, and the text guard below stays. The
+microphone passes through unchanged while no call audio plays, before a delay
+is found, when no copy is found (headphones), and in any 16 ms block that
+cancelling would make louder; its audio may wait up to 300 ms for the call's.
+`TALKQTE_ECHO_CANCEL=off` turns it off for comparisons. The guard runs live, on each microphone line as it
 arrives and again on recent microphone lines when an application line
 arrives (`engine/sources.rs`). A microphone line is treated as a likely echo
 when it is a close copy of one application line timed within 4 seconds (at
