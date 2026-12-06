@@ -69,24 +69,9 @@ export function listStatusLine(
   }
 }
 
-function summary(list: LiveListState): string {
-  const parts = list.sections
-    .map((section) => {
-      const count = list.items.filter(
-        (item) => item.section === section && item.state === 'open',
-      ).length;
-      return count > 0 ? `${count} ${HEADINGS[section].toLowerCase()}` : '';
-    })
-    .filter(Boolean);
-  return parts.length > 0
-    ? `Live list updated: ${parts.join(', ')}.`
-    : 'Live list updated.';
-}
-
 /** The quiet live list in the notebook's Focus column, under Cues. Rust
  * keeps it; this only renders. Nothing here interrupts: no item takes focus
- * or raises a prompt, and the polite summary changes at most once a minute,
- * when the list does. */
+ * or raises a prompt, and nothing is read out when it updates. */
 export function LiveList({
   list,
   elapsedMs,
@@ -131,14 +116,14 @@ export function LiveList({
       </div>
       <p
         className={`live-list-status${list.phase === 'stopped' ? ' is-stopped' : ''}`}
-        role={list.phase === 'stopped' ? 'alert' : undefined}
       >
         {status}
       </p>
-      <p className="visually-hidden" aria-live="polite">
-        {list.phase === 'updated' && list.updatedAtMs !== undefined
-          ? summary(list)
-          : ''}
+      {/* Mounted from the start and empty while the list works, so an
+          update is never read out; only a stop is said, once and politely,
+          as a cue stop is in Cue processing. */}
+      <p className="visually-hidden" role="status">
+        {list.phase === 'stopped' ? status : ''}
       </p>
       {!hasItems ? (
         <p className="live-list-empty">

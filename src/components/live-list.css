@@ -93,6 +93,14 @@
   border-radius: 1px;
   background: var(--accent-ink);
 }
+/* The mark is a filled square with no text, which forced colours would
+   paint over with the window colour; keep it in the text colour. */
+@media (forced-colors: active) {
+  .live-list-new {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
 
 .live-list-item.is-retired .live-list-text {
   color: var(--muted);

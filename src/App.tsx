@@ -788,9 +788,12 @@ function FloatingQuestion() {
                   className={`companion-control companion-transcript-toggle companion-list-toggle${
                     listCount > 0 ? ' has-lines' : ''
                   }${showListPeek ? ' is-active' : ''}`}
+                  // The name carries the count as the pill shows it ("9+"),
+                  // so a spoken "click 9+" finds it; the exact count is in
+                  // the title, read as its description.
                   aria-label={
                     listCount > 0
-                      ? `Live list, ${listCount} new ${listCount === 1 ? 'item' : 'items'}`
+                      ? `Live list, ${listCount > 9 ? '9+' : listCount} new ${listCount === 1 ? 'item' : 'items'}`
                       : 'Live list'
                   }
                   aria-expanded={showListPeek}
@@ -825,11 +828,11 @@ function FloatingQuestion() {
                   className={`companion-control companion-transcript-toggle${
                     transcriptCount > 0 ? ' has-lines' : ''
                   }${showTranscriptPeek ? ' is-active' : ''}`}
-                  aria-label={
-                    transcriptCount > 0
-                      ? `Live transcript, ${transcriptCount} ${transcriptCount === 1 ? 'line' : 'lines'}`
-                      : 'Live transcript, nothing transcribed yet'
-                  }
+                  // The name carries the count the pill shows ("0", "99+");
+                  // the title still says when nothing is transcribed yet.
+                  aria-label={`Live transcript, ${
+                    transcriptCount > 99 ? '99+' : transcriptCount
+                  } ${transcriptCount === 1 ? 'line' : 'lines'}`}
                   aria-expanded={showTranscriptPeek}
                   aria-controls={
                     showTranscriptPeek ? 'companion-transcript-peek' : undefined

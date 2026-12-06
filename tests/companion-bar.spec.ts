@@ -105,7 +105,7 @@ for (const size of ['standard', 'large'] as const)
         bar.getByRole('button', { name: /Stop|Turn off/ }),
       ).toHaveCount(0);
       const transcript = bar.getByRole('button', {
-        name: 'Live transcript, nothing transcribed yet',
+        name: 'Live transcript, 0 lines',
         exact: true,
       });
       await expect(transcript).toBeInViewport({ ratio: 1 });
