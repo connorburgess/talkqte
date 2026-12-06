@@ -65,6 +65,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         meeting_notes_original_retained: false,
         meeting_notes_generation: None,
         ended_automatically: None,
+        microphone: None,
         gaps: vec![],
         live_list: None,
     }
@@ -2845,4 +2846,32 @@ fn composed_optional_cue_history_and_reported_turn_ends_survive_keep_update_reco
         crate::cue_outcome_history::Finality::Incomplete
     );
     assert_eq!(history.parts[0].outcomes.pending, 1);
+}
+
+#[test]
+fn a_kept_microphone_backend_round_trips_and_an_unknown_one_reads_as_absent() {
+    use crate::microphone::{FallbackStage, MicrophoneBackend};
+    let mut kept = content(1, "Fictional line.");
+    for backend in [
+        MicrophoneBackend::VoiceProcessingIo,
+        MicrophoneBackend::Cpal {
+            fallback_stage: None,
+        },
+        MicrophoneBackend::Cpal {
+            fallback_stage: Some(FallbackStage::Initialize),
+        },
+    ] {
+        kept.microphone = Some(backend);
+        let text = serde_json::to_string(&kept).unwrap();
+        let read: Content = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.microphone, Some(backend));
+    }
+    let mut value = serde_json::to_value(&kept).unwrap();
+    // A value from a newer build never stops the meeting from opening.
+    value["microphone"] = serde_json::json!({"backend": "futureBackend"});
+    let read: Content = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(read.microphone, None);
+    value.as_object_mut().unwrap().remove("microphone");
+    let read: Content = serde_json::from_value(value).unwrap();
+    assert_eq!(read.microphone, None);
 }

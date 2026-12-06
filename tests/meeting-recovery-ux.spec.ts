@@ -113,8 +113,10 @@ test('saved meeting puts Meeting notes ahead of Regenerate and tucks developer d
   await expect(notesRegion.getByText('claude-sonnet-4-5')).toBeVisible();
   await expect(notesRegion.getByText('Source revision')).toBeVisible();
 
-  // Session cue outcomes telemetry stays tucked inside collapsed Cue diagnostics below Transcript.
-  const diagnosticsToggle = page.getByText('Cue diagnostics', { exact: true });
+  // Session cue outcomes telemetry stays tucked inside collapsed Meeting diagnostics below Transcript.
+  const diagnosticsToggle = page.getByText('Meeting diagnostics', {
+    exact: true,
+  });
   await expect(
     page.getByRole('region', { name: 'Session cue outcomes' }),
   ).toBeHidden();

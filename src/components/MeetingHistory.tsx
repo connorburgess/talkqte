@@ -45,6 +45,7 @@ import {
   type KeptSummary,
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
+import { keptMicrophoneLabel } from '../lib/microphone';
 import {
   MeetingAudioPlayer,
   type AudioPlaybackState,
@@ -1445,7 +1446,12 @@ export function MeetingHistory({
           key={`diagnostics-${selected.id}`}
           className="history-diagnostics-disclosure"
         >
-          <summary>Cue diagnostics</summary>
+          <summary>Meeting diagnostics</summary>
+          {keptMicrophoneLabel(selected.microphone) && (
+            <p className="history-help history-microphone-backend">
+              {keptMicrophoneLabel(selected.microphone)}
+            </p>
+          )}
           <SessionCueOutcomes
             value={selected.cueOutcomes}
             saved
