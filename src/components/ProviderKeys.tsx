@@ -656,10 +656,10 @@ function CueProviderAndModelChoice({
           Off by default. On, from the next live session, about once a minute
           and once more when the session stops, a separate request sends the
           lines since the last list request plus up to 8 earlier lines, labelled
-          only Speaker, with the list so far and your name. The answer keeps the
-          topics talked about in the notebook and the dock. It never interrupts,
-          and it stops when cues are paused or off. Off, no list requests are
-          sent.
+          only Speaker, with the list so far and the session name, if you set
+          one. The answer keeps the topics talked about in the notebook and the
+          dock. It never interrupts, and it stops when cues are paused or off.
+          Off, no list requests are sent.
         </p>
         {liveListError ? (
           <p
