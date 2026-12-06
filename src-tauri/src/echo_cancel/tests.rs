@@ -932,3 +932,104 @@ fn replay() {
     )
     .expect("written");
 }
+
+#[test]
+fn the_microphone_cancels_on_both_call_feed_platforms_unless_switched_off() {
+    assert_eq!(
+        super::link::CALL_FEED,
+        cfg!(any(target_os = "macos", windows))
+    );
+    assert!(super::link::switched_on(None));
+    assert!(super::link::switched_on(Some("")));
+    assert!(super::link::switched_on(Some("on")));
+    assert!(!super::link::switched_on(Some("off")));
+}
+
+/// `samples` at 16 kHz raised to `rate` by linear interpolation.
+fn upsampled(samples: &[f32], rate: usize) -> Vec<f32> {
+    let n = samples.len() * rate / RATE;
+    (0..n)
+        .map(|j| {
+            let at = j as f64 * RATE as f64 / rate as f64;
+            let i = at as usize;
+            let x = samples[i];
+            let next = samples.get(i + 1).copied().unwrap_or(x);
+            x + (next - x) * (at - i as f64) as f32
+        })
+        .collect()
+}
+
+/// Feeds interleaved device audio through the capture conversion both
+/// Windows feeds use (`audio_tap::tap`, 100 ms chunks), 10 ms per device
+/// read as the loopback client polls, and returns the 16 kHz chunks.
+fn through_tap(
+    rate: usize,
+    channels: usize,
+    interleaved: &[f32],
+) -> Vec<crate::transcription::AudioChunk> {
+    let (mut input, mut chunker) = crate::audio_tap::tap(rate as u32, channels as u16, 100);
+    let mut chunks = Vec::new();
+    for read in interleaved.chunks(rate / 100 * channels) {
+        input.push_interleaved(read.iter().copied());
+        chunks.extend(chunker.drain(0));
+    }
+    chunks.extend(chunker.finish(0));
+    assert_eq!(chunker.overruns(), 0);
+    chunks
+}
+
+/// Windows call audio arrives from process loopback as the 16-bit stereo at
+/// 44.1 kHz the client asks for, and the cpal microphone typically at 48 kHz
+/// in its device's channels; each goes through the tap's downmix and its own
+/// resampler before the feeds. The echo stays aligned through those two
+/// conversions, so the canceller removes it as on macOS.
+#[test]
+fn windows_device_formats_cancel_through_the_shared_reference() {
+    let scene = scene(40, 25, -12.0, &[(0.0, 40.0)], &[]);
+    // Loopback: 16-bit stereo whose downmix is the far end.
+    let call: Vec<f32> = upsampled(&scene.far, 44_100)
+        .into_iter()
+        .flat_map(|x| {
+            let quantised = |v: f32| (v * 32_768.0).round() / 32_768.0;
+            [quantised(1.5 * x), quantised(0.5 * x)]
+        })
+        .collect();
+    // A stereo USB microphone repeating one capsule on both channels.
+    let mic: Vec<f32> = upsampled(&scene.mic, 48_000)
+        .into_iter()
+        .flat_map(|x| [x, x])
+        .collect();
+    let call = through_tap(44_100, 2, &call);
+    let mic = through_tap(48_000, 2, &mic);
+
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let now = Instant::now();
+    let mut ready = Vec::new();
+    for (k, m) in mic.iter().enumerate() {
+        ready.extend(microphone.push(m.start_ms, &m.samples, now));
+        if let Some(c) = call.get(k) {
+            writer.write(c.start_ms, &c.samples);
+        }
+        ready.extend(microphone.poll(now));
+    }
+    ready.extend(microphone.finish());
+    let captured: Vec<f32> = mic.iter().flat_map(|m| m.samples.iter().copied()).collect();
+    let out = samples(&ready);
+    assert_eq!(out.len(), captured.len());
+    assert!(matches!(microphone.state(), State::Cancelling { .. }));
+    let tail = 30 * RATE..39 * RATE;
+    let erle = db(power(&captured[tail.clone()]) / power(&out[tail]));
+    eprintln!("Windows formats: ERLE {erle:.1} dB");
+    assert!(erle >= 10.0, "ERLE {erle:.1} dB");
+}
+
+/// Windows live sessions hand the microphone the session's call reference.
+#[cfg(windows)]
+#[test]
+fn windows_sessions_cancel_the_microphone_unless_switched_off() {
+    assert!(super::link::CALL_FEED);
+    let reference = super::link::microphone_reference_for(u64::MAX - 7);
+    assert_eq!(reference.is_some(), super::link::enabled());
+}
