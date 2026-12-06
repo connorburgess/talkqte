@@ -5231,12 +5231,18 @@ mod session_key_tests {
             crate::platform::key_store!()
         )));
         #[cfg(target_os = "macos")]
-        assert!(refused
-            .starts_with("TalkQTE could not read your Deepgram key from your Mac's Keychain"));
+        {
+            assert!(refused
+                .starts_with("TalkQTE could not read your Deepgram key from your Mac's Keychain"));
+            assert!(refused.contains("choose Always Allow"));
+        }
+        #[cfg(windows)]
+        assert!(
+            refused.ends_with("Check the key in Settings → Providers & keys, then start again.")
+        );
         #[cfg(not(target_os = "macos"))]
         assert!(!refused.contains("Keychain") && !refused.contains("macOS"));
         assert!(refused.contains("nothing was captured"));
-        assert!(refused.contains("choose Always Allow"));
         assert_eq!(
             session_key_failure(Provider::Anthropic, KeyError::NotSet(Provider::Anthropic)),
             "Add your Anthropic key in Settings → Providers & keys, then start again. Nothing was captured."
