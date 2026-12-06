@@ -74,6 +74,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Which remote speakers were marked as the same person                    |                                                    |
 | Meeting notes, only if the person kept them, as edited                  | Anything from a lab run                            |
 | The transcription service's name (Deepgram)                             |                                                    |
+| Which microphone backend the capture opened with (no device or audio)   |                                                    |
 | Local audio recording (only when turned on in Settings; Mac only)       |                                                    |
 
 The engine builds this (`Engine::keepable_meeting`, `src-tauri/src/engine/history.rs`)
@@ -172,10 +173,19 @@ finished seeking and decoded the frame at the start position, so the first click
 no longer lets one track run ahead while the other loads. **Cancel playback**
 cancels that preparation; a newer seek or leaving the meeting also cancels it. A
 load or play failure pauses both tracks and leaves Play available to retry, and
-preparation gives up after 15 seconds with a retry message. During playback the
-player polls every 150 ms and corrects sampled drift greater than 0.1 s; this is
-not sample-accurate synchronization (the native shared playback clock is separate
-work) and cannot remove acoustic echo already in a recording. Nothing is decoded whole. In
+preparation gives up after 15 seconds with a retry message. In Both, the two
+tracks start muted, since each element's audio output starts on its own clock
+(PR #702): every 20 ms the second track (in `audio.json` order) is pulled toward the first by
+a rate change of up to ±25%, and once they are within 20 ms both fade in
+together over 60 ms. If that has not happened within 1.5 s, the first track is
+heard alone and the second joins once in step, so misaligned tracks are
+never both audible. During playback the player then samples the gap every
+150 ms (averaged over three samples) and keeps the second track in step by a rate
+change of at most ±5% rather than by re-seeking, re-seeking once only past
+0.5 s (PR #669). This is not sample-accurate synchronization (`currentTime` is
+the element's clock, not when sound leaves the device; the native shared
+playback clock is separate work), and it cannot remove acoustic echo already in
+a recording. Nothing is decoded whole. In
 WebKit, measured with a synthetic one-hour 16 kHz ADTS track (10.7 MB): metadata
 in 65 ms, its duration exact, and a seek to 58 minutes in 35 ms; decoding the
 same hour with `decodeAudioData` took about 1 s and held 691 MB of samples (48
