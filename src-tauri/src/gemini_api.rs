@@ -8,10 +8,10 @@
 
 use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request};
 use crate::llm_provider::{
-    check_cue_spend_cap, cue_schema, finish_no_reply, model_echo_matches, read_refusal_prefix,
+    cue_schema, cue_worst_case, finish_no_reply, model_echo_matches, read_refusal_prefix,
     register_cue_engine, register_usage, token_cost_micro_usd, CueProvider, CueUsageTracker,
     DecisionValidator, NoReply, OnScreen, Outcome, Reply, ResolvedModel, MAX_LINE_BYTES,
-    MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_BYTES, SPEND_CAP_MICRO_USD,
+    MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_BYTES,
 };
 use crate::provider_keys::{KeyError, Provider, Secret};
 use serde_json::{json, Value};
@@ -280,7 +280,6 @@ pub struct GeminiApi<T: Transport> {
     key: KeySource,
     on_rejected: OnRejected,
     usage: Arc<CueUsageTracker>,
-    spend_cap: u64,
     validator: DecisionValidator,
 }
 
@@ -298,15 +297,8 @@ impl<T: Transport> GeminiApi<T> {
             key,
             on_rejected,
             usage,
-            spend_cap: SPEND_CAP_MICRO_USD,
             validator: DecisionValidator::default(),
         }
-    }
-
-    #[cfg(test)]
-    fn with_spend_cap(mut self, cap: u64) -> Self {
-        self.spend_cap = cap;
-        self
     }
 }
 
@@ -328,13 +320,7 @@ impl<T: Transport> Evaluator for GeminiApi<T> {
         let prompt_bytes = crate::llm_provider::cue_system_prompt_for_input(&input).len()
             + input.len()
             + cue_schema(on_screen).to_string().len();
-        let worst = check_cue_spend_cap(
-            &self.usage,
-            self.model.price,
-            prompt_bytes,
-            MAX_OUTPUT_TOKENS,
-            self.spend_cap,
-        )?;
+        let worst = cue_worst_case(self.model.price, prompt_bytes, MAX_OUTPUT_TOKENS);
         // Request preparation can outlast the deadline. Avoid a Keychain
         // access prompt for work that has already been cancelled.
         if cancel.is_cancelled() {

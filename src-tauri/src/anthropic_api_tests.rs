@@ -304,11 +304,14 @@ struct Run {
     worker: Worker,
 }
 
-fn run(transport: Scripted, cap: Option<u64>, key: Option<&'static str>) -> Run {
+fn run(transport: Scripted, already_spent: Option<u64>, key: Option<&'static str>) -> Run {
     let usage = Arc::new(Usage::default());
     let rejected = Arc::new(Mutex::new(0));
     let counted = rejected.clone();
-    let mut adapter = AnthropicApi::new(
+    if let Some(spent) = already_spent {
+        usage.charge(spent);
+    }
+    let adapter = AnthropicApi::new(
         haiku(),
         transport,
         Box::new(move || {
@@ -318,9 +321,6 @@ fn run(transport: Scripted, cap: Option<u64>, key: Option<&'static str>) -> Run 
         Box::new(move || *counted.lock().unwrap() += 1),
         usage.clone(),
     );
-    if let Some(cap) = cap {
-        adapter = adapter.with_spend_cap(cap);
-    }
     Run {
         usage,
         rejected,
@@ -548,23 +548,25 @@ fn a_refused_key_is_marked_rejected_and_a_missing_key_sends_nothing() {
 }
 
 #[test]
-fn the_spend_cap_is_checked_before_anything_is_sent() {
+fn a_session_past_fifty_cents_keeps_sending_and_counting() {
+    // No fixed spend cap: an estimate already past $0.50, even by more than
+    // a worst-case request, still sends, and the estimate keeps counting.
     let input = request(None).prompt_input().unwrap();
     let worst = worst_case_micro_usd(haiku(), &input, OnScreen::Nothing);
     let reply = decision("quiet", None, &["transcript:line-2"]);
     let transport = Scripted::default()
         .answer(Ok((200, sse(MODEL, &reply, "end_turn"))))
         .answer(Ok((200, sse(MODEL, &reply, "end_turn"))));
-    // Room for exactly one worst case: the first is sent and charged its
-    // reported cost; the second's worst case would pass the cap.
-    let mut run = run(transport.clone(), Some(worst + 100), Some(KEY));
+    let already = 500_000 + worst + 1;
+    let mut run = run(transport.clone(), Some(already), Some(KEY));
     assert_eq!(run.evaluate(&request(None)).unwrap().action, Action::Quiet);
-    assert_eq!(
-        run.evaluate(&request(None)).unwrap_err(),
-        Failure::SpendLimit
-    );
-    assert_eq!(transport.sent().len(), 1);
-    assert_eq!(run.usage.snapshot(haiku()).requests, 1);
+    let after_one = run.usage.snapshot(haiku()).spent_micro_usd;
+    assert!(after_one > already, "{after_one} > {already}");
+    assert_eq!(run.evaluate(&request(None)).unwrap().action, Action::Quiet);
+    let after_two = run.usage.snapshot(haiku()).spent_micro_usd;
+    assert_eq!(after_two - after_one, after_one - already);
+    assert_eq!(transport.sent().len(), 2);
+    assert_eq!(run.usage.snapshot(haiku()).requests, 2);
 }
 
 #[test]
@@ -645,7 +647,7 @@ fn the_review_names_the_provider_key_billing_caps_and_both_destinations() {
     for part in [
         "Anthropic API (US), with your own Anthropic API key",
         "billed to your Anthropic account per token",
-        "No fixed per-session request limit; up to an estimated $0.50 per session",
+        "No fixed per-session request or spend cap; spend so far is shown as an estimate, not your bill",
         "Model claude-haiku-5-5",
         "never sends Anthropic audio",
         "no other service is used",
@@ -732,7 +734,7 @@ struct Session {
 }
 
 fn session(transport: Scripted) -> Session {
-    session_with_cap(transport, SPEND_CAP_MICRO_USD)
+    session_with_spent(transport, 0)
 }
 
 #[test]
@@ -759,16 +761,16 @@ fn a_key_removed_mid_session_stops_cues_as_unavailable_not_rejected() {
     assert!(s.transport.sent().is_empty());
 }
 
-fn session_with_cap(transport: Scripted, cap: u64) -> Session {
+fn session_with_spent(transport: Scripted, already_spent: u64) -> Session {
     let usage = Arc::new(Usage::default());
+    usage.charge(already_spent);
     let adapter = AnthropicApi::new(
         haiku(),
         transport.clone(),
         Box::new(|| Ok(Secret::for_test(KEY))),
         Box::new(|| {}),
         usage,
-    )
-    .with_spend_cap(cap);
+    );
     let mut engine = registered(adapter, haiku(), None);
     engine.start().unwrap();
     Session {
@@ -902,7 +904,7 @@ fn a_refusal_skips_one_request_and_the_session_continues() {
 }
 
 #[test]
-fn a_refused_key_and_the_caps_stop_cues_with_their_own_reasons() {
+fn a_refused_key_provider_limits_and_the_lab_call_limit_stop_cues_with_their_own_reasons() {
     let mut s = session(Scripted::default().answer(Ok((401, String::new()))));
     s.approve();
     s.say("The fictional rota has two gaps.");
@@ -930,12 +932,18 @@ fn a_refused_key_and_the_caps_stop_cues_with_their_own_reasons() {
         assert_eq!(s.issue(), issue);
     }
 
-    let mut s = session_with_cap(Scripted::default(), 1);
+    // A provider rate limit still stops cues in a session whose estimate is
+    // past $0.50; the estimate itself never does.
+    let mut s = session_with_spent(
+        Scripted::default().answer(Ok((429, String::new()))),
+        600_000,
+    );
     s.approve();
     s.say("The fictional rota has two gaps.");
     s.settle();
-    assert_eq!(s.issue(), "spendLimit");
-    assert!(s.transport.sent().is_empty());
+    assert!(!s.engine.has_processing_permission());
+    assert_eq!(s.issue(), "keyRateLimited");
+    assert_eq!(s.transport.sent().len(), 1);
 
     let mut s = session(Scripted::default());
     s.approve();
@@ -946,12 +954,65 @@ fn a_refused_key_and_the_caps_stop_cues_with_their_own_reasons() {
 }
 
 #[test]
+fn a_session_past_fifty_cents_keeps_sending_under_pacing() {
+    let reply = sse(
+        MODEL,
+        &decision("quiet", None, &["transcript:line-1"]),
+        "end_turn",
+    );
+    let transport = Scripted::default()
+        .answer(Ok((200, reply.clone())))
+        .answer(Ok((200, reply.clone())))
+        .answer(Ok((200, reply)));
+    let mut s = session_with_spent(transport, 600_000);
+    s.approve();
+    s.say("The fictional rota has two gaps.");
+    s.settle();
+    assert_eq!(s.transport.sent().len(), 1);
+    assert_eq!(s.issue(), Value::Null);
+
+    // A new line inside the two-second gap waits; nothing is refused.
+    s.line += 1;
+    let at_ms = s.engine.state.elapsed_ms;
+    s.engine
+        .ingest(
+            s.engine.session(),
+            Segment {
+                end_ms: None,
+                id: format!("line-{}", s.line),
+                at_ms,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "The fictional rota still has two gaps.".into(),
+            },
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    s.engine.advance(1);
+    assert_eq!(s.transport.sent().len(), 1);
+    assert_ne!(
+        s.engine.evaluation_status(),
+        Some(EvaluationStatus::Pending)
+    );
+    // Once the gap has passed, it is sent like any other line.
+    s.engine.advance(MIN_GAP_MS);
+    s.settle();
+    assert_eq!(s.transport.sent().len(), 2);
+
+    s.say("Who will cover the fictional Tuesday shift?");
+    s.settle();
+    assert_eq!(s.transport.sent().len(), 3);
+    assert_eq!(s.issue(), Value::Null);
+    assert!(s.engine.has_processing_permission());
+}
+
+#[test]
 fn usage_is_reported_only_for_a_registered_session() {
     // The test build registers nothing globally until a session asks.
     let snapshot = Usage::default().snapshot(haiku());
     assert_eq!(
         serde_json::to_value(snapshot).unwrap(),
-        json!({"model":"claude-haiku-5-5","requests":0,"requestCap":null,"spentMicroUsd":0,"spendCapMicroUsd":500_000})
+        json!({"model":"claude-haiku-5-5","requests":0,"requestCap":null,"spentMicroUsd":0})
     );
 }
 

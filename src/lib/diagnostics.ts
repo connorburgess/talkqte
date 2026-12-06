@@ -118,11 +118,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
   };
   const spend = !usage
     ? '-'
-    : usage.spentMicroUsd !== null &&
-        usage.spentMicroUsd !== undefined &&
-        usage.spendCapMicroUsd !== null &&
-        usage.spendCapMicroUsd !== undefined
-      ? `${(usage.spentMicroUsd / 1e6).toFixed(3)} of ${(usage.spendCapMicroUsd / 1e6).toFixed(2)}`
+    : usage.spentMicroUsd !== null && usage.spentMicroUsd !== undefined
+      ? (usage.spentMicroUsd / 1e6).toFixed(3)
       : 'unavailable (custom model)';
   const [backend, fallbackStage] = currentMicrophoneBackend(input);
   const lines: [string, string][] = [

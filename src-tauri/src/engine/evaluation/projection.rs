@@ -63,6 +63,8 @@ pub enum Issue {
     KeyUnavailable,
     KeyRateLimited,
     Billing,
+    /// No longer produced: the fixed session spend cap was removed. Kept so
+    /// cue outcome history saved before then still loads.
     SpendLimit,
     RequestLimit,
 }
@@ -457,9 +459,6 @@ impl Engine {
                 Some(Issue::KeyRateLimited)
             }
             Some(EvaluationStatus::Unavailable(EvaluationIssue::Billing)) => Some(Issue::Billing),
-            Some(EvaluationStatus::Unavailable(EvaluationIssue::SpendLimit)) => {
-                Some(Issue::SpendLimit)
-            }
             Some(EvaluationStatus::Unavailable(EvaluationIssue::RequestLimit)) => {
                 Some(Issue::RequestLimit)
             }
@@ -579,6 +578,15 @@ mod tests {
         sync::atomic::{AtomicUsize, Ordering},
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn a_saved_spend_limit_issue_still_loads() {
+        // The fixed session spend cap is gone, but cue outcome history saved
+        // while it existed may name it.
+        let issue: Issue = serde_json::from_str("\"spendLimit\"").unwrap();
+        assert_eq!(issue, Issue::SpendLimit);
+        assert_eq!(serde_json::to_string(&issue).unwrap(), "\"spendLimit\"");
+    }
 
     struct Fictional(Arc<AtomicUsize>, bool);
     impl Evaluator for Fictional {

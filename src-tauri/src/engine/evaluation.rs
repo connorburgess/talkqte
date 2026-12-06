@@ -93,8 +93,6 @@ pub enum EvaluationIssue {
     KeyRateLimited,
     /// The person's Anthropic account has no credit for more requests.
     Billing,
-    /// The session's estimated spend cap was reached.
-    SpendLimit,
     /// The session's request cap was reached, with the person's own key.
     RequestLimit,
 }
@@ -468,7 +466,6 @@ impl Engine {
             Failure::SignIn if self.is_own_key() => EvaluationIssue::KeyRejected,
             Failure::SignIn => EvaluationIssue::SignIn,
             Failure::Credentials if self.is_own_key() => EvaluationIssue::KeyUnavailable,
-            Failure::SpendLimit => EvaluationIssue::SpendLimit,
             Failure::Credentials => EvaluationIssue::Credentials,
             Failure::UsageLimit if self.is_own_key() => EvaluationIssue::KeyRateLimited,
             Failure::Billing if self.is_own_key() => EvaluationIssue::Billing,

@@ -11,7 +11,7 @@
 - `test_provider_key({ provider })` — makes one read-only request with the stored key; passing checks set `verified: true` (`Saved · checked`), refusals set `state: 'rejected'`.
 - `remove_provider_key({ provider })` — deletes the stored key from the Keychain.
 - Event `provider-keys:changed` — keeps **Settings → Your API keys** and onboarding step 2 in sync after any change.
-- `cue_usage()` — reads `{ model, requests, requestCap, spentMicroUsd, spendCapMicroUsd }` (or `null` before a session uses Anthropic) for the Settings usage status line.
+- `cue_usage()` — reads `{ provider, model, requests, requestCap, spentMicroUsd, customModel }` (no fixed spend cap) (or `null` before a session uses Anthropic) for the Settings usage status line.
 
 If the desktop key commands are unavailable (rejecting as unknown or returning an invalid payload), onboarding never opens automatically, **Settings → Your API keys** shows `"Your keys could not be read. Try again later."`, and `"Set up TalkQTE again"` is hidden. In browser preview (`!bridge.desktop`), `src/lib/providerKeys.ts` runs its in-memory fake and onboarding does not auto-open.
 

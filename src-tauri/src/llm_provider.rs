@@ -17,8 +17,6 @@ use std::{
     time::Duration,
 };
 
-/// Most estimated spend one session may reach for built-in models ($0.50).
-pub const SPEND_CAP_MICRO_USD: u64 = 500_000;
 /// Each cue request's deadline.
 pub const DEADLINE: Duration = Duration::from_secs(8);
 /// Shortest gap between two cue requests on the session clock.
@@ -910,7 +908,6 @@ impl CueUsageTracker {
             request_cap: None,
             spent_micro_usd: (!self.custom_model)
                 .then(|| self.spent_micro_usd.load(Ordering::Acquire)),
-            spend_cap_micro_usd: (!self.custom_model).then_some(SPEND_CAP_MICRO_USD),
             custom_model: self.custom_model,
         }
     }
@@ -934,7 +931,6 @@ pub struct CueUsageSnapshot {
     pub requests: u64,
     pub request_cap: Option<u64>,
     pub spent_micro_usd: Option<u64>,
-    pub spend_cap_micro_usd: Option<u64>,
     pub custom_model: bool,
 }
 
@@ -987,12 +983,8 @@ pub fn cue_data_policy_for(
 ) -> String {
     let cap_text = if custom_model {
         "No fixed per-session request or spend cap; estimated spend unavailable for custom model, and there is no daily cap."
-            .to_string()
     } else {
-        format!(
-            "No fixed per-session request limit; up to an estimated ${:.2} per session (an estimate, not your bill; there is no daily cap).",
-            SPEND_CAP_MICRO_USD as f64 / 1_000_000.0
-        )
+        "No fixed per-session request or spend cap; spend so far is shown as an estimate, not your bill, and there is no daily cap."
     };
     format!(
         "Sends to {}: up to six recent transcript lines and any lines the cue on screen cites, the cue on screen, up to four earlier cues with how each ended, and your session name if you set one. It sends after new lines, at most once every two seconds and one request at a time, until you turn this off, stop the session, or a failure stops it, so nearly every transcript line is sent, a few at a time. {} Pause and Off stop these requests but not the audio to {audio_provider}; only ending the session ends both. Model {}. Imported notes are off by default. Explicit review may add exact selected copies; removing the last approved note returns to new speech only. It never sends {} audio, the full transcript, manual notes or focus lines. {} handles what is sent under your API account's terms ({}); lines already sent cannot be recalled. If it fails, no other service is used.",
@@ -1005,7 +997,7 @@ pub fn cue_data_policy_for(
     )
 }
 
-/// Registers any provider evaluator into an `Engine` under the shared spacing, spend cap, and settlement rules.
+/// Registers any provider evaluator into an `Engine` under the shared spacing and settlement rules.
 pub fn register_cue_engine<E: Evaluator>(
     adapter: E,
     provider: CueProvider,
@@ -1063,23 +1055,13 @@ pub fn register_cue_engine<E: Evaluator>(
         .with_short_trigger_skip(true)
 }
 
-/// Evaluates whether `body_bytes` would exceed the session spend cap for a built-in model.
-pub fn check_cue_spend_cap(
-    usage: &CueUsageTracker,
-    price: Option<[f64; 4]>,
-    prompt_bytes: usize,
-    max_output_tokens: u64,
-    spend_cap: u64,
-) -> Result<u64, Failure> {
-    let Some(price) = price else {
-        return Ok(0);
-    };
-    let worst = worst_case_micro_usd(price, prompt_bytes, max_output_tokens);
-    if usage.spent_micro_usd.load(Ordering::Acquire) + worst > spend_cap {
-        Err(Failure::SpendLimit)
-    } else {
-        Ok(worst)
-    }
+/// The worst-case estimated cost of one request for a built-in model, charged
+/// when a reply does not report its usage. Custom models are never charged.
+/// There is no fixed per-session spend cap.
+pub fn cue_worst_case(price: Option<[f64; 4]>, prompt_bytes: usize, max_output_tokens: u64) -> u64 {
+    price.map_or(0, |price| {
+        worst_case_micro_usd(price, prompt_bytes, max_output_tokens)
+    })
 }
 
 /// Helper used by HTTP transports for mapping `NoReply` and returning an error.
@@ -1304,7 +1286,6 @@ mod tests {
         assert_eq!(snap.requests, 1);
         assert_eq!(snap.request_cap, None);
         assert_eq!(snap.spent_micro_usd, None);
-        assert_eq!(snap.spend_cap_micro_usd, None);
         assert!(snap.custom_model);
 
         let policy = cue_data_policy(CueProvider::OpenAi, &custom.id, true);
@@ -1316,10 +1297,19 @@ mod tests {
         let curated_tracker = CueUsageTracker::new(CueProvider::OpenAi, &curated.id, false);
         let curated_snap = curated_tracker.snapshot();
         assert_eq!(curated_snap.request_cap, None);
-        assert_eq!(curated_snap.spend_cap_micro_usd, Some(SPEND_CAP_MICRO_USD));
+        // Past $0.50 the estimate keeps counting; nothing caps it.
+        curated_tracker.charge(600_000);
+        curated_tracker.charge(1_000);
+        assert_eq!(curated_tracker.snapshot().spent_micro_usd, Some(601_000));
+        assert_eq!(
+            cue_worst_case(curated.price, 1_000, 256),
+            worst_case_micro_usd(curated.price.unwrap(), 1_000, 256)
+        );
+        assert_eq!(cue_worst_case(None, 1_000, 256), 0);
         let curated_policy = cue_data_policy(CueProvider::OpenAi, &curated.id, false);
-        assert!(curated_policy.contains("No fixed per-session request limit"));
-        assert!(curated_policy.contains("$0.50 per session"));
+        assert!(curated_policy.contains("No fixed per-session request or spend cap"));
+        assert!(curated_policy.contains("spend so far is shown as an estimate"));
+        assert!(!curated_policy.contains("$0.50"));
         assert!(!curated_policy.contains("400 requests"));
     }
 
