@@ -91,6 +91,7 @@ mod dev_user_name;
 pub mod dictation;
 pub mod direct_calendar;
 mod direct_calendar_commands;
+pub mod echo_cancel;
 pub mod engine;
 mod export_file;
 pub mod fireflies;
@@ -2851,6 +2852,9 @@ async fn start_live_session_with(
             let reconnect_app = handle.clone();
             let forming_app = handle.clone();
             let sink_app = handle.clone();
+            // Read before the session lock: kept with the meeting so an echo
+            // analysis can tell whether voice processing ran.
+            let backend = stopper.capture_backend(generation);
             let sink = move |session, segment| {
                 let state = sink_app.state::<AppState>();
                 let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
@@ -2903,6 +2907,13 @@ async fn start_live_session_with(
                             },
                             sink,
                         )
+                        // Before the recording: both get the microphone
+                        // with the call's echo removed.
+                        .with_echo_cancelling(if cfg!(target_os = "macos") {
+                            echo_cancel::link::reference_for(session)
+                        } else {
+                            None
+                        })
                         .with_recording(
                             audio_recording::tee_for(session),
                             audio_recording::Track::Microphone,
@@ -2946,6 +2957,7 @@ async fn start_live_session_with(
                         })
                         .with_reopener(reopener),
                     ));
+                    runtime.engine.microphone_opened(session, backend);
                     true
                 });
             if !kept {
@@ -3075,6 +3087,7 @@ fn start_system_audio_tap(
         audio_recording::tee_for(session),
         audio_recording::Track::Call,
     )
+    .with_echo_reference(echo_cancel::link::reference_for(session))
     .stop_sending_when(move || {
         keep_app.state::<AppState>().0.lock().map_or(
             Some(transcription::cloud::SttFailure::Withdrawn),

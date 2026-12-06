@@ -53,6 +53,7 @@ fn content() -> Content {
         meeting_notes_original_retained: false,
         meeting_notes_generation: None,
         ended_automatically: None,
+        microphone: None,
         gaps: vec![],
         live_list: None,
     }

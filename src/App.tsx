@@ -4233,6 +4233,11 @@ function Notebook() {
                         setTab('transcript');
                         setPanelFocus({ panel: 'transcript', seq: Date.now() });
                       }}
+                      onWriteNotes={
+                        state.status === 'ended'
+                          ? () => setNotesPlanTrigger((count) => count + 1)
+                          : undefined
+                      }
                     />
                   </div>
                 ) : tab === 'notes' ? (

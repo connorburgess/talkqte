@@ -84,6 +84,16 @@ pub struct Segment {
 /// the cue engine sees it, so a copy of the call's sound is recognized first.
 /// Measured on owner calls, copies are marked within this of arriving.
 pub const ECHO_HOLD_MS: u64 = 6_000;
+/// Past [`ECHO_HOLD_MS`], a microphone line stays held while the call's turn
+/// in progress overlaps it, since the call's line holding the same words
+/// arrives only when that turn finishes: a long turn can finish well after
+/// the copy. Never longer than this after the line arrived, so a stream that
+/// stops mid-turn cannot hold the person's words for good.
+pub const ECHO_HOLD_MAX_MS: u64 = 15_000;
+/// A call turn in progress that began up to this long after a microphone
+/// line's audio ended still overlaps it: the copy through the speakers lags
+/// the original only slightly, and the two streams time lines separately.
+const ECHO_HOLD_OVERLAP_SLACK_MS: u64 = 1_000;
 
 /// Default display label for a 0-based diarized remote speaker ID (`0` -> `"Speaker 1"`).
 pub fn default_speaker_label(speaker_id: u32) -> String {
@@ -951,12 +961,16 @@ pub struct Engine {
     lines_heard: u64,
     /// Why the session ended by itself, for the saved meeting.
     ended_automatically: Option<String>,
+    /// Which microphone backend delivered this session's input, for the
+    /// saved meeting: whether voice processing ran. Never audio or a device.
+    microphone_backend: Option<crate::microphone::MicrophoneBackend>,
     /// Microphone lines in a session with both sources that the cue engine
     /// does not see yet: the line's id and when it may. The echo guard often
     /// recognizes a copy of the call's sound only when the application's
     /// line holding the same words arrives, a few seconds later; until then
     /// the line is shown but neither starts a cue request nor goes in one.
-    unconfirmed: std::collections::VecDeque<(String, u64)>,
+    /// Also kept: when it arrived, which bounds the hold.
+    unconfirmed: std::collections::VecDeque<(String, u64, u64)>,
     /// Native-owned companion transcript peek state, with the same lifetime
     /// rules as the notes peek. The two never stay open together.
     transcript_peek_open: bool,
@@ -1078,6 +1092,7 @@ impl Engine {
             dismissed_sources: vec![],
             lines_heard: 0,
             ended_automatically: None,
+            microphone_backend: None,
             unconfirmed: std::collections::VecDeque::new(),
             resumed: None,
             #[cfg(test)]
@@ -1552,6 +1567,7 @@ impl Engine {
         self.dismissed_sources.clear();
         self.lines_heard = 0;
         self.ended_automatically = None;
+        self.microphone_backend = None;
         self.state.recording = None;
         self.resumed = None;
         self.state.elapsed_ms = 0;
@@ -1746,6 +1762,19 @@ impl Engine {
     /// Transcript lines this session has heard from any source.
     pub fn lines_heard(&self) -> u64 {
         self.lines_heard
+    }
+
+    /// Records, for the saved meeting, which microphone backend this
+    /// session's capture opened with. A later capture of the same session
+    /// replaces it.
+    pub fn microphone_opened(
+        &mut self,
+        session: u64,
+        backend: Option<crate::microphone::MicrophoneBackend>,
+    ) {
+        if session == self.generation && backend.is_some() {
+            self.microphone_backend = backend;
+        }
     }
 
     /// Records, for the saved meeting, that the session ended by itself.
@@ -2146,7 +2175,7 @@ impl Engine {
             // had its chance, so a copy of the call never asks for a cue.
             self.record_line(&segment);
             self.unconfirmed
-                .push_back((segment.id, now.saturating_add(ECHO_HOLD_MS)));
+                .push_back((segment.id, now.saturating_add(ECHO_HOLD_MS), now));
         } else {
             self.consume(segment, now);
         }
@@ -2156,30 +2185,50 @@ impl Engine {
 
     /// Whether the cue engine may not see this line yet.
     pub(super) fn is_unconfirmed(&self, id: &str) -> bool {
-        self.unconfirmed.iter().any(|(held, _)| held == id)
+        self.unconfirmed.iter().any(|(held, _, _)| held == id)
+    }
+
+    /// Whether the call's turn in progress overlaps this microphone line in
+    /// time, so the call's line that may hold the same words is still to
+    /// come. A turn not updated for [`FORMING_STALE_MS`] has stopped.
+    fn call_turn_overlaps(&self, line: &Segment, now: u64) -> bool {
+        let Some(call) = self.forming[LineOrigin::Application as usize].as_ref() else {
+            return false;
+        };
+        if now.saturating_sub(call.updated_ms) > FORMING_STALE_MS {
+            return false;
+        }
+        let line_end = line
+            .end_ms
+            .unwrap_or_else(|| line.at_ms.saturating_add(sources::POOL_AFTER_MS));
+        call.at_ms <= line_end.saturating_add(ECHO_HOLD_OVERLAP_SLACK_MS)
     }
 
     /// Lets the cue engine see microphone lines whose hold has passed and
-    /// that were not marked as an echo meanwhile.
+    /// that were not marked as an echo meanwhile. A line the call's turn in
+    /// progress overlaps waits for that turn's line, up to
+    /// [`ECHO_HOLD_MAX_MS`] after it arrived; that line rechecks it.
     fn release_unconfirmed(&mut self, now: u64) {
-        while self
-            .unconfirmed
-            .front()
-            .is_some_and(|(_, release_at)| *release_at <= now)
-        {
-            let Some((id, _)) = self.unconfirmed.pop_front() else {
+        while let Some((id, release_at, arrived)) = self.unconfirmed.front() {
+            if *release_at > now {
                 break;
-            };
+            }
             let Some(line) = self
                 .state
                 .transcript
                 .iter()
-                .find(|line| line.id == id)
+                .find(|line| &line.id == id)
                 .cloned()
             else {
                 // Marked as an echo, or out of the transcript's bound.
+                self.unconfirmed.pop_front();
                 continue;
             };
+            if now < arrived.saturating_add(ECHO_HOLD_MAX_MS) && self.call_turn_overlaps(&line, now)
+            {
+                break;
+            }
+            self.unconfirmed.pop_front();
             self.speech_changed();
             self.react(line, now);
             self.changed();
@@ -5375,6 +5424,148 @@ mod tests {
         assert_eq!(kept.transcript[649].text, "Fictional line 649.");
         let plan = e.meeting_notes_plan(false).unwrap();
         assert_eq!(plan.transcript_lines, 650);
+    }
+
+    /// A session with both sources at `start_ms`, for the echo hold tests.
+    fn held_session(start_ms: u64) -> (Engine, u64) {
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        let session = e.session();
+        e.advance(start_ms);
+        (e, session)
+    }
+
+    fn mic_line(id: &str, at_ms: u64, end_ms: u64, text: &str) -> Segment {
+        Segment {
+            end_ms: Some(end_ms),
+            ..live(id, at_ms, text)
+        }
+    }
+
+    /// Advances to `until_ms` a second at a time, the call's turn begun at
+    /// `turn_at_ms` still forming throughout.
+    fn call_still_speaking(
+        e: &mut Engine,
+        session: u64,
+        turn_at_ms: u64,
+        until_ms: u64,
+        text: &str,
+    ) {
+        while e.state.elapsed_ms < until_ms {
+            e.forming_from(
+                session,
+                LineOrigin::Application,
+                Some((turn_at_ms, text.into(), None)),
+            );
+            let step = (until_ms - e.state.elapsed_ms).min(1_000);
+            e.advance(step);
+        }
+    }
+
+    #[test]
+    fn a_copy_stays_held_until_the_long_call_turn_it_copies_finalises() {
+        let turn = "The fictional ferry timetable changes next week so the morning crossing \
+                    leaves at seven and the evening one at nine";
+        let (mut e, session) = held_session(100_000);
+        // The call's long turn began at 95 s. The microphone's copy of it
+        // finalises first, at 100 s.
+        e.forming_from(
+            session,
+            LineOrigin::Application,
+            Some((95_000, "The fictional ferry timetable".into(), None)),
+        );
+        e.ingest_from(
+            session,
+            LineOrigin::Microphone,
+            mic_line("m1", 95_200, 99_500, turn),
+        )
+        .unwrap();
+        // The call's turn is still forming 9 s later, past the 6 s hold: the
+        // copy is still held from cues and the live list.
+        call_still_speaking(&mut e, session, 95_000, 109_000, turn);
+        assert!(e.is_unconfirmed("m1"), "held while the call's turn forms");
+        // The turn finalises: the copy is marked and never released.
+        e.ingest_from(session, LineOrigin::Application, live("a1", 95_000, turn))
+            .unwrap();
+        e.advance(1_000);
+        assert!(!e.is_unconfirmed("m1"));
+        assert!(e.state.transcript.iter().all(|line| line.id != "m1"));
+        let echoes = &e.state.sources.as_ref().unwrap().echoes;
+        assert_eq!(echoes.len(), 1);
+        assert_eq!(echoes[0].line.id, "m1");
+    }
+
+    #[test]
+    fn the_persons_own_line_is_released_after_the_usual_hold_when_no_call_turn_overlaps_it() {
+        let (mut e, session) = held_session(100_000);
+        e.ingest_from(
+            session,
+            LineOrigin::Microphone,
+            mic_line(
+                "m1",
+                97_000,
+                99_000,
+                "I can bring the fictional ladders on Friday.",
+            ),
+        )
+        .unwrap();
+        e.advance(ECHO_HOLD_MS - 100);
+        assert!(e.is_unconfirmed("m1"));
+        e.advance(100);
+        assert!(!e.is_unconfirmed("m1"), "released at the usual hold");
+
+        // A reply from the call that begins after the person stopped
+        // speaking does not hold their line either.
+        let (mut e, session) = held_session(100_000);
+        e.ingest_from(
+            session,
+            LineOrigin::Microphone,
+            mic_line(
+                "m2",
+                97_000,
+                99_000,
+                "I can bring the fictional ladders on Friday.",
+            ),
+        )
+        .unwrap();
+        call_still_speaking(
+            &mut e,
+            session,
+            102_500,
+            100_000 + ECHO_HOLD_MS,
+            "Friday works for the fictional ladders",
+        );
+        assert!(!e.is_unconfirmed("m2"), "released at the usual hold");
+    }
+
+    #[test]
+    fn an_overlapping_call_turn_holds_the_persons_line_at_most_fifteen_seconds() {
+        let (mut e, session) = held_session(100_000);
+        // The person speaks over a call turn that never finalises in time.
+        e.forming_from(
+            session,
+            LineOrigin::Application,
+            Some((96_000, "The fictional depot".into(), None)),
+        );
+        e.ingest_from(
+            session,
+            LineOrigin::Microphone,
+            mic_line("m1", 97_000, 99_000, "Sorry, which fictional depot?"),
+        )
+        .unwrap();
+        let talk = "The fictional depot on the north road";
+        call_still_speaking(
+            &mut e,
+            session,
+            96_000,
+            100_000 + ECHO_HOLD_MAX_MS - 100,
+            talk,
+        );
+        assert!(e.is_unconfirmed("m1"));
+        call_still_speaking(&mut e, session, 96_000, 100_000 + ECHO_HOLD_MAX_MS, talk);
+        assert!(!e.is_unconfirmed("m1"), "released at the bound");
+        assert!(e.state.transcript.iter().any(|line| line.id == "m1"));
     }
 
     #[test]

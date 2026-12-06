@@ -1,0 +1,463 @@
+//! Synthetic and fictional signals only: a speech-like far end played into a
+//! fictional room at a fixed delay, a near-end talker, and microphone noise.
+
+use super::{
+    link::{Microphone, Ready, Reference, Writer, HOLD},
+    Canceller, State, RATE,
+};
+use std::time::{Duration, Instant};
+
+struct Noise(u64);
+
+impl Noise {
+    fn next(&mut self) -> f32 {
+        // xorshift64*, mapped to [-1, 1).
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        let value = self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40;
+        value as f32 / (1u64 << 23) as f32 - 1.0
+    }
+
+    fn range(&mut self, low: f32, high: f32) -> f32 {
+        low + (self.next() + 1.0) * 0.5 * (high - low)
+    }
+}
+
+/// Speech-like audio: band-limited noise with a voiced buzz, shaped into
+/// syllables of 120 to 380 ms with short gaps, inside `spans` (seconds).
+fn talker(seed: u64, seconds: usize, spans: &[(f32, f32)], level: f32) -> Vec<f32> {
+    let mut noise = Noise(seed);
+    let n = seconds * RATE;
+    let mut out = vec![0.0f32; n];
+    let (mut low, mut high, mut phase) = (0.0f32, 0.0f32, 0.0f32);
+    let mut i = 0;
+    while i < n {
+        let syllable = (noise.range(0.12, 0.38) * RATE as f32) as usize;
+        let gap = (noise.range(0.03, 0.2) * RATE as f32) as usize;
+        let pitch = noise.range(90.0, 220.0);
+        let loudness = noise.range(0.5, 1.0);
+        for j in 0..syllable.min(n - i) {
+            let t = (i + j) as f32 / RATE as f32;
+            let inside = spans.iter().any(|(a, b)| t >= *a && t < *b);
+            let envelope = (std::f32::consts::PI * j as f32 / syllable as f32).sin();
+            phase += pitch / RATE as f32;
+            if phase >= 1.0 {
+                phase -= 1.0;
+            }
+            let buzz = (2.0 * std::f32::consts::PI * phase).sin()
+                + 0.5 * (4.0 * std::f32::consts::PI * phase).sin();
+            let raw = noise.next() + buzz;
+            low += 0.35 * (raw - low);
+            high = 0.95 * (high + low) - 0.95 * high;
+            let band = low - 0.6 * high;
+            if inside {
+                out[i + j] = level * loudness * envelope * band;
+            }
+        }
+        i += syllable + gap;
+    }
+    out
+}
+
+/// A fictional room: a direct path and a decaying tail of 60 ms, scaled to
+/// `gain_db` overall, after `delay` samples.
+fn room(seed: u64, delay: usize, gain_db: f32) -> Vec<f32> {
+    let mut noise = Noise(seed);
+    let tail = 60 * RATE / 1_000;
+    let mut response = vec![0.0f32; delay + tail];
+    response[delay] = 1.0;
+    for k in 1..tail {
+        response[delay + k] = 0.5 * noise.next() * (-(k as f32) / (0.012 * RATE as f32)).exp();
+    }
+    let norm = response.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let gain = 10f32.powf(gain_db / 20.0) / norm;
+    response.iter().map(|x| x * gain).collect()
+}
+
+fn convolve(signal: &[f32], response: &[f32]) -> Vec<f32> {
+    let first = response.iter().position(|x| *x != 0.0).unwrap_or(0);
+    let mut out = vec![0.0f32; signal.len()];
+    for (k, &h) in response.iter().enumerate().skip(first) {
+        if h == 0.0 {
+            continue;
+        }
+        for (n, slot) in out.iter_mut().enumerate().skip(k) {
+            *slot += h * signal[n - k];
+        }
+    }
+    out
+}
+
+struct Scene {
+    far: Vec<f32>,
+    near: Vec<f32>,
+    echo: Vec<f32>,
+    mic: Vec<f32>,
+}
+
+fn scene(
+    seconds: usize,
+    delay_ms: usize,
+    gain_db: f32,
+    far: &[(f32, f32)],
+    near: &[(f32, f32)],
+) -> Scene {
+    let far = talker(11, seconds, far, 0.25);
+    let near = talker(29, seconds, near, 0.12);
+    let echo = convolve(&far, &room(5, delay_ms * RATE / 1_000, gain_db));
+    let mut hiss = Noise(97);
+    let mic = (0..far.len())
+        .map(|i| echo[i] + near[i] + 0.0005 * hiss.next())
+        .collect();
+    Scene {
+        far,
+        near,
+        echo,
+        mic,
+    }
+}
+
+/// Runs the canceller in 100 ms chunks, as the feeds deliver them.
+fn run(canceller: &mut Canceller, mic: &[f32], far: &[f32]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(mic.len());
+    for (m, f) in mic.chunks(RATE / 10).zip(far.chunks(RATE / 10)) {
+        canceller.process(m, f, &mut out);
+    }
+    canceller.flush(&mut out);
+    assert_eq!(out.len(), mic.len());
+    out
+}
+
+fn power(samples: &[f32]) -> f32 {
+    samples.iter().map(|x| x * x).sum::<f32>() / samples.len().max(1) as f32 + 1e-12
+}
+
+fn db(ratio: f32) -> f32 {
+    10.0 * ratio.log10()
+}
+
+fn second(samples: &[f32], s: usize) -> &[f32] {
+    &samples[s * RATE..(s + 1) * RATE]
+}
+
+/// Median ERLE over seconds from `from` on where the far end plays and the
+/// near end is silent.
+fn erle(scene: &Scene, out: &[f32], from: usize) -> f32 {
+    let mut values: Vec<f32> = (from..scene.mic.len() / RATE)
+        .filter(|&s| power(second(&scene.near, s)) < 1e-9 && power(second(&scene.echo, s)) > 1e-6)
+        .map(|s| db(power(second(&scene.mic, s)) / power(second(out, s))))
+        .collect();
+    assert!(values.len() >= 5, "echo-only seconds: {}", values.len());
+    values.sort_by(f32::total_cmp);
+    values[values.len() / 2]
+}
+
+/// Near-end level change and the change in near-end-to-rest ratio over the
+/// samples where the near end talks between `from` and `to` seconds.
+fn near_end(scene: &Scene, out: &[f32], from: usize, to: usize) -> (f32, f32) {
+    let range = from * RATE..to * RATE;
+    let near = &scene.near[range.clone()];
+    let mic = &scene.mic[range.clone()];
+    let out = &out[range];
+    let along = near.iter().zip(out).map(|(n, o)| n * o).sum::<f32>();
+    let level = 20.0 * (along / near.iter().map(|n| n * n).sum::<f32>()).log10();
+    let rest_in: Vec<f32> = mic.iter().zip(near).map(|(m, n)| m - n).collect();
+    let rest_out: Vec<f32> = out.iter().zip(near).map(|(o, n)| o - n).collect();
+    let before = db(power(near) / power(&rest_in));
+    let after = db(power(near) / power(&rest_out));
+    (level, after - before)
+}
+
+const FAR: &[(f32, f32)] = &[(0.0, 55.0)];
+const NEAR: &[(f32, f32)] = &[(30.0, 35.0), (45.0, 50.0), (56.0, 60.0)];
+
+fn check(delay_ms: usize, gain_db: f32) {
+    let scene = scene(60, delay_ms, gain_db, FAR, NEAR);
+    let mut canceller = Canceller::new();
+    let out = run(&mut canceller, &scene.mic, &scene.far);
+    let lag = match canceller.state() {
+        State::Cancelling { .. } => canceller.lag,
+        State::Estimating => panic!("no delay found for {delay_ms} ms"),
+    };
+    assert!(
+        lag.abs_diff(delay_ms * RATE / 1_000) <= 16,
+        "lag {lag} for {delay_ms} ms"
+    );
+    let erle = erle(&scene, &out, 15);
+    let (level_a, gain_a) = near_end(&scene, &out, 30, 35);
+    let (level_b, gain_b) = near_end(&scene, &out, 45, 50);
+    eprintln!(
+        "{delay_ms} ms, {gain_db} dB: ERLE {erle:.1} dB; double talk near level {level_a:.2}/{level_b:.2} dB, near-to-rest {gain_a:+.1}/{gain_b:+.1} dB; {:?}",
+        canceller.stats()
+    );
+    assert!(erle >= 10.0, "ERLE {erle:.1} dB");
+    for (level, gain) in [(level_a, gain_a), (level_b, gain_b)] {
+        assert!(level.abs() <= 0.5, "near-end level changed {level:.2} dB");
+        assert!(gain >= -0.5, "near-end ratio fell {gain:.2} dB");
+    }
+    // Near end alone after the call stops: exactly as captured.
+    let alone = 57 * RATE..60 * RATE;
+    assert_eq!(&out[alone.clone()], &scene.mic[alone]);
+}
+
+#[test]
+fn cancels_a_short_delay_echo_without_touching_the_near_end() {
+    check(25, -12.0);
+}
+
+#[test]
+fn cancels_a_long_delay_quiet_echo_without_touching_the_near_end() {
+    check(382, -19.0);
+}
+
+#[test]
+fn passes_through_when_the_call_is_silent() {
+    let scene = scene(20, 25, -12.0, &[], &[(0.0, 20.0)]);
+    let mut canceller = Canceller::new();
+    let out = run(&mut canceller, &scene.mic, &scene.far);
+    assert_eq!(out, scene.mic);
+    assert_eq!(canceller.state(), State::Estimating);
+}
+
+#[test]
+fn passes_through_on_headphones() {
+    // The call plays but never reaches the microphone.
+    let mut scene = scene(30, 25, -12.0, &[(0.0, 30.0)], &[(5.0, 9.0), (20.0, 26.0)]);
+    scene.mic = scene
+        .mic
+        .iter()
+        .zip(&scene.echo)
+        .map(|(m, e)| m - e)
+        .collect();
+    let mut canceller = Canceller::new();
+    let out = run(&mut canceller, &scene.mic, &scene.far);
+    assert_eq!(out, scene.mic);
+    assert_eq!(canceller.state(), State::Estimating);
+    assert!(canceller.stats().no_echo >= 1);
+}
+
+#[test]
+fn never_makes_the_microphone_louder_after_the_echo_path_goes() {
+    // Speakers for 25 s, then headphones: the learned filter no longer
+    // matches anything and must not add the call back in.
+    let scene = scene(45, 25, -12.0, &[(0.0, 45.0)], &[(32.0, 38.0)]);
+    let cut = 25 * RATE;
+    let mic: Vec<f32> = scene
+        .mic
+        .iter()
+        .zip(&scene.echo)
+        .enumerate()
+        .map(|(i, (m, e))| if i >= cut { m - e } else { *m })
+        .collect();
+    let mut canceller = Canceller::new();
+    let out = run(&mut canceller, &mic, &scene.far);
+    for s in 26..45 {
+        let added = db(power(second(&out, s)) / power(second(&mic, s)));
+        assert!(
+            added <= 0.5,
+            "second {s}: output {added:.2} dB above the microphone"
+        );
+    }
+    let range = 32 * RATE..38 * RATE;
+    let leaked: Vec<f32> = out[range.clone()]
+        .iter()
+        .zip(&scene.near[range.clone()])
+        .map(|(o, n)| o - n)
+        .collect();
+    let ratio = db(power(&scene.near[range]) / power(&leaked));
+    assert!(ratio > 25.0, "near end over what was added: {ratio:.1} dB");
+}
+
+#[test]
+fn follows_a_delay_change_at_the_next_check() {
+    // 25 ms for 40 s, then 60 ms (another output device).
+    let seconds = 110;
+    let far = talker(11, seconds, &[(0.0, 110.0)], 0.25);
+    let first = convolve(&far, &room(5, 25 * RATE / 1_000, -12.0));
+    let second_path = convolve(&far, &room(6, 60 * RATE / 1_000, -12.0));
+    let cut = 40 * RATE;
+    let mic: Vec<f32> = (0..far.len())
+        .map(|i| if i < cut { first[i] } else { second_path[i] })
+        .collect();
+    let mut canceller = Canceller::new();
+    let out = run(&mut canceller, &mic, &far);
+    assert!(
+        canceller.lag.abs_diff(60 * RATE / 1_000) <= 16,
+        "lag {}",
+        canceller.lag
+    );
+    assert!(canceller.stats().delay_changes >= 1);
+    let tail = 100 * RATE..110 * RATE;
+    let erle = db(power(&mic[tail.clone()]) / power(&out[tail]));
+    assert!(erle >= 10.0, "ERLE after the change {erle:.1} dB");
+}
+
+#[test]
+fn costs_little_cpu() {
+    let scene = scene(30, 25, -12.0, &[(0.0, 30.0)], &[(10.0, 14.0)]);
+    let mut canceller = Canceller::new();
+    let started = Instant::now();
+    let _ = run(&mut canceller, &scene.mic, &scene.far);
+    let share = started.elapsed().as_secs_f32() / 30.0;
+    // Printed for the record; an unoptimised test build is several times
+    // slower than the app, so only a loose bound is asserted.
+    eprintln!("processing took {:.2}% of real time", share * 100.0);
+    assert!(share < 0.5);
+}
+
+fn samples(ready: &[Ready]) -> Vec<f32> {
+    ready
+        .iter()
+        .flat_map(|r| r.samples.iter().copied())
+        .collect()
+}
+
+#[test]
+fn microphone_passes_straight_through_without_a_call_feed() {
+    let mut microphone = Microphone::new(Reference::new());
+    let now = Instant::now();
+    let chunk: Vec<f32> = (0..1_600).map(|i| (i as f32 * 0.01).sin() * 0.1).collect();
+    let ready = microphone.push(1_000, &chunk, now);
+    assert_eq!(
+        ready,
+        vec![Ready {
+            start_ms: 1_000,
+            end_ms: 1_096,
+            samples: chunk[..1_536].to_vec()
+        }]
+    );
+    let rest = microphone.finish();
+    assert_eq!(samples(&rest), chunk[1_536..].to_vec());
+    assert_eq!((rest[0].start_ms, rest[0].end_ms), (1_096, 1_100));
+}
+
+#[test]
+fn microphone_waits_for_the_call_then_for_at_most_the_hold() {
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let now = Instant::now();
+    let chunk = vec![0.01f32; 1_600];
+    assert!(microphone.push(0, &chunk, now).is_empty());
+    writer.write(0, &[0.0; 800]);
+    assert!(microphone.poll(now).is_empty(), "the call covers only half");
+    writer.write(50, &[0.0; 800]);
+    let ready = microphone.poll(now);
+    assert_eq!(samples(&ready).len(), 1_536);
+    // The call sends nothing for the next chunk (silence it skipped).
+    assert!(microphone.push(100, &chunk, now).is_empty());
+    assert!(microphone.poll(now + HOLD / 2).is_empty());
+    let ready = microphone.poll(now + HOLD + Duration::from_millis(1));
+    assert_eq!(ready.first().map(|r| r.start_ms), Some(96));
+    // Without the call feed nothing waits.
+    drop(writer);
+    assert!(!microphone.push(200, &chunk, now).is_empty());
+}
+
+#[test]
+fn microphone_keeps_times_across_gaps() {
+    let mut microphone = Microphone::new(Reference::new());
+    let now = Instant::now();
+    let mut ready = microphone.push(0, &[0.1; 1_600], now);
+    // A skipped silent chunk: the next starts 200 ms in.
+    ready.extend(microphone.push(200, &[0.2; 1_600], now));
+    ready.extend(microphone.finish());
+    let spans: Vec<(u64, u64)> = ready.iter().map(|r| (r.start_ms, r.end_ms)).collect();
+    assert_eq!(spans, vec![(0, 96), (96, 100), (200, 296), (296, 300)]);
+    assert_eq!(samples(&ready).len(), 3_200);
+}
+
+#[test]
+fn microphone_cancels_through_the_shared_reference() {
+    let scene = scene(40, 25, -12.0, &[(0.0, 40.0)], &[]);
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let now = Instant::now();
+    let mut ready = Vec::new();
+    let chunk = RATE / 10;
+    for (k, (m, f)) in scene
+        .mic
+        .chunks(chunk)
+        .zip(scene.far.chunks(chunk))
+        .enumerate()
+    {
+        let start_ms = k as u64 * 100;
+        // The microphone's chunk often arrives before the call's.
+        ready.extend(microphone.push(start_ms, m, now));
+        writer.write(start_ms, f);
+        ready.extend(microphone.poll(now));
+    }
+    ready.extend(microphone.finish());
+    let out = samples(&ready);
+    assert_eq!(out.len(), scene.mic.len());
+    let tail = 30 * RATE..40 * RATE;
+    let erle = db(power(&scene.mic[tail.clone()]) / power(&out[tail]));
+    assert!(erle >= 10.0, "ERLE {erle:.1} dB");
+}
+
+/// Replays a two-track recording through the microphone side as the live
+/// feeds would, in 100 ms chunks with the call arriving after the
+/// microphone. Inputs are raw 32-bit float, 16 kHz mono files named by
+/// `TALKQTE_ECHO_REPLAY_MIC` and `TALKQTE_ECHO_REPLAY_CALL`; one row per
+/// second (`second,call_db,mic_db,out_db`) goes to `TALKQTE_ECHO_REPLAY_OUT`,
+/// with the canceller's final state and counts on the last line. Audio and
+/// results stay on this Mac. Run with
+/// `cargo test --release --lib echo_cancel::tests::replay -- --ignored`.
+#[test]
+#[ignore = "needs a two-track recording on this Mac"]
+fn replay() {
+    fn read(variable: &str) -> Vec<f32> {
+        let path = std::env::var(variable).unwrap_or_else(|_| panic!("{variable} is not set"));
+        std::fs::read(path)
+            .expect("readable")
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect()
+    }
+    let mic = read("TALKQTE_ECHO_REPLAY_MIC");
+    let call = read("TALKQTE_ECHO_REPLAY_CALL");
+    let n = mic.len().min(call.len());
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let now = Instant::now();
+    let chunk = RATE / 10;
+    let mut out = Vec::with_capacity(n);
+    let started = Instant::now();
+    for (k, (m, c)) in mic[..n]
+        .chunks(chunk)
+        .zip(call[..n].chunks(chunk))
+        .enumerate()
+    {
+        let start_ms = k as u64 * 100;
+        out.extend(samples(&microphone.push(start_ms, m, now)));
+        writer.write(start_ms, c);
+        out.extend(samples(&microphone.poll(now)));
+    }
+    out.extend(samples(&microphone.finish()));
+    let took = started.elapsed().as_secs_f32();
+    assert_eq!(out.len(), n);
+    let level = |x: &[f32]| db(power(x));
+    let mut rows = String::from("second,call_db,mic_db,out_db\n");
+    for s in 0..n / RATE {
+        rows.push_str(&format!(
+            "{s},{:.2},{:.2},{:.2}\n",
+            level(second(&call, s)),
+            level(second(&mic, s)),
+            level(second(&out, s))
+        ));
+    }
+    rows.push_str(&format!(
+        "# state {:?}; {:?}; {:.3}% of one core\n",
+        microphone.state(),
+        microphone.stats(),
+        100.0 * took / (n as f32 / RATE as f32)
+    ));
+    std::fs::write(
+        std::env::var("TALKQTE_ECHO_REPLAY_OUT").expect("out path"),
+        rows,
+    )
+    .expect("written");
+}

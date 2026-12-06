@@ -7,10 +7,12 @@ export function SavedMeetingAsk({
   meeting,
   onCitation,
   onViewTranscript,
+  onWriteNotes,
 }: {
   meeting: KeptMeeting;
   onCitation: (index: number) => void;
   onViewTranscript: () => void;
+  onWriteNotes?: () => void;
 }) {
   return (
     <MeetingAsk
@@ -21,6 +23,7 @@ export function SavedMeetingAsk({
         if (match) onCitation(Number(match[1]));
       }}
       onViewTranscript={onViewTranscript}
+      onWriteNotes={onWriteNotes}
     />
   );
 }

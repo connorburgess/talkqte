@@ -281,7 +281,17 @@ inline in the transcript. These labels stay on the Mac for the live cue
 model, which still receives the fixed label "Speaker". A kept meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
-words arrive twice. The guard runs live, on each microphone line as it
+words arrive twice. On macOS, a session with both sources first removes that
+copy from the microphone's audio, on this Mac, before it is sent or recorded
+(`echo_cancel.rs`): the call's own audio is the reference, its delay in the
+microphone is measured from call speech and checked again every minute, and an
+80 ms adaptive filter subtracts the copy. On saved meetings it removed about
+10 dB of the copy (median, seconds where only the call was heard), so some of
+it still reaches the transcriber, and the text guard below stays. The
+microphone passes through unchanged while no call audio plays, before a delay
+is found, when no copy is found (headphones), and in any 16 ms block that
+cancelling would make louder; its audio may wait up to 300 ms for the call's.
+`TALKQTE_ECHO_CANCEL=off` turns it off for comparisons. The guard runs live, on each microphone line as it
 arrives and again on recent microphone lines when an application line
 arrives (`engine/sources.rs`). A microphone line is treated as a likely echo
 when it is a close copy of one application line timed within 4 seconds (at
@@ -325,14 +335,21 @@ A likely echo is never silent: it is hidden by default in the transcript behind
 a `Show N likely echo lines` toggle (marked "Likely an echo of Them · not used for cues",
 with **It was me** and **Remove** when expanded), and is
 kept in the meeting marked "You (likely an echo of Them)" unless the person
-removes it. It is never sent to a cue model or meeting notes, even after **It was me**. Because a copy is often recognized only when the
+removes it. It is never sent to a cue model or meeting notes, even after **It was me**.
+Regenerating a kept meeting's notes, and Ask on it, leave out lines still marked
+as likely echoes; a line kept with **It was me** is saved as the person's and is
+included. Because a copy is often recognized only when the
 application's line holding the same words arrives, a few seconds later, a
 microphone line in a session with both sources is shown at once but held from
-the cue engine for 6 seconds (`ECHO_HOLD_MS`): until then it neither starts a
-cue request nor goes in one. A line marked as an echo meanwhile never reaches
-the cue engine; any other line is then treated as usual, so a cue raised by
-the listener's own words comes up to 6 seconds later than in a microphone-only
-session. The
+the cue engine and the live list for 6 seconds (`ECHO_HOLD_MS`): until then it
+neither starts a cue request nor goes in one. When the application's turn in
+progress overlaps the line in time, the hold lasts until that turn's line
+arrives and rechecks it, since a long turn can finish well after its copy, up
+to 15 seconds after the line arrived (`ECHO_HOLD_MAX_MS`). A line marked as an
+echo meanwhile never reaches the cue engine; any other line is then treated as
+usual, so a cue raised by the listener's own words comes about 6 seconds later
+than in a microphone-only session, and up to 15 when they speak over the other
+side. The
 guard cannot catch every copy (copies of three words or fewer, or with
 several words heard differently, stay the person's); headphones avoid the
 problem. If the application's stream fails, or the application stops or
@@ -439,7 +456,9 @@ reaches the interface or a log; only fixed codes do.
 TalkQTE writes no key or token to disk, and writes audio only when the
 person turns on the local audio recording
 ([meeting history](meeting-history.md#storage)), which keeps it on this Mac
-and never sends it anywhere. The transcript stays in memory
+and never sends it anywhere. On macOS, in a session with both sources, the kept
+recording's microphone track is the microphone after echo cancellation (the
+call's copy reduced, as sent to the transcriber), not the raw capture. The transcript stays in memory
 as for any live session. A `timing-log` build also writes `stt_state` rows
 (started, connected, dropping, finished, ended or stopped, with a fixed code
 and the audio sent so far; the connected row also holds the query string of
