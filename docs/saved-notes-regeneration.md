@@ -45,7 +45,10 @@ truncation metadata records known capture loss; old files without it have
 unknown completeness. The flow says **whole available saved
 transcript**, refuse known truncation and oversized sources, and never silently
 send a tail. Prior summaries, imported notes, Q&A, other meetings and Calendar
-content are not transcript evidence.
+content are not transcript evidence. Lines still marked as likely echoes are
+left out, as cues and the live list leave them out during the meeting; a line
+kept with **It was me** is sent as the person's, and citations keep the saved
+line positions (PR #700, `src-tauri/src/saved_meeting_notes/lifecycle.rs`).
 
 Navigation (including opening Settings), source mutation/deletion or cancellation
 retires the frozen ticket/draft. Requests and replacement also require the current
