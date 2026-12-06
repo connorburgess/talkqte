@@ -81,9 +81,10 @@ libc = "0.2"
 
 # The person's own provider keys in Windows Credential Manager (CredReadW,
 # CredWriteW, CredDeleteW). The same windows-sys release Tauri, tokio and
-# others already link on Windows; only these two API families are added.
+# others already link on Windows; only these API families are added. Window
+# management (ShowWindow) shows the companion without activating it.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_UI_WindowsAndMessaging"] }
 
 # The person's own provider keys in the desktop keyring through the
 # freedesktop Secret Service. Built on the `dbus` crate (libdbus) that the
