@@ -281,7 +281,17 @@ inline in the transcript. These labels stay on the Mac for the live cue
 model, which still receives the fixed label "Speaker". A kept meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
-words arrive twice. The guard runs live, on each microphone line as it
+words arrive twice. On macOS, a session with both sources first removes that
+copy from the microphone's audio, on this Mac, before it is sent or recorded
+(`echo_cancel.rs`): the call's own audio is the reference, its delay in the
+microphone is measured from call speech and checked again every minute, and an
+80 ms adaptive filter subtracts the copy. On saved meetings it removed about
+10 dB of the copy (median, seconds where only the call was heard), so some of
+it still reaches the transcriber, and the text guard below stays. The
+microphone passes through unchanged while no call audio plays, before a delay
+is found, when no copy is found (headphones), and in any 16 ms block that
+cancelling would make louder; its audio may wait up to 300 ms for the call's.
+`TALKQTE_ECHO_CANCEL=off` turns it off for comparisons. The guard runs live, on each microphone line as it
 arrives and again on recent microphone lines when an application line
 arrives (`engine/sources.rs`). A microphone line is treated as a likely echo
 when it is a close copy of one application line timed within 4 seconds (at
@@ -307,7 +317,17 @@ release", stays the person's. An exact copy of eight words or more may sit up
 to 8 seconds before its estimated time (a copy cut to start early; a person repeating words can only be timed after them). Replies such as "I don't know", "yes I
 agree" or "Yes, the budget is 4,500." are kept. Text alone cannot tell an echo from the person repeating the exact
 words at the same moment; such a line is marked, not deleted, and **It was
-me** keeps it. When the microphone line arrives
+me** keeps it. Once three microphone lines have been marked within five
+minutes of a new line, the call is evidently playing through speakers, and a
+looser copy counts too: a line of 3 to 80 words is a likely echo when at
+least 85% of its words appear, in order, among the pooled application words
+close together; the first of them is within 2 seconds of the line; the line
+starts no later than 600 ms after the last of them (a copy overlaps what it
+copies, while a person can only repeat words after hearing them); and no
+word left over is a number or a negation. This catches copies the speakers'
+path garbled or split across application lines. With headphones the strict
+rules mark nothing, so it never arms; keeping a marked line with **It was
+me** stops it counting. When the microphone line arrives
 slightly ahead of the application line, the engine retroactively moves that
 microphone line into the suppressed echo list once the matching application line
 arrives.
@@ -429,7 +449,9 @@ reaches the interface or a log; only fixed codes do.
 TalkQTE writes no key or token to disk, and writes audio only when the
 person turns on the local audio recording
 ([meeting history](meeting-history.md#storage)), which keeps it on this Mac
-and never sends it anywhere. The transcript stays in memory
+and never sends it anywhere. On macOS, in a session with both sources, the kept
+recording's microphone track is the microphone after echo cancellation (the
+call's copy reduced, as sent to the transcriber), not the raw capture. The transcript stays in memory
 as for any live session. A `timing-log` build also writes `stt_state` rows
 (started, connected, dropping, finished, ended or stopped, with a fixed code
 and the audio sent so far; the connected row also holds the query string of

@@ -100,6 +100,7 @@ import {
 import { useCaptureControl } from './lib/useCaptureControl';
 import { EndSessionControl } from './components/EndSessionControl';
 import {
+  keyStoreName,
   keysStatus,
   transcriptionProvider,
   watchKeys,
@@ -5279,7 +5280,16 @@ function Notebook() {
                 </h2>
                 <p className="settings-group-summary">
                   Choose your transcription and cue services and manage API keys
-                  stored in your system keychain.
+                  stored in{' '}
+                  {keyStoreName(
+                    (keysAvailable ? initialKeys?.store?.kind : undefined) ??
+                      (platform?.os === 'windows'
+                        ? 'credentialManager'
+                        : platform?.os === 'linux'
+                          ? 'secretService'
+                          : 'keychain'),
+                  )}
+                  .
                 </p>
               </div>
               <ProviderKeys

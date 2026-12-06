@@ -327,6 +327,7 @@ fn cloud_feed<A: Access>(
         crate::audio_recording::tee_for(session),
         crate::audio_recording::Track::Call,
     )
+    .with_echo_reference(crate::echo_cancel::link::reference_for(session))
     .stop_sending_when(move || {
         keep.with(|runtime| {
             crate::transcription::cloud::withdrawal(runtime.engine.audio_withdrawal(session))

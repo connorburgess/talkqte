@@ -332,6 +332,12 @@ const DROP_WINDOW_MS: u64 = 5_000;
 /// ...that ends the stream as `stalled`.
 const DROP_LIMIT_MS: u64 = 1_000;
 
+/// A feed's part in echo cancellation.
+enum Echo {
+    Reference(crate::echo_cancel::link::Writer),
+    Microphone(Box<crate::echo_cancel::link::Microphone>),
+}
+
 /// Feeds one capture source's audio to one stream and its finals to the
 /// engine. Before approval nothing is sent: audio is discarded, not queued.
 pub struct CloudFeed {
@@ -353,6 +359,9 @@ pub struct CloudFeed {
     /// The session's local audio recording, when the person turned it on:
     /// every chunk is handed to it first, whatever the stream does.
     recording: Option<(crate::audio_recording::Tee, crate::audio_recording::Track)>,
+    /// The call's echo in the microphone: this feed either supplies the
+    /// reference (the call) or has the echo removed (the microphone).
+    echo: Option<Echo>,
     keep: Option<Box<dyn FnMut() -> Option<SttFailure> + Send>>,
     /// Audio dropped for a full queue within the current window of
     /// `DROP_WINDOW_MS`: (window start on the session clock, ms dropped).
@@ -426,6 +435,7 @@ impl CloudFeed {
             on_dropped: None,
             on_forming: None,
             recording: None,
+            echo: None,
             keep: None,
             drops: (0, 0),
             connected: false,
@@ -507,6 +517,32 @@ impl CloudFeed {
         self
     }
 
+    /// This feed carries the call: every chunk also becomes the echo
+    /// reference for the session's microphone, whatever the stream does.
+    pub fn with_echo_reference(
+        mut self,
+        reference: Option<std::sync::Arc<crate::echo_cancel::link::Reference>>,
+    ) -> Self {
+        self.echo = reference
+            .map(|reference| Echo::Reference(crate::echo_cancel::link::Writer::new(reference)));
+        self
+    }
+
+    /// This feed carries the microphone: the call's echo is removed from
+    /// each chunk before the recording and the stream get it. A chunk may
+    /// wait up to [`crate::echo_cancel::link::HOLD`] for the call's audio.
+    pub fn with_echo_cancelling(
+        mut self,
+        reference: Option<std::sync::Arc<crate::echo_cancel::link::Reference>>,
+    ) -> Self {
+        self.echo = reference.map(|reference| {
+            Echo::Microphone(Box::new(crate::echo_cancel::link::Microphone::new(
+                reference,
+            )))
+        });
+        self
+    }
+
     pub fn on_dropped(mut self, notify: impl FnMut() + Send + 'static) -> Self {
         self.on_dropped = Some(Box::new(notify));
         self
@@ -531,6 +567,41 @@ impl CloudFeed {
     /// Audio captured from `start_ms` to `end_ms` on the session clock.
     /// Nothing captured before the approval is sent, whenever it arrives.
     pub fn push(&mut self, start_ms: u64, end_ms: u64, samples: &[f32]) -> Result<(), SttFailure> {
+        match self.echo.as_mut() {
+            Some(Echo::Reference(writer)) => writer.write(start_ms, samples),
+            Some(Echo::Microphone(microphone)) => {
+                let ready = microphone.push(start_ms, samples, std::time::Instant::now());
+                return self.push_ready(ready);
+            }
+            None => {}
+        }
+        self.push_audio(start_ms, end_ms, samples)
+    }
+
+    /// Sends microphone audio the echo canceller has finished with.
+    fn push_ready(
+        &mut self,
+        ready: Vec<crate::echo_cancel::link::Ready>,
+    ) -> Result<(), SttFailure> {
+        if ready.is_empty() {
+            return match self.failure {
+                Some(failure) => Err(failure),
+                None => self.poll_stream(),
+            };
+        }
+        let mut result = Ok(());
+        for chunk in ready {
+            result = self.push_audio(chunk.start_ms, chunk.end_ms, &chunk.samples);
+        }
+        result
+    }
+
+    fn push_audio(
+        &mut self,
+        start_ms: u64,
+        end_ms: u64,
+        samples: &[f32],
+    ) -> Result<(), SttFailure> {
         if let Some((tee, track)) = &self.recording {
             tee.send(*track, start_ms, samples);
         }
@@ -571,7 +642,7 @@ impl CloudFeed {
         }
         // Audio captured before the approval: drop it, or its leading part.
         let (start_ms, samples) = if end_ms <= self.approved_at {
-            return self.poll();
+            return self.poll_stream();
         } else if start_ms < self.approved_at {
             let skip =
                 ((self.approved_at - start_ms) as usize * SAMPLE_RATE / 1_000).min(samples.len());
@@ -580,7 +651,7 @@ impl CloudFeed {
             (start_ms, samples)
         };
         if samples.is_empty() {
-            return self.poll();
+            return self.poll_stream();
         }
         self.now_ms = self.now_ms.max(end_ms);
         if self
@@ -602,7 +673,7 @@ impl CloudFeed {
                 self.reopen()?;
             }
             self.drain_backlog();
-            return self.poll();
+            return self.poll_stream();
         }
         let stream = self.stream.as_mut().expect("stream opened");
         match stream.push(samples) {
@@ -625,7 +696,7 @@ impl CloudFeed {
                 }
             }
         }
-        self.poll()
+        self.poll_stream()
     }
 
     /// Records a block the current stream took: it is timed on the stream's
@@ -715,8 +786,19 @@ impl CloudFeed {
         self.stats.dropped_samples += samples;
     }
 
-    /// Delivers finals received so far.
+    /// Delivers finals received so far, after sending microphone audio that
+    /// has waited long enough for the call's.
     pub fn poll(&mut self) -> Result<(), SttFailure> {
+        if let Some(Echo::Microphone(microphone)) = self.echo.as_mut() {
+            let ready = microphone.poll(std::time::Instant::now());
+            if !ready.is_empty() {
+                let _ = self.push_ready(ready);
+            }
+        }
+        self.poll_stream()
+    }
+
+    fn poll_stream(&mut self) -> Result<(), SttFailure> {
         if let Some(failure) = self.failure {
             return Err(failure);
         }
@@ -729,6 +811,11 @@ impl CloudFeed {
 
     /// Sends what is queued, closes the stream and delivers its last finals.
     pub fn finish(mut self, wait: Duration) -> CloudStats {
+        // Microphone audio still with the echo canceller goes first.
+        if let Some(Echo::Microphone(microphone)) = self.echo.as_mut() {
+            let ready = microphone.finish();
+            let _ = self.push_ready(ready);
+        }
         // Stop sends what is left on this connection; it never opens another.
         self.reopener = None;
         self.pending_reconnect_gap = None;
@@ -1708,6 +1795,30 @@ mod tests {
             },
         );
         (feed, rx)
+    }
+
+    #[test]
+    fn microphone_audio_waits_for_the_call_and_all_of_it_is_sent() {
+        use crate::echo_cancel::link::Reference;
+        let script = Script::default();
+        let (mic, _) = feed(&script, Arc::new(Mutex::new(true)));
+        let reference = Reference::new();
+        let mut call = {
+            let (call, _) = feed(&Script::default(), Arc::new(Mutex::new(true)));
+            call.with_echo_reference(Some(reference.clone()))
+        };
+        let mut mic = mic.with_echo_cancelling(Some(reference));
+        mic.push(0, 100, &[0.1; 1_600]).unwrap();
+        assert!(script.sent.lock().unwrap().is_empty(), "held for the call");
+        call.push(0, 100, &[0.0; 1_600]).unwrap();
+        mic.poll().unwrap();
+        assert_eq!(*script.sent.lock().unwrap(), vec![1_536]);
+        mic.push(100, 200, &[0.1; 1_600]).unwrap();
+        drop(call);
+        // Without the call feed nothing waits; Stop sends the rest.
+        mic.poll().unwrap();
+        mic.finish(Duration::ZERO);
+        assert_eq!(script.sent.lock().unwrap().iter().sum::<usize>(), 3_200);
     }
 
     #[test]

@@ -85,3 +85,66 @@ test('with no saved keys the check says there is nothing to allow', async ({
     permissions.getByRole('list', { name: 'Permission check' }),
   ).toContainText('No keys are saved yet, so there is nothing to allow.');
 });
+
+test('Windows: the check names Windows Credential Manager and the microphone privacy setting, with no macOS words', async ({
+  page,
+}) => {
+  await openNative(page, '/?platform=windows&keys=set');
+  const permissions = section(page);
+  await expect(permissions).toContainText(
+    'Check now, before a meeting, that TalkQTE can read your saved keys from Windows Credential Manager.',
+  );
+  await permissions.getByRole('button', { name: 'Check permissions' }).click();
+  const list = permissions.getByRole('list', { name: 'Permission check' });
+  await expect(list).toContainText(
+    'Deepgram key: Read from Windows Credential Manager.',
+  );
+  await expect(list).toContainText(
+    'Microphone: Windows does not ask ahead. If Settings → Privacy & security → Microphone does not let desktop apps use the microphone',
+  );
+  for (const word of [
+    'macOS',
+    'Keychain',
+    'System Settings',
+    'Screen & System Audio',
+    'Always Allow',
+  ]) {
+    await expect(permissions).not.toContainText(word);
+  }
+  const result = await new AxeBuilder({ page })
+    .include('section[aria-labelledby="permission-check-heading"]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(result.violations).toEqual([]);
+});
+
+test('Windows: a key that cannot be read says to enter it again in Windows Credential Manager', async ({
+  page,
+}) => {
+  await openNative(page, '/?platform=windows&keys=set&perm=refused');
+  const permissions = section(page);
+  await permissions.getByRole('button', { name: 'Check permissions' }).click();
+  const list = permissions.getByRole('list', { name: 'Permission check' });
+  await expect(list).toContainText(
+    'Anthropic key: Could not be read from Windows Credential Manager. Remove the key and enter it again.',
+  );
+  await expect(list).not.toContainText('macOS');
+});
+
+for (const [query, store] of [
+  ['/?platform=windows&keys=set', 'Windows Credential Manager'],
+  ['/?keys=set', "your Mac's Keychain"],
+] as const) {
+  test(`Providers & keys summary names ${store}`, async ({ page }) => {
+    await openNative(page, query);
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('link', { name: 'Providers & keys', exact: true })
+      .click();
+    const summary = page.locator('#settings-providers .settings-group-summary');
+    await expect(summary).toHaveText(
+      `Choose your transcription and cue services and manage API keys stored in ${store}.`,
+    );
+    await expect(summary).not.toContainText('system keychain');
+  });
+}
