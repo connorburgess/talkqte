@@ -1331,6 +1331,117 @@
         letter-spacing: -0.015em;
       }
 
+      /* Live list specimen (src/components/live-list.css) */
+      .ll-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 6px;
+      }
+      .ll-status {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--g-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .ll-status.is-stopped {
+        padding: 6px 8px;
+        border: 1px solid var(--g-error-ink);
+        border-radius: 2px;
+        background: var(--g-error-bg);
+        color: var(--g-error-ink);
+      }
+      .ll-label {
+        margin: 14px 0 6px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--g-muted);
+      }
+      .ll-label b {
+        color: var(--g-ink);
+        font-weight: 500;
+        margin-left: 4px;
+      }
+      .ll-item {
+        margin: 0 0 10px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      .ll-new {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin-right: 6px;
+        border-radius: 1px;
+        background: var(--g-amber-ink);
+        vertical-align: 0.1em;
+      }
+      .ll-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 4px;
+        align-items: center;
+      }
+      .ll-chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 20px;
+        padding: 0 6px;
+        border: 1px solid var(--g-line);
+        border-radius: 2px;
+        background: var(--g-band);
+        font-size: 12px;
+      }
+      .ll-chip.is-you {
+        border-color: var(--g-amber-ink);
+        background: var(--g-asked-bg);
+        color: var(--g-amber-ink);
+        font-weight: 600;
+      }
+      .ll-chip.is-unnamed {
+        background: transparent;
+        color: var(--g-muted);
+      }
+      .ll-cite {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--g-amber-ink);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .ll-retired {
+        color: var(--g-muted);
+      }
+      .ll-retired s {
+        text-decoration-thickness: 1px;
+      }
+      .ll-word {
+        margin-left: 6px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--g-muted);
+      }
+      .ll-topics {
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--g-muted);
+      }
+      .ll-topics .is-current {
+        color: var(--g-ink);
+        font-weight: 600;
+      }
+      .ll-topics .dot {
+        color: var(--g-amber-ink);
+        font-size: 0.7em;
+        vertical-align: 0.15em;
+      }
+
       .panel-muted {
         font-size: 13px;
         color: var(--g-muted);
@@ -4008,7 +4119,9 @@
 
             <div class="comp-col">
               <span class="mono-label comp-label"
-                >05 · Cues stopped by an error (“Error”; “Limit” for a provider rate limit or a lab request limit; reason in visually-hidden/title)</span
+                >05 · Cues stopped by an error (“Error”; “Limit” for a provider
+                rate limit or a lab request limit; reason in
+                visually-hidden/title)</span
               >
               <div class="comp-window is-bar-only">
                 <div class="comp-bar">
@@ -6663,8 +6776,8 @@
                   <p class="panel-muted">
                     Resume adds a marker for the time not transcribed and starts
                     as a new session does: keys are read again, audio goes to
-                    transcription again, and earlier lines are never sent to a cue
-                    provider.
+                    transcription again, and earlier lines are never sent to a
+                    cue provider.
                   </p>
                 </details>
               </div>
@@ -6680,10 +6793,10 @@
                   <details open>
                     <summary>Session details</summary>
                     <p class="panel-muted">
-                      Resume adds a marker for the time not transcribed and starts
-                      as a new session does: keys are read again, audio goes to
-                      transcription again, and earlier lines are never sent to a cue
-                      provider.
+                      Resume adds a marker for the time not transcribed and
+                      starts as a new session does: keys are read again, audio
+                      goes to transcription again, and earlier lines are never
+                      sent to a cue provider.
                     </p>
                   </details>
                   <p class="panel-muted">
@@ -7132,6 +7245,102 @@
                 </p>
                 <p class="nb-cue-foot" style="margin-top: 8px">
                   ⚙ Cue appearance and timing
+                </p>
+              </div>
+            </article>
+
+            <!-- 7b. Live list under Cues: every state -->
+            <article class="panel-card" id="live-list-states">
+              <div class="panel-card-tag mono-label">
+                <span>07b · Live list under Cues (off by default)</span
+                ><span
+                  >Topics only, as shipped · empty · mid-meeting · paused ·
+                  stopped · ended</span
+                >
+              </div>
+              <p class="panel-muted">
+                Shown only when Keep a quiet live list is on in Settings.
+                Actions, decisions and open questions are not shipped: they
+                failed the lab's pre-registered rule.
+              </p>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Empty</span
+                  >
+                </div>
+                <p class="ll-status">Waiting for the conversation</p>
+                <p class="panel-muted" style="margin-top: 10px">
+                  Topics appear here as the meeting goes. Nothing here
+                  interrupts you.
+                </p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Mid-meeting</span
+                  >
+                </div>
+                <p class="ll-status">Updated 14:06 · next in about a minute</p>
+                <p class="ll-label">Topics<b>3</b></p>
+                <p class="ll-topics">
+                  Seed swap venue · Volunteer rota ·
+                  <span class="is-current"
+                    ><span class="dot">●</span> Bench bookings</span
+                  >
+                </p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Paused</span
+                  >
+                </div>
+                <p class="ll-status">List paused while cues are off</p>
+                <p class="ll-label">Topics<b>2</b></p>
+                <p class="ll-topics">Seed swap venue · Volunteer rota</p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Off for this session</span
+                  >
+                </div>
+                <p class="ll-status">
+                  List off for this session · cues carry on
+                </p>
+                <p class="ll-label">Topics<b>1</b></p>
+                <p class="ll-topics">Seed swap venue</p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Stopped</span
+                  >
+                </div>
+                <p class="ll-status is-stopped">
+                  List stopped: the provider did not answer three times.
+                </p>
+                <p class="ll-label">Topics<b>2</b></p>
+                <p class="ll-topics">Seed swap venue · Volunteer rota</p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Ended</span
+                  >
+                </div>
+                <p class="ll-status">Last update 41:20</p>
+                <p class="ll-label">Topics<b>4</b></p>
+                <p class="ll-topics">
+                  Seed swap venue · Volunteer rota · Bench bookings · Next
+                  month's plot handover
                 </p>
               </div>
             </article>
@@ -8026,8 +8235,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       color: var(--g-ink);
                     "
                   >
-                    This session: 12 cue requests, about $0.03 (an estimate,
-                    not your bill), model claude-haiku-5-5.
+                    This session: 12 cue requests, about $0.03 (an estimate, not
+                    your bill), model claude-haiku-5-5.
                   </p>
                   <p
                     class="panel-muted"
@@ -10806,7 +11015,9 @@ Date: 2026-11-23 · Length: 06:42
 
       <section class="sheet" id="dock-notes-peek-states">
         <div class="wrap">
-          <h2>Companion · prepared-notes &amp; live transcript peeks</h2>
+          <h2>
+            Companion · prepared-notes, live transcript &amp; live list peeks
+          </h2>
           <p>
             Read-only prepared-notes and scrollable live-transcript peeks inside
             the floating companion dock. All bar buttons keep uniform 44 × 44 px
@@ -10823,12 +11034,17 @@ Date: 2026-11-23 · Length: 06:42
             and restore 320 × 76 on close, new cue, hide, or session
             replacement. Viewing peeks is strictly local and never grants
             provider processing; native macOS focus, Spaces, and VoiceOver
-            checks remain separate.
+            checks remain separate. The live list (off by default; topics only
+            when on) adds a <code>ListChecks</code> control with a
+            <code>1</code>–<code>9+</code>
+            pill of items new since the peek was last open
+            (<code>set_companion_list_peek</code>, same 232 / 276 / 392 px
+            heights); with prepared notes the bar holds six 40 px controls.
           </p>
           <iframe
-            title="Dock prepared-notes and live transcript peek states"
+            title="Dock prepared-notes, live transcript and live list peek states"
             src="dock-notes-peek.html"
-            style="width: 100%; height: 1720px; border: 1px solid var(--g-line)"
+            style="width: 100%; height: 2400px; border: 1px solid var(--g-line)"
           ></iframe>
         </div>
       </section>

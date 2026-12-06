@@ -127,6 +127,8 @@ export interface CueUsage {
   requestCap: number | null;
   spentMicroUsd: number | null;
   customModel?: boolean;
+  /** Live list requests this session (separate from cue requests). */
+  listRequests?: number;
 }
 
 export interface ProviderPreferences {
@@ -140,6 +142,8 @@ export interface ProviderPreferences {
   effectiveNotesCustom: boolean;
   /** On by default: older key session lines join cue requests unless turned off. */
   cueRunningList: boolean;
+  /** Off by default: the quiet live list for the next live session. */
+  liveList: boolean;
 }
 
 // The browser preview keeps fictional keys in memory and contacts nothing.
@@ -161,12 +165,14 @@ let previewPrefs: {
   anthropicNotesModel: string;
   notesModelOverride: string | null;
   cueRunningList: boolean;
+  liveList: boolean;
 } = {
   cueProvider: 'anthropic',
   cueModelOverride: null,
   anthropicNotesModel: 'claude-opus-5-5',
   notesModelOverride: null,
   cueRunningList: true,
+  liveList: false,
 };
 
 function isCuratedCue(provider: CueProvider, id: string) {
@@ -201,6 +207,7 @@ function currentPreviewPrefs(): ProviderPreferences {
     effectiveNotesModel,
     effectiveNotesCustom: !isCuratedNotes(provider, effectiveNotesModel),
     cueRunningList: previewPrefs.cueRunningList,
+    liveList: previewPrefs.liveList,
   };
 }
 
@@ -421,6 +428,15 @@ export async function setCueRunningList(
     return notifyPreviewPrefs();
   }
   return invoke<ProviderPreferences>('set_cue_running_list', { on });
+}
+
+/** Turns the live list on or off for the next live session. */
+export async function setLiveList(on: boolean): Promise<ProviderPreferences> {
+  if (!desktop) {
+    previewPrefs.liveList = on;
+    return notifyPreviewPrefs();
+  }
+  return invoke<ProviderPreferences>('set_live_list', { on });
 }
 
 export async function setNotesModelOverride(

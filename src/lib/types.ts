@@ -70,6 +70,68 @@ export interface DockPreparedNotes {
   priorNotes?: DockPriorNote[];
   sessionMode?: SessionMode;
 }
+/** The quiet live list kept beside the cues: topics in this build;
+ * decisions, actions and open questions when switched on in Rust. Rust owns it; the notebook and dock only render it. */
+export type ListSection = 'decision' | 'action' | 'question' | 'topic';
+export type ListItemState =
+  'open' | 'done' | 'cancelled' | 'reversed' | 'parked' | 'answered';
+export type ListPhase =
+  'waiting' | 'updated' | 'skipped' | 'paused' | 'off' | 'stopped' | 'ended';
+export interface ListCitation {
+  /** The transcript line's id, to focus it in the notebook. */
+  id: string;
+  atMs: number;
+  text: string;
+}
+export interface ListItem {
+  id: string;
+  section: ListSection;
+  text: string;
+  /** Resolved on this device: the session name, a speaker's custom name,
+   * "You" or "Them". Absent when nobody was named. */
+  owner?: string;
+  you?: boolean;
+  due?: string;
+  state: ListItemState;
+  addedAtMs: number;
+  changedAtMs: number;
+  /** The topic being talked about now. */
+  current?: boolean;
+  /** The decision this one reversed. */
+  replaces?: string;
+  citations: ListCitation[];
+  /** A line it cites was removed from the transcript. */
+  sourceRemoved?: boolean;
+}
+export interface LiveList {
+  phase: ListPhase;
+  updatedAtMs?: number;
+  /** Why the list stopped, as the end of a sentence. */
+  stopReason?: string;
+  /** The sections this build keeps, in order. */
+  sections: ListSection[];
+  items: ListItem[];
+}
+export interface ListPeekItem {
+  id: string;
+  section: ListSection;
+  text: string;
+  owner?: string;
+  you?: boolean;
+  due?: string;
+  changedAtMs: number;
+  /** The topic talked about now. */
+  current?: boolean;
+  /** The newest cited line, to open the notebook at. */
+  line?: string;
+}
+export interface ListPeek {
+  phase: ListPhase;
+  updatedAtMs?: number;
+  elapsedMs: number;
+  items: ListPeekItem[];
+  sections: ListSection[];
+}
 export interface CueSnapshot {
   revision: number;
   status: Status;
@@ -109,6 +171,14 @@ export interface CueSnapshot {
   /** The last few transcript lines, as the notebook shows them, emitted only
    * while `transcriptPeekOpen` is true during a running live session. */
   transcriptPeek?: Segment[];
+  /** The running session keeps a live list: the bar offers its control. */
+  listOn?: boolean;
+  /** Live list items added or changed since its peek was last open. */
+  listCount?: number;
+  listPeekOpen?: boolean;
+  listPeekTall?: boolean;
+  /** The read-only list peek, only while it is open. */
+  listPeek?: ListPeek;
   cuesPaused: boolean;
   cue: Cue | null;
   overlayEnabled: boolean;
@@ -193,6 +263,8 @@ export interface Snapshot extends CueSnapshot {
   /** Session-only: speakers marked as the same person as another
    * (0-based ID -> the ID it joins). Labels only: lines keep their own ID. */
   speakerMerges?: Record<number, number>;
+  /** The session's live list, when the session keeps one. */
+  liveList?: LiveList;
 }
 export type EndPromptState = 'ask' | 'saved' | 'kept';
 export type EndPromptAction =
@@ -206,6 +278,8 @@ export interface EndPrompt {
 }
 export type Commands = {
   set_live_cues_paused: { paused: boolean };
+  /** Turn the live list off or on for this session; cues carry on. */
+  set_live_list_off: { off: boolean };
   respond_to_cue: { id: string; response: 'dismiss' };
   /** Holds the cue until it is dismissed. */
   inspect_cue: { id: string };
@@ -235,6 +309,8 @@ export type Commands = {
   set_overlay: { enabled: boolean };
   set_companion_notes_peek: { open: boolean };
   set_companion_transcript_peek: { open: boolean };
+  /** Open or close the dock's live list peek; `tall` shows more items. */
+  set_companion_list_peek: { open: boolean; tall?: boolean };
   /** Include this session's transcript and cues shown in the export. */
   set_keep_meeting: { keep: boolean };
   /** Keep a line marked as a likely echo as the person's own, or remove it. */
@@ -382,6 +458,8 @@ export interface LiveStatus {
   transcription?: string;
   /** The cue provider configured for live sessions, when available. */
   cueProvider?: string | null;
+  /** The next session keeps the quiet live list (own key, setting on). */
+  liveList?: boolean;
 }
 export function clockTime(ms: number) {
   const seconds = Math.floor(ms / 1000);

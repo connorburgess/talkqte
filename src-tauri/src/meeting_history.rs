@@ -357,6 +357,42 @@ pub struct Content {
     /// builds ignore it and show the lines on either side as one stretch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<Gap>,
+    /// The quiet live list as it ended. Absent in meetings saved before
+    /// this field, with the list off, or when it stayed empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_list: Option<Vec<ListItem>>,
+}
+
+/// One item of a kept meeting's live list, with the times of the transcript
+/// lines it cites (the kept transcript's line times) and its owner as shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListItem {
+    pub section: crate::live_list::Section,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+    pub state: crate::live_list::ItemState,
+    pub at_ms: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources_at_ms: Vec<u64>,
+}
+
+impl ListItem {
+    fn valid(&self) -> bool {
+        let field = |text: &str, limit: usize| {
+            !text.trim().is_empty() && chars(text) <= limit && !has_controls(text)
+        };
+        field(&self.text, crate::live_list::MAX_TEXT_CHARS)
+            && self
+                .owner
+                .as_deref()
+                .is_none_or(|owner| field(owner, MAX_SPEAKER_CHARS))
+            && self.due.as_deref().is_none_or(|due| field(due, 60))
+            && self.sources_at_ms.len() <= crate::live_list::MAX_SOURCES
+    }
 }
 
 impl Content {
@@ -917,8 +953,12 @@ impl Content {
             .ended_automatically
             .as_deref()
             .is_none_or(|why| chars(why) <= MAX_GAP_REASON_CHARS && !has_controls(why));
+        let list_ok = self.live_list.as_ref().is_none_or(|items| {
+            items.len() <= crate::live_list::MAX_ITEMS && items.iter().all(ListItem::valid)
+        });
         gaps_ok
             && ended_ok
+            && list_ok
             && self.transcript.len() <= MAX_LINES
             && self.transcript.iter().all(line_ok)
             && self.cues.len() <= MAX_CUES

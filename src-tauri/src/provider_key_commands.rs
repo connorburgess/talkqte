@@ -132,6 +132,33 @@ fn set_cue_running_list_when_closed(
     Ok(crate::llm_provider::set_cue_running_list(on))
 }
 
+/// Turns the quiet live list on or off for the next live session. On by
+/// default; refused while a live session is open, so a session's review
+/// always matches what it sends.
+#[tauri::command]
+pub fn set_live_list(
+    app: tauri::AppHandle,
+    state: tauri::State<crate::AppState>,
+    on: bool,
+) -> Result<crate::llm_provider::ProviderPreferences, String> {
+    let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    let prefs = set_live_list_when_closed(runtime.live_session_open(), on)?;
+    crate::settings_commands::record(&app, |settings| {
+        settings.live_list = prefs.live_list;
+    });
+    Ok(prefs)
+}
+
+fn set_live_list_when_closed(
+    session_open: bool,
+    on: bool,
+) -> Result<crate::llm_provider::ProviderPreferences, String> {
+    if session_open {
+        return Err("Change the live list when no live session is running.".into());
+    }
+    Ok(crate::llm_provider::set_live_list(on))
+}
+
 /// Sets or clears (`""` / `None`) the custom cue model ID for the active provider.
 /// Refused while a live session is open.
 #[tauri::command]
@@ -304,6 +331,12 @@ mod tests {
             "Change the running list when no live session is running."
         );
         assert!(crate::llm_provider::Preferences::default().cue_running_list);
+        // The live list: off by default, changed only between sessions.
+        assert_eq!(
+            set_live_list_when_closed(true, false).unwrap_err(),
+            "Change the live list when no live session is running."
+        );
+        assert!(!crate::llm_provider::Preferences::default().live_list);
         assert!(
             crate::llm_provider::Preferences::default()
                 .snapshot()

@@ -108,6 +108,7 @@ pub mod integration_catalog;
 mod lab_evaluator;
 pub mod live;
 mod live_control;
+pub mod live_list;
 mod live_source;
 pub mod llm_provider;
 mod login_item;
@@ -339,6 +340,9 @@ impl Runtime {
                 Duration::from_nanos(u64::from(elapsed.subsec_nanos() % 1_000_000));
             self.engine
                 .advance(u64::try_from(millis).unwrap_or(u64::MAX));
+        } else {
+            // The close request's reply may land after the session ended.
+            self.engine.poll_live_list();
         }
         self.processing_reviews.reconcile(&self.engine);
         self.reconcile_live_source();
@@ -646,6 +650,16 @@ fn set_live_cues_paused(
     paused: bool,
 ) -> Result<(), String> {
     change(&app, &state, |e| e.set_live_cues_paused(paused))
+}
+/// Turns the live list off or on for this session only; cues and
+/// transcription carry on.
+#[tauri::command]
+fn set_live_list_off(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    off: bool,
+) -> Result<(), String> {
+    change(&app, &state, |e| e.set_live_list_off(off))
 }
 #[tauri::command]
 fn respond_to_cue(
@@ -1207,6 +1221,35 @@ fn set_companion_transcript_peek(
     result
 }
 
+/// Validated native toggle for the dock's read-only Live list peek, at the
+/// standard or tall height. Opening it marks the list's changes seen; it
+/// never sends, stores, or widens anything.
+#[tauri::command]
+fn set_companion_list_peek(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    open: bool,
+    tall: Option<bool>,
+) -> Result<(), String> {
+    let result = {
+        let mut runtime = state
+            .0
+            .lock()
+            .map_err(|_| "The session is unavailable. Please restart TalkQTE.")?;
+        runtime.sync();
+        if open && runtime.call_prompt.call_end_prompt().is_some() {
+            return Err("Answer the call-ended prompt before opening the live list.".into());
+        }
+        let result = runtime
+            .engine
+            .set_companion_list_peek(open, tall.unwrap_or(false));
+        publish(&app, &mut runtime);
+        result
+    };
+    companion::refresh(&app);
+    result
+}
+
 /// Validates and stores the user-adjusted companion transcript peek height
 /// (clamped to `[232, 520]` logical px and the active monitor's work area).
 /// Never exposes or alters notes, transcripts, or capture settings.
@@ -1372,6 +1415,10 @@ struct LiveStatus {
     /// The cue provider configured for live sessions, when one is available.
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_provider: Option<&'static str>,
+    /// The next session keeps a live list: an own-key cue connection with
+    /// the setting on. Named before Start, beside the processing details.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    live_list: bool,
 }
 
 /// Why a live session cannot start, if it cannot. Audio is sent to
@@ -1671,13 +1718,17 @@ fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
     let reason = live_availability_with_status(&status)
         .err()
         .map(|err| err.message_for(llm_provider::cue_provider()));
+    let cue_provider = cue_provider_name(&status);
     LiveStatus {
         available: reason.is_none(),
         reason,
         transcription: (transcription::cloud::dev_selected()
             || transcription::cloud::selected_with_status(&status()))
         .then_some(transcription::cloud::active_provider_name()),
-        cue_provider: cue_provider_name(&status),
+        cue_provider,
+        // Development connections report as "Claude" and never keep a list.
+        live_list: cue_provider.is_some_and(|name| name != "Claude")
+            && llm_provider::preferences().live_list,
     }
 }
 
@@ -3308,6 +3359,7 @@ fn run_application() {
             processing_snapshot,
             snapshot,
             set_live_cues_paused,
+            set_live_list_off,
             respond_to_cue,
             inspect_cue,
             set_companion_position,
@@ -3325,6 +3377,7 @@ fn run_application() {
             set_overlay,
             set_companion_notes_peek,
             set_companion_transcript_peek,
+            set_companion_list_peek,
             set_companion_transcript_height,
             export_preview,
             export_markdown,
@@ -3411,6 +3464,7 @@ fn run_application() {
             provider_key_commands::set_cue_provider,
             provider_key_commands::set_cue_model_override,
             provider_key_commands::set_cue_running_list,
+            provider_key_commands::set_live_list,
             provider_key_commands::set_notes_model_override,
             provider_key_commands::transcription_language,
             provider_key_commands::set_transcription_language,

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "cue",
-  "description": "The companion can read the prompt, hold or dismiss it, explicitly toggle the read-only prepared-notes peek or the read-only peek of the last transcript lines during a live session (and adjust that peek's window height within safe bounds), pause or resume live cues, hide itself, answer a call-starting offer (which only opens the notebook), be dragged by its bar, inspect or stop microphone activity outside a session, and answer the Call ended card (its one way to end a session); it cannot stop a live session from its bar, turn cues off, start the microphone or a live session, export, or edit notes.",
+  "description": "The companion can read the prompt, hold or dismiss it, explicitly toggle the read-only prepared-notes peek the read-only peek of the last transcript lines, or the read-only peek of the live list during a live session (and adjust that peek's window height within safe bounds), pause or resume live cues, hide itself, answer a call-starting offer (which only opens the notebook), be dragged by its bar, inspect or stop microphone activity outside a session, and answer the Call ended card (its one way to end a session); it cannot stop a live session from its bar, turn cues off, start the microphone or a live session, export, or edit notes.",
   "windows": ["cue"],
   "permissions": [
     "core:event:allow-listen",
@@ -14,6 +14,7 @@
     "allow-set-overlay",
     "allow-set-companion-notes-peek",
     "allow-set-companion-transcript-peek",
+    "allow-set-companion-list-peek",
     "allow-set-companion-transcript-height",
     "allow-set-live-cues-paused",
     "allow-microphone-snapshot",

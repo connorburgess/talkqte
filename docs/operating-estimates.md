@@ -83,6 +83,10 @@ The measured request rate comes from one person's meetings (8 sessions, 3.5 hour
 
 **Ask** answers a question from the transcript and uses the cue model ([`meeting_qa.rs`](../src-tauri/src/meeting_qa.rs)), with at most 1,200 output tokens. Over an hour's transcript a question costs about **$0.003** on Haiku 5.5 or about $0.06 on Sonnet 5.5. Its estimate is capped at $1 per question and $5 per session. How often people use Ask is unknown.
 
+### Live list
+
+The quiet live list is off by default; it costs nothing unless turned on in Settings (own-key sessions only). When on, it makes about one extra request a minute, plus one at Stop, to the same cue provider and model. In pre-registered lab rounds replaying recorded meetings with Claude Haiku 5.5 at a 60-second cadence, the prompt this build uses cost **$0.033 per meeting hour** in round 2 and $0.029 in round 3 (6 December 2026; round 1's shorter prompt was $0.023). Those are lab estimates on replayed meetings, not billing measurements, and the totals below do not include the list; other models scale it by their rates above. The session's usage line counts list updates separately from cue requests.
+
 ### Total per meeting hour with today's defaults
 
 Two Deepgram streams, Haiku 5.5 cues and Opus 5.5 notes. These are estimates built from the figures above, not measured bills.

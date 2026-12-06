@@ -66,6 +66,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         meeting_notes_generation: None,
         ended_automatically: None,
         gaps: vec![],
+        live_list: None,
     }
 }
 

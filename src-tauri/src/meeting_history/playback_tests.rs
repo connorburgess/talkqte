@@ -54,6 +54,7 @@ fn content() -> Content {
         meeting_notes_generation: None,
         ended_automatically: None,
         gaps: vec![],
+        live_list: None,
     }
 }
 fn keep(store: &Store) -> String {

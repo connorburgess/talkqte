@@ -22,6 +22,8 @@ import type {
 import type {
   Commands,
   DockPreparedNotes,
+  ListPeekItem,
+  LiveList,
   LiveStatus,
   SessionMode,
   Snapshot,
@@ -452,6 +454,11 @@ let notesPeekCueId: string | null = null;
 let transcriptPeekOpen = false;
 let transcriptPeekCueId: string | null = null;
 let companionTranscriptHeight: number | null = null;
+let listPeekOpen = false;
+const listOffCalls: boolean[] = [];
+let listPeekTall = false;
+/** Item changes seen in the dock: id -> changedAtMs when the peek was open. */
+const listSeen = new Map<string, number>();
 const transcriptHeightCalls: number[] = [];
 /** Mirrors engine::TRANSCRIPT_PEEK_LINES. */
 const TRANSCRIPT_PEEK_LINES = 120;
@@ -517,6 +524,27 @@ function projectCueSnapshot(base: Snapshot): Snapshot {
     delete cueSnapshot.transcriptPeekOpen;
     delete cueSnapshot.transcriptPeek;
   }
+  delete cueSnapshot.liveList;
+  const list = base.liveList;
+  const listOn = liveRunning && !!list;
+  if (listPeekOpen && (!listOn || !base.overlayEnabled)) {
+    listPeekOpen = false;
+    listPeekTall = false;
+  }
+  if (listOn && list) {
+    cueSnapshot.listOn = true;
+    if (listPeekOpen) markListSeen(list);
+    const unseen = list.items.filter(
+      (item) => (listSeen.get(item.id) ?? -1) < item.changedAtMs,
+    ).length;
+    if (unseen > 0) cueSnapshot.listCount = unseen;
+    else delete cueSnapshot.listCount;
+    if (listPeekOpen) {
+      cueSnapshot.listPeekOpen = true;
+      if (listPeekTall) cueSnapshot.listPeekTall = true;
+      cueSnapshot.listPeek = projectListPeek(list, base.elapsedMs);
+    }
+  }
   if (hasPrepared) cueSnapshot.hasPreparedNotes = true;
   else delete cueSnapshot.hasPreparedNotes;
   if (notesPeekOpen && hasPrepared && storedPreparedNotes) {
@@ -527,6 +555,57 @@ function projectCueSnapshot(base: Snapshot): Snapshot {
     delete cueSnapshot.preparedNotes;
   }
   return cueSnapshot;
+}
+
+function markListSeen(list: LiveList) {
+  for (const item of list.items) listSeen.set(item.id, item.changedAtMs);
+}
+
+/** Mirrors engine::live_list's peek: open actions, decisions and questions,
+ * newest first, then the current topic. */
+function projectListPeek(list: LiveList, elapsedMs: number) {
+  const order = ['action', 'decision', 'question'] as const;
+  const items: ListPeekItem[] = [];
+  const view = (item: LiveList['items'][number]): ListPeekItem => ({
+    id: item.id,
+    section: item.section,
+    text: item.text,
+    ...(item.owner ? { owner: item.owner } : {}),
+    ...(item.you ? { you: true } : {}),
+    ...(item.due ? { due: item.due } : {}),
+    changedAtMs: item.changedAtMs,
+    ...(item.citations.length > 0
+      ? { line: item.citations[item.citations.length - 1].id }
+      : {}),
+  });
+  for (const section of order) {
+    if (!list.sections.includes(section)) continue;
+    items.push(
+      ...list.items
+        .filter((item) => item.section === section && item.state === 'open')
+        .sort((a, b) => b.changedAtMs - a.changedAtMs)
+        .map(view),
+    );
+  }
+  items.push(
+    ...list.items
+      .filter((item) => item.section === 'topic' && !item.current)
+      .sort((a, b) => b.addedAtMs - a.addedAtMs)
+      .map(view),
+  );
+  const topic = list.items.find(
+    (item) => item.section === 'topic' && item.current,
+  );
+  if (topic) items.push({ ...view(topic), current: true });
+  return {
+    phase: list.phase,
+    ...(list.updatedAtMs !== undefined
+      ? { updatedAtMs: list.updatedAtMs }
+      : {}),
+    elapsedMs,
+    items,
+    sections: list.sections,
+  };
 }
 
 async function publish(value: Partial<Snapshot>, forceSave = false) {
@@ -544,6 +623,9 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     notesPeekCueId = null;
     transcriptPeekOpen = false;
     transcriptPeekCueId = null;
+    listPeekOpen = false;
+    listPeekTall = false;
+    listSeen.clear();
   }
   const next: Snapshot = {
     ...session,
@@ -557,6 +639,11 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
   delete next.transcriptCount;
   delete next.transcriptPeekOpen;
   delete next.transcriptPeek;
+  delete next.listOn;
+  delete next.listCount;
+  delete next.listPeekOpen;
+  delete next.listPeekTall;
+  delete next.listPeek;
   let historyChanged = false;
   if (value.status === 'running') {
     delete next.endPrompt;
@@ -875,6 +962,8 @@ mockIPC(
         }
         if (!notesPeekOpen) {
           transcriptPeekOpen = false;
+          listPeekOpen = false;
+          listPeekTall = false;
           transcriptPeekCueId = null;
           notesPeekOpen = true;
           notesPeekCueId = session.cue?.id ?? null;
@@ -910,6 +999,8 @@ mockIPC(
         if (!transcriptPeekOpen) {
           notesPeekOpen = false;
           notesPeekCueId = null;
+          listPeekOpen = false;
+          listPeekTall = false;
           transcriptPeekOpen = true;
           transcriptPeekCueId = session.cue?.id ?? null;
           await publish({});
@@ -920,6 +1011,53 @@ mockIPC(
             );
           }
         }
+        return;
+      }
+      case 'set_live_list_off': {
+        const { off } = args as Commands['set_live_list_off'];
+        if (!session.live || session.status !== 'running' || !session.liveList)
+          throw new Error(
+            'The live list is available only during a live session that keeps one.',
+          );
+        listOffCalls.push(off);
+        await publish({
+          liveList: {
+            ...session.liveList,
+            phase: off
+              ? 'off'
+              : session.liveList.updatedAtMs
+                ? 'updated'
+                : 'waiting',
+          },
+        });
+        return;
+      }
+      case 'set_companion_list_peek': {
+        const { open, tall } = args as Commands['set_companion_list_peek'];
+        if (!open) {
+          if (listPeekOpen) {
+            listPeekOpen = false;
+            listPeekTall = false;
+            await publish({});
+          }
+          return;
+        }
+        if (
+          !session.live ||
+          session.status !== 'running' ||
+          !session.liveList
+        ) {
+          throw new Error(
+            'The live list is available only during a live session that keeps one.',
+          );
+        }
+        listPeekOpen = true;
+        listPeekTall = !!tall;
+        notesPeekOpen = false;
+        notesPeekCueId = null;
+        transcriptPeekOpen = false;
+        transcriptPeekCueId = null;
+        await publish({});
         return;
       }
       case 'set_companion_transcript_height': {
@@ -1238,6 +1376,9 @@ mockIPC(
               reason: null,
               transcription: provider,
               cueProvider: 'Anthropic',
+              ...(providerKeysFixture.currentPreferences().liveList
+                ? { liveList: true }
+                : {}),
             }
           : {
               available: false,
@@ -1857,6 +1998,10 @@ declare global {
         preparedNotes: Snapshot['preparedNotes'],
       ) => Promise<void>;
       setQuestionSize: (size: Snapshot['questionSize']) => Promise<void>;
+      /** A fictional live list, as Rust would keep it. */
+      setLiveList: (liveList: LiveList | undefined) => Promise<void>;
+      /** What each Turn off / Turn on live list asked for, in order. */
+      listOffCalls: () => boolean[];
       /** The edge the native companion window keeps when it grows. */
       anchor: (edge: 'top' | 'bottom') => Promise<void>;
       /** Whether the page has asked for the edge; it listens first. */
@@ -2016,6 +2161,8 @@ window.liveTest = {
   setCue: (cue) => publish({ cue }),
   setPreparedNotes: (preparedNotes) => publish({ preparedNotes }),
   setQuestionSize: (questionSize) => publish({ questionSize }),
+  setLiveList: (liveList) => publish({ liveList }),
+  listOffCalls: () => [...listOffCalls],
   anchor: (edge) => {
     companionEdge = edge;
     return emit('companion:anchor', edge);

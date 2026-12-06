@@ -71,6 +71,8 @@ pub struct Settings {
     pub notes_model_override: Option<String>,
     /// The running list for own-key cue requests; on unless turned off.
     pub cue_running_list: bool,
+    /// The quiet live list for own-key sessions; on unless turned off.
+    pub live_list: bool,
     pub question_size: QuestionSize,
     pub companion_position: CompanionPosition,
     pub sensitivity: Sensitivity,
@@ -163,6 +165,7 @@ impl Default for Settings {
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
             cue_running_list: true,
+            live_list: false,
             question_size: QuestionSize::Standard,
             companion_position: CompanionPosition::BottomRight,
             sensitivity: Sensitivity::Balanced,
@@ -296,6 +299,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         notes_model,
         notes_model_override,
         cue_running_list: field(&object, "cueRunningListOn", defaults.cue_running_list),
+        live_list: field(&object, "liveListOn", defaults.live_list),
         question_size: field(&object, "questionSize", defaults.question_size),
         companion_position: field(&object, "companionPosition", defaults.companion_position),
         sensitivity: field(&object, "sensitivity", defaults.sensitivity),
@@ -343,6 +347,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "notesModel": settings.notes_model,
         "notesModelOverride": settings.notes_model_override,
         "cueRunningListOn": settings.cue_running_list,
+        "liveListOn": settings.live_list,
         "questionSize": settings.question_size,
         "companionPosition": settings.companion_position,
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
@@ -383,6 +388,10 @@ pub fn newer(bytes: &[u8]) -> bool {
 
 /// What the file at `path` gave.
 #[derive(Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "read once per launch or save; boxing buys nothing"
+)]
 pub enum Contents {
     Settings(Settings),
     /// Written by a newer version: not applied, and not to be overwritten.
@@ -656,6 +665,7 @@ mod tests {
             notes_model: "claude-haiku-5-5",
             notes_model_override: Some("gpt-4.1".into()),
             cue_running_list: false,
+            live_list: false,
             question_size: QuestionSize::Large,
             companion_position: CompanionPosition::TopLeft,
             sensitivity: Sensitivity::Focused,
@@ -765,6 +775,7 @@ mod tests {
                 "cueRunningListOn",
                 "floatingWindow",
                 "keepRunningInMenuBar",
+                "liveListOn",
                 "meetSpeakerNames",
                 "mentionCuesOn",
                 "notesModel",
@@ -1077,6 +1088,19 @@ mod tests {
         // on: neither value is read as a choice to turn it on.
         assert!(!parse(br#"{"version": 1, "mentionCues": true}"#).mention_cues);
         assert!(!parse(br#"{"version": 1, "mentionCues": false}"#).mention_cues);
+    }
+
+    #[test]
+    fn live_list_defaults_off_and_parses_safely() {
+        assert!(!Settings::default().live_list);
+        // Settings files from before the key existed read as off.
+        assert!(!parse(br#"{"version": 1}"#).live_list);
+        let on = Settings {
+            live_list: true,
+            ..Settings::default()
+        };
+        assert!(parse(&render(&on)).live_list);
+        assert!(!parse(br#"{"version": 1, "liveListOn": "yes"}"#).live_list);
     }
 
     #[test]

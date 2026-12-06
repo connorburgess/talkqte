@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { knownPlatform } from '../lib/platform';
-import { Pause, Play, Square } from 'lucide-react';
+import { ListChecks, Pause, Play, Square } from 'lucide-react';
 import {
   describeSource,
   noteKey,
@@ -195,6 +195,7 @@ export function ProcessingControl({
   transcriptionProvider,
   unified = false,
   hasCue = false,
+  liveList,
 }: {
   status?: {
     snapshot: ProcessingSnapshot | null;
@@ -206,6 +207,9 @@ export function ProcessingControl({
   unified?: boolean;
   /** Whether a live cue card is currently shown in the Notebook. */
   hasCue?: boolean;
+  /** The session keeps a live list: its off switch sits beside the cue
+   * controls. Turning it off leaves cues and transcription on. */
+  liveList?: { off: boolean; onToggle: () => Promise<void> };
 }) {
   const [snapshot, setSnapshot] = useState<ProcessingSnapshot | null>(null);
   const current = useRef<ProcessingSnapshot | null>(null);
@@ -764,6 +768,22 @@ export function ProcessingControl({
             }}
           >
             Turn off cues
+          </button>
+        )}
+        {approved && liveList && (
+          <button
+            className="secondary-button"
+            aria-pressed={liveList.off}
+            title={
+              liveList.off
+                ? 'Turn the live list back on; only speech from now on is sent'
+                : 'Stop live list requests for this session; cues and transcript continue'
+            }
+            disabled={!!busy || !!status?.failed}
+            onClick={() => void act('list', liveList.onToggle)}
+          >
+            <ListChecks size={17} />
+            {liveList.off ? 'Turn on live list' : 'Turn off live list'}
           </button>
         )}
         {!status && (microphone !== 'off' || startup !== 'idle') && (

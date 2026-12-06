@@ -1,0 +1,491 @@
+//! Sending a live-list request: one worker thread, one request at a time,
+//! a 20 s deadline, no retry. The network adapter posts to the cue provider
+//! the person already uses, with the same key, and counts each request in
+//! the session's cue usage.
+
+use crate::cue_evaluator::Failure;
+use crate::llm_provider::{CueProvider, ResolvedModel};
+use serde_json::{json, Value};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender, TryRecvError},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+
+/// Each list request's deadline.
+pub const DEADLINE: Duration = Duration::from_secs(20);
+/// Output bound asked of the model.
+pub const MAX_OUTPUT_TOKENS: u64 = 2_048;
+/// Request body bound.
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+/// Effort asked of Anthropic models, as in the lab.
+const EFFORT: &str = "low";
+
+/// Sends one prepared input and returns the reply text. Runs only on the
+/// worker; must give up by `deadline` and when `cancelled` is set.
+pub trait ListEvaluator: Send + 'static {
+    fn evaluate(
+        &mut self,
+        input: &str,
+        deadline: Instant,
+        cancelled: &AtomicBool,
+    ) -> Result<String, Failure>;
+}
+
+struct Job {
+    id: u64,
+    input: String,
+    deadline: Instant,
+    cancelled: Arc<AtomicBool>,
+}
+
+struct Pending {
+    id: u64,
+    deadline: Instant,
+    cancelled: Arc<AtomicBool>,
+}
+
+/// One list request at a time on its own thread, apart from the cue worker,
+/// so neither ever waits for the other.
+pub struct ListWorker {
+    jobs: Option<SyncSender<Job>>,
+    replies: Receiver<(u64, Result<String, Failure>)>,
+    pending: Option<Pending>,
+    next_id: u64,
+    budget: Duration,
+    stopped: Arc<AtomicBool>,
+}
+
+impl ListWorker {
+    pub fn start<E: ListEvaluator>(mut evaluator: E, budget: Duration) -> Option<Self> {
+        let (jobs, input) = mpsc::sync_channel::<Job>(1);
+        let (output, replies) = mpsc::sync_channel(1);
+        let stopped = Arc::new(AtomicBool::new(false));
+        let exit = stopped.clone();
+        std::thread::Builder::new()
+            .name("talkqte-live-list".into())
+            .spawn(move || {
+                struct Exit(Arc<AtomicBool>);
+                impl Drop for Exit {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Release);
+                    }
+                }
+                let _exit = Exit(exit);
+                while let Ok(job) = input.recv() {
+                    let result = if job.cancelled.load(Ordering::Acquire) {
+                        Err(Failure::Cancelled)
+                    } else {
+                        evaluator.evaluate(&job.input, job.deadline, &job.cancelled)
+                    };
+                    let _ = output.try_send((job.id, result));
+                }
+            })
+            .ok()?;
+        Some(Self {
+            jobs: Some(jobs),
+            replies,
+            pending: None,
+            next_id: 0,
+            budget,
+            stopped,
+        })
+    }
+
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn submit(&mut self, input: String) -> Result<(), Failure> {
+        if self.pending.is_some() {
+            return Err(Failure::Busy);
+        }
+        if self.stopped.load(Ordering::Acquire) {
+            return Err(Failure::WorkerUnavailable);
+        }
+        while self.replies.try_recv().is_ok() {}
+        self.next_id += 1;
+        let deadline = Instant::now() + self.budget;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.jobs
+            .as_ref()
+            .ok_or(Failure::WorkerUnavailable)?
+            .try_send(Job {
+                id: self.next_id,
+                input,
+                deadline,
+                cancelled: cancelled.clone(),
+            })
+            .map_err(|_| Failure::WorkerUnavailable)?;
+        self.pending = Some(Pending {
+            id: self.next_id,
+            deadline,
+            cancelled,
+        });
+        Ok(())
+    }
+
+    /// The reply of the request in flight, once there is one. Past the
+    /// deadline the request expires and a late reply is never applied.
+    pub fn poll(&mut self) -> Option<Result<String, Failure>> {
+        self.poll_at(Instant::now())
+    }
+
+    pub(crate) fn poll_at(&mut self, now: Instant) -> Option<Result<String, Failure>> {
+        let pending = self.pending.as_ref()?;
+        match self.replies.try_recv() {
+            Ok((id, result)) if id == pending.id => {
+                self.pending = None;
+                Some(result)
+            }
+            Ok(_) => None,
+            Err(TryRecvError::Empty) if now >= pending.deadline => {
+                pending.cancelled.store(true, Ordering::Release);
+                self.pending = None;
+                Some(Err(Failure::Expired))
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                self.pending = None;
+                Some(Err(Failure::WorkerUnavailable))
+            }
+        }
+    }
+
+    pub fn cancel(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            pending.cancelled.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl Drop for ListWorker {
+    fn drop(&mut self) {
+        self.cancel();
+        self.jobs.take();
+    }
+}
+
+fn nullable(kind: &str) -> Value {
+    json!({ "type": [kind, "null"] })
+}
+
+/// The reply's shape, as in the lab: every field present, null where it
+/// does not apply.
+pub fn schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ops"],
+        "properties": {
+            "ops": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["op", "id", "into", "section", "text", "ownerName",
+                                 "ownerSpeakerOf", "due", "reason", "sourceIds"],
+                    "properties": {
+                        "op": {"type": "string", "enum": ["add", "update", "answer", "retire", "merge"]},
+                        "id": nullable("string"),
+                        "into": nullable("string"),
+                        "section": {"anyOf": [
+                            {"type": "string", "enum": ["decision", "action", "question", "topic"]},
+                            {"type": "null"}
+                        ]},
+                        "text": nullable("string"),
+                        "ownerName": nullable("string"),
+                        "ownerSpeakerOf": nullable("string"),
+                        "due": nullable("string"),
+                        "reason": {"anyOf": [
+                            {"type": "string", "enum": ["done", "cancelled", "reversed", "parked"]},
+                            {"type": "null"}
+                        ]},
+                        "sourceIds": {"type": "array", "items": {"type": "string"}}
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// The provider request body for one list input. The system prompt is the
+/// fixed `SYSTEM_PROMPT`; `input` goes verbatim as the user message.
+pub fn body(model: &ResolvedModel, input: &str) -> Value {
+    let system = super::SYSTEM_PROMPT;
+    match model.provider {
+        CueProvider::Anthropic => {
+            let mut body = json!({
+                "model": model.id,
+                "max_tokens": MAX_OUTPUT_TOKENS,
+                "system": [{
+                    "type": "text",
+                    "text": system,
+                    "cache_control": {"type": "ephemeral"},
+                }],
+                "messages": [{"role": "user", "content": input}],
+                "output_config": {
+                    "effort": EFFORT,
+                    "format": {"type": "json_schema", "schema": schema()},
+                },
+                "stream": true,
+            });
+            if let Some(thinking) = model.thinking {
+                body["thinking"] = json!({"type": thinking});
+            }
+            body
+        }
+        CueProvider::OpenAi => json!({
+            "model": model.id,
+            "instructions": system,
+            "input": input,
+            "max_output_tokens": MAX_OUTPUT_TOKENS,
+            "store": false,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "talkqte_live_list",
+                    "strict": true,
+                    "schema": schema(),
+                }
+            },
+            "stream": true,
+        }),
+        CueProvider::Gemini => {
+            crate::gemini_api::notes_body(system, input, &schema(), MAX_OUTPUT_TOKENS)
+        }
+    }
+}
+
+type KeySource =
+    Box<dyn FnMut() -> Result<crate::provider_keys::Secret, crate::provider_keys::KeyError> + Send>;
+type OnRejected = Box<dyn FnMut() + Send>;
+
+/// Posts list requests to the person's cue provider with their own key.
+pub struct Network {
+    model: ResolvedModel,
+    key: KeySource,
+    on_rejected: OnRejected,
+    tracker: Option<Arc<crate::llm_provider::CueUsageTracker>>,
+}
+
+impl Network {
+    pub fn new(
+        model: ResolvedModel,
+        key: KeySource,
+        on_rejected: OnRejected,
+        tracker: Option<Arc<crate::llm_provider::CueUsageTracker>>,
+    ) -> Self {
+        Self {
+            model,
+            key,
+            on_rejected,
+            tracker,
+        }
+    }
+
+    fn charge(&self, micro_usd: u64) {
+        if let Some(tracker) = &self.tracker {
+            tracker.charge(micro_usd);
+        }
+    }
+}
+
+fn unsent(no_reply: crate::llm_provider::NoReply) -> crate::anthropic_api::NoReply {
+    match no_reply {
+        crate::llm_provider::NoReply::Unsent => crate::anthropic_api::NoReply::Unsent,
+        crate::llm_provider::NoReply::Lost => crate::anthropic_api::NoReply::Lost,
+    }
+}
+
+impl ListEvaluator for Network {
+    fn evaluate(
+        &mut self,
+        input: &str,
+        deadline: Instant,
+        cancelled: &AtomicBool,
+    ) -> Result<String, Failure> {
+        use crate::anthropic_api::{NoReply, Transport as _};
+        let is_cancelled = || cancelled.load(Ordering::Acquire) || Instant::now() >= deadline;
+        let body = body(&self.model, input).to_string();
+        if body.len() > MAX_REQUEST_BYTES {
+            return Err(Failure::InvalidInput);
+        }
+        let worst =
+            crate::llm_provider::cue_worst_case(self.model.price, body.len(), MAX_OUTPUT_TOKENS);
+        if is_cancelled() {
+            return Err(Failure::Cancelled);
+        }
+        let key = (self.key)().map_err(|_| Failure::Credentials)?;
+        let timeout = deadline.saturating_duration_since(Instant::now());
+        if is_cancelled() || timeout.is_zero() {
+            return Err(Failure::Cancelled);
+        }
+        if let Some(tracker) = &self.tracker {
+            tracker.record_list_request();
+        }
+        let provider = self.model.provider;
+        let model_id = self.model.id.clone();
+        let reply = match provider {
+            CueProvider::Anthropic => {
+                crate::anthropic_api::Network.post(&key, body.as_bytes(), timeout)
+            }
+            CueProvider::OpenAi => crate::openai_api::Transport::post(
+                &mut crate::openai_api::Network,
+                &key,
+                body.as_bytes(),
+                timeout,
+            )
+            .map(|r| crate::anthropic_api::Reply {
+                status: r.status,
+                body: r.body,
+            })
+            .map_err(unsent),
+            CueProvider::Gemini => crate::gemini_api::Transport::post(
+                &mut crate::gemini_api::Network,
+                &model_id,
+                &key,
+                body.as_bytes(),
+                timeout,
+            )
+            .map(|r| crate::anthropic_api::Reply {
+                status: r.status,
+                body: r.body,
+            })
+            .map_err(unsent),
+        };
+        drop(key);
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(no_reply) => {
+                if no_reply == NoReply::Lost {
+                    self.charge(worst);
+                }
+                return Err(if cancelled.load(Ordering::Acquire) {
+                    Failure::Cancelled
+                } else {
+                    Failure::Unreachable
+                });
+            }
+        };
+        match reply.status {
+            200 => {}
+            401 | 403 => {
+                if !cancelled.load(Ordering::Acquire) {
+                    (self.on_rejected)();
+                }
+                return Err(Failure::SignIn);
+            }
+            400 if provider == CueProvider::Gemini
+                && crate::gemini_api::is_invalid_api_key_400(reply.body) =>
+            {
+                if !cancelled.load(Ordering::Acquire) {
+                    (self.on_rejected)();
+                }
+                return Err(Failure::SignIn);
+            }
+            402 => return Err(Failure::Billing),
+            429 => {
+                self.charge(worst);
+                return Err(Failure::UsageLimit);
+            }
+            _ => {
+                self.charge(worst);
+                return Err(Failure::Unreachable);
+            }
+        }
+        let max = super::MAX_REPLY_BYTES;
+        let (outcome, cost) = match provider {
+            CueProvider::Anthropic => {
+                let (outcome, usage, complete) = crate::anthropic_api::read_bounded_stream_for_id(
+                    reply.body,
+                    &model_id,
+                    true,
+                    max,
+                    &is_cancelled,
+                );
+                let cost = complete
+                    .then(|| {
+                        self.model.price.map(|p| {
+                            crate::llm_provider::token_cost_micro_usd(
+                                p,
+                                usage.input,
+                                usage.cache_write,
+                                usage.cache_read,
+                                usage.output,
+                            )
+                        })
+                    })
+                    .flatten();
+                (
+                    match outcome {
+                        crate::anthropic_api::Outcome::Decision(text) => Ok(text),
+                        crate::anthropic_api::Outcome::Cancelled => Err(Failure::Cancelled),
+                        _ => Err(Failure::InvalidDecision),
+                    },
+                    cost,
+                )
+            }
+            CueProvider::OpenAi => {
+                let (outcome, usage, complete) = crate::openai_api::read_bounded_stream(
+                    reply.body,
+                    &model_id,
+                    max,
+                    &is_cancelled,
+                );
+                (
+                    llm_outcome(outcome),
+                    complete
+                        .then(|| self.model.price.map(|p| usage.cost_micro_usd(p)))
+                        .flatten(),
+                )
+            }
+            CueProvider::Gemini => {
+                let (outcome, usage, complete) = crate::gemini_api::read_bounded_stream(
+                    reply.body,
+                    &model_id,
+                    max,
+                    &is_cancelled,
+                );
+                (
+                    llm_outcome(outcome),
+                    complete
+                        .then(|| self.model.price.map(|p| usage.cost_micro_usd(p)))
+                        .flatten(),
+                )
+            }
+        };
+        self.charge(cost.unwrap_or(worst));
+        outcome
+    }
+}
+
+fn llm_outcome(outcome: crate::llm_provider::Outcome) -> Result<String, Failure> {
+    match outcome {
+        crate::llm_provider::Outcome::Decision(text) => Ok(text),
+        crate::llm_provider::Outcome::Cancelled => Err(Failure::Cancelled),
+        _ => Err(Failure::InvalidDecision),
+    }
+}
+
+/// The adapter for the person's cue provider, model and key, or `None` if
+/// the worker thread could not start.
+pub fn worker_for(
+    model: ResolvedModel,
+    tracker: Option<Arc<crate::llm_provider::CueUsageTracker>>,
+) -> Option<ListWorker> {
+    let mut key_source = crate::provider_keys::global().request_key(model.provider.key_provider());
+    let rejected = key_source.rejection_handler();
+    ListWorker::start(
+        Network::new(
+            model,
+            Box::new(move || key_source.get()),
+            Box::new(move || rejected.mark_rejected()),
+            tracker,
+        ),
+        DEADLINE,
+    )
+}
