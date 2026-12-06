@@ -5272,8 +5272,10 @@ function Notebook() {
                       'your chosen transcription provider (Deepgram or ElevenLabs)'}{' '}
                     and recent lines to{' '}
                     {liveStatus?.cueProvider ?? 'your chosen cue provider'} with
-                    your keys until you stop or turn off processing. Audio is
-                    never written to disk.
+                    your keys until you stop or turn off processing.{' '}
+                    {state?.recordAudio
+                      ? 'Local audio recording is on, so each session’s audio is also kept on this Mac.'
+                      : 'Audio is not written to disk unless local audio recording is on (off by default).'}
                   </p>
                   <p className="small muted" role="status">
                     {liveTranscriptionStatusText(
