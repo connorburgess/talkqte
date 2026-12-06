@@ -369,30 +369,33 @@ No provider text reaches a log, an error or the notebook.
 
 These defaults are an owner decision that is still open:
 
-- **Per session only**: there is no per-launch or per-day cap; each new
-  session starts again from zero.
+- **Per session only**: the spend estimate counts per session and each new
+  session starts again from zero; there is no per-session, per-launch or
+  per-day cap.
 - **Requests**: no fixed per-session request limit (removed on 2 December 2026);
   requests still go out at most once every two seconds, one at a time, skipping
   short non-reply turns. Over a scripted hour with both sources and a longer
   line about every three seconds (`anthropic_api::sustained_tests`), cues keep
-  running past 400 requests within the $0.50 estimate (an earlier run with the
-  former 400-request limit had stopped around minute 22 at about $0.07). In a
+  running past 400 requests (an earlier run with the former 400-request limit
+  had stopped around minute 22 at about $0.07). In a
   fictional busy meeting of 18 turns a minute, half of them two words or fewer,
   with a model answering in 1.9 seconds (`cue_budget_tests`), short-turn
   skipping still reduces total requests across an hour (cutting short-newest
   triggers from roughly 14 a minute to 9 a minute). A real meeting's rate and
   request size have not otherwise been measured.
-- **Spend**: for built-in curated models, at most an estimated $0.50 per session
-  computed from TalkQTE's pinned table before each request. Custom model IDs
-  outside the built-in price table have no fixed request or spend cap and omit
-  dollar estimates rather than fabricating `$0.00`.
+- **Spend**: no fixed per-session spend cap (the former $0.50 estimate cap was
+  removed on 6 December 2026, owner decision). For built-in curated models the
+  estimate from TalkQTE's pinned table keeps counting and is shown; cues stop
+  only on a refused key, a provider rate or usage limit, a provider failure, or
+  the person's own control. Custom model IDs outside the built-in price table
+  omit dollar estimates rather than fabricating `$0.00`.
 - **Charging & display**: `cue_usage` returns
-  `{ provider, model, requests, requestCap, spentMicroUsd, spendCapMicroUsd, customModel }`,
+  `{ provider, model, requests, requestCap, spentMicroUsd, customModel }`,
   with `requestCap: null` for own-key live sessions.
   For curated models, completed replies charge reported tokens, errors/cuts
   charge the worst case, and missing keys / 401 / 402 / 403 / billing blocks /
-  unsent network errors charge nothing. For custom models, `spentMicroUsd` and
-  `spendCapMicroUsd` are `null`, and Settings displays `"Estimated spend
+  unsent network errors charge nothing. For custom models, `spentMicroUsd` is
+  `null`, and Settings displays `"Estimated spend
 unavailable for custom model <id>."`. It is an estimate from the person's side,
   not the provider's bill. **Settings → Your API keys** shows it.
 
@@ -407,15 +410,16 @@ the network:
 - Custom model ID validation (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`), no fixed own-key request cap (`requestCap: null`), and honest `null` spend reporting are verified offline.
 - Request-scoped and terminal outcomes, with what each is charged.
 - 401 and 403 mark the key rejected; a missing key sends nothing.
-- The spend cap is checked before sending for curated models.
+- A session whose estimate is already past $0.50 keeps sending under the same
+  pacing, and the estimate keeps counting.
 - The broker's reply normalisation, and three unusable replies in a row.
-- The review text names both providers, the key, billing, the spend cap (or no
-  fixed cap for custom models) and the model, within the review's bound.
+- The review text names both providers, the key, billing, that there is no
+  fixed request or spend cap, and the model, within the review's bound.
 - In the engine:
   - nothing is sent before approval, and an approved line raises a cue
   - Pause and Resume continue
   - a refusal skips only its request
-  - a refused key, spend cap, and explicit `set_model_call_limit` stop cues with their own reasons
+  - a refused key, a provider rate limit (also past $0.50 estimated), and explicit `set_model_call_limit` stop cues with their own reasons
 
 Still unverified: any request to the real APIs (Anthropic, OpenAI, or Gemini), latency against the
 [budgets](budgets.md), cue quality on real or lab cases across curated and custom models, the
@@ -442,8 +446,8 @@ revoking it, cancels in-flight effects and stops that scope. Explicit removal ca
 narrow an own-key grant to remaining unchanged approved copies. Removing the last
 copy returns to disclosed **new speech only**, invalidates old review ownership
 and does not fetch or reapprove anything. Pause retains unchanged approval;
-resume accepts new speech only. None of these operations resets cumulative
-request/spend limits. A late response, including an authentication failure, must
+resume accepts new speech only. None of these operations resets the cumulative
+spend estimate or a lab request limit. A late response, including an authentication failure, must
 not affect a withdrawn scope or replacement session.
 Narrowing also clears visible and earlier cue wording because a cue may contain
 withdrawn snapshot text; these derived strings cannot be safely separated by source.

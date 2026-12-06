@@ -126,7 +126,6 @@ export interface CueUsage {
   requests: number;
   requestCap: number | null;
   spentMicroUsd: number | null;
-  spendCapMicroUsd: number | null;
   customModel?: boolean;
 }
 

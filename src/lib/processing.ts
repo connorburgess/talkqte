@@ -56,10 +56,13 @@ export type ProcessingIssue =
   | 'labUnavailable'
   | 'keyRejected'
   | 'keyUnavailable'
-  | 'spendLimit'
   | 'requestLimit'
   | 'worker'
   | null;
+/** A stopping issue in saved cue outcomes. `spendLimit` is no longer produced
+ * (the fixed session spend cap was removed); history saved before then still
+ * loads. */
+export type CueOutcomeIssue = ProcessingIssue | 'spendLimit';
 export interface StopTarget {
   operation: string | null;
   microphone: string;
@@ -78,7 +81,7 @@ export interface CueOutcomes {
   cancelled: number;
   errors: number;
   blocked: number;
-  lastIssue: ProcessingIssue;
+  lastIssue: CueOutcomeIssue;
 }
 export interface ProcessingSnapshot {
   /** Monotonic across sessions; late snapshots cannot restore an older state. */
