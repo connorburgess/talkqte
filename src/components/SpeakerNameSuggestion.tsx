@@ -272,22 +272,24 @@ export function SpeakerNameSuggestion({
             Use {sideLabel}
           </button>
         )}
-        <button
-          type="button"
-          className="text-button"
-          disabled={saving}
-          onClick={onEdit}
-        >
-          Rename manually
-        </button>
-        <button
-          type="button"
-          className="text-button"
-          disabled={saving}
-          onClick={() => void respond(false)}
-        >
-          Dismiss name suggestion
-        </button>
+        <span className="speaker-name-other-actions">
+          <button
+            type="button"
+            className="text-button"
+            disabled={saving}
+            onClick={onEdit}
+          >
+            Rename manually
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            disabled={saving}
+            onClick={() => void respond(false)}
+          >
+            Dismiss name suggestion
+          </button>
+        </span>
       </div>
       {error && (
         <p role="alert" className="transcript-speaker-error">
