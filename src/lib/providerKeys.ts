@@ -142,7 +142,7 @@ export interface ProviderPreferences {
   effectiveNotesCustom: boolean;
   /** On by default: older key session lines join cue requests unless turned off. */
   cueRunningList: boolean;
-  /** On by default: the quiet live list for the next live session. */
+  /** Off by default: the quiet live list for the next live session. */
   liveList: boolean;
 }
 
@@ -172,7 +172,7 @@ let previewPrefs: {
   anthropicNotesModel: 'claude-opus-5-5',
   notesModelOverride: null,
   cueRunningList: true,
-  liveList: true,
+  liveList: false,
 };
 
 function isCuratedCue(provider: CueProvider, id: string) {

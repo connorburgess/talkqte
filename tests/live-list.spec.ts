@@ -118,7 +118,7 @@ const midMeeting = (elapsed: number): LiveList => ({
 const section = (page: Page) =>
   page.getByRole('region', { name: 'Live list', exact: true });
 
-test('the notebook keeps the list under Cues: status, owners, new marks, retired items and topics', async ({
+test('with actions switched on in Rust, the notebook shows status, owners, new marks, retired items and topics', async ({
   page,
 }) => {
   await openNotebook(page);
@@ -221,9 +221,10 @@ test('the dock shows a count of new items, and its peek lists open actions with 
   await expect(peek).toBeVisible();
   await expect(peek).toContainText('Updated 2:10');
   const rows = peek.getByRole('listitem');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Book the potting benches');
   await expect(rows.nth(1)).toContainText('Send the seed swap flyer');
+  await expect(rows.nth(2)).toContainText('Seed swap venue');
   // The topic talked about now stays in view below the items.
   const now = peek.locator('.companion-list-now');
   await expect(now).toContainText('Bench bookings');
@@ -287,41 +288,98 @@ test('the dense bar keeps every control inside 320px with the live list and prep
   }
 });
 
-test('Settings: the live list is on by default and turns off as a boolean; a running session refuses a change', async ({
+test('Settings: the live list is off by default and turns on as a boolean; a running session refuses a change', async ({
   page,
 }) => {
   await serveFixture(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const box = page.getByRole('checkbox', { name: 'Keep a quiet live list' });
-  await expect(box).toBeChecked();
+  await expect(box).not.toBeChecked();
+  await expect(box).toHaveAccessibleDescription(/^Off by default\./);
   await expect(box).toHaveAccessibleDescription(/labelled only Speaker/);
+  await expect(box).toHaveAccessibleDescription(
+    /keeps the topics talked about/,
+  );
   await box.click();
   await expect(
-    page.getByText('Live list off from the next live session.'),
+    page.getByText('Live list on from the next live session.'),
   ).toBeVisible();
-  await expect(box).not.toBeChecked();
+  await expect(box).toBeChecked();
   expect(
     await page.evaluate(() => window.providerKeysTest.preferences().liveList),
-  ).toBe(false);
+  ).toBe(true);
   await page.evaluate(() => window.providerKeysTest.setSessionRunning(true));
   await box.click();
   await expect(
     page.getByText('Change the live list when no live session is running.'),
   ).toBeVisible();
-  await expect(box).not.toBeChecked();
+  await expect(box).toBeChecked();
 });
 
-test('before Start, the processing details beside Start name the list and where it goes', async ({
+test('before Start, the processing details name the list only when it is on, and say it keeps topics', async ({
   page,
 }) => {
   await serveFixture(page);
   await page.goto('/?live&keys=set');
   const details = page.locator('details.session-details-disclosure');
   await details.locator('summary').click();
+  await expect(details).toContainText('Pause cues stops cue requests');
+  await expect(details).not.toContainText('Live list');
+
+  await page.goto('/?live&keys=set&liveList');
+  await details.locator('summary').click();
   await expect(details).toContainText(
-    'Live list on: about once a minute, recent lines and the list so far go to Anthropic',
+    'Live list on: about once a minute, recent lines and the list so far go to Anthropic to keep the topics talked about.',
   );
+});
+
+test('as shipped, the list keeps topics only: the notebook and the dock say so', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  const topicsOnly = (elapsed: number): LiveList => ({
+    ...midMeeting(elapsed),
+    sections: ['topic'],
+    items: midMeeting(elapsed).items.filter((i) => i.section === 'topic'),
+  });
+  await page.evaluate((list) => window.liveTest.publish({ liveList: list }), {
+    phase: 'waiting',
+    sections: ['topic'],
+    items: [],
+  } satisfies LiveList);
+  await expect(section(page)).toContainText(
+    'Topics appear here as the meeting goes. Nothing here interrupts you.',
+  );
+  await page.evaluate(
+    (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),
+    topicsOnly(150_000),
+  );
+  await expect(section(page)).not.toContainText('Actions');
+  await expect(section(page).locator('.live-list-topic')).toHaveCount(2);
+});
+
+test('as shipped, the dock peek lists earlier topics and pins the one talked about now', async ({
+  page,
+}) => {
+  await openCompanion(page, 232);
+  const list = midMeeting(150_000);
+  await page.evaluate(
+    (value) => window.liveTest.publish({ liveList: value, elapsedMs: 150_000 }),
+    {
+      ...list,
+      sections: ['topic'],
+      items: list.items.filter((i) => i.section === 'topic'),
+    } satisfies LiveList,
+  );
+  await page.locator('header.companion-bar .companion-list-toggle').click();
+  const peek = page.getByRole('region', { name: 'Live list' });
+  await expect(peek.getByRole('heading', { name: 'Topics' })).toBeVisible();
+  await expect(peek.getByRole('listitem')).toHaveText(['Seed swap venue']);
+  await expect(peek.locator('.companion-list-now')).toContainText(
+    'Bench bookings',
+  );
+  await expect(peek).not.toContainText('Actions');
 });
 
 test('beside Pause cues, the list turns off for this session while cues carry on', async ({

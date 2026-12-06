@@ -20,7 +20,7 @@ pub mod net;
 /// section REVISE; Topics and Actions are closest and are on, Decisions
 /// (overstated proposals) and Open questions (wrong answered states) off.
 pub const DECISIONS_ON: bool = false;
-pub const ACTIONS_ON: bool = true;
+pub const ACTIONS_ON: bool = false;
 pub const OPEN_QUESTIONS_ON: bool = false;
 pub const TOPICS_ON: bool = true;
 /// Whether an open question may be marked answered. Off: round 2 found the
@@ -424,6 +424,19 @@ impl LiveList {
 
     fn on(&self, section: Section) -> bool {
         self.sections[section as usize]
+    }
+
+    /// The sections this list keeps, in order.
+    pub fn sections(&self) -> Vec<Section> {
+        [
+            Section::Decision,
+            Section::Action,
+            Section::Question,
+            Section::Topic,
+        ]
+        .into_iter()
+        .filter(|section| self.on(*section))
+        .collect()
     }
 
     pub fn items(&self) -> &[Item] {

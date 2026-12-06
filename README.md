@@ -14,7 +14,7 @@ TalkQTE keeps meetings on target. It is a quiet companion beside a live call on 
 
 - **One cue at a time, with its source,** in a floating companion beside your call. Hold it, dismiss it or let it pass; **Pause cues** stops cues while transcription continues. [Companion](docs/glance-mode.md)
 - **Live transcription with your own keys:** Deepgram or ElevenLabs for speech, and Anthropic, OpenAI or Gemini for cues and notes. It hears your microphone and, on macOS 14.2 or later, other apps' audio such as the call. [Provider setup](docs/provider-keys.md)
-- **A quiet live list beside the cues:** actions and topics from the conversation, updated about once a minute in the notebook and the companion. It never interrupts, and Settings can turn it off. [Live list](docs/own-key-cues.md#live-list-on-by-default)
+- **A quiet live list beside the cues (off by default):** turn it on in Settings to keep the topics of the conversation, updated about once a minute in the notebook and the companion. It never interrupts. [Live list](docs/own-key-cues.md#live-list-off-by-default)
 - **"Asked you"** when someone puts a question to you by name. [Name rules](docs/cue-model.md#the-listeners-name-beside-the-model)
 - **Cited notes and questions after the call:** request meeting notes that cite the transcript, then edit, keep or discard them; ask about a meeting and get answers that cite its lines. [Meeting notes](docs/meeting-notes.md) · [Ask](docs/live-questions.md)
 - **Meetings kept on your Mac** to search, organize, export or delete; turn auto-save off in Settings. [Kept meetings](docs/meeting-history.md)

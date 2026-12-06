@@ -27,6 +27,15 @@ pub(crate) struct Run {
     off: bool,
 }
 
+/// A session's empty list. The engine's own tests keep every section, so
+/// owner resolution and the dock's ordering are checked whatever ships.
+fn fresh_list() -> LiveList {
+    #[cfg(test)]
+    return LiveList::new(0).all_sections();
+    #[cfg(not(test))]
+    LiveList::new(0)
+}
+
 /// How the list stands, for the notebook's status line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +117,9 @@ pub struct ListPeekItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<String>,
     pub changed_at_ms: u64,
+    /// The topic talked about now.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub current: bool,
     /// The newest cited line, to open the notebook at.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
@@ -121,8 +133,9 @@ pub struct ListPeek {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at_ms: Option<u64>,
     pub elapsed_ms: u64,
-    /// Open actions, decisions and (when on) open questions, newest first
-    /// within each, then the current topic.
+    /// Open actions, decisions and open questions (those switched on),
+    /// newest first within each, then earlier topics, newest first, then
+    /// the topic talked about now.
     pub items: Vec<ListPeekItem>,
     pub sections: Vec<Section>,
 }
@@ -142,7 +155,7 @@ impl Engine {
     pub fn with_live_list(mut self, worker: ListWorker) -> Self {
         self.live_list = Some(Run {
             worker,
-            list: LiveList::new(0),
+            list: fresh_list(),
             pending: None,
             floor_ms: 0,
             permitted: false,
@@ -165,7 +178,7 @@ impl Engine {
         if let Some(run) = &mut self.live_list {
             run.worker.cancel();
             run.pending = None;
-            run.list = LiveList::new(0);
+            run.list = fresh_list();
             run.floor_ms = 0;
             run.permitted = false;
             run.ever = false;
@@ -394,10 +407,11 @@ impl Engine {
             .filter(|line| wanted.contains(line.id.as_str()))
             .map(|line| (line.id.as_str(), line))
             .collect();
+        let sections = list.sections();
         let items = list
             .items()
             .iter()
-            .filter(|item| item.section.on())
+            .filter(|item| sections.contains(&item.section))
             .map(|item| {
                 let owner = item.owner.as_ref().and_then(|owner| self.list_owner(owner));
                 let citations: Vec<ListCitation> = item
@@ -432,7 +446,7 @@ impl Engine {
             phase,
             updated_at_ms: list.updated_ms(),
             stop_reason: list.stop_reason().map(list::StopReason::sentence),
-            sections: list::sections_on(),
+            sections,
             items,
         });
     }
@@ -497,10 +511,19 @@ impl Engine {
         };
         let mut items: Vec<&ListItemView> = Vec::new();
         for section in [Section::Action, Section::Decision, Section::Question] {
-            if section.on() {
+            if view.sections.contains(&section) {
                 items.extend(open(section));
             }
         }
+        // Earlier topics, newest first, then the one talked about now,
+        // which the peek pins below the rest.
+        let mut topics: Vec<&ListItemView> = view
+            .items
+            .iter()
+            .filter(|item| item.section == Section::Topic && !item.current)
+            .collect();
+        topics.sort_by_key(|item| std::cmp::Reverse(item.added_at_ms));
+        items.extend(topics);
         items.extend(view.items.iter().filter(|item| item.current));
         Some(ListPeek {
             phase: view.phase,
@@ -517,6 +540,7 @@ impl Engine {
                     you: item.you,
                     due: item.due.clone(),
                     changed_at_ms: item.changed_at_ms,
+                    current: item.current,
                     line: item.citations.first().map(|citation| citation.id.clone()),
                 })
                 .collect(),

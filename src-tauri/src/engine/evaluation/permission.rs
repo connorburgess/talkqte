@@ -31,7 +31,8 @@ impl ProcessorDisclosure {
 pub(crate) const RUNNING_LIST_DISCLOSURE: &str = " Running list on: each request also sends up to 8 earlier lines of this session that state a date, commitment, decision or number, picked in the app by fixed word rules.";
 
 /// What the review adds when the live list is on.
-pub(crate) const LIVE_LIST_DISCLOSURE: &str = " Live list on: about once a minute, and once more when the session stops, a separate request sends the lines since the last list request plus up to 8 earlier lines (at most 48, labelled only Speaker), the list so far and your name, to keep a quiet list of decisions, actions and topics beside the cues.";
+/// Names what the list keeps: keep in step with `live_list::sections_on`.
+pub(crate) const LIVE_LIST_DISCLOSURE: &str = " Live list on: about once a minute, and once more when the session stops, a separate request sends the lines since the last list request plus up to 8 earlier lines (at most 48, labelled only Speaker), the list so far and your name, to keep a quiet list of the topics talked about beside the cues.";
 
 fn valid_label(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.len() <= limit && !value.chars().any(char::is_control)

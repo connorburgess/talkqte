@@ -165,7 +165,7 @@ impl Default for Settings {
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
             cue_running_list: true,
-            live_list: true,
+            live_list: false,
             question_size: QuestionSize::Standard,
             companion_position: CompanionPosition::BottomRight,
             sensitivity: Sensitivity::Balanced,
@@ -1091,15 +1091,16 @@ mod tests {
     }
 
     #[test]
-    fn live_list_defaults_on_and_parses_safely() {
-        assert!(Settings::default().live_list);
-        assert!(parse(br#"{"version": 1}"#).live_list);
-        let off = Settings {
-            live_list: false,
+    fn live_list_defaults_off_and_parses_safely() {
+        assert!(!Settings::default().live_list);
+        // Settings files from before the key existed read as off.
+        assert!(!parse(br#"{"version": 1}"#).live_list);
+        let on = Settings {
+            live_list: true,
             ..Settings::default()
         };
-        assert!(!parse(&render(&off)).live_list);
-        assert!(parse(br#"{"version": 1, "liveListOn": "no"}"#).live_list);
+        assert!(parse(&render(&on)).live_list);
+        assert!(!parse(br#"{"version": 1, "liveListOn": "yes"}"#).live_list);
     }
 
     #[test]

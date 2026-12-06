@@ -70,8 +70,8 @@ export interface DockPreparedNotes {
   priorNotes?: DockPriorNote[];
   sessionMode?: SessionMode;
 }
-/** The quiet live list: decisions, actions, open questions and topics kept
- * beside the cues. Rust owns it; the notebook and dock only render it. */
+/** The quiet live list kept beside the cues: topics in this build;
+ * decisions, actions and open questions when switched on in Rust. Rust owns it; the notebook and dock only render it. */
 export type ListSection = 'decision' | 'action' | 'question' | 'topic';
 export type ListItemState =
   'open' | 'done' | 'cancelled' | 'reversed' | 'parked' | 'answered';
@@ -120,6 +120,8 @@ export interface ListPeekItem {
   you?: boolean;
   due?: string;
   changedAtMs: number;
+  /** The topic talked about now. */
+  current?: boolean;
   /** The newest cited line, to open the notebook at. */
   line?: string;
 }

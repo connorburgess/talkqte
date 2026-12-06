@@ -7252,9 +7252,17 @@
             <!-- 7b. Live list under Cues: every state -->
             <article class="panel-card" id="live-list-states">
               <div class="panel-card-tag mono-label">
-                <span>07b · Live list under Cues</span
-                ><span>Empty · mid-meeting · paused · stopped · ended</span>
+                <span>07b · Live list under Cues (off by default)</span
+                ><span
+                  >Topics only, as shipped · empty · mid-meeting · paused ·
+                  stopped · ended</span
+                >
               </div>
+              <p class="panel-muted">
+                Shown only when Keep a quiet live list is on in Settings.
+                Actions, decisions and open questions are not shipped: they
+                failed the lab's pre-registered rule.
+              </p>
               <div class="panel-section">
                 <div class="ll-head">
                   <strong>Live list</strong
@@ -7264,8 +7272,8 @@
                 </div>
                 <p class="ll-status">Waiting for the conversation</p>
                 <p class="panel-muted" style="margin-top: 10px">
-                  Decisions, actions, open questions and topics appear here as
-                  the meeting goes. Nothing here interrupts you.
+                  Topics appear here as the meeting goes. Nothing here
+                  interrupts you.
                 </p>
               </div>
               <div class="panel-section">
@@ -7276,32 +7284,6 @@
                   >
                 </div>
                 <p class="ll-status">Updated 14:06 · next in about a minute</p>
-                <p class="ll-label">Actions<b>3</b></p>
-                <div class="ll-item">
-                  <span class="ll-new" aria-label="New"></span>Book the potting
-                  benches
-                  <div class="ll-meta">
-                    <span class="ll-chip is-you">You</span
-                    ><span class="ll-chip" style="font-family: var(--font-mono)"
-                      >Friday</span
-                    ><span class="ll-cite">12:41</span>
-                  </div>
-                </div>
-                <div class="ll-item">
-                  Send the seed swap flyer to volunteers
-                  <div class="ll-meta">
-                    <span class="ll-chip is-unnamed">Owner not named</span
-                    ><span class="ll-cite">9:02</span>
-                  </div>
-                </div>
-                <div class="ll-item ll-retired">
-                  ✓ <s>Order compost</s><span class="ll-word">Done</span>
-                  <div class="ll-meta">
-                    <span class="ll-chip">Them</span
-                    ><span class="ll-cite">4:15</span
-                    ><span class="ll-cite">11:30</span>
-                  </div>
-                </div>
                 <p class="ll-label">Topics<b>3</b></p>
                 <p class="ll-topics">
                   Seed swap venue · Volunteer rota ·
@@ -7318,14 +7300,21 @@
                   >
                 </div>
                 <p class="ll-status">List paused while cues are off</p>
-                <p class="ll-label">Actions<b>1</b></p>
-                <div class="ll-item">
-                  Book the potting benches
-                  <div class="ll-meta">
-                    <span class="ll-chip is-you">You</span
-                    ><span class="ll-cite">12:41</span>
-                  </div>
+                <p class="ll-label">Topics<b>2</b></p>
+                <p class="ll-topics">Seed swap venue · Volunteer rota</p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head">
+                  <strong>Live list</strong
+                  ><span class="mono-label" style="color: var(--g-muted)"
+                    >Off for this session</span
+                  >
                 </div>
+                <p class="ll-status">
+                  List off for this session · cues carry on
+                </p>
+                <p class="ll-label">Topics<b>1</b></p>
+                <p class="ll-topics">Seed swap venue</p>
               </div>
               <div class="panel-section">
                 <div class="ll-head">
@@ -7337,14 +7326,8 @@
                 <p class="ll-status is-stopped">
                   List stopped: the provider did not answer three times.
                 </p>
-                <p class="ll-label">Actions<b>1</b></p>
-                <div class="ll-item">
-                  Book the potting benches
-                  <div class="ll-meta">
-                    <span class="ll-chip is-you">You</span
-                    ><span class="ll-cite">12:41</span>
-                  </div>
-                </div>
+                <p class="ll-label">Topics<b>2</b></p>
+                <p class="ll-topics">Seed swap venue · Volunteer rota</p>
               </div>
               <div class="panel-section">
                 <div class="ll-head">
@@ -7354,23 +7337,6 @@
                   >
                 </div>
                 <p class="ll-status">Last update 41:20</p>
-                <p class="ll-label">Actions<b>2</b></p>
-                <div class="ll-item">
-                  Book the potting benches
-                  <div class="ll-meta">
-                    <span class="ll-chip is-you">You</span
-                    ><span class="ll-chip" style="font-family: var(--font-mono)"
-                      >Friday</span
-                    ><span class="ll-cite">12:41</span>
-                  </div>
-                </div>
-                <div class="ll-item">
-                  Send the seed swap flyer to volunteers
-                  <div class="ll-meta">
-                    <span class="ll-chip is-unnamed">Owner not named</span
-                    ><span class="ll-cite">9:02</span>
-                  </div>
-                </div>
                 <p class="ll-label">Topics<b>4</b></p>
                 <p class="ll-topics">
                   Seed swap venue · Volunteer rota · Bench bookings · Next
@@ -11068,10 +11034,9 @@ Date: 2026-11-23 · Length: 06:42
             and restore 320 × 76 on close, new cue, hide, or session
             replacement. Viewing peeks is strictly local and never grants
             provider processing; native macOS focus, Spaces, and VoiceOver
-            checks remain separate. The live list adds a
-            <code>ListChecks</code> control with a <code>1</code>–<code
-              >9+</code
-            >
+            checks remain separate. The live list (off by default; topics only
+            when on) adds a <code>ListChecks</code> control with a
+            <code>1</code>–<code>9+</code>
             pill of items new since the peek was last open
             (<code>set_companion_list_peek</code>, same 232 / 276 / 392 px
             heights); with prepared notes the bar holds six 40 px controls.

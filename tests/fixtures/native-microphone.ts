@@ -579,6 +579,7 @@ function projectListPeek(list: LiveList, elapsedMs: number) {
       : {}),
   });
   for (const section of order) {
+    if (!list.sections.includes(section)) continue;
     items.push(
       ...list.items
         .filter((item) => item.section === section && item.state === 'open')
@@ -586,10 +587,16 @@ function projectListPeek(list: LiveList, elapsedMs: number) {
         .map(view),
     );
   }
+  items.push(
+    ...list.items
+      .filter((item) => item.section === 'topic' && !item.current)
+      .sort((a, b) => b.addedAtMs - a.addedAtMs)
+      .map(view),
+  );
   const topic = list.items.find(
     (item) => item.section === 'topic' && item.current,
   );
-  if (topic) items.push(view(topic));
+  if (topic) items.push({ ...view(topic), current: true });
   return {
     phase: list.phase,
     ...(list.updatedAtMs !== undefined

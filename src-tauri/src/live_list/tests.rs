@@ -58,7 +58,7 @@ fn applied(list: &mut LiveList, ls: &[Line], ops: &[Value]) -> Applied {
 }
 
 #[test]
-fn the_lab_tested_prompt_v2_ships_unchanged_and_only_actions_and_topics_ship_on() {
+fn the_lab_tested_prompt_v2_ships_unchanged_and_only_topics_ship_on() {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(SYSTEM_PROMPT.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
@@ -66,7 +66,7 @@ fn the_lab_tested_prompt_v2_ships_unchanged_and_only_actions_and_topics_ship_on(
         hex,
         "deb4c2e75bd3e0628f6ae753b4259e46867f3551743769336c30de1e8faf5efd"
     );
-    assert_eq!(sections_on(), vec![Section::Action, Section::Topic]);
+    assert_eq!(sections_on(), vec![Section::Topic]);
     // A section switched off drops its operations.
     let mut list = LiveList::new(0);
     let ls = lines(4, 0);
@@ -85,15 +85,17 @@ fn the_lab_tested_prompt_v2_ships_unchanged_and_only_actions_and_topics_ship_on(
                 &["transcript:line-2"],
             ),
             add("action", "Draft the volunteer rota", &["transcript:line-3"]),
+            add("topic", "Volunteer rota", &["transcript:line-3"]),
         ],
     );
     assert_eq!(
         report,
         Applied {
             applied: 1,
-            dropped: 2
+            dropped: 3
         }
     );
+    assert_eq!(list.items()[0].section, Section::Topic);
 }
 
 #[test]

@@ -85,7 +85,7 @@ The measured request rate comes from one person's meetings (8 sessions, 3.5 hour
 
 ### Live list
 
-The quiet live list (own-key sessions, on by default) makes about one extra request a minute, plus one at Stop, to the same cue provider and model. In two pre-registered lab rounds replaying 2.8 to 5 hours of recorded meetings with Claude Haiku 5.5 at a 60-second cadence, its token-priced cost was **$0.033 per meeting hour** with the prompt this build uses (round 2, 6 December 2026; round 1's shorter prompt was $0.023). That is a lab estimate on replayed meetings, not a billing measurement, and the totals below do not include it; other models scale it by their rates above. The session's usage line counts list updates separately from cue requests.
+The quiet live list is off by default; it costs nothing unless turned on in Settings (own-key sessions only). When on, it makes about one extra request a minute, plus one at Stop, to the same cue provider and model. In pre-registered lab rounds replaying recorded meetings with Claude Haiku 5.5 at a 60-second cadence, the prompt this build uses cost **$0.033 per meeting hour** in round 2 and $0.029 in round 3 (6 December 2026; round 1's shorter prompt was $0.023). Those are lab estimates on replayed meetings, not billing measurements, and the totals below do not include the list; other models scale it by their rates above. The session's usage line counts list updates separately from cue requests.
 
 ### Total per meeting hour with today's defaults
 

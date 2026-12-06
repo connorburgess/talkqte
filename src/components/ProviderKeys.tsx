@@ -653,12 +653,13 @@ function CueProviderAndModelChoice({
           <span>Keep a quiet live list</span>
         </label>
         <p id={`${id}-live-list-help`} className="provider-key-role">
-          On by default. About once a minute, and once more when the session
-          stops, a separate request sends the lines since the last list request
-          plus up to 8 earlier lines, labelled only Speaker, with the list so
-          far and your name. The answer keeps actions and topics in the notebook
-          and the dock. It never interrupts, and it stops when cues are paused
-          or off. Off, no list requests are sent.
+          Off by default. On, from the next live session, about once a minute
+          and once more when the session stops, a separate request sends the
+          lines since the last list request plus up to 8 earlier lines, labelled
+          only Speaker, with the list so far and your name. The answer keeps the
+          topics talked about in the notebook and the dock. It never interrupts,
+          and it stops when cues are paused or off. Off, no list requests are
+          sent.
         </p>
         {liveListError ? (
           <p

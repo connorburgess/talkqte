@@ -100,16 +100,18 @@
       separate.
     </p>
     <p class="specimen-note">
-      The live list (cards 11–14, <code>CompanionListPeek</code>) adds a
-      <code>ListChecks</code> control while a session keeps a list. Its pill
-      counts items added or changed since the peek was last open (capped at
-      <code>9+</code>); with prepared notes too, the bar has six controls and
-      <code>has-six-controls</code> narrows each to 40 px. The peek uses the
-      transcript peek's sizes (232 / 276 / 392 px) and shows open actions one
-      line each, with the topic being talked about now pinned below them; the
-      accent square marks an item new in the last two minutes, and an owner of
-      “You” gets the asked surface. The list is read-only here and never opens
-      by itself.
+      The live list (cards 11–14, <code>CompanionListPeek</code>; off by
+      default, turned on in Settings) adds a <code>ListChecks</code> control
+      while a session keeps a list. Its pill counts items added or changed since
+      the peek was last open (capped at <code>9+</code>); with prepared notes
+      too, the bar has six controls and <code>has-six-controls</code> narrows
+      each to 40 px. The peek uses the transcript peek's sizes (232 / 276 / 392
+      px). As shipped the list keeps topics only: earlier topics one line each,
+      newest first, with the topic being talked about now pinned below them as
+      <code>NOW</code>; the accent square marks an item new in the last two
+      minutes. Actions, decisions and open questions are not shipped (they
+      failed the lab's rule). The list is read-only here and never opens by
+      itself.
     </p>
     <main class="specimen-grid">
       <article class="specimen-card">
@@ -2337,7 +2339,10 @@
         </div>
       </article>
       <article class="specimen-card">
-        <h2>12 · Live list peek · standard text (320 × 232)</h2>
+        <h2>
+          12 · Live list peek · topics only, as shipped · standard text (320 ×
+          232)
+        </h2>
         <div class="dock-frame standard">
           <div class="companion-shell">
             <header class="companion-bar has-peek-dense has-six-controls">
@@ -2563,35 +2568,18 @@
                 aria-label="Live list items"
               >
                 <div class="companion-list-group">
-                  <h3 class="companion-list-section">Actions</h3>
+                  <h3 class="companion-list-section">Topics</h3>
                   <ul>
                     <li class="companion-list-item">
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Book the potting benches"
+                        title="Seed swap venue"
                       >
                         <span class="live-list-new"
                           ><span class="visually-hidden">New: </span></span
-                        >
-                        <span class="companion-list-text"
-                          >Book the potting benches</span
-                        >
-                        <span class="live-list-owner is-you">You</span>
-                        <span class="live-list-due">Friday</span>
-                      </button>
-                    </li>
-                    <li class="companion-list-item">
-                      <button
-                        type="button"
-                        class="companion-list-row"
-                        title="Send the seed swap flyer to volunteers"
-                      >
-                        <span class="companion-list-text"
-                          >Send the seed swap flyer to volunteers</span
-                        >
-                        <span class="live-list-owner is-unnamed"
-                          >Owner not named</span
+                        ><span class="companion-list-text"
+                          >Seed swap venue</span
                         >
                       </button>
                     </li>
@@ -2599,12 +2587,11 @@
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Confirm the greenhouse key holder"
+                        title="Plot handover dates"
                       >
                         <span class="companion-list-text"
-                          >Confirm the greenhouse key holder</span
+                          >Plot handover dates</span
                         >
-                        <span class="live-list-owner">Priya</span>
                       </button>
                     </li>
                   </ul>
@@ -2619,7 +2606,7 @@
         </div>
       </article>
       <article class="specimen-card">
-        <h2>13 · Live list peek · expanded tall (320 × 392)</h2>
+        <h2>13 · Live list peek · topics only · expanded tall (320 × 392)</h2>
         <div class="dock-frame tall">
           <div class="companion-shell">
             <header class="companion-bar has-peek-dense has-six-controls">
@@ -2845,38 +2832,18 @@
                 aria-label="Live list items"
               >
                 <div class="companion-list-group">
-                  <h3 class="companion-list-section">Actions</h3>
+                  <h3 class="companion-list-section">Topics</h3>
                   <ul>
                     <li class="companion-list-item">
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Book the potting benches"
+                        title="Seed swap venue"
                       >
                         <span class="live-list-new"
                           ><span class="visually-hidden">New: </span></span
-                        >
-                        <span class="companion-list-text"
-                          >Book the potting benches</span
-                        >
-                        <span class="live-list-owner is-you">You</span>
-                        <span class="live-list-due">Friday</span>
-                      </button>
-                    </li>
-                    <li class="companion-list-item">
-                      <button
-                        type="button"
-                        class="companion-list-row"
-                        title="Send the seed swap flyer to volunteers"
-                      >
-                        <span class="live-list-new"
-                          ><span class="visually-hidden">New: </span></span
-                        >
-                        <span class="companion-list-text"
-                          >Send the seed swap flyer to volunteers</span
-                        >
-                        <span class="live-list-owner is-unnamed"
-                          >Owner not named</span
+                        ><span class="companion-list-text"
+                          >Seed swap venue</span
                         >
                       </button>
                     </li>
@@ -2884,38 +2851,10 @@
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Confirm the greenhouse key holder"
+                        title="Plot handover dates"
                       >
                         <span class="companion-list-text"
-                          >Confirm the greenhouse key holder</span
-                        >
-                        <span class="live-list-owner">Priya</span>
-                      </button>
-                    </li>
-                    <li class="companion-list-item">
-                      <button
-                        type="button"
-                        class="companion-list-row"
-                        title="Draft the watering rota for June"
-                      >
-                        <span class="companion-list-text"
-                          >Draft the watering rota for June</span
-                        >
-                        <span class="live-list-owner">Them</span>
-                        <span class="live-list-due">1 June</span>
-                      </button>
-                    </li>
-                    <li class="companion-list-item">
-                      <button
-                        type="button"
-                        class="companion-list-row"
-                        title="Ask the council about the water butt grant"
-                      >
-                        <span class="companion-list-text"
-                          >Ask the council about the water butt grant</span
-                        >
-                        <span class="live-list-owner is-unnamed"
-                          >Owner not named</span
+                          >Plot handover dates</span
                         >
                       </button>
                     </li>
@@ -2923,24 +2862,40 @@
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Label the seed trays by variety"
+                        title="Compost delivery"
                       >
                         <span class="companion-list-text"
-                          >Label the seed trays by variety</span
+                          >Compost delivery</span
                         >
-                        <span class="live-list-owner is-you">You</span>
                       </button>
                     </li>
                     <li class="companion-list-item">
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Collect the spare compost bins"
+                        title="Greenhouse keys"
+                      >
+                        <span class="companion-list-text">Greenhouse keys</span>
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Watering rota"
+                      >
+                        <span class="companion-list-text">Watering rota</span>
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Council water grant"
                       >
                         <span class="companion-list-text"
-                          >Collect the spare compost bins</span
+                          >Council water grant</span
                         >
-                        <span class="live-list-owner">Marcus</span>
                       </button>
                     </li>
                   </ul>
@@ -2955,7 +2910,7 @@
         </div>
       </article>
       <article class="specimen-card">
-        <h2>14 · Live list peek · large text (320 × 276)</h2>
+        <h2>14 · Live list peek · topics only · large text (320 × 276)</h2>
         <div class="dock-frame large">
           <div class="companion-shell">
             <header class="companion-bar has-peek-dense has-six-controls">
@@ -3184,35 +3139,18 @@
                 aria-label="Live list items"
               >
                 <div class="companion-list-group">
-                  <h3 class="companion-list-section">Actions</h3>
+                  <h3 class="companion-list-section">Topics</h3>
                   <ul>
                     <li class="companion-list-item">
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Book the potting benches"
+                        title="Seed swap venue"
                       >
                         <span class="live-list-new"
                           ><span class="visually-hidden">New: </span></span
-                        >
-                        <span class="companion-list-text"
-                          >Book the potting benches</span
-                        >
-                        <span class="live-list-owner is-you">You</span>
-                        <span class="live-list-due">Friday</span>
-                      </button>
-                    </li>
-                    <li class="companion-list-item">
-                      <button
-                        type="button"
-                        class="companion-list-row"
-                        title="Send the seed swap flyer to volunteers"
-                      >
-                        <span class="companion-list-text"
-                          >Send the seed swap flyer to volunteers</span
-                        >
-                        <span class="live-list-owner is-unnamed"
-                          >Owner not named</span
+                        ><span class="companion-list-text"
+                          >Seed swap venue</span
                         >
                       </button>
                     </li>
@@ -3220,12 +3158,11 @@
                       <button
                         type="button"
                         class="companion-list-row"
-                        title="Confirm the greenhouse key holder"
+                        title="Plot handover dates"
                       >
                         <span class="companion-list-text"
-                          >Confirm the greenhouse key holder</span
+                          >Plot handover dates</span
                         >
-                        <span class="live-list-owner">Priya</span>
                       </button>
                     </li>
                   </ul>

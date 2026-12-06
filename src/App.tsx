@@ -3977,9 +3977,9 @@ function Notebook() {
                                   <p className="session-start-disclosure">
                                     Live list on: about once a minute, recent
                                     lines and the list so far go to{' '}
-                                    {liveStatus.cueProvider} to keep actions and
-                                    topics. Pause cues stops it too; turn it off
-                                    beside the cue controls.
+                                    {liveStatus.cueProvider} to keep the topics
+                                    talked about. Pause cues stops it too; turn
+                                    it off beside the cue controls.
                                   </p>
                                 )}
                                 {/* Only when notes are selected as prior

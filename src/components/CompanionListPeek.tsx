@@ -5,14 +5,14 @@ import {
   type ListPeekItem,
   type ListSection,
 } from '../lib/types';
-import { LIST_NEW_FOR_MS, listStatusLine } from './LiveList';
+import { LIST_NEW_FOR_MS, listKeeps, listStatusLine } from './LiveList';
 import './companion-list-peek.css';
 
 const HEADINGS: Record<ListSection, string> = {
   action: 'Actions',
   decision: 'Decisions',
   question: 'Asked',
-  topic: 'Topic now',
+  topic: 'Topics',
 };
 
 /** Read-only peek at the live list inside the companion: open actions,
@@ -41,9 +41,9 @@ export function CompanionListPeek({
   const groups: { section: ListSection; items: ListPeekItem[] }[] = [];
   // The topic talked about now is pinned below the scroll, so it shows at
   // every height; the scroll holds the open items.
-  const topic = peek.items.find((item) => item.section === 'topic');
+  const topic = peek.items.find((item) => item.current);
   for (const item of peek.items) {
-    if (item.section === 'topic') continue;
+    if (item === topic) continue;
     const last = groups[groups.length - 1];
     if (last && last.section === item.section) last.items.push(item);
     else groups.push({ section: item.section, items: [item] });
@@ -125,7 +125,7 @@ export function CompanionListPeek({
             peek.phase === 'paused' ||
             peek.phase === 'off'
               ? status
-              : 'Nothing on the list yet. Actions and topics appear here as the meeting goes.'}
+              : `Nothing on the list yet. ${listKeeps(peek.sections)} appear here as the meeting goes.`}
           </p>
         ) : (
           groups.map((group) => (

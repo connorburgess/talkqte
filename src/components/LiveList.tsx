@@ -27,6 +27,19 @@ const STATE_WORDS: Partial<Record<ListItem['state'], string>> = {
   answered: 'Answered',
 };
 
+/** What the list keeps, for its empty text: "Topics", "Actions and
+ * topics" and so on, from the sections this build ships. */
+export function listKeeps(sections: ListSection[]): string {
+  const words = sections.map((section) =>
+    section === 'question' ? 'open questions' : HEADINGS[section].toLowerCase(),
+  );
+  const joined =
+    words.length > 1
+      ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+      : (words[0] ?? 'items');
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
+}
+
 /** The list's one status line, shared by the notebook and the dock peek. */
 export function listStatusLine(
   phase: ListPhase,
@@ -131,7 +144,7 @@ export function LiveList({
         <p className="live-list-empty">
           {ended
             ? 'Nothing was added to the list in this session.'
-            : 'Decisions, actions, open questions and topics appear here as the meeting goes. Nothing here interrupts you.'}
+            : `${listKeeps(list.sections)} appear here as the meeting goes. Nothing here interrupts you.`}
         </p>
       ) : (
         sections.map(({ section, items }) =>
