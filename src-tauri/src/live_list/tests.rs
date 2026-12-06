@@ -58,7 +58,7 @@ fn applied(list: &mut LiveList, ls: &[Line], ops: &[Value]) -> Applied {
 }
 
 #[test]
-fn the_round_one_prompt_ships_unchanged_and_open_questions_ship_off() {
+fn the_lab_tested_prompt_v2_ships_unchanged_and_only_actions_and_topics_ship_on() {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(SYSTEM_PROMPT.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
