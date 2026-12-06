@@ -798,6 +798,28 @@ impl CloudFeed {
         self.poll_stream()
     }
 
+    /// Waits `duration` before the caller's next drain. Microphone audio
+    /// held for the call's goes out the moment the call's audio covering it
+    /// is written; the call's feed returns early when the microphone is
+    /// waiting for call audio not yet drained. Other feeds just sleep.
+    pub fn wait(&mut self, duration: Duration) {
+        let until = std::time::Instant::now() + duration;
+        match self.echo.as_mut() {
+            Some(Echo::Microphone(_)) => loop {
+                let Some(Echo::Microphone(microphone)) = self.echo.as_mut() else {
+                    return;
+                };
+                let ready = microphone.wait(until);
+                if ready.is_empty() {
+                    return;
+                }
+                let _ = self.push_ready(ready);
+            },
+            Some(Echo::Reference(writer)) => writer.wait(until),
+            None => std::thread::sleep(duration),
+        }
+    }
+
     fn poll_stream(&mut self) -> Result<(), SttFailure> {
         if let Some(failure) = self.failure {
             return Err(failure);
@@ -1819,6 +1841,33 @@ mod tests {
         mic.poll().unwrap();
         mic.finish(Duration::ZERO);
         assert_eq!(script.sent.lock().unwrap().iter().sum::<usize>(), 3_200);
+    }
+
+    #[test]
+    fn a_waiting_microphone_feed_sends_when_the_call_arrives_without_a_poll() {
+        use crate::echo_cancel::link::Reference;
+        let script = Script::default();
+        let (mic, _) = feed(&script, Arc::new(Mutex::new(true)));
+        let reference = Reference::new();
+        let mut call = {
+            let (call, _) = feed(&Script::default(), Arc::new(Mutex::new(true)));
+            call.with_echo_reference(Some(reference.clone()))
+        };
+        let mut mic = mic.with_echo_cancelling(Some(reference));
+        mic.push(0, 100, &[0.1; 1_600]).unwrap();
+        assert!(script.sent.lock().unwrap().is_empty(), "held for the call");
+        let call = std::thread::spawn(move || {
+            // The call side is asked to drain now rather than at its pace.
+            call.wait(Duration::from_secs(5));
+            call.push(0, 100, &[0.0; 1_600]).unwrap();
+            call
+        });
+        // Shorter than the hold: only the call's audio can release it.
+        mic.wait(Duration::from_millis(250));
+        assert_eq!(*script.sent.lock().unwrap(), vec![1_536]);
+        drop(call.join().unwrap());
+        mic.finish(Duration::ZERO);
+        assert_eq!(script.sent.lock().unwrap().iter().sum::<usize>(), 1_600);
     }
 
     #[test]

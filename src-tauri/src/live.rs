@@ -77,7 +77,9 @@ impl LiveSession {
                     // back to another recognizer. The failure is reported
                     // through the feed.
                     let _ = feed.poll();
-                    std::thread::sleep(DRAIN_EVERY);
+                    // Returns early to send microphone audio the call's
+                    // audio has just covered.
+                    feed.wait(DRAIN_EVERY);
                 }
                 (chunker, feed)
             })
