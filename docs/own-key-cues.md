@@ -225,7 +225,7 @@ the rest of that session.
 - **After the session.** The list stays in the notebook as it ended. A kept
   meeting (and its recovery file while the session runs) holds the list as it
   stood when kept, each item with the times of the lines it cites.
-- **Evidence.** Three pre-registered, blind lab rounds on public meetings and
+- **Evidence.** Four pre-registered, blind lab rounds on public meetings and
   the owner's saved meetings. Round 2 (prompt v2, the prompt in this build)
   rated every section REVISE. Round 3 tested this engine with every section on
   and no section passed its rule: decisions were overstated and actions had
@@ -234,6 +234,10 @@ the rest of that session.
   on by default only sections that pass, so the list is off by default and
   keeps topics only when turned on. Measured cost when on: about $0.03 per
   meeting hour with Claude Haiku 5.5 (see `operating-estimates.md`).
+  A fourth round on 6 December, on the same meetings, tested a revision aimed
+  at action owners and settled decisions; it is not in this build. No section
+  passed: actions and decisions again missed the second judge's precision and
+  harm limits and the recall bar, so all three held sections stay off.
 
 ## Usefulness policy and limits
 

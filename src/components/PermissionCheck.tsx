@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usePlatform, type PlatformCapabilities } from '../lib/platform';
 import {
   checkPermissions,
   permissionCheckAvailable,
@@ -7,13 +8,29 @@ import {
   type PermissionsCheck,
 } from '../lib/permissionCheck';
 
-function keyLine(state: PermissionState): string {
+type Os = PlatformCapabilities['os'];
+
+function keyLine(state: PermissionState, os: Os): string {
+  if (os === 'windows')
+    return state === 'ready'
+      ? 'Read from Windows Credential Manager.'
+      : 'Could not be read from Windows Credential Manager. Remove the key and enter it again.';
+  if (os === 'linux' || os === 'other')
+    return state === 'ready'
+      ? 'Read from your desktop keyring.'
+      : 'Could not be read from your desktop keyring. Unlock it or allow access, or remove the key and enter it again.';
   return state === 'ready'
     ? 'Allowed. A session will not ask again until TalkQTE quits.'
     : 'Not allowed. Check again and choose Always Allow when macOS asks, or remove and re-enter the key.';
 }
 
-function microphoneLine(state: PermissionState): string {
+function microphoneLine(state: PermissionState, os: Os): string {
+  // Windows and Linux have no access prompt to answer ahead of time, so the
+  // check cannot see the setting: say where it is instead of "Allowed."
+  if (os === 'windows')
+    return 'Windows does not ask ahead. If Settings → Privacy & security → Microphone does not let desktop apps use the microphone, a session cannot start until you turn that on.';
+  if (os === 'linux' || os === 'other')
+    return 'Not asked ahead on this system. TalkQTE uses the default input from your sound settings when a session starts.';
   switch (state) {
     case 'ready':
       return 'Allowed.';
@@ -25,13 +42,20 @@ function microphoneLine(state: PermissionState): string {
 }
 
 /** Settings → Check permissions: asks for everything a live session needs
- * in one go, before a meeting, so macOS dialogs never appear during one. */
+ * in one go, before a meeting, so macOS dialogs never appear during one. On
+ * Windows and Linux it reads each saved key and names the platform's own
+ * store and microphone setting. */
 export function PermissionCheck() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PermissionsCheck | null>(null);
   const [error, setError] = useState('');
+  const platform = usePlatform();
 
-  if (!permissionCheckAvailable) return null;
+  // Before Rust has said which platform this is, show nothing rather than
+  // macOS words on Windows.
+  if (!permissionCheckAvailable || !platform) return null;
+  const os = platform.os;
+  const macos = os === 'macos';
 
   async function run() {
     setBusy(true);
@@ -56,10 +80,11 @@ export function PermissionCheck() {
       <div>
         <h2 id="permission-check-heading">Permissions</h2>
         <p>
-          macOS asks before TalkQTE can use your saved keys and your microphone,
-          and may ask again after TalkQTE is updated. Check now, before a
-          meeting, so it does not ask during one. If macOS asks for your
-          Keychain password, choose Always Allow.
+          {macos
+            ? 'macOS asks before TalkQTE can use your saved keys and your microphone, and may ask again after TalkQTE is updated. Check now, before a meeting, so it does not ask during one. If macOS asks for your Keychain password, choose Always Allow.'
+            : os === 'windows'
+              ? 'Check now, before a meeting, that TalkQTE can read your saved keys from Windows Credential Manager. Windows does not ask for them or for the microphone with a prompt.'
+              : 'Check now, before a meeting, that TalkQTE can read your saved keys from your desktop keyring. Your keyring may ask you to unlock it.'}
         </p>
         <button
           type="button"
@@ -71,7 +96,9 @@ export function PermissionCheck() {
         </button>
         {busy && (
           <p className="small muted" role="status">
-            macOS may show a dialog now. Nothing is recorded or sent.
+            {macos
+              ? 'macOS may show a dialog now. Nothing is recorded or sent.'
+              : 'Nothing is recorded or sent.'}
           </p>
         )}
         {error && (
@@ -87,14 +114,15 @@ export function PermissionCheck() {
               result.keys.map(({ provider, state }) => (
                 <li key={provider} data-permission-state={state}>
                   <strong>{permissionProviderName(provider)} key:</strong>{' '}
-                  {keyLine(state)}
+                  {keyLine(state, os)}
                 </li>
               ))
             )}
             <li data-permission-state={result.microphone}>
-              <strong>Microphone:</strong> {microphoneLine(result.microphone)}
+              <strong>Microphone:</strong>{' '}
+              {microphoneLine(result.microphone, os)}
             </li>
-            {result.systemAudio === 'atFirstSession' && (
+            {macos && result.systemAudio === 'atFirstSession' && (
               <li data-permission-state="atFirstSession">
                 <strong>Screen &amp; System Audio Recording:</strong> macOS asks
                 the first time a session listens to system audio; it cannot be

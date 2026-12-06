@@ -59,19 +59,22 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 
 ## What a kept meeting holds
 
-| Kept                                                                  | Never kept                                         |
-| --------------------------------------------------------------------- | -------------------------------------------------- |
-| Title (editable)                                                      | Audio, when local audio recording is off           |
-| Start date and time, and length                                       | Provider keys or tokens                            |
-| Sources used: microphone, application or both                         | The application's name, unless the person ticks it |
-| Transcript, times from the start                                      | The person's name setting                          |
-| You/Them labels, 0-based remote speaker IDs, and custom speaker names | Imported notes and note reminders                  |
-| Likely-echo marks, for lines neither removed nor kept as their own    |                                                    |
-| The person's notes, and the meeting's focus lines (read-only)         | The Still open list                                |
-| Cues shown from the conversation, with the line each quoted           | Cue usage, spend or provider replies               |
-| Meeting notes, only if the person kept them, as edited                | Anything from a lab run                            |
-| The transcription service's name (Deepgram)                           |                                                    |
-| Local audio recording (only when turned on in Settings; Mac only)     |                                                    |
+| Kept                                                                    | Never kept                                         |
+| ----------------------------------------------------------------------- | -------------------------------------------------- |
+| Title (editable)                                                        | Audio, when local audio recording is off           |
+| Start date and time, and length                                         | Provider keys or tokens                            |
+| Sources used: microphone, application or both                           | The application's name, unless the person ticks it |
+| Transcript, times from the start                                        | The person's name setting                          |
+| You/Them labels, 0-based remote speaker IDs, and custom speaker names   | Imported notes and note reminders                  |
+| Likely-echo marks, for lines neither removed nor kept as their own      |                                                    |
+| The person's notes, and the meeting's focus lines (read-only)           | The Still open list                                |
+| Cues shown from the conversation, with the line each quoted             | Cue spend, request text or provider replies        |
+| Counts of the session's cue outcomes (no content)                       |                                                    |
+| The live list, if it was on, as it stood (each item's cited line times) |                                                    |
+| Which remote speakers were marked as the same person                    |                                                    |
+| Meeting notes, only if the person kept them, as edited                  | Anything from a lab run                            |
+| The transcription service's name (Deepgram)                             |                                                    |
+| Local audio recording (only when turned on in Settings; Mac only)       |                                                    |
 
 The engine builds this (`Engine::keepable_meeting`, `src-tauri/src/engine/history.rs`)
 with the same exclusions as an export that keeps the meeting.

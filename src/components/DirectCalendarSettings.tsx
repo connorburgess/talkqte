@@ -226,7 +226,13 @@ export function DirectCalendarSettings({
               </p>
               <p>
                 Finish the read-only approval in your browser, or cancel here at
-                any time. Sign-in tokens stay in this Mac’s keychain.
+                any time. Sign-in tokens stay in{' '}
+                {platform?.os === 'windows'
+                  ? 'Windows Credential Manager'
+                  : platform?.os === 'linux'
+                    ? 'your desktop keyring'
+                    : 'this Mac’s Keychain'}
+                .
               </p>
             </div>
             <button

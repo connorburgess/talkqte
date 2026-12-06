@@ -1939,6 +1939,8 @@ impl Engine {
             .ok_or("That line is no longer in this session.")?;
         if keep {
             status.echoes[index].kept = true;
+            let at_ms = status.echoes[index].line.at_ms;
+            self.echo.unmarked(at_ms);
         } else {
             status.echoes.remove(index);
         }
@@ -2105,6 +2107,7 @@ impl Engine {
                 speaker_id: None,
                 ..segment
             };
+            self.echo.marked(line.at_ms);
             if let Some(status) = self.state.sources.as_mut() {
                 status.suppressed(line);
             }
@@ -2227,6 +2230,7 @@ impl Engine {
             {
                 self.state.cue = None;
             }
+            self.echo.marked(line.at_ms);
             if let Some(status) = self.state.sources.as_mut() {
                 status.suppressed(line);
             }
@@ -5414,6 +5418,70 @@ mod tests {
         e.end();
         let plan = e.meeting_notes_plan(false).unwrap();
         assert_eq!(plan.transcript_lines, 3);
+    }
+
+    #[test]
+    fn after_three_echoes_a_garbled_copy_is_marked_until_one_is_kept() {
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        let session = e.session();
+        e.advance(200_000);
+        let original =
+            "The fictional harbour crane needs a new safety inspection before the spring season";
+        let copy = "harbour crane needs new safety inspection before spring";
+        // Before any echo, the garbled copy stays the person's.
+        e.ingest_from(
+            session,
+            LineOrigin::Application,
+            live("a0", 10_000, original),
+        )
+        .unwrap();
+        e.ingest_from(session, LineOrigin::Microphone, live("m0", 11_000, copy))
+            .unwrap();
+        // Three exact copies through the speakers are marked.
+        for (n, at) in [(1, 40_000), (2, 60_000), (3, 80_000)] {
+            let text = format!("The fictional depot needs {n} more pallets of rope today please");
+            e.ingest_from(
+                session,
+                LineOrigin::Application,
+                live(&format!("a{n}"), at, &text),
+            )
+            .unwrap();
+            assert_eq!(
+                e.ingest_from(
+                    session,
+                    LineOrigin::Microphone,
+                    live(&format!("m{n}"), at + 200, &text)
+                ),
+                Err(ECHO_DROPPED.into())
+            );
+        }
+        // Now the garbled copy is marked too.
+        e.ingest_from(
+            session,
+            LineOrigin::Application,
+            live("a4", 100_000, original),
+        )
+        .unwrap();
+        assert_eq!(
+            e.ingest_from(session, LineOrigin::Microphone, live("m4", 101_000, copy)),
+            Err(ECHO_DROPPED.into())
+        );
+        // The person keeps two marked lines as theirs: no longer armed.
+        e.resolve_echo("m2", true).unwrap();
+        e.resolve_echo("m3", true).unwrap();
+        e.ingest_from(
+            session,
+            LineOrigin::Application,
+            live("a5", 120_000, original),
+        )
+        .unwrap();
+        e.ingest_from(session, LineOrigin::Microphone, live("m5", 121_000, copy))
+            .unwrap();
+        let ids: Vec<&str> = e.state.transcript.iter().map(|s| s.id.as_str()).collect();
+        assert!(ids.contains(&"m0") && ids.contains(&"m5"), "{ids:?}");
+        assert!(!ids.contains(&"m4"), "{ids:?}");
     }
 
     #[test]

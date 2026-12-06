@@ -199,6 +199,8 @@ physical capture release, audio audibility or a useful cue.
 
 ## Proposed build, resources and artifact review — not executed
 
+The review-only commands for this step are in the [proposed native-host build and artifact inspection](native-acceptance-build-plan.md).
+
 1. Coordinator reviews the exact source/isolation diff and pins its clean commit,
    the four input revisions above, Cargo.lock, private config and entitlement hashes.
    Local compilation/launch stays blocked until review. Current source-only
