@@ -77,7 +77,6 @@ export function CompanionListPeek({
           type="button"
           className="companion-list-icon"
           aria-label={tall ? 'Compact live list' : 'Expand live list'}
-          aria-pressed={tall}
           title={tall ? 'Return to compact height' : 'Show more of the list'}
           onClick={onToggleTall}
         >
@@ -117,6 +116,7 @@ export function CompanionListPeek({
       <div
         className="companion-list-scroll"
         tabIndex={0}
+        role="group"
         aria-label="Live list items"
       >
         {groups.length === 0 && !topic ? (
