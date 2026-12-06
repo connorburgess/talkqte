@@ -10,6 +10,7 @@ import {
   type HistoryStatus,
 } from '../lib/meetingHistory';
 import './meeting-history.css';
+import { thisDevice, usePlatform } from '../lib/platform';
 
 const where = '~/Library/Application Support/com.talkqte.desktop/meetings';
 
@@ -22,6 +23,7 @@ export function MeetingHistorySettings({
   onDeleted?: () => void;
 }) {
   const id = useId();
+  const platform = usePlatform();
   const [status, setStatus] = useState<HistoryStatus | null>(null);
   const [count, setCount] = useState(0);
   const [confirming, setConfirming] = useState(false);
@@ -131,9 +133,9 @@ export function MeetingHistorySettings({
               Saves title, date, length, sources, transcript, notes, cues, and
               kept meeting notes, never keys. Audio is saved only when Keep a
               local audio recording of each session is on (Settings, Capture
-              &amp; prompts), and then only on this Mac. Saved meetings are not
-              encrypted by TalkQTE, and backups such as Time Machine may keep
-              copies after you delete them.
+              &amp; prompts), and then only on {thisDevice(platform)}. Saved
+              meetings are not encrypted by TalkQTE, and backups such as Time
+              Machine may keep copies after you delete them.
             </p>
             <details className="settings-more">
               <summary>Where meetings are stored</summary>
@@ -184,9 +186,9 @@ export function MeetingHistorySettings({
             aria-labelledby={`${id}-confirm`}
           >
             <p id={`${id}-confirm`}>
-              Delete all saved meetings from this Mac? Notes prepared for
-              calendar meetings go too. This cannot be undone. Export any you
-              want to keep first.
+              Delete all saved meetings from {thisDevice(platform)}? Notes
+              prepared for calendar meetings go too. This cannot be undone.
+              Export any you want to keep first.
             </p>
             <div className="history-actions">
               <button
