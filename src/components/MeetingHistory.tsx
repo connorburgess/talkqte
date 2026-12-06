@@ -1125,6 +1125,15 @@ export function MeetingHistory({
           }}
           meeting={selected}
           onCitation={focusTranscriptLine}
+          onWriteNotes={() => {
+            const section = document.querySelector<HTMLElement>(
+              '.saved-notes-regeneration',
+            );
+            section?.scrollIntoView({ block: 'start' });
+            section
+              ?.querySelector<HTMLElement>('h2')
+              ?.focus({ preventScroll: true });
+          }}
         />
 
         {audioParts.length > 0 && (

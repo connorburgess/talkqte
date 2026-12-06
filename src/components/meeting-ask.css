@@ -76,6 +76,12 @@
   font-size: var(--text-base) !important;
   line-height: 1.55 !important;
 }
+.ask-check {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm) !important;
+  line-height: 1.5;
+}
 .ask-citations,
 .ask-actions {
   display: flex;
@@ -206,6 +212,9 @@
   margin: 0;
   color: var(--danger);
   font-size: var(--text-sm);
+}
+.ask-error .ask-error-help {
+  color: var(--ink);
 }
 .ask-error:focus {
   outline: 3px solid var(--focus);
