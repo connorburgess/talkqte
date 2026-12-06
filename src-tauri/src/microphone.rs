@@ -276,7 +276,7 @@ impl Controller {
     /// Whether the microphone is not capturing, read without waiting: see
     /// `not_capturing`. None while the controller is busy, which callers must
     /// treat as possibly capturing.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub fn try_not_capturing(&self) -> Option<bool> {
         self.0
             .try_lock()
@@ -677,8 +677,8 @@ pub type OnReserved = Box<dyn FnOnce(u64) -> bool + Send>;
 /// Off, or failed with its device already released, so a new start may
 /// follow. A failure whose cleanup is still pending, or any open state, may
 /// still be capturing. The processing status maps an error the same way.
-/// Used by the development build's application-audio source session.
-#[cfg(target_os = "macos")]
+/// Used by the application-audio host's source-only session.
+#[cfg(any(target_os = "macos", windows))]
 pub fn not_capturing(status: Status, can_start: bool) -> bool {
     status == Status::Off || (status == Status::Error && can_start)
 }

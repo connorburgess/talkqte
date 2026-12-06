@@ -1543,5 +1543,7 @@ pub(crate) use app::{exit, install, source_status};
 mod dev_start;
 pub(crate) use dev_start::{Settings as DevSettings, Waits as DevWaits};
 
-#[cfg(test)]
+// The host's tests drive the macOS ScreenCaptureKit owner's fakes; the
+// Windows backend's logic is tested in `windows_loopback`.
+#[cfg(all(test, target_os = "macos"))]
 mod tests;
