@@ -125,6 +125,24 @@ These are one debug build's measurements, not release delivery or runtime resour
 
 **UI/UX checkpoint:** packaging completed, but the installer and app were not opened because native UI access was unavailable. Earlier demo observations do not validate this executable. Next acceptance is installation in an available ordinary-user desktop, launch, start/end of the fictional demo, keyboard disclosure/dismissal, companion focus and placement, then clean exit and uninstall. Signing, upgrades, missing-WebView2 recovery, capture, screen sharing, x64 and physical-PC checks remain separate. The build/install/launch roadmap item stays open.
 
+### CI Arm64 installer in the VM, 6 December 2026
+
+Main was at `b52f0a5`. The newest Windows Arm64 artifact, from [run 47601796426](https://github.com/connorburgess/talkqte/actions/runs/47601796426), was built from `e4dea71`; the commits between them change only documentation and one browser test, so the installer holds the same app. No toolchain was used in the VM: the [hosted `windows-11-arm` runner](#unsigned-ci-builds-for-windows-and-ubuntu) built the release app and packaged it.
+
+Configuration: Windows 11 Pro 26H2 ARM64 (10.0.26300.9974), four virtual CPUs and 12 GiB memory, Parallels 27.1.0 (58756) with 27.1.0 guest tools, WebView2 Runtime 158.0.4370.61. No Windows user was signed in (no Explorer process, automatic sign-in off), so every command ran through `prlctl exec` as the system account in session 0.
+
+| Check | Result |
+| --- | --- |
+| Installer | `TalkQTE_0.1.0_arm64-setup.exe`, 5,154,425 bytes; SHA-256 `a4561c46…f3675`, matching the artifact's `SHA256SUMS.txt` after copying into the VM. |
+| Silent per-user install (`/S`) | Finished in about 5 s and registered TalkQTE 0.1.0 for uninstall. Because the NSIS wrapper is x86 and ran as the system account, Windows redirected the install to `C:\Windows\SysWOW64\config\systemprofile\AppData\Local\TalkQTE`; an ordinary user's install goes to their own `%LOCALAPPDATA%\TalkQTE`, as in CI. |
+| Installed app | `talkqte.exe`, 20,982,272 bytes, native ARM64 PE (`0xAA64`), Authenticode `NotSigned`, product version 0.1.0. |
+| Launch | Not achieved. The process started and Tauri set up its runtime, then stopped with exit code 101: `failed to create webview: WebView2 error … HRESULT(0x80080005) "Server execution failed"`. WebView2 does not start for the system account in the non-interactive session, so this says nothing about a signed-in user's launch. |
+| Uninstall (`/S`) | Removed the executable and the uninstall entry. |
+
+The installer copy and launch-check script were removed from the VM afterwards; the VM was already running and was left running.
+
+**UI/UX checkpoint:** the interface was not opened. The next step needs someone to sign in to the VM's Windows desktop once; with a session present, the same installer can be installed per user and launched in it, then the fictional demo, keyboard disclosure and dismissal, and companion placement and focus checked as in the [11 November](#current-build-and-installer-packaging-11-november-2026) next-acceptance list. Not validated here: anything in the window, audio capture, provider keys, real meetings, x64 and physical PCs. The build/install/launch roadmap item stays open.
+
 ## Ubuntu exploration
 
 Parallels supports Ubuntu guests and documents installation from an ARM image on Apple silicon. Start with a supported Ubuntu LTS guest; record its exact version, architecture, desktop environment, display session, and audio configuration. [Ubuntu installation guide](https://kb.parallels.com/en/128445)
