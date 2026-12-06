@@ -218,6 +218,10 @@ test('supports browser PKCE connect/cancel, multiple Google & Microsoft accounts
   await expect(directSection).toContainText(
     'Waiting for Google Calendar sign-in in your browser…',
   );
+  await expect(directSection).toContainText(
+    'Sign-in tokens stay in Windows Credential Manager.',
+  );
+  await expect(directSection).not.toContainText('Keychain');
   await expect(
     directSection.getByRole('button', { name: 'Connect Microsoft Outlook' }),
   ).toBeDisabled();
