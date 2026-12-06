@@ -57,7 +57,7 @@ A review of the public home pages of Granola (`granola.ai`) and Fireflies (`fire
 
 ## 3. Relationship to Seatbelt Labs
 
-TalkQTE is a product of **Seatbelt Labs** (`seatbeltlabs.com`).
+TalkQTE is made by Connor Burgess, who publishes his work under the studio name **Seatbelt Labs** (`seatbeltlabs.com`). Seatbelt Labs is a name, not a company, and does not hold the copyright: the copyright holder and licensor is Connor Burgess (see [`LICENSE`](../../LICENSE) and [`TRADEMARKS.md`](../../TRADEMARKS.md)).
 
 - **Shared studio DNA:** Self-hosted **Manrope Variable** (400 to 700) and **IBM Plex Mono** (400 and 500), Seatbelt Labs' neutral scale (`#0D1014` Void Carbon, `#11151B` Deep Carbon, `#4F5A68` Slate Ink, `#F3F5F7` Drafting Vellum, `#D3D9E2` Grid Rule), sharp `2px` control corners, flat planes separated by `1px` neutral hairlines, no gradients, no em dashes, and the local Seatbelt Labs footer lockup on `talkqte.com`.
 - **Studio colour agreement:** TalkQTE adopts Seatbelt Labs' exact project colour assignment: **Solar Amber (`#EBB45B`)** and **Amber Ink (`#875500`)**.
