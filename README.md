@@ -58,4 +58,6 @@ TalkQTE is built in public. Read [CONTRIBUTING.md](CONTRIBUTING.md) for focused 
 
 **Source-available under the [Sustainable Use License 1.0](LICENSE)**, not an OSI-approved open-source license. Personal use and ordinary internal workplace use—including your own consulting work—are free. Selling, white-labeling, incorporating it into a commercial product, or offering a paid hosted service requires a separate agreement. The license governs; see the [licensing guide](LICENSING.md) and [name and logo guide](TRADEMARKS.md).
 
+TalkQTE is made by Connor Burgess (Seatbelt Labs). Copyright (c) 2026 Connor Burgess.
+
 [Website artwork provenance and license](docs/assets/README.md).
