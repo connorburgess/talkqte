@@ -439,7 +439,9 @@ reaches the interface or a log; only fixed codes do.
 TalkQTE writes no key or token to disk, and writes audio only when the
 person turns on the local audio recording
 ([meeting history](meeting-history.md#storage)), which keeps it on this Mac
-and never sends it anywhere. The transcript stays in memory
+and never sends it anywhere. On macOS, in a session with both sources, the kept
+recording's microphone track is the microphone after echo cancellation (the
+call's copy reduced, as sent to the transcriber), not the raw capture. The transcript stays in memory
 as for any live session. A `timing-log` build also writes `stt_state` rows
 (started, connected, dropping, finished, ended or stopped, with a fixed code
 and the audio sent so far; the connected row also holds the query string of
