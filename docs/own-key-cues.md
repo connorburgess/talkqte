@@ -349,15 +349,18 @@ The lab adapter's and broker's rules, without a broker:
   - any other HTTP status or a failed connection
   - a malformed stream or a reply from another model
   - a third unusable reply in a row
-  - the request cap or the spend estimate cap
+
+  No request cap or spend cap stops them (see
+  [caps and the spend estimate](#caps-and-the-spend-estimate)).
 
   There is no retry. Turning cues on again needs a new review.
 
 - **Pause and Dismiss** cancel the request in flight but, unlike a lab run, do
   not end cues for the session; Resume continues with new speech. Pause does
-  not end the approval, so the session's audio is still sent to Deepgram and
-  billed while cues are paused; the review and the Pause help say so.
-- **Turn off cues**, and any failure or cap that stops cues, ends the cue
+  not end the approval, so the session's audio is still sent to the chosen
+  transcription provider and billed while cues are paused; the review and the
+  Pause help say so.
+- **Turn off cues**, and any failure that stops cues, ends the cue
   grant only. The session's transcription consent, given in the same review,
   is separate (`audio_approval` in `engine/evaluation/permission.rs`), so the
   audio still goes to the transcription provider and the transcript continues
@@ -367,7 +370,7 @@ No provider text reaches a log, an error or the notebook.
 
 ## Caps and the spend estimate
 
-These defaults are an owner decision that is still open:
+These defaults follow the owner's decisions of 2 December 2026 (no request limit) and 6 December 2026 (no spend cap):
 
 - **Per session only**: the spend estimate counts per session and each new
   session starts again from zero; there is no per-session, per-launch or
@@ -381,8 +384,9 @@ These defaults are an owner decision that is still open:
   fictional busy meeting of 18 turns a minute, half of them two words or fewer,
   with a model answering in 1.9 seconds (`cue_budget_tests`), short-turn
   skipping still reduces total requests across an hour (cutting short-newest
-  triggers from roughly 14 a minute to 9 a minute). A real meeting's rate and
-  request size have not otherwise been measured.
+  triggers from roughly 14 a minute to 9 a minute). Request rates measured on
+  saved real sessions are in [operating estimates](operating-estimates.md#cues-measured-request-rates-and-cost-per-call);
+  request size on real meetings has not been measured.
 - **Spend**: no fixed per-session spend cap (the former $0.50 estimate cap was
   removed on 6 December 2026, owner decision). For built-in curated models the
   estimate from TalkQTE's pinned table keeps counting and is shown; cues stop
