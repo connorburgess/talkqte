@@ -71,7 +71,7 @@ pub struct Settings {
     pub notes_model_override: Option<String>,
     /// The running list for own-key cue requests; on unless turned off.
     pub cue_running_list: bool,
-    /// The quiet live list for own-key sessions; on unless turned off.
+    /// The quiet live list for own-key sessions; off unless turned on.
     pub live_list: bool,
     pub question_size: QuestionSize,
     pub companion_position: CompanionPosition,
@@ -966,6 +966,23 @@ mod tests {
         assert_eq!(store.saved(), Settings::default());
         // Resetting with no file is fine too.
         store.reset().unwrap();
+    }
+
+    #[test]
+    fn reset_turns_the_live_list_and_local_recording_back_off() {
+        let folder = folder();
+        let (store, _) = Store::open(Some(folder.file()), false);
+        store.record(|settings| {
+            settings.live_list = true;
+            settings.record_audio = true;
+        });
+        let saved = parse(&fs::read(folder.file()).unwrap());
+        assert!(saved.live_list && saved.record_audio);
+        store.reset().unwrap();
+        assert!(!folder.file().exists());
+        let (_, reopened) = Store::open(Some(folder.file()), false);
+        assert!(!reopened.live_list);
+        assert!(!reopened.record_audio);
     }
 
     #[test]

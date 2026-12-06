@@ -309,6 +309,61 @@ mod tests {
         assert!(!e.speaker_suggestions.has_attendees());
     }
     #[test]
+    fn attendees_and_offers_never_reach_the_recovery_file_or_kept_meeting() {
+        let mut e = live();
+        e.set_speaker_attendees(Some(fictional_roster()));
+        let session = e.state.session.clone();
+        ingest(
+            &mut e,
+            "b",
+            Some(0),
+            "My name is Ben.",
+            LineOrigin::Application,
+        );
+        ingest(
+            &mut e,
+            "c",
+            Some(1),
+            "My name is Cleo.",
+            LineOrigin::Application,
+        );
+        ingest(
+            &mut e,
+            "x",
+            Some(3),
+            "Fictional reply.",
+            LineOrigin::Application,
+        );
+        let offers = pending(&e);
+        let ben = offers.iter().find(|p| p.speaker_id == 0).unwrap();
+        e.respond_speaker_side(&session, &ben.id).unwrap();
+        e.merge_session_speaker(&session, 3, 0).unwrap();
+        // Cleo's offer is still open: suggestion state, never stored.
+        assert!(pending(&e).iter().any(|p| p.speaker_id == 1));
+        let so_far = serde_json::to_string(&e.meeting_so_far(false).unwrap()).unwrap();
+        e.end();
+        let kept = e.keepable_meeting(false).unwrap();
+        assert_eq!(kept.speaker_names, BTreeMap::from([(0, "Teammate".into())]));
+        assert_eq!(kept.speaker_merges, BTreeMap::from([(3, 0)]));
+        let kept = serde_json::to_string(&kept).unwrap();
+        for stored in [so_far, kept] {
+            for absent in [
+                "Ortiz",
+                "Ruiz",
+                "example.com",
+                "example.org",
+                "External",
+                "attendee",
+                "proposal",
+                "side",
+                "offer",
+            ] {
+                assert!(!stored.contains(absent), "{absent} was stored");
+            }
+        }
+    }
+
+    #[test]
     fn manual_reset_dismiss_correction_conflict_stop_and_replacement_win() {
         for boundary in [
             "manual",
