@@ -292,6 +292,8 @@ async function installControlledAudio(page: Page, running = false) {
       readyState = 4;
       seeking = false;
       error = null;
+      muted = false;
+      volume = 1;
       constructor() {
         instances.push(this);
       }
@@ -332,7 +334,11 @@ async function installControlledAudio(page: Page, running = false) {
       removeEventListener() {}
       load() {}
       play() {
-        this.rebase(this.currentTime);
+        // A test can make the Nth play() start its clock behind, as a real
+        // element's audio output can start after its sibling's.
+        const lag =
+          (window as unknown as { playLag?: number[] }).playLag?.shift() ?? 0;
+        this.rebase(this.currentTime - lag);
         this.paused = false;
         return Promise.resolve();
       }
@@ -731,6 +737,21 @@ async function openBoth(page: Page) {
   await expect(
     player.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
+  // The start gate has finished: both tracks are heard, so what follows
+  // is the ordinary in-play nudge, not the gate.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            timingAudio: { src: string; muted: boolean; volume: number }[];
+          }
+        ).timingAudio
+          .filter((audio) => audio.src)
+          .every((audio) => !audio.muted && audio.volume === 1),
+      ),
+    )
+    .toBe(true);
   return player;
 }
 
@@ -825,14 +846,16 @@ test('a real stall in both tracks re-seeks the follower exactly once', async ({
   expect((await syncState(page)).seeks - start.seeks).toBe(1);
 });
 
-// Real Chromium media elements on the generated tone in both tracks: once
-// started together they stay within 20 ms with no follower seek. This is the
-// element clock only, not audible output; WebKit is left to the Controlled
-// Audio cases above because CI's WebKitGTK may treat a rate change as a seek.
-// Both play() calls run in one task, but each element's audio sink starts on
+// Real Chromium media elements on the generated tone in both tracks. Both
+// play() calls run in one task, but each element's audio output starts on
 // its own, so on a loaded runner the clocks can begin tens of ms apart (CI
-// saw 30 ms growing to 80 ms in the first 300 ms). The follower's nudge
-// closes that without a seek; the 20 ms bound is for play after it settles.
+// saw 30 ms growing to 80 ms). Heard together that is the echo of the first
+// click, so "Both" stays muted until the tracks are within 20 ms: from the
+// first audible moment they are within 20 ms with no follower seek, and
+// nothing is heard from both while they are further apart. This is the
+// element clock only, not the device output; WebKit is left to the
+// Controlled Audio cases because CI's WebKitGTK may treat a rate change as a
+// seek.
 test('real media elements play both tracks within 20 ms of each other without re-seeking', async ({
   page,
   browserName,
@@ -882,34 +905,36 @@ test('real media elements play both tracks within 20 ms of each other without re
         (element) => element.src && !element.paused,
       );
       if (!lead || !follower) return null;
+      const heard = (element: HTMLAudioElement) =>
+        !element.muted && element.volume > 0;
       return {
         gap: Math.abs(follower.currentTime - lead.currentTime),
         seeks: seeks.get(follower)!,
         rate: follower.playbackRate,
+        both: heard(lead) && heard(follower),
+        heard: heard(lead) || heard(follower),
       };
     });
   await expect.poll(sample).not.toBeNull();
   const first = (await sample())!;
-  // Start-up: no seek and the rate stays inside the nudge band until the
-  // pair has settled (gap within 20 ms and the follower back at rate 1). At
-  // the 5% maximum nudge an 80 ms start-up gap closes in under two seconds.
-  const startup = { seeks: new Set<number>(), lowest: 1, highest: 1 };
+  // Until both are heard: never both while apart, and no seek.
+  const before: { gap: number; both: boolean; seeks: number }[] = [];
   await expect
     .poll(
       async () => {
         const now = await sample();
         if (!now) return 'not playing';
-        startup.seeks.add(now.seeks);
-        startup.lowest = Math.min(startup.lowest, now.rate);
-        startup.highest = Math.max(startup.highest, now.rate);
-        return now.gap <= 0.02 && now.rate === 1 ? 'settled' : 'settling';
+        before.push(now);
+        return now.both ? 'heard' : 'silent';
       },
-      { intervals: [50], timeout: 3_000 },
+      { intervals: [10] },
     )
-    .toBe('settled');
-  expect([...startup.seeks]).toEqual([first.seeks]);
-  expect(startup.lowest).toBeGreaterThanOrEqual(0.95);
-  expect(startup.highest).toBeLessThanOrEqual(1.05);
+    .toBe('heard');
+  for (const now of before) {
+    if (now.both) expect(now.gap).toBeLessThanOrEqual(0.02);
+    expect(now.seeks).toBe(first.seeks);
+  }
+  // From the first audible moment: within 20 ms, no seek, a gentle rate.
   let worst = 0;
   let samples = 0;
   for (let i = 0; i < 25; i++) {
@@ -917,13 +942,89 @@ test('real media elements play both tracks within 20 ms of each other without re
     const now = await sample();
     if (!now) break;
     samples += 1;
+    expect(now.both).toBe(true);
     worst = Math.max(worst, now.gap);
     expect(now.seeks).toBe(first.seeks);
     expect(now.rate).toBeGreaterThanOrEqual(0.95);
     expect(now.rate).toBeLessThanOrEqual(1.05);
   }
-  // The tone is about five seconds long; at least 1.5 s of settled play is
-  // sampled.
+  // The tone is about five seconds long; most of the window is sampled.
   expect(samples).toBeGreaterThanOrEqual(15);
   expect(worst).toBeLessThanOrEqual(0.02);
+});
+
+test('both tracks stay silent while the call track starts 80 ms behind, then are heard together', async ({
+  page,
+}) => {
+  await installControlledAudio(page, true);
+  await page.addInitScript(() => {
+    (window as unknown as { playLag: number[] }).playLag = [0, 0.08];
+  });
+  await open(page, true, timingMeeting, [
+    {
+      part: 0,
+      offsetMs: 0,
+      tracks: [
+        { track: 'microphone', durationMs: 60_000 },
+        { track: 'call', durationMs: 60_000 },
+      ],
+    },
+  ]);
+  const player = page.getByRole('region', { name: 'Audio' });
+  await player.getByRole('button', { name: 'Play', exact: true }).click();
+  const read = () =>
+    page.evaluate(() => {
+      const [lead, follower] = (
+        window as unknown as {
+          timingAudio: {
+            src: string;
+            paused: boolean;
+            currentTime: number;
+            muted: boolean;
+            volume: number;
+            seeks: number[];
+            playbackRate: number;
+          }[];
+        }
+      ).timingAudio.filter((audio) => audio.src && !audio.paused);
+      if (!lead || !follower) return null;
+      const heard = (element: { muted: boolean; volume: number }) =>
+        !element.muted && element.volume > 0;
+      return {
+        gap: Math.abs(follower.currentTime - lead.currentTime),
+        lead: heard(lead),
+        follower: heard(follower),
+        seeks: follower.seeks.length,
+        rate: follower.playbackRate,
+      };
+    });
+  await expect.poll(read).not.toBeNull();
+  const first = (await read())!;
+  // The lag is really there at the start, so the gate had work to do.
+  expect(first.gap).toBeGreaterThan(0.02);
+  const seen: NonNullable<Awaited<ReturnType<typeof read>>>[] = [];
+  await expect
+    .poll(
+      async () => {
+        const now = (await read())!;
+        seen.push(now);
+        return now.lead && now.follower;
+      },
+      { intervals: [10] },
+    )
+    .toBe(true);
+  for (const now of seen) {
+    // Nothing is heard before both are, and both only when in step.
+    expect(now.lead).toBe(now.follower);
+    if (now.lead) expect(now.gap).toBeLessThanOrEqual(0.02);
+    expect(now.seeks).toBe(first.seeks);
+  }
+  // Heard together, they stay in step at the ordinary gentle rate.
+  await page.waitForTimeout(500);
+  const steady = (await read())!;
+  expect(steady.lead && steady.follower).toBe(true);
+  expect(steady.gap).toBeLessThanOrEqual(0.02);
+  expect(steady.seeks).toBe(first.seeks);
+  expect(steady.rate).toBeGreaterThanOrEqual(0.95);
+  expect(steady.rate).toBeLessThanOrEqual(1.05);
 });

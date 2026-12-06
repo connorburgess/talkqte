@@ -46,6 +46,22 @@ const SYNC_MAX_NUDGE = 0.05;
 const SYNC_GAIN = 2;
 // The gap is averaged over this many polls so the nudge does not hunt.
 const SYNC_SMOOTHING = 3;
+// "Both" is silent until it is in step. Both play() calls run in one task,
+// but each element's audio output starts on its own, so the two clocks can
+// begin tens of ms apart (CI saw 80 ms) and, heard together, that is the
+// echo and smear of the first click. Both start muted; every
+// SYNC_GATE_TICK_MS the follower is pulled in, faster than the audible
+// nudge because nothing is heard yet (SYNC_GATE_GAIN, at most
+// SYNC_GATE_MAX_NUDGE), and both fade in together once within the dead
+// band. A gate that has not closed by SYNC_GATE_LEAD_ALONE_MS lets the lead
+// alone be heard (one track cannot echo); the follower joins once in step.
+const SYNC_GATE_TICK_MS = 20;
+const SYNC_GATE_GAIN = 10;
+const SYNC_GATE_MAX_NUDGE = 0.25;
+const SYNC_GATE_LEAD_ALONE_MS = 1_500;
+// A short fade in, so becoming audible is not itself a click.
+const FADE_STEPS = 4;
+const FADE_STEP_MS = 15;
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -147,6 +163,8 @@ export function MeetingAudioPlayer({
   const generation = useRef(0);
   const preparation = useRef<AbortController | null>(null);
   const gaps = useRef(new Map<HTMLAudioElement, number[]>());
+  // The running start gate's timer, or null once both are heard in step.
+  const gate = useRef<number | null>(null);
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -217,12 +235,87 @@ export function MeetingAudioPlayer({
       if (element) element.playbackRate = 1;
   };
 
+  // Nothing stays muted or faded into a new start, turn, part or Track.
+  const resetAudible = () => {
+    if (gate.current !== null) window.clearTimeout(gate.current);
+    gate.current = null;
+    for (const element of Object.values(elements.current)) {
+      if (!element) continue;
+      element.muted = false;
+      element.volume = 1;
+    }
+  };
+
+  const fadeIn = (element: HTMLAudioElement, gen: number) => {
+    element.volume = 0;
+    element.muted = false;
+    const step = (index: number) => {
+      if (generation.current !== gen || element.muted) return;
+      element.volume = Math.min(1, index / FADE_STEPS);
+      if (index < FADE_STEPS)
+        window.setTimeout(() => step(index + 1), FADE_STEP_MS);
+    };
+    step(1);
+  };
+
+  // The start gate for "Both": see SYNC_GATE_TICK_MS. A gap past the
+  // re-seek limit (a track that did not start) is re-seeked once, unheard.
+  const holdUntilInStep = (
+    lead: HTMLAudioElement,
+    follower: HTMLAudioElement,
+    gen: number,
+  ) => {
+    const began = performance.now();
+    let reseeked = false;
+    let leadHeard = false;
+    const tick = () => {
+      if (generation.current !== gen) return;
+      if (!lead.paused && !follower.paused) {
+        const gap = follower.currentTime - lead.currentTime;
+        if (Math.abs(gap) <= SYNC_DEAD_BAND_S) {
+          follower.playbackRate = 1;
+          gaps.current.delete(follower);
+          gate.current = null;
+          if (!leadHeard) fadeIn(lead, gen);
+          fadeIn(follower, gen);
+          return;
+        }
+        if (Math.abs(gap) > SYNC_RESEEK_S && !reseeked) {
+          reseeked = true;
+          follower.playbackRate = 1;
+          follower.currentTime = lead.currentTime;
+        } else {
+          follower.playbackRate =
+            1 -
+            Math.max(
+              -SYNC_GATE_MAX_NUDGE,
+              Math.min(SYNC_GATE_MAX_NUDGE, gap * SYNC_GATE_GAIN),
+            );
+        }
+      }
+      if (!leadHeard && performance.now() - began >= SYNC_GATE_LEAD_ALONE_MS) {
+        leadHeard = true;
+        fadeIn(lead, gen);
+      }
+      gate.current = window.setTimeout(tick, SYNC_GATE_TICK_MS);
+    };
+    gate.current = window.setTimeout(tick, 0);
+  };
+
+  useEffect(
+    () => () => {
+      if (gate.current !== null) window.clearTimeout(gate.current);
+    },
+    [],
+  );
+
   const stop = (clear = true) => {
     generation.current += 1;
     preparation.current?.abort();
     setBusy(false);
     for (const element of Object.values(elements.current)) element?.pause();
     resetRates();
+    resetAudible();
     if (clear) clearRange();
     setPlaying(false);
   };
@@ -300,6 +393,12 @@ export function MeetingAudioPlayer({
       if (generation.current !== gen) return;
       current.current = { part: part.part, tracks };
       resetRates();
+      resetAudible();
+      const [lead, follower] = selected.map(({ element }) => element);
+      if (lead && follower) {
+        lead.muted = true;
+        follower.muted = true;
+      }
       setPositionMs(part.offsetMs + at * 1000);
       // Both start in the same task. A webview can play a track yet never
       // settle its play() promise (WebKitGTK at HAVE_CURRENT_DATA), so the
@@ -308,6 +407,7 @@ export function MeetingAudioPlayer({
       const started = Promise.all(
         selected.map(({ element }) => element.play()),
       );
+      if (lead && follower) holdUntilInStep(lead, follower, gen);
       window.clearTimeout(timeout);
       setPlaying(true);
       setBusy(false);
@@ -369,7 +469,18 @@ export function MeetingAudioPlayer({
         return;
       }
       setPositionMs(posMs);
-      for (const other of rest) follow(other, lead);
+      // While the start gate runs it keeps the follower in step itself.
+      for (const other of rest) {
+        if (gate.current !== null) break;
+        // A follower left out by a gate that let the lead alone be heard
+        // joins once in step, never before.
+        if (
+          other.muted &&
+          Math.abs(other.currentTime - lead.currentTime) <= SYNC_DEAD_BAND_S
+        )
+          fadeIn(other, generation.current);
+        follow(other, lead);
+      }
       if (lead.ended) {
         const next = parts.find(
           (candidate) => candidate.offsetMs > part.offsetMs,

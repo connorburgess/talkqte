@@ -538,14 +538,17 @@ test('both tracks remain audible and pause together at the existing turn boundar
   await expect(
     player.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
-  expect(
-    await page.evaluate(
-      () =>
-        (window as any).audioProbe.elements.filter(
-          (e: HTMLAudioElement) => !e.paused && !e.muted && e.volume === 1,
-        ).length,
-    ),
-  ).toBe(2);
+  // "Both" is muted until the two are in step, then heard together.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as any).audioProbe.elements.filter(
+            (e: HTMLAudioElement) => !e.paused && !e.muted && e.volume === 1,
+          ).length,
+      ),
+    )
+    .toBe(2);
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeVisible({ timeout: 5000 });
