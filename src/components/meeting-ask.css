@@ -56,13 +56,17 @@
 }
 .ask-entry {
   display: grid;
-  gap: 6px;
-  padding: var(--space-12) var(--space-16);
+  gap: var(--space-8);
+  padding: var(--space-16);
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
 }
+.ask-entry h3 {
+  margin: 0;
+}
 .ask-answer-label {
+  margin: 2px 0 calc(-1 * var(--space-4));
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-micro) !important;
@@ -105,8 +109,12 @@
 .ask-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-8);
+  gap: var(--space-8) var(--space-12);
   align-items: center;
+}
+.ask-citations {
+  margin-top: var(--space-4);
+  gap: var(--space-8);
 }
 .ask-citations .text-button {
   min-height: var(--control-h-sm);
@@ -256,7 +264,7 @@
 }
 @media (max-width: 520px) {
   .ask-history {
-    max-height: 300px;
+    max-height: 360px;
   }
   .ask-scope-meta > div {
     grid-template-columns: minmax(0, 1fr);
