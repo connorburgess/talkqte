@@ -587,18 +587,12 @@ where
                     return;
                 }
             };
-            #[cfg(windows)]
-            native::step("thread: open returned");
             let format = client.format();
             let (mut input, chunker) = tap(format.rate, format.channels, chunk_ms);
-            #[cfg(windows)]
-            native::step("thread: tap made");
             if opened.send(Ok(chunker)).is_err() {
                 client.stop();
                 return;
             }
-            #[cfg(windows)]
-            native::step("thread: chunker sent");
             while !stopping.load(Ordering::Acquire) {
                 if let Err(problem) = client.read(&mut input) {
                     record(problem, None);
@@ -610,8 +604,6 @@ where
                 record(Problem::StopFailed, None);
             }
             drop(client);
-            #[cfg(windows)]
-            native::step("thread: client released");
         })
         .map_err(|_| TapError::StartFailed)?;
     let mut running = Running {

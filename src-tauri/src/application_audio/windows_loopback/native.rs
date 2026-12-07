@@ -19,7 +19,8 @@ use crate::{
     system_audio_tap::{TapError, TapStream},
 };
 use std::{
-    sync::{mpsc, OnceLock},
+    mem::ManuallyDrop,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 use windows::{
@@ -43,8 +44,8 @@ use windows::{
         },
         System::{
             Com::{
-                CoCreateInstance, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize,
-                StructuredStorage::PROPVARIANT, BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
+                CoCreateInstance, CoInitializeEx, CoUninitialize, StructuredStorage::PROPVARIANT,
+                BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
             },
             Threading::CreateEventW,
             Variant::VT_BLOB,
@@ -88,45 +89,13 @@ pub(crate) struct Selection {
     created: u64,
 }
 
-/// DIAGNOSTIC (temporary): an unbuffered marker on stderr, outside libtest's
-/// capture, so CI shows the last step before a crash.
-pub(crate) fn step(text: &str) {
-    if std::env::var_os("TALKQTE_LOOPBACK_STEPS").is_some() || cfg!(test) {
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr().lock(), "[loopback] {text}");
-    }
-}
-
-/// Keeps the process's multithreaded apartment (MTA) alive from the first
-/// use of process loopback until the process exits; false if Windows
-/// refused, in which case nothing is opened.
-///
-/// A loopback thread is often the process's only MTA thread: cpal, the
-/// webview and the main thread use single-threaded apartments. Without this,
-/// the `CoUninitialize` that ends a loopback thread tore the MTA down while
-/// Windows' own audio work (activation runs on its thread pool, in the MTA)
-/// still used it: TalkQTE died as a live session ended, about 4 s after
-/// Start when the microphone delivered nothing (fast fail 0x23, an exception
-/// inside the heap). The usage is never released, so the MTA cannot end
-/// under that work at any later stop either.
-fn keep_mta() -> bool {
-    static KEPT: OnceLock<bool> = OnceLock::new();
-    // SAFETY: no arguments; the returned cookie is deliberately never
-    // passed to CoDecrementMTAUsage.
-    *KEPT.get_or_init(|| unsafe { CoIncrementMTAUsage() }.is_ok())
-}
-
-/// COM for this thread, released when dropped. The process MTA outlives it
-/// (see `keep_mta`).
+/// COM for this thread, released when dropped.
 struct Com {
     owned: bool,
 }
 
 impl Com {
     fn new() -> Option<Self> {
-        if !keep_mta() {
-            return None;
-        }
         // SAFETY: plain initialisation of this thread's COM apartment.
         let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if result.is_ok() {
@@ -385,11 +354,6 @@ impl Client for Loopback {
     }
 
     fn read(&mut self, input: &mut TapInput) -> Result<(), Problem> {
-        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let reads = READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if reads < 3 || reads % 50 == 0 {
-            step(&format!("read {reads}"));
-        }
         let frame = self.format.frame_bytes();
         let channels = usize::from(self.format.channels);
         for _ in 0..MAX_PACKETS {
@@ -398,7 +362,6 @@ impl Client for Loopback {
             if waiting == 0 {
                 break;
             }
-            step(&format!("packet of {waiting} frames"));
             let mut data = std::ptr::null_mut();
             let mut frames = 0_u32;
             let mut flags = 0_u32;
@@ -408,10 +371,6 @@ impl Client for Loopback {
                     .GetBuffer(&mut data, &mut frames, &mut flags, None, None)
             }
             .map_err(|e| problem(&e))?;
-            step(&format!(
-                "buffer {frames} frames flags {flags:#x} null {}",
-                data.is_null()
-            ));
             let count = frames as usize;
             if data.is_null() || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
                 input.push_interleaved(std::iter::repeat_n(0.0, count * channels));
@@ -432,11 +391,8 @@ impl Client for Loopback {
     }
 
     fn stop(&mut self) -> bool {
-        step("stopping");
         // SAFETY: a started client on its own thread.
-        let stopped = unsafe { self.client.Stop() }.is_ok();
-        step("stopped");
-        stopped
+        unsafe { self.client.Stop() }.is_ok()
     }
 }
 
@@ -459,10 +415,15 @@ fn open(
             },
         },
     };
-    let mut variant = PROPVARIANT::default();
+    // Never dropped. The `windows` crate gives PROPVARIANT a destructor that
+    // calls PropVariantClear, which for VT_BLOB hands `pBlobData` to
+    // CoTaskMemFree. Here that is `params` on this stack, not COM memory:
+    // freeing it ended the process with a heap fast fail (0xc0000409, code
+    // 0x23, on Windows Arm64) as soon as this function returned.
+    let mut variant = ManuallyDrop::new(PROPVARIANT::default());
     // SAFETY: fills the blob member of a zeroed PROPVARIANT, pointing at
-    // `params`, which outlives the activation below. PROPVARIANT has no
-    // destructor here, so nothing frees the borrowed pointer.
+    // `params`, which outlives the activation below. The variant is never
+    // dropped, so nothing frees the borrowed pointer.
     unsafe {
         let inner = &mut *variant.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
@@ -478,11 +439,10 @@ fn open(
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(std::ptr::from_ref(&variant)),
+            Some(std::ptr::from_ref(&*variant)),
             &handler,
         )
     }?;
-    step("activation requested");
     let began = Instant::now();
     let activated = loop {
         match answer.recv_timeout(ACTIVATE_POLL) {
@@ -497,7 +457,6 @@ fn open(
             }
         }
     };
-    step("activation answered");
     let client: IAudioClient = activated.cast()?;
     let requested = PcmFormat::REQUESTED;
     let wave = WAVEFORMATEX {
@@ -533,28 +492,17 @@ fn open(
             None,
         )?;
         let event = Event(CreateEventW(None, false, false, PCWSTR::null())?);
-        step("initialised");
         client.SetEventHandle(event.0)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
-        step("started");
-        let loopback = Loopback {
+        Ok(Loopback {
             capture,
             client,
             _event: event,
             target,
             format,
             _com: com,
-        };
-        drop(activated);
-        step("dropped activated interface");
-        drop(_operation);
-        step("dropped operation");
-        drop(handler);
-        step("dropped handler");
-        drop(answer);
-        step("dropped channel");
-        Ok(loopback)
+        })
     }
 }
 
@@ -622,66 +570,30 @@ pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStre
 mod tests {
     use super::*;
     use std::thread;
-    use windows::Win32::System::Com::{CoGetApartmentType, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MTA};
 
-    /// Whether this process has a multithreaded apartment, asked from a new
-    /// thread that never initialises COM: such a thread is in the implicit
-    /// MTA when one exists, and in no apartment otherwise.
-    fn process_has_mta() -> bool {
-        thread::spawn(|| {
-            let mut kind = APTTYPE::default();
-            let mut qualifier = APTTYPEQUALIFIER::default();
-            // SAFETY: two valid out-pointers.
-            unsafe { CoGetApartmentType(&mut kind, &mut qualifier) }.is_ok() && kind == APTTYPE_MTA
-        })
-        .join()
-        .unwrap()
-    }
-
-    /// The live-session sequence that crashed TalkQTE on Windows Arm64 about
-    /// 4 s after Start (fast fail 0x23, an exception inside the heap): call
-    /// audio starts, the microphone delivers nothing, its 3-second timeout
-    /// ends the session, and teardown stops and releases the loopback client
-    /// and leaves COM on the loopback thread. That thread was the process's
-    /// only multithreaded apartment, so leaving COM there tore the MTA down
-    /// while Windows' own audio work still ran in it. After the stop the MTA
-    /// must still exist, and the process must keep running.
+    /// The live-session sequence that crashed TalkQTE on Windows Arm64
+    /// (0xc0000409, fast fail 0x23): call audio starts through process
+    /// loopback, the microphone delivers nothing, and its 3-second timeout
+    /// ends the session within 4 s, stopping and releasing the client. The
+    /// process must survive the start, the stop and a few seconds after,
+    /// with the heap in use meanwhile.
     ///
-    /// Where process loopback cannot start (a runner without the audio
-    /// service), the COM guard the loopback thread uses is checked alone.
+    /// Where process loopback cannot start (a machine without the audio
+    /// service), only the refusal is checked; the CI Windows runners start it.
     #[test]
-    fn stopping_call_audio_within_four_seconds_keeps_the_process_mta() {
+    fn call_audio_starts_and_stops_within_four_seconds_without_ending_the_process() {
         match open_call_audio(100) {
             Ok((chunker, mut stream)) => {
-                step("test: open returned");
                 thread::sleep(Duration::from_secs(3));
-                step("test: stopping");
                 stream.stop();
-                step("test: stopped and released");
                 drop(chunker);
             }
-            Err(error) => {
-                step(&format!(
-                    "test: open failed ({error:?}); checking COM alone"
-                ));
-                thread::spawn(|| drop(Com::new().expect("COM initialises")))
-                    .join()
-                    .unwrap();
-            }
+            Err(error) => assert_eq!(error, TapError::StartFailed),
         }
-        step("test: checking MTA");
-        assert!(
-            process_has_mta(),
-            "leaving COM on the loopback thread tore down the process MTA"
-        );
-        // Time for any audio work Windows deferred past the stop, with the
-        // heap in use meanwhile.
         for round in 0..40_usize {
             let churn: Vec<Vec<u8>> = (0..512).map(|size| vec![0; size + round]).collect();
             drop(churn);
             thread::sleep(Duration::from_millis(25));
         }
-        assert!(process_has_mta());
-        step("test: done");
     }
 }
