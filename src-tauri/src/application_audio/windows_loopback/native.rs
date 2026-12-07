@@ -385,6 +385,11 @@ impl Client for Loopback {
     }
 
     fn read(&mut self, input: &mut TapInput) -> Result<(), Problem> {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let reads = READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if reads < 3 || reads % 50 == 0 {
+            step(&format!("read {reads}"));
+        }
         let frame = self.format.frame_bytes();
         let channels = usize::from(self.format.channels);
         for _ in 0..MAX_PACKETS {
@@ -533,14 +538,23 @@ fn open(
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
         step("started");
-        Ok(Loopback {
+        let loopback = Loopback {
             capture,
             client,
             _event: event,
             target,
             format,
             _com: com,
-        })
+        };
+        drop(activated);
+        step("dropped activated interface");
+        drop(_operation);
+        step("dropped operation");
+        drop(handler);
+        step("dropped handler");
+        drop(answer);
+        step("dropped channel");
+        Ok(loopback)
     }
 }
 
