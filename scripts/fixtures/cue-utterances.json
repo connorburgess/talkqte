@@ -1,0 +1,378 @@
+{
+  "note": "Fictional lines. The lab (scripts/cue-utterances.mjs) and the app (src-tauri/src/engine/evaluation/utterances.rs) must give these groups exactly. Change only with a reviewed change to both.",
+  "cases": [
+    {
+      "name": "a sentence split over three lines joins",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "so for the fictional Atlas launch we"
+        },
+        {
+          "index": 1,
+          "atMs": 3500,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "still need someone to draft the"
+        },
+        {
+          "index": 2,
+          "atMs": 6000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "release checklist by Thursday."
+        }
+      ],
+      "groups": [3]
+    },
+    {
+      "name": "closing punctuation ends an utterance",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "The demo is on Friday."
+        },
+        {
+          "index": 1,
+          "atMs": 2500,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "and the venue is booked"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "another speaker never joins",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "we could ask Robin to"
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "You",
+          "text": "take the slides"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "another diarized speaker with the same label never joins",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "the vendor said the price"
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "Them",
+          "speakerId": 2,
+          "text": "is too high for us"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "a gap over ten seconds splits",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "the budget for the pilot is"
+        },
+        {
+          "index": 1,
+          "atMs": 11001,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "forty thousand"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "a gap of exactly ten seconds joins",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "the budget for the pilot is"
+        },
+        {
+          "index": 1,
+          "atMs": 11000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "forty thousand."
+        }
+      ],
+      "groups": [2]
+    },
+    {
+      "name": "lines not next to each other in the transcript never join",
+      "lines": [
+        {
+          "index": 3,
+          "atMs": 1000,
+          "speaker": "You",
+          "text": "I think the timeline"
+        },
+        {
+          "index": 5,
+          "atMs": 2000,
+          "speaker": "You",
+          "text": "is too short"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "a source that is not a transcript line never joins",
+      "lines": [
+        {
+          "index": null,
+          "atMs": 0,
+          "speaker": "",
+          "text": "An earlier note about the fictional plan"
+        },
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "You",
+          "text": "so where are we on"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "at most four lines join; the fifth starts a new utterance",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "one"
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "two"
+        },
+        {
+          "index": 2,
+          "atMs": 3000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "three"
+        },
+        {
+          "index": 3,
+          "atMs": 4000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "four"
+        },
+        {
+          "index": 4,
+          "atMs": 5000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "five"
+        },
+        {
+          "index": 5,
+          "atMs": 6000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "six."
+        }
+      ],
+      "groups": [4, 2]
+    },
+    {
+      "name": "a quote or bracket after the full stop still closes",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "she said \"we ship Monday.\""
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "and then left"
+        },
+        {
+          "index": 2,
+          "atMs": 3000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "(we agreed?) "
+        },
+        {
+          "index": 3,
+          "atMs": 4000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "fine"
+        }
+      ],
+      "groups": [1, 2, 1]
+    },
+    {
+      "name": "an ellipsis closes, a comma does not",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "You",
+          "text": "well…"
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "You",
+          "text": "the plan is,"
+        },
+        {
+          "index": 2,
+          "atMs": 3000,
+          "speaker": "You",
+          "text": "we wait"
+        }
+      ],
+      "groups": [1, 2]
+    },
+    {
+      "name": "joined text stays within 1000 bytes",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "index": 2,
+          "atMs": 3000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "c"
+        }
+      ],
+      "groups": [2, 1]
+    },
+    {
+      "name": "a line that would pass 1000 bytes starts a new utterance",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "an earlier start time never joins",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 5000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "the contract says"
+        },
+        {
+          "index": 1,
+          "atMs": 4000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "thirty days"
+        }
+      ],
+      "groups": [1, 1]
+    },
+    {
+      "name": "a new utterance after a closed one can join again",
+      "lines": [
+        {
+          "index": 0,
+          "atMs": 1000,
+          "speaker": "You",
+          "text": "Agreed."
+        },
+        {
+          "index": 1,
+          "atMs": 2000,
+          "speaker": "You",
+          "text": "so who will send the"
+        },
+        {
+          "index": 2,
+          "atMs": 4000,
+          "speaker": "You",
+          "text": "fictional invoice?"
+        },
+        {
+          "index": 3,
+          "atMs": 5000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "I can"
+        },
+        {
+          "index": 4,
+          "atMs": 6000,
+          "speaker": "Them",
+          "speakerId": 1,
+          "text": "do it tomorrow"
+        }
+      ],
+      "groups": [1, 2, 2]
+    }
+  ]
+}

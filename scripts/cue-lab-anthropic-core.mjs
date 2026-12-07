@@ -101,20 +101,23 @@ export function anthropicSchemaFor(input) {
  * (useful new evidence, quiet for redundant questions/brainstorming, and an
  * explicit rule for the cue-on-screen state) with the glance rule and field
  * notes always included. userName and earlierCues travel only in the user
- * message. Two explicit request fields choose among four byte-stable
- * variants, each cached on its own: sessionMode "interview" adds the
+ * message. Explicit request fields choose among byte-stable variants, each
+ * cached on its own: sessionMode "interview" adds the
  * interview paragraph (meeting mode never sees interview framing), and
  * runningList true, sent only with the optional running list on, uses the
  * stricter reminder rule, which needs an earlier moment to join, and adds the
- * promise-and-close exception (a missing date or owner may get one cue). Without
- * either field the prompt is the meeting prompt, unchanged. The shared
- * compact prompt (Codex and CLI routes) has neither.
+ * promise-and-close exception (a missing date or owner may get one cue). Two
+ * lab flags, off by default, add their own parts: utterances true adds the
+ * note on joined events (scripts/cue-utterances.mjs), and ownerDateRule true
+ * replaces the ownership sentence with the stronger owner-or-date wording.
+ * Without these fields the prompt is the meeting prompt, unchanged. The shared
+ * compact prompt (Codex and CLI routes) has none of them.
  */
 export function anthropicSystemPrompt(input) {
   const p = CONTRACT.prompts;
   // With the running list on: the stricter reminder rule, and the
   // promise-and-close exception right after the small-talk quiet sentence.
-  const live =
+  let live =
     input?.runningList === true
       ? p.liveCompact
           .replace(p.reminderRule, p.runningListReminderRule)
@@ -123,13 +126,19 @@ export function anthropicSystemPrompt(input) {
             `${p.promiseCloseAfter} ${p.runningListPromiseCloseRule}`,
           )
       : p.liveCompact;
+  // Lab flag, off by default: the stronger owner-or-date wording in place
+  // of the ownership sentence.
+  if (input?.ownerDateRule === true)
+    live = live.replace(p.ownershipRule, p.ownerDateRule);
   return (
     live +
     (input?.sessionMode === 'interview' ? p.interviewNote : '') +
     p.glanceRule +
     p.nameNote +
     p.historyNote +
-    p.askedNote
+    p.askedNote +
+    // Lab flag, off by default: events may join lines into whole utterances.
+    (input?.utterances === true ? p.utterancesNote : '')
   );
 }
 
