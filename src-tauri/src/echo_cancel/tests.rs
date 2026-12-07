@@ -1029,7 +1029,7 @@ fn windows_device_formats_cancel_through_the_shared_reference() {
 #[cfg(windows)]
 #[test]
 fn windows_sessions_cancel_the_microphone_unless_switched_off() {
-    assert!(super::link::CALL_FEED);
+    const { assert!(super::link::CALL_FEED) };
     let reference = super::link::microphone_reference_for(u64::MAX - 7);
     assert_eq!(reference.is_some(), super::link::enabled());
 }
