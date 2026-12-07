@@ -5,7 +5,7 @@ import {
   type ListPeekItem,
   type ListSection,
 } from '../lib/types';
-import { LIST_NEW_FOR_MS, listKeeps, listStatusLine } from './LiveList';
+import { LIST_NEW_FOR_MS, listStatusLine } from './LiveList';
 import './companion-list-peek.css';
 
 const HEADINGS: Record<ListSection, string> = {
