@@ -19,6 +19,7 @@ use crate::{
     system_audio_tap::{TapError, TapStream},
 };
 use std::{
+    mem::ManuallyDrop,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -414,10 +415,15 @@ fn open(
             },
         },
     };
-    let mut variant = PROPVARIANT::default();
+    // Never dropped. The `windows` crate gives PROPVARIANT a destructor that
+    // calls PropVariantClear, which for VT_BLOB hands `pBlobData` to
+    // CoTaskMemFree. Here that is `params` on this stack, not COM memory:
+    // freeing it ended the process with a heap fast fail (0xc0000409, code
+    // 0x23, on Windows Arm64) as soon as this function returned.
+    let mut variant = ManuallyDrop::new(PROPVARIANT::default());
     // SAFETY: fills the blob member of a zeroed PROPVARIANT, pointing at
-    // `params`, which outlives the activation below. PROPVARIANT has no
-    // destructor here, so nothing frees the borrowed pointer.
+    // `params`, which outlives the activation below. The variant is never
+    // dropped, so nothing frees the borrowed pointer.
     unsafe {
         let inner = &mut *variant.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
@@ -433,7 +439,7 @@ fn open(
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(std::ptr::from_ref(&variant)),
+            Some(std::ptr::from_ref(&*variant)),
             &handler,
         )
     }?;
@@ -558,4 +564,36 @@ pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStre
         },
         chunk_ms,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+
+    /// The live-session sequence that crashed TalkQTE on Windows Arm64
+    /// (0xc0000409, fast fail 0x23): call audio starts through process
+    /// loopback, the microphone delivers nothing, and its 3-second timeout
+    /// ends the session within 4 s, stopping and releasing the client. The
+    /// process must survive the start, the stop and a few seconds after,
+    /// with the heap in use meanwhile.
+    ///
+    /// Where process loopback cannot start (a machine without the audio
+    /// service), only the refusal is checked; the CI Windows runners start it.
+    #[test]
+    fn call_audio_starts_and_stops_within_four_seconds_without_ending_the_process() {
+        match open_call_audio(100) {
+            Ok((chunker, mut stream)) => {
+                thread::sleep(Duration::from_secs(3));
+                stream.stop();
+                drop(chunker);
+            }
+            Err(error) => assert_eq!(error, TapError::StartFailed),
+        }
+        for round in 0..40_usize {
+            let churn: Vec<Vec<u8>> = (0..512).map(|size| vec![0; size + round]).collect();
+            drop(churn);
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
 }
