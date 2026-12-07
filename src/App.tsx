@@ -1180,37 +1180,6 @@ function startDisclosure(liveStatus: LiveStatus | null): string | null {
   return 'Start begins session capture.';
 }
 
-/** The heard sources in a few words, from the review's own wording: a
- * microphone, system audio (every app on Windows or macOS), or another
- * application's audio, alone or together. */
-function compactAudio(heard: string | undefined): string {
-  if (!heard) return 'audio';
-  const microphone = heard.startsWith('your microphone');
-  const rest = heard.replace(/^your microphone( and )?/, '');
-  const other = rest
-    ? /system audio/i.test(rest)
-      ? 'system audio'
-      : 'app audio'
-    : null;
-  if (microphone && other) return `mic and ${other}`;
-  if (microphone) return 'mic audio';
-  return other ?? 'audio';
-}
-
-/** One line before Start: where audio and lines go, in the fewest words.
- * The full sentence from `startDisclosure` is one click away in the details. */
-function compactStartDisclosure(liveStatus: LiveStatus | null): string | null {
-  if (!liveStatus?.available) return null;
-  const stt = liveStatus.transcription;
-  const cueProvider = liveStatus.cueProvider;
-  const audio = compactAudio(liveStatus.audioSources);
-  if (stt && cueProvider)
-    return `Sends ${audio} to ${stt}, recent lines to ${cueProvider}`;
-  if (stt) return `Sends ${audio} to ${stt}`;
-  if (cueProvider) return `Sends recent lines to ${cueProvider}`;
-  return null;
-}
-
 function keyStorePhrase(kind: KeyStoreKind | undefined): string {
   if (kind === 'credentialManager') return 'Windows Credential Manager';
   if (kind === 'secretService') return 'the keyring';
@@ -3020,8 +2989,10 @@ function Notebook() {
   const resumeMeetingHelp =
     'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
-  // Before Start, the heading carries one line: where audio and lines go,
-  // and whether audio is recorded; the full wording opens under it.
+  // Before Start, the heading carries no provider or source copy (owner, 7
+  // Dec: providers differ): only a recording notice while recording is on,
+  // and Details, which holds the full wording built from the actual
+  // providers and sources.
   const readyDisclosure =
     !preparing &&
     !finishing &&
@@ -3790,11 +3761,6 @@ function Notebook() {
                     {readyDisclosure && (
                       <details className="session-details-disclosure session-ready-details">
                         <summary>
-                          {compactStartDisclosure(liveStatus) && (
-                            <span className="session-ready-sources">
-                              {compactStartDisclosure(liveStatus)}
-                            </span>
-                          )}
                           {recordingNotice && (
                             <span className="session-ready-recording">
                               <span
@@ -3804,11 +3770,7 @@ function Notebook() {
                               Recording on · let the others know
                             </span>
                           )}
-                          <span className="session-ready-more">
-                            {compactStartDisclosure(liveStatus)
-                              ? 'Details'
-                              : 'Processing details'}
-                          </span>
+                          <span className="session-ready-more">Details</span>
                         </summary>
                         <div className="session-details-body">
                           <p className="session-start-disclosure">
@@ -4921,7 +4883,7 @@ function Notebook() {
                       ? 'Cues have stopped.'
                       : liveStatus?.available
                         ? liveStatus.cueProvider
-                          ? `During a session, ${liveStatus.cueProvider} offers a cue here only when it helps.`
+                          ? 'During a session, a cue shows here only when it helps.'
                           : 'During a session, cues appear one at a time when available.'
                         : 'Live cues are unavailable. Check Settings for provider status and live-session setup requirements.'}
                   </p>

@@ -27,10 +27,8 @@ for (const width of [320, 390, 1320]) {
     const details = session.locator('.session-ready-details');
     const summary = details.locator('summary');
     await expect(summary).toBeVisible();
-    await expect(summary).toContainText(
-      'Sends audio to Deepgram, recent lines to Anthropic',
-    );
-    await expect(summary).not.toContainText('Recording on');
+    // No provider or source copy before opening it: only Details.
+    await expect(summary).toHaveText('Details');
     await expect(details).not.toHaveAttribute('open');
     await expect(session).not.toContainText('Audio is being kept');
     // The heading, its line and Start sit in one band above the agenda.
@@ -71,7 +69,7 @@ for (const width of [320, 390, 1320]) {
       page.getByRole('button', { name: 'Cue appearance and timing' }),
     ).toHaveCount(0);
     await expect(page.locator('.companion')).toContainText(
-      'Anthropic offers a cue here only when it helps.',
+      'During a session, a cue shows here only when it helps.',
     );
     await expect(page.locator('.notebook-body')).not.toContainText(
       /phrase rules only|Only leaves if/,
@@ -271,7 +269,6 @@ for (const example of [
     name: 'changed providers',
     transcription: 'ElevenLabs',
     cueProvider: 'Gemini',
-    compact: 'Sends audio to ElevenLabs, recent lines to Gemini',
     expected:
       'Start sends session audio to ElevenLabs; recent lines to Gemini.',
   },
@@ -279,18 +276,15 @@ for (const example of [
     name: 'transcription only',
     transcription: 'Deepgram',
     cueProvider: null,
-    compact: 'Sends audio to Deepgram',
     expected: 'Start sends session audio to Deepgram.',
   },
   {
     name: 'cues only',
     cueProvider: 'OpenAI',
-    compact: 'Sends recent lines to OpenAI',
     expected: 'Start sends recent lines to OpenAI.',
   },
   {
     name: 'capture without cloud destinations',
-    compact: null,
     expected: 'Start begins session capture.',
   },
 ]) {
@@ -307,11 +301,7 @@ for (const example of [
     const session = page.getByRole('region', { name: 'Session', exact: true });
     const details = session.locator('.session-ready-details');
     const summary = details.locator('summary');
-    if (example.compact)
-      await expect(
-        summary.getByText(example.compact, { exact: true }),
-      ).toBeVisible();
-    else await expect(summary).toHaveText('Processing details');
+    await expect(summary).toHaveText('Details');
     await expect(
       session.getByRole('button', { name: 'Start live session', exact: true }),
     ).toBeEnabled();
@@ -333,11 +323,6 @@ for (const example of [
         transcription: 'Deepgram',
         cueProvider: 'OpenAI',
       });
-      await expect(
-        summary.getByText('Sends audio to Deepgram, recent lines to OpenAI', {
-          exact: true,
-        }),
-      ).toBeVisible();
       await expect(
         details.getByText(
           'Start sends session audio to Deepgram; recent lines to OpenAI.',
@@ -366,11 +351,8 @@ test('an unavailable status removes the start summary instead of retaining old d
   page,
 }) => {
   await standIn(page, '/?live&keys=set');
-  const compact = page.getByText(
-    'Sends audio to Deepgram, recent lines to Anthropic',
-    { exact: true },
-  );
-  await expect(compact).toBeVisible();
+  const summary = page.locator('.session-ready-details > summary');
+  await expect(summary).toHaveText('Details');
   await publishLiveStatus(page, {
     available: false,
     reason: 'Fictional provider configuration unavailable.',
@@ -378,7 +360,6 @@ test('an unavailable status removes the start summary instead of retaining old d
   await expect(
     page.getByRole('button', { name: 'Start live session', exact: true }),
   ).toHaveCount(0);
-  await expect(compact).toHaveCount(0);
   await expect(
     page.getByText(
       'Start sends session audio to Deepgram; recent lines to Anthropic.',

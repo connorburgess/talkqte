@@ -505,10 +505,16 @@ test('one-click Start live session discloses active sources and immediately enab
     });
   });
   await page.goto('/?live&processor&keys=set');
+  // No provider copy under the heading; Details names them.
+  await expect(page.locator('.session-ready-details > summary')).toHaveText(
+    'Details',
+  );
+  await page.locator('.session-ready-details > summary').click();
   await expect(
-    page.getByText('Sends audio to Deepgram, recent lines to Anthropic', {
-      exact: true,
-    }),
+    page.getByText(
+      'Start sends session audio to Deepgram; recent lines to Anthropic.',
+      { exact: true },
+    ),
   ).toBeVisible();
   await page
     .getByRole('button', { name: 'Start live session', exact: true })

@@ -815,8 +815,8 @@ svg {
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
-/* Before Start: one line under the heading names where audio and lines go
-   and whether audio is recorded; the summary opens the full wording. */
+/* Before Start: under the heading, only the recording notice (while
+   recording is on) and Details, which opens the full wording. */
 .session-state .session-ready-details {
   max-width: none;
   margin-top: var(--space-4);

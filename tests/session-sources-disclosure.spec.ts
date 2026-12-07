@@ -19,18 +19,11 @@ test('Start names the system audio it sends, on Windows and on macOS', async ({
   ] as const) {
     await standIn(page, `/?live-from-keys&start-sources${query}`);
     const session = page.getByRole('region', { name: 'Session', exact: true });
-    // Under the heading, in a few words; the full sentence is in the details.
+    // No provider or source copy under the heading; the full sentence, from
+    // the actual providers and sources, is in Details.
     const details = session.locator('.session-ready-details');
-    await expect(
-      details
-        .locator('summary')
-        .getByText(
-          'Sends mic and system audio to Deepgram, recent lines to Anthropic',
-          {
-            exact: true,
-          },
-        ),
-    ).toBeVisible();
+    await expect(details.locator('summary')).toHaveText('Details');
+    await expect(session).not.toContainText(/Sends .* to Deepgram/);
     await details.locator('summary').click();
     await expect(
       details.getByText(
