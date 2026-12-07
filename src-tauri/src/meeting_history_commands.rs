@@ -881,12 +881,13 @@ pub(crate) async fn kept_meeting_export_preview(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     id: String,
+    selection: Option<crate::engine::ExportSelection>,
 ) -> Result<String, String> {
     main_only(&window)?;
     let meeting = blocking(&app, move |store| store.open_meeting(&id))
         .await?
         .map_err(message)?;
-    let markdown = meeting.markdown();
+    let markdown = meeting.markdown_with_selection(selection.as_ref());
     app.state::<Keeping>().set_export(markdown.clone());
     Ok(markdown)
 }

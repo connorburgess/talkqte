@@ -4,6 +4,7 @@ import type {
   Commands,
   ContextItem,
   CueSnapshot,
+  ExportSelection,
   GranolaStatus,
   LiveStatus,
   MergeOutcome,
@@ -244,11 +245,13 @@ export async function watchContext(receive: (items: ContextItem[]) => void) {
   return unlisten;
 }
 
-export async function exportPreview() {
+export async function exportPreview(selection?: ExportSelection) {
   await queue;
   return preview
     ? (await preview).exportPreview()
-    : invoke<string>('export_preview');
+    : selection
+      ? invoke<string>('export_preview', { selection })
+      : invoke<string>('export_preview');
 }
 
 export async function exportMarkdown() {

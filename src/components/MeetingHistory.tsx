@@ -54,6 +54,13 @@ import {
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
+import {
+  ExportItemPicker,
+  buildKeptExportLines,
+  defaultExportPickerState,
+  toExportSelection,
+  type ExportPickerState,
+} from './ExportItemPicker';
 import { SessionCueOutcomes } from './SessionCueOutcomes';
 import { SpeakerChip } from './SpeakerChip';
 import { speakerQuickLabels } from '../lib/speakerQuickLabels';
@@ -172,6 +179,11 @@ export function MeetingHistory({
 
   // Export review modal for the opened meeting.
   const [exportPreview, setExportPreview] = useState<string | null>(null);
+  const [exportPicker, setExportPicker] = useState<ExportPickerState>(() =>
+    defaultExportPickerState(0, 0),
+  );
+  const [exportUpdating, setExportUpdating] = useState(false);
+  const exportRequestRef = useRef(0);
   const [exportError, setExportError] = useState('');
   const [showEchoes, setShowEchoes] = useState(false);
   const [citedEcho, setCitedEcho] =
@@ -609,15 +621,51 @@ export function MeetingHistory({
 
   const openExport = async () => {
     if (!selected) return;
+    const req = ++exportRequestRef.current;
     setBusy(true);
     setError('');
     setExportError('');
+    setExportPicker(
+      defaultExportPickerState(
+        selected.cues.length,
+        selected.transcript.length,
+      ),
+    );
     try {
-      setExportPreview(await keptMeetingExportPreview(selected.id));
+      const markdown = await keptMeetingExportPreview(selected.id);
+      if (req === exportRequestRef.current) setExportPreview(markdown);
     } catch (problem) {
-      setError(failure(problem, 'Could not prepare the export.'));
+      if (req === exportRequestRef.current) {
+        setError(failure(problem, 'Could not prepare the export.'));
+      }
     } finally {
-      setBusy(false);
+      if (req === exportRequestRef.current) setBusy(false);
+    }
+  };
+
+  const updateExportSelection = async (next: ExportPickerState) => {
+    if (!selected) return;
+    const req = ++exportRequestRef.current;
+    setExportPicker(next);
+    setExportUpdating(true);
+    setExportError('');
+    try {
+      const markdown = await keptMeetingExportPreview(
+        selected.id,
+        toExportSelection(next),
+      );
+      if (req === exportRequestRef.current) setExportPreview(markdown);
+    } catch (problem) {
+      if (req === exportRequestRef.current) {
+        setExportError(
+          failure(
+            problem,
+            'The export could not be updated. Nothing was saved.',
+          ),
+        );
+      }
+    } finally {
+      if (req === exportRequestRef.current) setExportUpdating(false);
     }
   };
 
@@ -1489,6 +1537,15 @@ export function MeetingHistory({
             </button>
           </div>
           <p>The exact text that will be saved as Markdown.</p>
+          {exportPreview !== null && (
+            <ExportItemPicker
+              cues={selected.cues}
+              lines={buildKeptExportLines(selected)}
+              selection={exportPicker}
+              disabled={busy || exportUpdating}
+              onChange={(next) => void updateExportSelection(next)}
+            />
+          )}
           <pre>{exportPreview}</pre>
           {exportError && (
             <p role="alert" className="export-error">

@@ -8,10 +8,14 @@ import {
   type ContextItem,
   type EndPrompt,
   type EndPromptAction,
+  type ExportSelection,
   type PickedNotes,
   type Snapshot,
 } from '../../src/lib/types';
-import { previewMergeSpeakers } from '../../src/lib/speakerMerges';
+import {
+  previewMergeSpeakers,
+  speakerLabel as resolveSpeakerLabel,
+} from '../../src/lib/speakerMerges';
 import fictionalTone from './audio/fictional-tone.aac?url';
 import type {
   AfterSessionKeep,
@@ -1227,7 +1231,10 @@ export function command(
       return summary(meeting);
     }
     case 'kept_meeting_export_preview': {
-      const { id } = args as { id: string };
+      const { id, selection } = args as {
+        id: string;
+        selection?: ExportSelection;
+      };
       const meeting = meetings.find((item) => item.id === id);
       if (!meeting) throw 'That meeting is no longer kept.';
       const flat = (text: string) => text.trim().replace(/\s+/g, ' ');
@@ -1258,57 +1265,78 @@ export function command(
       if (meeting.meetingNotes !== undefined) {
         lines.push('', meeting.meetingNotesEdit ?? meeting.meetingNotes);
       }
-      lines.push('', '## Cues shown', '');
-      if (meeting.cues.length === 0) {
-        lines.push('None.');
-      } else {
-        for (const cue of meeting.cues) {
-          const ev = cue.evidence.trim()
-            ? ` (from: "${flat(cue.evidence)}")`
-            : '';
-          lines.push(
-            `- ${clockTime(cue.atMs)} · ${flat(cue.kind)}: ${flat(cue.question)}${ev}`,
-          );
+      const includeCues = selection?.includeCues ?? true;
+      const includeTranscript = selection?.includeTranscript ?? true;
+      if (includeCues) {
+        const cueSet = selection?.cueIndices
+          ? new Set(selection.cueIndices)
+          : null;
+        const selectedCues = meeting.cues.filter(
+          (_, idx) => cueSet === null || cueSet.has(idx),
+        );
+        lines.push('', '## Cues shown', '');
+        if (selectedCues.length === 0) {
+          lines.push('None.');
+        } else {
+          for (const cue of selectedCues) {
+            const ev = cue.evidence.trim()
+              ? ` (from: "${flat(cue.evidence)}")`
+              : '';
+            lines.push(
+              `- ${clockTime(cue.atMs)} · ${flat(cue.kind)}: ${flat(cue.question)}${ev}`,
+            );
+          }
         }
       }
-      const hasDiarized = meeting.transcript.some(
-        (line) => line.speakerId !== undefined,
-      );
-      lines.push('', '## Transcript', '');
-      if (meeting.transcribedBy) {
-        lines.push(
-          hasDiarized
-            ? `Transcribed by ${flat(meeting.transcribedBy)}.`
-            : `Transcribed by ${flat(meeting.transcribedBy)}. Speakers are not identified.`,
-          '',
+      if (includeTranscript) {
+        const hasDiarized = meeting.transcript.some(
+          (line) => line.speakerId !== undefined,
         );
-      }
-      if (meeting.transcript.length === 0) {
-        lines.push('None.');
-      } else {
-        for (const line of meeting.transcript) {
-          const speakerLabel =
-            line.speakerId !== undefined
-              ? flat(
-                  meeting.speakerNames?.[line.speakerId] ??
-                    `Speaker ${line.speakerId + 1}`,
-                )
-              : null;
-          const label =
-            meeting.sources === 'both'
-              ? line.echo
-                ? ' You (likely an echo of Them):'
-                : line.label === 'you'
-                  ? ' You:'
-                  : speakerLabel
-                    ? ` ${speakerLabel}:`
-                    : line.label === 'them'
-                      ? ' Them:'
-                      : ''
-              : speakerLabel
-                ? ` ${speakerLabel}:`
-                : '';
-          lines.push(`- ${clockTime(line.atMs)}${label} ${flat(line.text)}`);
+        const lineSet = selection?.transcriptIndices
+          ? new Set(selection.transcriptIndices)
+          : null;
+        const selectedLines = meeting.transcript.filter(
+          (_, idx) => lineSet === null || lineSet.has(idx),
+        );
+        lines.push('', '## Transcript', '');
+        if (meeting.transcribedBy) {
+          lines.push(
+            hasDiarized
+              ? `Transcribed by ${flat(meeting.transcribedBy)}.`
+              : `Transcribed by ${flat(meeting.transcribedBy)}. Speakers are not identified.`,
+            '',
+          );
+        }
+        if (selectedLines.length === 0) {
+          lines.push('None.');
+        } else {
+          for (const line of selectedLines) {
+            const speakerLabel =
+              line.speakerId !== undefined
+                ? flat(
+                    resolveSpeakerLabel(
+                      line.speakerId,
+                      meeting.speakerNames,
+                      meeting.speakerMerges,
+                    ),
+                  )
+                : null;
+            const label =
+              meeting.sources === 'both'
+                ? line.echo
+                  ? ' You (likely an echo of Them):'
+                  : line.label === 'you'
+                    ? ' You:'
+                    : speakerLabel
+                      ? ` ${speakerLabel}:`
+                      : line.label === 'them'
+                        ? ' Them:'
+                        : ''
+                : speakerLabel
+                  ? ` ${speakerLabel}:`
+                  : '';
+            lines.push(`- ${clockTime(line.atMs)}${label} ${flat(line.text)}`);
+          }
         }
       }
       pendingExport = `${lines.join('\n')}\n`;

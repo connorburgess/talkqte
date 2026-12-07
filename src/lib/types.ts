@@ -236,6 +236,18 @@ export interface SpeakerNameList {
   revision: number;
   proposals: SpeakerNameProposal[];
 }
+export interface ShownCue {
+  atMs: number;
+  kind: string;
+  question: string;
+  evidence: string;
+}
+export interface ExportSelection {
+  includeCues?: boolean;
+  cueIndices?: number[];
+  includeTranscript?: boolean;
+  transcriptIndices?: number[];
+}
 export interface Snapshot extends CueSnapshot {
   /** Settings: keep a local audio recording of each session (off unless
    * turned on; macOS only). */
@@ -271,6 +283,9 @@ export interface Snapshot extends CueSnapshot {
   speakerMerges?: Record<number, number>;
   /** The session's live list, when the session keeps one. */
   liveList?: LiveList;
+  /** Conversation cues shown during this session, for choosing individual cues
+   * in the export preview. */
+  shownCues?: ShownCue[];
 }
 export type EndPromptState = 'ask' | 'saved' | 'kept';
 export type EndPromptAction =

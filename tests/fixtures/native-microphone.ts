@@ -11,7 +11,10 @@ import * as historyFixture from './native-meeting-history';
 import * as preparedFixture from './native-prepared-meetings';
 import * as speakerNamesFixture from './native-speaker-names';
 import { mockIPC } from '@tauri-apps/api/mocks';
-import { previewMergeSpeakers } from '../../src/lib/speakerMerges';
+import {
+  previewMergeSpeakers,
+  speakerLabel,
+} from '../../src/lib/speakerMerges';
 import { emit } from '@tauri-apps/api/event';
 import * as preview from '../../src/lib/preview';
 import type { MicrophoneSnapshot } from '../../src/lib/microphone';
@@ -19,14 +22,16 @@ import type {
   DictationSnapshot,
   DictationTarget,
 } from '../../src/lib/dictation';
-import type {
-  Commands,
-  DockPreparedNotes,
-  ListPeekItem,
-  LiveList,
-  LiveStatus,
-  SessionMode,
-  Snapshot,
+import {
+  clockTime,
+  type Commands,
+  type DockPreparedNotes,
+  type ExportSelection,
+  type ListPeekItem,
+  type LiveList,
+  type LiveStatus,
+  type SessionMode,
+  type Snapshot,
 } from '../../src/lib/types';
 import type {
   AvailableUpdate,
@@ -40,6 +45,9 @@ import type {
   ProcessingSnapshot,
   StopTarget,
 } from '../../src/lib/processing';
+
+let pendingSessionExport: string | null = null;
+const sessionExports: string[] = [];
 
 let microphone: MicrophoneSnapshot = {
   revision: 0,
@@ -1765,12 +1773,95 @@ mockIPC(
         const notes = kept
           ? `${preview.exportPreview()}\n${kept}\n`
           : preview.exportPreview();
-        // Stands in for the engine's kept-meeting export.
-        return session.keepMeeting
-          ? `${notes}\n## Transcript\n\n${session.transcript
-              .map((line) => `- ${line.text}`)
-              .join('\n')}\n`
-          : notes;
+        if (!session.keepMeeting) {
+          pendingSessionExport = notes;
+          return notes;
+        }
+        const selection = (args as { selection?: ExportSelection } | undefined)
+          ?.selection;
+        const flat = (text: string) => text.trim().replace(/\s+/g, ' ');
+        const includeCues = selection?.includeCues ?? true;
+        const includeTranscript = selection?.includeTranscript ?? true;
+        let out = notes;
+        if (includeCues) {
+          const allCues = session.shownCues ?? [];
+          const cueSet = selection?.cueIndices
+            ? new Set(selection.cueIndices)
+            : null;
+          const selectedCues = allCues.filter(
+            (_, idx) => cueSet === null || cueSet.has(idx),
+          );
+          out += '\n## Cues shown\n\n';
+          if (selectedCues.length === 0) {
+            out += 'None.\n';
+          } else {
+            for (const cue of selectedCues) {
+              const ev = cue.evidence.trim()
+                ? ` (from: "${flat(cue.evidence)}")`
+                : '';
+              out += `- ${clockTime(cue.atMs)} · ${flat(cue.kind)}: ${flat(cue.question)}${ev}\n`;
+            }
+          }
+        }
+        if (includeTranscript) {
+          const two = Boolean(
+            session.sources?.microphone && session.sources.application,
+          );
+          const echoes = session.sources?.echoes ?? [];
+          const combined: {
+            atMs: number;
+            speakerId?: number;
+            speaker: string;
+            text: string;
+            echo?: boolean;
+          }[] = [
+            ...session.transcript
+              .filter((line) => !line.partial)
+              .map((line) => ({
+                atMs: line.atMs,
+                speakerId: line.speakerId,
+                speaker: line.speaker,
+                text: line.text,
+              })),
+            ...echoes.map((echo) => ({
+              atMs: echo.atMs,
+              speaker: echo.speaker,
+              text: echo.text,
+              echo: !echo.kept,
+            })),
+          ];
+          combined.sort((a, b) => a.atMs - b.atMs);
+          const lineSet = selection?.transcriptIndices
+            ? new Set(selection.transcriptIndices)
+            : null;
+          const selectedLines = combined.filter(
+            (_, idx) => lineSet === null || lineSet.has(idx),
+          );
+          out += '\n## Transcript\n\n';
+          if (selectedLines.length === 0) {
+            out += 'None.\n';
+          } else {
+            for (const line of selectedLines) {
+              const label =
+                two && line.echo
+                  ? ' You (likely an echo of Them):'
+                  : line.speakerId !== undefined
+                    ? ` ${flat(
+                        speakerLabel(
+                          line.speakerId,
+                          session.speakerNames,
+                          session.speakerMerges,
+                        ),
+                      )}:`
+                    : two && (line.speaker === 'You' || line.speaker === 'Them')
+                      ? ` ${flat(line.speaker)}:`
+                      : '';
+              out += `- ${clockTime(line.atMs)}${label} ${flat(line.text)}\n`;
+            }
+          }
+        }
+        pendingSessionExport = out;
+        return out;
       }
       case 'resolve_echo_line':
         echoAnswers.push(structuredClone(args));
@@ -1854,6 +1945,9 @@ mockIPC(
         });
         return;
       case 'export_markdown':
+        if (pendingSessionExport !== null) {
+          sessionExports.push(pendingSessionExport);
+        }
         return true;
       case 'inspect_cue': {
         const { id } = args as Commands['inspect_cue'];
@@ -2043,6 +2137,7 @@ declare global {
       rejectNextPause: () => void;
       transcriptHeight: () => number | null;
       transcriptHeightCalls: () => number[];
+      exports: () => string[];
     };
     microphoneTest: {
       send: typeof send;
@@ -2212,6 +2307,7 @@ window.liveTest = {
   setProcessing: sendProcessing,
   transcriptHeight: () => companionTranscriptHeight,
   transcriptHeightCalls: () => [...transcriptHeightCalls],
+  exports: () => [...sessionExports],
 };
 window.microphoneTest = {
   send,

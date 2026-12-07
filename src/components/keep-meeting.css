@@ -15,7 +15,7 @@
   background: var(--cue-asked-surface);
   border: 1.5px solid var(--accent-ink);
 }
-.keep-meeting input {
+.keep-meeting > input {
   width: 20px;
   height: 20px;
   margin-top: 2px;
@@ -23,12 +23,16 @@
   accent-color: var(--ink);
   cursor: pointer;
 }
-.keep-meeting input:focus-visible {
+.keep-meeting-body {
+  flex: 1;
+  min-width: 0;
+}
+.keep-meeting > input:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
-.keep-meeting label {
+.keep-meeting-body > label {
   display: block;
   font-size: var(--text-base);
   font-weight: 600;
@@ -37,12 +41,12 @@
   cursor: pointer;
 }
 @media (pointer: coarse), (max-width: 520px) {
-  .keep-meeting label {
+  .keep-meeting-body > label {
     min-height: 44px;
     display: flex;
     align-items: center;
   }
-  .keep-meeting input {
+  .keep-meeting > input {
     margin-top: 12px;
   }
 }
