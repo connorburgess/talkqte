@@ -1,8 +1,34 @@
 # Operating estimates
 
-Status: artifact evidence updated 30 November 2026 for the source delivered through PR #519; provider prices rechecked 6 December 2026 (one row unverified, marked below); cue request rates and costs per call measured on saved sessions and lab replays up to 6 December 2026. Historical artifact measurements retain their original dates. It separates what was measured from what is estimated or still unknown. It is planning input for the [product readiness plan](product-readiness.md#production-and-scaling-approach), not a budget or a commitment. Nothing here is a current call to download.
+Status: artifact evidence updated 30 November 2026 for the source delivered through PR #519; provider prices rechecked 6 December 2026 (one row unverified, marked below); cue request rates and costs per call measured on saved sessions and lab replays up to 6 December 2026; the cost of a live session, and whether Deepgram bills gated silence, measured on two fictional sessions on 7 December 2026. Historical artifact measurements retain their original dates. It separates what was measured from what is estimated or still unknown. It is planning input for the [product readiness plan](product-readiness.md#production-and-scaling-approach), not a budget or a commitment. Nothing here is a current call to download.
 
 ## Measured
+
+### Live session cost (7 December 2026)
+
+Two short fictional sessions on this Mac ran through the app's own code at commit `2b7744d1`. Each used the two transcription feeds the app opens for a session, one for the microphone and one for call audio. Each feed used the Deepgram request, silence gate and KeepAlive of [`deepgram.rs`](../src-tauri/src/transcription/deepgram.rs). The cues came from the engine the app builds for an own-key Anthropic session: Claude Haiku 5.5 at low effort, with the running list on, the live list off and a 2-second minimum gap, ticked every 200 ms as the app does. The audio was generated speech of invented dialogue, rendered to files and fed in real time in 100 ms blocks. Nothing was played aloud, and no microphone or call was captured. This was a test harness around that code, not the packaged app: capture devices, the notebook and the companion were not involved. Feeding the packaged app fictional audio without playing it aloud needs a virtual audio device, and this Mac has none.
+
+|                                                              | Silence-heavy session |         Talk-dense session |
+| ------------------------------------------------------------ | --------------------: | -------------------------: |
+| Wall-clock length                                            |                 300 s |                      165 s |
+| Speech above the gate's level, You / Them                    |           38 s / 47 s |                49 s / 61 s |
+| Deepgram billed seconds, You / Them                          |         62.88 / 76.20 |              79.66 / 97.48 |
+| Billed share of the time each stream was open                |                   23% |                        54% |
+| Deepgram charge                                              |              $0.01595 |                   $0.02027 |
+| Cue requests                                                 |                    26 |                         28 |
+| Tokens per cue request: uncached input / cache read / output |     369 / 1,856 / 239 |          458 / 2,011 / 298 |
+| Cue cost                                                     |              $0.00504 |       $0.00603 to $0.00762 |
+| **Transcription per session hour**                           |             **$0.19** |                  **$0.44** |
+| **Cues per session hour**                                    | **$0.06** (312 calls) | **$0.13–0.17** (611 calls) |
+| **Total per session hour**                                   |             **$0.25** |             **$0.57–0.61** |
+
+**Deepgram does not bill gated silence.** The Deepgram figures come from Deepgram's own request log (`GET /v1/projects/{id}/requests`, read with the lab key), which gives each streaming request's billed `duration` and `usd`. Each gated stream stayed open for the whole session, but Deepgram billed only the audio the app's gate let through. The billed seconds match, to the tenth of a second, what the app's `VadGate` passes for the same tracks when run locally (62.9 s and 76.2 s; 79.7 s and 97.5 s). The time spent sending KeepAlive messages was not billed. In the first session, a control stream sent the whole 300 s Them track ungated on the same request. Deepgram billed it for 300.0 s, $0.03417. That is $0.00683 per stream-minute: the promotional English rate plus diarization ($0.0048 + $0.0020) [listed below](#transcription-two-streams-per-meeting-hour-is-the-expected-case).
+
+**Cue figures** come from the `usage` field of each streamed reply as Anthropic returned it, priced at the list rates below. Anthropic's usage and cost API needs an admin key, which the lab key is not, so the console was not read. In the first session the app's own estimate agreed with the reply totals to within 0.3%. In the second, Stop cut off the last request before its usage arrived. The app charged its worst case for that request ($0.00762 in all), while the replies' own usage shows only part of it ($0.00603); the true figure lies between the two. The first session's first request also wrote the system prompt to the cache (4,005 tokens, $0.0005); the second session found it still cached.
+
+**Extrapolation:** each session's billed seconds, requests and spend, multiplied by 3,600 divided by the session's length. This assumes a whole hour with that session's speech density.
+
+**Limits:** two sessions, 7.75 minutes of wall-clock time in all, generated voices and digital silence between turns. In a real room or call, background noise above the gate's level (about −42 dBFS) is billed as audio, so the billed share for a real meeting is still unmeasured. A stream whose gate stays open the whole time is billed like the ungated control. Each cue request cost less here (194 to 215 µ$ reported, 272 µ$ at the app's worst case) than in the lab replays (302 µ$), because the transcripts were short and the cost of a request grows with the transcript it carries. During the second session, Deepgram's log also shows an 8.6 s request on the same key that neither of the session's streams made; it was most likely another lab run's, and it is left out. These runs cost $0.084 in all, reserved and settled in the lab ledger.
 
 ### Current development artifact
 
@@ -49,9 +75,9 @@ Source uses Nova-3 with `diarize=true` and `mip_opt_out=true` ([request contract
 | Monolingual + diarization    |                       $0.408 |                             $0.816 |
 | Multilingual + diarization   |                       $0.468 |                             $0.936 |
 
-These are derived totals: `sum(stream minutes) × (base rate + diarization rate)`. The microphone and the meeting's system audio are separate streams. In the 20 sessions saved in the installed app from 25 November to 5 December (334.9 wall minutes), 331.4 minutes used both sources. So **120 billable audio minutes per wall-clock hour is the expected case**, not the worst case. The regular rates the promotion replaces are $0.0077/$0.0092 per minute. With diarization that is $1.164 (monolingual) or $1.344 (multilingual) for two streams over one hour.
+These are derived totals: `sum(stream minutes) × (base rate + diarization rate)`. The microphone and the meeting's system audio are separate streams. In the 20 sessions saved in the installed app from 25 November to 5 December (334.9 wall minutes), 331.4 minutes used both sources. So **two streams are open for nearly every wall-clock hour**, 120 stream-minutes per hour. Because of the silence gate below, Deepgram bills only the part of those minutes that carries audio; the table gives the cost when all of it does. The regular rates the promotion replaces are $0.0077/$0.0092 per minute. With diarization that is $1.164 (monolingual) or $1.344 (multilingual) for two streams over one hour.
 
-A local silence gate ([`vad.rs`](../src-tauri/src/transcription/vad.rs)) sends KeepAlive messages instead of audio while a stream is quiet. **Whether Deepgram bills the gated silence has not been verified.** If it bills only the audio the gate lets through, a typical meeting hour could cost about half the two-stream figure (about $0.41 at the promotional English rate). Until a usage-console reading for a known session settles it, count all transmitted time, as the [transcription cost evaluation](transcription-cost-evaluation.md#official-rates-and-billing-boundaries) does. Reconnects and Stop's bounded drain can also change submitted duration.
+A local silence gate ([`vad.rs`](../src-tauri/src/transcription/vad.rs)) sends KeepAlive messages instead of audio while a stream is quiet. **Deepgram bills only the audio the gate lets through, not the gated silence** (measured 7 December 2026 from Deepgram's request log; see [live session cost](#live-session-cost-7-december-2026)). In the two fictional sessions it billed 23% and 54% of the time each stream was open, $0.19 and $0.44 per session hour. What share a real meeting is billed depends on how long each side's level stays above the gate (about −42 dBFS), background noise included; that is still unmeasured. A stream whose gate never closes is billed in full, as in the table above. Reconnects and Stop's bounded drain can also change submitted duration.
 
 The alternate adapter selects `scribe_v2_realtime`. [ElevenLabs API pricing](https://elevenlabs.io/pricing/api) (checked 6 December) still lists Scribe v2 Realtime at $0.22/audio hour, so two fully submitted streams would be $0.44 before optional features and tax. It has no local silence gate. Account terms, actual metering and compatibility need separate validation; this is not a recommendation to switch providers.
 
@@ -62,6 +88,8 @@ The app sends a cue request as the transcript grows, at most one every 2 seconds
 **Request rate, measured on real sessions:** 8 saved sessions that record cue outcomes (212.5 minutes, one person's meetings) dispatched 2,071 requests, about **585 per hour**. The rate per session ranged from **83 to 1,259 per hour**, depending on how much was said. Lab replays of real transcripts (round 18: 34 runs, 12.62 replayed hours) made 7,414 Haiku 5.5 calls, **588 per hour**. The app does not save spend or token counts with a session, so the cost of a real session is its request count multiplied by the cost per call measured in the lab.
 
 **Cost per call, measured in lab replays** (estimated from recorded token usage at list rates, not invoices). Round 18 averaged 1,366 uncached input tokens, 2,591 cache-read tokens (the system prompt) and 277 output tokens per Haiku call: about 302 µ$ per call (p90 467 µ$, maximum 902 µ$).
+
+**Live, at the app's own cadence** (7 December 2026, two short fictional sessions; see [live session cost](#live-session-cost-7-december-2026)): 312 and 611 requests per session hour, at 194 and 215 µ$ per request from the token usage Anthropic reported (272 µ$ in the second session with the app's worst-case charge for the reply cut off at Stop), or $0.06 and $0.13 to $0.17 per session hour. The transcripts were short, so each request carried less than in the replays of hour-long meetings.
 
 | Cue model                                 | Input | Output | Cue cost per meeting hour                                                |
 | ----------------------------------------- | ----: | -----: | ------------------------------------------------------------------------ |
@@ -89,41 +117,41 @@ The quiet live list is off by default; it costs nothing unless turned on in Sett
 
 ### Total per meeting hour with today's defaults
 
-Two Deepgram streams, Haiku 5.5 cues and Opus 5.5 notes. These are estimates built from the figures above, not measured bills.
+Two Deepgram streams, Haiku 5.5 cues and Opus 5.5 notes. The low and typical transcription figures are the two measured fictional live sessions; everything else is estimated from the figures above. None of it is an invoice.
 
 | Case    | Transcription | Cues | Notes |  Ask |     Total |
 | ------- | ------------: | ---: | ----: | ---: | --------: |
-| Low     |          0.41 | 0.05 |     0 |    0 | **$0.46** |
-| Typical |          0.82 | 0.18 |  0.16 | 0.01 | **$1.17** |
+| Low     |          0.19 | 0.05 |     0 |    0 | **$0.24** |
+| Typical |          0.44 | 0.18 |  0.16 | 0.01 | **$0.79** |
 | High    |          1.16 | 0.59 |  0.42 | 0.03 | **$2.20** |
 
-Low assumes Deepgram bills only gated audio (unverified), about 300 requests per hour at 180 µ$ each, and no notes or Ask. Typical assumes two full streams at the promotional rate, about 600 requests per hour at 300 µ$ each, one hour-long meeting's notes and a few questions. High assumes the regular Deepgram rate, the busiest real session's 1,260 requests per hour at the p90 cost per call, the notes output maximum and ten questions. Multilingual transcription with Sonnet cues comes to about $5 per hour. Payment fees, tax, retries, reconnects and billed failures are excluded.
+Low takes the billed share of the silence-heavy fictional session (23%), about 300 requests per hour at 180 µ$ each, and no notes or Ask. Typical takes the billed share of the talk-dense fictional session (54%), about 600 requests per hour at 300 µ$ each, one hour-long meeting's notes and a few questions. High assumes both gates stay open the whole hour (a noisy room or constant call audio) at the regular Deepgram rate, the busiest real session's 1,260 requests per hour at the p90 cost per call, the notes output maximum and ten questions. Multilingual transcription with Sonnet cues comes to about $5 per hour. Payment fees, tax, retries, reconnects and billed failures are excluded.
 
 ### Lab evidence is replayed, not live
 
-The cue lab's cumulative token-priced estimate on 6 December 2026 is about **$96.47** across 2,036 recorded runs, including judging and design rounds that are not cue-cost measurements. It is an estimate from recorded usage, not an invoice. The cost per hour above comes from replay runs with receipts (594 replayed Haiku hours at $0.106 per hour; the middle 80% of runs fell between $0.051 and $0.175). Replays use the app's request, but they are not live sessions: they do not include live transcription, reconnects or real speaking patterns. No paid call was made for this documentation update.
+The cue lab's cumulative token-priced estimate on 6 December 2026 is about **$96.47** across 2,036 recorded runs, including judging and design rounds that are not cue-cost measurements. It is an estimate from recorded usage, not an invoice. The cost per hour above comes from replay runs with receipts (594 replayed Haiku hours at $0.106 per hour; the middle 80% of runs fell between $0.051 and $0.175). Replays use the app's request, but they are not live sessions: they do not include live transcription, reconnects or real speaking patterns. The 6 December update made no paid call; the 7 December live sessions above cost $0.084.
 
-Next measurements, each needing owner approval: one Deepgram usage-console reading of billed minutes for a known two-stream session, to settle whether gated silence is billed; the app saving each session's cue request count, token totals and estimated spend (counts only), so that real cost per hour can be read directly; and one measured notes request on an hour-long fictional transcript, for both Opus and Haiku.
+Next measurements, each needing owner approval: the billed share of a real meeting hour (the gate's pass-through on real rooms and calls, which the local audio recording could measure without sending anything); the app saving each session's cue request count, token totals and estimated spend (counts only), so that real cost per hour can be read directly; and one measured notes request on an hour-long fictional transcript, for both Opus and Haiku.
 
 ## Pro (planned): what $1 per meeting hour would cover
 
 Pro is planned as pay-as-you-go with prepaid top-ups (owner decision, 24 November 2026), with TalkQTE choosing and paying for the providers. **No price is set.** About $1 per meeting hour has been discussed. The figures below are estimates built from the measured rates and the 6 December prices above, not quotes.
 
-| Pro assumption (TalkQTE chooses the models)                        |   Low | Typical |  High |   Left from $1 at typical |
-| ------------------------------------------------------------------ | ----: | ------: | ----: | ------------------------: |
-| Today's defaults: two Deepgram streams, Haiku cues, Opus notes     | $0.46 |   $1.17 | $2.20 |             −$0.17 (loss) |
-| Two Deepgram streams at the promotional rate, Haiku cues and notes | $0.87 |   $1.01 | $1.45 | about −$0.01 (break-even) |
-| Deepgram bills gated audio only (unverified), Haiku cues and notes | $0.46 |   $0.60 | $1.04 |                    +$0.40 |
-| ElevenLabs Scribe v2 Realtime, two streams, Haiku cues and notes   | $0.49 |   $0.63 | $1.07 |                    +$0.37 |
-| Deepgram regular rate, two streams, Haiku cues and notes           | $1.21 |   $1.35 | $1.79 |                    −$0.35 |
+| Pro assumption (TalkQTE chooses the models)                             |   Low | Typical |  High |   Left from $1 at typical |
+| ----------------------------------------------------------------------- | ----: | ------: | ----: | ------------------------: |
+| Today's defaults: two Deepgram streams, Haiku cues, Opus notes          | $0.24 |   $0.79 | $2.20 |                    +$0.21 |
+| Deepgram gates never close, promotional rate, Haiku cues and notes      | $0.87 |   $1.01 | $1.45 | about −$0.01 (break-even) |
+| Deepgram gated, talk-dense share measured ($0.44), Haiku cues and notes | $0.49 |   $0.63 | $1.07 |                    +$0.37 |
+| ElevenLabs Scribe v2 Realtime, two streams, Haiku cues and notes        | $0.49 |   $0.63 | $1.07 |                    +$0.37 |
+| Deepgram gates never close, regular rate, Haiku cues and notes          | $1.21 |   $1.35 | $1.79 |                    −$0.35 |
 
 Each row fixes the transcription cost except the first, which uses the three transcription cases from the table above. The low, typical and high columns then add the same cue and Ask cases as that table, with Haiku notes at about $0.004 per meeting (up to $0.01 at the output maximum). The ElevenLabs row has not been validated for compatibility or transcript quality. Card fees of about 2.9% + $0.30 per top-up (about 6% of a $10 top-up, 3.5% of a $50 one) come out of what is left. So does support.
 
-At $1 per meeting hour, the price covers typical costs only with Haiku notes **and** either gated-audio billing or a cheaper speech provider. With today's defaults, a typical hour loses money; about 70% of its cost is the two Deepgram streams. A Pro build would also need server-side metering and a per-hour ceiling, since the app does not record spend per session today. For comparison, a $14-per-month notes subscription equals 14 meeting hours a month at $1 per hour.
+Since Deepgram bills only gated audio (measured 7 December), a typical hour with today's defaults costs about $0.79 and leaves about $0.21 of $1, before card fees and support; transcription is about 56% of it, and Haiku notes would leave $0.16 more. The margin rests on the billed share: where background noise keeps the gates open, an hour costs what the "gates never close" rows show, which is break-even or a loss. A Pro build would also need server-side metering and a per-hour ceiling, since the app does not record spend per session today. For comparison, a $14-per-month notes subscription equals 14 meeting hours a month at $1 per hour.
 
 ## Operating costs
 
-- **Inference in the app:** per-stream transcription and per-token cue decisions are core operating costs under the own-key alpha. The per-hour figures above multiply measured request rates by lab costs per call; they do not replace a measured bill for a live session. Pro (above) needs a separate operating model ([cloud providers](product-readiness.md#cloud-providers-for-a-shipped-product)).
+- **Inference in the app:** per-stream transcription and per-token cue decisions are core operating costs under the own-key alpha. The per-hour figures above multiply measured request rates by lab costs per call. Two short fictional live sessions measured the transcription bill and the cue cost at the app's cadence (7 December); a real meeting hour's bill is still unmeasured. Pro (above) needs a separate operating model ([cloud providers](product-readiness.md#cloud-providers-for-a-shipped-product)).
 - **Inference in development:** the [cue lab](claude-cue-lab.md) has separately selected subscription and paid API paths. Subscription allowance is not an API budget or a production distribution entitlement. Paid development calls require explicit owner approval and a cumulative cap; no provider calls run in CI/tests.
 - **Hosting:** none for app delivery today; see above. The public concept site is a separate repository with its own hosting and domain, outside this estimate.
 - **Signing and notarization:** needs a paid annual Apple Developer Program membership, an owner decision that is not yet made. Signed updates also need an update-signing key whose custody (where it is kept, who can use it, and how it is recovered) must be decided before the first signed release.
