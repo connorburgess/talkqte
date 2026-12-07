@@ -166,7 +166,7 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// The Windows build number, read from the registry. None if it cannot be
 /// read, in which case the start is tried anyway.
-fn build() -> Option<u32> {
+pub(crate) fn build() -> Option<u32> {
     let key = wide("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
     let value = wide("CurrentBuildNumber");
     let mut text = [0_u16; 32];

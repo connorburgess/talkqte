@@ -1696,9 +1696,11 @@ fn start_hears_system_audio() -> bool {
     cfg!(any(target_os = "macos", windows)) && !crate::settings::lab_run()
 }
 
-/// The sources a live session started from the notebook declares.
-fn start_sources() -> engine::SessionSources {
-    if start_hears_system_audio() {
+/// The sources Start names before a session: the system audio only where
+/// this system offers it, so a Windows older than version 2004, or a macOS
+/// without the process tap, is told the microphone alone.
+fn start_sources(call_audio_available: bool) -> engine::SessionSources {
+    if start_hears_system_audio() && call_audio_available {
         engine::SessionSources::system_audio()
     } else {
         engine::SessionSources::microphone()
@@ -1711,6 +1713,10 @@ fn live_status() -> LiveStatus {
 }
 
 fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
+    live_status_with(keys, system_audio_tap::available())
+}
+
+fn live_status_with(keys: &provider_keys::Keys, call_audio_available: bool) -> LiveStatus {
     let snapshot = std::cell::OnceCell::new();
     let status = || *snapshot.get_or_init(|| keys.status());
     let reason = live_availability_with_status(&status)
@@ -1723,7 +1729,7 @@ fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
     LiveStatus {
         available: reason.is_none(),
         reason,
-        audio_sources: transcription.map(|_| start_sources().heard()),
+        audio_sources: transcription.map(|_| start_sources(call_audio_available).heard()),
         transcription,
         cue_provider,
         // Development connections report as "Claude" and never keep a list.
@@ -4555,7 +4561,7 @@ mod live_readiness_diagnostics_tests {
             }),
             Box::new(NoProbe),
         );
-        let ready = live_status_with_keys(&keys);
+        let ready = live_status_with(&keys, true);
         assert!(ready.available);
         // Start names what it hears beside where it sends it, in the review's
         // words: the system audio too where the platform captures it.
@@ -4569,7 +4575,15 @@ mod live_readiness_diagnostics_tests {
                 "your microphone"
             })
         );
-        assert_eq!(scans.load(Ordering::SeqCst), 5);
+        // A Windows older than version 2004, or a macOS without the process
+        // tap, hears the microphone only, and Start never claims more.
+        let older = live_status_with(&keys, false);
+        assert_eq!(
+            older.audio_sources.as_deref(),
+            older.transcription.map(|_| "your microphone")
+        );
+        assert_eq!(start_sources(false).heard(), "your microphone");
+        assert_eq!(scans.load(Ordering::SeqCst), 10);
         // A later operation must see an external removal, without a secret cache.
         present.store(false, Ordering::SeqCst);
         let missing = live_status_with_keys(&keys);
@@ -4577,7 +4591,7 @@ mod live_readiness_diagnostics_tests {
         assert!(missing.transcription.is_none());
         assert!(missing.audio_sources.is_none());
         assert_eq!(missing.cue_provider.is_some(), cfg!(feature = "claude-cli"));
-        assert_eq!(scans.load(Ordering::SeqCst), 10);
+        assert_eq!(scans.load(Ordering::SeqCst), 15);
         present.store(true, Ordering::SeqCst);
         for provider in [
             provider_keys::Provider::Anthropic,
@@ -4590,7 +4604,7 @@ mod live_readiness_diagnostics_tests {
             live_status_with_keys(&keys).available,
             cfg!(feature = "claude-cli")
         );
-        assert_eq!(scans.load(Ordering::SeqCst), 15);
+        assert_eq!(scans.load(Ordering::SeqCst), 20);
     }
 
     #[test]
