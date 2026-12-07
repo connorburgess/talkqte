@@ -1,6 +1,6 @@
 # Pilot and wider-release acceptance criteria
 
-Status: proposal for the owner to agree. Refreshed 7 December 2026 against `main` at `a2fdbebf`; it replaces the 9 November proposal, which assumed on-device transcription. Agreeing it invites no one. Starting a pilot is a separate decision.
+Status: proposal, awaiting owner decisions. Refreshed 7 December 2026 against `main` at `a2fdbebf`; it replaces the 9 November proposal, which assumed on-device transcription. Agreeing it invites no one. Starting a pilot is a separate decision.
 
 There are two gates:
 
