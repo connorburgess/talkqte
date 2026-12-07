@@ -1056,3 +1056,186 @@ fn windows_sessions_cancel_the_microphone_when_switched_on() {
     let reference = super::link::microphone_reference_for(u64::MAX - 7);
     assert_eq!(reference.is_some(), super::link::enabled());
 }
+
+/// The scene's echo through a loudspeaker that distorts: a soft clip the
+/// linear filter cannot model, so a residual is left for the suppressor.
+fn distorted(scene: &mut Scene) {
+    let peak = scene.echo.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    let drive = 3.0 / peak.max(1e-6);
+    for i in 0..scene.echo.len() {
+        let e = scene.echo[i];
+        let clipped = (e * drive).tanh() / drive;
+        scene.mic[i] += clipped - e;
+        scene.echo[i] = clipped;
+    }
+}
+
+fn run_suppressed(mic: &[f32], far: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let plain = run(&mut Canceller::new(), mic, far);
+    let suppressed = run(
+        &mut Canceller::with_suppressor(super::suppress::Params::default()),
+        mic,
+        far,
+    );
+    (plain, suppressed)
+}
+
+#[test]
+fn the_suppressor_alone_passes_audio_through_without_an_echo_estimate() {
+    let input = talker(41, 3, &[(0.0, 3.0)], 0.2);
+    let mut suppressor = super::suppress::Suppressor::new(super::suppress::Params::default());
+    let mut out = Vec::new();
+    let zeros = [0.0f32; super::filter::BLOCK];
+    for block in input.chunks_exact(super::filter::BLOCK) {
+        suppressor.process(block.try_into().unwrap(), &zeros, &mut out);
+    }
+    suppressor.drain(&mut out);
+    // One block later, otherwise as given.
+    let lag = super::filter::BLOCK;
+    let whole = input.len() / lag * lag;
+    assert_eq!(out.len(), whole + lag);
+    assert!(out[..lag].iter().all(|x| x.abs() < 1e-6));
+    for (o, i) in out[lag..].iter().zip(&input[..whole]) {
+        assert!((o - i).abs() < 1e-5, "{o} against {i}");
+    }
+}
+
+#[test]
+fn suppression_removes_far_more_of_a_distorted_echo_and_spares_the_near_end() {
+    let mut scene = scene(60, 25, -12.0, FAR, NEAR);
+    distorted(&mut scene);
+    let (plain, suppressed) = run_suppressed(&scene.mic, &scene.far);
+    let erle_plain = erle(&scene, &plain, 15);
+    let erle_suppressed = erle(&scene, &suppressed, 15);
+    let (level_plain, _) = near_end(&scene, &plain, 45, 50);
+    let (level_suppressed, _) = near_end(&scene, &suppressed, 45, 50);
+    let alone = 57 * RATE..60 * RATE;
+    let alone_change = db(power(&suppressed[alone.clone()]) / power(&scene.mic[alone.clone()]));
+    eprintln!(
+        "ERLE {erle_plain:.1} -> {erle_suppressed:.1} dB; double-talk near level {level_plain:.2} -> {level_suppressed:.2} dB; near alone {alone_change:+.2} dB"
+    );
+    assert!(
+        erle_suppressed >= erle_plain + 10.0,
+        "ERLE {erle_plain:.1} -> {erle_suppressed:.1} dB"
+    );
+    // Near end alone, after the call stops: unchanged within 0.1 dB.
+    assert!(
+        alone_change.abs() <= 0.1,
+        "near end alone {alone_change:+.2} dB"
+    );
+    // Speaking over the call costs the near end a little, not most of it.
+    assert!(
+        level_suppressed >= -4.0,
+        "double-talk near level {level_suppressed:.2} dB"
+    );
+}
+
+#[test]
+fn the_suppressor_changes_nothing_when_the_call_is_silent() {
+    let scene = scene(20, 25, -12.0, &[], &[(0.0, 20.0)]);
+    let (_, suppressed) = run_suppressed(&scene.mic, &scene.far);
+    let worst = suppressed
+        .iter()
+        .zip(&scene.mic)
+        .map(|(o, m)| (o - m).abs())
+        .fold(0.0f32, f32::max);
+    assert!(worst < 1e-5, "largest change {worst}");
+}
+
+#[test]
+fn the_suppressor_keeps_every_sample_across_partial_blocks_and_gaps() {
+    let scene = scene(12, 25, -12.0, &[(0.0, 12.0)], &[(6.0, 9.0)]);
+    let mut canceller = Canceller::with_suppressor(super::suppress::Params::default());
+    let mut out = Vec::new();
+    let mut given = 0;
+    for (k, size) in [700usize, 1_600, 33, 4_000, 255, 1]
+        .iter()
+        .cycle()
+        .take(200)
+        .enumerate()
+    {
+        let end = (given + size).min(scene.mic.len());
+        canceller.process(&scene.mic[given..end], &scene.far[given..end], &mut out);
+        given = end;
+        if k % 37 == 36 {
+            canceller.flush(&mut out);
+            assert_eq!(out.len(), given, "after a flush, everything given is out");
+        }
+        if given == scene.mic.len() {
+            break;
+        }
+    }
+    canceller.flush(&mut out);
+    assert_eq!(out.len(), given);
+}
+
+#[test]
+fn the_residual_suppressor_is_off_unless_switched_on() {
+    assert!(!super::link::suppressor_switched_on(None));
+    assert!(!super::link::suppressor_switched_on(Some("")));
+    assert!(!super::link::suppressor_switched_on(Some("off")));
+    assert!(super::link::suppressor_switched_on(Some("on")));
+}
+
+/// Offline comparison on a recording (lab use, not run by CI): writes the
+/// canceller's output alone and with the residual suppressor, as raw f32.
+/// Env: `TALKQTE_ECHO_REPLAY_MIC`, `TALKQTE_ECHO_REPLAY_CALL`,
+/// `TALKQTE_RES_OUT_AEC` (skipped when unset), `TALKQTE_RES_OUT`, and
+/// optionally `TALKQTE_RES_PARAMS` = over,floor,tail,down,up,release.
+#[test]
+#[ignore = "needs a two-track recording on this Mac"]
+fn suppress_replay() {
+    fn read(variable: &str) -> Vec<f32> {
+        let path = std::env::var(variable).unwrap_or_else(|_| panic!("{variable} is not set"));
+        std::fs::read(path)
+            .expect("readable")
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect()
+    }
+    fn write(variable: &str, samples: &[f32]) {
+        let bytes: Vec<u8> = samples.iter().flat_map(|x| x.to_le_bytes()).collect();
+        std::fs::write(std::env::var(variable).expect("out path"), bytes).expect("written");
+    }
+    let mic = read("TALKQTE_ECHO_REPLAY_MIC");
+    let call = read("TALKQTE_ECHO_REPLAY_CALL");
+    let n = mic.len().min(call.len());
+    let mut params = super::suppress::Params::default();
+    if let Ok(text) = std::env::var("TALKQTE_RES_PARAMS") {
+        let v: Vec<f32> = text
+            .split(',')
+            .map(|x| x.trim().parse().expect("number"))
+            .collect();
+        params = super::suppress::Params {
+            over: v[0],
+            floor: v[1],
+            tail: v[2],
+            ratio_down: v[3],
+            ratio_up: v[4],
+            release: v[5],
+        };
+    }
+    let go = |canceller: &mut Canceller| {
+        let mut out = Vec::with_capacity(n);
+        for (m, c) in mic[..n].chunks(RATE / 10).zip(call[..n].chunks(RATE / 10)) {
+            canceller.process(m, c, &mut out);
+        }
+        canceller.flush(&mut out);
+        assert_eq!(out.len(), n);
+        out
+    };
+    if std::env::var("TALKQTE_RES_OUT_AEC").is_ok() {
+        write("TALKQTE_RES_OUT_AEC", &go(&mut Canceller::new()));
+    }
+    let started = Instant::now();
+    let mut canceller = Canceller::with_suppressor(params);
+    let out = go(&mut canceller);
+    eprintln!(
+        "suppressed {:.1} s in {:.2} s; {:?}; state {:?}",
+        n as f32 / RATE as f32,
+        started.elapsed().as_secs_f32(),
+        params,
+        canceller.state()
+    );
+    write("TALKQTE_RES_OUT", &out);
+}

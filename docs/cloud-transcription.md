@@ -294,7 +294,24 @@ residual suppression lands. When on: the call's own audio is the reference, its 
 microphone is measured from call speech and checked again every minute, and an
 80 ms adaptive filter subtracts the copy. On saved meetings it removed about
 10 dB of the copy (median, seconds where only the call was heard), so some of
-it still reaches the transcriber, and the text guard below stays. The
+it still reaches the transcriber, and the text guard below stays.
+**Residual suppression** (`echo_cancel/suppress.rs`, off by default, only
+with both `TALKQTE_ECHO_CANCEL=on` and `TALKQTE_ECHO_SUPPRESS=on`) then turns
+down, band by band in 32 ms frames, what the filter's echo estimate says is
+still echo: per band it learns how much of the estimate is left behind while
+the call plays (quickly downwards, slowly upwards, so speech over the call
+barely moves it), and each band keeps only the share of its power that is not
+expected echo, down to -40 dB. It adds 16 ms of delay. On the same six saved
+meetings (first 10 minutes each, aggregates only) it removed a median 11.9 dB
+more than the filter alone in seconds where only the call was heard, and
+changed the microphone by 0.0 dB (pooled) where only the person spoke; when
+the person's own speech was added over call-only seconds, it lost a median
+1.9 dB more of that speech than the filter alone. Replayed through Deepgram (89 minutes), copies the guard
+did not flag fell to 7 (42 with no cancellation, 137 with the filter alone)
+and no real line was wrongly flagged (8 with no cancellation); 12 of 198
+near-end lines were missing, against 3 with the filter alone, 11 of them while
+the call was speaking (Deepgram's own run-to-run variation is about 8 lines).
+Neither is checked in a live call. The
 microphone passes through unchanged while no call audio plays, before a delay
 is found, when no copy is found (headphones), and in any 16 ms block that
 cancelling would make louder; its audio may wait up to 300 ms for the call's,

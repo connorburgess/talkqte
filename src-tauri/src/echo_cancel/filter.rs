@@ -78,6 +78,11 @@ pub struct Filter {
     last_mic: f32,
     /// Last output sample, for de-emphasis.
     last_out: f32,
+    /// This block's echo estimate as captured (de-emphasised, unscaled);
+    /// zeros when the filter did not run. The residual suppressor reads it.
+    echo: [f32; BLOCK],
+    /// Last echo-estimate sample, for its de-emphasis.
+    last_echo: f32,
     used_filter: bool,
     pub counts: Counts,
 }
@@ -106,6 +111,8 @@ impl Filter {
             dvar2: 0.0,
             last_mic: 0.0,
             last_out: 0.0,
+            echo: [0.0; BLOCK],
+            last_echo: 0.0,
             used_filter: false,
             counts: Counts::default(),
         }
@@ -129,7 +136,32 @@ impl Filter {
         self.far.clear();
         self.last_mic = 0.0;
         self.last_out = 0.0;
+        self.last_echo = 0.0;
         self.used_filter = false;
+    }
+
+    /// The echo estimate of the last block, as captured; zeros where the
+    /// filter did not run.
+    pub fn echo(&self) -> &[f32; BLOCK] {
+        &self.echo
+    }
+
+    fn set_echo(&mut self, echo: Option<&[f32; BLOCK]>, n: usize) {
+        match echo {
+            None => {
+                self.echo = [0.0; BLOCK];
+                self.last_echo = 0.0;
+            }
+            Some(estimate) => {
+                let mut last = self.last_echo * SCALE;
+                self.echo = [0.0; BLOCK];
+                for (slot, &value) in self.echo.iter_mut().zip(estimate).take(n) {
+                    last = value + EMPHASIS * last;
+                    *slot = last / SCALE;
+                }
+                self.last_echo = if n > 0 { self.echo[n - 1] } else { 0.0 };
+            }
+        }
     }
 
     fn forward(&self, real: &[f32]) -> Vec<Complex> {
@@ -200,6 +232,7 @@ impl Filter {
         if far < FAR_FLOOR || self.spectra.len() < self.partitions {
             // Nothing playing: the microphone exactly as captured.
             self.counts.silent += 1;
+            self.set_echo(None, n);
             self.emit(microphone, None, out);
             return;
         }
@@ -223,6 +256,7 @@ impl Filter {
         {
             self.counts.resets += 1;
             self.reset();
+            self.set_echo(None, n);
             self.emit(microphone, None, out);
             return;
         }
@@ -275,6 +309,8 @@ impl Filter {
         } else {
             (fore_error, sff)
         };
+        let echo = if update { background } else { foreground };
+        self.set_echo(Some(&echo), n);
         if error_energy > sdd {
             // Cancelling would add energy: the filter is wrong for this
             // block. Pass the microphone through.
