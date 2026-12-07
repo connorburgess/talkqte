@@ -293,6 +293,12 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
   await expect(player).toContainText(/0:0[45] \/ 1:00/, { timeout: 6_000 });
 });
 
+// The player's 20 ms dead band, as the controlled-audio tests check it. The
+// fake's positions are sums of 1 ms clock steps times rates, so a gap the
+// player accepted at exactly 20 ms can read back a few float ulps over it;
+// a nanosecond covers that rounding and nothing a listener could hear.
+const IN_STEP_S = 0.02 + 1e-9;
+
 // Deterministic software transport only: no codec/device/acoustic acceptance.
 // With `running`, a playing element's position advances with the page clock
 // at its playbackRate (unless `stalled`), and every position write by the
@@ -300,9 +306,24 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
 async function installControlledAudio(page: Page, running = false) {
   await page.addInitScript((runs) => {
     const instances: ControlledAudio[] = [];
+    // A real element's currentTime moves only between tasks, so every read
+    // in one task agrees. WebKit's page clock moves in 1 ms steps, and two
+    // separate reads can land a step apart: the player's gate, the tests and
+    // each rebase would then see two tracks at different instants. The fake
+    // reads the clock once per task and holds it until the microtasks run.
+    let held: number | null = null;
+    const clock = () => {
+      if (held === null) {
+        held = performance.now();
+        queueMicrotask(() => {
+          held = null;
+        });
+      }
+      return held;
+    };
     class ControlledAudio {
       base = 0;
-      since = performance.now();
+      since = clock();
       rate = 1;
       stall = false;
       seeks: number[] = [];
@@ -322,10 +343,12 @@ async function installControlledAudio(page: Page, running = false) {
         instances.push(this);
       }
       get currentTime() {
+        return this.positionAt(clock());
+      }
+      positionAt(now: number) {
         const moving = runs && !this.paused && !this.stall;
         return (
-          this.base +
-          (moving ? ((performance.now() - this.since) / 1000) * this.rate : 0)
+          this.base + (moving ? ((now - this.since) / 1000) * this.rate : 0)
         );
       }
       set currentTime(at: number) {
@@ -336,7 +359,7 @@ async function installControlledAudio(page: Page, running = false) {
         return this.rate;
       }
       set playbackRate(rate: number) {
-        this.rebase(this.currentTime);
+        this.hold();
         this.rate = rate;
         this.rates.push(rate);
       }
@@ -344,15 +367,21 @@ async function installControlledAudio(page: Page, running = false) {
         return this.stall;
       }
       set stalled(stall: boolean) {
-        this.rebase(this.currentTime);
+        this.hold();
         this.stall = stall;
       }
-      rebase(at: number) {
+      rebase(at: number, now = clock()) {
         this.base = at;
-        this.since = performance.now();
+        this.since = now;
+      }
+      // Rebase at the current position, before a rate or stall change, as
+      // a real element keeps its position when its rate changes.
+      hold(by = 0) {
+        const now = clock();
+        this.rebase(this.positionAt(now) + by, now);
       }
       shift(by: number) {
-        this.rebase(this.currentTime + by);
+        this.hold(by);
       }
       addEventListener() {}
       removeEventListener() {}
@@ -362,12 +391,12 @@ async function installControlledAudio(page: Page, running = false) {
         // element's audio output can start after its sibling's.
         const lag =
           (window as unknown as { playLag?: number[] }).playLag?.shift() ?? 0;
-        this.rebase(this.currentTime - lag);
+        this.hold(-lag);
         this.paused = false;
         return Promise.resolve();
       }
       pause() {
-        this.rebase(this.currentTime);
+        this.hold();
         this.paused = true;
       }
       removeAttribute(name: string) {
@@ -795,7 +824,7 @@ test('both tracks stay in step by nudging the follower’s rate, without re-seek
     .poll(
       async () => {
         const state = await syncState(page);
-        return gapOf(state) <= 0.02 && state.rate === 1;
+        return gapOf(state) <= IN_STEP_S && state.rate === 1;
       },
       { timeout: 6_000 },
     )
@@ -813,7 +842,7 @@ test('both tracks stay in step by nudging the follower’s rate, without re-seek
   const steady = await syncState(page);
   expect(steady.seeks).toBe(start.seeks);
   expect(steady.rate).toBe(1);
-  expect(gapOf(steady)).toBeLessThanOrEqual(0.02);
+  expect(gapOf(steady)).toBeLessThanOrEqual(IN_STEP_S);
 
   // A nudge does not survive Pause, or the next start.
   await onFollower(page, 'shift');
@@ -866,7 +895,7 @@ test('a real stall in both tracks re-seeks the follower exactly once', async ({
   expect(after.leadRate).toBe(1);
   await expect
     .poll(async () => gapOf(await syncState(page)), { timeout: 4_000 })
-    .toBeLessThanOrEqual(0.02);
+    .toBeLessThanOrEqual(IN_STEP_S);
   expect((await syncState(page)).seeks - start.seeks).toBe(1);
 });
 
@@ -1040,14 +1069,14 @@ test('both tracks stay silent while the call track starts 80 ms behind, then are
   for (const now of seen) {
     // Nothing is heard before both are, and both only when in step.
     expect(now.lead).toBe(now.follower);
-    if (now.lead) expect(now.gap).toBeLessThanOrEqual(0.02);
+    if (now.lead) expect(now.gap).toBeLessThanOrEqual(IN_STEP_S);
     expect(now.seeks).toBe(first.seeks);
   }
   // Heard together, they stay in step at the ordinary gentle rate.
   await page.waitForTimeout(500);
   const steady = (await read())!;
   expect(steady.lead && steady.follower).toBe(true);
-  expect(steady.gap).toBeLessThanOrEqual(0.02);
+  expect(steady.gap).toBeLessThanOrEqual(IN_STEP_S);
   expect(steady.seeks).toBe(first.seeks);
   expect(steady.rate).toBeGreaterThanOrEqual(0.95);
   expect(steady.rate).toBeLessThanOrEqual(1.05);
