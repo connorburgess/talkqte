@@ -196,6 +196,7 @@ export function ProcessingControl({
   unified = false,
   hasCue = false,
   liveList,
+  callAudioOnly = false,
 }: {
   status?: {
     snapshot: ProcessingSnapshot | null;
@@ -210,6 +211,9 @@ export function ProcessingControl({
   /** The session keeps a live list: its off switch sits beside the cue
    * controls. Turning it off leaves cues and transcription on. */
   liveList?: { off: boolean; onToggle: () => Promise<void> };
+  /** The session runs on its call audio alone: Stop releases that, not a
+   * microphone. */
+  callAudioOnly?: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<ProcessingSnapshot | null>(null);
   const current = useRef<ProcessingSnapshot | null>(null);
@@ -535,6 +539,7 @@ export function ProcessingControl({
       ? ownKeyAccountName(snapshot.processor.name).name
       : snapshot.processor.name
     : '';
+  const heardInput = callAudioOnly ? 'the call audio' : 'the microphone';
   const transcriptionServiceName =
     transcriptionProvider ??
     (snapshot?.processor?.audioDestination?.startsWith('ElevenLabs')
@@ -686,6 +691,12 @@ export function ProcessingControl({
               <strong>{snapshot.processor.name}</strong> · {location}
             </p>
           )}
+          {snapshot?.processor?.audioDestination && (
+            <p>
+              <strong>Transcription</strong> · {transcriptionServiceName}
+              {snapshot.audioSources && `: ${snapshot.audioSources}`}
+            </p>
+          )}
           <p>{conversationLabel(approved)}</p>
           {approved.notes.length ? (
             <ul>
@@ -714,10 +725,10 @@ export function ProcessingControl({
             )}
           {compactOwnKeyDetails && (
             <p className="processing-muted">
-              Pause and Turn off cues leave the microphone and transcript on
-              until Stop.
+              Pause and Turn off cues leave {heardInput} and transcript on until
+              Stop.
               {status &&
-                ' Use Stop live session above to release the microphone.'}
+                ` Use Stop live session above to release ${heardInput}.`}
             </p>
           )}
         </details>
@@ -824,9 +835,9 @@ export function ProcessingControl({
         )}
       {approved && !compactOwnKeyDetails && (
         <p className="processing-muted">
-          Pause and Turn off cues leave the microphone and transcript on until
+          Pause and Turn off cues leave {heardInput} and transcript on until
           Stop.
-          {status && ' Use Stop live session above to release the microphone.'}
+          {status && ` Use Stop live session above to release ${heardInput}.`}
         </p>
       )}
       {editing && !review && (

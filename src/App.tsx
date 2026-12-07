@@ -177,7 +177,7 @@ import {
   callAudioOnly,
   CALL_AUDIO_ONLY_STATUS,
   microphoneUnavailableText,
-  bothSources,
+  heardStatus,
   echoText,
   endedEchoText,
   sourcesHeading,
@@ -1170,9 +1170,12 @@ function startDisclosure(liveStatus: LiveStatus | null): string | null {
   if (!liveStatus?.available) return null;
   const stt = liveStatus.transcription;
   const cueProvider = liveStatus.cueProvider;
+  // Names the sources in the processing review's words, as the review is
+  // not shown when an own-key session approves its cues at Start.
+  const audio = liveStatus.audioSources ?? 'session audio';
   if (stt && cueProvider)
-    return `Start sends session audio to ${stt}; recent lines to ${cueProvider}.`;
-  if (stt) return `Start sends session audio to ${stt}.`;
+    return `Start sends ${audio} to ${stt}; recent lines to ${cueProvider}.`;
+  if (stt) return `Start sends ${audio} to ${stt}.`;
   if (cueProvider) return `Start sends recent lines to ${cueProvider}.`;
   return 'Start begins session capture.';
 }
@@ -3319,10 +3322,7 @@ function Notebook() {
                                     ? `Audio from ${sourceApp} · ${audioKept}`
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
-                                      : bothSources(state.sources) &&
-                                          !state.sources?.applicationEnded
-                                        ? `Your microphone and system audio · ${audioKept}`
-                                        : `Your microphone · ${audioKept}`}
+                                      : `${heardStatus(state.sources)} · ${audioKept}`}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -3439,6 +3439,7 @@ function Notebook() {
                         !!capture.state?.source?.mayBeCapturing
                       }
                       sourceSession={sourceApp}
+                      sources={state?.sources}
                       transcription={state?.transcription}
                       recording={!!state?.recording?.on}
                       action={liveCaptureAction}
@@ -3460,6 +3461,7 @@ function Notebook() {
                       !!capture.state?.source?.mayBeCapturing
                     }
                     sourceSession={sourceApp}
+                    sources={state?.sources}
                     transcription={state?.transcription}
                     recording={!!state?.recording?.on}
                     action={liveCaptureAction}
@@ -3517,6 +3519,7 @@ function Notebook() {
                       state?.transcription?.provider ??
                       liveStatus?.transcription
                     }
+                    callAudioOnly={callAudioOnly(state?.sources)}
                     status={{
                       snapshot: capture.state,
                       failed: capture.statusError,
@@ -3665,10 +3668,7 @@ function Notebook() {
                                     ? `Audio from ${sourceApp} · ${audioKept}`
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
-                                      : bothSources(state.sources) &&
-                                          !state.sources?.applicationEnded
-                                        ? `Your microphone and system audio · ${audioKept}`
-                                        : `Your microphone · ${audioKept}`
+                                      : `${heardStatus(state.sources)} · ${audioKept}`
                                 : 'Not saved — clears on next session, return home, or quit.'
                               : simulated
                                 ? 'Fictional replay · nothing is captured'

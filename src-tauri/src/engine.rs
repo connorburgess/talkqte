@@ -1969,6 +1969,7 @@ impl Engine {
         };
         let before = status.sources.clone();
         status.sources.microphone = false;
+        status.heard = status.sources.heard();
         status.microphone_unavailable = Some(code.into());
         let after = status.sources.clone();
         if let (Some(from), Some(to)) = (review(&before), review(&after)) {

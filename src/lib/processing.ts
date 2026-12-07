@@ -103,6 +103,9 @@ export interface ProcessingSnapshot {
   outcomes?: CueOutcomes;
   /** Optional current Engine memory only; absent means unknown. Never kept/exported. */
   decisionDiagnostics?: CueDecisionDiagnostics;
+  /** What the transcription stream hears, in the processing review's
+   * words, when a cloud transcription service is selected. */
+  audioSources?: string;
   /** Conversation lines are being sent to the processor right now. */
   sending?: boolean;
   approvalBySetting?: boolean;
