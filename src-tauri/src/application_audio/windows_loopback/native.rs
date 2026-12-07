@@ -88,6 +88,15 @@ pub(crate) struct Selection {
     created: u64,
 }
 
+/// DIAGNOSTIC (temporary): an unbuffered marker on stderr, outside libtest's
+/// capture, so CI shows the last step before a crash.
+pub(crate) fn step(text: &str) {
+    if std::env::var_os("TALKQTE_LOOPBACK_STEPS").is_some() || cfg!(test) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "[loopback] {text}");
+    }
+}
+
 /// Keeps the process's multithreaded apartment (MTA) alive from the first
 /// use of process loopback until the process exits; false if Windows
 /// refused, in which case nothing is opened.
@@ -384,6 +393,7 @@ impl Client for Loopback {
             if waiting == 0 {
                 break;
             }
+            step(&format!("packet of {waiting} frames"));
             let mut data = std::ptr::null_mut();
             let mut frames = 0_u32;
             let mut flags = 0_u32;
@@ -393,6 +403,10 @@ impl Client for Loopback {
                     .GetBuffer(&mut data, &mut frames, &mut flags, None, None)
             }
             .map_err(|e| problem(&e))?;
+            step(&format!(
+                "buffer {frames} frames flags {flags:#x} null {}",
+                data.is_null()
+            ));
             let count = frames as usize;
             if data.is_null() || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
                 input.push_interleaved(std::iter::repeat_n(0.0, count * channels));
@@ -413,8 +427,11 @@ impl Client for Loopback {
     }
 
     fn stop(&mut self) -> bool {
+        step("stopping");
         // SAFETY: a started client on its own thread.
-        unsafe { self.client.Stop() }.is_ok()
+        let stopped = unsafe { self.client.Stop() }.is_ok();
+        step("stopped");
+        stopped
     }
 }
 
@@ -460,6 +477,7 @@ fn open(
             &handler,
         )
     }?;
+    step("activation requested");
     let began = Instant::now();
     let activated = loop {
         match answer.recv_timeout(ACTIVATE_POLL) {
@@ -474,6 +492,7 @@ fn open(
             }
         }
     };
+    step("activation answered");
     let client: IAudioClient = activated.cast()?;
     let requested = PcmFormat::REQUESTED;
     let wave = WAVEFORMATEX {
@@ -509,9 +528,11 @@ fn open(
             None,
         )?;
         let event = Event(CreateEventW(None, false, false, PCWSTR::null())?);
+        step("initialised");
         client.SetEventHandle(event.0)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
+        step("started");
         Ok(Loopback {
             capture,
             client,
@@ -618,17 +639,23 @@ mod tests {
     fn stopping_call_audio_within_four_seconds_keeps_the_process_mta() {
         match open_call_audio(100) {
             Ok((chunker, mut stream)) => {
+                step("test: open returned");
                 thread::sleep(Duration::from_secs(3));
+                step("test: stopping");
                 stream.stop();
+                step("test: stopped and released");
                 drop(chunker);
             }
             Err(error) => {
-                eprintln!("process loopback did not start here ({error:?}); checking COM alone");
+                step(&format!(
+                    "test: open failed ({error:?}); checking COM alone"
+                ));
                 thread::spawn(|| drop(Com::new().expect("COM initialises")))
                     .join()
                     .unwrap();
             }
         }
+        step("test: checking MTA");
         assert!(
             process_has_mta(),
             "leaving COM on the loopback thread tore down the process MTA"
@@ -641,5 +668,6 @@ mod tests {
             thread::sleep(Duration::from_millis(25));
         }
         assert!(process_has_mta());
+        step("test: done");
     }
 }
