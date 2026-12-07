@@ -559,3 +559,64 @@ pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStre
         chunk_ms,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+    use windows::Win32::System::Com::{CoGetApartmentType, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MTA};
+
+    /// Whether this process has a multithreaded apartment, asked from a new
+    /// thread that never initialises COM: such a thread is in the implicit
+    /// MTA when one exists, and in no apartment otherwise.
+    fn process_has_mta() -> bool {
+        thread::spawn(|| {
+            let mut kind = APTTYPE::default();
+            let mut qualifier = APTTYPEQUALIFIER::default();
+            // SAFETY: two valid out-pointers.
+            unsafe { CoGetApartmentType(&mut kind, &mut qualifier) }.is_ok() && kind == APTTYPE_MTA
+        })
+        .join()
+        .unwrap()
+    }
+
+    /// The live-session sequence that crashed TalkQTE on Windows Arm64 about
+    /// 4 s after Start (fast fail 0x23, an exception inside the heap): call
+    /// audio starts, the microphone delivers nothing, its 3-second timeout
+    /// ends the session, and teardown stops and releases the loopback client
+    /// and leaves COM on the loopback thread. That thread was the process's
+    /// only multithreaded apartment, so leaving COM there tore the MTA down
+    /// while Windows' own audio work still ran in it. After the stop the MTA
+    /// must still exist, and the process must keep running.
+    ///
+    /// Where process loopback cannot start (a runner without the audio
+    /// service), the COM guard the loopback thread uses is checked alone.
+    #[test]
+    fn stopping_call_audio_within_four_seconds_keeps_the_process_mta() {
+        match open_call_audio(100) {
+            Ok((chunker, mut stream)) => {
+                thread::sleep(Duration::from_secs(3));
+                stream.stop();
+                drop(chunker);
+            }
+            Err(error) => {
+                eprintln!("process loopback did not start here ({error:?}); checking COM alone");
+                thread::spawn(|| drop(Com::new().expect("COM initialises")))
+                    .join()
+                    .unwrap();
+            }
+        }
+        assert!(
+            process_has_mta(),
+            "leaving COM on the loopback thread tore down the process MTA"
+        );
+        // Time for any audio work Windows deferred past the stop, with the
+        // heap in use meanwhile.
+        for round in 0..40_usize {
+            let churn: Vec<Vec<u8>> = (0..512).map(|size| vec![0; size + round]).collect();
+            drop(churn);
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(process_has_mta());
+    }
+}
