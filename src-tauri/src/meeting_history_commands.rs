@@ -974,6 +974,14 @@ fn drop_prepared_after_keep(app: &tauri::AppHandle, session: u64) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StopOutcome {
+    None,
+    Publish,
+    Kept,
+    ResumedFailed,
+}
+
 pub(crate) fn on_live_session_ended(app: &tauri::AppHandle, session: u64) {
     on_live_session_ended_with(app, session, false);
 }
@@ -982,57 +990,108 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
     let Some(store) = app.try_state::<Store>() else {
         return;
     };
-    if store.availability() != Availability::On {
+    let Some(keeping_state) = app.try_state::<Keeping>() else {
         return;
-    }
-    // A resumed session continues a kept meeting: it updates that meeting,
-    // whatever the after-session setting says, and never keeps a second.
-    if update_resumed_meeting(app, &store, session) {
-        return;
-    }
+    };
     let mode = app
         .try_state::<SettingsStore>()
         .map_or(AfterSessionKeep::Auto, |settings| {
             settings.saved().after_session_keep
         });
+    let state = app.state::<AppState>();
+    let notes = app.state::<crate::saved_meeting_notes::SavedNotes>();
+    match handle_live_session_ended(
+        &store,
+        mode,
+        &state,
+        &keeping_state,
+        &notes,
+        crate::recording_lifecycle::state(),
+        session,
+        force_save,
+    ) {
+        StopOutcome::None => {}
+        StopOutcome::Publish => {
+            if let Ok(mut runtime) = state.0.lock() {
+                crate::publish(app, &mut runtime);
+            }
+            crate::companion::refresh(app);
+        }
+        StopOutcome::Kept => {
+            // The saved meeting holds the session's notes now; only then does
+            // a prepared calendar meeting drop them.
+            drop_prepared_after_keep(app, session);
+            if let Ok(mut runtime) = state.0.lock() {
+                crate::publish(app, &mut runtime);
+            }
+            let _ = app.emit_to("main", "meeting-history:changed", ());
+            crate::companion::refresh(app);
+        }
+        StopOutcome::ResumedFailed => {
+            if let Ok(mut runtime) = state.0.lock() {
+                crate::publish(app, &mut runtime);
+            }
+            let _ = app.emit_to("main", "meeting-history:changed", ());
+            crate::companion::refresh(app);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_live_session_ended(
+    store: &Store,
+    mode: AfterSessionKeep,
+    state: &AppState,
+    keeping_state: &Keeping,
+    notes: &crate::saved_meeting_notes::SavedNotes,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    session: u64,
+    force_save: bool,
+) -> StopOutcome {
+    if store.availability() != Availability::On {
+        return StopOutcome::None;
+    }
+    // A resumed session continues a kept meeting: it updates that meeting,
+    // whatever the after-session setting says, and never keeps a second.
+    if let Some(outcome) =
+        update_resumed_meeting_in(store, state, keeping_state, recordings, session)
+    {
+        return outcome;
+    }
     if !force_save && mode == AfterSessionKeep::Off {
         // Don't keep: nothing of the session stays on disk.
-        crate::recording_lifecycle::discard_ended(app);
-        clear_recovery_unless_live(app);
-        return;
+        crate::recording_lifecycle::discard_ended_in(recordings, store);
+        clear_recovery_unless_live_in(state, store);
+        return StopOutcome::None;
     }
-    let Some(keeping_state) = app.try_state::<Keeping>() else {
-        return;
-    };
     let (counts, content, meeting_title, allowance) = {
-        let state = app.state::<AppState>();
         let Ok(mut runtime) = state.0.lock() else {
-            return;
+            return StopOutcome::None;
         };
         if runtime.engine.history_session() != session
             || runtime.engine.state.status != crate::engine::Status::Ended
         {
-            return;
+            return StopOutcome::None;
         }
         let already_kept = keeping_state
             .0
             .lock()
             .is_ok_and(|keeping| keeping.kept.as_ref().is_some_and(|k| k.session == session));
         if already_kept {
-            return;
+            return StopOutcome::None;
         }
         let Some(counts) = runtime.engine.end_prompt_counts() else {
             // Nothing was heard or written: there is no meeting to keep and
             // no recovery file, so the session's audio recording goes now
             // rather than waiting unseen until the next session or launch.
             drop(runtime);
-            crate::recording_lifecycle::discard_ended_for(app, session);
-            return;
+            crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+            return StopOutcome::None;
         };
         if !force_save && mode == AfterSessionKeep::Ask {
             // Until the person decides, the recovery file holds the whole
             // session, so a crash before then loses nothing.
-            write_recovery(&store, &runtime.engine);
+            write_recovery(store, &runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1040,13 +1099,10 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
                 has_notes: counts.1,
                 error: None,
             });
-            crate::publish(app, &mut runtime);
-            drop(runtime);
-            crate::companion::refresh(app);
-            return;
+            return StopOutcome::Publish;
         }
         let Some((content, allowance)) = runtime.engine.keepable_with_allowance(false) else {
-            return;
+            return StopOutcome::None;
         };
         (
             counts,
@@ -1057,22 +1113,20 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
     };
 
     let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
-    let notes = app.state::<crate::saved_meeting_notes::SavedNotes>();
     let result = store.keep_with_publication(&title, content.clone(), |id| {
         notes.publication(id, allowance)
     });
-    let state = app.state::<AppState>();
     let Ok(mut runtime) = state.0.lock() else {
-        return;
+        return StopOutcome::None;
     };
     if runtime.engine.history_session() != session
         || runtime.engine.state.status != crate::engine::Status::Ended
     {
-        return;
+        return StopOutcome::None;
     }
     match result {
         Ok(summary) => {
-            crate::recording_lifecycle::attach(app, session, &summary.id);
+            crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
                     session,
@@ -1082,9 +1136,6 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
                     content,
                 });
             }
-            // The saved meeting holds the session's notes now; only then does
-            // a prepared calendar meeting drop them.
-            drop_prepared_after_keep(app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1092,11 +1143,9 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
                 has_notes: counts.1,
                 error: None,
             });
-            crate::publish(app, &mut runtime);
             drop(runtime);
             store.clear_recovery();
-            let _ = app.emit_to("main", "meeting-history:changed", ());
-            crate::companion::refresh(app);
+            StopOutcome::Kept
         }
         Err(error) => {
             runtime.end_prompt = Some(EndPrompt {
@@ -1106,9 +1155,7 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
                 has_notes: counts.1,
                 error: Some(error.message().into()),
             });
-            crate::publish(app, &mut runtime);
-            drop(runtime);
-            crate::companion::refresh(app);
+            StopOutcome::Publish
         }
     }
 }
@@ -1116,45 +1163,40 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
 /// Updates the kept meeting a resumed session continues. Returns whether
 /// the session was handled here; a kept meeting deleted meanwhile is not,
 /// so the session is kept as a new meeting the ordinary way.
-fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -> bool {
-    let Some(keeping_state) = app.try_state::<Keeping>() else {
-        return false;
-    };
+fn update_resumed_meeting_in(
+    store: &Store,
+    state: &AppState,
+    keeping_state: &Keeping,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    session: u64,
+) -> Option<StopOutcome> {
     let (id, include_application, content, counts) = {
-        let state = app.state::<AppState>();
         let Ok(runtime) = state.0.lock() else {
-            return false;
+            return None;
         };
         if runtime.engine.history_session() != session
             || runtime.engine.state.status != crate::engine::Status::Ended
         {
-            return false;
+            return None;
         }
-        let Some((id, include_application)) = runtime.engine.resumed_kept() else {
-            return false;
-        };
-        let (Some(content), Some(counts)) = (
-            runtime.engine.keepable_meeting(include_application),
-            runtime.engine.end_prompt_counts(),
-        ) else {
-            return false;
-        };
+        let (id, include_application) = runtime.engine.resumed_kept()?;
+        let content = runtime.engine.keepable_meeting(include_application)?;
+        let counts = runtime.engine.end_prompt_counts()?;
         (id.to_string(), include_application, content, counts)
     };
     let result = store.update(&id, content.clone());
     if matches!(result, Err(Error::Missing)) {
-        return false;
+        return None;
     }
-    let state = app.state::<AppState>();
     let Ok(mut runtime) = state.0.lock() else {
-        return true;
+        return Some(StopOutcome::None);
     };
     if runtime.engine.history_session() != session {
-        return true;
+        return Some(StopOutcome::None);
     }
     match result {
         Ok(summary) => {
-            crate::recording_lifecycle::attach(app, session, &summary.id);
+            crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
                     session,
@@ -1164,9 +1206,6 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
                     content,
                 });
             }
-            // The saved meeting holds the session's notes now; only then does
-            // a prepared calendar meeting drop them.
-            drop_prepared_after_keep(app, session);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1175,6 +1214,7 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
                 error: None,
             });
             store.clear_recovery();
+            Some(StopOutcome::Kept)
         }
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
@@ -1186,13 +1226,9 @@ fn update_resumed_meeting(app: &tauri::AppHandle, store: &Store, session: u64) -
                 has_notes: counts.1,
                 error: Some(error.message().into()),
             });
+            Some(StopOutcome::ResumedFailed)
         }
     }
-    crate::publish(app, &mut runtime);
-    drop(runtime);
-    let _ = app.emit_to("main", "meeting-history:changed", ());
-    crate::companion::refresh(app);
-    true
 }
 
 /// The recovery file's contents for `engine`'s session so far, if it has
@@ -1221,16 +1257,20 @@ fn write_recovery(store: &Store, engine: &crate::engine::Engine) {
 }
 
 /// Removes the recovery file, unless a live session is writing it now.
-fn clear_recovery_unless_live(app: &tauri::AppHandle) {
-    let live = app
-        .state::<AppState>()
+fn clear_recovery_unless_live_in(state: &AppState, store: &Store) {
+    let live = state
         .0
         .lock()
         .is_ok_and(|runtime| runtime.live_session_running());
     if !live {
-        if let Some(store) = app.try_state::<Store>() {
-            store.clear_recovery();
-        }
+        store.clear_recovery();
+    }
+}
+
+/// Removes the recovery file, unless a live session is writing it now.
+fn clear_recovery_unless_live(app: &tauri::AppHandle) {
+    if let Some(store) = app.try_state::<Store>() {
+        clear_recovery_unless_live_in(&app.state::<AppState>(), &store);
     }
 }
 
@@ -1841,5 +1881,290 @@ mod cue_history_status_tests {
             serde_json::to_value(&status).unwrap()["folder"],
             "~/.local/share/com.talkqte.desktop/meetings"
         );
+    }
+}
+
+#[cfg(test)]
+mod stop_path_privacy_tests {
+    use super::*;
+    use crate::{
+        audio_recording::{self, Encoder, OpenEncoder, Track},
+        engine::{Engine, LineOrigin, Segment, SessionSources},
+        recording_lifecycle::{self, StartOutcome},
+        Runtime,
+    };
+    use std::{
+        fs::{self, File},
+        io::Write,
+        path::{Path, PathBuf},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc,
+        },
+    };
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempFolder(PathBuf);
+
+    impl TempFolder {
+        fn new(name: &str) -> Self {
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "talkqte-fictional-stop-{name}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempFolder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Minimal cross-platform encoder for tests so recording lifecycle tests
+    /// run identically on macOS and Windows without needing AudioToolbox.
+    struct SyntheticEncoder(File);
+
+    impl Encoder for SyntheticEncoder {
+        fn write(&mut self, samples: &[f32]) -> Result<(), String> {
+            let bytes = vec![0u8; samples.len() * 2];
+            self.0.write_all(&bytes).map_err(|e| e.to_string())
+        }
+
+        fn finish(mut self: Box<Self>) -> Result<(), String> {
+            self.0.flush().map_err(|e| e.to_string())
+        }
+    }
+
+    fn synthetic_encoder() -> OpenEncoder {
+        Arc::new(|path: &Path| {
+            let file = File::create(path).map_err(|e| e.to_string())?;
+            Ok(Box::new(SyntheticEncoder(file)) as Box<dyn Encoder>)
+        })
+    }
+
+    fn live_fictional_session(record_audio: bool) -> (Engine, u64) {
+        let mut engine = Engine::live();
+        engine.set_record_audio(record_audio);
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::system_audio());
+        engine.set_meeting_title(Some("Fictional Orchard Sync".into()));
+        engine.advance(2_000);
+        let session = engine.session();
+        engine
+            .ingest_from(
+                session,
+                LineOrigin::Microphone,
+                Segment {
+                    end_ms: None,
+                    id: "fictional-mic-1".into(),
+                    at_ms: 1_000,
+                    speaker: "You".into(),
+                    speaker_id: None,
+                    text: "We can deliver the fictional crates on Friday.".into(),
+                },
+            )
+            .unwrap();
+        (engine, session)
+    }
+
+    fn any_audio_files_under(root: &Path) -> bool {
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if path.is_dir() {
+                    if (name == ".recording" || name == "audio")
+                        && fs::read_dir(&path)
+                            .ok()
+                            .is_some_and(|mut it| it.next().is_some())
+                    {
+                        return true;
+                    }
+                    stack.push(path);
+                } else if name.ends_with(".aac") || name == audio_recording::MANIFEST {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn keeping_a_session_on_stop_clears_recovery_json() {
+        let folder = TempFolder::new("keep-clears-recovery");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+
+        // Simulate the periodic recovery writer having persisted recovery.json mid-session.
+        write_recovery(&store, &engine);
+        assert!(folder.path().join("recovery.json").is_file());
+        assert!(store.read_recovery().is_some());
+
+        engine.end();
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let notes = crate::saved_meeting_notes::SavedNotes::default();
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+
+        let outcome = handle_live_session_ended(
+            &store,
+            AfterSessionKeep::Auto,
+            &state,
+            &keeping,
+            &notes,
+            &recordings,
+            session,
+            false,
+        );
+        assert_eq!(outcome, StopOutcome::Kept);
+        assert_eq!(store.list(None).meetings.len(), 1);
+        assert!(
+            !folder.path().join("recovery.json").exists(),
+            "recovery.json must be cleared after keeping a session"
+        );
+        assert!(store.read_recovery().is_none());
+    }
+
+    #[test]
+    fn stopping_under_dont_keep_writes_no_meeting_clears_recovery_and_deletes_recording() {
+        for had_prior_recovery in [false, true] {
+            let folder = TempFolder::new(if had_prior_recovery {
+                "dont-keep-clears-recovery"
+            } else {
+                "dont-keep-writes-none"
+            });
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(true);
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+
+            // Start a local recording and write a synthetic audio chunk so a
+            // recording folder and track file actually exist on disk.
+            let tee = match recording_lifecycle::start_in(
+                &recordings,
+                &store,
+                session,
+                engine.state.record_audio,
+                false,
+                Some(synthetic_encoder()),
+                |_| {},
+            ) {
+                StartOutcome::Started(tee) => tee,
+                _ => panic!("expected recording to start when record_audio is true"),
+            };
+            tee.send(Track::Microphone, 0, &[0.1_f32; 160]);
+
+            if had_prior_recovery {
+                // Even if a prior recovery.json existed before switching to Don't keep,
+                // the stop path must clear it and leave nothing on disk.
+                write_recovery(&store, &engine);
+                assert!(folder.path().join("recovery.json").is_file());
+            } else {
+                assert!(!folder.path().join("recovery.json").exists());
+            }
+
+            // Finish recording and end session, as finish_live_with does on Stop.
+            assert!(recording_lifecycle::finish_in(&recordings, session, 0));
+            assert!(any_audio_files_under(folder.path()));
+            engine.end();
+
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            let keeping = Keeping::default();
+            let notes = crate::saved_meeting_notes::SavedNotes::default();
+
+            let outcome = handle_live_session_ended(
+                &store,
+                AfterSessionKeep::Off,
+                &state,
+                &keeping,
+                &notes,
+                &recordings,
+                session,
+                false,
+            );
+            assert_eq!(outcome, StopOutcome::None);
+            assert!(
+                store.list(None).meetings.is_empty(),
+                "Don't keep must not save a meeting"
+            );
+            assert!(
+                !folder.path().join("recovery.json").exists(),
+                "Don't keep must leave no recovery.json on disk"
+            );
+            assert!(store.read_recovery().is_none());
+            assert!(
+                !any_audio_files_under(folder.path()),
+                "Don't keep must leave no recording folder or audio tracks behind"
+            );
+        }
+    }
+
+    #[test]
+    fn stopping_with_record_audio_off_writes_no_recording_folder_or_tracks() {
+        let folder = TempFolder::new("record-audio-off");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+
+        let started = recording_lifecycle::start_in(
+            &recordings,
+            &store,
+            session,
+            engine.state.record_audio,
+            false,
+            Some(synthetic_encoder()),
+            |_| {},
+        );
+        assert!(matches!(started, StartOutcome::Off));
+        assert!(!folder.path().join(".recording").exists());
+
+        assert!(!recording_lifecycle::finish_in(&recordings, session, 0));
+        engine.end();
+
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let notes = crate::saved_meeting_notes::SavedNotes::default();
+
+        let outcome = handle_live_session_ended(
+            &store,
+            AfterSessionKeep::Auto,
+            &state,
+            &keeping,
+            &notes,
+            &recordings,
+            session,
+            false,
+        );
+        assert_eq!(outcome, StopOutcome::Kept);
+        let meetings = store.list(None).meetings;
+        assert_eq!(meetings.len(), 1);
+        assert!(store.audio_parts(&meetings[0].id).is_empty());
+        assert!(!folder.path().join(".recording").exists());
+        assert!(!folder.path().join(&meetings[0].id).join("audio").exists());
+        assert!(!any_audio_files_under(folder.path()));
+        assert!(!folder.path().join("recovery.json").exists());
     }
 }
