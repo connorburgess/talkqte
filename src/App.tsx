@@ -2989,9 +2989,9 @@ function Notebook() {
     'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
   // Before Start, the heading carries no provider or source copy (owner, 7
-  // Dec: providers differ): only a recording notice while recording is on,
-  // and Details, which holds the full wording built from the actual
-  // providers and sources.
+  // Dec: providers differ): only a muted future-tense notice while local audio
+  // recording is enabled, and Details, which holds the full wording built from
+  // the actual providers and sources.
   const readyDisclosure =
     !preparing &&
     !finishing &&
@@ -3764,11 +3764,7 @@ function Notebook() {
                         <summary>
                           {recordingNotice && (
                             <span className="session-ready-recording">
-                              <span
-                                className="session-ready-recording-mark"
-                                aria-hidden="true"
-                              />
-                              Recording on · let the others know
+                              Saves audio on Start
                             </span>
                           )}
                           <span className="session-ready-more">Details</span>

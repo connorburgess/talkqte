@@ -836,17 +836,7 @@ svg {
   display: none;
 }
 .session-ready-recording {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink);
-}
-.session-ready-recording-mark {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  background: var(--accent-ink);
-  border-radius: 1px;
+  color: var(--muted);
 }
 .session-ready-more {
   color: var(--accent-ink);

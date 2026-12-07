@@ -335,12 +335,13 @@ for (const example of [
       await expect(details).toHaveAttribute('open', '');
       await summary.click();
       await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
-      // Recording on stays in view with the details closed.
+      // Future-tense recording notice stays in view with the details closed.
       await expect(
-        summary.getByText('Recording on · let the others know', {
+        summary.getByText('Saves audio on Start', {
           exact: true,
         }),
       ).toBeVisible();
+      await expect(summary.getByText(/Recording on/)).toHaveCount(0);
       await expect(details).not.toHaveAttribute('open');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }

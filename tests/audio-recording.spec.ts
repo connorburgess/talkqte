@@ -68,27 +68,35 @@ test('the setting is off by default, says where audio is kept and whose responsi
   await expect(transcription).toContainText(notKept);
 });
 
-test('with recording on, Start says so quietly, and a live session shows it is recording', async ({
+test('with recording on, idle shows future-tense copy without a live mark, and a live session shows it is recording', async ({
   page,
 }) => {
   await openNative(page);
-  const line = page.getByText('Recording on · let the others know', {
+  const details = page.locator('.session-ready-details');
+  const summary = details.locator('summary');
+  const line = summary.getByText('Saves audio on Start', {
     exact: true,
   });
+  await expect(summary).toHaveText('Details');
   await expect(line).toHaveCount(0);
+  await expect(page.getByText(/Recording on/)).toHaveCount(0);
+  await expect(page.locator('.session-ready-recording-mark')).toHaveCount(0);
+
   await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
   await expect(line).toBeVisible();
+  await expect(page.getByText(/Recording on/)).toHaveCount(0);
+  await expect(page.locator('.session-ready-recording-mark')).toHaveCount(0);
+  await expect(page.locator('.session-recording-dot')).toHaveCount(0);
   await expect(page.getByText('Recording audio', { exact: true })).toHaveCount(
     0,
   );
-  const details = page.locator('.session-ready-details');
-  await details.locator('summary').click();
+  await summary.click();
   // Said once, under the heading, not repeated in the details.
   await expect(details).toContainText('Start begins capture');
   await expect(details.locator('.session-details-body')).not.toContainText(
-    /Audio recording|Recording on/,
+    /Audio recording|Recording on|Saves audio on Start/,
   );
-  await details.locator('summary').click();
+  await summary.click();
   await expect(line).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -100,8 +108,12 @@ test('with recording on, Start says so quietly, and a live session shows it is r
       recording: { on: true },
     }),
   );
+  await expect(line).toHaveCount(0);
   await expect(
     page.getByText('Recording audio', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator('.session-recording .session-recording-dot'),
   ).toBeVisible();
   // A write failure is said once, and the session carries on.
   await page.evaluate(() =>
