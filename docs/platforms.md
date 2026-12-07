@@ -52,7 +52,7 @@ These are designs, not code. Each needs its own adapter module beside the macOS 
 
 ### Windows application and call audio
 
-Built on 7 December 2026 from the design that stood here. **No capture has run on Windows**, in the VM or on a PC: a live session needs provider keys (see [Call audio first check in the VM](#call-audio-first-check-in-the-vm-7-december-2026), which also records the launch failure this change caused and its fix). The CI Windows job compiles it and runs clippy; the logic it shares with macOS, and its own listing, format conversion and Stop transitions, are tested with fake clients on macOS.
+Built on 7 December 2026 from the design that stood here. Call audio was first captured on Windows in the Arm64 VM on 7 December 2026, with the microphone unavailable ([call-audio-only run](#call-audio-only-run-in-the-vm-7-december-2026)); nothing has run on a PC. A live session needs provider keys (see [Call audio first check in the VM](#call-audio-first-check-in-the-vm-7-december-2026), which also records the launch failure this change caused and its fix). The CI Windows job compiles it and runs clippy; the logic it shares with macOS, and its own listing, format conversion and Stop transitions, are tested with fake clients on macOS.
 
 - **Call audio in every live session.** As on macOS, a session hears the microphone (`You`) and, as a second stream (`Them`), every app except TalkQTE: WASAPI process loopback on `VAD\Process_Loopback` with `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` on TalkQTE's own process, so its WebView2 and anything it plays are never heard. It runs through the same handle, chunker, clock and cloud stream as the macOS tap (`system_audio_tap.rs`). Windows asks no permission, so the session's processing review, which names "Windows system audio (all apps except TalkQTE)", and the notebook's notices before Start are the only consent step. On Windows older than build 19041, or if activation fails for any reason, the session carries on with the microphone and says why in Windows' words. The other way round, when the microphone cannot open (for example with **Let desktop apps access your microphone** off) and call audio has started, the session carries on with the call audio alone and says **Call audio only · microphone unavailable**, with where to turn the microphone setting on.
 - **One chosen application.** The application-audio host (`application_audio_host.rs`) now builds on Windows. Listing reads the audio sessions on every active output device, drops system sounds and expired sessions, and folds each session's process up its parents to the topmost one below Explorer or a system launcher, because capture includes that process's whole tree (a browser's renderers become the browser, Teams' WebView2 becomes Teams); TalkQTE's own tree is never offered. Start uses `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE` on that process, after checking that its number and creation time still match the listing. The review, attachment and Stop rules are the existing contract's; the notebook does not offer a picker on any platform yet.
@@ -319,6 +319,40 @@ The same check was run again on the Windows Arm64 installer of main at `fe59f6cd
 Spend: a new lab ledger row (`windows-d3-vm-keys-fixed-build`, $0.50 ceiling) was reserved before the keys were saved, and settled at $0. Clean-up: both credentials were deleted from Credential Manager (none left). TalkQTE was uninstalled (no install folder or uninstall entry left), its run data removed and the earlier development build's data put back. The microphone switch was turned back on through the Settings page, the scratch folder and scheduled task were deleted, and no player was left running. The VM's sound output is back to `Default`. Nothing was heard on the Mac.
 
 **Still open for D3:** (1) to (5). Under the owner's condition that the microphone switch stays off for the whole run, a live session on this build cannot reach call audio, because call audio starts only after the microphone starts. Two ways forward, each needing a decision: let the switch be on for a run, with the guest's input carrying no real sound (Parallels lists no silent input device, so the VM's input would have to be disconnected or pointed elsewhere, which has not been tried); or change the app so a session can start with call audio alone when the microphone cannot open.
+
+### Call-audio-only run in the VM, 7 December 2026
+
+Run on the Windows Arm64 installer of main at `318b2bb5`, which keeps a session running on call audio when the microphone cannot open ([#733](https://github.com/connorburgess/talkqte/pull/733)). It came from [Windows and Ubuntu builds run 47760814809](https://github.com/connorburgess/talkqte/actions/runs/47760814809), where all four jobs passed. The installer was 5,647,504 bytes, SHA-256 `320809f3…506f95a7`, matching `SHA256SUMS.txt` on the Mac and in the guest. The app showed `0.1.0 · 318b2bb`. The conditions were unchanged:
+
+- "Let desktop apps access your microphone" was off for the whole run, set through the Settings page.
+- The VM's sound output was on Parallels' **Mute** device.
+- The Deepgram and Anthropic keys went in through short-lived, user-only files deleted before the fields were filled, with no clipboard.
+- A $0.50 ledger row was reserved first.
+
+Audio was generated speech: Windows text to speech of invented sentences, saved as WAV and played in the guest by a hidden player.
+
+| Check | Result |
+| --- | --- |
+| Start with the microphone switch off | The session kept running. The notebook and the companion said "Call audio only · microphone unavailable", and the notebook added "The microphone did not start, so your own voice is not transcribed. Only call audio is heard. To fix it, turn on Let desktop apps access your microphone in Windows Settings…". One HTTPS connection was open while the session ran. |
+| (1) Processing review sentence names Windows system audio | **Not seen.** With the person's own keys, cues are approved at Start, so the **Review processing** form that shows the sentence is not offered. **Approved sources for this session** lists the cue model only. After **Turn off cues**, the notebook offers only to turn the model connection back on. The call-audio-only wording ("…Windows system audio (all apps except TalkQTE), not your microphone,…") is covered by a unit test in `transcription/cloud.rs`, but it was not seen on screen. |
+| (2) `Them` attaches, and loopback captures through Mute | **Yes.** The saved meeting (130 s, source `application`, transcribed by Deepgram) holds three transcriptions of the sentence, one for each time the ordinary player played it, for example "The garden budget is $400, and Priya will send a draft on Thursday." The Mac stayed silent. The guest speakers' peak meter read about 0.95 during each play. |
+| (3) TalkQTE's own playback excluded | **Yes, for TalkQTE's process tree.** A different invented sentence was played twice, between the first two plays above, by a player started as a child of `talkqte.exe` (parent process set on creation). None of its words appear in the transcript, although the guest meter read about 0.83 to 0.91 while it played. TalkQTE's own WebView2 played nothing, so this stands in for the app's own sound. |
+| (4) Stop releases the capture | **Yes.** **Stop live session** (an expand button), then **End meeting**: the Deepgram connection closed within 3 seconds, the meeting was saved, and the notebook returned to "Ready for a meeting". TalkQTE's thread count fell from 31 while live to 25 or 26, against 23 before Start. Two short sessions later started and stopped the same way. Windows does not list process loopback as microphone use, so there is no system indicator to check. |
+| (5) Microphone-only fallback wording | Not triggered. It needs call audio to fail while the microphone works, and the microphone was off. |
+
+Two findings for later. While call audio alone runs, **Cue processing** still says "Pause and Turn off cues leave the microphone and transcript on until Stop. Use Stop live session above to release the microphone." In this session there is no microphone. Also, the run's first attempt to press **Stop live session** through UI Automation's Invoke pattern failed, because that button exposes only ExpandCollapse. The session ran on for about a minute until it was stopped through Expand.
+
+Spend: the ledger row `windows-d3-vm-keys-call-audio-only` was reserved at $0.50 and settled at an estimated $0.05. That covers about 152 seconds of one Deepgram stream (130 s, then about 10 s and 12 s for the two short sessions) and at most a few cue requests (no cue was shown). The figure is an estimate, not a provider statement.
+
+Clean-up:
+
+- Both credentials were deleted, and TalkQTE was uninstalled (no install folder or uninstall entry left).
+- The run's local and roaming app data, including the fictional saved meeting, was removed, and the earlier development build's data was put back.
+- The microphone switch is back on through the Settings page.
+- The scratch folder and scheduled task were deleted, and no player is left running.
+- The VM's sound output is back to `Default`.
+
+**Still open for D3:** (1) is not visible in an own-key session, so D3 is not ticked. Real meetings, real devices, x64 and physical PCs are untested.
 
 ### Where criterion (1) is shown with the person's own keys
 
