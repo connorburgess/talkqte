@@ -130,7 +130,7 @@ test('with actions switched on in Rust, the notebook shows status, owners, new m
     items: [],
   } satisfies LiveList);
   await expect(section(page)).toContainText('Waiting for the conversation');
-  await expect(section(page)).toContainText('Nothing here interrupts you.');
+  await expect(section(page)).not.toContainText('Nothing here interrupts you.');
 
   const elapsed = 150_000;
   await page.evaluate(
@@ -361,7 +361,7 @@ test('as shipped, the list keeps topics only: the notebook and the dock say so',
     items: [],
   } satisfies LiveList);
   await expect(section(page)).toContainText(
-    'Topics appear here as the meeting goes. Nothing here interrupts you.',
+    'Topics appear here as the meeting goes.',
   );
   await page.evaluate(
     (list) => window.liveTest.publish({ liveList: list, elapsedMs: 150_000 }),

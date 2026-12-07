@@ -1488,10 +1488,7 @@ export function MeetingHistory({
               <X size={20} />
             </button>
           </div>
-          <p>
-            This is the exact text that will be saved as Markdown. Review it
-            before choosing a destination.
-          </p>
+          <p>The exact text that will be saved as Markdown.</p>
           <pre>{exportPreview}</pre>
           {exportError && (
             <p role="alert" className="export-error">

@@ -240,7 +240,5 @@ test('dock cue card keeps short quotes crisp with a compact edge fade and dock n
   await expect(details).toHaveAttribute('open', '');
   await expect(details).toContainText('Billing queue retro · rev 3');
   await expect(details).toContainText('Cutover runbook · rev 1');
-  await expect(details).toContainText(
-    'Viewing does not share notes with providers or grant processing.',
-  );
+  await expect(details).toContainText('Read-only. Viewing sends nothing.');
 });

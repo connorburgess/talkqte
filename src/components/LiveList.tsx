@@ -129,7 +129,7 @@ export function LiveList({
         <p className="live-list-empty">
           {ended
             ? 'Nothing was added to the list in this session.'
-            : `${listKeeps(list.sections)} appear here as the meeting goes. Nothing here interrupts you.`}
+            : `${listKeeps(list.sections)} appear here as the meeting goes.`}
         </p>
       ) : (
         sections.map(({ section, items }) =>

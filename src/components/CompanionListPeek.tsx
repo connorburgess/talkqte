@@ -5,7 +5,7 @@ import {
   type ListPeekItem,
   type ListSection,
 } from '../lib/types';
-import { LIST_NEW_FOR_MS, listKeeps, listStatusLine } from './LiveList';
+import { LIST_NEW_FOR_MS, listStatusLine } from './LiveList';
 import './companion-list-peek.css';
 
 const HEADINGS: Record<ListSection, string> = {
@@ -125,7 +125,7 @@ export function CompanionListPeek({
             peek.phase === 'paused' ||
             peek.phase === 'off'
               ? status
-              : `Nothing on the list yet. ${listKeeps(peek.sections)} appear here as the meeting goes.`}
+              : 'Nothing on the list yet.'}
           </p>
         ) : (
           groups.map((group) => (

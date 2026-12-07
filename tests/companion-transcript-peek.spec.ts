@@ -73,9 +73,8 @@ test('the bar shows that transcription is working, and the peek says so when not
   await setLines(page, []);
   await page.setViewportSize({ width: 320, height: 232 });
   await toggle(page).click();
-  await expect(peek(page)).toContainText(
-    'Nothing transcribed yet. Lines appear here as people speak.',
-  );
+  await expect(peek(page)).toContainText('Nothing transcribed yet.');
+  await expect(peek(page)).not.toContainText('Lines appear here');
 });
 
 for (const [size, height] of [

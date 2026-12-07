@@ -179,8 +179,7 @@ export function SavedNotesRegeneration({
             Regenerate meeting notes
           </h2>
           <p className="history-help">
-            Generate a fresh summary from this transcript after reviewing what
-            will be sent. Existing notes stay unchanged until you replace them.
+            Existing notes stay until you replace them.
           </p>
         </div>
         {!plan && !draft && (
