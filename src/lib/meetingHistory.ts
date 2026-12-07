@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { desktop } from './bridge';
 import type { MicrophoneBackend } from './microphone';
 import type { CueOutcomes } from './processing';
+import type { ExportSelection } from './types';
 
 /** Whether kept meetings can be used in this launch. */
 export type HistoryAvailability = 'on' | 'labRun' | 'unavailable' | 'newer';
@@ -299,9 +300,14 @@ export function deleteAllKeptMeetings() {
   return invoke<number>('delete_all_kept_meetings');
 }
 
-export function keptMeetingExportPreview(id: string) {
+export function keptMeetingExportPreview(
+  id: string,
+  selection?: ExportSelection,
+) {
   if (!desktop) return browserOnly();
-  return invoke<string>('kept_meeting_export_preview', { id });
+  return selection
+    ? invoke<string>('kept_meeting_export_preview', { id, selection })
+    : invoke<string>('kept_meeting_export_preview', { id });
 }
 
 export function exportKeptMeeting() {

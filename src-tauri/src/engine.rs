@@ -607,16 +607,52 @@ pub struct Snapshot {
     /// when the list is off or there is no live session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live_list: Option<LiveListView>,
+    /// Conversation cues shown during this session (no note reminders or
+    /// Still open focus items), for choosing individual cues in the export
+    /// preview. Main window only; cleared on the next session.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shown_cues: Vec<ShownCue>,
 }
 
 /// A cue that appeared in this session, for the export when the person
 /// chooses to keep the meeting. Memory only, cleared by the next session.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ShownCue {
-    at_ms: u64,
-    kind: String,
-    question: String,
-    evidence: String,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownCue {
+    pub at_ms: u64,
+    pub kind: String,
+    pub question: String,
+    pub evidence: String,
+}
+
+/// Optional per-section and per-item selection for Markdown export preview.
+/// Omitting a field defaults to including that section or all of its items.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportSelection {
+    /// Whether to include the `## Cues shown` section. Defaults to `true`.
+    #[serde(default)]
+    pub include_cues: Option<bool>,
+    /// 0-based indices of shown cues to include. `None` means all cues.
+    #[serde(default)]
+    pub cue_indices: Option<Vec<usize>>,
+    /// Whether to include the `## Transcript` section. Defaults to `true`.
+    #[serde(default)]
+    pub include_transcript: Option<bool>,
+    /// 0-based indices of transcript lines (in export order) to include.
+    /// `None` means all lines.
+    #[serde(default)]
+    pub transcript_indices: Option<Vec<usize>>,
+}
+
+impl ExportSelection {
+    pub(crate) fn includes_cues(&self) -> bool {
+        self.include_cues.unwrap_or(true)
+    }
+
+    pub(crate) fn includes_transcript(&self) -> bool {
+        self.include_transcript.unwrap_or(true)
+    }
 }
 
 /// The most cues one session's record keeps.
@@ -1063,6 +1099,7 @@ impl Engine {
                 speaker_merges: BTreeMap::new(),
                 speaker_name_revision: 0,
                 live_list: None,
+                shown_cues: vec![],
             },
             script,
             generation: 0,
@@ -1499,12 +1536,14 @@ impl Engine {
                             .collect::<Vec<_>>()
                             .join(" / ")
                     };
-                    self.shown_cues.push(ShownCue {
+                    let shown = ShownCue {
                         at_ms: self.state.elapsed_ms,
                         kind: cue.kind.clone(),
                         question: cue.question.clone(),
                         evidence,
-                    });
+                    };
+                    self.shown_cues.push(shown.clone());
+                    self.state.shown_cues.push(shown);
                 }
             }
         }
@@ -1521,6 +1560,7 @@ impl Engine {
         // Keeping the meeting is chosen per session, never carried over.
         self.state.keep_meeting = false;
         self.shown_cues.clear();
+        self.state.shown_cues.clear();
         self.started_at_ms = history::now_ms();
         // Meeting notes belong to the session they were written for; a
         // request still in flight for the last one stops, and its result
@@ -3695,6 +3735,12 @@ impl Engine {
     /// source (You or Them), which is not who spoke. Never the name setting, focus lines, imported notes or
     /// audio; words people said aloud, names included, are in the transcript.
     pub fn markdown(&self) -> String {
+        self.markdown_with_selection(None)
+    }
+
+    /// Like [`Self::markdown`], optionally limited to the sections and
+    /// individual cue/transcript indices chosen in the export preview.
+    pub fn markdown_with_selection(&self, selection: Option<&ExportSelection>) -> String {
         let mut out = format!("# TalkQTE notes\n\n{}\n", self.state.notes);
         // Model-written notes only when the person kept them, as edited.
         if let Some(kept) = self.meeting_notes.kept() {
@@ -3706,93 +3752,118 @@ impl Engine {
         let clock = crate::meeting_notes::clock;
         // One line per entry: line breaks inside a line become spaces.
         let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        out.push_str("\n## Cues shown\n\n");
-        if self.shown_cues.is_empty() {
-            out.push_str("None.\n");
-        }
-        for cue in &self.shown_cues {
-            out.push_str(&format!(
-                "- {} · {}: {}",
-                clock(cue.at_ms),
-                flat(&cue.kind),
-                flat(&cue.question)
-            ));
-            if !cue.evidence.trim().is_empty() {
-                out.push_str(&format!(" (from: \"{}\")", flat(&cue.evidence)));
+        let include_cues = selection.is_none_or(ExportSelection::includes_cues);
+        let include_transcript = selection.is_none_or(ExportSelection::includes_transcript);
+        if include_cues {
+            let cue_filter: Option<std::collections::HashSet<usize>> = selection
+                .and_then(|s| s.cue_indices.as_ref())
+                .map(|indices| indices.iter().copied().collect());
+            let selected_cues: Vec<&ShownCue> = self
+                .shown_cues
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| cue_filter.as_ref().is_none_or(|set| set.contains(index)))
+                .map(|(_, cue)| cue)
+                .collect();
+            out.push_str("\n## Cues shown\n\n");
+            if selected_cues.is_empty() {
+                out.push_str("None.\n");
             }
-            out.push('\n');
-        }
-        let echoes = self
-            .state
-            .sources
-            .as_ref()
-            .map_or(&[][..], |status| status.echoes.as_slice());
-        let mut lines: Vec<(&Segment, Option<bool>)> = self
-            .meeting
-            .iter()
-            .map(|line| (line, None))
-            .chain(echoes.iter().map(|echo| (&echo.line, Some(echo.kept))))
-            .collect();
-        lines.sort_by_key(|(line, _)| line.at_ms);
-        let has_diarized = lines.iter().any(|(line, _)| line.speaker_id.is_some());
-        out.push_str("\n## Transcript\n\n");
-        if let Some(transcription) = &self.state.transcription {
-            if has_diarized {
-                out.push_str(&format!("Transcribed by {}.\n\n", transcription.provider));
-            } else {
+            for cue in selected_cues {
                 out.push_str(&format!(
-                    "Transcribed by {}. Speakers are not identified.\n\n",
-                    transcription.provider
+                    "- {} · {}: {}",
+                    clock(cue.at_ms),
+                    flat(&cue.kind),
+                    flat(&cue.question)
                 ));
-            }
-        }
-        let two = self
-            .sources()
-            .filter(|sources| sources.both_sources())
-            .and_then(|sources| sources.application.as_deref());
-        if let Some(application) = two {
-            if has_diarized {
-                out.push_str(&format!(
-                    "{YOU} marks a line heard by this Mac's microphone; remote speakers come from {}'s audio.\n\n",
-                    flat(application)
-                ));
-            } else {
-                out.push_str(&format!(
-                    "{YOU} marks a line heard by this Mac's microphone and {THEM} a line from {}'s audio. They say where a line was heard, not who said it.\n\n",
-                    flat(application)
-                ));
-            }
-        }
-        // Lines suppressed as a likely echo stay in the meeting, marked, unless
-        // the person removed them; one they kept as theirs is ordinary.
-        if self.meeting_cut {
-            out.push_str(&format!(
-                "The start of this meeting is not included: a meeting keeps its last {MAX_MEETING_LINES} lines.\n\n"
-            ));
-        }
-        if let Some(why) = &self.ended_automatically {
-            out.push_str(&format!("{}\n\n", flat(why)));
-        }
-        if lines.is_empty() {
-            out.push_str("None.\n");
-        }
-        for (line, echo) in lines {
-            let label = match (two, echo, line.speaker_id) {
-                (Some(_), Some(false), _) => format!(" {YOU} (likely an echo of {THEM}):"),
-                // A remote speaker shows the label it has in the notebook,
-                // following a "same person" merge.
-                (_, _, Some(id)) => format!(" {}:", flat(&self.shown_remote_speaker(id))),
-                (Some(_), _, None) if line.speaker == YOU || line.speaker == THEM => {
-                    format!(" {}:", flat(&line.speaker))
+                if !cue.evidence.trim().is_empty() {
+                    out.push_str(&format!(" (from: \"{}\")", flat(&cue.evidence)));
                 }
-                _ => String::new(),
-            };
-            out.push_str(&format!(
-                "- {}{} {}\n",
-                clock(line.at_ms),
-                label,
-                flat(&line.text)
-            ));
+                out.push('\n');
+            }
+        }
+        if include_transcript {
+            let echoes = self
+                .state
+                .sources
+                .as_ref()
+                .map_or(&[][..], |status| status.echoes.as_slice());
+            let mut lines: Vec<(&Segment, Option<bool>)> = self
+                .meeting
+                .iter()
+                .map(|line| (line, None))
+                .chain(echoes.iter().map(|echo| (&echo.line, Some(echo.kept))))
+                .collect();
+            lines.sort_by_key(|(line, _)| line.at_ms);
+            let has_diarized = lines.iter().any(|(line, _)| line.speaker_id.is_some());
+            let line_filter: Option<std::collections::HashSet<usize>> = selection
+                .and_then(|s| s.transcript_indices.as_ref())
+                .map(|indices| indices.iter().copied().collect());
+            let selected_lines: Vec<(&Segment, Option<bool>)> = lines
+                .into_iter()
+                .enumerate()
+                .filter(|(index, _)| line_filter.as_ref().is_none_or(|set| set.contains(index)))
+                .map(|(_, entry)| entry)
+                .collect();
+            out.push_str("\n## Transcript\n\n");
+            if let Some(transcription) = &self.state.transcription {
+                if has_diarized {
+                    out.push_str(&format!("Transcribed by {}.\n\n", transcription.provider));
+                } else {
+                    out.push_str(&format!(
+                        "Transcribed by {}. Speakers are not identified.\n\n",
+                        transcription.provider
+                    ));
+                }
+            }
+            let two = self
+                .sources()
+                .filter(|sources| sources.both_sources())
+                .and_then(|sources| sources.application.as_deref());
+            if let Some(application) = two {
+                if has_diarized {
+                    out.push_str(&format!(
+                        "{YOU} marks a line heard by this Mac's microphone; remote speakers come from {}'s audio.\n\n",
+                        flat(application)
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "{YOU} marks a line heard by this Mac's microphone and {THEM} a line from {}'s audio. They say where a line was heard, not who said it.\n\n",
+                        flat(application)
+                    ));
+                }
+            }
+            // Lines suppressed as a likely echo stay in the meeting, marked, unless
+            // the person removed them; one they kept as theirs is ordinary.
+            if self.meeting_cut {
+                out.push_str(&format!(
+                    "The start of this meeting is not included: a meeting keeps its last {MAX_MEETING_LINES} lines.\n\n"
+                ));
+            }
+            if let Some(why) = &self.ended_automatically {
+                out.push_str(&format!("{}\n\n", flat(why)));
+            }
+            if selected_lines.is_empty() {
+                out.push_str("None.\n");
+            }
+            for (line, echo) in selected_lines {
+                let label = match (two, echo, line.speaker_id) {
+                    (Some(_), Some(false), _) => format!(" {YOU} (likely an echo of {THEM}):"),
+                    // A remote speaker shows the label it has in the notebook,
+                    // following a "same person" merge.
+                    (_, _, Some(id)) => format!(" {}:", flat(&self.shown_remote_speaker(id))),
+                    (Some(_), _, None) if line.speaker == YOU || line.speaker == THEM => {
+                        format!(" {}:", flat(&line.speaker))
+                    }
+                    _ => String::new(),
+                };
+                out.push_str(&format!(
+                    "- {}{} {}\n",
+                    clock(line.at_ms),
+                    label,
+                    flat(&line.text)
+                ));
+            }
         }
         out
     }
@@ -9496,6 +9567,98 @@ mod tests {
         replacement.start().unwrap();
         assert!(replacement.cue_snapshot().has_prepared_notes);
         assert!(!replacement.cue_snapshot().notes_peek_open);
+    }
+
+    #[test]
+    fn export_selection_filters_ended_session_cues_and_lines_preserving_merges() {
+        let mut e = Engine::live();
+        e.state.notes = "Fictional greenhouse handover notes.".into();
+        e.state.status = Status::Ended;
+        e.state.speaker_names.insert(0, "Priya".into());
+        e.state.speaker_merges.insert(1, 0);
+        e.meeting = vec![
+            Segment {
+                id: "l1".into(),
+                at_ms: 5_000,
+                end_ms: None,
+                speaker: "Speaker 1".into(),
+                speaker_id: Some(0),
+                text: "Fictional first line about the south latch.".into(),
+            },
+            Segment {
+                id: "l2".into(),
+                at_ms: 12_000,
+                end_ms: None,
+                speaker: "Speaker 2".into(),
+                speaker_id: Some(1),
+                text: "Fictional second line from merged speaker.".into(),
+            },
+            Segment {
+                id: "l3".into(),
+                at_ms: 20_000,
+                end_ms: None,
+                speaker: YOU.into(),
+                speaker_id: None,
+                text: "Fictional third line about spare keys.".into(),
+            },
+        ];
+        e.shown_cues = vec![
+            ShownCue {
+                at_ms: 6_000,
+                kind: "You could ask".into(),
+                question: "Who checks the south latch?".into(),
+                evidence: "Fictional first line about the south latch.".into(),
+            },
+            ShownCue {
+                at_ms: 13_000,
+                kind: "You could ask".into(),
+                question: "When are the spare keys due?".into(),
+                evidence: "Fictional second line from merged speaker.".into(),
+            },
+        ];
+
+        // With keep_meeting off, selection cannot leak transcript or cues.
+        let notes_only = e.markdown_with_selection(Some(&ExportSelection {
+            include_cues: Some(true),
+            cue_indices: Some(vec![0, 1]),
+            include_transcript: Some(true),
+            transcript_indices: Some(vec![0, 1, 2]),
+        }));
+        assert!(notes_only.contains("Fictional greenhouse handover notes."));
+        assert!(!notes_only.contains("## Cues shown"));
+        assert!(!notes_only.contains("## Transcript"));
+
+        // With keep_meeting on and no selection, all cues and lines appear.
+        e.set_keep_meeting(true);
+        let full = e.markdown_with_selection(None);
+        assert!(full.contains("Who checks the south latch?"));
+        assert!(full.contains("When are the spare keys due?"));
+        assert!(full.contains("- 00:05 Priya: Fictional first line about the south latch."));
+        assert!(full.contains("- 00:12 Priya: Fictional second line from merged speaker."));
+        assert!(full.contains("- 00:20 Fictional third line about spare keys."));
+
+        // Selecting a subset omits only unchecked items and keeps speaker merges.
+        let filtered = e.markdown_with_selection(Some(&ExportSelection {
+            include_cues: Some(true),
+            cue_indices: Some(vec![1]),
+            include_transcript: Some(true),
+            transcript_indices: Some(vec![1]),
+        }));
+        assert!(!filtered.contains("Who checks the south latch?"));
+        assert!(filtered.contains("When are the spare keys due?"));
+        assert!(!filtered.contains("Fictional first line"));
+        assert!(filtered.contains("- 00:12 Priya: Fictional second line from merged speaker."));
+        assert!(!filtered.contains("Fictional third line"));
+
+        // Selecting none renders None. under each checked section; unchecking a section omits it.
+        let empty_items = e.markdown_with_selection(Some(&ExportSelection {
+            include_cues: Some(true),
+            cue_indices: Some(vec![]),
+            include_transcript: Some(false),
+            transcript_indices: None,
+        }));
+        assert!(empty_items.contains("## Cues shown\n\nNone.\n"));
+        assert!(!empty_items.contains("## Transcript"));
     }
 }
 

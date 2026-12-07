@@ -541,6 +541,15 @@ impl Meeting {
     /// the person's notes, kept meeting notes if any, cues shown and the
     /// transcript. Never anything not kept in the meeting itself.
     pub fn markdown(&self) -> String {
+        self.markdown_with_selection(None)
+    }
+
+    /// Like [`Self::markdown`], optionally limited to the sections and
+    /// individual cue/transcript indices chosen in the export preview.
+    pub fn markdown_with_selection(
+        &self,
+        selection: Option<&crate::engine::ExportSelection>,
+    ) -> String {
         let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
         let clock = crate::meeting_notes::clock;
         let mut out = format!("# {}\n\n", flat(&self.title));
@@ -603,90 +612,125 @@ impl Meeting {
                 out.push('\n');
             }
         }
-        out.push_str("\n## Cues shown\n\n");
-        if self.content.cues.is_empty() {
-            out.push_str("None.\n");
-        }
-        for cue in &self.content.cues {
-            out.push_str(&format!(
-                "- {} · {}: {}",
-                clock(cue.at_ms),
-                flat(&cue.kind),
-                flat(&cue.question)
-            ));
-            if !cue.evidence.trim().is_empty() {
-                out.push_str(&format!(" (from: \"{}\")", flat(&cue.evidence)));
-            }
-            out.push('\n');
-        }
-        let has_diarized = self
-            .content
-            .transcript
-            .iter()
-            .any(|line| line.speaker_id.is_some());
-        out.push_str("\n## Transcript\n\n");
-        if let Some(provider) = self.content.transcribed_by.as_deref() {
-            if has_diarized {
-                out.push_str(&format!("Transcribed by {}.\n\n", flat(provider)));
-            } else {
-                out.push_str(&format!(
-                    "Transcribed by {}. Speakers are not identified.\n\n",
-                    flat(provider)
-                ));
-            }
-        }
-        if self.content.sources == Sources::Both {
-            let from = self
+        let include_cues = selection.is_none_or(crate::engine::ExportSelection::includes_cues);
+        let include_transcript =
+            selection.is_none_or(crate::engine::ExportSelection::includes_transcript);
+        if include_cues {
+            let cue_filter: Option<std::collections::HashSet<usize>> = selection
+                .and_then(|s| s.cue_indices.as_ref())
+                .map(|indices| indices.iter().copied().collect());
+            let selected_cues: Vec<&Cue> = self
                 .content
-                .application
-                .as_deref()
-                .map(flat)
-                .unwrap_or_else(|| "the application".to_string());
-            if has_diarized {
+                .cues
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| cue_filter.as_ref().is_none_or(|set| set.contains(index)))
+                .map(|(_, cue)| cue)
+                .collect();
+            out.push_str("\n## Cues shown\n\n");
+            if selected_cues.is_empty() {
+                out.push_str("None.\n");
+            }
+            for cue in selected_cues {
                 out.push_str(&format!(
-                    "You marks a line heard by this Mac's microphone; remote speakers come from {from}'s audio.\n\n"
+                    "- {} · {}: {}",
+                    clock(cue.at_ms),
+                    flat(&cue.kind),
+                    flat(&cue.question)
                 ));
+                if !cue.evidence.trim().is_empty() {
+                    out.push_str(&format!(" (from: \"{}\")", flat(&cue.evidence)));
+                }
+                out.push('\n');
+            }
+        }
+        if include_transcript {
+            let has_diarized = self
+                .content
+                .transcript
+                .iter()
+                .any(|line| line.speaker_id.is_some());
+            let line_filter: Option<std::collections::HashSet<usize>> = selection
+                .and_then(|s| s.transcript_indices.as_ref())
+                .map(|indices| indices.iter().copied().collect());
+            let selected_lines: Vec<&Line> = self
+                .content
+                .transcript
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| line_filter.as_ref().is_none_or(|set| set.contains(index)))
+                .map(|(_, line)| line)
+                .collect();
+            out.push_str("\n## Transcript\n\n");
+            if let Some(provider) = self.content.transcribed_by.as_deref() {
+                if has_diarized {
+                    out.push_str(&format!("Transcribed by {}.\n\n", flat(provider)));
+                } else {
+                    out.push_str(&format!(
+                        "Transcribed by {}. Speakers are not identified.\n\n",
+                        flat(provider)
+                    ));
+                }
+            }
+            if self.content.sources == Sources::Both {
+                let from = self
+                    .content
+                    .application
+                    .as_deref()
+                    .map(flat)
+                    .unwrap_or_else(|| "the application".to_string());
+                if has_diarized {
+                    out.push_str(&format!(
+                        "You marks a line heard by this Mac's microphone; remote speakers come from {from}'s audio.\n\n"
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "You marks a line heard by this Mac's microphone and Them a line from {from}'s audio. They say where a line was heard, not who said it.\n\n"
+                    ));
+                }
+            }
+            if let Some(why) = &self.content.ended_automatically {
+                out.push_str(&format!("{}\n\n", flat(why)));
+            }
+            if selected_lines.is_empty() {
+                out.push_str("None.\n");
+                if self.content.transcript.is_empty() {
+                    for gap in &self.content.gaps {
+                        out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
+                    }
+                }
             } else {
-                out.push_str(&format!(
-                    "You marks a line heard by this Mac's microphone and Them a line from {from}'s audio. They say where a line was heard, not who said it.\n\n"
-                ));
+                let mut gaps = self.content.gaps.iter().peekable();
+                for line in selected_lines {
+                    while let Some(gap) = gaps.next_if(|gap| gap.at_ms <= line.at_ms) {
+                        out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
+                    }
+                    let speaker_label = line.speaker_id.map(|id| {
+                        let id = shown_speaker(&self.content.speaker_merges, id);
+                        self.content
+                            .speaker_names
+                            .get(&id)
+                            .map(|name| flat(name))
+                            .unwrap_or_else(|| crate::engine::default_speaker_label(id))
+                    });
+                    let label = match (self.content.sources, line.echo, line.label, speaker_label) {
+                        (Sources::Both, true, _, _) => " You (likely an echo of Them):".to_string(),
+                        (Sources::Both, false, Some(Label::You), _) => " You:".to_string(),
+                        (_, false, _, Some(name)) => format!(" {name}:"),
+                        (Sources::Both, false, Some(Label::Them), None) => " Them:".to_string(),
+                        _ => String::new(),
+                    };
+                    out.push_str(&format!(
+                        "- {}{} {}\n",
+                        clock(line.at_ms),
+                        label,
+                        flat(&line.text)
+                    ));
+                }
+                for gap in gaps {
+                    out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
+                }
             }
-        }
-        if let Some(why) = &self.content.ended_automatically {
-            out.push_str(&format!("{}\n\n", flat(why)));
-        }
-        if self.content.transcript.is_empty() {
-            out.push_str("None.\n");
-        }
-        let mut gaps = self.content.gaps.iter().peekable();
-        for line in &self.content.transcript {
-            while let Some(gap) = gaps.next_if(|gap| gap.at_ms <= line.at_ms) {
-                out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
-            }
-            let speaker_label = line.speaker_id.map(|id| {
-                let id = shown_speaker(&self.content.speaker_merges, id);
-                self.content
-                    .speaker_names
-                    .get(&id)
-                    .map(|name| flat(name))
-                    .unwrap_or_else(|| crate::engine::default_speaker_label(id))
-            });
-            let label = match (self.content.sources, line.echo, line.label, speaker_label) {
-                (Sources::Both, true, _, _) => " You (likely an echo of Them):".to_string(),
-                (Sources::Both, false, Some(Label::You), _) => " You:".to_string(),
-                (_, false, _, Some(name)) => format!(" {name}:"),
-                (Sources::Both, false, Some(Label::Them), None) => " Them:".to_string(),
-                _ => String::new(),
-            };
-            out.push_str(&format!(
-                "- {}{} {}\n",
-                clock(line.at_ms),
-                label,
-                flat(&line.text)
-            ));
-        }
-        for gap in gaps {
-            out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
         }
         out
     }

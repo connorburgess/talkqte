@@ -314,7 +314,15 @@ impl Runtime {
     /// transcript and cues only when the person chose to keep the meeting. A
     /// running live session is refused, and refusing it drops any earlier
     /// preview.
+    #[cfg(test)]
     fn prepare_export(&mut self) -> Result<String, String> {
+        self.prepare_export_with_selection(None)
+    }
+
+    fn prepare_export_with_selection(
+        &mut self,
+        selection: Option<&engine::ExportSelection>,
+    ) -> Result<String, String> {
         // Live transcripts stay in memory only; this version never saves them.
         if self.engine.state.live
             && matches!(
@@ -325,7 +333,7 @@ impl Runtime {
             self.export = None;
             return Err("Live sessions are not saved or exported.".into());
         }
-        let markdown = self.engine.markdown();
+        let markdown = self.engine.markdown_with_selection(selection);
         self.export = Some(markdown.clone());
         Ok(markdown)
     }
@@ -1264,12 +1272,15 @@ fn set_companion_transcript_height(app: tauri::AppHandle, height: f64) -> Result
 }
 
 #[tauri::command]
-fn export_preview(state: tauri::State<AppState>) -> Result<String, String> {
+fn export_preview(
+    state: tauri::State<AppState>,
+    selection: Option<engine::ExportSelection>,
+) -> Result<String, String> {
     state
         .0
         .lock()
         .map_err(|_| "Could not prepare the export.")?
-        .prepare_export()
+        .prepare_export_with_selection(selection.as_ref())
 }
 
 /// The person's choice, for this session only, to include its transcript

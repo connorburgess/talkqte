@@ -1,0 +1,158 @@
+/* Progressive-disclosure item picker for Markdown export preview (Direction C).
+   Uniform all-round borders only; zero one-sided accent borders. */
+.export-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10, 10px);
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--band);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+}
+
+.export-picker.is-embedded {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--paper);
+}
+
+.export-picker-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.export-picker-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-picker-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.export-picker-section-toggle input,
+.export-picker-item input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.export-picker-section-toggle input:focus-visible,
+.export-picker-item input:focus-visible,
+.export-picker-summary:focus-visible,
+.export-picker-action:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+.export-picker-details {
+  margin-left: 24px;
+}
+
+.export-picker-summary {
+  display: inline-block;
+  font: 500 var(--text-xs)/1.4 var(--font-mono);
+  color: var(--accent-ink);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.export-picker-panel {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.export-picker-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.export-picker-action {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 4px 10px;
+  min-height: 30px;
+  font: 500 var(--text-xs)/1.2 var(--font);
+  cursor: pointer;
+}
+
+.export-picker-action:hover:not(:disabled) {
+  background: var(--band);
+}
+
+.export-picker-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.export-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.export-picker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.export-picker-item input {
+  margin-top: 2px;
+}
+
+.export-picker-time {
+  font: 400 var(--text-xs)/1.5 var(--font-mono);
+  color: var(--muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.export-picker-text {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.export-picker-text strong {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .export-picker,
+  .export-picker * {
+    transition: none;
+    animation: none;
+  }
+}

@@ -3207,3 +3207,92 @@ fn the_recovery_file_holds_the_kept_meeting_fields_title_and_recording_name_neve
     assert!(file.get("recording").is_none());
     assert!(!folder.root().join(RECORDINGS).join(&name).exists());
 }
+
+#[test]
+fn kept_meeting_export_selection_filters_cues_and_lines_preserving_merges_and_privacy() {
+    let mut meeting_content = content(1_700_000_000_000, "Fictional orchard notes.");
+    meeting_content.sources = Sources::Both;
+    meeting_content.microphone = Some(crate::microphone::MicrophoneBackend::VoiceProcessingIo);
+    meeting_content.speaker_names.insert(0, "Priya".into());
+    meeting_content.speaker_merges.insert(1, 0);
+    meeting_content.cues = vec![
+        Cue {
+            at_ms: 4_000,
+            kind: "You could ask".into(),
+            question: "Who waters the fictional orchard?".into(),
+            evidence: "Someone should water the orchard.".into(),
+        },
+        Cue {
+            at_ms: 9_000,
+            kind: "You could ask".into(),
+            question: "Which Friday is the harvest?".into(),
+            evidence: "Harvest is soon.".into(),
+        },
+    ];
+    meeting_content.transcript = vec![
+        Line {
+            at_ms: 3_000,
+            end_ms: Some(5_000),
+            label: Some(Label::Them),
+            echo: false,
+            speaker_id: Some(0),
+            text: "Someone should water the orchard.".into(),
+        },
+        Line {
+            at_ms: 8_000,
+            end_ms: Some(10_000),
+            label: Some(Label::Them),
+            echo: false,
+            speaker_id: Some(1),
+            text: "Harvest is soon.".into(),
+        },
+        Line {
+            at_ms: 14_000,
+            end_ms: Some(16_000),
+            label: Some(Label::You),
+            echo: false,
+            speaker_id: None,
+            text: "I can bring the spare watering cans.".into(),
+        },
+    ];
+    let folder = Folder::new("export-selection");
+    let store = folder.store();
+    let saved = store
+        .keep("Fictional orchard sync", meeting_content)
+        .unwrap();
+    let meeting = store.open_meeting(&saved.id).unwrap();
+
+    // Default includes all cues and lines, preserves speaker merges, and omits microphone backend.
+    let full = meeting.markdown_with_selection(None);
+    assert!(full.contains("Who waters the fictional orchard?"));
+    assert!(full.contains("Which Friday is the harvest?"));
+    assert!(full.contains("- 00:03 Priya: Someone should water the orchard."));
+    assert!(full.contains("- 00:08 Priya: Harvest is soon."));
+    assert!(full.contains("- 00:14 You: I can bring the spare watering cans."));
+    assert!(!full.to_lowercase().contains("voiceprocessing"));
+    assert!(!full.to_lowercase().contains("micbackend"));
+
+    // Selecting specific indices omits only unchecked items and preserves speaker merges.
+    let filtered = meeting.markdown_with_selection(Some(&crate::engine::ExportSelection {
+        include_cues: Some(true),
+        cue_indices: Some(vec![0]),
+        include_transcript: Some(true),
+        transcript_indices: Some(vec![1, 2]),
+    }));
+    assert!(filtered.contains("Who waters the fictional orchard?"));
+    assert!(!filtered.contains("Which Friday is the harvest?"));
+    assert!(!filtered.contains("- 00:03 Priya:"));
+    assert!(filtered.contains("- 00:08 Priya: Harvest is soon."));
+    assert!(filtered.contains("- 00:14 You: I can bring the spare watering cans."));
+
+    // Unchecking sections omits them completely; empty selection renders None.
+    let cues_off = meeting.markdown_with_selection(Some(&crate::engine::ExportSelection {
+        include_cues: Some(false),
+        cue_indices: None,
+        include_transcript: Some(true),
+        transcript_indices: Some(vec![]),
+    }));
+    assert!(!cues_off.contains("## Cues shown"));
+    assert!(cues_off.contains("## Transcript"));
+    assert!(cues_off.contains("None.\n"));
+}

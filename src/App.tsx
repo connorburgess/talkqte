@@ -5884,7 +5884,9 @@ function Notebook() {
           </button>
         </div>
         <p>The exact text that will be saved as Markdown.</p>
-        <KeepMeetingChoice snapshot={state} onPreview={setPreview} />
+        {preview !== null && (
+          <KeepMeetingChoice snapshot={state} onPreview={setPreview} />
+        )}
         <pre>{preview}</pre>
         {error && (
           <p role="alert" className="export-error">
