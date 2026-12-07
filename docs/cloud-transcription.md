@@ -261,7 +261,11 @@ place of _App_. When the microphone never started and the session runs on call
 audio alone (PR #733), an unapproved review is replaced by one that names only
 "… system audio (all apps except TalkQTE), not your microphone", and the
 earlier review can no longer be approved; an approval already given stays,
-because it covered more than is now captured. One
+because it covered more than is now captured. Since PR #735 the same words
+(`SessionSources::heard` in `engine/sources.rs`) also reach the line before
+**Start live session** and a **Transcription** line under **Approved sources
+for this session**, because with the person's own keys cues are approved at
+Start and the review itself is not shown. One
 approval covers both streams; only ending the session ends both. An
 application can join only a session started with it, and only that exact
 reviewed selection (its listing identity and bundle identifier, never a
