@@ -21,7 +21,7 @@ use std::{path::PathBuf, sync::Mutex};
 use tauri::Manager;
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     /// The session being recorded now.
     live: Option<(u64, Recorder)>,
     /// A finished recording not yet kept or deleted: session, folder, and
@@ -34,6 +34,16 @@ static STATE: Mutex<State> = Mutex::new(State {
     ended: None,
 });
 
+pub(crate) fn state() -> &'static Mutex<State> {
+    &STATE
+}
+
+pub(crate) enum StartOutcome {
+    Off,
+    Started(audio_recording::Tee),
+    Failed,
+}
+
 fn folder_name(dir: &std::path::Path) -> Option<String> {
     dir.file_name()?.to_str().map(str::to_string)
 }
@@ -44,46 +54,76 @@ pub(crate) fn clean_at_launch(store: &Store, keep: Option<&str>) {
     store.clean_recordings(keep);
 }
 
+/// Starts a local recording in `state` when `record_audio` is on, this is not
+/// a lab run, and `encoder` is available; always clears any unkept recording
+/// left by an earlier session first.
+pub(crate) fn start_in(
+    state: &Mutex<State>,
+    store: &Store,
+    session: u64,
+    record_audio: bool,
+    lab_run: bool,
+    encoder: Option<audio_recording::OpenEncoder>,
+    on_stop: impl Fn(String) + Send + Sync + 'static,
+) -> StartOutcome {
+    discard_ended_in(state, store);
+    if !record_audio || lab_run {
+        return StartOutcome::Off;
+    }
+    let Some(encoder) = encoder else {
+        return StartOutcome::Off;
+    };
+    let Ok(dir) = store.new_recording_dir() else {
+        return StartOutcome::Failed;
+    };
+    let Ok(recorder) = Recorder::start(dir.clone(), encoder, on_stop) else {
+        store.discard_recording(&dir);
+        return StartOutcome::Failed;
+    };
+    let tee = recorder.tee();
+    if let Ok(mut guard) = state.lock() {
+        guard.live = Some((session, recorder));
+    }
+    StartOutcome::Started(tee)
+}
+
 /// Called once a live session is installed, before its capture starts, so
 /// every transcription feed it makes can tee into the recording.
 pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
     // A finished recording of an earlier session that was not kept goes now,
     // as its transcript does.
-    discard_ended(app);
     let Some(store) = app.try_state::<Store>() else {
         return;
     };
     let wanted = {
         let state = app.state::<AppState>();
         let Ok(runtime) = state.0.lock() else {
+            discard_ended_in(&STATE, &store);
             return;
         };
         runtime.engine.state.record_audio && runtime.engine.session() == session
     };
-    if !wanted || crate::settings::lab_run() {
-        return;
-    }
-    let Some(encoder) = audio_recording::encoder() else {
-        return;
-    };
-    let Ok(dir) = store.new_recording_dir() else {
-        set_state(app, session, false, Some(NOT_STARTED.into()));
-        return;
-    };
     let stop_app = app.clone();
-    let recorder = Recorder::start(dir.clone(), encoder, move |reason| {
-        set_state(&stop_app, session, false, Some(reason));
-    });
-    let Ok(recorder) = recorder else {
-        store.discard_recording(&dir);
-        set_state(app, session, false, Some(NOT_STARTED.into()));
-        return;
-    };
-    audio_recording::set_current(Some((session, recorder.tee())));
-    if let Ok(mut state) = STATE.lock() {
-        state.live = Some((session, recorder));
+    match start_in(
+        &STATE,
+        &store,
+        session,
+        wanted,
+        crate::settings::lab_run(),
+        audio_recording::encoder(),
+        move |reason| {
+            set_state(&stop_app, session, false, Some(reason));
+        },
+    ) {
+        StartOutcome::Off => {}
+        StartOutcome::Started(tee) => {
+            audio_recording::set_current(Some((session, tee)));
+            set_state(app, session, true, None);
+        }
+        StartOutcome::Failed => {
+            set_state(app, session, false, Some(NOT_STARTED.into()));
+        }
     }
-    set_state(app, session, true, None);
 }
 
 const NOT_STARTED: &str = concat!(
@@ -115,57 +155,82 @@ fn set_state(app: &tauri::AppHandle, session: u64, on: bool, stopped: Option<Str
     crate::companion::refresh(app);
 }
 
-/// Called when the session has ended and its capture has stopped: writes the
-/// last queued audio and closes the files. The folder then waits to be kept.
-pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
-    let recorder = STATE.lock().ok().and_then(|mut state| {
-        if state
+/// Finishes `session`'s live recording in `state`, leaving its folder waiting
+/// to be kept or discarded. Returns whether `session` had an active recording.
+pub(crate) fn finish_in(state: &Mutex<State>, session: u64, offset: u64) -> bool {
+    let recorder = state.lock().ok().and_then(|mut guard| {
+        if guard
             .live
             .as_ref()
             .is_some_and(|(live, _)| *live == session)
         {
-            state.live.take()
+            guard.live.take()
         } else {
             None
         }
     });
     let Some((_, recorder)) = recorder else {
-        return;
+        return false;
     };
+    let dir = recorder.dir().to_path_buf();
+    recorder.finish();
+    if let Ok(mut guard) = state.lock() {
+        guard.ended = Some((session, dir, offset));
+    }
+    true
+}
+
+/// Called when the session has ended and its capture has stopped: writes the
+/// last queued audio and closes the files. The folder then waits to be kept.
+pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
+    let has_live = STATE.lock().ok().is_some_and(|state| {
+        state
+            .live
+            .as_ref()
+            .is_some_and(|(live, _)| *live == session)
+    });
+    if !has_live {
+        return;
+    }
     audio_recording::set_current(None);
     let offset = app
         .state::<AppState>()
         .0
         .lock()
         .map_or(0, |runtime| runtime.engine.meeting_offset_ms());
-    let dir = recorder.dir().to_path_buf();
-    recorder.finish();
-    if let Ok(mut state) = STATE.lock() {
-        state.ended = Some((session, dir, offset));
+    if finish_in(&STATE, session, offset) {
+        set_state(app, session, false, None);
     }
-    set_state(app, session, false, None);
 }
 
-/// Moves `session`'s finished recording into kept meeting `id`.
-pub(crate) fn attach(app: &tauri::AppHandle, session: u64, id: &str) {
-    let ended = STATE.lock().ok().and_then(|mut state| {
-        if state
+/// Moves `session`'s finished recording in `state` into kept meeting `id`.
+pub(crate) fn attach_in(state: &Mutex<State>, store: &Store, session: u64, id: &str) {
+    let ended = state.lock().ok().and_then(|mut guard| {
+        if guard
             .ended
             .as_ref()
             .is_some_and(|(ended, ..)| *ended == session)
         {
-            state.ended.take()
+            guard.ended.take()
         } else {
             None
         }
     });
-    let (Some((_, dir, offset)), Some(store)) = (ended, app.try_state::<Store>()) else {
+    let Some((_, dir, offset)) = ended else {
         return;
     };
     if store.attach_audio(id, &dir, offset).is_err() {
         // A meeting that cannot take it keeps no stray copy behind.
         store.discard_recording(&dir);
     }
+}
+
+/// Moves `session`'s finished recording into kept meeting `id`.
+pub(crate) fn attach(app: &tauri::AppHandle, session: u64, id: &str) {
+    let Some(store) = app.try_state::<Store>() else {
+        return;
+    };
+    attach_in(&STATE, &store, session, id);
 }
 
 /// The finished recording of `session`, taken out of `state`; any other
@@ -182,26 +247,34 @@ fn take_ended_for(state: &mut State, session: u64) -> Option<PathBuf> {
     }
 }
 
-/// Deletes `session`'s finished recording now, when the session ended with
-/// nothing to keep (no transcript and no notes): no meeting or recovery file
-/// will ever name it, so it must not wait on disk for the next session or
-/// launch.
-pub(crate) fn discard_ended_for(app: &tauri::AppHandle, session: u64) {
-    let dir = STATE
+/// Deletes `session`'s finished recording in `state` now, when the session
+/// ended with nothing to keep (no transcript and no notes): no meeting or
+/// recovery file will ever name it, so it must not wait on disk for the next
+/// session or launch.
+pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session: u64) {
+    let dir = state
         .lock()
         .ok()
-        .and_then(|mut state| take_ended_for(&mut state, session));
-    if let (Some(dir), Some(store)) = (dir, app.try_state::<Store>()) {
+        .and_then(|mut guard| take_ended_for(&mut guard, session));
+    if let Some(dir) = dir {
+        store.discard_recording(&dir);
+    }
+}
+
+/// Deletes any finished recording in `state` that will not be kept.
+pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
+    let ended = state.lock().ok().and_then(|mut guard| guard.ended.take());
+    if let Some((_, dir, _)) = ended {
         store.discard_recording(&dir);
     }
 }
 
 /// Deletes a finished recording that will not be kept.
 pub(crate) fn discard_ended(app: &tauri::AppHandle) {
-    let ended = STATE.lock().ok().and_then(|mut state| state.ended.take());
-    if let (Some((_, dir, _)), Some(store)) = (ended, app.try_state::<Store>()) {
-        store.discard_recording(&dir);
-    }
+    let Some(store) = app.try_state::<Store>() else {
+        return;
+    };
+    discard_ended_in(&STATE, &store);
 }
 
 /// The recording of `session`, running or finished, as the recovery file
