@@ -18,6 +18,10 @@ interface OnboardingProps {
   onFinish: () => void;
   onStartLive: () => void;
   onKeysChanged?: () => void;
+  /** The configured transcription service, once a key is set. */
+  transcription?: string;
+  /** The configured cue service, once a key is set. */
+  cueProvider?: string | null;
 }
 
 const STEP_META: Record<
@@ -52,6 +56,8 @@ export function Onboarding({
   onFinish,
   onStartLive,
   onKeysChanged,
+  transcription,
+  cueProvider,
 }: OnboardingProps) {
   const [step, setStep] = useState<Step>(1);
   const [keyStore, setKeyStore] = useState<KeyStore>();
@@ -163,8 +169,7 @@ export function Onboarding({
             <>
               <p className="ob-lead">
                 TalkQTE sits beside your meeting on {platformName(platform)} and
-                surfaces one short, source-backed cue when a moment matters. It
-                does not join the call as a participant. TalkQTE is in alpha.
+                surfaces one short, source-backed cue when a moment matters.
               </p>
               {other && platform && <PlatformLimits platform={platform} />}
 
@@ -203,11 +208,9 @@ export function Onboarding({
                       <span className="ob-chip is-set">Alpha</span>
                     </div>
                     <p>
-                      With your own keys. Add your Deepgram or ElevenLabs key
-                      and a key for your cue provider (Anthropic, OpenAI, or
-                      Gemini) in the next step; you pay them directly for what
-                      you use, and audio and text go from {device} to those
-                      providers.
+                      With your own keys: you pay your transcription and cue
+                      providers directly, and audio and text go from {device} to
+                      those providers.
                     </p>
                   </div>
                   <div className="ob-way is-disabled" aria-disabled="true">
@@ -216,9 +219,8 @@ export function Onboarding({
                       <span className="ob-chip">Planned</span>
                     </div>
                     <p>
-                      Pay as you go: top up credit and pay per meeting hour. No
-                      keys, no subscription. Not available yet; pricing to be
-                      announced.
+                      Pay as you go per meeting hour, with no keys. Not
+                      available yet.
                     </p>
                   </div>
                 </div>
@@ -229,11 +231,8 @@ export function Onboarding({
           {step === 2 && (
             <>
               <p className="ob-lead">
-                <strong>
-                  Test is the only action in setup that sends anything over the
-                  network, and only when you press it.
-                </strong>{' '}
-                You can skip either key now and add it later in Settings.
+                Nothing is sent until you press Test. Skip a key to add it later
+                in Settings.
               </p>
               <ProviderKeysRows showWhereToGet onKeysChanged={onKeysChanged} />
             </>
@@ -246,9 +245,7 @@ export function Onboarding({
           {step === 3 && !other && (
             <>
               <p className="ob-lead">
-                macOS asks for permissions when you actually use a source, not
-                TalkQTE and not on this screen. Nothing is captured or requested
-                here.
+                macOS asks the first time a session starts, not here.
               </p>
 
               <div className="ob-perm-card">
@@ -258,11 +255,7 @@ export function Onboarding({
                     Asked on first session start
                   </span>
                 </div>
-                <p>
-                  Needed so TalkQTE can listen to your voice when you start a
-                  live session or microphone check. macOS shows the system
-                  prompt the first time you start.
-                </p>
+                <p>For your voice, in a live session or microphone check.</p>
               </div>
 
               <div className="ob-perm-card">
@@ -273,10 +266,8 @@ export function Onboarding({
                   </span>
                 </div>
                 <p>
-                  Needed on macOS 14.2 and later so TalkQTE can hear the other
-                  side of your call (all apps except TalkQTE) with no Screen
-                  Recording permission and no app picker. If you decline or run
-                  an earlier macOS, live sessions continue with your microphone
+                  For the other side of your call (all apps except TalkQTE), on
+                  macOS 14.2 and later. Without it, sessions use your microphone
                   only.
                 </p>
               </div>
@@ -286,47 +277,44 @@ export function Onboarding({
           {step === 4 && (
             <>
               <p className="ob-lead">
-                Pressing Start live session starts capture and sends audio to
-                Deepgram and recent transcript lines to your chosen cue provider
-                immediately. Turning cues off stops the lines; the audio and
-                transcript continue until you stop the live session in the
-                notebook.
+                Start sends audio to{' '}
+                {transcription ?? 'your transcription service'} and recent lines
+                to {cueProvider ?? 'your cue service'}, until you stop.
               </p>
 
               <div className="ob-perm-card">
-                <span className="ob-sequence-label">
-                  One-click session flow
-                </span>
                 <ol className="ob-sequence-list">
                   <li>
                     <strong>Start live session</strong> opens the floating
-                    companion, starts capture on {device}, and immediately
-                    enables <strong>Deepgram or ElevenLabs</strong> (session
-                    audio for transcription, up to 480 minutes per session) and
-                    your chosen cue provider — <strong>Anthropic</strong>,{' '}
-                    <strong>OpenAI</strong>, or <strong>Gemini</strong> (up to
-                    six recent transcript lines, the cue on screen and earlier
-                    cues, and your session name if set, for cue decisions; never
-                    audio, your notes or focus lines). Lab runs keep the
-                    three-click{' '}
-                    <strong>Cue processing → Review processing</strong> review.
+                    companion and starts capture on {device}.
                   </li>
                   <li>
-                    <strong>Pause cues</strong> stops cue decisions while
-                    listening continues. <strong>Turn off cues</strong> stops
-                    sending lines; transcription continues.
+                    <strong>Pause cues</strong> keeps listening.{' '}
+                    <strong>Turn off cues</strong> stops sending lines;
+                    transcription continues.
                   </li>
                   <li>
-                    <strong>Stop live session</strong>, in the notebook and
-                    after you confirm, ends the session, releases{' '}
+                    <strong>Stop live session</strong>, in the notebook,
+                    releases{' '}
                     {platform?.os === 'windows'
                       ? 'the microphone and system audio capture'
                       : other
                         ? 'the microphone'
-                        : 'the microphone and system audio tap'}
-                    , and stops sending.
+                        : 'the microphone and system audio tap'}{' '}
+                    and stops sending.
                   </li>
                 </ol>
+                <details className="settings-more">
+                  <summary>What is sent</summary>
+                  <p>
+                    For transcription, session audio, up to 480 minutes per
+                    session. For cue decisions, up to six recent transcript
+                    lines, the cue on screen and earlier cues, and your session
+                    name if set; never audio, your notes or focus lines. Lab
+                    runs keep the{' '}
+                    <strong>Cue processing → Review processing</strong> review.
+                  </p>
+                </details>
               </div>
             </>
           )}

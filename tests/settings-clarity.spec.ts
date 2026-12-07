@@ -123,7 +123,7 @@ for (const [size, width, height] of [
       await noHorizontalOverflow(page);
     });
 
-    test('meetings retention stays visible while the storage path moves into a disclosure', async ({
+    test('meetings retention and the storage path open from one disclosure', async ({
       page,
     }) => {
       await standIn(page, '/?live');
@@ -140,7 +140,7 @@ for (const [size, width, height] of [
         '~/Library/Application Support/com.talkqte.desktop/meetings',
       );
       await expect(path).toBeHidden();
-      await section.getByText('Where meetings are stored').click();
+      await section.getByText('What is saved and where').click();
       await expect(path).toBeVisible();
       await noHorizontalOverflow(page);
     });

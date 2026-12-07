@@ -1941,13 +1941,6 @@ svg {
 .settings-page-head {
   padding-bottom: var(--space-12);
 }
-.settings-page-summary {
-  margin-top: 6px;
-  font-size: var(--text-base);
-  line-height: 1.5;
-  color: var(--muted);
-  max-width: 66ch;
-}
 .settings-nav {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2012,13 +2005,6 @@ svg {
   color: var(--ink);
   padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--line);
-}
-.settings-group-summary {
-  margin-top: 4px;
-  font-size: var(--text-base);
-  line-height: 1.5;
-  color: var(--muted);
-  max-width: 68ch;
 }
 .settings-subgroup {
   display: grid;

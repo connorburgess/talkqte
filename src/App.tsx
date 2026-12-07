@@ -100,7 +100,6 @@ import {
 import { useCaptureControl } from './lib/useCaptureControl';
 import { EndSessionControl } from './components/EndSessionControl';
 import {
-  keyStoreName,
   keysStatus,
   transcriptionProvider,
   watchKeys,
@@ -3626,6 +3625,8 @@ function Notebook() {
             onFinish={finishOnboarding}
             onStartLive={startFromOnboarding}
             onKeysChanged={refreshLiveStatus}
+            transcription={liveStatus?.transcription}
+            cueProvider={liveStatus?.cueProvider}
           />
         )}
 
@@ -5303,10 +5304,6 @@ function Notebook() {
           <div className="secondary-page settings-page">
             <div className="settings-page-head">
               <h1>Settings</h1>
-              <p className="settings-page-summary">
-                Configure providers, cues, local device checks, calendars, and
-                privacy on {thisDevice(platform)}.
-              </p>
               <nav className="settings-nav" aria-label="Settings sections">
                 {(
                   [
@@ -5350,19 +5347,6 @@ function Notebook() {
                 >
                   Providers &amp; keys
                 </h2>
-                <p className="settings-group-summary">
-                  Choose your transcription and cue services and manage API keys
-                  stored in{' '}
-                  {keyStoreName(
-                    (keysAvailable ? initialKeys?.store?.kind : undefined) ??
-                      (platform?.os === 'windows'
-                        ? 'credentialManager'
-                        : platform?.os === 'linux'
-                          ? 'secretService'
-                          : 'keychain'),
-                  )}
-                  .
-                </p>
               </div>
               <ProviderKeys
                 key={settingsEpoch}
@@ -5384,19 +5368,6 @@ function Notebook() {
                   <h2 id="live-transcription" tabIndex={-1}>
                     Live transcription
                   </h2>
-                  <p>
-                    TalkQTE does not transcribe on this device. Pressing Start
-                    live session sends audio (from your mic and, on macOS 14.2+
-                    and Windows 10 version 2004+, system audio) to{' '}
-                    {liveStatus?.transcription ??
-                      'your chosen transcription provider (Deepgram or ElevenLabs)'}{' '}
-                    and recent lines to{' '}
-                    {liveStatus?.cueProvider ?? 'your chosen cue provider'} with
-                    your keys until you stop or turn off processing.{' '}
-                    {state?.recordAudio
-                      ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
-                      : 'Audio is not written to disk unless local audio recording is on (off by default).'}
-                  </p>
                   <p className="small muted" role="status">
                     {liveTranscriptionStatusText(
                       bridge.desktop,
@@ -5405,6 +5376,22 @@ function Notebook() {
                       keysAvailable ? initialKeys : null,
                     )}
                   </p>
+                  <details className="settings-more">
+                    <summary>Details</summary>
+                    <p>
+                      TalkQTE does not transcribe on this device. Pressing Start
+                      live session sends audio (from your mic and, on macOS
+                      14.2+ and Windows 10 version 2004+, system audio) to{' '}
+                      {liveStatus?.transcription ??
+                        'your transcription service'}{' '}
+                      and recent lines to{' '}
+                      {liveStatus?.cueProvider ?? 'your cue service'} with your
+                      keys until you stop or turn off processing.{' '}
+                      {state?.recordAudio
+                        ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
+                        : 'Audio is not written to disk unless local audio recording is on (off by default).'}
+                    </p>
+                  </details>
                 </div>
               </section>
             </div>
@@ -5418,10 +5405,6 @@ function Notebook() {
                 <h2 id="settings-group-cues" className="settings-group-heading">
                   Cues &amp; companion
                 </h2>
-                <p className="settings-group-summary">
-                  Tune cue timing, your name highlight, text size, and where the
-                  floating companion sits.
-                </p>
               </div>
               <section className="setting">
                 <div>
@@ -5478,9 +5461,8 @@ function Notebook() {
                 <div>
                   <h2 id="mention-cues-title">Mentioned you</h2>
                   <p id="mention-cues-help">
-                    Experimental, and often noisy: shows the line when someone
-                    says something to you by name, at most once every 3 minutes.
-                    Questions put to you by name show either way.{' '}
+                    Experimental: shows a line said to you by name, at most
+                    every 3 minutes.{' '}
                     {state.userName
                       ? 'Uses your name above.'
                       : 'Add your name above to use it.'}
@@ -5505,9 +5487,6 @@ function Notebook() {
               <section className="setting">
                 <div>
                   <h2>Glance view</h2>
-                  <p>
-                    One cue with its source. Hold keeps a cue until dismissed.
-                  </p>
                   <p
                     className={`appearance-example question-${state.questionSize}`}
                   >
@@ -5566,10 +5545,9 @@ function Notebook() {
                   <h2>Floating question window</h2>
                   <p>
                     {bridge.desktop
-                      ? 'Shows the compact companion window during a live session or mic check. Hiding it doesn’t stop the mic.'
+                      ? 'Hiding it doesn’t stop the mic. May appear when sharing your screen.'
                       : 'Available in the desktop app. The browser preview shows cues inside the notebook.'}
                   </p>
-                  <p className="small">May appear when sharing your screen.</p>
                 </div>
                 <input
                   type="checkbox"
@@ -5590,11 +5568,8 @@ function Notebook() {
                 <div>
                   <h2>Companion position</h2>
                   <p>
-                    Where the floating companion sits on the notebook’s display.
-                    Drag it by its bar to move it anywhere; TalkQTE remembers
-                    where you put it, also after a restart, and keeps it on
-                    screen. Move back here returns it to this position. No
-                    camera access or video changes.
+                    Drag the companion by its bar to move it; TalkQTE remembers
+                    where you put it.
                     {!bridge.desktop && ' Applies in the desktop app.'}
                   </p>
                 </div>
@@ -5650,10 +5625,6 @@ function Notebook() {
                 >
                   Capture &amp; prompts
                 </h2>
-                <p className="settings-group-summary">
-                  Check your microphone and camera locally, manage call-start
-                  offers, connect calendars, and set desktop preferences.
-                </p>
               </div>
 
               <div
@@ -5716,7 +5687,11 @@ function Notebook() {
               </section>
 
               <p className="settings-subgroup-label">Call detection</p>
-              <CallPromptSetting key={settingsEpoch} />
+              <CallPromptSetting
+                key={settingsEpoch}
+                transcription={liveStatus?.transcription}
+                cueProvider={liveStatus?.cueProvider}
+              />
 
               <h2
                 id="settings-calendars"
@@ -5757,10 +5732,6 @@ function Notebook() {
                 >
                   Meetings &amp; storage
                 </h2>
-                <p className="settings-group-summary">
-                  Control whether ended live sessions save locally and manage
-                  stored layout and app preferences.
-                </p>
               </div>
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
@@ -5769,7 +5740,6 @@ function Notebook() {
               <section className="setting">
                 <div>
                   <h2>Panel sizes</h2>
-                  <p>Drag the dividers in the notebook to resize panels.</p>
                 </div>
                 <button
                   type="button"
@@ -5816,9 +5786,6 @@ function Notebook() {
                 >
                   Integrations
                 </h2>
-                <p className="settings-group-summary">
-                  Connect meeting services and manage imported context.
-                </p>
               </div>
               <IntegrationsSettingsSection
                 key={`integrations-${settingsEpoch}`}
@@ -5838,24 +5805,28 @@ function Notebook() {
                 >
                   Privacy &amp; setup
                 </h2>
-                <p className="settings-group-summary">
-                  Review how TalkQTE handles local data, updates, setup
-                  walkthrough, and diagnostics.
-                </p>
               </div>
               <section className="setting">
                 <div>
                   <h2>Your data</h2>
                   <p>
-                    Mic check keeps no audio and never transcribes, and optional
-                    local camera preview never records video, saves frames, or
-                    sends images to providers. During a live session, audio and
-                    recent lines go only to your chosen providers until you
-                    stop. Transcripts and notes stay in memory unless saved to
-                    Meetings or exported, and audio is kept on{' '}
-                    {thisDevice(platform)} only when local audio recording is
-                    turned on. Exports contain only the text you review.
+                    During a live session, audio and recent lines go only to
+                    your providers.
                   </p>
+                  <details className="settings-more">
+                    <summary>Details</summary>
+                    <p>
+                      Mic check keeps no audio and never transcribes, and
+                      optional local camera preview never records video, saves
+                      frames, or sends images to providers. During a live
+                      session, audio and recent lines go only to your chosen
+                      providers until you stop. Transcripts and notes stay in
+                      memory unless saved to Meetings or exported, and audio is
+                      kept on {thisDevice(platform)} only when local audio
+                      recording is turned on. Exports contain only the text you
+                      review.
+                    </p>
+                  </details>
                 </div>
                 <ShieldCheck size={24} />
               </section>
@@ -5863,10 +5834,6 @@ function Notebook() {
                 <section className="setting">
                   <div>
                     <h2>Setup walkthrough</h2>
-                    <p>
-                      Review keys, permissions, and how live sessions start and
-                      stop.
-                    </p>
                   </div>
                   <button
                     type="button"

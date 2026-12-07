@@ -135,16 +135,19 @@ for (const [query, store] of [
   ['/?platform=windows&keys=set', 'Windows Credential Manager'],
   ['/?keys=set', "your Mac's Keychain"],
 ] as const) {
-  test(`Providers & keys summary names ${store}`, async ({ page }) => {
+  test(`Providers & keys names ${store} once, in Your API keys`, async ({
+    page,
+  }) => {
     await openNative(page, query);
     await page
       .getByRole('navigation', { name: 'Settings sections' })
       .getByRole('link', { name: 'Providers & keys', exact: true })
       .click();
-    const summary = page.locator('#settings-providers .settings-group-summary');
-    await expect(summary).toHaveText(
-      `Choose your transcription and cue services and manage API keys stored in ${store}.`,
-    );
-    await expect(summary).not.toContainText('system keychain');
+    await expect(
+      page.locator('#settings-providers .settings-group-summary'),
+    ).toHaveCount(0);
+    const keys = page.getByRole('region', { name: 'Your API keys' });
+    await expect(keys).toContainText(`Kept in ${store}, never shown again.`);
+    await expect(keys).not.toContainText('system keychain');
   });
 }

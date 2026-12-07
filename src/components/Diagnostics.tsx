@@ -70,9 +70,8 @@ export function Diagnostics({
       <div>
         <h2 id="diagnostics-title">Diagnostics</h2>
         <p>
-          Version, settings, key status, and error codes only—never transcripts,
-          notes, cues, focus, names, apps, or keys. Nothing is sent; review
-          before copying.
+          Version, settings, key status, and error codes only. Nothing is sent;
+          review before copying.
         </p>
         {report === null ? (
           <button className="secondary-button" onClick={() => void show()}>

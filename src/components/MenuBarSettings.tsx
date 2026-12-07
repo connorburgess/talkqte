@@ -66,10 +66,7 @@ export function MenuBarSettings() {
     <section className="setting" aria-labelledby="menu-bar-setting">
       <div>
         <h2 id="menu-bar-setting">Menu bar and login</h2>
-        <p>
-          Shows session state in the menu bar, opens the notebook, and opens
-          start controls; nothing starts from the menu bar by itself.
-        </p>
+        <p>Shows session state; nothing starts from the menu bar by itself.</p>
         <label className="processing-option">
           <input
             type="checkbox"

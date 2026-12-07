@@ -148,7 +148,7 @@ for (const [os, name] of [
       'and system backups may keep copies after you delete them',
     );
     await expect(meetings).not.toContainText('Time Machine');
-    await meetings.getByText('Where meetings are stored').click();
+    await meetings.getByText('What is saved and where').click();
     await expect(meetings.locator('code')).toHaveText(
       os === 'windows'
         ? '%APPDATA%\\com.talkqte.desktop\\meetings'

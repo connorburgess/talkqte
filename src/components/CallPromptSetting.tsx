@@ -14,7 +14,15 @@ interface Settings {
  * Offer in the dock is on by default on macOS (off in lab runs);
  * Start automatically is off until the person turns it on; saved in the
  * settings file. */
-export function CallPromptSetting() {
+export function CallPromptSetting({
+  transcription,
+  cueProvider,
+}: {
+  /** The configured transcription service, when one is selected. */
+  transcription?: string;
+  /** The configured cue service, when one is selected. */
+  cueProvider?: string | null;
+} = {}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState('');
   const platform = usePlatform();
@@ -73,11 +81,6 @@ export function CallPromptSetting() {
     <section className="setting" aria-labelledby="call-prompt-setting">
       <div>
         <h2 id="call-prompt-setting">When a call starts</h2>
-        <p>
-          While TalkQTE is open, it notices when another app starts using your
-          microphone or camera. It reads only which app is using them, never
-          audio, video, or what is on screen, and that stays on this Mac.
-        </p>
         {settings && (
           <>
             <label className="processing-option call-prompt-setting-option">
@@ -113,7 +116,8 @@ export function CallPromptSetting() {
             <p id="call-prompt-auto-help" className="small muted">
               Off by default. When a known call app or browser uses your
               microphone, TalkQTE starts listening and sends your mic and macOS
-              system audio to Deepgram and recent lines to Anthropic until the
+              system audio to {transcription ?? 'your transcription service'}{' '}
+              and recent lines to {cueProvider ?? 'your cue service'} until the
               call ends or you stop the session in the notebook or the menu bar.
             </p>
           </>
@@ -121,8 +125,10 @@ export function CallPromptSetting() {
         <details className="settings-more">
           <summary>More about call detection</summary>
           <p>
-            TalkQTE reads only local microphone and camera activity and the
-            app’s bundle identifier. A camera-only preview screen never starts a
+            While TalkQTE is open, it notices when another app starts using your
+            microphone or camera. It reads only which app is using them (its
+            bundle identifier), never audio, video, or what is on screen, and
+            that stays on this Mac. A camera-only preview screen never starts a
             session. While starting automatically, the companion shows Listening
             · Stop. During a live session, TalkQTE also offers a Call ended
             prompt if your call’s camera and microphone go inactive. Choosing
