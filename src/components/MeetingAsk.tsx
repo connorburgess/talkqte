@@ -307,10 +307,7 @@ export function MeetingAsk({
                 ? 'Waiting for transcript lines'
                 : 'Ask after the conversation starts'}
           </h2>
-          <p className="muted">
-            When a transcript is available, you can ask about the meeting or
-            follow up. Opening Ask sends nothing.
-          </p>
+          <p className="muted">Opening Ask sends nothing.</p>
           {isLiveRunning && onViewTranscript && (
             <button
               type="button"

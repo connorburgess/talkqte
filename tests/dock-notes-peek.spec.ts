@@ -235,9 +235,7 @@ for (const size of ['standard', 'large'] as const)
     await expect(details).not.toHaveAttribute('open', '');
     await details.locator('summary').click();
     await expect(details).toContainText('Billing queue retro · rev 2');
-    await expect(peek).toContainText(
-      'Viewing does not share notes with providers or grant processing.',
-    );
+    await expect(peek).toContainText('Read-only. Viewing sends nothing.');
 
     // WCAG contrast on light card, prior-note surface, and dark toggle.
     expect(

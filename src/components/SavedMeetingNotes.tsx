@@ -174,9 +174,8 @@ export function SavedMeetingNotes({
       {editing ? (
         <>
           <p className="history-help">
-            Local edits keep the transcript unchanged and send nothing to a
-            provider. Unsaved typing is lost if you leave this meeting, and
-            saving clears this meeting’s Ask conversation.
+            Sends nothing. Unsaved typing is lost if you leave; saving clears
+            this meeting’s Ask conversation.
           </p>
           <label className="saved-notes-label" htmlFor={`${id}-editor`}>
             Edit saved meeting notes

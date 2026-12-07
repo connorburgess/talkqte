@@ -236,8 +236,7 @@ export function DockNotesPeek({
           <summary>Details</summary>
           <div className="dock-notes-peek-details-body">
             <p className="dock-notes-peek-note">
-              Read-only glance from local preparation. Viewing does not share
-              notes with providers or grant processing.
+              Read-only. Viewing sends nothing.
             </p>
             {normalized.priorNotes.length > 0 && (
               <ul className="dock-notes-peek-revisions">
