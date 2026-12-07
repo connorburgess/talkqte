@@ -122,6 +122,36 @@
                 <div class="session-heading-row">
                   <h1>Ready for a meeting</h1>
                 </div>
+                <details
+                  class="session-details-disclosure session-ready-details"
+                >
+                  <summary>
+                    <span class="session-ready-sources"
+                      >Sends mic and system audio to Deepgram, recent lines to
+                      Anthropic</span
+                    >
+                    <span class="session-ready-recording"
+                      ><span
+                        class="session-ready-recording-mark"
+                        aria-hidden="true"
+                      ></span
+                      >Recording on · let the others know</span
+                    >
+                    <span class="session-ready-more">Details</span>
+                  </summary>
+                  <div class="session-details-body">
+                    <p class="session-start-disclosure">
+                      Start sends your microphone and macOS system audio (all
+                      apps except TalkQTE) to Deepgram; recent lines to
+                      Anthropic.
+                    </p>
+                    <p class="session-start-disclosure">
+                      Start begins capture and processing immediately. Stop the
+                      live session in the notebook or the menu bar to end them.
+                      Pause cues stops cue requests; transcription continues.
+                    </p>
+                  </div>
+                </details>
               </div>
             </div>
             <div class="session-actions">
@@ -131,10 +161,6 @@
                     Start live session
                   </button>
                 </div>
-                <p class="session-start-disclosure">
-                  Starts immediately: sends your microphone and system audio to
-                  Deepgram and recent lines to Anthropic until you press Stop.
-                </p>
               </div>
             </div>
           </section>
@@ -177,8 +203,8 @@
                 <span class="companion-state-tag">Standby</span>
               </div>
               <p class="companion-ready-note">
-                During a session, Anthropic can offer a source-backed cue here
-                when helpful. Silence is normal.
+                During a session, Anthropic offers a cue here only when it
+                helps.
               </p>
             </aside>
             <div class="meeting-prep-group">

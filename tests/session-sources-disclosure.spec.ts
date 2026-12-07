@@ -19,9 +19,25 @@ test('Start names the system audio it sends, on Windows and on macOS', async ({
   ] as const) {
     await standIn(page, `/?live-from-keys&start-sources${query}`);
     const session = page.getByRole('region', { name: 'Session', exact: true });
-    await expect(session).toContainText(
-      `Start sends your microphone and ${os} system audio (all apps except TalkQTE) to Deepgram; recent lines to Anthropic.`,
-    );
+    // Under the heading, in a few words; the full sentence is in the details.
+    const details = session.locator('.session-ready-details');
+    await expect(
+      details
+        .locator('summary')
+        .getByText(
+          'Sends mic and system audio to Deepgram, recent lines to Anthropic',
+          {
+            exact: true,
+          },
+        ),
+    ).toBeVisible();
+    await details.locator('summary').click();
+    await expect(
+      details.getByText(
+        `Start sends your microphone and ${os} system audio (all apps except TalkQTE) to Deepgram; recent lines to Anthropic.`,
+        { exact: true },
+      ),
+    ).toBeVisible();
     await expect(session).not.toContainText('Start sends session audio');
   }
 });

@@ -815,6 +815,57 @@ svg {
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
+/* Before Start: one line under the heading names where audio and lines go
+   and whether audio is recorded; the summary opens the full wording. */
+.session-state .session-ready-details {
+  max-width: none;
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+}
+.session-ready-details > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+  color: var(--muted);
+  text-decoration: none;
+  line-height: 1.5;
+  list-style: none;
+}
+.session-ready-details > summary::-webkit-details-marker {
+  display: none;
+}
+.session-ready-recording {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.session-ready-recording-mark {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  background: var(--accent-ink);
+  border-radius: 1px;
+}
+.session-ready-more {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.session-ready-details > summary:hover .session-ready-more {
+  text-decoration-thickness: 2px;
+}
+.session-ready-details[open] .session-details-body {
+  max-width: 64ch;
+}
+.session-state .session-ready-details .session-start-disclosure,
+.session-state .session-ready-details .session-hint {
+  max-width: none;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
 .session-details-body {
   display: grid;
   gap: var(--space-8);

@@ -506,10 +506,9 @@ test('one-click Start live session discloses active sources and immediately enab
   });
   await page.goto('/?live&processor&keys=set');
   await expect(
-    page.getByText(
-      'Start sends session audio to Deepgram; recent lines to Anthropic.',
-      { exact: true },
-    ),
+    page.getByText('Sends audio to Deepgram, recent lines to Anthropic', {
+      exact: true,
+    }),
   ).toBeVisible();
   await page
     .getByRole('button', { name: 'Start live session', exact: true })

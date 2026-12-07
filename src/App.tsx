@@ -1180,6 +1180,37 @@ function startDisclosure(liveStatus: LiveStatus | null): string | null {
   return 'Start begins session capture.';
 }
 
+/** The heard sources in a few words, from the review's own wording: a
+ * microphone, system audio (every app on Windows or macOS), or another
+ * application's audio, alone or together. */
+function compactAudio(heard: string | undefined): string {
+  if (!heard) return 'audio';
+  const microphone = heard.startsWith('your microphone');
+  const rest = heard.replace(/^your microphone( and )?/, '');
+  const other = rest
+    ? /system audio/i.test(rest)
+      ? 'system audio'
+      : 'app audio'
+    : null;
+  if (microphone && other) return `mic and ${other}`;
+  if (microphone) return 'mic audio';
+  return other ?? 'audio';
+}
+
+/** One line before Start: where audio and lines go, in the fewest words.
+ * The full sentence from `startDisclosure` is one click away in the details. */
+function compactStartDisclosure(liveStatus: LiveStatus | null): string | null {
+  if (!liveStatus?.available) return null;
+  const stt = liveStatus.transcription;
+  const cueProvider = liveStatus.cueProvider;
+  const audio = compactAudio(liveStatus.audioSources);
+  if (stt && cueProvider)
+    return `Sends ${audio} to ${stt}, recent lines to ${cueProvider}`;
+  if (stt) return `Sends ${audio} to ${stt}`;
+  if (cueProvider) return `Sends recent lines to ${cueProvider}`;
+  return null;
+}
+
 function keyStorePhrase(kind: KeyStoreKind | undefined): string {
   if (kind === 'credentialManager') return 'Windows Credential Manager';
   if (kind === 'secretService') return 'the keyring';
@@ -2989,6 +3020,74 @@ function Notebook() {
   const resumeMeetingHelp =
     'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
+  // Before Start, the heading carries one line: where audio and lines go,
+  // and whether audio is recorded; the full wording opens under it.
+  const readyDisclosure =
+    !preparing &&
+    !finishing &&
+    !live &&
+    !simulated &&
+    !isEnded &&
+    !!liveStatus?.available;
+  const recordingNotice =
+    readyDisclosure && platform?.os === 'macos' && !!state?.recordAudio;
+  // What hearing means on this platform, before a session.
+  const platformHint =
+    platform?.os === 'windows' ? (
+      <p className="session-hint">
+        On Windows, live sessions hear your microphone and, as a second stream,
+        system audio: every app except TalkQTE, including the one your call is
+        in. Windows does not ask before an app hears this, so starting a session
+        is the only consent step. Windows 10 version 2004 or later; on an older
+        Windows, sessions hear your microphone only.
+      </p>
+    ) : notMacos(platform) ? (
+      <p className="session-hint">
+        On {platformName(platform)}, live sessions hear your microphone only:
+        with headphones, that is your side of a call. Hearing another
+        application is not available on {platformName(platform)} yet.
+      </p>
+    ) : null;
+  // What Start and Stop do with processing, in the details before Start and
+  // in the session details after one.
+  const processingDetails = liveStatus?.available ? (
+    <>
+      <p className="session-start-disclosure">
+        Start begins capture
+        {(liveStatus.transcription || liveStatus.cueProvider) &&
+          ' and processing'}{' '}
+        immediately. Stop the live session in the notebook or the menu bar to
+        end them.
+        {liveStatus.cueProvider &&
+          (liveStatus.transcription
+            ? ' Pause cues stops cue requests; transcription continues.'
+            : ' Pause cues stops cue requests.')}
+      </p>
+      {liveStatus.liveList && (
+        <p className="session-start-disclosure">
+          Live list on: about once a minute, recent lines and the list so far go
+          to {liveStatus.cueProvider} to keep the topics talked about. Pause
+          cues stops it too; turn it off beside the cue controls.
+        </p>
+      )}
+      {/* Only when notes are selected as prior context; otherwise there is
+        nothing more that could be sent. */}
+      {contextItems.length > 0 && (
+        <p className="session-start-disclosure">
+          Separately approved prior context can also be sent under its
+          processing review.
+        </p>
+      )}
+      {/* After a session the recording line reports that session's
+        recording, so this says what new sessions will do. */}
+      {isEnded && state?.recordAudio && platform?.os === 'macos' && (
+        <p className="session-start-disclosure">
+          Audio recording is enabled for new sessions on this Mac. Let the
+          others know.
+        </p>
+      )}
+    </>
+  ) : null;
   const openKeptMeeting = (id: string) => {
     setMeetingsTab('saved');
     setOpenMeetingRequest((prev) => ({
@@ -3688,26 +3787,44 @@ function Notebook() {
                       })()
                     )}
                     {state.live && state.status === 'ended' && recordingWarning}
-                    {platform?.os === 'windows' && isReady && (
-                      <p className="session-hint">
-                        On Windows, live sessions hear your microphone and, as a
-                        second stream, system audio: every app except TalkQTE,
-                        including the one your call is in. Windows does not ask
-                        before an app hears this, so starting a session is the
-                        only consent step. Windows 10 version 2004 or later; on
-                        an older Windows, sessions hear your microphone only.
-                      </p>
+                    {readyDisclosure && (
+                      <details className="session-details-disclosure session-ready-details">
+                        <summary>
+                          {compactStartDisclosure(liveStatus) && (
+                            <span className="session-ready-sources">
+                              {compactStartDisclosure(liveStatus)}
+                            </span>
+                          )}
+                          {recordingNotice && (
+                            <span className="session-ready-recording">
+                              <span
+                                className="session-ready-recording-mark"
+                                aria-hidden="true"
+                              />
+                              Recording on · let the others know
+                            </span>
+                          )}
+                          <span className="session-ready-more">
+                            {compactStartDisclosure(liveStatus)
+                              ? 'Details'
+                              : 'Processing details'}
+                          </span>
+                        </summary>
+                        <div className="session-details-body">
+                          <p className="session-start-disclosure">
+                            {startDisclosure(liveStatus)}
+                          </p>
+                          {platform?.os === 'macos' && !state.recordAudio && (
+                            <p className="session-start-disclosure">
+                              Audio recording off.
+                            </p>
+                          )}
+                          {platformHint}
+                          {processingDetails}
+                        </div>
+                      </details>
                     )}
-                    {notMacos(platform) &&
-                      platform?.os !== 'windows' &&
-                      isReady && (
-                        <p className="session-hint">
-                          On {platformName(platform)}, live sessions hear your
-                          microphone only: with headphones, that is your side of
-                          a call. Hearing another application is not available
-                          on {platformName(platform)} yet.
-                        </p>
-                      )}
+                    {!readyDisclosure && isReady && platformHint}
                     {state.live && state.meetingTitle && !preparing && (
                       <p className="session-hint">
                         Meeting: {state.meetingTitle}
@@ -4011,31 +4128,21 @@ function Notebook() {
                             )}
                           </p>
                         )}
-                      {!isEnded && startDisclosure(liveStatus) && (
-                        <p className="session-start-disclosure">
-                          {startDisclosure(liveStatus)}
-                        </p>
-                      )}
-                      {liveStatus?.available &&
+                      {isEnded &&
+                        liveStatus?.available &&
                         platform?.os === 'macos' &&
-                        (!isEnded || state.recording) && (
+                        state.recording && (
                           <p className="session-start-disclosure">
-                            {isEnded
-                              ? state.recording?.on
-                                ? 'Recording audio on this Mac.'
-                                : 'Recording stopped.'
-                              : state.recordAudio
-                                ? 'Audio recording on. Let the others know.'
-                                : 'Audio recording off.'}
+                            {state.recording.on
+                              ? 'Recording audio on this Mac.'
+                              : 'Recording stopped.'}
                           </p>
                         )}
-                      {(canResume || liveStatus?.available) && (
+                      {isEnded && (canResume || liveStatus?.available) && (
                         <details className="session-details-disclosure">
-                          <summary>
-                            {isEnded ? 'Session details' : 'Processing details'}
-                          </summary>
+                          <summary>Session details</summary>
                           <div className="session-details-body">
-                            {isEnded && canResume && (
+                            {canResume && (
                               <p
                                 id="resume-meeting-help"
                                 className="session-start-disclosure"
@@ -4043,51 +4150,7 @@ function Notebook() {
                                 {resumeMeetingHelp}
                               </p>
                             )}
-                            {liveStatus?.available && (
-                              <>
-                                <p className="session-start-disclosure">
-                                  Start begins capture
-                                  {(liveStatus.transcription ||
-                                    liveStatus.cueProvider) &&
-                                    ' and processing'}{' '}
-                                  immediately. Stop the live session in the
-                                  notebook or the menu bar to end them.
-                                  {liveStatus.cueProvider &&
-                                    (liveStatus.transcription
-                                      ? ' Pause cues stops cue requests; transcription continues.'
-                                      : ' Pause cues stops cue requests.')}
-                                </p>
-                                {liveStatus.liveList && (
-                                  <p className="session-start-disclosure">
-                                    Live list on: about once a minute, recent
-                                    lines and the list so far go to{' '}
-                                    {liveStatus.cueProvider} to keep the topics
-                                    talked about. Pause cues stops it too; turn
-                                    it off beside the cue controls.
-                                  </p>
-                                )}
-                                {/* Only when notes are selected as prior
-                                  context; otherwise there is nothing more
-                                  that could be sent. */}
-                                {contextItems.length > 0 && (
-                                  <p className="session-start-disclosure">
-                                    Separately approved prior context can also
-                                    be sent under its processing review.
-                                  </p>
-                                )}
-                                {/* Before a session the line above already
-                                  says this; after one it reports that
-                                  session's recording instead. */}
-                                {isEnded &&
-                                  state.recordAudio &&
-                                  platform?.os === 'macos' && (
-                                    <p className="session-start-disclosure">
-                                      Audio recording is enabled for new
-                                      sessions on this Mac. Let the others know.
-                                    </p>
-                                  )}
-                              </>
-                            )}
+                            {processingDetails}
                           </div>
                         </details>
                       )}
@@ -4858,7 +4921,7 @@ function Notebook() {
                       ? 'Cues have stopped.'
                       : liveStatus?.available
                         ? liveStatus.cueProvider
-                          ? `During a session, ${liveStatus.cueProvider} can offer a source-backed cue here when helpful. Silence is normal.`
+                          ? `During a session, ${liveStatus.cueProvider} offers a cue here only when it helps.`
                           : 'During a session, cues appear one at a time when available.'
                         : 'Live cues are unavailable. Check Settings for provider status and live-session setup requirements.'}
                   </p>
@@ -5234,7 +5297,7 @@ function Notebook() {
                       : 'In memory until you quit or start another session, unless you save or export it.'
                     : preparedCalendarEvent
                       ? `Notes, focus, and session type for this meeting stay on ${thisDevice(platform)} until its session is saved to Meetings, or for 30 days after it.`
-                      : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
+                      : 'Notes stay until you quit. Meetings save locally on Stop; change this in Settings.'}
               </p>
             </footer>
           </div>

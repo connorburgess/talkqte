@@ -38,10 +38,9 @@ test('macOS has no app picker and Start live session names audio destinations wi
     page.getByRole('button', { name: 'List applications' }),
   ).toHaveCount(0);
   await expect(
-    page.getByText(
-      'Start sends session audio to Deepgram; recent lines to Anthropic.',
-      { exact: true },
-    ),
+    page.getByText('Sends audio to Deepgram, recent lines to Anthropic', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Session' })).not.toContainText(
     /Audio & headphones tip|Nothing is captured until you start/,
@@ -58,10 +57,9 @@ test('Windows start names audio destinations with no app picker', async ({
   await notebook(page, '/?platform=windows&live&keys=set');
   await expect(page.getByRole('region', { name: 'Listen to' })).toHaveCount(0);
   await expect(
-    page.getByText(
-      'Start sends session audio to Deepgram; recent lines to Anthropic.',
-      { exact: true },
-    ),
+    page.getByText('Sends audio to Deepgram, recent lines to Anthropic', {
+      exact: true,
+    }),
   ).toBeVisible();
   await start(page).click();
   await expect.poll(() => liveStarts(page)).toEqual([{}]);
