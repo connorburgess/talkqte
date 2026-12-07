@@ -41,7 +41,7 @@ npm run desktop
 ```
 
 1. In **Settings → Your API keys**, choose your transcription and cue providers and add their keys.
-2. Read the disclosure beside **Start live session**, then start. Make sure everyone whose speech is captured knows and agrees; headphones help.
+2. Open **Details** under **Ready for a meeting** to check where audio and lines go, then press **Start live session**. Make sure everyone whose speech is captured knows and agrees; headphones help.
 3. End the meeting with **Stop live session** in the notebook. Afterwards, review the saved meeting, request notes, or export.
 
 `npm run dev` opens a browser-only preview with no capture or providers. Other platforms, previews and test commands: [running TalkQTE from source](docs/run-the-prototype.md) and the [platform guide](docs/platforms.md). Problems: [troubleshooting](docs/troubleshooting.md).

@@ -35,6 +35,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Ask about a meeting](live-questions.md)
 - [Investigating a session with no cues](cue-diagnostics.md)
 - [Session cue outcome diagnostics](cue-outcome-diagnostics.md)
+- [Saved session cue outcome counts](cue-outcome-history.md)
 
 ## Prior context and notes from other tools
 
@@ -47,6 +48,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 ## Calendars
 
 - [Local calendar agenda core](calendar-agenda.md)
+- [Calendar attendees for speaker sides](calendar-attendee-sides.md)
 - [Prepared meetings](prepared-meetings.md)
 - [Calendar pre-call prompts](calendar-prompts.md)
 - [Direct Google and Microsoft calendars](direct-calendars.md)
@@ -104,6 +106,8 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 ## Readiness and release
 
 - [Native companion validation](native-validation.md)
+- [Native acceptance build plan](native-acceptance-build-plan.md)
+- [Native acceptance host](native-acceptance-host.md)
 - [Product readiness plan](product-readiness.md)
 - [Pilot and wider-release acceptance criteria](pilot-acceptance.md)
 - [Comparison study protocol](comparison-study.md)
