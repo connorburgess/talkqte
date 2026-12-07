@@ -14,6 +14,7 @@ mod permission;
 mod projection;
 mod question_repeat;
 mod running_list;
+mod utterances;
 pub(super) use permission::context_fingerprint;
 use permission::Permission;
 pub use permission::{
@@ -704,7 +705,40 @@ impl Engine {
             ordered.sort_by_key(source_time);
             request = make_request(ordered)?;
         }
+        // The lab flags come last: they change only how the chosen lines
+        // are written, never which lines are chosen.
+        let mut request = request.with_owner_date_rule(permission.processor.owner_date_rule);
+        if permission.processor.utterances {
+            let groups = self.utterance_groups(&request);
+            request = request.with_utterances(groups)?;
+        }
         Ok(Some(request))
+    }
+
+    /// The whole utterances of a request's sources, in their order: each
+    /// source is matched to its line in the session transcript, and only
+    /// lines next to each other there may join.
+    fn utterance_groups(&self, request: &Request) -> Vec<usize> {
+        let lines: Vec<_> = request
+            .sources()
+            .iter()
+            .map(|source| {
+                let index = self
+                    .state
+                    .transcript
+                    .iter()
+                    .position(|line| matches_source(line, source));
+                let line = index.map(|i| &self.state.transcript[i]);
+                utterances::Line {
+                    index,
+                    at_ms: source_time(source).unwrap_or(0),
+                    speaker: line.map_or("", |line| line.speaker.as_str()),
+                    speaker_id: line.and_then(|line| line.speaker_id),
+                    text: &source.text,
+                }
+            })
+            .collect();
+        utterances::utterance_groups(&lines)
     }
 
     /// Adds the running list to an already valid request: up to eight older
@@ -1679,6 +1713,7 @@ mod tests {
     mod outcomes_tests;
     mod running_list_tests;
     mod usefulness_tests;
+    mod utterances_tests;
     use super::*;
     use crate::cue_evaluator::{Cancellation, Evaluator, Failure};
     use std::{

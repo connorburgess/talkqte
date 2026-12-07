@@ -347,25 +347,45 @@ fn the_app_builds_exactly_the_requests_the_lab_builds() {
     ))
     .unwrap();
     let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 5);
+    assert_eq!(cases.len(), 7);
     for case in cases {
         let model = model(case["model"].as_str().unwrap()).unwrap();
         let expected_input = case["input"].as_str().unwrap();
-        // Rebuild the engine's request for the same fictional lines.
+        // Rebuild the engine's request for the same fictional lines. A
+        // joined utterance names its lines' ids; the case gives each line's
+        // own text.
         let input: Value = serde_json::from_str(expected_input).unwrap();
-        let sources = input["events"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let mut groups = Vec::new();
+        let mut lines = Vec::new();
+        for event in input["events"].as_array().unwrap() {
+            match event["ids"].as_array() {
+                Some(ids) => {
+                    groups.push(ids.len());
+                    for id in ids {
+                        let id = id.as_str().unwrap();
+                        lines.push((id, case["lineTexts"][id].as_str().unwrap()));
+                    }
+                }
+                None => {
+                    groups.push(1);
+                    lines.push((
+                        event["id"].as_str().unwrap(),
+                        event["text"].as_str().unwrap(),
+                    ));
+                }
+            }
+        }
+        let sources = lines
+            .into_iter()
             .enumerate()
-            .map(|(i, event)| Source {
-                id: event["id"].as_str().unwrap().into(),
+            .map(|(i, (id, text))| Source {
+                id: id.into(),
                 revision: 1,
                 provenance: Provenance::Transcript {
                     at_ms: i as u64,
                     speaker: "Speaker".into(),
                 },
-                text: event["text"].as_str().unwrap().into(),
+                text: text.into(),
             })
             .collect();
         let cue = input["existingCue"].as_object().map(|cue| ExistingCue {
@@ -400,7 +420,13 @@ fn the_app_builds_exactly_the_requests_the_lab_builds() {
                 crate::cue_evaluator::SessionMode::Meeting
             })
             .unwrap()
-            .with_running_list(input["runningList"] == true);
+            .with_running_list(input["runningList"] == true)
+            .with_owner_date_rule(input["ownerDateRule"] == true);
+        let request = if input["utterances"] == true {
+            request.with_utterances(groups).unwrap()
+        } else {
+            request
+        };
         let built = request.prompt_input().unwrap();
         assert_eq!(built, expected_input);
         let on_screen = OnScreen::of(&request);

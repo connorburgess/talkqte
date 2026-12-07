@@ -66,6 +66,12 @@ pub struct ProcessorConfiguration {
     /// The quiet live list's once-a-minute requests to this same backend,
     /// bound to this reviewed configuration and named in its disclosure.
     pub(super) live_list: bool,
+    /// Lab flag: requests join fragmented lines into whole utterances. Off
+    /// unless set; it changes how the same lines are written, not which.
+    pub(super) utterances: bool,
+    /// Lab flag: requests ask for the stronger owner-or-date wording. Off
+    /// unless set.
+    pub(super) owner_date_rule: bool,
 }
 
 impl ProcessorConfiguration {
@@ -99,6 +105,8 @@ impl ProcessorConfiguration {
             bounded_history: false,
             running_list: false,
             live_list: false,
+            utterances: false,
+            owner_date_rule: false,
         })
     }
 
@@ -164,6 +172,24 @@ impl ProcessorConfiguration {
         }
         self.running_list = true;
         Ok(self)
+    }
+
+    /// Opt into whole utterances: each request joins consecutive lines one
+    /// speaker said close together, ending without closing punctuation,
+    /// into one event that lists every joined line's id. The same lines are
+    /// sent as before, so the disclosure is unchanged; the flag is still
+    /// part of the reviewed configuration, so a change waits for the next
+    /// session.
+    pub fn with_utterances(mut self) -> Self {
+        self.utterances = true;
+        self
+    }
+
+    /// Opt into the stronger owner-or-date wording of the cue prompt. The
+    /// same lines are sent as before, so the disclosure is unchanged.
+    pub fn with_owner_date_rule(mut self) -> Self {
+        self.owner_date_rule = true;
+        self
     }
 
     /// Opt into the live list: a separate request about once a minute, and

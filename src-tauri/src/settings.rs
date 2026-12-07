@@ -73,6 +73,15 @@ pub struct Settings {
     pub cue_running_list: bool,
     /// The quiet live list for own-key sessions; off unless turned on.
     pub live_list: bool,
+    /// Lab flag, off by default and with no control in the app: own-key cue
+    /// requests join fragmented lines into whole utterances
+    /// (`engine/evaluation/utterances.rs`). Set only in the settings file,
+    /// pending a blind comparison.
+    pub cue_utterances: bool,
+    /// Lab flag, off by default and with no control in the app: own-key cue
+    /// requests use the stronger owner-or-date wording. Set only in the
+    /// settings file, pending a blind comparison.
+    pub cue_owner_date_rule: bool,
     pub question_size: QuestionSize,
     pub companion_position: CompanionPosition,
     pub sensitivity: Sensitivity,
@@ -166,6 +175,8 @@ impl Default for Settings {
             notes_model_override: None,
             cue_running_list: true,
             live_list: false,
+            cue_utterances: false,
+            cue_owner_date_rule: false,
             question_size: QuestionSize::Standard,
             companion_position: CompanionPosition::BottomRight,
             sensitivity: Sensitivity::Balanced,
@@ -300,6 +311,8 @@ pub fn parse(bytes: &[u8]) -> Settings {
         notes_model_override,
         cue_running_list: field(&object, "cueRunningListOn", defaults.cue_running_list),
         live_list: field(&object, "liveListOn", defaults.live_list),
+        cue_utterances: field(&object, "cueUtterancesOn", defaults.cue_utterances),
+        cue_owner_date_rule: field(&object, "cueOwnerDateRuleOn", defaults.cue_owner_date_rule),
         question_size: field(&object, "questionSize", defaults.question_size),
         companion_position: field(&object, "companionPosition", defaults.companion_position),
         sensitivity: field(&object, "sensitivity", defaults.sensitivity),
@@ -348,6 +361,8 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "notesModelOverride": settings.notes_model_override,
         "cueRunningListOn": settings.cue_running_list,
         "liveListOn": settings.live_list,
+        "cueUtterancesOn": settings.cue_utterances,
+        "cueOwnerDateRuleOn": settings.cue_owner_date_rule,
         "questionSize": settings.question_size,
         "companionPosition": settings.companion_position,
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
@@ -666,6 +681,8 @@ mod tests {
             notes_model_override: Some("gpt-4.1".into()),
             cue_running_list: false,
             live_list: false,
+            cue_utterances: true,
+            cue_owner_date_rule: true,
             question_size: QuestionSize::Large,
             companion_position: CompanionPosition::TopLeft,
             sensitivity: Sensitivity::Focused,
@@ -771,8 +788,10 @@ mod tests {
                 "companionDragged",
                 "companionPosition",
                 "cueModelOverride",
+                "cueOwnerDateRuleOn",
                 "cueProvider",
                 "cueRunningListOn",
+                "cueUtterancesOn",
                 "floatingWindow",
                 "keepRunningInMenuBar",
                 "liveListOn",
@@ -1118,6 +1137,24 @@ mod tests {
         };
         assert!(parse(&render(&on)).live_list);
         assert!(!parse(br#"{"version": 1, "liveListOn": "yes"}"#).live_list);
+    }
+
+    #[test]
+    fn cue_lab_flags_default_off_and_parse_safely() {
+        let defaults = Settings::default();
+        assert!(!defaults.cue_utterances && !defaults.cue_owner_date_rule);
+        let old = parse(br#"{"version": 1}"#);
+        assert!(!old.cue_utterances && !old.cue_owner_date_rule);
+        let on = parse(br#"{"version": 1, "cueUtterancesOn": true, "cueOwnerDateRuleOn": true}"#);
+        assert!(on.cue_utterances && on.cue_owner_date_rule);
+        let only = parse(br#"{"version": 1, "cueUtterancesOn": true}"#);
+        assert!(only.cue_utterances && !only.cue_owner_date_rule);
+        assert!(!parse(br#"{"version": 1, "cueUtterancesOn": "yes"}"#).cue_utterances);
+        let saved = parse(&render(&Settings {
+            cue_owner_date_rule: true,
+            ..Settings::default()
+        }));
+        assert!(saved.cue_owner_date_rule && !saved.cue_utterances);
     }
 
     #[test]
