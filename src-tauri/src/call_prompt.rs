@@ -18,10 +18,13 @@
 //! runs, and the prompt (on by default) or auto-start (off by default) is
 //! enabled, TalkQTE either offers in the companion to start a session (1-click
 //! Start) or, if auto-start is opted in and a known meeting app or browser
-//! actively holds a call microphone (never on a camera-only preview/green-room
-//! screen) with keys configured, starts a live session immediately and shows
-//! `Listening · Stop` in the companion. Camera-preview detection only ever
-//! shows the floating offer card.
+//! itself holds an active call microphone, as the process list names it, with
+//! keys configured, starts a live session immediately and shows
+//! `Listening · Stop` in the companion. A known app that is only in front
+//! while another process holds the microphone (a virtual machine, a recorder),
+//! a holder that cannot be named (macOS 14.0–14.1, no bundle identifier) and a
+//! camera-only preview/green-room screen only ever show the floating offer
+//! card.
 //!
 //! While a live session is running on macOS, TalkQTE tracks when a known call
 //! application or browser was active (mic or camera). When both camera and
@@ -294,10 +297,14 @@ fn other_mic_active(signals: &Signals) -> bool {
             .any(|app| !is_self_bundle(&app.bundle_id))
 }
 
-fn resolve_candidate(signals: &Signals) -> Option<(Frontmost, Kind)> {
-    // 1. When the microphone is in use, prefer a known meeting app or browser
-    // actively holding audio input (even if it is running in the background).
-    if other_mic_active(signals) {
+/// The known meeting app or browser that itself holds an active microphone
+/// input now (even in the background), preferring a meeting app, then the
+/// one in front. `None` when no process list names one: on macOS 14.0–14.1,
+/// when only an unknown process (a virtual machine, a recorder) or a process
+/// without a bundle identifier holds the microphone, or for a camera-only
+/// preview.
+fn mic_holder(signals: &Signals) -> Option<(Frontmost, Kind)> {
+    {
         let frontmost_id = signals
             .frontmost
             .as_ref()
@@ -331,8 +338,16 @@ fn resolve_candidate(signals: &Signals) -> Option<(Frontmost, Kind)> {
                 best = Some((candidate, app_kind, is_front));
             }
         }
-        if let Some((app, app_kind, _)) = best {
-            return Some((app, app_kind));
+        best.map(|(app, app_kind, _)| (app, app_kind))
+    }
+}
+
+fn resolve_candidate(signals: &Signals) -> Option<(Frontmost, Kind)> {
+    // 1. When the microphone is in use, prefer a known meeting app or browser
+    // actively holding audio input (even if it is running in the background).
+    if other_mic_active(signals) {
+        if let Some(holder) = mic_holder(signals) {
+            return Some(holder);
         }
     }
 
@@ -972,12 +987,29 @@ impl Watcher {
             .is_some_and(|bundle| self.not_for_ids.contains(bundle))
             || self.quiet.iter().any(|(quiet, _)| *quiet == bundle);
 
-        // Auto-start requires an active call microphone (never camera-preview
-        // only when no active call mic is running yet).
-        if !self.spent && self.settings.auto_start && can_auto_start && !suppressed {
+        // Auto-start requires a known meeting app or browser that itself
+        // holds an active call microphone. One that is merely in front while
+        // another process holds the microphone (a virtual machine, a
+        // recorder, dictation), a holder that cannot be named, or a
+        // camera-only preview never starts listening by itself: those get the
+        // one-click offer below instead.
+        let holder = mic_holder(signals);
+        let holder_suppressed = holder.as_ref().is_some_and(|(app, _)| {
+            self.not_for_ids.contains(&app.bundle_id)
+                || self
+                    .quiet
+                    .iter()
+                    .any(|(quiet, _)| quiet.as_deref() == Some(app.bundle_id.as_str()))
+        });
+        if !self.spent
+            && self.settings.auto_start
+            && can_auto_start
+            && !suppressed
+            && !holder_suppressed
+        {
             if let Some(mic_since) = mic_since {
                 if now.saturating_duration_since(mic_since) >= PREVIEW_SETTLE {
-                    if let Some((app, app_kind)) = candidate.as_ref() {
+                    if let Some((app, app_kind)) = holder.as_ref() {
                         self.spent = true;
                         self.offer_spent = true;
                         return Observation {
@@ -1499,6 +1531,17 @@ mod tests {
         Signals {
             microphone_in_use: true,
             frontmost,
+            ..Signals::default()
+        }
+    }
+
+    /// `app` itself holds the microphone, as the process list names it, and
+    /// is in front.
+    fn holding(app: Option<Frontmost>) -> Signals {
+        Signals {
+            microphone_in_use: true,
+            active_mic_apps: app.iter().cloned().collect(),
+            frontmost: app,
             ..Signals::default()
         }
     }
@@ -2048,10 +2091,10 @@ mod tests {
         let start = Instant::now();
         let none = Signals::default();
         assert!(watcher
-            .observe_with(&in_use(zoom()), false, true, start)
+            .observe_with(&holding(zoom()), false, true, start)
             .auto_start
             .is_none());
-        let obs = watcher.observe_with(&in_use(zoom()), false, true, start + PREVIEW_SETTLE);
+        let obs = watcher.observe_with(&holding(zoom()), false, true, start + PREVIEW_SETTLE);
         assert!(obs.auto_start.is_some());
         assert!(!obs.prompt_changed);
         assert_eq!(watcher.prompt(), None);
@@ -2059,7 +2102,7 @@ mod tests {
         // Same mic spell does not trigger auto-start again.
         assert!(watcher
             .observe_with(
-                &in_use(zoom()),
+                &holding(zoom()),
                 false,
                 true,
                 start + PREVIEW_SETTLE + Duration::from_secs(5)
@@ -2080,11 +2123,105 @@ mod tests {
             name: "Google Chrome".into(),
         });
         let next = start + SETTLE + Duration::from_secs(12) + QUIET_FOR;
-        watcher.observe_with(&in_use(chrome.clone()), false, true, next);
+        watcher.observe_with(&holding(chrome.clone()), false, true, next);
         assert!(watcher
-            .observe_with(&in_use(chrome), false, true, next + PREVIEW_SETTLE)
+            .observe_with(&holding(chrome), false, true, next + PREVIEW_SETTLE)
             .auto_start
             .is_some());
+    }
+
+    #[test]
+    fn auto_start_never_fires_for_a_browser_in_front_while_another_process_holds_the_microphone() {
+        // 7 December: a virtual machine took the Mac microphone while Chrome
+        // was in front; auto-start began a session nobody asked for. Only
+        // the offer may appear.
+        let chrome = Frontmost {
+            bundle_id: "com.google.Chrome".into(),
+            name: "Google Chrome".into(),
+        };
+        let vm = Signals {
+            microphone_in_use: true,
+            active_mic_apps: vec![Frontmost {
+                bundle_id: "com.parallels.vm".into(),
+                name: "prl_vm_app".into(),
+            }],
+            frontmost: Some(chrome.clone()),
+            ..Signals::default()
+        };
+        let mut watcher = Watcher::default();
+        watcher.restore(true, true, &[]);
+        let start = Instant::now();
+        let mut offered = None;
+        for tenth in 0..600 {
+            let obs =
+                watcher.observe_with(&vm, false, true, start + Duration::from_millis(tenth * 100));
+            assert!(obs.auto_start.is_none(), "auto-started at {tenth}");
+            offered = offered.or_else(|| watcher.prompt().cloned());
+        }
+        // The one-click offer names the browser in front, as before.
+        let prompt = offered.expect("offered instead");
+        assert_eq!(prompt.application.as_deref(), Some("Google Chrome"));
+
+        // A holder without a bundle identifier is not named at all.
+        let mut watcher = Watcher::default();
+        watcher.restore(false, true, &[]);
+        let unnamed = in_use(Some(chrome));
+        for tenth in 0..600 {
+            let obs = watcher.observe_with(
+                &unnamed,
+                false,
+                true,
+                start + Duration::from_millis(tenth * 100),
+            );
+            assert!(obs.auto_start.is_none(), "auto-started at {tenth}");
+        }
+    }
+
+    #[test]
+    fn auto_start_fires_when_the_known_app_itself_holds_the_microphone_even_behind_another_app() {
+        let chrome = Frontmost {
+            bundle_id: "com.google.Chrome".into(),
+            name: "Google Chrome".into(),
+        };
+        let meet = Signals {
+            microphone_in_use: true,
+            active_mic_apps: vec![
+                Frontmost {
+                    bundle_id: "com.parallels.vm".into(),
+                    name: "prl_vm_app".into(),
+                },
+                Frontmost {
+                    bundle_id: "com.google.Chrome.helper".into(),
+                    name: "Google Chrome Helper".into(),
+                },
+            ],
+            frontmost: Some(Frontmost {
+                bundle_id: "com.apple.finder".into(),
+                name: "Finder".into(),
+            }),
+            ..Signals::default()
+        };
+        let mut watcher = Watcher::default();
+        watcher.restore(false, true, &[]);
+        let start = Instant::now();
+        assert!(watcher
+            .observe_with(&meet, false, true, start)
+            .auto_start
+            .is_none());
+        let started = watcher
+            .observe_with(&meet, false, true, start + PREVIEW_SETTLE)
+            .auto_start
+            .expect("auto-started for the browser holding the microphone");
+        assert_eq!(started.bundle_id, chrome.bundle_id);
+
+        // A holder on the Don't ask list is never auto-started.
+        let mut watcher = Watcher::default();
+        watcher.restore(false, true, &["com.google.Chrome".into()]);
+        watcher.observe_with(&meet, false, true, start);
+        assert!(watcher
+            .observe_with(&meet, false, true, start + PREVIEW_SETTLE)
+            .auto_start
+            .is_none());
     }
 
     #[test]
