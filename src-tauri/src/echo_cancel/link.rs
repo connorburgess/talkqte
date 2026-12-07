@@ -455,15 +455,19 @@ static CURRENT: Mutex<Option<(u64, Arc<Reference>)>> = Mutex::new(None);
 /// conversion and live runner, so nothing else differs per platform.
 pub const CALL_FEED: bool = cfg!(any(target_os = "macos", windows));
 
-/// Whether cancellation runs: on unless `TALKQTE_ECHO_CANCEL=off`, for
-/// comparing with and without it.
+/// Whether cancellation runs: off unless `TALKQTE_ECHO_CANCEL=on`
+/// (`TALKQTE_ECHO_CANCEL=off` also leaves it off). Off by default since
+/// 7 December 2026: replayed through Deepgram on six saved meetings, the
+/// about 10 dB it removes left garbled residue, and copies the text echo
+/// guard does not flag rose from 42 to 137. It stays off until residual
+/// suppression lands; the microphone then passes straight through.
 pub fn enabled() -> bool {
     switched_on(std::env::var("TALKQTE_ECHO_CANCEL").ok().as_deref())
 }
 
 /// `enabled` for a given value of `TALKQTE_ECHO_CANCEL`.
 pub(super) fn switched_on(value: Option<&str>) -> bool {
-    value != Some("off")
+    value == Some("on")
 }
 
 /// The reference the microphone feed of `session` cancels against: none
