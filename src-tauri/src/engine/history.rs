@@ -367,7 +367,10 @@ impl Engine {
             .and_then(|sources| sources.application.clone())
             .filter(|name| name != super::sources::SYSTEM_AUDIO);
         let both = declared.is_some_and(|sources| sources.both_sources());
-        let sources = match (both, application.is_some()) {
+        // System audio heard without the microphone is the application's
+        // part alone, even though the saved meeting names no application.
+        let heard_application = declared.is_some_and(|sources| sources.application.is_some());
+        let sources = match (both, heard_application) {
             (true, _) => Sources::Both,
             (false, true) => Sources::Application,
             (false, false) => Sources::Microphone,
