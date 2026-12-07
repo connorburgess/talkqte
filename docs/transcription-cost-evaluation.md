@@ -49,7 +49,9 @@ rate is $0.0077/min: do not budget indefinitely against a promotion. The FAQ
 answers its combined silence/rounding question with “No” but explains processed
 audio duration, without quantifying silence detection. Conservatively count all
 transmitted PCM in these estimates; verify silent-audio accounting before
-claiming an invoice saving.
+claiming an invoice saving. (Verified 7 December 2026: Deepgram's request log
+billed only the audio the app's gate sent, not the KeepAlive time; see
+[live session cost](operating-estimates.md#live-session-cost-7-december-2026).)
 
 The [ElevenLabs 17 November changelog](https://elevenlabs.io/docs/changelog/2026/11/17)
 sets realtime at $0.22/audio hour for every Scribe model on self-serve and
