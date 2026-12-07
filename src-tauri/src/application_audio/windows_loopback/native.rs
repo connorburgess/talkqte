@@ -19,7 +19,7 @@ use crate::{
     system_audio_tap::{TapError, TapStream},
 };
 use std::{
-    sync::mpsc,
+    sync::{mpsc, OnceLock},
     time::{Duration, Instant},
 };
 use windows::{
@@ -43,8 +43,8 @@ use windows::{
         },
         System::{
             Com::{
-                CoCreateInstance, CoInitializeEx, CoUninitialize, StructuredStorage::PROPVARIANT,
-                BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
+                CoCreateInstance, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize,
+                StructuredStorage::PROPVARIANT, BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
             },
             Threading::CreateEventW,
             Variant::VT_BLOB,
@@ -88,13 +88,36 @@ pub(crate) struct Selection {
     created: u64,
 }
 
-/// COM for this thread, released when dropped.
+/// Keeps the process's multithreaded apartment (MTA) alive from the first
+/// use of process loopback until the process exits; false if Windows
+/// refused, in which case nothing is opened.
+///
+/// A loopback thread is often the process's only MTA thread: cpal, the
+/// webview and the main thread use single-threaded apartments. Without this,
+/// the `CoUninitialize` that ends a loopback thread tore the MTA down while
+/// Windows' own audio work (activation runs on its thread pool, in the MTA)
+/// still used it: TalkQTE died as a live session ended, about 4 s after
+/// Start when the microphone delivered nothing (fast fail 0x23, an exception
+/// inside the heap). The usage is never released, so the MTA cannot end
+/// under that work at any later stop either.
+fn keep_mta() -> bool {
+    static KEPT: OnceLock<bool> = OnceLock::new();
+    // SAFETY: no arguments; the returned cookie is deliberately never
+    // passed to CoDecrementMTAUsage.
+    *KEPT.get_or_init(|| unsafe { CoIncrementMTAUsage() }.is_ok())
+}
+
+/// COM for this thread, released when dropped. The process MTA outlives it
+/// (see `keep_mta`).
 struct Com {
     owned: bool,
 }
 
 impl Com {
     fn new() -> Option<Self> {
+        if !keep_mta() {
+            return None;
+        }
         // SAFETY: plain initialisation of this thread's COM apartment.
         let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if result.is_ok() {
