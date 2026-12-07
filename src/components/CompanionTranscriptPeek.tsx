@@ -302,7 +302,7 @@ export function CompanionTranscriptPeek({
           <p className="companion-transcript-empty">
             {transcriptionStopped
               ? 'Transcription stopped. Nothing more will appear here.'
-              : 'Nothing transcribed yet. Lines appear here as people speak.'}
+              : 'Nothing transcribed yet.'}
           </p>
         ) : (
           turns.map((turn) => (

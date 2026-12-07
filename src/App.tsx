@@ -4922,9 +4922,9 @@ function Notebook() {
                               : live && state.transcription?.stopped
                                 ? 'Check the alert above to restore live cues.'
                                 : state.cuesPaused
-                                  ? 'Resume cues when you want suggestions again. Speech during the pause won’t trigger cues.'
+                                  ? 'Speech during the pause won’t trigger cues.'
                                   : live || simulated
-                                    ? 'Cues pass quietly. Keep listening without needing to respond.'
+                                    ? 'Nothing to answer.'
                                     : 'Start a new session for cues.'}
                         </p>
                       </div>
@@ -5887,10 +5887,7 @@ function Notebook() {
             <X size={20} />
           </button>
         </div>
-        <p>
-          This is the exact text that will be saved as Markdown. Review it
-          before choosing a destination.
-        </p>
+        <p>The exact text that will be saved as Markdown.</p>
         <KeepMeetingChoice snapshot={state} onPreview={setPreview} />
         <pre>{preview}</pre>
         {error && (

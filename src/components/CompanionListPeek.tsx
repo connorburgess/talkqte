@@ -125,7 +125,7 @@ export function CompanionListPeek({
             peek.phase === 'paused' ||
             peek.phase === 'off'
               ? status
-              : `Nothing on the list yet. ${listKeeps(peek.sections)} appear here as the meeting goes.`}
+              : 'Nothing on the list yet.'}
           </p>
         ) : (
           groups.map((group) => (
