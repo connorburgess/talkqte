@@ -2876,6 +2876,155 @@ fn a_kept_microphone_backend_round_trips_and_an_unknown_one_reads_as_absent() {
     assert_eq!(read.microphone, None);
 }
 
+#[test]
+fn a_kept_microphone_backend_stays_out_of_the_markdown_export() {
+    use crate::microphone::{FallbackStage, MicrophoneBackend};
+
+    let folder = Folder::new("mic-backend-markdown");
+    let store = folder.store();
+
+    let backends = [
+        MicrophoneBackend::VoiceProcessingIo,
+        MicrophoneBackend::Cpal {
+            fallback_stage: None,
+        },
+        MicrophoneBackend::Cpal {
+            fallback_stage: Some(FallbackStage::Initialize),
+        },
+        MicrophoneBackend::Cpal {
+            fallback_stage: Some(FallbackStage::VoiceProcessingProperty),
+        },
+    ];
+    let forbidden = [
+        "voiceprocessingio",
+        "cpal",
+        "fallbackstage",
+        "voiceprocessingproperty",
+        "initialize",
+        "micbackend",
+        "\"backend\"",
+    ];
+
+    // Kept meeting with transcript and cues, and kept meeting with notes only (no transcript/cues).
+    let mut with_transcript_and_cues = content(10_000, "We will ship the fictional crate Friday.");
+    with_transcript_and_cues.notes = "Check the fictional crate count.".into();
+    with_transcript_and_cues.cues = vec![Cue {
+        at_ms: 4_000,
+        kind: "Timing".into(),
+        question: "Which Friday does the fictional crate ship?".into(),
+        evidence: "We will ship the fictional crate Friday.".into(),
+    }];
+
+    let mut notes_only = content(10_000, "Unused line.");
+    notes_only.transcript.clear();
+    notes_only.cues.clear();
+    notes_only.notes = "Fictional notes without transcript or cues.".into();
+
+    for (label, base) in [
+        ("with-transcript-and-cues", with_transcript_and_cues),
+        ("notes-only", notes_only),
+    ] {
+        let baseline = store
+            .keep("Fictional orchard review", base.clone())
+            .unwrap();
+        let baseline_md = store.open_meeting(&baseline.id).unwrap().markdown();
+
+        for backend in backends {
+            let mut with_backend = base.clone();
+            with_backend.microphone = Some(backend);
+            let kept = store
+                .keep("Fictional orchard review", with_backend)
+                .unwrap();
+            let raw = fs::read_to_string(folder.root().join(&kept.id).join(MEETING)).unwrap();
+            assert!(
+                raw.contains("\"microphone\""),
+                "{label}: kept meeting json should retain microphone backend"
+            );
+
+            let markdown = store.open_meeting(&kept.id).unwrap().markdown();
+            assert_eq!(
+                markdown, baseline_md,
+                "{label}: microphone backend {backend:?} must not alter Markdown export"
+            );
+            let lower = markdown.to_lowercase();
+            for token in forbidden {
+                assert!(
+                    !lower.contains(token),
+                    "{label}: Markdown export leaked {token}: {markdown}"
+                );
+            }
+        }
+    }
+
+    // Session Markdown export (Engine::markdown) with and without transcript/cues.
+    for keep_meeting in [false, true] {
+        let mut baseline_engine = crate::engine::Engine::live();
+        baseline_engine
+            .update_notes("Fictional orchard notes.".into())
+            .unwrap();
+        baseline_engine.start().unwrap();
+        baseline_engine.advance(2_000);
+        let base_session = baseline_engine.session();
+        baseline_engine
+            .ingest_from(
+                base_session,
+                crate::engine::LineOrigin::Microphone,
+                crate::engine::Segment {
+                    end_ms: None,
+                    id: "fictional-1".into(),
+                    at_ms: 1_000,
+                    speaker: "You".into(),
+                    speaker_id: None,
+                    text: "Let's ship the fictional crate on Friday.".into(),
+                },
+            )
+            .unwrap();
+        baseline_engine.end();
+        baseline_engine.set_keep_meeting(keep_meeting);
+        let baseline_md = baseline_engine.markdown();
+
+        for backend in backends {
+            let mut engine = crate::engine::Engine::live();
+            engine
+                .update_notes("Fictional orchard notes.".into())
+                .unwrap();
+            engine.start().unwrap();
+            let session = engine.session();
+            engine.microphone_opened(session, Some(backend));
+            engine.advance(2_000);
+            engine
+                .ingest_from(
+                    session,
+                    crate::engine::LineOrigin::Microphone,
+                    crate::engine::Segment {
+                        end_ms: None,
+                        id: "fictional-1".into(),
+                        at_ms: 1_000,
+                        speaker: "You".into(),
+                        speaker_id: None,
+                        text: "Let's ship the fictional crate on Friday.".into(),
+                    },
+                )
+                .unwrap();
+            engine.end();
+            engine.set_keep_meeting(keep_meeting);
+
+            let markdown = engine.markdown();
+            assert_eq!(
+                markdown, baseline_md,
+                "keep_meeting={keep_meeting}: microphone backend {backend:?} must not alter session Markdown export"
+            );
+            let lower = markdown.to_lowercase();
+            for token in forbidden {
+                assert!(
+                    !lower.contains(token),
+                    "keep_meeting={keep_meeting}: session Markdown export leaked {token}: {markdown}"
+                );
+            }
+        }
+    }
+}
+
 /// A kept meeting with every field added since the last privacy evidence:
 /// the live list, speaker names and merges, and cue request counts.
 fn meeting_with_newest_fields() -> Content {
