@@ -1390,6 +1390,18 @@ mockIPC(
               available: true,
               reason: null,
               transcription: provider,
+              // As the native side words it: what Start hears, named as the
+              // processing review names it. Only when a test asks, so the
+              // older wording checks stand.
+              ...(new URLSearchParams(location.search).has('start-sources')
+                ? {
+                    audioSources:
+                      new URLSearchParams(location.search).get('platform') ===
+                      'windows'
+                        ? 'your microphone and Windows system audio (all apps except TalkQTE)'
+                        : 'your microphone and macOS system audio (all apps except TalkQTE)',
+                  }
+                : {}),
               cueProvider: 'Anthropic',
               ...(providerKeysFixture.currentPreferences().liveList
                 ? { liveList: true }
@@ -2008,6 +2020,8 @@ declare global {
       say: typeof say;
       /** Lab recordings replay a whole session state at its own times. */
       publish: typeof publish;
+      /** Changes the processing snapshot as the native side would. */
+      setProcessing: typeof sendProcessing;
       setCue: (cue: Snapshot['cue']) => Promise<void>;
       setPreparedNotes: (
         preparedNotes: Snapshot['preparedNotes'],
@@ -2195,6 +2209,7 @@ window.liveTest = {
   rejectNextPause: () => {
     rejectCuePause = true;
   },
+  setProcessing: sendProcessing,
   transcriptHeight: () => companionTranscriptHeight,
   transcriptHeightCalls: () => [...transcriptHeightCalls],
 };

@@ -1621,23 +1621,20 @@ fn review_sentence_for(source: &Source, sources: &SessionSources) -> Option<Stri
     review_sentence_with(source, language_of(source), sources)
 }
 
-/// What the session's audio is, in the review's words.
+/// What the session's audio is, in the review's words. The sources are
+/// named by `SessionSources::application_described`, which Start, Approved
+/// sources and the status line also use.
 fn audio_of(sources: &SessionSources) -> String {
-    match (sources.microphone, sources.application.as_deref()) {
+    let application = sources.application_described();
+    let system = sources.application.as_deref() == Some(crate::engine::SYSTEM_AUDIO);
+    match (sources.microphone, application) {
         (true, None) => "the live audio from your microphone".into(),
-        (false, Some(crate::engine::SYSTEM_AUDIO)) => format!(
-            "the live audio of {} system audio (all apps except TalkQTE), not your microphone,",
-            if cfg!(windows) { "Windows" } else { "macOS" }
-        ),
-        (false, Some(app)) => format!(
-            "the live audio of {app} (audio from all of its windows may be included), not your microphone,"
-        ),
-        (true, Some(crate::engine::SYSTEM_AUDIO)) => format!(
-            "the live audio from your microphone and, as a second stream, {} system audio (all apps except TalkQTE),",
-            if cfg!(windows) { "Windows" } else { "macOS" }
-        ),
-        (true, Some(app)) => format!(
-            "the live audio from your microphone and, as a second stream, from {app} (audio from all of its windows may be included),"
+        (false, Some(application)) => {
+            format!("the live audio of {application}, not your microphone,")
+        }
+        (true, Some(application)) => format!(
+            "the live audio from your microphone and, as a second stream, {}{application},",
+            if system { "" } else { "from " }
         ),
         (false, None) => "no audio".into(),
     }
@@ -2181,6 +2178,26 @@ mod tests {
         assert_eq!(lines[1].at_ms, 800);
         assert_eq!(lines[2].id, "c7-1-3");
         assert_eq!(lines[2].at_ms, 3_200);
+    }
+
+    #[test]
+    fn start_and_approved_sources_name_what_the_review_names() {
+        let os = if cfg!(windows) { "Windows" } else { "macOS" };
+        let system = format!("{os} system audio (all apps except TalkQTE)");
+        let mut call = SessionSources::system_audio();
+        assert_eq!(call.heard(), format!("your microphone and {system}"));
+        let review = review_sentence_for_own_key(Language::English, &call);
+        assert!(review.contains(&format!("as a second stream, {system},")));
+        call.microphone = false;
+        assert_eq!(call.heard(), system);
+        let review = review_sentence_for_own_key(Language::English, &call);
+        assert!(review.contains(&format!("the live audio of {system}, not your microphone,")));
+        assert_eq!(SessionSources::microphone().heard(), "your microphone");
+        let app = SessionSources::both(("Zoom", "sel-1"));
+        let named = "Zoom (audio from all of its windows may be included)";
+        assert_eq!(app.heard(), format!("your microphone and {named}"));
+        let review = review_sentence_for_own_key(Language::English, &app);
+        assert!(review.contains(&format!("as a second stream, from {named},")));
     }
 
     #[test]

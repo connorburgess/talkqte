@@ -185,6 +185,10 @@ pub struct ProcessingSnapshot {
     /// Current Engine memory only; not retained in a kept meeting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision_diagnostics: Option<DecisionDiagnostics>,
+    /// What the session's transcription stream hears, in the processing
+    /// review's words, when a cloud transcription service is selected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_sources: Option<String>,
     /// Conversation lines are being sent to the processor right now.
     pub sending: bool,
     pub approval_by_setting: bool,
@@ -541,7 +545,14 @@ impl Engine {
         };
         let sending =
             phase == Phase::Active && self.evaluation_status() == Some(EvaluationStatus::Pending);
+        let audio_sources = self
+            .evaluation
+            .as_ref()
+            .and_then(|s| s.permission.processor.audio_destination.as_ref())
+            .and_then(|_| self.sources())
+            .map(crate::engine::SessionSources::heard);
         ProcessingSnapshot {
+            audio_sources,
             sending,
             approval_by_setting: self
                 .evaluation

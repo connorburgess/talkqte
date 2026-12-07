@@ -61,12 +61,14 @@ export function EndSessionControl({
         : `nothing is saved, because meeting history is not available on ${thisDevice(platform)}`;
   return (
     <div className="end-session">
+      {/* A plain button, never aria-expanded: Windows UI Automation then
+          gives it Invoke, not ExpandCollapse alone, so assistive and
+          automated tools can press it. Focus moves into the question it
+          opens, which names itself. */}
       <button
         ref={attachStop}
         type="button"
         className="secondary-button"
-        aria-expanded={confirming}
-        aria-controls={confirming ? 'end-session-confirm' : undefined}
         disabled={disabled}
         onClick={() => setConfirming(true)}
       >

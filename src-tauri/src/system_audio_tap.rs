@@ -32,6 +32,27 @@ use crate::application_audio::windows_loopback::native::open_call_audio as open_
 #[cfg(target_os = "macos")]
 use native::open as open_native;
 
+/// Whether this system offers call audio, so Start can say what it will
+/// hear: Windows 10 version 2004 or later (an unreadable build counts, as
+/// the start then tries it), or a macOS with the Core Audio process tap
+/// (14.2 or later). A start still tries and falls back to the microphone.
+pub(crate) fn available() -> bool {
+    #[cfg(windows)]
+    {
+        crate::application_audio::windows_loopback::supported(
+            crate::application_audio::windows_loopback::native::build(),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    {
+        native::available()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        false
+    }
+}
+
 /// Chunk size (ms) matching the microphone cloud transcription stream.
 pub(crate) const CLOUD_CHUNK_MS: u64 = 100;
 /// If no Core Audio buffer arrives for longer than this, re-align chunk times
@@ -712,6 +733,16 @@ mod native {
             return Err(TapError::UnsupportedFormat);
         }
         Ok(asbd)
+    }
+
+    /// The process tap's functions and description class are present.
+    pub(crate) fn available() -> bool {
+        // SAFETY: looks up symbols by constant names; nothing is called.
+        let functions = unsafe {
+            dlsym_fn(c"AudioHardwareCreateProcessTap").is_some()
+                && dlsym_fn(c"AudioHardwareDestroyProcessTap").is_some()
+        };
+        functions && AnyClass::get(c"CATapDescription").is_some()
     }
 
     pub(crate) fn open(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStream>), TapError> {

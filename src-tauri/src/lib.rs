@@ -1417,6 +1417,10 @@ struct LiveStatus {
     /// selected; absent otherwise, and then nothing is transcribed.
     #[serde(skip_serializing_if = "Option::is_none")]
     transcription: Option<&'static str>,
+    /// What Start hears and sends to `transcription`, in the processing
+    /// review's words; absent when nothing is transcribed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_sources: Option<String>,
     /// The cue provider configured for live sessions, when one is available.
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_provider: Option<&'static str>,
@@ -1686,24 +1690,47 @@ fn cue_provider_name(status: &impl Fn() -> provider_keys::KeysStatus) -> Option<
     Some(llm_provider::cue_provider().name())
 }
 
+/// Whether a live session started without a joined application hears the
+/// system audio beside the microphone.
+fn start_hears_system_audio() -> bool {
+    cfg!(any(target_os = "macos", windows)) && !crate::settings::lab_run()
+}
+
+/// The sources Start names before a session: the system audio only where
+/// this system offers it, so a Windows older than version 2004, or a macOS
+/// without the process tap, is told the microphone alone.
+fn start_sources(call_audio_available: bool) -> engine::SessionSources {
+    if start_hears_system_audio() && call_audio_available {
+        engine::SessionSources::system_audio()
+    } else {
+        engine::SessionSources::microphone()
+    }
+}
+
 #[tauri::command]
 fn live_status() -> LiveStatus {
     live_status_with_keys(provider_keys::global())
 }
 
 fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
+    live_status_with(keys, system_audio_tap::available())
+}
+
+fn live_status_with(keys: &provider_keys::Keys, call_audio_available: bool) -> LiveStatus {
     let snapshot = std::cell::OnceCell::new();
     let status = || *snapshot.get_or_init(|| keys.status());
     let reason = live_availability_with_status(&status)
         .err()
         .map(|err| err.message_for(llm_provider::cue_provider()));
     let cue_provider = cue_provider_name(&status);
+    let transcription = (transcription::cloud::dev_selected()
+        || transcription::cloud::selected_with_status(&status()))
+    .then_some(transcription::cloud::active_provider_name());
     LiveStatus {
         available: reason.is_none(),
         reason,
-        transcription: (transcription::cloud::dev_selected()
-            || transcription::cloud::selected_with_status(&status()))
-        .then_some(transcription::cloud::active_provider_name()),
+        audio_sources: transcription.map(|_| start_sources(call_audio_available).heard()),
+        transcription,
         cue_provider,
         // Development connections report as "Claude" and never keep a list.
         live_list: cue_provider.is_some_and(|name| name != "Claude")
@@ -2760,9 +2787,7 @@ async fn start_live_session_with(
                     continue;
                 }
                 let has_joining = joining.is_some() || runtime.dev_join_application.is_some();
-                let use_system_audio = cfg!(any(target_os = "macos", windows))
-                    && !has_joining
-                    && !crate::settings::lab_run();
+                let use_system_audio = start_hears_system_audio() && !has_joining;
                 let sources = if use_system_audio {
                     engine::SessionSources::system_audio()
                 } else {
@@ -4536,15 +4561,37 @@ mod live_readiness_diagnostics_tests {
             }),
             Box::new(NoProbe),
         );
-        assert!(live_status_with_keys(&keys).available);
-        assert_eq!(scans.load(Ordering::SeqCst), 5);
+        let ready = live_status_with(&keys, true);
+        assert!(ready.available);
+        // Start names what it hears beside where it sends it, in the review's
+        // words: the system audio too where the platform captures it.
+        assert_eq!(
+            ready.audio_sources.as_deref(),
+            ready.transcription.map(|_| if cfg!(windows) {
+                "your microphone and Windows system audio (all apps except TalkQTE)"
+            } else if cfg!(target_os = "macos") {
+                "your microphone and macOS system audio (all apps except TalkQTE)"
+            } else {
+                "your microphone"
+            })
+        );
+        // A Windows older than version 2004, or a macOS without the process
+        // tap, hears the microphone only, and Start never claims more.
+        let older = live_status_with(&keys, false);
+        assert_eq!(
+            older.audio_sources.as_deref(),
+            older.transcription.map(|_| "your microphone")
+        );
+        assert_eq!(start_sources(false).heard(), "your microphone");
+        assert_eq!(scans.load(Ordering::SeqCst), 10);
         // A later operation must see an external removal, without a secret cache.
         present.store(false, Ordering::SeqCst);
         let missing = live_status_with_keys(&keys);
         assert!(!missing.available);
         assert!(missing.transcription.is_none());
+        assert!(missing.audio_sources.is_none());
         assert_eq!(missing.cue_provider.is_some(), cfg!(feature = "claude-cli"));
-        assert_eq!(scans.load(Ordering::SeqCst), 10);
+        assert_eq!(scans.load(Ordering::SeqCst), 15);
         present.store(true, Ordering::SeqCst);
         for provider in [
             provider_keys::Provider::Anthropic,
@@ -4557,7 +4604,7 @@ mod live_readiness_diagnostics_tests {
             live_status_with_keys(&keys).available,
             cfg!(feature = "claude-cli")
         );
-        assert_eq!(scans.load(Ordering::SeqCst), 15);
+        assert_eq!(scans.load(Ordering::SeqCst), 20);
     }
 
     #[test]

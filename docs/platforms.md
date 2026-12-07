@@ -354,6 +354,16 @@ Clean-up:
 
 **Still open for D3:** (1) is not visible in an own-key session, so D3 is not ticked. Real meetings, real devices, x64 and physical PCs are untested.
 
+### Where criterion (1) is shown with the person's own keys
+
+With the person's own keys, cues are approved at Start, so the processing review that carries the sentence naming "Windows system audio (all apps except TalkQTE)" is never offered. Criterion (1) is now carried by three places that use the review's own wording (`SessionSources::application_described` and `heard` in `engine/sources.rs`, which the review sentence in `transcription/cloud.rs` is built from):
+
+- **Before Start:** "Start sends your microphone and Windows system audio (all apps except TalkQTE) to Deepgram; recent lines to Anthropic." On macOS it says "macOS system audio". This comes from `audioSources` in the live status. Where this system has no call audio (a Windows older than version 2004, or a macOS without the Core Audio process tap), it names the microphone alone: "Start sends your microphone to Deepgram; …".
+- **Approved sources for this session**, under Cue processing: a **Transcription** line names the transcription service and what its stream hears, for example "Transcription · Deepgram: Windows system audio (all apps except TalkQTE)" once the session runs on call audio alone.
+- **The session's status line** while it runs, for example "Your microphone and Windows system audio (all apps except TalkQTE) · audio not recorded". A session on call audio alone keeps "Call audio only · microphone unavailable".
+
+In a call-audio-only session, Cue processing now says to use Stop to release the call audio, not the microphone. **Stop live session** is a plain button with no `aria-expanded`, so UI Automation should offer Invoke for it; **End meeting** (or **End and save**) in the question it opens is a plain button too. A browser test checks these words and roles. None of this has been checked in the VM yet, and nothing in D3 is ticked; a VM recheck follows.
+
 ## Ubuntu exploration
 
 Parallels supports Ubuntu guests and documents installation from an ARM image on Apple silicon. Start with a supported Ubuntu LTS guest; record its exact version, architecture, desktop environment, display session, and audio configuration. [Ubuntu installation guide](https://kb.parallels.com/en/128445)

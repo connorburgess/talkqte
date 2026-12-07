@@ -1,7 +1,12 @@
 import type { ReactNode, Ref } from 'react';
 import { desktop } from '../lib/bridge';
 import { thisDevice, usePlatform } from '../lib/platform';
-import type { CloudTranscription } from '../lib/transcription';
+import {
+  heardStatus,
+  stopReleases,
+  type CloudTranscription,
+  type SessionSources,
+} from '../lib/transcription';
 import {
   microphoneLabel,
   type Microphone,
@@ -96,6 +101,7 @@ export function MicrophoneControl({
   processingApproved = true,
   sourceMayBeCapturing = false,
   sourceSession = null,
+  sources,
   transcription,
   recording = false,
 }: {
@@ -118,6 +124,8 @@ export function MicrophoneControl({
   /** macOS builds: the application a live session was started
    * for alone, with no microphone. */
   sourceSession?: string | null;
+  /** The live session's sources, named in the processing review's words. */
+  sources?: SessionSources;
   /** Development builds that selected cloud transcription only. */
   transcription?: CloudTranscription;
   /** This session's audio is being recorded on this Mac. */
@@ -131,17 +139,19 @@ export function MicrophoneControl({
     const kept = recording
       ? `TalkQTE keeps a recording of it on ${thisDevice(platform)} only.`
       : 'TalkQTE does not record audio.';
+    const heard = heardStatus(sources);
+    const heardSent = `${heard} ${heard.includes(' and ') ? 'are' : 'is'} sent to ${provider}`;
     const routingLine =
       processingConfigured && !processingApproved
         ? sourceSession
           ? `Audio from ${sourceSession} is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. The microphone is not used. ${kept}`
-          : `Your microphone is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. ${kept}`
+          : `${heardSent} once cue processing is enabled; until then nothing is transcribed. ${kept}`
         : sourceSession
           ? `Audio from ${sourceSession} is sent to ${provider} for transcription. The microphone is not used. ${kept}`
-          : `Your microphone is sent to ${provider} for transcription. ${kept}`;
+          : `${heardSent} for transcription. ${kept}`;
     const stopTail = sourceSession
       ? ' Stop live session to end it.'
-      : ' Stop live session to release the microphone.';
+      : ` Stop live session to release ${stopReleases(sources)}.`;
     const retentionText =
       'Transcript saving follows Settings → Meetings, independently of cue processing. Save automatically requests a local save of non-empty sessions on stop. Ask each time waits for your choice; Don’t save leaves the session in memory. Check the status after Stop to confirm a save. Lab runs do not save meetings.';
     // Transcription stopping ends the session; the microphone is released a
