@@ -33,6 +33,12 @@ for (const [os, name] of [
       await expect(limits).toContainText(
         `Hearing another application, such as the app your call is in, is not available on ${name} yet`,
       );
+      // GNOME Wayland neither keeps the companion on top nor lets it decline
+      // focus (docs/platforms.md, 7 December 2026 visual check).
+      await expect(limits).toContainText(
+        'On GNOME with Wayland, the companion opens in the middle of the screen, takes the keyboard focus when it appears and does not stay on top of other windows.',
+      );
+      await expect(limits).not.toContainText('stays on top');
     }
     await expect(limits).toContainText('Unsigned · not checked on hardware');
     await expect(setup).not.toContainText('on macOS');
@@ -56,6 +62,10 @@ for (const [os, name] of [
       );
     } else {
       await expect(permissions).toContainText(`Not available on ${name} yet`);
+      await expect(permissions).toContainText(
+        `Hearing one application, instead of or beside your microphone, is not available on ${name} yet.`,
+      );
+      await expect(permissions).not.toContainText('macOS-only');
     }
     await expect(permissions).not.toContainText('Screen & System Audio');
     await page.getByRole('button', { name: 'Next: First session' }).click();
