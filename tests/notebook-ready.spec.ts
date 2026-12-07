@@ -22,19 +22,32 @@ for (const width of [320, 390, 1320]) {
     await expect(session).not.toContainText(
       /Nothing is captured until you start a live session\.|Audio & headphones tip/,
     );
-    await expect(session).toContainText(
-      'Start sends session audio to Deepgram; recent lines to Anthropic.',
-    );
-    await expect(
-      session.getByText('Audio recording off.', { exact: true }),
-    ).toBeVisible();
-    await expect(session).not.toContainText('Audio is being kept');
-    const details = session.locator('.session-details-disclosure');
-    const disclosure = details.getByText('Processing details', { exact: true });
+    // One line under the heading says where audio and lines go; the full
+    // wording, recording off and what Start and Stop do are one click away.
+    const details = session.locator('.session-ready-details');
+    const summary = details.locator('summary');
+    await expect(summary).toBeVisible();
+    // No provider or source copy before opening it: only Details.
+    await expect(summary).toHaveText('Details');
     await expect(details).not.toHaveAttribute('open');
-    await disclosure.focus();
+    await expect(session).not.toContainText('Audio is being kept');
+    // The heading, its line and Start sit in one band above the agenda.
+    const startBox = (await start.boundingBox())!;
+    const summaryBox = (await summary.boundingBox())!;
+    if (width > 760)
+      expect(summaryBox.y).toBeLessThan(startBox.y + startBox.height);
+    await summary.focus();
     await page.keyboard.press('Enter');
     await expect(details).toHaveAttribute('open', '');
+    await expect(
+      details.getByText(
+        'Start sends session audio to Deepgram; recent lines to Anthropic.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      details.getByText('Audio recording off.', { exact: true }),
+    ).toBeVisible();
     await expect(details).toContainText(
       'Start begins capture and processing immediately.',
     );
@@ -45,18 +58,9 @@ for (const width of [320, 390, 1320]) {
     await expect(details).not.toContainText(
       'Separately approved prior context',
     );
-    // The start column's text starts on one left edge (one column, ragged
-    // right) in the wide layout, and flush left when narrow.
-    const edges = await Promise.all(
-      [
-        session.getByText('Start sends session audio', { exact: false }),
-        session.getByText('Audio recording off.', { exact: true }),
-        details,
-      ].map(async (item) => Math.round((await item.boundingBox())!.x)),
-    );
-    expect(new Set(edges).size).toBe(1);
     await page.keyboard.press('Enter');
     await expect(details).not.toHaveAttribute('open');
+    const disclosure = summary;
     await expect(disclosure).toBeFocused();
     await expect(session.getByRole('button', { name: /Export/ })).toHaveCount(
       0,
@@ -65,7 +69,7 @@ for (const width of [320, 390, 1320]) {
       page.getByRole('button', { name: 'Cue appearance and timing' }),
     ).toHaveCount(0);
     await expect(page.locator('.companion')).toContainText(
-      'Anthropic can offer a source-backed cue',
+      'During a session, a cue shows here only when it helps.',
     );
     await expect(page.locator('.notebook-body')).not.toContainText(
       /phrase rules only|Only leaves if/,
@@ -146,8 +150,8 @@ test('Processing details mention prior context only once notes are selected', as
 }) => {
   await standIn(page, '/?live-from-keys');
   const session = page.getByRole('region', { name: 'Session', exact: true });
-  const details = session.locator('.session-details-disclosure');
-  await details.getByText('Processing details', { exact: true }).click();
+  const details = session.locator('.session-ready-details');
+  await details.locator('summary').click();
   await expect(details).not.toContainText('Separately approved prior context');
   const panel = page.getByRole('region', { name: 'Prior context' });
   await panel.locator('summary').click();
@@ -295,14 +299,16 @@ for (const example of [
       cueProvider: example.cueProvider,
     });
     const session = page.getByRole('region', { name: 'Session', exact: true });
-    await expect(
-      session.getByText(example.expected, { exact: true }),
-    ).toBeVisible();
+    const details = session.locator('.session-ready-details');
+    const summary = details.locator('summary');
+    await expect(summary).toHaveText('Details');
     await expect(
       session.getByRole('button', { name: 'Start live session', exact: true }),
     ).toBeEnabled();
-    const details = session.locator('.session-details-disclosure');
-    await details.getByText('Processing details', { exact: true }).click();
+    await summary.click();
+    await expect(
+      details.getByText(example.expected, { exact: true }),
+    ).toBeVisible();
     await expect(details).toContainText(
       'Stop the live session in the notebook or the menu bar',
     );
@@ -318,7 +324,7 @@ for (const example of [
         cueProvider: 'OpenAI',
       });
       await expect(
-        session.getByText(
+        details.getByText(
           'Start sends session audio to Deepgram; recent lines to OpenAI.',
           { exact: true },
         ),
@@ -327,10 +333,11 @@ for (const example of [
         session.getByText(example.expected, { exact: true }),
       ).toHaveCount(0);
       await expect(details).toHaveAttribute('open', '');
-      await details.getByText('Processing details', { exact: true }).click();
+      await summary.click();
       await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
+      // Recording on stays in view with the details closed.
       await expect(
-        session.getByText('Audio recording on. Let the others know.', {
+        summary.getByText('Recording on · let the others know', {
           exact: true,
         }),
       ).toBeVisible();
@@ -344,12 +351,8 @@ test('an unavailable status removes the start summary instead of retaining old d
   page,
 }) => {
   await standIn(page, '/?live&keys=set');
-  await expect(
-    page.getByText(
-      'Start sends session audio to Deepgram; recent lines to Anthropic.',
-      { exact: true },
-    ),
-  ).toBeVisible();
+  const summary = page.locator('.session-ready-details > summary');
+  await expect(summary).toHaveText('Details');
   await publishLiveStatus(page, {
     available: false,
     reason: 'Fictional provider configuration unavailable.',
@@ -363,7 +366,5 @@ test('an unavailable status removes the start summary instead of retaining old d
       { exact: true },
     ),
   ).toHaveCount(0);
-  await expect(
-    page.getByText('Processing details', { exact: true }),
-  ).toHaveCount(0);
+  await expect(page.locator('.session-ready-details')).toHaveCount(0);
 });

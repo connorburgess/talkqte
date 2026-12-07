@@ -38,7 +38,7 @@ test('before a session, a build without live transcription says plainly that it 
     'No transcript yet.Lines appear here during a live session.',
   );
   await expect(page.locator('.notebook-footer')).toHaveText(
-    'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.',
+    'Notes stay until you quit. Meetings save locally on Stop; change this in Settings.',
   );
   // No session clock and nothing fictional: this is the person's own notebook.
   await expect(page.locator('.session-clock')).toHaveCount(0);
