@@ -362,7 +362,46 @@ With the person's own keys, cues are approved at Start, so the processing review
 - **Approved sources for this session**, under Cue processing: a **Transcription** line names the transcription service and what its stream hears, for example "Transcription · Deepgram: Windows system audio (all apps except TalkQTE)" once the session runs on call audio alone.
 - **The session's status line** while it runs, for example "Your microphone and Windows system audio (all apps except TalkQTE) · audio not recorded". A session on call audio alone keeps "Call audio only · microphone unavailable".
 
-In a call-audio-only session, Cue processing now says to use Stop to release the call audio, not the microphone. **Stop live session** is a plain button with no `aria-expanded`, so UI Automation should offer Invoke for it; **End meeting** (or **End and save**) in the question it opens is a plain button too. A browser test checks these words and roles. None of this has been checked in the VM yet, and nothing in D3 is ticked; a VM recheck follows.
+In a call-audio-only session, Cue processing now says to use Stop to release the call audio, not the microphone. **Stop live session** is a plain button with no `aria-expanded`, so UI Automation should offer Invoke for it; **End meeting** (or **End and save**) in the question it opens is a plain button too. A browser test checks these words and roles. The VM recheck below confirmed these words and roles on main `2b7744d1`.
+
+### Review wording and Stop recheck in the VM, 7 December 2026
+
+This was a short recheck on the Windows Arm64 installer of main at `2b7744d1`, which includes [#735](https://github.com/connorburgess/talkqte/pull/735). It came from [Windows and Ubuntu builds run 47774270859](https://github.com/connorburgess/talkqte/actions/runs/47774270859), where all four jobs passed. The installer was 5,688,101 bytes, SHA-256 `8f16a704…2981f8d0fe`, matching `SHA256SUMS.txt` on the Mac and in the guest, and the app showed `0.1.0 · 2b7744d`. The conditions were those of the [call-audio-only run](#call-audio-only-run-in-the-vm-7-december-2026):
+
+- "Let desktop apps access your microphone" was off, set through the Settings page.
+- The VM's output was on Parallels' **Mute** device.
+- The keys went in through short-lived, user-only files with no clipboard.
+- Generated speech of invented sentences was played in the guest.
+- A $0.50 ledger row was reserved first.
+
+The session ran for 32 seconds, and every button was pressed through UI Automation's Invoke pattern only.
+
+| Check | Result |
+| --- | --- |
+| (1) Review wording names Windows system audio | **Yes.** Before Start, the notebook said "Start sends your microphone and Windows system audio (all apps except TalkQTE) to Deepgram; recent lines to Anthropic." While the session ran, **Approved sources for this session** said "Transcription · Deepgram: Windows system audio (all apps except TalkQTE)", and the status line said "Call audio only · microphone unavailable". |
+| (2) `Them` attaches | **Yes.** The saved meeting (31.9 s, source `application`) holds "Hello team." and "The garden budget is $400. And Priya will send a draft on Thursday.", played by an ordinary player. |
+| (3) TalkQTE's process tree excluded | **Yes.** A different sentence, played by a player started as a child of `talkqte.exe` (guest peak meter about 0.93), does not appear. |
+| (4) Stop releases the capture | **Yes.** **Stop live session** and then **End meeting** both offered Invoke (patterns Invoke and ScrollItem) and both worked. Within 3 seconds the Deepgram connection was closed and TalkQTE's threads went from 30 to 27, then 26 (21 before Start). The meeting was saved and the notebook said "Live session ended". |
+| Call-audio-only Stop copy | Cue processing said "Pause and Turn off cues leave the call audio and transcript on until Stop. Use Stop live session above to release the call audio." |
+| (5) Microphone-only fallback wording | Not triggered: it needs call audio to fail while the microphone works. |
+
+With (1) to (4) met, **D3 is ticked**. That covers the VM and this configuration only. It does not cover:
+
+- the microphone side (`You`), which never ran because the microphone was off by the owner's condition;
+- microphone or output device changes;
+- the microphone-only fallback;
+- TalkQTE's own WebView2 sound, as distinct from a child process;
+- real meetings, real devices, x64 and physical PCs.
+
+Spend: the ledger row `windows-d3-vm-keys-review-recheck` was reserved at $0.50 and settled at an estimated $0.015: one 32-second Deepgram stream and at most a few cue requests, with no cue shown. The figure is an estimate, not a provider statement.
+
+Clean-up:
+
+- Both credentials were deleted, and TalkQTE was uninstalled (no install folder or uninstall entry left).
+- The run's app data was removed, and the earlier data was put back.
+- The microphone switch is back on through the Settings page.
+- The scratch folder and scheduled task were deleted, and no player is left.
+- The VM's sound output is back to `Default`.
 
 ## Ubuntu exploration
 
