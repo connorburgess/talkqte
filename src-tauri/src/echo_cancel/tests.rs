@@ -801,9 +801,13 @@ fn the_call_side_release_cuts_the_added_latency() {
     assert!(after_median < 60, "median {after_median} ms");
     // Wall-clock timing on shared CI runners is noisy: the median must stay
     // far below the drain-paced 250 ms, and the p95 below the 250 ms the
-    // median was before, with room for a slow runner.
+    // median was before, with room for a slow runner. These bounds, with
+    // each run's median above, are what fail if the release regresses to
+    // drain pacing. The drain-paced runs are printed for comparison but not
+    // asserted against: their pooled median depends on how the runner
+    // schedules the threads (one phase can line up and wait 0 ms), and it
+    // came out 0 ms on a slow runner.
     assert!(after_p95 < 200, "p95 {after_p95} ms");
-    assert!(after_median * 2 < before_median);
 }
 
 /// Added latency when the call is silent and its tap delivers nothing, and
