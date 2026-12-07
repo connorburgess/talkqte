@@ -44,7 +44,8 @@ test('Stop live session asks first; the safe answer has focus, and Keep or Escap
     'Transcription and cues stop for the rest of the call',
   );
   await expect(question(page)).toContainText('use Pause cues');
-  await expect(stop(page)).toHaveAttribute('aria-expanded', 'true');
+  // A plain button: no aria-expanded, so Windows UI Automation offers Invoke.
+  await expect(stop(page)).not.toHaveAttribute('aria-expanded');
   // A stray Enter keeps the meeting going.
   await expect(keep(page)).toBeFocused();
   await page.keyboard.press('Enter');

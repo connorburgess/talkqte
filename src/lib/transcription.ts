@@ -122,6 +122,9 @@ export interface SessionSources {
   microphone: boolean;
   /** The selected application's name, as listed. */
   application?: string;
+  /** What the session hears, in the processing review's words, e.g. "your
+   * microphone and Windows system audio (all apps except TalkQTE)". */
+  heard?: string;
   /** The application began feeding the session. */
   applicationAttached?: boolean;
   /** Why the application is no longer heard while the microphone runs on. */
@@ -157,6 +160,25 @@ export function callAudioOnly(sources: SessionSources | undefined): boolean {
     sources.application === 'System audio' &&
     sources.microphoneUnavailable,
   );
+}
+
+/** What a live session hears, capitalized for its status line, in the
+ * processing review's words when the native side supplies them. An
+ * application that stopped leaves the microphone alone. */
+export function heardStatus(sources: SessionSources | undefined): string {
+  if (bothSources(sources) && sources?.applicationEnded)
+    return 'Your microphone';
+  const heard =
+    sources?.heard ??
+    (bothSources(sources)
+      ? 'your microphone and system audio'
+      : 'your microphone');
+  return heard.charAt(0).toUpperCase() + heard.slice(1);
+}
+
+/** What Stop releases: the call audio when the session runs on it alone. */
+export function stopReleases(sources: SessionSources | undefined): string {
+  return callAudioOnly(sources) ? 'the call audio' : 'the microphone';
 }
 
 /** The short status of a session heard through its call audio alone. */

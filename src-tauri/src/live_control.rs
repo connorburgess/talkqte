@@ -1140,7 +1140,24 @@ mod tests {
         runtime.engine.approve_processing(fresh).unwrap();
         assert!(runtime.engine.has_processing_permission());
         // Already approved: the approval stands and its review is unchanged.
-        let (mut runtime, session) = system_audio_session(engine());
+        // Approved sources and the status line name what is heard now.
+        let os = if cfg!(windows) { "Windows" } else { "macOS" };
+        let system = format!("{os} system audio (all apps except TalkQTE)");
+        let heard = |runtime: &Runtime| {
+            (
+                runtime.engine.state.sources.as_ref().unwrap().heard.clone(),
+                runtime
+                    .engine
+                    .processing_snapshot(engine::CaptureState::Unknown, 0)
+                    .audio_sources,
+            )
+        };
+        let (mut runtime, session) = system_audio_session(engine::Engine::live_with_evaluator(
+            Worker::start(Fictional, Duration::from_secs(1)).unwrap(),
+            processor().with_audio_destination("Fictional transcription".into()),
+        ));
+        let both = format!("your microphone and {system}");
+        assert_eq!(heard(&runtime), (both.clone(), Some(both)));
         let approved = runtime
             .engine
             .review_processing(engine::ConversationScope::NewSpeechOnly, &[])
@@ -1151,6 +1168,7 @@ mod tests {
             MICROPHONE_NOT_STARTED,
             review
         ));
+        assert_eq!(heard(&runtime), (system.clone(), Some(system)));
         assert!(runtime.engine.has_processing_permission());
         assert_eq!(
             policy(&runtime),

@@ -462,6 +462,9 @@ export interface LiveStatus {
   reason: string | null;
   /** The cloud service this launch transcribes with, when one is selected. */
   transcription?: string;
+  /** What Start hears and sends to `transcription`, in the processing
+   * review's words. */
+  audioSources?: string;
   /** The cue provider configured for live sessions, when available. */
   cueProvider?: string | null;
   /** The next session keeps the quiet live list (own key, setting on). */

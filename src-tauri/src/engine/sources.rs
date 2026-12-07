@@ -221,6 +221,39 @@ impl SessionSources {
     pub fn both_sources(&self) -> bool {
         self.microphone && self.application.is_some()
     }
+
+    /// The application source as the processing review names it: the
+    /// platform's system audio, or the selected application.
+    pub fn application_described(&self) -> Option<String> {
+        self.application.as_deref().map(|app| {
+            if app == SYSTEM_AUDIO {
+                format!("{} system audio (all apps except TalkQTE)", platform_name())
+            } else {
+                format!("{app} (audio from all of its windows may be included)")
+            }
+        })
+    }
+
+    /// What this session hears, in the processing review's words, for the
+    /// places that name it before or beside an approval: Start, Approved
+    /// sources and the session's status line.
+    pub fn heard(&self) -> String {
+        match (self.microphone, self.application_described()) {
+            (true, None) => "your microphone".into(),
+            (true, Some(application)) => format!("your microphone and {application}"),
+            (false, Some(application)) => application,
+            (false, None) => "no audio".into(),
+        }
+    }
+}
+
+/// The platform whose system audio a session hears.
+fn platform_name() -> &'static str {
+    if cfg!(windows) {
+        "Windows"
+    } else {
+        "macOS"
+    }
 }
 
 impl Default for SessionSources {
@@ -264,6 +297,9 @@ fn bounded_name(name: &str) -> String {
 pub struct SourcesStatus {
     #[serde(flatten)]
     pub sources: SessionSources,
+    /// What the session hears, in the processing review's words: kept in
+    /// step with `sources`.
+    pub heard: String,
     /// The application source began feeding this session.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub application_attached: bool,
@@ -324,6 +360,7 @@ fn is_zero(value: &u32) -> bool {
 impl SourcesStatus {
     pub fn new(sources: SessionSources) -> Self {
         Self {
+            heard: sources.heard(),
             sources,
             application_attached: false,
             application_ended: None,
