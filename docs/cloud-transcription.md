@@ -254,7 +254,14 @@ and model plus the session's capture sources, fixed when the session starts:
 "the live audio from your microphone"; "the live audio of _App_ (audio from all
 of its windows may be included), not your microphone"; or, for both, "the live
 audio from your microphone and, as a second stream, from _App_ (audio from all
-of its windows may be included)", with the cap "counted across both streams". One
+of its windows may be included)", with the cap "counted across both streams".
+With macOS or Windows call audio the sentence names "macOS system audio (all
+apps except TalkQTE)" or "Windows system audio (all apps except TalkQTE)" in
+place of _App_. When the microphone never started and the session runs on call
+audio alone (PR #733), an unapproved review is replaced by one that names only
+"… system audio (all apps except TalkQTE), not your microphone", and the
+earlier review can no longer be approved; an approval already given stays,
+because it covered more than is now captured. One
 approval covers both streams; only ending the session ends both. An
 application can join only a session started with it, and only that exact
 reviewed selection (its listing identity and bundle identifier, never a
@@ -384,7 +391,13 @@ several words heard differently, stay the person's); headphones avoid the
 problem. If the application's stream fails, or the application stops or
 never starts, the session runs on with the microphone and says "Audio from
 _App_ stopped. Only your microphone is heard now"; a microphone stream failure
-ends the session and its application as before.
+ends the session and its application as before. The other way round, on macOS
+and Windows, a microphone that never started leaves the session on call audio
+alone once that call audio has attached (PR #733): both windows say **Call
+audio only · microphone unavailable**, lines from the call stay `Them`, the
+echo guard is off because there is one source, and a failure of the call
+audio's stream then ends the session. A session started with one chosen
+application still needs the microphone.
 
 ## What stops it
 

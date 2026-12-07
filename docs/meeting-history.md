@@ -131,6 +131,9 @@ stopped: … The transcript continues." in the notebook, and never ends the
 session. It is kept with the meeting when the session is kept (auto-save,
 **Keep meeting**, a Resume update, or a recovered transcript), and deleted when
 it is not (**Don't keep**, the next session starting, a discarded recovery),
+at once when the session ends with no transcript lines and no notes
+(`recording_lifecycle::discard_ended_for`, PR #725; before it such a recording
+waited in `.recording` until the next session or launch),
 with the meeting, and by **Delete all meetings**. No export, prior context, Ask
 or notes path, provider or the companion reads it.
 
