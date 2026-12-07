@@ -403,6 +403,57 @@ impl Runtime {
         true
     }
 
+    /// The live session's microphone was refused, failed or stopped. A
+    /// session whose microphone never captured runs on with its call audio
+    /// once that has started; while the call audio is still starting it
+    /// waits; otherwise it ends, as before. Call under the runtime lock.
+    pub(crate) fn microphone_lost(&mut self) -> MicrophoneLost {
+        let call = self
+            .live
+            .as_ref()
+            .and_then(|live| live.system_audio.as_ref())
+            .map(crate::system_audio_tap::Handle::attachment);
+        self.microphone_lost_with(call)
+    }
+
+    pub(crate) fn microphone_lost_with(
+        &mut self,
+        call: Option<crate::system_audio_tap::Attachment>,
+    ) -> MicrophoneLost {
+        use crate::system_audio_tap::Attachment;
+        let Some(live) = self.live.as_ref() else {
+            return MicrophoneLost::Ended(None);
+        };
+        let session = live.session;
+        // The call audio this session declared beside the microphone, and
+        // whether it is still to be heard.
+        let call_declared = self.engine.session() == session
+            && self.engine.state.sources.as_ref().is_some_and(|status| {
+                status.sources.is_system_audio() && status.application_ended.is_none()
+            });
+        let never_captured = live.runner.is_none();
+        match (never_captured && call_declared, call) {
+            // Not installed yet: the start installs it next, or says the
+            // call audio ended.
+            (true, None | Some(Attachment::Starting)) => MicrophoneLost::Waiting,
+            (true, Some(Attachment::Attached)) => {
+                let continued = self.engine.continue_without_microphone(
+                    session,
+                    MICROPHONE_NOT_STARTED,
+                    crate::transcription::cloud::review_sentence,
+                );
+                let released = continued
+                    .then(|| self.live.as_mut().and_then(|live| live.microphone.take()))
+                    .flatten();
+                match (continued, released) {
+                    (true, released) => MicrophoneLost::CallAudioOnly(released),
+                    (false, _) => MicrophoneLost::Ended(self.take_live_for_stop()),
+                }
+            }
+            _ => MicrophoneLost::Ended(self.take_live_for_stop()),
+        }
+    }
+
     /// Call under the runtime lock BEFORE draining queued transcription.
     pub(crate) fn take_live_for_stop(&mut self) -> Option<Live> {
         #[cfg(all(
@@ -434,6 +485,20 @@ impl Runtime {
         }
         live
     }
+}
+
+/// Why a live session's microphone is not heard: it never started.
+pub(crate) const MICROPHONE_NOT_STARTED: &str = "not_started";
+
+/// What became of a live session whose microphone was lost.
+pub(crate) enum MicrophoneLost {
+    /// The session ends; the caller finishes what was taken, if anything.
+    Ended(Option<Live>),
+    /// Its call audio is still starting; asked again on the next tick.
+    Waiting,
+    /// It runs on with its call audio alone; the caller releases the
+    /// microphone start, if one was still held.
+    CallAudioOnly(Option<u64>),
 }
 
 #[cfg(test)]
@@ -851,5 +916,245 @@ mod tests {
             "The fictional gate needs a latch."
         );
         assert_eq!(so_far.gaps.len(), 1);
+    }
+
+    /// A running session that declared the microphone and the call audio,
+    /// with a microphone start held and no capture yet.
+    fn system_audio_session(engine: engine::Engine) -> (Runtime, u64) {
+        let mut runtime = Runtime {
+            engine,
+            ..Runtime::default()
+        };
+        runtime.engine.start().unwrap();
+        runtime
+            .engine
+            .set_sources(engine::SessionSources::system_audio());
+        let session = runtime.engine.session();
+        runtime.live = Some(Live {
+            operation: None,
+            session,
+            microphone: Some(21),
+            runner: None,
+            system_audio: None,
+        });
+        (runtime, session)
+    }
+
+    #[test]
+    fn a_microphone_that_never_started_leaves_the_session_on_call_audio_once_it_attached() {
+        use crate::system_audio_tap::Attachment;
+        let (mut runtime, session) = system_audio_session(engine::Engine::live());
+        // While the call audio is still starting, nothing ends yet.
+        assert!(matches!(
+            runtime.microphone_lost_with(None),
+            MicrophoneLost::Waiting
+        ));
+        assert!(matches!(
+            runtime.microphone_lost_with(Some(Attachment::Starting)),
+            MicrophoneLost::Waiting
+        ));
+        assert!(runtime.live.is_some());
+        // The call audio started: the session runs on with it alone, and
+        // the held microphone start is handed back for release.
+        assert!(matches!(
+            runtime.microphone_lost_with(Some(Attachment::Attached)),
+            MicrophoneLost::CallAudioOnly(Some(21))
+        ));
+        let live = runtime.live.as_ref().expect("the session runs on");
+        assert_eq!((live.session, live.microphone), (session, None));
+        assert!(!runtime.engine.is_live_stopping());
+        assert_eq!(runtime.engine.state.status, engine::Status::Running);
+        let status = runtime.engine.state.sources.clone().unwrap();
+        assert!(!status.sources.microphone);
+        assert_eq!(
+            status.sources.application.as_deref(),
+            Some(engine::SYSTEM_AUDIO)
+        );
+        assert_eq!(
+            status.microphone_unavailable.as_deref(),
+            Some(MICROPHONE_NOT_STARTED)
+        );
+        let json = serde_json::to_value(&runtime.engine.state).unwrap();
+        assert_eq!(json["sources"]["microphone"], false);
+        assert_eq!(json["sources"]["microphoneUnavailable"], "not_started");
+        // The call audio's lines are the call's, never the person's.
+        runtime.engine.advance(10);
+        runtime
+            .engine
+            .ingest_from(
+                session,
+                engine::LineOrigin::Application,
+                engine::Segment {
+                    end_ms: None,
+                    id: "call".into(),
+                    at_ms: 10,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "Fictional Orchard ships on Friday.".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(runtime.engine.state.transcript[0].speaker, engine::THEM);
+    }
+
+    #[test]
+    fn a_session_ends_when_neither_the_microphone_nor_the_call_audio_starts() {
+        use crate::system_audio_tap::Attachment;
+        // The tap reported it could not open.
+        let (mut runtime, session) = system_audio_session(engine::Engine::live());
+        let MicrophoneLost::Ended(Some(live)) =
+            runtime.microphone_lost_with(Some(Attachment::Unavailable))
+        else {
+            panic!("the session ends");
+        };
+        assert_eq!((live.session, live.microphone), (session, Some(21)));
+        assert!(runtime.live.is_none());
+        assert!(runtime.engine.is_live_stopping());
+        // The call audio said it ended before its handle was installed.
+        let (mut runtime, session) = system_audio_session(engine::Engine::live());
+        runtime.engine.application_ended(session, "not_started");
+        assert!(matches!(
+            runtime.microphone_lost_with(None),
+            MicrophoneLost::Ended(Some(_))
+        ));
+        assert!(runtime.live.is_none());
+        let status = runtime.engine.state.sources.clone().unwrap();
+        assert!(status.sources.microphone);
+        assert_eq!(status.microphone_unavailable, None);
+    }
+
+    #[test]
+    fn a_session_without_call_audio_still_ends_when_its_microphone_is_lost() {
+        use crate::system_audio_tap::Attachment;
+        let mut runtime = Runtime {
+            engine: engine::Engine::live(),
+            ..Runtime::default()
+        };
+        runtime.engine.start().unwrap();
+        runtime
+            .engine
+            .set_sources(engine::SessionSources::microphone());
+        runtime.live = Some(Live {
+            operation: None,
+            session: runtime.engine.session(),
+            microphone: Some(5),
+            runner: None,
+            system_audio: None,
+        });
+        assert!(matches!(
+            runtime.microphone_lost_with(Some(Attachment::Attached)),
+            MicrophoneLost::Ended(Some(_))
+        ));
+        assert!(runtime.engine.is_live_stopping());
+    }
+
+    #[test]
+    fn a_microphone_that_starts_beside_failed_call_audio_keeps_the_session_on_the_microphone() {
+        // Today's fallback, unchanged: the call audio did not start, the
+        // microphone captures, and the session runs on with it alone.
+        let (mut runtime, session) = system_audio_session(engine::Engine::live());
+        runtime.engine.application_ended(session, "not_started");
+        assert_eq!(runtime.engine.state.status, engine::Status::Running);
+        assert!(!runtime.engine.is_live_stopping());
+        let status = runtime.engine.state.sources.clone().unwrap();
+        assert!(status.sources.microphone);
+        assert_eq!(status.application_ended.as_deref(), Some("not_started"));
+        assert_eq!(status.microphone_unavailable, None);
+        // The microphone was never lost, so it is never released.
+        assert_eq!(runtime.live.as_ref().unwrap().microphone, Some(21));
+        // And the call audio it lost can no longer carry the session.
+        assert!(!runtime.engine.continue_without_microphone(
+            session,
+            MICROPHONE_NOT_STARTED,
+            |_| None
+        ));
+    }
+
+    #[test]
+    fn the_review_names_only_the_call_audio_once_the_microphone_did_not_start() {
+        use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
+        struct Fictional;
+        impl Evaluator for Fictional {
+            fn evaluate(&mut self, _: &Request, _: &Cancellation) -> Result<String, Failure> {
+                Err(Failure::EvaluatorUnavailable)
+            }
+        }
+        const BOTH: &str = "Audio: your microphone and the call audio.";
+        const CALL: &str = "Audio: the call audio, not your microphone.";
+        let review = |sources: &engine::SessionSources| {
+            Some(if sources.microphone { BOTH } else { CALL }.to_string())
+        };
+        let processor = || {
+            engine::ProcessorConfiguration::new(
+                "fictional".into(),
+                1,
+                "fixture".into(),
+                engine::ProcessingLocation::OnDevice,
+                "fictional-policy".into(),
+                engine::ProcessorDisclosure::new(
+                    "Fictional worker".into(),
+                    format!("Fictional in-memory test only. {BOTH}"),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+        };
+        let engine = || {
+            engine::Engine::live_with_evaluator(
+                Worker::start(Fictional, Duration::from_secs(1)).unwrap(),
+                processor(),
+            )
+        };
+        let policy = |runtime: &Runtime| {
+            runtime
+                .engine
+                .processing_snapshot(engine::CaptureState::Unknown, 0)
+                .processor
+                .unwrap()
+                .data_policy
+        };
+        // Not approved yet: the review is reworded and a review prepared
+        // before can no longer be approved.
+        let (mut runtime, session) = system_audio_session(engine());
+        let prepared = runtime
+            .engine
+            .review_processing(engine::ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        assert!(runtime.engine.continue_without_microphone(
+            session,
+            MICROPHONE_NOT_STARTED,
+            review
+        ));
+        assert_eq!(
+            policy(&runtime),
+            format!("Fictional in-memory test only. {CALL}")
+        );
+        assert_eq!(
+            runtime.engine.approve_processing(prepared),
+            Err(engine::ProcessingError::StaleReview)
+        );
+        let fresh = runtime
+            .engine
+            .review_processing(engine::ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        runtime.engine.approve_processing(fresh).unwrap();
+        assert!(runtime.engine.has_processing_permission());
+        // Already approved: the approval stands and its review is unchanged.
+        let (mut runtime, session) = system_audio_session(engine());
+        let approved = runtime
+            .engine
+            .review_processing(engine::ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        runtime.engine.approve_processing(approved).unwrap();
+        assert!(runtime.engine.continue_without_microphone(
+            session,
+            MICROPHONE_NOT_STARTED,
+            review
+        ));
+        assert!(runtime.engine.has_processing_permission());
+        assert_eq!(
+            policy(&runtime),
+            format!("Fictional in-memory test only. {BOTH}")
+        );
     }
 }

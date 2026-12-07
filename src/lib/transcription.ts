@@ -126,6 +126,8 @@ export interface SessionSources {
   applicationAttached?: boolean;
   /** Why the application is no longer heard while the microphone runs on. */
   applicationEnded?: string;
+  /** Why the microphone is not heard while the call audio runs on alone. */
+  microphoneUnavailable?: string;
   /** Microphone lines suppressed as likely repeats of the application. */
   echoDropped?: number;
   /** Those lines, shown marked until the person keeps or removes each. */
@@ -147,12 +149,41 @@ export function bothSources(sources: SessionSources | undefined): boolean {
   return Boolean(sources?.microphone && sources.application);
 }
 
+/** The session runs on its call audio alone: the microphone never started. */
+export function callAudioOnly(sources: SessionSources | undefined): boolean {
+  return Boolean(
+    sources &&
+    !sources.microphone &&
+    sources.application === 'System audio' &&
+    sources.microphoneUnavailable,
+  );
+}
+
+/** The short status of a session heard through its call audio alone. */
+export const CALL_AUDIO_ONLY_STATUS =
+  'Call audio only · microphone unavailable';
+
+/** Said while a session runs on its call audio alone, with how to fix it. */
+export function microphoneUnavailableText(
+  sources: SessionSources | undefined,
+): string | null {
+  if (!callAudioOnly(sources)) return null;
+  const fix =
+    knownPlatform()?.os === 'windows'
+      ? 'turn on Let desktop apps access your microphone in Windows Settings → Privacy & security → Microphone'
+      : 'allow TalkQTE in System Settings → Privacy & Security → Microphone, or connect a microphone';
+  return `The microphone did not start, so your own voice is not transcribed. Only call audio is heard. To fix it, ${fix}, then start a new session.`;
+}
+
 /** The transcript's first line: where its audio comes from. */
 export function sourcesHeading(
   sources: SessionSources | undefined,
   transcription: CloudTranscription | undefined,
   hasDiarizedSpeakers = false,
 ): string | null {
+  if (callAudioOnly(sources)) {
+    return `Them: system audio · ${transcribedWhere(transcription)}. Your microphone is not heard.`;
+  }
   if (!sources || !bothSources(sources)) return null;
   const remote =
     sources.application === 'System audio'

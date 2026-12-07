@@ -174,6 +174,9 @@ import { savedPanelSizes, savePanelSizes } from './lib/savedSettings';
 import {
   type EchoLine,
   applicationEndedText,
+  callAudioOnly,
+  CALL_AUDIO_ONLY_STATUS,
+  microphoneUnavailableText,
   bothSources,
   echoText,
   endedEchoText,
@@ -296,9 +299,12 @@ function FloatingQuestion() {
   const listening = mic?.status === 'listening';
   // A session fed by an application alone (macOS builds).
   const appAudio = live && !!state?.sourceSession && !listening;
+  // A session fed by its call audio alone: the microphone never started.
+  const callOnly = live && callAudioOnly(state?.sources) && !listening;
   // Capture is on and nothing about it is changing or wrong.
   const capturing =
-    (listening || appAudio) && !(microphoneControl && microphone.stopPending);
+    (listening || appAudio || callOnly) &&
+    !(microphoneControl && microphone.stopPending);
   // Where lines and audio go is said whenever they may leave the device.
   // Paused cues send nothing, so they say only that they are paused.
   const modelProvider = state?.modelProvider ?? 'Claude';
@@ -337,21 +343,23 @@ function FloatingQuestion() {
               : cloudNote
                 ? `Mic on · ${cloudNote}`
                 : 'Mic on'
-        : state.sourceSession
-          ? state.cuesPaused
-            ? audioSent
-              ? `App audio still on · audio to ${cloud.provider}`
-              : 'App audio still on'
-            : modelLinked
+        : callOnly
+          ? CALL_AUDIO_ONLY_STATUS
+          : state.sourceSession
+            ? state.cuesPaused
               ? audioSent
-                ? `App audio · to ${cloud.provider} and ${modelProvider}`
-                : `App audio · lines go to ${modelProvider}`
-              : audioSent
-                ? `App audio · audio to ${cloud.provider}`
-                : cloudNote
-                  ? `App audio · ${cloudNote}`
-                  : 'App audio'
-          : microphoneLabel(mic)
+                ? `App audio still on · audio to ${cloud.provider}`
+                : 'App audio still on'
+              : modelLinked
+                ? audioSent
+                  ? `App audio · to ${cloud.provider} and ${modelProvider}`
+                  : `App audio · lines go to ${modelProvider}`
+                : audioSent
+                  ? `App audio · audio to ${cloud.provider}`
+                  : cloudNote
+                    ? `App audio · ${cloudNote}`
+                    : 'App audio'
+            : microphoneLabel(mic)
       : microphoneControl
         ? microphone.stopPending && mic?.status !== 'stopping'
           ? 'Stop requested…'
@@ -544,19 +552,21 @@ function FloatingQuestion() {
                 {(listening || appAudio || live || microphoneControl) && (
                   <span
                     className={`companion-capture${
-                      (listening && mic?.activity === 'active') || appAudio
+                      (listening && mic?.activity === 'active') ||
+                      appAudio ||
+                      callOnly
                         ? ' is-on'
                         : ''
                     }`}
                     title={statusText}
                     data-tauri-drag-region
                   >
-                    {appAudio ? (
+                    {appAudio || callOnly ? (
                       <AudioLines size={16} aria-hidden="true" />
                     ) : (
                       <Mic size={16} aria-hidden="true" />
                     )}
-                    {(listening || appAudio) && (
+                    {(listening || appAudio || callOnly) && (
                       <span
                         className={`status-dot ${
                           listening ? (mic?.activity ?? 'quiet') : 'active'
@@ -566,9 +576,11 @@ function FloatingQuestion() {
                         aria-label={
                           appAudio
                             ? 'Application audio on'
-                            : mic?.activity === 'active'
-                              ? 'Signal detected'
-                              : 'Quiet input'
+                            : callOnly
+                              ? 'Call audio on'
+                              : mic?.activity === 'active'
+                                ? 'Signal detected'
+                                : 'Quiet input'
                         }
                       />
                     )}
@@ -742,7 +754,9 @@ function FloatingQuestion() {
                         ? 'Resume cues'
                         : state.sourceSession && mic?.status !== 'listening'
                           ? 'Pause cues; application audio and transcript continue'
-                          : 'Pause cues; microphone and transcript continue'
+                          : callOnly
+                            ? 'Pause cues; call audio and transcript continue'
+                            : 'Pause cues; microphone and transcript continue'
                     }
                     aria-describedby="companion-session-help"
                     disabled={busy}
@@ -3226,6 +3240,7 @@ function Notebook() {
               state.recording?.stopped ||
               transcriptionStopText(state.transcription) ||
               applicationEndedText(state.sources) ||
+              microphoneUnavailableText(state.sources) ||
               echoText(state.sources) ||
               transcriptionDropText(state.transcription) ||
               transcriptionLowText(state.transcription) ||
@@ -3302,10 +3317,12 @@ function Notebook() {
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
                                     ? `Audio from ${sourceApp} · ${audioKept}`
-                                    : bothSources(state.sources) &&
-                                        !state.sources?.applicationEnded
-                                      ? `Your microphone and system audio · ${audioKept}`
-                                      : `Your microphone · ${audioKept}`}
+                                    : callAudioOnly(state.sources)
+                                      ? CALL_AUDIO_ONLY_STATUS
+                                      : bothSources(state.sources) &&
+                                          !state.sources?.applicationEnded
+                                        ? `Your microphone and system audio · ${audioKept}`
+                                        : `Your microphone · ${audioKept}`}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -3377,6 +3394,11 @@ function Notebook() {
                         {applicationEndedText(state.sources) && (
                           <p className="live-header-alert-line" role="alert">
                             {applicationEndedText(state.sources)}
+                          </p>
+                        )}
+                        {microphoneUnavailableText(state.sources) && (
+                          <p className="live-header-alert-line" role="alert">
+                            {microphoneUnavailableText(state.sources)}
                           </p>
                         )}
                         {echoText(state.sources) && (
@@ -3641,10 +3663,12 @@ function Notebook() {
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
                                     ? `Audio from ${sourceApp} · ${audioKept}`
-                                    : bothSources(state.sources) &&
-                                        !state.sources?.applicationEnded
-                                      ? `Your microphone and system audio · ${audioKept}`
-                                      : `Your microphone · ${audioKept}`
+                                    : callAudioOnly(state.sources)
+                                      ? CALL_AUDIO_ONLY_STATUS
+                                      : bothSources(state.sources) &&
+                                          !state.sources?.applicationEnded
+                                        ? `Your microphone and system audio · ${audioKept}`
+                                        : `Your microphone · ${audioKept}`
                                 : 'Not saved — clears on next session, return home, or quit.'
                               : simulated
                                 ? 'Fictional replay · nothing is captured'
@@ -3767,6 +3791,11 @@ function Notebook() {
                     )}
                     {applicationEndedText(state.sources) && (
                       <p role="alert">{applicationEndedText(state.sources)}</p>
+                    )}
+                    {microphoneUnavailableText(state.sources) && (
+                      <p role="alert">
+                        {microphoneUnavailableText(state.sources)}
+                      </p>
                     )}
                     {/* Said once through the notice region; the count is
                       not re-read as it grows. */}

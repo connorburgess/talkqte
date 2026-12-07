@@ -1625,6 +1625,10 @@ fn review_sentence_for(source: &Source, sources: &SessionSources) -> Option<Stri
 fn audio_of(sources: &SessionSources) -> String {
     match (sources.microphone, sources.application.as_deref()) {
         (true, None) => "the live audio from your microphone".into(),
+        (false, Some(crate::engine::SYSTEM_AUDIO)) => format!(
+            "the live audio of {} system audio (all apps except TalkQTE), not your microphone,",
+            if cfg!(windows) { "Windows" } else { "macOS" }
+        ),
         (false, Some(app)) => format!(
             "the live audio of {app} (audio from all of its windows may be included), not your microphone,"
         ),
@@ -2177,6 +2181,21 @@ mod tests {
         assert_eq!(lines[1].at_ms, 800);
         assert_eq!(lines[2].id, "c7-1-3");
         assert_eq!(lines[2].at_ms, 3_200);
+    }
+
+    #[test]
+    fn a_review_for_call_audio_alone_never_claims_the_microphone() {
+        let mut call_only = SessionSources::system_audio();
+        let both = review_sentence_for_own_key(Language::English, &call_only);
+        assert!(both.contains("from your microphone and, as a second stream,"));
+        call_only.microphone = false;
+        for provider in [Provider::Deepgram, Provider::ElevenLabs] {
+            let alone =
+                review_sentence_for_own_key_provider(provider, Language::English, &call_only);
+            assert!(alone.contains("system audio (all apps except TalkQTE), not your microphone,"));
+            assert!(!alone.contains("from your microphone"));
+            assert!(!alone.contains("both streams"));
+        }
     }
 
     #[test]
