@@ -594,12 +594,10 @@
   gap: var(--space-8);
 }
 
+/* A plain quiet line, not a box inside the agenda card. */
 .calendar-agenda-none {
   margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--band);
+  padding: var(--space-4) 0;
   font-size: var(--text-sm);
   color: var(--muted);
 }

@@ -72,19 +72,24 @@ test('with recording on, Start says so quietly, and a live session shows it is r
   page,
 }) => {
   await openNative(page);
-  const line = page.getByText('Audio recording on. Let the others know.');
+  const line = page.getByText('Recording on · let the others know', {
+    exact: true,
+  });
   await expect(line).toHaveCount(0);
   await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
   await expect(line).toBeVisible();
   await expect(page.getByText('Recording audio', { exact: true })).toHaveCount(
     0,
   );
-  const details = page.locator('.session-details-disclosure');
-  await details.getByText('Processing details', { exact: true }).click();
-  // Said once, beside Start, not repeated in the details.
+  const details = page.locator('.session-ready-details');
+  await details.locator('summary').click();
+  // Said once, under the heading, not repeated in the details.
   await expect(details).toContainText('Start begins capture');
-  await expect(details).not.toContainText('Audio recording');
-  await details.getByText('Processing details', { exact: true }).click();
+  await expect(details.locator('.session-details-body')).not.toContainText(
+    /Audio recording|Recording on/,
+  );
+  await details.locator('summary').click();
+  await expect(line).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.evaluate(() =>

@@ -8322,16 +8322,14 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       >App.tsx</span
                     >
                   </div>
-                  <p
-                    class="panel-muted"
-                    style="font-size: 12px; margin-top: 8px"
-                  >
-                    Start sends session audio to Deepgram; recent lines to
-                    Anthropic.
-                  </p>
-                  <p class="panel-muted">Audio recording off.</p>
-                  <details>
-                    <summary>Processing details</summary>
+                  <details style="margin-top: 8px">
+                    <summary>Details</summary>
+                    <p class="panel-muted">
+                      Start sends your microphone and macOS system audio (all
+                      apps except TalkQTE) to Deepgram; recent lines to
+                      Anthropic.
+                    </p>
+                    <p class="panel-muted">Audio recording off.</p>
                     <p class="panel-muted">
                       Start begins capture and processing immediately. Stop the
                       live session in the notebook or the menu bar to end them.
@@ -8409,14 +8407,21 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <div class="km-pane">
                   <strong class="panel-h3">Ready · recording enabled</strong>
                   <p class="panel-muted">
-                    Start sends session audio to ElevenLabs; recent lines to
-                    Gemini.
-                  </p>
-                  <p class="panel-muted">
-                    Audio recording on. Let the others know.
+                    Under Ready for a meeting, no provider or source copy: only
+                    the recording notice while recording is on, and Details,
+                    which holds the full wording.
                   </p>
                   <details open>
-                    <summary>Processing details</summary>
+                    <summary>
+                      <span style="color: var(--g-ink)"
+                        >■ Recording on · let the others know</span
+                      >
+                      Details
+                    </summary>
+                    <p class="panel-muted">
+                      Start sends session audio to ElevenLabs; recent lines to
+                      Gemini.
+                    </p>
                     <p class="panel-muted">
                       Start begins capture and processing immediately. Stop the
                       live session in the notebook or the menu bar to end them.
@@ -8450,20 +8455,24 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <div>
                   <strong class="panel-h3">Transcription only</strong>
                   <p class="panel-muted">
-                    Start sends session audio to Deepgram.
+                    Details: Start sends session audio to Deepgram.
                   </p>
                 </div>
               </div>
               <div class="panel-row">
                 <div>
                   <strong class="panel-h3">Cues only</strong>
-                  <p class="panel-muted">Start sends recent lines to OpenAI.</p>
+                  <p class="panel-muted">
+                    Details: Start sends recent lines to OpenAI.
+                  </p>
                 </div>
               </div>
               <div class="panel-row">
                 <div>
                   <strong class="panel-h3">No cloud destinations</strong>
-                  <p class="panel-muted">Start begins session capture.</p>
+                  <p class="panel-muted">
+                    Processing details: Start begins session capture.
+                  </p>
                 </div>
               </div>
               <div class="panel-row">

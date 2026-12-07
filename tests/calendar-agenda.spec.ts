@@ -248,8 +248,8 @@ test('date navigation, week strip keyboard nav, empty day, and truncated disclos
   const selectedDay = agenda.locator('.calendar-day-pill.is-selected');
   await selectedDay.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(agenda).toContainText('No meetings scheduled for');
-  await expect(agenda).toContainText('start an ad-hoc session above');
+  await expect(agenda).toContainText('No meetings scheduled.');
+  await expect(agenda).not.toContainText('start an ad-hoc session above');
 
   // Previous day twice returns to Today, one more reaches Yesterday (horizonStart -> Previous disabled).
   await todayBtn.click();
@@ -285,8 +285,8 @@ test('date navigation, week strip keyboard nav, empty day, and truncated disclos
   await todayBtn.click();
   await agenda.getByRole('button', { name: 'Next day' }).click();
   await agenda.getByRole('button', { name: 'Next day' }).click();
-  await expect(agenda).toContainText('No meetings shown for');
-  await expect(agenda).not.toContainText('No meetings scheduled for');
+  await expect(agenda).toContainText('No meetings shown.');
+  await expect(agenda).not.toContainText('No meetings scheduled.');
   await expect(agenda).toContainText(
     'Results are limited by local agenda caps (up to 100 calendars, 10,000 scanned items, or 250 shown events across yesterday through +14 days). Some calendars or events may not appear.',
   );
