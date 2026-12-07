@@ -1021,6 +1021,11 @@ pub(crate) fn on_live_session_ended_with(app: &tauri::AppHandle, session: u64, f
             return;
         }
         let Some(counts) = runtime.engine.end_prompt_counts() else {
+            // Nothing was heard or written: there is no meeting to keep and
+            // no recovery file, so the session's audio recording goes now
+            // rather than waiting unseen until the next session or launch.
+            drop(runtime);
+            crate::recording_lifecycle::discard_ended_for(app, session);
             return;
         };
         if !force_save && mode == AfterSessionKeep::Ask {

@@ -14,6 +14,9 @@
 //! 3. Until a delay is found, when nothing plays, or when no call tap is
 //!    attached, the microphone passes through exactly as captured.
 //!
+//! Live sessions use it only with `TALKQTE_ECHO_CANCEL=on`: it is off by
+//! default until residual suppression lands (see [`link::enabled`]).
+//!
 //! Nothing here stores or sends anything; it changes only the microphone
 //! samples already on their way to the transcriber and the recording.
 

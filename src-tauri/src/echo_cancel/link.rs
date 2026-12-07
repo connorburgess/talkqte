@@ -447,10 +447,37 @@ impl Microphone {
 /// find the same one without being handed it.
 static CURRENT: Mutex<Option<(u64, Arc<Reference>)>> = Mutex::new(None);
 
-/// Whether cancellation runs: on unless `TALKQTE_ECHO_CANCEL=off`, for
-/// comparing with and without it.
+/// Whether this platform's live sessions have a call feed for the
+/// microphone to cancel against: the Core Audio tap on macOS, WASAPI process
+/// loopback on Windows. Both reach the reference as 16 kHz mono chunks on
+/// the session clock through `system_audio_tap::Handle`, and both
+/// microphones (the macOS backends, cpal on Windows) through the same tap
+/// conversion and live runner, so nothing else differs per platform.
+pub const CALL_FEED: bool = cfg!(any(target_os = "macos", windows));
+
+/// Whether cancellation runs: off unless `TALKQTE_ECHO_CANCEL=on`
+/// (`TALKQTE_ECHO_CANCEL=off` also leaves it off). Off by default since
+/// 7 December 2026: replayed through Deepgram on six saved meetings, the
+/// about 10 dB it removes left garbled residue, and copies the text echo
+/// guard does not flag rose from 42 to 137. It stays off until residual
+/// suppression lands; the microphone then passes straight through.
 pub fn enabled() -> bool {
-    std::env::var("TALKQTE_ECHO_CANCEL").map_or(true, |value| value != "off")
+    switched_on(std::env::var("TALKQTE_ECHO_CANCEL").ok().as_deref())
+}
+
+/// `enabled` for a given value of `TALKQTE_ECHO_CANCEL`.
+pub(super) fn switched_on(value: Option<&str>) -> bool {
+    value == Some("on")
+}
+
+/// The reference the microphone feed of `session` cancels against: none
+/// where the platform has no call feed (the microphone then passes
+/// straight through without waiting), or when cancellation is off.
+pub fn microphone_reference_for(session: u64) -> Option<Arc<Reference>> {
+    if !CALL_FEED {
+        return None;
+    }
+    reference_for(session)
 }
 
 /// The shared reference of `session`, made when first asked for. Asking for

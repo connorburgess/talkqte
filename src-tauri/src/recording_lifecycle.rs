@@ -6,7 +6,8 @@
 //! - Stops when the session ends, after capture has stopped.
 //! - Joins the kept meeting when the session is kept, auto-saved, updated by
 //!   Resume, or recovered after a crash; is deleted when the session is not
-//!   kept, when the next session starts, or when its recovery is discarded.
+//!   kept, as soon as a session ends with nothing to keep (no transcript, no
+//!   notes), when the next session starts, or when its recovery is discarded.
 //!   A crash leaves the folder; the next launch keeps it only if the recovery
 //!   file names it.
 
@@ -167,6 +168,34 @@ pub(crate) fn attach(app: &tauri::AppHandle, session: u64, id: &str) {
     }
 }
 
+/// The finished recording of `session`, taken out of `state`; any other
+/// session's is left where it is.
+fn take_ended_for(state: &mut State, session: u64) -> Option<PathBuf> {
+    if state
+        .ended
+        .as_ref()
+        .is_some_and(|(ended, ..)| *ended == session)
+    {
+        state.ended.take().map(|(_, dir, _)| dir)
+    } else {
+        None
+    }
+}
+
+/// Deletes `session`'s finished recording now, when the session ended with
+/// nothing to keep (no transcript and no notes): no meeting or recovery file
+/// will ever name it, so it must not wait on disk for the next session or
+/// launch.
+pub(crate) fn discard_ended_for(app: &tauri::AppHandle, session: u64) {
+    let dir = STATE
+        .lock()
+        .ok()
+        .and_then(|mut state| take_ended_for(&mut state, session));
+    if let (Some(dir), Some(store)) = (dir, app.try_state::<Store>()) {
+        store.discard_recording(&dir);
+    }
+}
+
 /// Deletes a finished recording that will not be kept.
 pub(crate) fn discard_ended(app: &tauri::AppHandle) {
     let ended = STATE.lock().ok().and_then(|mut state| state.ended.take());
@@ -203,5 +232,26 @@ pub(crate) fn attach_recovered(store: &Store, audio: &RecoveredAudio, id: &str) 
 pub(crate) fn discard_recovered(store: &Store, audio: &RecoveredAudio) {
     if let Some(dir) = store.recording_dir(&audio.folder) {
         store.discard_recording(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_named_sessions_finished_recording_is_taken() {
+        let mut state = State {
+            live: None,
+            ended: Some((7, PathBuf::from("/history/.recording/a"), 0)),
+        };
+        assert_eq!(take_ended_for(&mut state, 8), None);
+        assert!(state.ended.is_some());
+        assert_eq!(
+            take_ended_for(&mut state, 7),
+            Some(PathBuf::from("/history/.recording/a"))
+        );
+        assert!(state.ended.is_none());
+        assert_eq!(take_ended_for(&mut state, 7), None);
     }
 }

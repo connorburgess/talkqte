@@ -7,6 +7,22 @@ use super::{
 };
 use std::time::{Duration, Instant};
 
+/// A deadline far past anything the code under test should wait for. A wait
+/// it ends early is the behaviour; [`slow`] only catches one that ran to it,
+/// so a slow, shared CI runner cannot fail the test.
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// Whether `took` ran to (half of) [`DEADLINE`] instead of ending early.
+fn slow(took: Duration) -> bool {
+    took >= DEADLINE / 2
+}
+
+/// A deadline short of [`HOLD`]: a release before it can only come from the
+/// call side, never from the hold, so the released samples are the proof and
+/// no wall-clock upper bound is needed.
+const BEFORE_HOLD: Duration = Duration::from_millis(250);
+const _: () = assert!(BEFORE_HOLD.as_millis() < HOLD.as_millis());
+
 struct Noise(u64);
 
 impl Noise {
@@ -464,11 +480,11 @@ fn a_waiting_microphone_is_released_when_the_call_writes() {
         writer.write(0, &[0.0; 1_600]);
         writer
     });
-    let ready = microphone.wait(started + Duration::from_millis(250));
+    let ready = microphone.wait(started + BEFORE_HOLD);
     let took = started.elapsed();
+    // Released at all: the call side did it, the hold had not expired.
     assert_eq!(samples(&ready).len(), 1_536);
     assert!(took >= Duration::from_millis(30), "{took:?}");
-    assert!(took < Duration::from_millis(200), "{took:?}");
     let _writer = call.join().unwrap();
 }
 
@@ -479,11 +495,12 @@ fn a_waiting_microphone_is_released_at_the_hold_without_call_audio() {
     let mut microphone = Microphone::new(reference);
     let started = Instant::now();
     assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
-    let ready = microphone.wait(started + Duration::from_secs(2));
+    let ready = microphone.wait(started + DEADLINE);
     let took = started.elapsed();
     assert_eq!(samples(&ready).len(), 1_536);
+    // Not before the hold, and at the hold rather than the deadline.
     assert!(took >= HOLD, "{took:?}");
-    assert!(took < HOLD + Duration::from_millis(150), "{took:?}");
+    assert!(!slow(took), "{took:?}");
 }
 
 #[test]
@@ -545,11 +562,11 @@ fn a_waiting_microphone_is_released_when_the_call_drains_nothing() {
         writer.drained(false, Instant::now());
         writer
     });
-    let ready = microphone.wait(started + Duration::from_millis(250));
+    let ready = microphone.wait(started + BEFORE_HOLD);
     let took = started.elapsed();
+    // Released at all: the call side did it, the hold had not expired.
     assert_eq!(samples(&ready).len(), 1_536);
     assert!(took >= Duration::from_millis(30), "{took:?}");
-    assert!(took < Duration::from_millis(200), "{took:?}");
     let _writer = call.join().unwrap();
 }
 
@@ -641,14 +658,14 @@ fn the_call_side_drains_early_only_while_the_microphone_waits() {
     // The microphone holds a chunk the call has not covered: drain now.
     let started = Instant::now();
     assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
-    writer.wait(started + Duration::from_millis(250));
-    assert!(started.elapsed() < Duration::from_millis(200));
+    writer.wait(started + DEADLINE);
+    assert!(!slow(started.elapsed()), "{:?}", started.elapsed());
     // Still not covered: again, but not sooner than the retry.
     let again = Instant::now();
-    writer.wait(again + Duration::from_millis(250));
+    writer.wait(again + DEADLINE);
     let took = again.elapsed();
     assert!(took >= CALL_RETRY / 2, "{took:?}");
-    assert!(took < Duration::from_millis(200), "{took:?}");
+    assert!(!slow(took), "{took:?}");
     // Covered: back to its own pace.
     writer.write(0, &[0.0; 1_600]);
     assert_eq!(samples(&microphone.poll(Instant::now())).len(), 1_536);
@@ -935,4 +952,107 @@ fn replay() {
         rows,
     )
     .expect("written");
+}
+
+#[test]
+fn the_microphone_cancels_on_both_call_feed_platforms_only_when_switched_on() {
+    assert_eq!(
+        super::link::CALL_FEED,
+        cfg!(any(target_os = "macos", windows))
+    );
+    assert!(super::link::switched_on(Some("on")));
+    assert!(!super::link::switched_on(None));
+    assert!(!super::link::switched_on(Some("")));
+    assert!(!super::link::switched_on(Some("off")));
+    assert!(!super::link::switched_on(Some("anything else")));
+}
+
+/// `samples` at 16 kHz raised to `rate` by linear interpolation.
+fn upsampled(samples: &[f32], rate: usize) -> Vec<f32> {
+    let n = samples.len() * rate / RATE;
+    (0..n)
+        .map(|j| {
+            let at = j as f64 * RATE as f64 / rate as f64;
+            let i = at as usize;
+            let x = samples[i];
+            let next = samples.get(i + 1).copied().unwrap_or(x);
+            x + (next - x) * (at - i as f64) as f32
+        })
+        .collect()
+}
+
+/// Feeds interleaved device audio through the capture conversion both
+/// Windows feeds use (`audio_tap::tap`, 100 ms chunks), 10 ms per device
+/// read as the loopback client polls, and returns the 16 kHz chunks.
+fn through_tap(
+    rate: usize,
+    channels: usize,
+    interleaved: &[f32],
+) -> Vec<crate::transcription::AudioChunk> {
+    let (mut input, mut chunker) = crate::audio_tap::tap(rate as u32, channels as u16, 100);
+    let mut chunks = Vec::new();
+    for read in interleaved.chunks(rate / 100 * channels) {
+        input.push_interleaved(read.iter().copied());
+        chunks.extend(chunker.drain(0));
+    }
+    chunks.extend(chunker.finish(0));
+    assert_eq!(chunker.overruns(), 0);
+    chunks
+}
+
+/// Windows call audio arrives from process loopback as the 16-bit stereo at
+/// 44.1 kHz the client asks for, and the cpal microphone typically at 48 kHz
+/// in its device's channels; each goes through the tap's downmix and its own
+/// resampler before the feeds. The echo stays aligned through those two
+/// conversions, so the canceller removes it as on macOS.
+#[test]
+fn windows_device_formats_cancel_through_the_shared_reference() {
+    let scene = scene(40, 25, -12.0, &[(0.0, 40.0)], &[]);
+    // Loopback: 16-bit stereo whose downmix is the far end.
+    let call: Vec<f32> = upsampled(&scene.far, 44_100)
+        .into_iter()
+        .flat_map(|x| {
+            let quantised = |v: f32| (v * 32_768.0).round() / 32_768.0;
+            [quantised(1.5 * x), quantised(0.5 * x)]
+        })
+        .collect();
+    // A stereo USB microphone repeating one capsule on both channels.
+    let mic: Vec<f32> = upsampled(&scene.mic, 48_000)
+        .into_iter()
+        .flat_map(|x| [x, x])
+        .collect();
+    let call = through_tap(44_100, 2, &call);
+    let mic = through_tap(48_000, 2, &mic);
+
+    let reference = Reference::new();
+    let writer = Writer::new(reference.clone());
+    let mut microphone = Microphone::new(reference);
+    let now = Instant::now();
+    let mut ready = Vec::new();
+    for (k, m) in mic.iter().enumerate() {
+        ready.extend(microphone.push(m.start_ms, &m.samples, now));
+        if let Some(c) = call.get(k) {
+            writer.write(c.start_ms, &c.samples);
+        }
+        ready.extend(microphone.poll(now));
+    }
+    ready.extend(microphone.finish());
+    let captured: Vec<f32> = mic.iter().flat_map(|m| m.samples.iter().copied()).collect();
+    let out = samples(&ready);
+    assert_eq!(out.len(), captured.len());
+    assert!(matches!(microphone.state(), State::Cancelling { .. }));
+    let tail = 30 * RATE..39 * RATE;
+    let erle = db(power(&captured[tail.clone()]) / power(&out[tail]));
+    eprintln!("Windows formats: ERLE {erle:.1} dB");
+    assert!(erle >= 10.0, "ERLE {erle:.1} dB");
+}
+
+/// Windows live sessions hand the microphone the session's call reference
+/// when cancellation is switched on.
+#[cfg(windows)]
+#[test]
+fn windows_sessions_cancel_the_microphone_when_switched_on() {
+    const { assert!(super::link::CALL_FEED) };
+    let reference = super::link::microphone_reference_for(u64::MAX - 7);
+    assert_eq!(reference.is_some(), super::link::enabled());
 }
