@@ -385,13 +385,14 @@ The session ran for 32 seconds, and every button was pressed through UI Automati
 | Call-audio-only Stop copy | Cue processing said "Pause and Turn off cues leave the call audio and transcript on until Stop. Use Stop live session above to release the call audio." |
 | (5) Microphone-only fallback wording | Not triggered: it needs call audio to fail while the microphone works. |
 
-With (1) to (4) met, **D3 is ticked**. That covers the VM and this configuration only. It does not cover:
+The VM key-run checks (1) to (4) are all met. These were the bar for this run, not D3's acceptance, so **D3 stays open**. Still open:
 
-- the microphone side (`You`), which never ran because the microphone was off by the owner's condition;
-- microphone or output device changes;
+- the microphone side (`You`) with real input; the microphone was off by the owner's condition;
+- device changes and recovery;
 - the microphone-only fallback;
-- TalkQTE's own WebView2 sound, as distinct from a child process;
-- real meetings, real devices, x64 and physical PCs.
+- physical PCs and x64.
+
+Also not covered: TalkQTE's own WebView2 sound, as distinct from a child process, and real meetings.
 
 Spend: the ledger row `windows-d3-vm-keys-review-recheck` was reserved at $0.50 and settled at an estimated $0.015: one 32-second Deepgram stream and at most a few cue requests, with no cue shown. The figure is an estimate, not a provider statement.
 
