@@ -1437,7 +1437,9 @@ mod tests {
                 ..Timing::default()
             },
         );
-        stream.push(&[0.25; FRAME]).unwrap();
+        // The socket thread may already have failed and closed the queue, so
+        // the audio can be refused (`Full`) as well as taken; either is fine.
+        let _ = stream.push(&[0.25; FRAME]);
         let events = stream.finish(Duration::from_secs(2));
         // Said as the key, not as development settings, and at once.
         assert!(events.contains(&SttEvent::Failed(SttFailure::KeyUnavailable)));
@@ -1839,7 +1841,9 @@ mod tests {
                 ..Timing::default()
             },
         );
-        stream.push(&[0.1; FRAME]).unwrap();
+        // On a slow machine the wait can end before this push, closing the
+        // queue: the audio is then refused (`Full`) rather than taken.
+        let _ = stream.push(&[0.1; FRAME]);
         let events = wait_for(&mut stream, |e| !e.is_empty());
         assert_eq!(events, vec![SttEvent::Failed(SttFailure::Settings)]);
         assert!(fake.0.lock().unwrap().url.is_none());

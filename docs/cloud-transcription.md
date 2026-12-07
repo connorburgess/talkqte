@@ -281,9 +281,10 @@ inline in the transcript. These labels stay on the Mac for the live cue
 model, which still receives the fixed label "Speaker". A kept meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
-words arrive twice. On macOS, a session with both sources first removes that
-copy from the microphone's audio, on this Mac, before it is sent or recorded
-(`echo_cancel.rs`): the call's own audio is the reference, its delay in the
+words arrive twice. On macOS and Windows, a session with both sources first
+removes that copy from the microphone's audio, on the computer, before it is
+sent or recorded (`echo_cancel.rs`; on Windows since PR #716, not yet run on a
+device): the call's own audio is the reference, its delay in the
 microphone is measured from call speech and checked again every minute, and an
 80 ms adaptive filter subtracts the copy. On saved meetings it removed about
 10 dB of the copy (median, seconds where only the call was heard), so some of
