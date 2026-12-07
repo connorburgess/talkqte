@@ -71,7 +71,7 @@ pub struct Settings {
     pub notes_model_override: Option<String>,
     /// The running list for own-key cue requests; on unless turned off.
     pub cue_running_list: bool,
-    /// The quiet live list for own-key sessions; off unless turned on.
+    /// The quiet live list for own-key sessions; on unless turned off.
     pub live_list: bool,
     /// Lab flag, off by default and with no control in the app: own-key cue
     /// requests join fragmented lines into whole utterances
@@ -174,7 +174,7 @@ impl Default for Settings {
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
             cue_running_list: true,
-            live_list: false,
+            live_list: true,
             cue_utterances: false,
             cue_owner_date_rule: false,
             question_size: QuestionSize::Standard,
@@ -988,19 +988,19 @@ mod tests {
     }
 
     #[test]
-    fn reset_turns_the_live_list_and_local_recording_back_off() {
+    fn reset_restores_the_live_list_default_and_turns_local_recording_back_off() {
         let folder = folder();
         let (store, _) = Store::open(Some(folder.file()), false);
         store.record(|settings| {
-            settings.live_list = true;
+            settings.live_list = false;
             settings.record_audio = true;
         });
         let saved = parse(&fs::read(folder.file()).unwrap());
-        assert!(saved.live_list && saved.record_audio);
+        assert!(!saved.live_list && saved.record_audio);
         store.reset().unwrap();
         assert!(!folder.file().exists());
         let (_, reopened) = Store::open(Some(folder.file()), false);
-        assert!(!reopened.live_list);
+        assert!(reopened.live_list);
         assert!(!reopened.record_audio);
     }
 
@@ -1127,16 +1127,16 @@ mod tests {
     }
 
     #[test]
-    fn live_list_defaults_off_and_parses_safely() {
-        assert!(!Settings::default().live_list);
-        // Settings files from before the key existed read as off.
-        assert!(!parse(br#"{"version": 1}"#).live_list);
-        let on = Settings {
-            live_list: true,
+    fn live_list_defaults_on_and_parses_safely() {
+        assert!(Settings::default().live_list);
+        // Settings files from before the key existed read as on.
+        assert!(parse(br#"{"version": 1}"#).live_list);
+        let off = Settings {
+            live_list: false,
             ..Settings::default()
         };
-        assert!(parse(&render(&on)).live_list);
-        assert!(!parse(br#"{"version": 1, "liveListOn": "yes"}"#).live_list);
+        assert!(!parse(&render(&off)).live_list);
+        assert!(parse(br#"{"version": 1, "liveListOn": "no"}"#).live_list);
     }
 
     #[test]

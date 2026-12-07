@@ -15,7 +15,7 @@ The goal is simple: help you follow the conversation and respond well while it i
 - **One cue at a time, with its source,** in a floating companion beside your call. Hold it, dismiss it or let it pass; **Pause cues** stops cues while transcription continues. [Companion](docs/glance-mode.md)
 - **"Asked you"** when someone puts a question to you by name. [Name rules](docs/cue-model.md#the-listeners-name-beside-the-model)
 - **Live transcription** of your microphone and, on macOS 14.2 or later and on Windows, the call's audio from other apps. [Provider setup](docs/provider-keys.md)
-- **A quiet live list** of the conversation's topics, updated about once a minute beside the cues. It never interrupts; turn it on in Settings. [Live list](docs/own-key-cues.md#live-list-off-by-default)
+- **A quiet live list** of the conversation's topics, updated about once a minute beside the cues. On by default in own-key sessions; it never interrupts and can be turned off in Settings or for one session. [Live list](docs/own-key-cues.md#live-list)
 - **Cited notes and answers after the call:** request meeting notes that cite the transcript, then edit, keep or discard them; ask about a meeting and get answers that cite its lines. [Meeting notes](docs/meeting-notes.md) · [Ask](docs/live-questions.md)
 - **Prior context you choose:** notes from files or from earlier meetings, sent to a provider only when you approve them for the session. [Prior context](docs/run-the-prototype.md)
 - **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar or, in builds set up for it, a Google Calendar sign-in, and prepare a session before the call starts. [Calendar agenda](docs/calendar-agenda.md) · [Direct calendars](docs/direct-calendars.md)

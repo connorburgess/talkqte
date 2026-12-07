@@ -660,7 +660,7 @@ function CueProviderAndModelChoice({
           <span>Keep a quiet live list</span>
         </label>
         <p id={`${id}-live-list-help`} className="provider-key-role">
-          Off by default. About once a minute, a separate request keeps the
+          On by default. About once a minute, a separate request keeps the
           topics talked about, without interrupting.
         </p>
         <details className="settings-more">

@@ -300,50 +300,50 @@ test('the dense bar keeps every control inside 320px with the live list and prep
   }
 });
 
-test('Settings: the live list is off by default and turns on as a boolean; a running session refuses a change', async ({
+test('Settings: the live list is on by default and turns off as a boolean; a running session refuses a change', async ({
   page,
 }) => {
   await serveFixture(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const box = page.getByRole('checkbox', { name: 'Keep a quiet live list' });
-  await expect(box).not.toBeChecked();
-  await expect(box).toHaveAccessibleDescription(/^Off by default\./);
+  await expect(box).toBeChecked();
+  await expect(box).toHaveAccessibleDescription(/^On by default\./);
   await expect(box).toHaveAccessibleDescription(/labelled only Speaker/);
   await expect(box).toHaveAccessibleDescription(
     /keeps the topics talked about/,
   );
   await box.click();
   await expect(
-    page.getByText('Live list on from the next live session.'),
+    page.getByText('Live list off from the next live session.'),
   ).toBeVisible();
-  await expect(box).toBeChecked();
+  await expect(box).not.toBeChecked();
   expect(
     await page.evaluate(() => window.providerKeysTest.preferences().liveList),
-  ).toBe(true);
+  ).toBe(false);
   await page.evaluate(() => window.providerKeysTest.setSessionRunning(true));
   await box.click();
   await expect(
     page.getByText('Change the live list when no live session is running.'),
   ).toBeVisible();
-  await expect(box).toBeChecked();
+  await expect(box).not.toBeChecked();
 });
 
-test('before Start, the processing details name the list only when it is on, and say it keeps topics', async ({
+test('before Start, the processing details name the list by default and omit it when turned off', async ({
   page,
 }) => {
   await serveFixture(page);
   await page.goto('/?live&keys=set');
   const details = page.locator('details.session-details-disclosure');
   await details.locator('summary').click();
-  await expect(details).toContainText('Pause cues stops cue requests');
-  await expect(details).not.toContainText('Live list');
-
-  await page.goto('/?live&keys=set&liveList');
-  await details.locator('summary').click();
   await expect(details).toContainText(
     'Live list on: about once a minute, recent lines and the list so far go to Anthropic to keep the topics talked about.',
   );
+
+  await page.goto('/?live&keys=set&liveList=off');
+  await details.locator('summary').click();
+  await expect(details).toContainText('Pause cues stops cue requests');
+  await expect(details).not.toContainText('Live list');
 });
 
 test('as shipped, the list keeps topics only: the notebook and the dock say so', async ({
