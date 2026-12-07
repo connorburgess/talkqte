@@ -3752,8 +3752,8 @@ impl Engine {
         let clock = crate::meeting_notes::clock;
         // One line per entry: line breaks inside a line become spaces.
         let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let include_cues = selection.map_or(true, ExportSelection::includes_cues);
-        let include_transcript = selection.map_or(true, ExportSelection::includes_transcript);
+        let include_cues = selection.is_none_or(ExportSelection::includes_cues);
+        let include_transcript = selection.is_none_or(ExportSelection::includes_transcript);
         if include_cues {
             let cue_filter: Option<std::collections::HashSet<usize>> = selection
                 .and_then(|s| s.cue_indices.as_ref())

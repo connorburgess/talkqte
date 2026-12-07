@@ -181,7 +181,7 @@ test('kept-meeting export lets you choose individual cues and transcript lines',
       startedAtMs: Date.UTC(2026, 10, 8, 9, 30),
       durationMs: 300_000,
       sources: 'both',
-      microphone: 'voiceProcessingIo',
+      microphone: { backend: 'voiceProcessingIO' },
       notes: 'Order cedar stakes for the south row.',
       speakerNames: { 0: 'Priya' },
       speakerMerges: { 1: 0 },
@@ -243,7 +243,7 @@ test('kept-meeting export lets you choose individual cues and transcript lines',
   await expect(pre).toContainText(
     '- 0:14 You: I can bring the spare watering cans.',
   );
-  await expect(pre).not.toContainText('voiceProcessingIo');
+  await expect(pre).not.toContainText('voiceProcessingIO');
 
   // Disclosures start collapsed.
   await expect(dialog.locator('details[open]')).toHaveCount(0);

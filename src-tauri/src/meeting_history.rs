@@ -612,9 +612,9 @@ impl Meeting {
                 out.push('\n');
             }
         }
-        let include_cues = selection.map_or(true, crate::engine::ExportSelection::includes_cues);
+        let include_cues = selection.is_none_or(crate::engine::ExportSelection::includes_cues);
         let include_transcript =
-            selection.map_or(true, crate::engine::ExportSelection::includes_transcript);
+            selection.is_none_or(crate::engine::ExportSelection::includes_transcript);
         if include_cues {
             let cue_filter: Option<std::collections::HashSet<usize>> = selection
                 .and_then(|s| s.cue_indices.as_ref())
