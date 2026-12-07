@@ -302,9 +302,20 @@ pub struct Microphone {
 
 impl Microphone {
     pub fn new(reference: Arc<Reference>) -> Self {
+        let canceller = if suppressor_enabled() {
+            Canceller::with_suppressor(super::suppress::Params::default())
+        } else {
+            Canceller::new()
+        };
+        Self::with_canceller(reference, canceller)
+    }
+
+    /// A microphone feed cancelling with `canceller` (for one with the
+    /// residual suppressor).
+    pub fn with_canceller(reference: Arc<Reference>, canceller: Canceller) -> Self {
         Self {
             reference,
-            canceller: Canceller::new(),
+            canceller,
             held: VecDeque::new(),
             next: None,
             out_start: 0,
@@ -467,6 +478,17 @@ pub fn enabled() -> bool {
 
 /// `enabled` for a given value of `TALKQTE_ECHO_CANCEL`.
 pub(super) fn switched_on(value: Option<&str>) -> bool {
+    value == Some("on")
+}
+
+/// Whether the residual echo suppressor follows the canceller: off unless
+/// `TALKQTE_ECHO_SUPPRESS=on`, until it is tried on live calls.
+pub fn suppressor_enabled() -> bool {
+    suppressor_switched_on(std::env::var("TALKQTE_ECHO_SUPPRESS").ok().as_deref())
+}
+
+/// `suppressor_enabled` for a given value of `TALKQTE_ECHO_SUPPRESS`.
+pub(super) fn suppressor_switched_on(value: Option<&str>) -> bool {
     value == Some("on")
 }
 

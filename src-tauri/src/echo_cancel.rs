@@ -11,8 +11,13 @@
 //!    the speakers-to-microphone path and subtracts its estimate
 //!    ([`filter`]). It learns only while the person is not speaking over
 //!    the call, and its output is used only where it makes a block quieter.
-//! 3. Until a delay is found, when nothing plays, or when no call tap is
-//!    attached, the microphone passes through exactly as captured.
+//! 3. Optionally ([`suppress`], off unless `TALKQTE_ECHO_SUPPRESS=on`), a
+//!    residual echo suppressor then turns down, band by band, what the
+//!    filter's echo estimate says is still echo. It adds one block (16 ms)
+//!    of delay.
+//! 4. Until a delay is found, when nothing plays, or when no call tap is
+//!    attached, the microphone passes through exactly as captured (one
+//!    block later with the suppressor, within float rounding).
 //!
 //! Live sessions use it only with `TALKQTE_ECHO_CANCEL=on`: it is off by
 //! default until residual suppression lands (see [`link::enabled`]).
@@ -24,10 +29,12 @@ pub mod delay;
 pub mod fft;
 pub mod filter;
 pub mod link;
+pub mod suppress;
 
 use delay::{DelayEstimator, Outcome};
 use filter::{Filter, BLOCK};
 use std::collections::VecDeque;
+use suppress::Suppressor;
 
 pub use filter::Counts;
 
@@ -82,6 +89,11 @@ pub struct Canceller {
     pending_mic: Vec<f32>,
     pending_ref: Vec<f32>,
     stats: Stats,
+    /// The residual echo suppressor, when switched on, and how many real
+    /// samples of the block it holds.
+    suppressor: Option<Suppressor>,
+    suppressor_held: usize,
+    scratch: Vec<f32>,
 }
 
 impl Default for Canceller {
@@ -104,6 +116,18 @@ impl Canceller {
             pending_mic: Vec::with_capacity(BLOCK),
             pending_ref: Vec::with_capacity(BLOCK),
             stats: Stats::default(),
+            suppressor: None,
+            suppressor_held: 0,
+            scratch: Vec::with_capacity(BLOCK),
+        }
+    }
+
+    /// A canceller followed by the residual echo suppressor. Its output is
+    /// one block (16 ms) later than the canceller's alone.
+    pub fn with_suppressor(params: suppress::Params) -> Self {
+        Self {
+            suppressor: Some(Suppressor::new(params)),
+            ..Self::new()
         }
     }
 
@@ -143,6 +167,13 @@ impl Canceller {
         if !self.pending_mic.is_empty() {
             self.block(out);
         }
+        if let Some(suppressor) = &mut self.suppressor {
+            let start = self.scratch.len();
+            suppressor.drain(&mut self.scratch);
+            out.extend_from_slice(&self.scratch[start..start + self.suppressor_held]);
+            self.scratch.clear();
+            self.suppressor_held = 0;
+        }
         self.filter.gap();
     }
 
@@ -161,13 +192,30 @@ impl Canceller {
         if n == BLOCK {
             self.check_delay(&microphone, &reference);
         }
+        let target = if self.suppressor.is_some() {
+            &mut self.scratch
+        } else {
+            &mut *out
+        };
+        let start = target.len();
+        let mut echo = [0.0f32; BLOCK];
         match self.state {
-            State::Estimating => out.extend_from_slice(&microphone),
+            State::Estimating => target.extend_from_slice(&microphone),
             State::Cancelling { delay } => {
                 let end = self.history.len() - delay;
                 let frame: Vec<f32> = self.history.range(end - 2 * BLOCK..end).copied().collect();
-                self.filter.process(&microphone, &frame, out);
+                self.filter.process(&microphone, &frame, target);
+                echo = *self.filter.echo();
             }
+        }
+        if let Some(suppressor) = &mut self.suppressor {
+            let mut block = [0.0f32; BLOCK];
+            block[..n].copy_from_slice(&self.scratch[start..start + n]);
+            self.scratch.clear();
+            suppressor.process(&block, &echo, &mut self.scratch);
+            out.extend_from_slice(&self.scratch[..self.suppressor_held]);
+            self.scratch.clear();
+            self.suppressor_held = n;
         }
         if n < BLOCK {
             // The history holds zeros where this block had no audio; the
