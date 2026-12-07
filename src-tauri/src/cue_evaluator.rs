@@ -100,6 +100,17 @@ pub struct Request {
     /// reminder rule. Off sends nothing and changes nothing.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     running_list: bool,
+    /// Set only with the lab's whole-utterance flag on: how many
+    /// consecutive sources each event joins, in source order. Sent as
+    /// `"utterances":true` with events that join more than one line carrying
+    /// `ids` instead of `id`. Every line stays its own source, so citations,
+    /// freshness and source checks are unchanged.
+    #[serde(skip)]
+    utterances: Option<Vec<usize>>,
+    /// Set only with the lab's owner-or-date flag on; sent as
+    /// `"ownerDateRule":true`, which chooses the stronger wording.
+    #[serde(skip)]
+    owner_date_rule: bool,
     earlier_cues: Vec<EarlierCue>,
     // Bytes of source text, ids and metadata, so the listener's name and
     // earlier cues are counted within the same aggregate limit.
@@ -143,6 +154,10 @@ impl EarlierCue {
                 .all(|(i, id)| bounded_text(id, 160) && !self.source_ids[..i].contains(id))
     }
 }
+
+/// At most this many lines are joined into one utterance: a cue may cite
+/// every line of the utterance it rests on within the four-id limit.
+pub const MAX_UTTERANCE_LINES: usize = 4;
 
 /// At most this many earlier cues are sent, oldest first.
 pub const MAX_EARLIER_CUES: usize = 4;
@@ -216,6 +231,8 @@ impl Request {
             user_name: None,
             session_mode: SessionMode::Meeting,
             running_list: false,
+            utterances: None,
+            owner_date_rule: false,
             earlier_cues: Vec::new(),
             bytes,
         };
@@ -256,6 +273,41 @@ impl Request {
     /// Marks a request built with the optional running list on.
     pub fn with_running_list(mut self, on: bool) -> Self {
         self.running_list = on;
+        self
+    }
+
+    /// Joins consecutive sources into whole utterances on the wire:
+    /// `groups` gives each event's line count, in source order. Fails unless
+    /// the groups cover every source exactly, each joins at most
+    /// [`MAX_UTTERANCE_LINES`] lines (so citing a whole utterance stays
+    /// within the four-id limit), and only transcript lines are joined.
+    pub fn with_utterances(mut self, groups: Vec<usize>) -> Result<Self, Failure> {
+        let mut at = 0;
+        for &size in &groups {
+            let Some(group) = self.sources.get(at..at + size) else {
+                return Err(Failure::InvalidInput);
+            };
+            if size == 0
+                || size > MAX_UTTERANCE_LINES
+                || (size > 1
+                    && group
+                        .iter()
+                        .any(|s| !matches!(s.provenance, Provenance::Transcript { .. })))
+            {
+                return Err(Failure::InvalidInput);
+            }
+            at += size;
+        }
+        if at != self.sources.len() {
+            return Err(Failure::InvalidInput);
+        }
+        self.utterances = Some(groups);
+        Ok(self)
+    }
+
+    /// Marks a request built with the lab's owner-or-date flag on.
+    pub fn with_owner_date_rule(mut self, on: bool) -> Self {
+        self.owner_date_rule = on;
         self
     }
 
@@ -313,14 +365,34 @@ impl Request {
     /// app-style request (`buildPrompt` in scripts/cue-lab.mjs). Every line
     /// carries the one label "Speaker", as live transcripts do. Prior notes
     /// are not sent by this path; a request holding one fails closed.
+    /// With whole utterances on, an event joining several lines carries
+    /// their ids, oldest first, and their texts joined by one space
+    /// (`utteranceEvents` in scripts/cue-utterances.mjs).
     pub fn prompt_input(&self) -> Result<String, Failure> {
+        if self
+            .sources
+            .iter()
+            .any(|source| !matches!(source.provenance, Provenance::Transcript { .. }))
+        {
+            return Err(Failure::InvalidInput);
+        }
+        let singles = vec![1; self.sources.len()];
+        let groups = self.utterances.as_deref().unwrap_or(&singles);
         let mut events = Vec::new();
-        for source in &self.sources {
-            match source.provenance {
-                Provenance::Transcript { .. } => events.push(serde_json::json!({
+        let mut at = 0;
+        for &size in groups {
+            let group = &self.sources[at..at + size];
+            at += size;
+            if let [source] = group {
+                events.push(serde_json::json!({
                     "id": source.id, "speaker": "Speaker", "text": source.text,
-                })),
-                Provenance::PriorNote { .. } => return Err(Failure::InvalidInput),
+                }));
+            } else {
+                let ids: Vec<_> = group.iter().map(|source| source.id.as_str()).collect();
+                let text: Vec<_> = group.iter().map(|source| source.text.as_str()).collect();
+                events.push(serde_json::json!({
+                    "ids": ids, "speaker": "Speaker", "text": text.join(" "),
+                }));
             }
         }
         // Built by hand to keep the lab's field order: text, sourceIds, then
@@ -352,6 +424,12 @@ impl Request {
         }
         if self.running_list {
             text += ",\"runningList\":true";
+        }
+        if self.utterances.is_some() {
+            text += ",\"utterances\":true";
+        }
+        if self.owner_date_rule {
+            text += ",\"ownerDateRule\":true";
         }
         text.push('}');
         Ok(text)

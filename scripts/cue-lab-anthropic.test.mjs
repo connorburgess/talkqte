@@ -164,7 +164,7 @@ test('the app builds the same requests: the shared fixture matches this route', 
       'utf8',
     ),
   );
-  assert.equal(fixture.cases.length, 5);
+  assert.equal(fixture.cases.length, 7);
   for (const c of fixture.cases) {
     const parsed = JSON.parse(c.input);
     // The app's input string is exactly what this route would serialize.

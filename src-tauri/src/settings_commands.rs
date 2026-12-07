@@ -29,6 +29,8 @@ pub(crate) fn apply(runtime: &mut crate::Runtime, settings: &Settings) {
         notes_model_override: settings.notes_model_override.clone(),
         cue_running_list: settings.cue_running_list,
         live_list: settings.live_list,
+        cue_utterances: settings.cue_utterances,
+        cue_owner_date_rule: settings.cue_owner_date_rule,
     });
     let engine = &mut runtime.engine;
     engine.set_question_size(settings.question_size);

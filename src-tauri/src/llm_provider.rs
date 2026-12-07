@@ -324,6 +324,12 @@ pub struct Preferences {
     /// live list (`live_list.rs`), named in its review. Off by default
     /// because no section passed the lab's pre-registered rule (round 3).
     pub live_list: bool,
+    /// Lab flag, off by default: join fragmented lines into whole
+    /// utterances in the next session's cue requests.
+    pub cue_utterances: bool,
+    /// Lab flag, off by default: the stronger owner-or-date wording in the
+    /// next session's cue requests.
+    pub cue_owner_date_rule: bool,
 }
 
 impl Default for Preferences {
@@ -335,6 +341,8 @@ impl Default for Preferences {
             notes_model_override: None,
             cue_running_list: true,
             live_list: false,
+            cue_utterances: false,
+            cue_owner_date_rule: false,
         }
     }
 }
@@ -494,33 +502,43 @@ pub fn set_curated_notes_model(id: &str) -> Result<ProviderPreferences, String> 
 
 const CUE_CONTRACT: &str = include_str!("../../scripts/fixtures/cue-decision.json");
 
-/// One fixed cue system prompt variant. Two explicit request fields choose
+/// One fixed cue system prompt variant. Explicit request fields choose
 /// it, so each variant is byte-stable and cached on its own
 /// (`anthropicSystemPrompt` in `scripts/cue-lab-anthropic-core.mjs`):
 /// `sessionMode: "interview"` adds the interview paragraph, and
 /// `runningList: true`, sent only with the optional running list on, uses the
-/// stricter reminder rule and adds the promise-and-close exception. The approved selected-notes projection appends its
-/// rule to any of them. Eight variants in all, enumerated in a test.
+/// stricter reminder rule and adds the promise-and-close exception. Two lab
+/// flags, off by default, add their own: `utterances: true` adds the note on
+/// joined events, and `ownerDateRule: true` replaces the ownership sentence
+/// with the stronger owner-or-date wording. The approved selected-notes
+/// projection appends its rule to any of them. Thirty-two variants in all,
+/// enumerated in a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PromptVariant {
     pub interview: bool,
     pub running_list: bool,
     pub selected: bool,
+    pub utterances: bool,
+    pub owner_date_rule: bool,
 }
 
 impl PromptVariant {
-    pub const ALL: [PromptVariant; 8] = {
+    pub const ALL: [PromptVariant; 32] = {
         let mut all = [PromptVariant {
             interview: false,
             running_list: false,
             selected: false,
-        }; 8];
+            utterances: false,
+            owner_date_rule: false,
+        }; 32];
         let mut i = 0;
-        while i < 8 {
+        while i < 32 {
             all[i] = PromptVariant {
                 interview: i & 1 != 0,
                 running_list: i & 2 != 0,
                 selected: i & 4 != 0,
+                utterances: i & 8 != 0,
+                owner_date_rule: i & 16 != 0,
             };
             i += 1;
         }
@@ -531,6 +549,8 @@ impl PromptVariant {
         usize::from(self.interview)
             | (usize::from(self.running_list) << 1)
             | (usize::from(self.selected) << 2)
+            | (usize::from(self.utterances) << 3)
+            | (usize::from(self.owner_date_rule) << 4)
     }
 
     /// The variant a request's input asks for.
@@ -542,6 +562,8 @@ impl PromptVariant {
             interview: field("sessionMode", json!("interview")),
             running_list: field("runningList", json!(true)),
             selected: field("inputContract", json!("selected-prior-context-v2")),
+            utterances: field("utterances", json!(true)),
+            owner_date_rule: field("ownerDateRule", json!(true)),
         }
     }
 
@@ -573,12 +595,24 @@ impl PromptVariant {
                 &format!("{after} {}", prompt("runningListPromiseCloseRule")),
             );
         }
+        if self.owner_date_rule {
+            let ownership = prompt("ownershipRule");
+            assert_eq!(
+                live.matches(&ownership).count(),
+                1,
+                "the ownership sentence appears once"
+            );
+            live = live.replace(&ownership, &prompt("ownerDateRule"));
+        }
         let mut text = live;
         if self.interview {
             text += &prompt("interviewNote");
         }
         for name in ["glanceRule", "nameNote", "historyNote", "askedNote"] {
             text += &prompt(name);
+        }
+        if self.utterances {
+            text += &prompt("utterancesNote");
         }
         if self.selected {
             text += &prompt("selectedNotesRule");
@@ -594,6 +628,8 @@ pub fn cue_system_prompt() -> &'static str {
         interview: false,
         running_list: false,
         selected: false,
+        utterances: false,
+        owner_date_rule: false,
     }
     .prompt()
 }
@@ -604,6 +640,8 @@ pub fn cue_interview_system_prompt() -> &'static str {
         interview: true,
         running_list: false,
         selected: false,
+        utterances: false,
+        owner_date_rule: false,
     }
     .prompt()
 }
@@ -1078,6 +1116,14 @@ pub fn register_cue_engine<E: Evaluator>(
             config = with_list;
         }
     }
+    // The two lab flags, read once like the running list. Neither changes
+    // which lines are sent, so neither changes the review's wording.
+    if preferences().cue_utterances {
+        config = config.with_utterances();
+    }
+    if preferences().cue_owner_date_rule {
+        config = config.with_owner_date_rule();
+    }
     // The live list, read once like the running list: the review names it
     // and every list request goes to this same provider, model and key.
     // Never in unit tests, which must not reach a network adapter.
@@ -1151,7 +1197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eight_fixed_prompt_variants_chosen_only_by_explicit_request_fields() {
+    fn thirty_two_fixed_prompt_variants_chosen_only_by_explicit_request_fields() {
         let contract: Value = serde_json::from_str(CUE_CONTRACT).unwrap();
         let prompt = |name: &str| contract["prompts"][name].as_str().unwrap().to_string();
         let (soft, strict) = (prompt("reminderRule"), prompt("runningListReminderRule"));
@@ -1186,9 +1232,19 @@ mod tests {
                 text.ends_with(&prompt("selectedNotesRule")),
                 variant.selected
             );
+            // The lab flags: each changes only its own part.
+            assert_eq!(text.contains(&prompt("utterancesNote")), variant.utterances);
+            assert_eq!(
+                text.contains(&prompt("ownerDateRule")),
+                variant.owner_date_rule
+            );
+            assert_eq!(
+                text.contains(&prompt("ownershipRule")),
+                !variant.owner_date_rule
+            );
             // The input that asks for it, built as the app serializes it.
             let input = format!(
-                "{{{}\"events\":[],\"existingCue\":null{}{}}}",
+                "{{{}\"events\":[],\"existingCue\":null{}{}{}{}}}",
                 if variant.selected {
                     "\"inputContract\":\"selected-prior-context-v2\","
                 } else {
@@ -1201,6 +1257,16 @@ mod tests {
                 },
                 if variant.running_list {
                     ",\"runningList\":true"
+                } else {
+                    ""
+                },
+                if variant.utterances {
+                    ",\"utterances\":true"
+                } else {
+                    ""
+                },
+                if variant.owner_date_rule {
+                    ",\"ownerDateRule\":true"
                 } else {
                     ""
                 },
@@ -1225,6 +1291,22 @@ mod tests {
         assert_eq!(
             cue_system_prompt_for_input(r#"{"events":[],"runningList":"yes"}"#),
             cue_system_prompt()
+        );
+        assert_eq!(
+            cue_system_prompt_for_input(r#"{"events":[],"utterances":1,"ownerDateRule":"true"}"#),
+            cue_system_prompt()
+        );
+        // The two lab flags are separable: each alone is its own variant.
+        let base = r#"{"events":[],"existingCue":null"#;
+        let joined = cue_system_prompt_for_input(&format!(r#"{base},"utterances":true}}"#));
+        let owner = cue_system_prompt_for_input(&format!(r#"{base},"ownerDateRule":true}}"#));
+        assert_eq!(
+            joined,
+            format!("{}{}", cue_system_prompt(), prompt("utterancesNote"))
+        );
+        assert_eq!(
+            owner,
+            cue_system_prompt().replace(&prompt("ownershipRule"), &prompt("ownerDateRule"))
         );
     }
 
