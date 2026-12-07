@@ -107,6 +107,11 @@ test('keyboard cancellation restores focus and forgets a draft', async ({
   browserName,
 }) => {
   await open(page);
+  // The heading renders before the first snapshot arrives; Review processing
+  // only once it has. Tab before then lands past the button that appears.
+  await expect(
+    page.getByRole('button', { name: 'Review processing' }),
+  ).toBeEnabled();
   await page.keyboard.press(controlTab(browserName));
   await expect(
     page.getByRole('button', { name: 'Review processing' }),
