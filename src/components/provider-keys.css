@@ -366,9 +366,9 @@
 }
 
 /* Shared Settings disclosure for secondary detail (storage paths, limits,
- * requested permissions). Provider keys load on every Settings visit, so the
- * other Settings sections reuse this rule. Consent, cost and destination
- * stay outside it. */
+ * requested permissions, the full wording of what is sent). Provider keys
+ * load on every Settings visit, so the other Settings sections reuse this
+ * rule. A short consent line stays outside it, beside its control. */
 .settings-more {
   margin-top: 6px;
 }
@@ -402,6 +402,7 @@
 .provider-active-card .provider-key.provider-running-list-row {
   margin-top: var(--space-8);
 }
-.provider-running-list-row > p {
+.provider-running-list-row > p,
+.provider-running-list-row > details {
   padding-left: calc(20px + var(--space-12));
 }

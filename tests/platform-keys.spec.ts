@@ -33,7 +33,7 @@ test('Windows: keys are said to be kept in Windows Credential Manager, and remov
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const keys = page.getByRole('region', { name: 'Your API keys' });
   await expect(keys).toContainText(
-    'Each is kept in Windows Credential Manager and is never shown again.',
+    'Kept in Windows Credential Manager, never shown again.',
   );
   await expect(keys).not.toContainText('Keychain');
   await row(page, 'Deepgram')
@@ -54,7 +54,7 @@ test('Linux: keys are said to be kept in the desktop keyring', async ({
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const keys = page.getByRole('region', { name: 'Your API keys' });
   await expect(keys).toContainText(
-    'Each is kept in your desktop keyring and is never shown again.',
+    'Kept in your desktop keyring, never shown again.',
   );
   await expect(keys).not.toContainText('Keychain');
 });
@@ -74,7 +74,7 @@ test('Linux without a keyring: keys cannot be saved, the notebook says why, and 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const keys = page.getByRole('region', { name: 'Your API keys' });
   await expect(keys.getByRole('status').first()).toHaveText(
-    /^Keys cannot be saved on this system yet\. .*Live sessions need a transcription key and an Anthropic key\.$/,
+    /^Keys cannot be saved on this system yet\. .*Live sessions need a transcription key and a cue key\.$/,
   );
   for (const name of ['Deepgram', 'ElevenLabs', 'Anthropic']) {
     await expect(row(page, name)).toContainText(

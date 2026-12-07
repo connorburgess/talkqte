@@ -393,10 +393,8 @@ export function CalendarSettings({
               Notebook Calendar agenda
             </h2>
             <p>
-              Optional. Shows upcoming meetings from Apple Calendar on this Mac
-              on Notebook Home. Never uploads your calendar or reads attendees.
-              Preparing a meeting fills only the session title, which can save
-              to Meetings or Markdown export if you keep or export that session.
+              Shows upcoming meetings from Apple Calendar on Notebook Home.
+              Never uploads your calendar or reads attendees.
             </p>
             <details className="settings-more">
               <summary>Agenda details and limits</summary>
@@ -408,6 +406,11 @@ export function CalendarSettings({
                 Mac.
                 {directConnectable &&
                   ` For direct ${directConnectable} accounts, use Connected calendars above.`}
+              </p>
+              <p>
+                Preparing a meeting fills only the session title, which can save
+                to Meetings or Markdown export if you keep or export that
+                session.
               </p>
             </details>
           </div>

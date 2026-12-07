@@ -36,7 +36,7 @@ test('Mentioned you is off by default, says it is experimental, and turns on', a
   const toggle = setting.getByRole('switch', { name: 'Mentioned you' });
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toHaveAccessibleDescription(
-    'Experimental, and often noisy: shows the line when someone says something to you by name, at most once every 3 minutes. Questions put to you by name show either way. Add your name above to use it.',
+    'Experimental: shows a line said to you by name, at most every 3 minutes. Add your name above to use it.',
   );
 
   await page.getByLabel('Name', { exact: true }).fill('Robin Vale');

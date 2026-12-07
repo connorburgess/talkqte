@@ -814,10 +814,8 @@ export function CameraCheck({ visible }: { visible: boolean }) {
             </span>
           </div>
           <p className="camera-check-copy">
-            Optional mirrored preview for checking your framing before a call.
-            It never records video, saves images, or sends frames to providers,
-            and does not start audio capture, call detection, or cues. Stops
-            when you leave Settings or start a live session.
+            A mirrored preview to check your framing. Never recorded, saved, or
+            sent; stops when you leave Settings or start a session.
           </p>
         </div>
 

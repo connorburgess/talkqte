@@ -136,7 +136,7 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
   await expect(page.getByText('Step 2 of 4')).toBeVisible();
   await expect(
     page.getByText(
-      'Test is the only action in setup that sends anything over the network, and only when you press it.',
+      'Nothing is sent until you press Test. Skip a key to add it later in Settings.',
     ),
   ).toBeVisible();
   const calls = await page.evaluate(() => window.providerKeysTest.calls);

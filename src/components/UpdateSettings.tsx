@@ -117,8 +117,7 @@ export function UpdateSettings({
           <span className="update-version">v{status.currentVersion}</span>
         </div>
         <p>
-          Checks signed GitHub Releases for newer versions. Updates never check,
-          prompt, or restart during a live session, microphone check, or voice
+          Checks signed GitHub Releases. Never during a session, mic check, or
           dictation.
         </p>
 

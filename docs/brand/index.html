@@ -7958,10 +7958,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
               </div>
               <div class="panel-h2">Your API keys</div>
               <p class="panel-muted" style="margin-top: 4px; max-width: 72ch">
-                TalkQTE runs on your own accounts. Live sessions need both keys.
-                Each is kept in your Mac's Keychain and is never shown again.
-                Nothing is sent to either provider until you approve a session's
-                processing review.
+                Kept in your Mac's Keychain, never shown again. Nothing is sent
+                until you start a session or press Test key.
               </p>
 
               <div class="sk-row" style="margin-top: 14px">
@@ -9283,8 +9281,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       style="margin-top: 8px; max-width: 58ch"
                     >
                       TalkQTE sits beside your meeting on macOS and surfaces one
-                      short, source-backed cue when a moment matters. It does
-                      not join the call as a participant. TalkQTE is in alpha.
+                      short, source-backed cue when a moment matters.
                     </p>
                     <div
                       class="nb-cue-card"
@@ -9333,10 +9330,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                             class="panel-muted"
                             style="margin-top: 6px; font-size: 12px"
                           >
-                            With your own keys. Add your Deepgram and Anthropic
-                            keys in the next step; you pay them directly for
-                            what you use, and audio and text go from your Mac to
-                            those providers.
+                            With your own keys: you pay your transcription and
+                            cue providers directly, and audio and text go from
+                            your Mac to those providers.
                           </p>
                         </div>
                         <div class="ob-way" aria-disabled="true">
@@ -9351,9 +9347,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                             class="panel-muted"
                             style="margin-top: 6px; font-size: 12px"
                           >
-                            Pay as you go: top up credit and pay per meeting
-                            hour. No keys, no subscription. Not available yet;
-                            pricing to be announced.
+                            Pay as you go per meeting hour, with no keys. Not
+                            available yet.
                           </p>
                         </div>
                       </div>
@@ -9499,11 +9494,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      <strong
-                        >Test is the only action in setup that sends anything
-                        over the network, and only when you press it.</strong
-                      >
-                      You can skip either key now and add it later in Settings.
+                      Nothing is sent until you press Test. Skip a key to add it
+                      later in Settings.
                     </p>
 
                     <div class="sk-row" style="margin-top: 12px">
@@ -9639,8 +9631,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <li>“Step 2 of 4. Stored in macOS Keychain.”</li>
                   <li>“Heading level 2: Connect your service keys.”</li>
                   <li>
-                    Network notice: “Test is the only action in setup that sends
-                    anything…”
+                    Network notice: “Nothing is sent until you press Test…”
                   </li>
                   <li>
                     Each provider heading, status chip, dashboard instruction,
@@ -9729,9 +9720,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      macOS asks for permissions when you actually use a source,
-                      not TalkQTE and not on this screen. Nothing is captured or
-                      requested here.
+                      macOS asks the first time a session starts, not here.
                     </p>
                     <div class="ob-perm-card">
                       <div class="sk-row-head">
@@ -9741,9 +9730,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         >
                       </div>
                       <p class="panel-muted" style="margin-top: 6px">
-                        Needed so TalkQTE can listen to your voice when you
-                        start a live session or microphone check. macOS shows
-                        the system prompt the first time you start.
+                        For your voice, in a live session or microphone check.
                       </p>
                     </div>
                     <div class="ob-perm-card">
@@ -9756,11 +9743,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         >
                       </div>
                       <p class="panel-muted" style="margin-top: 6px">
-                        Needed on macOS 14.2 and later so TalkQTE can hear the
-                        other side of your call (all apps except TalkQTE) with
-                        no Screen Recording permission and no app picker. If you
-                        decline or run an earlier macOS, live sessions continue
-                        with your microphone only.
+                        For the other side of your call (all apps except
+                        TalkQTE), on macOS 14.2 and later. Without it, sessions
+                        use your microphone only.
                       </p>
                     </div>
                   </div>
@@ -9887,17 +9872,13 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      Nothing leaves your Mac when you press Start live session.
-                      You approve each session before anything is sent, and Stop
-                      ends capture and sending immediately.
+                      Start sends audio to Deepgram and recent lines to
+                      Anthropic, until you stop.
                     </p>
                     <div class="ob-perm-card">
-                      <span class="mono-label" style="color: var(--g-amber-ink)"
-                        >Per-session approval sequence</span
-                      >
                       <ol
                         style="
-                          margin: 8px 0 0 18px;
+                          margin: 0 0 0 18px;
                           font-size: 13px;
                           line-height: 1.6;
                           color: var(--g-ink);
@@ -9905,30 +9886,29 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       >
                         <li>
                           <strong>Start live session</strong> opens the floating
-                          companion and starts local capture only. Audio
-                          captured before approval is discarded.
+                          companion and starts capture on your Mac.
                         </li>
                         <li>
-                          <strong
-                            >Review processing → Review selected sources →
-                            Enable for this session</strong
-                          >
-                          names both services explicitly:
-                          <strong>Deepgram</strong> (session audio from your
-                          microphone or chosen application, at most 480 minutes
-                          per session) and <strong>Anthropic</strong> (up to six
-                          recent transcript lines labelled only "Speaker", any
-                          lines the cue on screen cites, the cue on screen, up
-                          to four earlier cues with how each ended, and your
-                          session name if set; never audio, the full transcript,
-                          your notes, imported notes, or focus lines).
+                          <strong>Pause cues</strong> keeps listening.
+                          <strong>Turn off cues</strong> stops sending lines;
+                          transcription continues.
                         </li>
                         <li>
-                          <strong>Stop</strong> ends the session, releases the
-                          microphone or application audio source, and stops
+                          <strong>Stop live session</strong>, in the notebook,
+                          releases the microphone and system audio tap and stops
                           sending.
                         </li>
                       </ol>
+                      <p
+                        class="panel-muted"
+                        style="margin-top: 12px; font-size: 13px"
+                      >
+                        <strong style="color: var(--g-ink)"
+                          >What is sent</strong
+                        >
+                        (a closed disclosure): what goes for transcription and
+                        for cue decisions, and what never does.
+                      </p>
                     </div>
                   </div>
                   <div class="ob-foot">
@@ -9969,10 +9949,14 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <li>
                     “Heading level 2: How a live session starts and stops.”
                   </li>
-                  <li>Plain statement that nothing is sent before approval.</li>
                   <li>
-                    Ordered list 1–3 naming Deepgram, Anthropic, and Stop.
+                    One line naming the configured transcription and cue
+                    services (here Deepgram and Anthropic).
                   </li>
+                  <li>
+                    Ordered list 1–3: Start, Pause or Turn off cues, Stop.
+                  </li>
+                  <li>“What is sent, collapsed, disclosure triangle.”</li>
                   <li>
                     “Skip setup. Back. Go to the notebook. Start live session.”
                   </li>
@@ -10040,8 +10024,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 >Connect your service keys</strong
               >
               <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
-                Test is the only network action. Deepgram &amp; Anthropic rows
-                stack cleanly with 44px action buttons.
+                Nothing is sent until Test. Provider rows stack cleanly with
+                44px action buttons.
               </p>
               <div class="sk-row" style="margin-top: 8px; padding: 8px 0">
                 <div class="sk-row-head">
@@ -10102,8 +10086,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 >How a live session starts</strong
               >
               <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
-                Per-session approval names Deepgram and Anthropic before
-                anything sends. Stop ends it.
+                One line names the configured services; Stop ends it. What is
+                sent opens on demand.
               </p>
               <div
                 class="sk-actions"
