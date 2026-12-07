@@ -306,9 +306,24 @@ const IN_STEP_S = 0.02 + 1e-9;
 async function installControlledAudio(page: Page, running = false) {
   await page.addInitScript((runs) => {
     const instances: ControlledAudio[] = [];
+    // A real element's currentTime moves only between tasks, so every read
+    // in one task agrees. WebKit's page clock moves in 1 ms steps, and two
+    // separate reads can land a step apart: the player's gate, the tests and
+    // each rebase would then see two tracks at different instants. The fake
+    // reads the clock once per task and holds it until the microtasks run.
+    let held: number | null = null;
+    const clock = () => {
+      if (held === null) {
+        held = performance.now();
+        queueMicrotask(() => {
+          held = null;
+        });
+      }
+      return held;
+    };
     class ControlledAudio {
       base = 0;
-      since = performance.now();
+      since = clock();
       rate = 1;
       stall = false;
       seeks: number[] = [];
@@ -328,13 +343,8 @@ async function installControlledAudio(page: Page, running = false) {
         instances.push(this);
       }
       get currentTime() {
-        return this.positionAt(performance.now());
+        return this.positionAt(clock());
       }
-      // Position at one page-clock reading. WebKit's clock moves in 1 ms
-      // steps, so two separate reads can land a step apart: a test that
-      // compares two tracks reads both at one `now`, and a rebase takes
-      // the position and the new start from the same reading, as a real
-      // element keeps its position when its rate changes.
       positionAt(now: number) {
         const moving = runs && !this.paused && !this.stall;
         return (
@@ -360,13 +370,14 @@ async function installControlledAudio(page: Page, running = false) {
         this.hold();
         this.stall = stall;
       }
-      rebase(at: number, now = performance.now()) {
+      rebase(at: number, now = clock()) {
         this.base = at;
         this.since = now;
       }
-      // Rebase at the current position, before a rate or stall change.
+      // Rebase at the current position, before a rate or stall change, as
+      // a real element keeps its position when its rate changes.
       hold(by = 0) {
-        const now = performance.now();
+        const now = clock();
         this.rebase(this.positionAt(now) + by, now);
       }
       shift(by: number) {
@@ -728,18 +739,16 @@ const syncState = (page: Page): Promise<Follower> =>
       window as unknown as {
         timingAudio: {
           src: string;
-          positionAt(now: number): number;
+          currentTime: number;
           playbackRate: number;
           seeks: number[];
           rates: number[];
         }[];
       }
     ).timingAudio.filter((audio) => audio.src);
-    // Both positions at one clock reading, so the gap is not a clock step.
-    const now = performance.now();
     return {
-      lead: lead!.positionAt(now),
-      follower: follower!.positionAt(now),
+      lead: lead!.currentTime,
+      follower: follower!.currentTime,
       leadRate: lead!.playbackRate,
       rate: follower!.playbackRate,
       seeks: follower!.seeks.length,
@@ -1023,7 +1032,7 @@ test('both tracks stay silent while the call track starts 80 ms behind, then are
           timingAudio: {
             src: string;
             paused: boolean;
-            positionAt(now: number): number;
+            currentTime: number;
             muted: boolean;
             volume: number;
             seeks: number[];
@@ -1034,10 +1043,8 @@ test('both tracks stay silent while the call track starts 80 ms behind, then are
       if (!lead || !follower) return null;
       const heard = (element: { muted: boolean; volume: number }) =>
         !element.muted && element.volume > 0;
-      // Both positions at one clock reading, so the gap is not a clock step.
-      const now = performance.now();
       return {
-        gap: Math.abs(follower.positionAt(now) - lead.positionAt(now)),
+        gap: Math.abs(follower.currentTime - lead.currentTime),
         lead: heard(lead),
         follower: heard(follower),
         seeks: follower.seeks.length,
