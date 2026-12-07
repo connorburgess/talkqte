@@ -162,6 +162,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     ],
     ['Application attached', flag(sources?.applicationAttached)],
     ['Application stopped', code(sources?.applicationEnded)],
+    ['Microphone unavailable', code(sources?.microphoneUnavailable)],
     [
       'Echo lines marked',
       count(sources?.echoDropped ?? (sources ? 0 : undefined)),

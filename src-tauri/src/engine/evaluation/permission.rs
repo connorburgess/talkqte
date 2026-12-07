@@ -584,6 +584,33 @@ impl Engine {
         self.changed();
     }
 
+    /// Rewords the reviewed transcription sentence `from` as `to` while
+    /// nothing is approved yet, so the review names only what is captured.
+    /// Any review already prepared goes stale. Changes nothing once a cue
+    /// grant or the transcription consent was given, or when the reviewed
+    /// text does not hold `from`. Returns whether the review changed.
+    pub(crate) fn narrow_audio_review(&mut self, from: &str, to: &str) -> bool {
+        let Some(state) = self.evaluation.as_mut() else {
+            return false;
+        };
+        if state.permission.grant.is_some() || state.audio.is_some() || from == to {
+            return false;
+        }
+        let disclosure = &state.permission.processor.disclosure;
+        if !disclosure.data_policy.contains(from) {
+            return false;
+        }
+        let Ok(narrowed) = ProcessorDisclosure::new(
+            disclosure.name.clone(),
+            disclosure.data_policy.replacen(from, to, 1),
+        ) else {
+            return false;
+        };
+        state.permission.processor.disclosure = narrowed;
+        state.permission.revoke();
+        true
+    }
+
     /// Whether this engine's connection was configured with the live list,
     /// so its review names it.
     pub(crate) fn live_list_configured(&self) -> bool {

@@ -1938,6 +1938,46 @@ impl Engine {
         }
     }
 
+    /// The microphone of `session` never captured while its call audio
+    /// (the system audio declared beside it) did start: the session runs on
+    /// with the call audio alone instead of ending. Its sources then name
+    /// the call audio only, `code` says why the microphone is not heard, and
+    /// a review not yet approved is worded for what is captured: `review`
+    /// gives the transcription sentence for a set of sources, and the
+    /// sentence for the old sources is replaced by the one for the new. A
+    /// review already prepared goes stale. An approval already given stays:
+    /// it covered more than is now captured. Returns whether the session
+    /// continues; it does not when the session is not running, its call
+    /// audio was not declared, or the call audio already ended.
+    pub fn continue_without_microphone(
+        &mut self,
+        session: u64,
+        code: &str,
+        review: impl Fn(&SessionSources) -> Option<String>,
+    ) -> bool {
+        if session != self.generation
+            || !self.state.live
+            || self.state.status != Status::Running
+            || self.live_stopping
+        {
+            return false;
+        }
+        let Some(status) = self.state.sources.as_mut().filter(|status| {
+            status.sources.is_system_audio() && status.application_ended.is_none()
+        }) else {
+            return false;
+        };
+        let before = status.sources.clone();
+        status.sources.microphone = false;
+        status.microphone_unavailable = Some(code.into());
+        let after = status.sources.clone();
+        if let (Some(from), Some(to)) = (review(&before), review(&after)) {
+            self.narrow_audio_review(&from, &to);
+        }
+        self.changed();
+        true
+    }
+
     /// A cloud stream for `origin` ended with a failure. In a session with
     /// both sources, the application's stream failing leaves the microphone
     /// running, so it is recorded as the application ending, not as the

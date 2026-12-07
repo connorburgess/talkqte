@@ -3104,7 +3104,23 @@ fn start_system_audio_tap(
         }
     })
     .on_failure(move |failure| {
-        if let Ok(mut runtime) = failure_app.state::<AppState>().0.lock() {
+        // Heard alone, because the microphone never started, the call
+        // audio's failure is the session's: it stops as a microphone
+        // session does when its stream fails.
+        let alone = failure_app
+            .state::<AppState>()
+            .0
+            .lock()
+            .is_ok_and(|runtime| {
+                runtime.engine.session() == session
+                    && runtime
+                        .engine
+                        .sources()
+                        .is_some_and(|sources| !sources.microphone)
+            });
+        if alone {
+            stop_after_cloud_failure(&failure_app, session, failure);
+        } else if let Ok(mut runtime) = failure_app.state::<AppState>().0.lock() {
             runtime.engine.source_transcription_stopped(
                 session,
                 engine::LineOrigin::Application,
@@ -3591,7 +3607,9 @@ fn run_application() {
                     }
                     // A live session whose microphone was refused, failed, or
                     // stopped elsewhere ends rather than run with nothing
-                    // listening. The check never waits on the device.
+                    // listening, unless the microphone never captured and the
+                    // call audio did start: then it runs on with the call
+                    // audio alone. The check never waits on the device.
                     let controller = handle.state::<microphone::Controller>();
                     let lost = runtime
                         .live
@@ -3601,12 +3619,26 @@ fn run_application() {
                             controller.try_is_live(generation) == Some(false)
                         });
                     if lost {
-                        if let Some(live) = runtime.take_live_for_stop() {
-                            publish(&handle, &mut runtime);
-                            let app = handle.clone();
-                            tauri::async_runtime::spawn_blocking(move || {
-                                finish_live(&app, live, true)
-                            });
+                        match runtime.microphone_lost() {
+                            live_control::MicrophoneLost::Ended(Some(live)) => {
+                                publish(&handle, &mut runtime);
+                                let app = handle.clone();
+                                tauri::async_runtime::spawn_blocking(move || {
+                                    finish_live(&app, live, true)
+                                });
+                            }
+                            live_control::MicrophoneLost::Ended(None)
+                            | live_control::MicrophoneLost::Waiting => {}
+                            live_control::MicrophoneLost::CallAudioOnly(released) => {
+                                publish(&handle, &mut runtime);
+                                if let Some(generation) = released {
+                                    let app = handle.clone();
+                                    let controller = controller.inner().clone();
+                                    tauri::async_runtime::spawn_blocking(move || {
+                                        microphone::stop_blocking(&app, controller, generation)
+                                    });
+                                }
+                            }
                         }
                     }
                     if let Some((session, budget)) = runtime.live_budget.clone() {

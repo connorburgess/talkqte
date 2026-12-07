@@ -142,11 +142,23 @@ pub(crate) unsafe fn push_f32_buffers(
     }
 }
 
+/// Whether a tap has begun feeding its session yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attachment {
+    /// Still opening, for example behind an OS permission prompt.
+    Starting,
+    /// Opened and feeding its session.
+    Attached,
+    /// Could not open; it never feeds this session.
+    Unavailable,
+}
+
 /// Handle to a running (or starting) system audio tap worker.
 pub struct Handle {
     stop: Arc<AtomicBool>,
     flush: Arc<AtomicBool>,
     started: Arc<AtomicBool>,
+    unavailable: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -188,9 +200,11 @@ impl Handle {
         let stop = Arc::new(AtomicBool::new(false));
         let flush = Arc::new(AtomicBool::new(false));
         let started = Arc::new(AtomicBool::new(false));
+        let unavailable = Arc::new(AtomicBool::new(false));
         let stop_flag = stop.clone();
         let flush_flag = flush.clone();
         let started_flag = started.clone();
+        let unavailable_flag = unavailable.clone();
 
         let thread = std::thread::Builder::new()
             .name("talkqte-system-audio-tap".into())
@@ -202,6 +216,7 @@ impl Handle {
                 let (mut chunker, mut stream) = match open_tap(CLOUD_CHUNK_MS) {
                     Ok(opened) => opened,
                     Err(err) => {
+                        unavailable_flag.store(true, Ordering::Release);
                         if !stop_flag.load(Ordering::Acquire) {
                             on_unavailable(err);
                         }
@@ -284,7 +299,20 @@ impl Handle {
             stop,
             flush,
             started,
+            unavailable,
             thread: Some(thread),
+        }
+    }
+
+    /// Whether the tap has opened and feeds its session, is still opening,
+    /// or could not open.
+    pub fn attachment(&self) -> Attachment {
+        if self.started.load(Ordering::Acquire) {
+            Attachment::Attached
+        } else if self.unavailable.load(Ordering::Acquire) {
+            Attachment::Unavailable
+        } else {
+            Attachment::Starting
         }
     }
 

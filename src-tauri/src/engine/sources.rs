@@ -271,6 +271,12 @@ pub struct SourcesStatus {
     /// microphone continues: a fixed code. Only in a session with both.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub application_ended: Option<String>,
+    /// Why this session's microphone is not heard while its call audio
+    /// runs on: a fixed code. Set only when the microphone never captured
+    /// and the call audio did start; the session's sources then name the
+    /// call audio alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub microphone_unavailable: Option<String>,
     /// Microphone lines suppressed as a likely echo of the application's
     /// sound, counted.
     #[serde(skip_serializing_if = "is_zero")]
@@ -321,6 +327,7 @@ impl SourcesStatus {
             sources,
             application_attached: false,
             application_ended: None,
+            microphone_unavailable: None,
             echo_dropped: 0,
             echoes: Vec::new(),
         }
