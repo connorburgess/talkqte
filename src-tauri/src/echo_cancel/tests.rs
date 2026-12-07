@@ -938,15 +938,16 @@ fn replay() {
 }
 
 #[test]
-fn the_microphone_cancels_on_both_call_feed_platforms_unless_switched_off() {
+fn the_microphone_cancels_on_both_call_feed_platforms_only_when_switched_on() {
     assert_eq!(
         super::link::CALL_FEED,
         cfg!(any(target_os = "macos", windows))
     );
-    assert!(super::link::switched_on(None));
-    assert!(super::link::switched_on(Some("")));
     assert!(super::link::switched_on(Some("on")));
+    assert!(!super::link::switched_on(None));
+    assert!(!super::link::switched_on(Some("")));
     assert!(!super::link::switched_on(Some("off")));
+    assert!(!super::link::switched_on(Some("anything else")));
 }
 
 /// `samples` at 16 kHz raised to `rate` by linear interpolation.
@@ -1029,10 +1030,11 @@ fn windows_device_formats_cancel_through_the_shared_reference() {
     assert!(erle >= 10.0, "ERLE {erle:.1} dB");
 }
 
-/// Windows live sessions hand the microphone the session's call reference.
+/// Windows live sessions hand the microphone the session's call reference
+/// when cancellation is switched on.
 #[cfg(windows)]
 #[test]
-fn windows_sessions_cancel_the_microphone_unless_switched_off() {
+fn windows_sessions_cancel_the_microphone_when_switched_on() {
     const { assert!(super::link::CALL_FEED) };
     let reference = super::link::microphone_reference_for(u64::MAX - 7);
     assert_eq!(reference.is_some(), super::link::enabled());

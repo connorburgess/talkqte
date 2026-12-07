@@ -2910,8 +2910,9 @@ async fn start_live_session_with(
                             },
                             sink,
                         )
-                        // Before the recording: both get the microphone
-                        // with the call's echo removed (macOS and Windows).
+                        // Before the recording: with `TALKQTE_ECHO_CANCEL=on`
+                        // both get the microphone with the call's echo removed
+                        // (macOS and Windows); by default it passes as captured.
                         .with_echo_cancelling(echo_cancel::link::microphone_reference_for(session))
                         .with_recording(
                             audio_recording::tee_for(session),

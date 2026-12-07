@@ -281,10 +281,16 @@ inline in the transcript. These labels stay on the Mac for the live cue
 model, which still receives the fixed label "Speaker". A kept meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
-words arrive twice. On macOS and Windows, a session with both sources first
-removes that copy from the microphone's audio, on the computer, before it is
-sent or recorded (`echo_cancel.rs`; on Windows since PR #716, not yet run on a
-device): the call's own audio is the reference, its delay in the
+words arrive twice. On macOS and Windows, a session with both sources can
+first remove that copy from the microphone's audio, on the computer, before it
+is sent or recorded (`echo_cancel.rs`; on Windows since PR #716, not yet run on
+a device). **It is off by default** and runs only with
+`TALKQTE_ECHO_CANCEL=on` (`TALKQTE_ECHO_CANCEL=off`, or no value, leaves it
+off): Replayed through Deepgram on 7 December 2026 (six saved meetings, 89 minutes; aggregates only), the canceller cut You lines copying Them by a third (396 to 261, strict test) but left garbled residue, and copies the text echo guard does not flag rose from 42 to 137, because Deepgram turns the quieter residue into looser copies
+the guard is tuned never to flag. Arming the guard's looser rule from the start
+did not help (135). With it off the microphone's audio is sent and recorded as
+captured, and the text guard below handles the copies. It stays off until
+residual suppression lands. When on: the call's own audio is the reference, its delay in the
 microphone is measured from call speech and checked again every minute, and an
 80 ms adaptive filter subtracts the copy. On saved meetings it removed about
 10 dB of the copy (median, seconds where only the call was heard), so some of
@@ -297,8 +303,7 @@ drains early (at most every 20 ms) while the microphone waits, instead of on
 its own 250 ms pace. When the call is silent the tap may deliver nothing at
 all; a call-side drain that finds its device has delivered nothing for 50 ms
 releases the microphone audio held before it at once, cancelled against
-silence as at the end of the 300 ms wait.
-`TALKQTE_ECHO_CANCEL=off` turns it off for comparisons. The guard runs live, on each microphone line as it
+silence as at the end of the 300 ms wait. The guard runs live, on each microphone line as it
 arrives and again on recent microphone lines when an application line
 arrives (`engine/sources.rs`). A microphone line is treated as a likely echo
 when it is a close copy of one application line timed within 4 seconds (at
