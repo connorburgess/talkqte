@@ -229,6 +229,67 @@ test('on Windows, call audio that cannot start says why in Windows words and the
   ).toBeVisible();
 });
 
+test('a session whose microphone did not start runs on call audio and says how to fix it', async ({
+  page,
+}) => {
+  const callOnly = {
+    microphone: false,
+    application: 'System audio',
+    applicationAttached: true,
+    microphoneUnavailable: 'not_started',
+  };
+  for (const [query, fix, notFix] of [
+    [
+      '&platform=windows',
+      'turn on Let desktop apps access your microphone in Windows Settings → Privacy & security → Microphone',
+      'System Settings',
+    ],
+    [
+      '',
+      'allow TalkQTE in System Settings → Privacy & Security → Microphone',
+      'Windows',
+    ],
+  ] as const) {
+    await notebook(page, query);
+    await page.evaluate(
+      (sources) =>
+        window.liveTest.publish({
+          sources,
+          transcript: [
+            {
+              id: 'c1-1-1',
+              atMs: 1_000,
+              speaker: 'Them',
+              text: 'Can we move the fictional review to Friday?',
+            },
+          ],
+        }),
+      callOnly,
+    );
+    const session = page.getByRole('region', { name: 'Session', exact: true });
+    await expect(session).toContainText(
+      'Call audio only · microphone unavailable',
+    );
+    await expect(session).not.toContainText('Your microphone and system audio');
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText(
+      'The microphone did not start, so your own voice is not transcribed. Only call audio is heard.',
+    );
+    await expect(alert).toContainText(fix);
+    await expect(alert).not.toContainText(notFix);
+    await expect(
+      page.getByRole('button', { name: 'Stop live session' }),
+    ).toBeVisible();
+    await page.getByRole('tab', { name: /Transcript/ }).click();
+    const transcript = page.locator('#transcript-panel');
+    await expect(transcript).toContainText(
+      'Them: system audio · transcribed by Deepgram',
+    );
+    await expect(transcript).toContainText('Your microphone is not heard.');
+    await expect(transcript).not.toContainText('You: your microphone');
+  }
+});
+
 test('a microphone-only session keeps its plain wording', async ({ page }) => {
   await notebook(page);
   await page.evaluate(() =>
