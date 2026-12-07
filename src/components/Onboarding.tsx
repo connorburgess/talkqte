@@ -447,9 +447,11 @@ function PlatformLimits({ platform }: { platform: PlatformCapabilities }) {
         {platform.os === 'windows'
           ? 'Live sessions here hear your microphone and system audio: every app except TalkQTE, including the one your call is in (Windows 10 version 2004 or later; older versions hear the microphone only).'
           : `Live sessions here hear your microphone only. Hearing another application, such as the app your call is in, is not available on ${name} yet; with headphones, the microphone hears your side of a call only.`}{' '}
-        The offer to start when a call begins is macOS-only for now, and the
-        companion stays on top of other windows but may not show over a
-        full-screen meeting. This build has not yet been checked on a real{' '}
+        The offer to start when a call begins is macOS-only for now.{' '}
+        {platform.os === 'windows'
+          ? 'The companion stays on top of other windows but may not show over a full-screen meeting.'
+          : 'On GNOME with Wayland, the companion opens in the middle of the screen, takes the keyboard focus when it appears and does not stay on top of other windows.'}{' '}
+        This build has not yet been checked on a real{' '}
         {platform.os === 'windows' ? 'Windows PC' : 'Linux machine'}.
       </p>
     </div>
@@ -502,7 +504,8 @@ function OtherPlatformPermissions({
           </div>
           <p>
             Hearing one application, instead of or beside your microphone, is
-            macOS-only for now. Live sessions on {name} use the microphone only.
+            not available on {name} yet. Live sessions on {name} use the
+            microphone only.
           </p>
         </div>
       )}
