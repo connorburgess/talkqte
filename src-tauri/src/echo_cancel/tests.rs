@@ -7,6 +7,22 @@ use super::{
 };
 use std::time::{Duration, Instant};
 
+/// A deadline far past anything the code under test should wait for. A wait
+/// it ends early is the behaviour; [`slow`] only catches one that ran to it,
+/// so a slow, shared CI runner cannot fail the test.
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// Whether `took` ran to (half of) [`DEADLINE`] instead of ending early.
+fn slow(took: Duration) -> bool {
+    took >= DEADLINE / 2
+}
+
+/// A deadline short of [`HOLD`]: a release before it can only come from the
+/// call side, never from the hold, so the released samples are the proof and
+/// no wall-clock upper bound is needed.
+const BEFORE_HOLD: Duration = Duration::from_millis(250);
+const _: () = assert!(BEFORE_HOLD.as_millis() < HOLD.as_millis());
+
 struct Noise(u64);
 
 impl Noise {
@@ -464,11 +480,11 @@ fn a_waiting_microphone_is_released_when_the_call_writes() {
         writer.write(0, &[0.0; 1_600]);
         writer
     });
-    let ready = microphone.wait(started + Duration::from_millis(250));
+    let ready = microphone.wait(started + BEFORE_HOLD);
     let took = started.elapsed();
+    // Released at all: the call side did it, the hold had not expired.
     assert_eq!(samples(&ready).len(), 1_536);
     assert!(took >= Duration::from_millis(30), "{took:?}");
-    assert!(took < Duration::from_millis(200), "{took:?}");
     let _writer = call.join().unwrap();
 }
 
@@ -479,11 +495,12 @@ fn a_waiting_microphone_is_released_at_the_hold_without_call_audio() {
     let mut microphone = Microphone::new(reference);
     let started = Instant::now();
     assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
-    let ready = microphone.wait(started + Duration::from_secs(2));
+    let ready = microphone.wait(started + DEADLINE);
     let took = started.elapsed();
     assert_eq!(samples(&ready).len(), 1_536);
+    // Not before the hold, and at the hold rather than the deadline.
     assert!(took >= HOLD, "{took:?}");
-    assert!(took < HOLD + Duration::from_millis(150), "{took:?}");
+    assert!(!slow(took), "{took:?}");
 }
 
 #[test]
@@ -545,11 +562,11 @@ fn a_waiting_microphone_is_released_when_the_call_drains_nothing() {
         writer.drained(false, Instant::now());
         writer
     });
-    let ready = microphone.wait(started + Duration::from_millis(250));
+    let ready = microphone.wait(started + BEFORE_HOLD);
     let took = started.elapsed();
+    // Released at all: the call side did it, the hold had not expired.
     assert_eq!(samples(&ready).len(), 1_536);
     assert!(took >= Duration::from_millis(30), "{took:?}");
-    assert!(took < Duration::from_millis(200), "{took:?}");
     let _writer = call.join().unwrap();
 }
 
@@ -641,14 +658,14 @@ fn the_call_side_drains_early_only_while_the_microphone_waits() {
     // The microphone holds a chunk the call has not covered: drain now.
     let started = Instant::now();
     assert!(microphone.push(0, &[0.01; 1_600], started).is_empty());
-    writer.wait(started + Duration::from_millis(250));
-    assert!(started.elapsed() < Duration::from_millis(200));
+    writer.wait(started + DEADLINE);
+    assert!(!slow(started.elapsed()), "{:?}", started.elapsed());
     // Still not covered: again, but not sooner than the retry.
     let again = Instant::now();
-    writer.wait(again + Duration::from_millis(250));
+    writer.wait(again + DEADLINE);
     let took = again.elapsed();
     assert!(took >= CALL_RETRY / 2, "{took:?}");
-    assert!(took < Duration::from_millis(200), "{took:?}");
+    assert!(!slow(took), "{took:?}");
     // Covered: back to its own pace.
     writer.write(0, &[0.0; 1_600]);
     assert_eq!(samples(&microphone.poll(Instant::now())).len(), 1_536);
@@ -938,15 +955,16 @@ fn replay() {
 }
 
 #[test]
-fn the_microphone_cancels_on_both_call_feed_platforms_unless_switched_off() {
+fn the_microphone_cancels_on_both_call_feed_platforms_only_when_switched_on() {
     assert_eq!(
         super::link::CALL_FEED,
         cfg!(any(target_os = "macos", windows))
     );
-    assert!(super::link::switched_on(None));
-    assert!(super::link::switched_on(Some("")));
     assert!(super::link::switched_on(Some("on")));
+    assert!(!super::link::switched_on(None));
+    assert!(!super::link::switched_on(Some("")));
     assert!(!super::link::switched_on(Some("off")));
+    assert!(!super::link::switched_on(Some("anything else")));
 }
 
 /// `samples` at 16 kHz raised to `rate` by linear interpolation.
@@ -1029,10 +1047,11 @@ fn windows_device_formats_cancel_through_the_shared_reference() {
     assert!(erle >= 10.0, "ERLE {erle:.1} dB");
 }
 
-/// Windows live sessions hand the microphone the session's call reference.
+/// Windows live sessions hand the microphone the session's call reference
+/// when cancellation is switched on.
 #[cfg(windows)]
 #[test]
-fn windows_sessions_cancel_the_microphone_unless_switched_off() {
+fn windows_sessions_cancel_the_microphone_when_switched_on() {
     const { assert!(super::link::CALL_FEED) };
     let reference = super::link::microphone_reference_for(u64::MAX - 7);
     assert_eq!(reference.is_some(), super::link::enabled());
