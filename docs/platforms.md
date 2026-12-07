@@ -52,7 +52,7 @@ These are designs, not code. Each needs its own adapter module beside the macOS 
 
 ### Windows application and call audio
 
-Built on 7 December 2026 from the design that stood here; **nothing has run on Windows**, in the VM or on a PC. The CI Windows job compiles it and runs clippy; the logic it shares with macOS, and its own listing, format conversion and Stop transitions, are tested with fake clients on macOS.
+Built on 7 December 2026 from the design that stood here. **No capture has run on Windows**, in the VM or on a PC: a live session needs provider keys (see [Call audio first check in the VM](#call-audio-first-check-in-the-vm-7-december-2026), which also records the launch failure this change caused and its fix). The CI Windows job compiles it and runs clippy; the logic it shares with macOS, and its own listing, format conversion and Stop transitions, are tested with fake clients on macOS.
 
 - **Call audio in every live session.** As on macOS, a session hears the microphone (`You`) and, as a second stream (`Them`), every app except TalkQTE: WASAPI process loopback on `VAD\Process_Loopback` with `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` on TalkQTE's own process, so its WebView2 and anything it plays are never heard. It runs through the same handle, chunker, clock and cloud stream as the macOS tap (`system_audio_tap.rs`). Windows asks no permission, so the session's processing review, which names "Windows system audio (all apps except TalkQTE)", and the notebook's notices before Start are the only consent step. On Windows older than build 19041, or if activation fails for any reason, the session carries on with the microphone and says why in Windows' words.
 - **One chosen application.** The application-audio host (`application_audio_host.rs`) now builds on Windows. Listing reads the audio sessions on every active output device, drops system sounds and expired sessions, and folds each session's process up its parents to the topmost one below Explorer or a system launcher, because capture includes that process's whole tree (a browser's renderers become the browser, Teams' WebView2 becomes Teams); TalkQTE's own tree is never offered. Start uses `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE` on that process, after checking that its number and creation time still match the listing. The review, attachment and Stop rules are the existing contract's; the notebook does not offer a picker on any platform yet.
@@ -251,6 +251,32 @@ First, "Let desktop apps access your microphone" was turned off on the Settings 
 UI Automation into the notebook timed out once while full-screen Edge covered it. A leftover window menu, opened by the harness's Alt key, also swallowed keys. Restarting the app cleared both, and the checks above ran on the fresh instance. Clean-up was as in the first pass: the switch was turned back on through the Settings page, Edge's scratch profile was closed, TalkQTE was uninstalled and its data removed, earlier data was put back, and the scratch folder and tasks were deleted.
 
 **UI/UX checkpoint:** since #705, the companion no longer takes the foreground on Windows. Still open: a cue arriving while another app has been in front for a while with no UI Automation involved (here the check had to be started from the notebook), screen sharing, real meeting apps, keyboard access to the companion's own buttons, screen readers, multiple displays, real devices, x64 and physical PCs.
+
+### Call audio first check in the VM, 7 December 2026
+
+This was the first check of [#710](https://github.com/connorburgess/talkqte/pull/710) (Windows call audio through WASAPI process loopback) in the same Arm64 VM, done as in the [7 December D2 pass](#companion-keyboard-and-scaling-in-the-vm-7-december-2026), with no provider keys.
+
+**Main did not start on Windows.** The Windows Arm64 installer job for main at `01f8b1c3` ([run 47711955229](https://github.com/connorburgess/talkqte/actions/runs/47711955229)) failed its launch check with "TalkQTE exited right after its window appeared", so no installer was uploaded. Since #710 the application-audio host is installed on Windows too, and at startup it adds the `allow-application-audio` permission. `build.rs` generated that permission for macOS only, so startup failed about a second after the window appeared. The Windows Arm Rust check did not catch it, because the test that drives the command through the generated manifest was in the macOS-only host tests. [#715](https://github.com/connorburgess/talkqte/pull/715) registers the command on Windows and moves that test into a module Windows builds too.
+
+The check below therefore used the Arm64 installer of #715's head `a4894c8` (main `01f8b1c3` plus the fix), from the [Windows and Ubuntu builds run 47714100931](https://github.com/connorburgess/talkqte/actions/runs/47714100931), whose four jobs passed:
+
+- Installer: 5,659,296 bytes, SHA-256 `feffbedb…2da07d2f`, matching the artifact.
+- `talkqte.exe`: 23,301,120 bytes, `NotSigned`.
+
+The window appeared within a second of launch and the app stayed up. "Let desktop apps access your microphone" was turned off for the run (`NonPackaged` = `Deny`) and back on afterwards; nothing opened the microphone, and no app was using it before or after.
+
+| Check | Result |
+| --- | --- |
+| (1) Onboarding | Step 1's Windows card says live sessions "hear your microphone and system audio: every app except TalkQTE, including the one your call is in (Windows 10 version 2004 or later; older versions hear the microphone only)". Step 3 has a **System audio** card ("Used from session start"), worded as #710 says: no Windows prompt, starting a session is the only consent step, Stop releases it, and Windows 10 version 2004 or later is needed. Step 4 says Stop "releases the microphone and system audio capture". Its **Start live session** was disabled with no keys. |
+| (1) Notebook hint | "On Windows, live sessions hear your microphone and, as a second stream, system audio: every app except TalkQTE, including the one your call is in. Windows does not ask…", under "Nothing is captured. Add your Anthropic API key in Settings to start a live session." No **Start live session** button was shown, only **Configure keys**. |
+| (1) Settings | The live-transcription line names "macOS 14.2+ and Windows 10 version 2004+" for system audio. The **Permissions** panel names Windows Credential Manager and says Windows asks with no prompt; it does not mention system audio, which needs no permission on Windows. |
+| (2) Processing review | Not reached. The review sentence that names "Windows system audio (all apps except TalkQTE)" is built only from a usable transcription source, and a live session refuses to start before capture or review when no provider key is set (`live_unavailable` in `start_live_session_with`). |
+| (3) Process loopback | Not reached, for the same reason: without keys no session starts, so loopback never attaches. The notebook offers no application picker, and the application-audio host's start also needs a transcription source, so neither path can capture without keys. Not checked: `Them` with a fictional tone playing, TalkQTE's own playback being excluded, Stop releasing the capture, and the microphone-only fallback's Windows wording. |
+| Close and uninstall | Closing the window ended the app with no WebView2 process left. The silent uninstall exited 0 and removed the install folder and uninstall entry. No TalkQTE credential was created. |
+
+Screenshots were taken through the guest and kept out of the repository. Clean-up was as in the D2 pass: app data written by the run was deleted, the earlier development build's WebView2 cache was put back, the microphone switch was restored to Allow, and the scratch folder and scheduled task were removed. The VM was left running and signed in.
+
+**Still needs keys or a person:** (2) and (3) above need a provider key in the VM, so a key-holding run must be approved first. It should play only a fictional, generated tone or recording, with the desktop-app microphone switch off. The real-machine items under [Windows application and call audio](#windows-application-and-call-audio) still stand.
 
 ## Ubuntu exploration
 
