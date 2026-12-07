@@ -1030,8 +1030,8 @@ export function CalendarAgenda({
               {timed.length === 0 && allDay.length === 0 ? (
                 <p className="calendar-agenda-none">
                   {snapshot?.truncated || directLimitedAccounts.length > 0
-                    ? `No meetings shown for ${formatDayHeading(activeDate, todayLocalDate)}. You can still write notes or start an ad-hoc session above.`
-                    : `No meetings scheduled for ${formatDayHeading(activeDate, todayLocalDate)}. You can still write notes or start an ad-hoc session above.`}
+                    ? 'No meetings shown.'
+                    : 'No meetings scheduled.'}
                 </p>
               ) : (
                 timed.length > 0 && (

@@ -81,7 +81,10 @@ for (const [os, name] of [
     await expect(
       page.getByRole('button', { name: 'Start live session' }),
     ).toBeVisible();
-    await expect(session(page)).toContainText(
+    // The platform's wording is one click away, in the details under the
+    // heading.
+    await session(page).locator('.session-ready-details > summary').click();
+    await expect(session(page).locator('.session-ready-details')).toContainText(
       os === 'windows'
         ? 'On Windows, live sessions hear your microphone and, as a second stream, system audio: every app except TalkQTE, including the one your call is in. Windows does not ask before an app hears this, so starting a session is the only consent step.'
         : `On ${name}, live sessions hear your microphone only: with headphones, that is your side of a call. Hearing another application is not available on ${name} yet.`,
@@ -145,7 +148,7 @@ for (const [os, name] of [
       'and system backups may keep copies after you delete them',
     );
     await expect(meetings).not.toContainText('Time Machine');
-    await meetings.getByText('Where meetings are stored').click();
+    await meetings.getByText('What is saved and where').click();
     await expect(meetings.locator('code')).toHaveText(
       os === 'windows'
         ? '%APPDATA%\\com.talkqte.desktop\\meetings'

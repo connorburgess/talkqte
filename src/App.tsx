@@ -100,7 +100,6 @@ import {
 import { useCaptureControl } from './lib/useCaptureControl';
 import { EndSessionControl } from './components/EndSessionControl';
 import {
-  keyStoreName,
   keysStatus,
   transcriptionProvider,
   watchKeys,
@@ -2989,6 +2988,76 @@ function Notebook() {
   const resumeMeetingHelp =
     'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
+  // Before Start, the heading carries no provider or source copy (owner, 7
+  // Dec: providers differ): only a recording notice while recording is on,
+  // and Details, which holds the full wording built from the actual
+  // providers and sources.
+  const readyDisclosure =
+    !preparing &&
+    !finishing &&
+    !live &&
+    !simulated &&
+    !isEnded &&
+    !!liveStatus?.available;
+  const recordingNotice =
+    readyDisclosure && platform?.os === 'macos' && !!state?.recordAudio;
+  // What hearing means on this platform, before a session.
+  const platformHint =
+    platform?.os === 'windows' ? (
+      <p className="session-hint">
+        On Windows, live sessions hear your microphone and, as a second stream,
+        system audio: every app except TalkQTE, including the one your call is
+        in. Windows does not ask before an app hears this, so starting a session
+        is the only consent step. Windows 10 version 2004 or later; on an older
+        Windows, sessions hear your microphone only.
+      </p>
+    ) : notMacos(platform) ? (
+      <p className="session-hint">
+        On {platformName(platform)}, live sessions hear your microphone only:
+        with headphones, that is your side of a call. Hearing another
+        application is not available on {platformName(platform)} yet.
+      </p>
+    ) : null;
+  // What Start and Stop do with processing, in the details before Start and
+  // in the session details after one.
+  const processingDetails = liveStatus?.available ? (
+    <>
+      <p className="session-start-disclosure">
+        Start begins capture
+        {(liveStatus.transcription || liveStatus.cueProvider) &&
+          ' and processing'}{' '}
+        immediately. Stop the live session in the notebook or the menu bar to
+        end them.
+        {liveStatus.cueProvider &&
+          (liveStatus.transcription
+            ? ' Pause cues stops cue requests; transcription continues.'
+            : ' Pause cues stops cue requests.')}
+      </p>
+      {liveStatus.liveList && (
+        <p className="session-start-disclosure">
+          Live list on: about once a minute, recent lines and the list so far go
+          to {liveStatus.cueProvider} to keep the topics talked about. Pause
+          cues stops it too; turn it off beside the cue controls.
+        </p>
+      )}
+      {/* Only when notes are selected as prior context; otherwise there is
+        nothing more that could be sent. */}
+      {contextItems.length > 0 && (
+        <p className="session-start-disclosure">
+          Separately approved prior context can also be sent under its
+          processing review.
+        </p>
+      )}
+      {/* After a session the recording line reports that session's
+        recording, so this says what new sessions will do. */}
+      {isEnded && state?.recordAudio && platform?.os === 'macos' && (
+        <p className="session-start-disclosure">
+          Audio recording is enabled for new sessions on this Mac. Let the
+          others know.
+        </p>
+      )}
+    </>
+  ) : null;
   const openKeptMeeting = (id: string) => {
     setMeetingsTab('saved');
     setOpenMeetingRequest((prev) => ({
@@ -3556,6 +3625,8 @@ function Notebook() {
             onFinish={finishOnboarding}
             onStartLive={startFromOnboarding}
             onKeysChanged={refreshLiveStatus}
+            transcription={liveStatus?.transcription}
+            cueProvider={liveStatus?.cueProvider}
           />
         )}
 
@@ -3688,26 +3759,35 @@ function Notebook() {
                       })()
                     )}
                     {state.live && state.status === 'ended' && recordingWarning}
-                    {platform?.os === 'windows' && isReady && (
-                      <p className="session-hint">
-                        On Windows, live sessions hear your microphone and, as a
-                        second stream, system audio: every app except TalkQTE,
-                        including the one your call is in. Windows does not ask
-                        before an app hears this, so starting a session is the
-                        only consent step. Windows 10 version 2004 or later; on
-                        an older Windows, sessions hear your microphone only.
-                      </p>
+                    {readyDisclosure && (
+                      <details className="session-details-disclosure session-ready-details">
+                        <summary>
+                          {recordingNotice && (
+                            <span className="session-ready-recording">
+                              <span
+                                className="session-ready-recording-mark"
+                                aria-hidden="true"
+                              />
+                              Recording on · let the others know
+                            </span>
+                          )}
+                          <span className="session-ready-more">Details</span>
+                        </summary>
+                        <div className="session-details-body">
+                          <p className="session-start-disclosure">
+                            {startDisclosure(liveStatus)}
+                          </p>
+                          {platform?.os === 'macos' && !state.recordAudio && (
+                            <p className="session-start-disclosure">
+                              Audio recording off.
+                            </p>
+                          )}
+                          {platformHint}
+                          {processingDetails}
+                        </div>
+                      </details>
                     )}
-                    {notMacos(platform) &&
-                      platform?.os !== 'windows' &&
-                      isReady && (
-                        <p className="session-hint">
-                          On {platformName(platform)}, live sessions hear your
-                          microphone only: with headphones, that is your side of
-                          a call. Hearing another application is not available
-                          on {platformName(platform)} yet.
-                        </p>
-                      )}
+                    {!readyDisclosure && isReady && platformHint}
                     {state.live && state.meetingTitle && !preparing && (
                       <p className="session-hint">
                         Meeting: {state.meetingTitle}
@@ -4011,31 +4091,21 @@ function Notebook() {
                             )}
                           </p>
                         )}
-                      {!isEnded && startDisclosure(liveStatus) && (
-                        <p className="session-start-disclosure">
-                          {startDisclosure(liveStatus)}
-                        </p>
-                      )}
-                      {liveStatus?.available &&
+                      {isEnded &&
+                        liveStatus?.available &&
                         platform?.os === 'macos' &&
-                        (!isEnded || state.recording) && (
+                        state.recording && (
                           <p className="session-start-disclosure">
-                            {isEnded
-                              ? state.recording?.on
-                                ? 'Recording audio on this Mac.'
-                                : 'Recording stopped.'
-                              : state.recordAudio
-                                ? 'Audio recording on. Let the others know.'
-                                : 'Audio recording off.'}
+                            {state.recording.on
+                              ? 'Recording audio on this Mac.'
+                              : 'Recording stopped.'}
                           </p>
                         )}
-                      {(canResume || liveStatus?.available) && (
+                      {isEnded && (canResume || liveStatus?.available) && (
                         <details className="session-details-disclosure">
-                          <summary>
-                            {isEnded ? 'Session details' : 'Processing details'}
-                          </summary>
+                          <summary>Session details</summary>
                           <div className="session-details-body">
-                            {isEnded && canResume && (
+                            {canResume && (
                               <p
                                 id="resume-meeting-help"
                                 className="session-start-disclosure"
@@ -4043,51 +4113,7 @@ function Notebook() {
                                 {resumeMeetingHelp}
                               </p>
                             )}
-                            {liveStatus?.available && (
-                              <>
-                                <p className="session-start-disclosure">
-                                  Start begins capture
-                                  {(liveStatus.transcription ||
-                                    liveStatus.cueProvider) &&
-                                    ' and processing'}{' '}
-                                  immediately. Stop the live session in the
-                                  notebook or the menu bar to end them.
-                                  {liveStatus.cueProvider &&
-                                    (liveStatus.transcription
-                                      ? ' Pause cues stops cue requests; transcription continues.'
-                                      : ' Pause cues stops cue requests.')}
-                                </p>
-                                {liveStatus.liveList && (
-                                  <p className="session-start-disclosure">
-                                    Live list on: about once a minute, recent
-                                    lines and the list so far go to{' '}
-                                    {liveStatus.cueProvider} to keep the topics
-                                    talked about. Pause cues stops it too; turn
-                                    it off beside the cue controls.
-                                  </p>
-                                )}
-                                {/* Only when notes are selected as prior
-                                  context; otherwise there is nothing more
-                                  that could be sent. */}
-                                {contextItems.length > 0 && (
-                                  <p className="session-start-disclosure">
-                                    Separately approved prior context can also
-                                    be sent under its processing review.
-                                  </p>
-                                )}
-                                {/* Before a session the line above already
-                                  says this; after one it reports that
-                                  session's recording instead. */}
-                                {isEnded &&
-                                  state.recordAudio &&
-                                  platform?.os === 'macos' && (
-                                    <p className="session-start-disclosure">
-                                      Audio recording is enabled for new
-                                      sessions on this Mac. Let the others know.
-                                    </p>
-                                  )}
-                              </>
-                            )}
+                            {processingDetails}
                           </div>
                         </details>
                       )}
@@ -4858,7 +4884,7 @@ function Notebook() {
                       ? 'Cues have stopped.'
                       : liveStatus?.available
                         ? liveStatus.cueProvider
-                          ? `During a session, ${liveStatus.cueProvider} can offer a source-backed cue here when helpful. Silence is normal.`
+                          ? 'During a session, a cue shows here only when it helps.'
                           : 'During a session, cues appear one at a time when available.'
                         : 'Live cues are unavailable. Check Settings for provider status and live-session setup requirements.'}
                   </p>
@@ -5234,7 +5260,7 @@ function Notebook() {
                       : 'In memory until you quit or start another session, unless you save or export it.'
                     : preparedCalendarEvent
                       ? `Notes, focus, and session type for this meeting stay on ${thisDevice(platform)} until its session is saved to Meetings, or for 30 days after it.`
-                      : 'Working notes stay here until you quit. Live meetings save locally on Stop by default; change this in Settings.'}
+                      : 'Notes stay until you quit. Meetings save locally on Stop; change this in Settings.'}
               </p>
             </footer>
           </div>
@@ -5278,10 +5304,6 @@ function Notebook() {
           <div className="secondary-page settings-page">
             <div className="settings-page-head">
               <h1>Settings</h1>
-              <p className="settings-page-summary">
-                Configure providers, cues, local device checks, calendars, and
-                privacy on {thisDevice(platform)}.
-              </p>
               <nav className="settings-nav" aria-label="Settings sections">
                 {(
                   [
@@ -5325,19 +5347,6 @@ function Notebook() {
                 >
                   Providers &amp; keys
                 </h2>
-                <p className="settings-group-summary">
-                  Choose your transcription and cue services and manage API keys
-                  stored in{' '}
-                  {keyStoreName(
-                    (keysAvailable ? initialKeys?.store?.kind : undefined) ??
-                      (platform?.os === 'windows'
-                        ? 'credentialManager'
-                        : platform?.os === 'linux'
-                          ? 'secretService'
-                          : 'keychain'),
-                  )}
-                  .
-                </p>
               </div>
               <ProviderKeys
                 key={settingsEpoch}
@@ -5359,19 +5368,6 @@ function Notebook() {
                   <h2 id="live-transcription" tabIndex={-1}>
                     Live transcription
                   </h2>
-                  <p>
-                    TalkQTE does not transcribe on this device. Pressing Start
-                    live session sends audio (from your mic and, on macOS 14.2+
-                    and Windows 10 version 2004+, system audio) to{' '}
-                    {liveStatus?.transcription ??
-                      'your chosen transcription provider (Deepgram or ElevenLabs)'}{' '}
-                    and recent lines to{' '}
-                    {liveStatus?.cueProvider ?? 'your chosen cue provider'} with
-                    your keys until you stop or turn off processing.{' '}
-                    {state?.recordAudio
-                      ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
-                      : 'Audio is not written to disk unless local audio recording is on (off by default).'}
-                  </p>
                   <p className="small muted" role="status">
                     {liveTranscriptionStatusText(
                       bridge.desktop,
@@ -5380,6 +5376,22 @@ function Notebook() {
                       keysAvailable ? initialKeys : null,
                     )}
                   </p>
+                  <details className="settings-more">
+                    <summary>Details</summary>
+                    <p>
+                      TalkQTE does not transcribe on this device. Pressing Start
+                      live session sends audio (from your mic and, on macOS
+                      14.2+ and Windows 10 version 2004+, system audio) to{' '}
+                      {liveStatus?.transcription ??
+                        'your transcription service'}{' '}
+                      and recent lines to{' '}
+                      {liveStatus?.cueProvider ?? 'your cue service'} with your
+                      keys until you stop or turn off processing.{' '}
+                      {state?.recordAudio
+                        ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
+                        : 'Audio is not written to disk unless local audio recording is on (off by default).'}
+                    </p>
+                  </details>
                 </div>
               </section>
             </div>
@@ -5393,10 +5405,6 @@ function Notebook() {
                 <h2 id="settings-group-cues" className="settings-group-heading">
                   Cues &amp; companion
                 </h2>
-                <p className="settings-group-summary">
-                  Tune cue timing, your name highlight, text size, and where the
-                  floating companion sits.
-                </p>
               </div>
               <section className="setting">
                 <div>
@@ -5453,9 +5461,8 @@ function Notebook() {
                 <div>
                   <h2 id="mention-cues-title">Mentioned you</h2>
                   <p id="mention-cues-help">
-                    Experimental, and often noisy: shows the line when someone
-                    says something to you by name, at most once every 3 minutes.
-                    Questions put to you by name show either way.{' '}
+                    Experimental: shows a line said to you by name, at most
+                    every 3 minutes.{' '}
                     {state.userName
                       ? 'Uses your name above.'
                       : 'Add your name above to use it.'}
@@ -5480,9 +5487,6 @@ function Notebook() {
               <section className="setting">
                 <div>
                   <h2>Glance view</h2>
-                  <p>
-                    One cue with its source. Hold keeps a cue until dismissed.
-                  </p>
                   <p
                     className={`appearance-example question-${state.questionSize}`}
                   >
@@ -5541,10 +5545,9 @@ function Notebook() {
                   <h2>Floating question window</h2>
                   <p>
                     {bridge.desktop
-                      ? 'Shows the compact companion window during a live session or mic check. Hiding it doesn’t stop the mic.'
+                      ? 'Hiding it doesn’t stop the mic. May appear when sharing your screen.'
                       : 'Available in the desktop app. The browser preview shows cues inside the notebook.'}
                   </p>
-                  <p className="small">May appear when sharing your screen.</p>
                 </div>
                 <input
                   type="checkbox"
@@ -5565,11 +5568,8 @@ function Notebook() {
                 <div>
                   <h2>Companion position</h2>
                   <p>
-                    Where the floating companion sits on the notebook’s display.
-                    Drag it by its bar to move it anywhere; TalkQTE remembers
-                    where you put it, also after a restart, and keeps it on
-                    screen. Move back here returns it to this position. No
-                    camera access or video changes.
+                    Drag the companion by its bar to move it; TalkQTE remembers
+                    where you put it.
                     {!bridge.desktop && ' Applies in the desktop app.'}
                   </p>
                 </div>
@@ -5625,10 +5625,6 @@ function Notebook() {
                 >
                   Capture &amp; prompts
                 </h2>
-                <p className="settings-group-summary">
-                  Check your microphone and camera locally, manage call-start
-                  offers, connect calendars, and set desktop preferences.
-                </p>
               </div>
 
               <div
@@ -5691,7 +5687,11 @@ function Notebook() {
               </section>
 
               <p className="settings-subgroup-label">Call detection</p>
-              <CallPromptSetting key={settingsEpoch} />
+              <CallPromptSetting
+                key={settingsEpoch}
+                transcription={liveStatus?.transcription}
+                cueProvider={liveStatus?.cueProvider}
+              />
 
               <h2
                 id="settings-calendars"
@@ -5732,10 +5732,6 @@ function Notebook() {
                 >
                   Meetings &amp; storage
                 </h2>
-                <p className="settings-group-summary">
-                  Control whether ended live sessions save locally and manage
-                  stored layout and app preferences.
-                </p>
               </div>
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
@@ -5744,7 +5740,6 @@ function Notebook() {
               <section className="setting">
                 <div>
                   <h2>Panel sizes</h2>
-                  <p>Drag the dividers in the notebook to resize panels.</p>
                 </div>
                 <button
                   type="button"
@@ -5791,9 +5786,6 @@ function Notebook() {
                 >
                   Integrations
                 </h2>
-                <p className="settings-group-summary">
-                  Connect meeting services and manage imported context.
-                </p>
               </div>
               <IntegrationsSettingsSection
                 key={`integrations-${settingsEpoch}`}
@@ -5813,24 +5805,28 @@ function Notebook() {
                 >
                   Privacy &amp; setup
                 </h2>
-                <p className="settings-group-summary">
-                  Review how TalkQTE handles local data, updates, setup
-                  walkthrough, and diagnostics.
-                </p>
               </div>
               <section className="setting">
                 <div>
                   <h2>Your data</h2>
                   <p>
-                    Mic check keeps no audio and never transcribes, and optional
-                    local camera preview never records video, saves frames, or
-                    sends images to providers. During a live session, audio and
-                    recent lines go only to your chosen providers until you
-                    stop. Transcripts and notes stay in memory unless saved to
-                    Meetings or exported, and audio is kept on{' '}
-                    {thisDevice(platform)} only when local audio recording is
-                    turned on. Exports contain only the text you review.
+                    During a live session, audio and recent lines go only to
+                    your providers.
                   </p>
+                  <details className="settings-more">
+                    <summary>Details</summary>
+                    <p>
+                      Mic check keeps no audio and never transcribes, and
+                      optional local camera preview never records video, saves
+                      frames, or sends images to providers. During a live
+                      session, audio and recent lines go only to your chosen
+                      providers until you stop. Transcripts and notes stay in
+                      memory unless saved to Meetings or exported, and audio is
+                      kept on {thisDevice(platform)} only when local audio
+                      recording is turned on. Exports contain only the text you
+                      review.
+                    </p>
+                  </details>
                 </div>
                 <ShieldCheck size={24} />
               </section>
@@ -5838,10 +5834,6 @@ function Notebook() {
                 <section className="setting">
                   <div>
                     <h2>Setup walkthrough</h2>
-                    <p>
-                      Review keys, permissions, and how live sessions start and
-                      stop.
-                    </p>
                   </div>
                   <button
                     type="button"

@@ -175,7 +175,7 @@ function NoKeyStore({ store }: { store: KeyStore | undefined }) {
       {keyStoreName(store.kind)}, and none answered for this login. On Ubuntu,
       sign in to a desktop session with GNOME Keyring (Passwords and Keys)
       unlocked, then reopen Settings. Live sessions need a transcription key and
-      an Anthropic key.
+      a cue key.
     </p>
   );
 }
@@ -291,9 +291,8 @@ export function ProviderKeys({
       <div className="provider-keys-intro">
         <h2 id="provider-keys-title">Your API keys</h2>
         <p>
-          Choose one transcription service and one cue service. Each is kept in{' '}
-          {keyStoreName(status?.store?.kind)} and is never shown again. Nothing
-          is sent until you start a live session or press Test key.
+          Kept in {keyStoreName(status?.store?.kind)}, never shown again.
+          Nothing is sent until you start a session or press Test key.
         </p>
         <NoKeyStore store={status?.store} />
         {unavailable && (
@@ -608,21 +607,29 @@ function CueProviderAndModelChoice({
             type="checkbox"
             checked={prefs?.cueRunningList ?? true}
             disabled={!prefs || busy}
-            aria-describedby={`${id}-running-list-help${listError ? ` ${id}-running-list-error` : ''}`}
+            aria-describedby={`${id}-running-list-help ${id}-running-list-more${listError ? ` ${id}-running-list-error` : ''}`}
             onChange={(event) => void changeRunningList(event.target.checked)}
           />
           <span>Send a running list of earlier key lines</span>
         </label>
         <p id={`${id}-running-list-help`} className="provider-key-role">
-          On by default. On, from the next live session, TalkQTE keeps a short
-          list of earlier key lines: each request also carries up to 8 earlier
-          lines from that session that mention a date, a commitment, a decision
-          or a number, picked in the app by fixed word rules. Cues may then also
-          ask about a missing date or owner, and cues that only repeat those
-          lines are dropped. Off, each cue request carries only speech from the
-          last 18 seconds, plus any lines the cue on screen cites. The session
-          review says which applies; nothing is kept after the session stops.
+          On by default. Each cue request also carries up to 8 earlier key lines
+          from the session.
         </p>
+        <details className="settings-more">
+          <summary>What is sent</summary>
+          <p id={`${id}-running-list-more`} className="provider-key-role">
+            On, from the next live session, TalkQTE keeps a short list of
+            earlier key lines: each request also carries up to 8 earlier lines
+            from that session that mention a date, a commitment, a decision or a
+            number, picked in the app by fixed word rules. Cues may then also
+            ask about a missing date or owner, and cues that only repeat those
+            lines are dropped. Off, each cue request carries only speech from
+            the last 18 seconds, plus any lines the cue on screen cites. The
+            session review says which applies; nothing is kept after the session
+            stops.
+          </p>
+        </details>
         {listError ? (
           <p
             id={`${id}-running-list-error`}
@@ -647,20 +654,26 @@ function CueProviderAndModelChoice({
             data-testid="live-list-setting"
             checked={prefs?.liveList ?? true}
             disabled={!prefs || busy}
-            aria-describedby={`${id}-live-list-help${liveListError ? ` ${id}-live-list-error` : ''}`}
+            aria-describedby={`${id}-live-list-help ${id}-live-list-more${liveListError ? ` ${id}-live-list-error` : ''}`}
             onChange={(event) => void changeLiveList(event.target.checked)}
           />
           <span>Keep a quiet live list</span>
         </label>
         <p id={`${id}-live-list-help`} className="provider-key-role">
-          Off by default. On, from the next live session, about once a minute
-          and once more when the session stops, a separate request sends the
-          lines since the last list request plus up to 8 earlier lines, labelled
-          only Speaker, with the list so far and the session name, if you set
-          one. The answer keeps the topics talked about in the notebook and the
-          dock. It never interrupts, and it stops when cues are paused or off.
-          Off, no list requests are sent.
+          Off by default. About once a minute, a separate request keeps the
+          topics talked about, without interrupting.
         </p>
+        <details className="settings-more">
+          <summary>What is sent</summary>
+          <p id={`${id}-live-list-more`} className="provider-key-role">
+            On, from the next live session, about once a minute and once more
+            when the session stops, a separate request sends the lines since the
+            last list request plus up to 8 earlier lines, labelled only Speaker,
+            with the list so far and the session name, if you set one. The
+            answer shows in the notebook and the dock. It stops when cues are
+            paused or off. Off, no list requests are sent.
+          </p>
+        </details>
         {liveListError ? (
           <p
             id={`${id}-live-list-error`}

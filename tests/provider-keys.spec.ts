@@ -41,7 +41,7 @@ test('browser preview fake: a new install shows both keys as not set, with what 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const keys = page.getByRole('region', { name: 'Your API keys' });
   await expect(keys).toBeVisible();
-  await expect(keys).toContainText("kept in your Mac's Keychain");
+  await expect(keys).toContainText("Kept in your Mac's Keychain");
   for (const name of ['Deepgram', 'ElevenLabs', 'Anthropic']) {
     await expect(row(page, name)).toContainText('Not set');
     const toggle = row(page, name).getByRole('button', {
@@ -367,7 +367,9 @@ test('native fixture: the running list is on by default, turns off across IPC as
   });
   await expect(box).toBeChecked();
   await expect(
-    page.getByText('On by default. On, from the next live session'),
+    page.getByText(
+      'On by default. Each cue request also carries up to 8 earlier key lines',
+    ),
   ).toBeVisible();
   await box.click();
   await expect(

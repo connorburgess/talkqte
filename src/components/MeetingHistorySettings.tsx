@@ -142,22 +142,20 @@ export function MeetingHistorySettings({
               <span>Auto-select relevant past meetings as prior context</span>
             </label>
             <p className="history-help" id={`${id}-auto-prior`}>
-              When on (default), up to 3 non-archived meetings with notes are
-              pre-selected for each session based on Focus and title—notes only,
-              never transcripts. You can remove any item for a session or
-              archive a meeting so it is never auto-selected.
-            </p>
-            <p className="history-help">
-              Saves title, date, length, sources, transcript, notes, cues, and
-              kept meeting notes, never keys. Audio is saved only when Keep a
-              local audio recording of each session is on (Settings, Capture
-              &amp; prompts), and then only on {thisDevice(platform)}. Saved
-              meetings are not encrypted by TalkQTE, and{' '}
-              {mac ? 'backups such as Time Machine' : 'system backups'} may keep
-              copies after you delete them.
+              Up to 3 meetings, by Focus and title; notes only, never
+              transcripts. Archived meetings are never picked.
             </p>
             <details className="settings-more">
-              <summary>Where meetings are stored</summary>
+              <summary>What is saved and where</summary>
+              <p className="history-help">
+                Saves title, date, length, sources, transcript, notes, cues, and
+                kept meeting notes, never keys. Audio is saved only when Keep a
+                local audio recording of each session is on (Settings, Capture
+                &amp; prompts), and then only on {thisDevice(platform)}. Saved
+                meetings are not encrypted by TalkQTE, and{' '}
+                {mac ? 'backups such as Time Machine' : 'system backups'} may
+                keep copies after you delete them.
+              </p>
               <p className="history-help">
                 Stored unencrypted in{' '}
                 <code>{status.folder ?? defaultFolder(platform)}</code>,

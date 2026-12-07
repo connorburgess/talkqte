@@ -250,8 +250,8 @@ on until the blind comparison is run.
 **Settings → Your API keys → Keep a quiet live list** is off by default
 (`liveListOn` in settings; settings files without the key read as off). Like the running list, it can be changed only
 when no live session is running and applies from the next one. It runs only
-in own-key sessions, beside cues. When it is on, **Processing details**
-beside **Start live session** and the session review both name it, and
+in own-key sessions, beside cues. When it is on, the **Details** under
+**Ready for a meeting** and the session review both name it, and
 **Turn off live list** beside **Pause cues** and **Turn off cues** stops it for
 the rest of that session.
 
