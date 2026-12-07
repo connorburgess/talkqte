@@ -1,8 +1,75 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import * as qa from '../lib/meetingQa';
 import { clockTime, type Snapshot } from '../lib/types';
 import type { KeptMeeting } from '../lib/meetingHistory';
 import './meeting-ask.css';
+
+type AskAnswerBlock =
+  { kind: 'paragraph'; text: string } | { kind: 'list'; items: string[] };
+
+function parseAskAnswer(text: string): AskAnswerBlock[] {
+  const blocks: AskAnswerBlock[] = [];
+  let paragraphLines: string[] = [];
+  let listItems: string[] = [];
+
+  const flushParagraph = () => {
+    if (paragraphLines.length === 0) return;
+    blocks.push({ kind: 'paragraph', text: paragraphLines.join(' ') });
+    paragraphLines = [];
+  };
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    blocks.push({ kind: 'list', items: listItems });
+    listItems = [];
+  };
+
+  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (!line) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    const bullet = /^[-*]\s+(.+)$/.exec(line);
+    if (bullet) {
+      flushParagraph();
+      listItems.push(bullet[1].trim());
+      continue;
+    }
+    flushList();
+    paragraphLines.push(line);
+  }
+
+  flushParagraph();
+  flushList();
+  return blocks;
+}
+
+function AskAnswerBody({ text }: { text: string }) {
+  const blocks = parseAskAnswer(text);
+  return (
+    <div className="ask-answer">
+      {blocks.map((block, index) =>
+        block.kind === 'list' ? (
+          <ul key={`list-${index}`}>
+            {block.items.map((item, itemIndex) => (
+              <li key={itemIndex}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          <p key={`p-${index}`}>{block.text}</p>
+        ),
+      )}
+    </div>
+  );
+}
 
 export function MeetingAsk({
   snapshot,
@@ -48,10 +115,31 @@ export function MeetingAsk({
   const input = useRef<HTMLTextAreaElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
   const history = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  useEffect(() => {
-    if (follow.current && history.current)
-      history.current.scrollTop = history.current.scrollHeight;
+  const latestEntry = useRef<HTMLElement>(null);
+  const latestAnswerLabel = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const container = history.current;
+    const entry = latestEntry.current;
+    if (!container || !entry || entries.length === 0) return;
+    const containerRect = container.getBoundingClientRect();
+    const entryRect = entry.getBoundingClientRect();
+    const entryTop =
+      container.scrollTop +
+      (entryRect.top - containerRect.top - container.clientTop);
+    let targetTop = entryTop;
+    const answerLabel = latestAnswerLabel.current;
+    if (answerLabel) {
+      const answerRect = answerLabel.getBoundingClientRect();
+      const answerTop =
+        container.scrollTop +
+        (answerRect.top - containerRect.top - container.clientTop);
+      // Keep the question above the answer when compact; if a long question
+      // would push the answer start too far down, align to the answer itself.
+      if (answerTop - entryTop > container.clientHeight * 0.4) {
+        targetTop = answerTop;
+      }
+    }
+    container.scrollTop = Math.max(0, targetTop);
   }, [entries]);
   const refresh = useCallback(
     async (options?: { focusOnError?: boolean; clearError?: boolean }) => {
@@ -259,62 +347,65 @@ export function MeetingAsk({
           className="ask-history"
           aria-label="Question and answer history"
           ref={history}
-          onScroll={(event) => {
-            const element = event.currentTarget;
-            follow.current =
-              element.scrollHeight - element.scrollTop - element.clientHeight <
-              24;
-          }}
         >
-          {entries.map((entry, index) => (
-            <article
-              className="ask-entry"
-              key={`${entry.scope.ticket}-${index}`}
-            >
-              <h3>{entry.question}</h3>
-              <p className="ask-answer-label">
-                Model answer
-                {entry.answer.insufficient ? ' · insufficient evidence' : ''}
-              </p>
-              <p className="ask-answer">{entry.answer.answer}</p>
-              {entry.answer.checks?.map((check) => (
-                <p className="ask-check" key={check}>
-                  {check}
-                </p>
-              ))}
-              <div
-                className="ask-citations"
-                role="group"
-                aria-label="Answer sources"
+          {entries.map((entry, index) => {
+            const isLatest = index === entries.length - 1;
+            return (
+              <article
+                className="ask-entry"
+                key={`${entry.scope.ticket}-${index}`}
+                ref={isLatest ? latestEntry : undefined}
               >
-                {entry.answer.citations.map((id) => {
-                  const line = entry.scope.lines.find(
-                    (value) => value.id === id,
-                  );
-                  const available = transcript.some((value) => value.id === id);
-                  return (
-                    line && (
-                      <button
-                        type="button"
-                        className="text-button"
-                        key={id}
-                        disabled={!available}
-                        title={
-                          available
-                            ? line.text
-                            : 'This line is no longer in the current transcript'
-                        }
-                        onClick={() => onCitation(id)}
-                      >
-                        Transcript {clockTime(line.atMs)}
-                        {!available && ' · unavailable'}
-                      </button>
-                    )
-                  );
-                })}
-              </div>
-            </article>
-          ))}
+                <h3>{entry.question}</h3>
+                <p
+                  className="ask-answer-label"
+                  ref={isLatest ? latestAnswerLabel : undefined}
+                >
+                  Model answer
+                  {entry.answer.insufficient ? ' · insufficient evidence' : ''}
+                </p>
+                <AskAnswerBody text={entry.answer.answer} />
+                {entry.answer.checks?.map((check) => (
+                  <p className="ask-check" key={check}>
+                    {check}
+                  </p>
+                ))}
+                <div
+                  className="ask-citations"
+                  role="group"
+                  aria-label="Answer sources"
+                >
+                  {entry.answer.citations.map((id) => {
+                    const line = entry.scope.lines.find(
+                      (value) => value.id === id,
+                    );
+                    const available = transcript.some(
+                      (value) => value.id === id,
+                    );
+                    return (
+                      line && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          key={id}
+                          disabled={!available}
+                          title={
+                            available
+                              ? line.text
+                              : 'This line is no longer in the current transcript'
+                          }
+                          onClick={() => onCitation(id)}
+                        >
+                          Transcript {clockTime(line.atMs)}
+                          {!available && ' · unavailable'}
+                        </button>
+                      )
+                    );
+                  })}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
       <form

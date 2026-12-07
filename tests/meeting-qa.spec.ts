@@ -262,33 +262,156 @@ test('explicit dock launcher opens notebook scope only; a main navigation event 
   ).toBe(0);
 });
 
-test('answers follow only while the history reader stays at the end', async ({
+test('new answers scroll to the top of the new answer on first and follow-up turns', async ({
   page,
 }) => {
   await open(page);
-  await page.evaluate(() =>
-    window.qaTest.answer({
-      answer: 'The fictional greenhouse team compared two options. '.repeat(36),
-      insufficient: false,
-      citations: ['qa-1'],
-    }),
+  const firstLead = 'First answer opening line for the greenhouse schedule.';
+  const firstLong = [
+    firstLead,
+    ...Array.from(
+      { length: 10 },
+      (_, i) =>
+        `Fictional greenhouse schedule detail paragraph ${i + 1} covering watering windows, bench spacing, and Saturday volunteer coverage.`,
+    ),
+  ].join('\n\n');
+  await page.evaluate(
+    (answer) =>
+      window.qaTest.answer({
+        answer,
+        insufficient: false,
+        citations: ['qa-1'],
+      }),
+    firstLong,
   );
-  await input(page).fill('Explain the options.');
+  await input(page).fill('Explain the greenhouse schedule.');
   await send(page).click();
+  await expect(page.locator('.ask-entry')).toHaveCount(1);
+
   const history = page.locator('.ask-history');
-  await expect
-    .poll(() => history.evaluate((el) => el.scrollTop))
-    .toBeGreaterThan(0);
-  await page.evaluate(() => window.qaTest.hold());
-  await input(page).fill('What remains uncertain?');
-  await send(page).click();
+  const firstLayout = await history.evaluate((el) => {
+    const entry = el.querySelector('.ask-entry')!;
+    const firstPara = entry.querySelector('.ask-answer > p')!;
+    const hRect = el.getBoundingClientRect();
+    const eRect = entry.getBoundingClientRect();
+    const pRect = firstPara.getBoundingClientRect();
+    return {
+      overflows: el.scrollHeight > el.clientHeight + 40,
+      scrollTop: el.scrollTop,
+      entryOffsetFromTop: eRect.top - hRect.top,
+      firstParaTop: pRect.top - hRect.top,
+      clientHeight: el.clientHeight,
+    };
+  });
+  expect(firstLayout.overflows).toBe(true);
+  expect(firstLayout.scrollTop).toBeLessThan(2);
+  expect(Math.abs(firstLayout.entryOffsetFromTop)).toBeLessThan(2);
+  expect(firstLayout.firstParaTop).toBeGreaterThanOrEqual(0);
+  expect(firstLayout.firstParaTop).toBeLessThan(firstLayout.clientHeight * 0.5);
+
+  // Reader scrolls mid-way through the first answer before asking a follow-up.
   await history.evaluate((el) => {
-    el.scrollTop = 0;
+    el.scrollTop = 120;
     el.dispatchEvent(new Event('scroll', { bubbles: true }));
   });
-  await page.evaluate(() => window.qaTest.release());
+
+  const followLead = 'Follow-up opening line about open risks.';
+  const followLong = [
+    followLead,
+    ...Array.from(
+      { length: 10 },
+      (_, i) =>
+        `Fictional follow-up risk paragraph ${i + 1} describing sensor calibration, frost cloth stock, and Sunday shift handoffs.`,
+    ),
+  ].join('\n\n');
+  await page.evaluate(
+    (answer) =>
+      window.qaTest.answer({
+        answer,
+        insufficient: false,
+        citations: ['qa-1'],
+      }),
+    followLong,
+  );
+  await input(page).fill('What remains uncertain?');
+  await send(page).click();
   await expect(page.locator('.ask-entry')).toHaveCount(2);
-  expect(await history.evaluate((el) => el.scrollTop)).toBeLessThan(2);
+
+  const followLayout = await history.evaluate((el) => {
+    const entries = el.querySelectorAll('.ask-entry');
+    const second = entries[1]!;
+    const secondFirstPara = second.querySelector('.ask-answer > p')!;
+    const hRect = el.getBoundingClientRect();
+    const sRect = second.getBoundingClientRect();
+    const pRect = secondFirstPara.getBoundingClientRect();
+    return {
+      scrollTop: el.scrollTop,
+      maxScrollTop: el.scrollHeight - el.clientHeight,
+      secondOffsetFromTop: sRect.top - hRect.top,
+      firstParaTop: pRect.top - hRect.top,
+      clientHeight: el.clientHeight,
+    };
+  });
+  expect(followLayout.scrollTop).toBeGreaterThan(0);
+  // Not jumped all the way to the bottom of the long follow-up answer.
+  expect(followLayout.scrollTop).toBeLessThan(followLayout.maxScrollTop - 40);
+  expect(Math.abs(followLayout.secondOffsetFromTop)).toBeLessThan(2);
+  expect(followLayout.firstParaTop).toBeGreaterThanOrEqual(0);
+  expect(followLayout.firstParaTop).toBeLessThan(
+    followLayout.clientHeight * 0.5,
+  );
+});
+
+test('multi-paragraph and bulleted Ask answers render as clean paragraphs and lists', async ({
+  page,
+}) => {
+  await open(page);
+  const formattedAnswer = [
+    'The fictional team aligned on the Saturday greenhouse check.',
+    '',
+    '- Confirm thermometer placement on the shaded shelf.',
+    '- Share the weekend volunteer rota by Thursday.',
+    '* Keep frost cloth near the north door.',
+    '',
+    'No outside vendors or <script> tags were added.',
+  ].join('\n');
+  await page.evaluate(
+    (answer) =>
+      window.qaTest.answer({
+        answer,
+        insufficient: false,
+        citations: ['qa-1'],
+      }),
+    formattedAnswer,
+  );
+  await input(page).fill('Summarize the decisions and next steps.');
+  await send(page).click();
+  await expect(page.locator('.ask-entry')).toHaveCount(1);
+
+  const answerBox = page.locator('.ask-entry .ask-answer');
+  const paragraphs = answerBox.locator(':scope > p');
+  const lists = answerBox.locator(':scope > ul');
+  const items = lists.locator(':scope > li');
+
+  await expect(paragraphs).toHaveCount(2);
+  await expect(paragraphs.nth(0)).toHaveText(
+    'The fictional team aligned on the Saturday greenhouse check.',
+  );
+  await expect(paragraphs.nth(1)).toHaveText(
+    'No outside vendors or <script> tags were added.',
+  );
+  await expect(lists).toHaveCount(1);
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toHaveText(
+    'Confirm thermometer placement on the shaded shelf.',
+  );
+  await expect(items.nth(1)).toHaveText(
+    'Share the weekend volunteer rota by Thursday.',
+  );
+  await expect(items.nth(2)).toHaveText(
+    'Keep frost cloth near the north door.',
+  );
+  await expect(answerBox.locator('script')).toHaveCount(0);
 });
 
 async function savedMeeting(page: Page) {

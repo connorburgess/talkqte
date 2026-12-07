@@ -71,10 +71,29 @@
   text-transform: uppercase;
 }
 .ask-answer {
-  white-space: pre-wrap;
+  display: grid;
+  gap: var(--space-8);
   overflow-wrap: anywhere;
-  font-size: var(--text-base) !important;
-  line-height: 1.55 !important;
+  font-size: var(--text-base);
+  line-height: 1.55;
+  color: var(--ink);
+}
+.ask-answer > p {
+  margin: 0;
+  max-width: 68ch;
+  font-size: var(--text-base);
+  line-height: 1.55;
+}
+.ask-answer > ul {
+  margin: 0;
+  padding-left: 1.25em;
+  max-width: 68ch;
+  display: grid;
+  gap: var(--space-4);
+}
+.ask-answer > ul > li {
+  font-size: var(--text-base);
+  line-height: 1.55;
 }
 .ask-check {
   margin: 0;
