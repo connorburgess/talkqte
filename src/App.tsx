@@ -373,7 +373,7 @@ function FloatingQuestion() {
   // A dismissal made here removes the focused control. Once the companion's
   // other controls are enabled again, focus goes to the first of them, but
   // only if it was dropped; never from another control or application.
-  const dismissed = useRef(false);
+  const dismissedCueId = useRef<string | null>(null);
   const peekButtonRef = useRef<HTMLButtonElement>(null);
   const restorePeekFocus = useRef(false);
   const prevShowNotesPeek = useRef(false);
@@ -412,7 +412,7 @@ function FloatingQuestion() {
           document.hasFocus() &&
           (document.activeElement === document.body ||
             !document.activeElement ||
-            document.activeElement.closest('#companion-transcript-peek'))
+            document.activeElement.closest('.companion-shell'))
         ) {
           transcriptPeekButtonRef.current?.focus();
         }
@@ -457,7 +457,7 @@ function FloatingQuestion() {
           document.hasFocus() &&
           (document.activeElement === document.body ||
             !document.activeElement ||
-            document.activeElement.closest('#companion-list-peek'))
+            document.activeElement.closest('.companion-shell'))
         ) {
           listPeekButtonRef.current?.focus();
         }
@@ -500,7 +500,7 @@ function FloatingQuestion() {
           document.hasFocus() &&
           (document.activeElement === document.body ||
             !document.activeElement ||
-            document.activeElement.closest('#dock-notes-peek'))
+            document.activeElement.closest('.companion-shell'))
         ) {
           peekButtonRef.current?.focus();
         }
@@ -510,12 +510,13 @@ function FloatingQuestion() {
     }
   }, [showNotesPeek, busy]);
   useEffect(() => {
-    if (!dismissed.current || busy) return;
-    dismissed.current = false;
+    if (!dismissedCueId.current || busy) return;
+    if (cueId === dismissedCueId.current) return;
+    dismissedCueId.current = null;
     if (
       !cueId &&
       document.hasFocus() &&
-      document.activeElement === document.body
+      (!document.activeElement || document.activeElement === document.body)
     )
       document
         .querySelector<HTMLElement>('.companion-bar button:not(:disabled)')
@@ -531,6 +532,19 @@ function FloatingQuestion() {
       </p>
       <div
         className={`companion-shell${edge === 'bottom' ? ' is-bottom' : ''}`}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
+          if (showListPeek) {
+            event.preventDefault();
+            setListPeek(false, true);
+          } else if (showTranscriptPeek) {
+            event.preventDefault();
+            setTranscriptPeek(false, true);
+          } else if (showNotesPeek) {
+            event.preventDefault();
+            setNotesPeek(false, true);
+          }
+        }}
       >
         {active ? (
           <>
@@ -749,6 +763,7 @@ function FloatingQuestion() {
               {live ? (
                 <>
                   <button
+                    type="button"
                     className="companion-control"
                     aria-label={state.cuesPaused ? 'Resume cues' : 'Pause cues'}
                     title={
@@ -783,6 +798,7 @@ function FloatingQuestion() {
                 </>
               ) : microphoneControl ? (
                 <button
+                  type="button"
                   className="companion-control"
                   aria-label="Stop microphone"
                   title="Stop microphone"
@@ -932,6 +948,7 @@ function FloatingQuestion() {
                 </button>
               )}
               <button
+                type="button"
                 className="companion-control"
                 aria-label="Hide companion"
                 title="Hide companion"
@@ -1028,12 +1045,20 @@ function FloatingQuestion() {
                     )
                   }
                   onDismiss={() => {
-                    dismissed.current = true;
+                    const id = state.cue!.id;
+                    dismissedCueId.current = id;
                     void run(() =>
-                      bridge.command('respond_to_cue', {
-                        id: state.cue!.id,
-                        response: 'dismiss',
-                      }),
+                      bridge
+                        .command('respond_to_cue', {
+                          id,
+                          response: 'dismiss',
+                        })
+                        .catch((err) => {
+                          if (dismissedCueId.current === id) {
+                            dismissedCueId.current = null;
+                          }
+                          throw err;
+                        }),
                     );
                   }}
                 />

@@ -246,11 +246,11 @@
   color: var(--danger);
 }
 
-.companion-list-open:focus-visible,
-.companion-list-icon:focus-visible,
-.companion-list-cue-return:focus-visible,
-.companion-list-row:focus-visible,
-.companion-list-scroll:focus-visible {
+.companion-list-peek .companion-list-open:focus-visible,
+.companion-list-peek .companion-list-icon:focus-visible,
+.companion-list-peek .companion-list-cue-return:focus-visible,
+.companion-list-peek .companion-list-row:focus-visible,
+.companion-list-peek .companion-list-scroll:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
 }

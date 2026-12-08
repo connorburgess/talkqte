@@ -131,10 +131,10 @@
   background: var(--hover);
 }
 
-.dock-notes-peek-close:focus-visible,
-.dock-notes-peek-cue-return:focus-visible,
-.dock-notes-peek-scroll:focus-visible,
-.dock-notes-peek-details > summary:focus-visible {
+.dock-notes-peek .dock-notes-peek-close:focus-visible,
+.dock-notes-peek .dock-notes-peek-cue-return:focus-visible,
+.dock-notes-peek .dock-notes-peek-scroll:focus-visible,
+.dock-notes-peek .dock-notes-peek-details > summary:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
 }

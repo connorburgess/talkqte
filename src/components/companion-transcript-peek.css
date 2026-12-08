@@ -257,13 +257,13 @@
   color: var(--danger);
 }
 
-.companion-transcript-size:focus-visible,
-.companion-transcript-close:focus-visible,
-.companion-transcript-open:focus-visible,
-.companion-transcript-cue-return:focus-visible,
-.companion-transcript-scroll:focus-visible,
-.companion-transcript-latest:focus-visible,
-.companion-transcript-resize:focus-visible {
+.companion-transcript-peek .companion-transcript-size:focus-visible,
+.companion-transcript-peek .companion-transcript-close:focus-visible,
+.companion-transcript-peek .companion-transcript-open:focus-visible,
+.companion-transcript-peek .companion-transcript-cue-return:focus-visible,
+.companion-transcript-peek .companion-transcript-scroll:focus-visible,
+.companion-transcript-peek .companion-transcript-latest:focus-visible,
+.companion-transcript-peek .companion-transcript-resize:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
 }
