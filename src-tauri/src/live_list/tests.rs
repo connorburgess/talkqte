@@ -636,3 +636,97 @@ fn says_name_matches_whole_words_only() {
     assert!(overlap("Book the venue", "Book the venue today") >= DUPLICATE_SHARE);
     assert!(overlap("Book the venue", "Order the seeds") < DUPLICATE_SHARE);
 }
+
+#[test]
+fn default_shipped_flags_keep_only_topics_and_drop_all_held_section_operations() {
+    const {
+        assert!(TOPICS_ON);
+        assert!(!DECISIONS_ON);
+        assert!(!ACTIONS_ON);
+        assert!(!OPEN_QUESTIONS_ON);
+        assert!(!QUESTION_ANSWERS_ON);
+    }
+
+    let mut list = LiveList::new(0);
+    assert_eq!(list.sections(), vec![Section::Topic]);
+
+    // A reply containing only held sections emits nothing and leaves unseen at 0.
+    let first_lines = lines(4, 0);
+    let report = applied(
+        &mut list,
+        &first_lines,
+        &[
+            add(
+                "decision",
+                "Fictional held decision",
+                &["transcript:line-1"],
+            ),
+            add("action", "Fictional held action", &["transcript:line-2"]),
+            add(
+                "question",
+                "Fictional held question?",
+                &["transcript:line-3"],
+            ),
+        ],
+    );
+    assert_eq!(
+        report,
+        Applied {
+            applied: 0,
+            dropped: 3
+        }
+    );
+    assert!(list.items().is_empty());
+    assert_eq!(list.unseen(), 0);
+
+    // A mixed reply keeps only the topic; held sections are dropped and never sent back.
+    let more_lines = lines(8, 0);
+    let prepared = list.prepare(&more_lines, 120_000, None, false).unwrap();
+    list.sent(120_000);
+    let mut answer = op("answer");
+    answer["id"] = "L1".into();
+    answer["sourceIds"] = json!(["transcript:line-5"]);
+    let mut retire = op("retire");
+    retire["id"] = "L1".into();
+    retire["reason"] = "done".into();
+    retire["sourceIds"] = json!(["transcript:line-6"]);
+    let report = list
+        .apply(
+            &prepared,
+            &reply(&[
+                add("decision", "Another held decision", &["transcript:line-5"]),
+                add("action", "Another held action", &["transcript:line-6"]),
+                add("question", "Another held question?", &["transcript:line-7"]),
+                add(
+                    "topic",
+                    "Fictional orchard irrigation",
+                    &["transcript:line-8"],
+                ),
+                answer,
+                retire,
+            ]),
+            120_000,
+            &more_lines,
+        )
+        .unwrap();
+    assert_eq!(
+        report,
+        Applied {
+            applied: 1,
+            dropped: 5
+        }
+    );
+    assert_eq!(list.items().len(), 1);
+    assert_eq!(list.items()[0].section, Section::Topic);
+    assert_eq!(list.items()[0].text, "Fictional orchard irrigation");
+    assert_eq!(list.unseen(), 1);
+
+    // Subsequent prepare sends only the topic in `list`, never held sections.
+    let next_lines = lines(10, 0);
+    let next_prepared = list.prepare(&next_lines, 180_000, None, false).unwrap();
+    let sent = input(&next_prepared);
+    let sent_items = sent["list"].as_array().unwrap();
+    assert_eq!(sent_items.len(), 1);
+    assert_eq!(sent_items[0]["section"], "topic");
+    assert_eq!(sent_items[0]["text"], "Fictional orchard irrigation");
+}
