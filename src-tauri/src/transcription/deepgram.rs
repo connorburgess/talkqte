@@ -329,6 +329,10 @@ fn run(
             return;
         }
     };
+    if stop.load(Ordering::Acquire) {
+        socket.close();
+        return;
+    }
     let query = url.split_once('?').map_or("", |(_, query)| query);
     let _ = events.send(SttEvent::Connected {
         query: query.to_string(),
@@ -2385,5 +2389,34 @@ mod tests {
             end_ms: 1_500,
             untrusted_speaker: Some(0),
         }));
+    }
+
+    #[test]
+    fn abort_during_in_flight_connect_closes_socket_without_emitting_connected() {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().hold_connect = true;
+        let mut stream = DeepgramStream::start(
+            fake.clone(),
+            ListenRequest::lab(),
+            "fictional-token".to_string(),
+            Duration::from_secs(60),
+        );
+        // Abort while connect() is still blocked in-flight.
+        stream.abort();
+        fake.0.lock().unwrap().hold_connect = false;
+        if let Some(thread) = stream.thread.take() {
+            thread.join().unwrap();
+        }
+        let events = stream.poll();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, SttEvent::Connected { .. })),
+            "aborted stream must not emit Connected: {events:?}"
+        );
+        let wire = fake.0.lock().unwrap();
+        if wire.url.is_some() {
+            assert!(wire.closed, "socket opened after abort must be closed");
+        }
     }
 }
