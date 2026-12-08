@@ -74,6 +74,10 @@ for (const [size, width, height] of [
     await expect(disclosures).not.toHaveCount(0);
     for (const note of await disclosures.all())
       await expect(note).toHaveCSS('text-align', 'left');
+    const readySummaryBox = (await page
+      .locator('.session-ready-details > summary')
+      .boundingBox())!;
+    expect(readySummaryBox.height).toBeGreaterThanOrEqual(24);
   });
 
   test(`${size} window: after a meeting, Resume stays beside Start and the save confirmation is neutral`, async ({
@@ -118,5 +122,12 @@ for (const [size, width, height] of [
     await expect(
       sessionStrip.locator('.session-details-disclosure'),
     ).not.toHaveAttribute('open');
+    const endedSummaryBox = (await sessionStrip
+      .locator('.session-details-disclosure > summary')
+      .boundingBox())!;
+    expect(endedSummaryBox.height).toBeGreaterThanOrEqual(24);
+    await expect(sessionStrip.locator('.session-ended-meta')).not.toHaveText(
+      /^\s*·/,
+    );
   });
 }
