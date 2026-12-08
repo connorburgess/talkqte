@@ -660,4 +660,59 @@ mod tests {
             .collect();
         assert_eq!(spans, vec![(5_000, 1_200), (6_200, 2_500), (8_700, 1_200)]);
     }
+
+    #[test]
+    fn push_mono_and_interleaved_allocate_nothing_even_on_overflow_and_non_finite() {
+        let (mut mono_input, mut mono_chunker) = tap(16_000, 1, 1_000);
+        let (mut stereo_input, mut stereo_chunker) = tap(16_000, 2, 1_000);
+        let capacity = 16_000 * RING_SECONDS;
+        let special = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 2.5, -2.5, 0.25];
+
+        let allocs = crate::microphone::allocations_during(|| {
+            for &sample in &special {
+                mono_input.push_mono(sample);
+            }
+            for _ in special.len()..(capacity + 25) {
+                mono_input.push_mono(0.1);
+            }
+            stereo_input.push_interleaved(
+                [f32::NAN, 0.4, f32::INFINITY, -0.4, 3.0, 3.0]
+                    .iter()
+                    .copied(),
+            );
+            for _ in 3..(capacity + 10) {
+                stereo_input.push_interleaved([0.2, -0.2].iter().copied());
+            }
+        });
+        assert_eq!(allocs, 0, "capture callback path must not allocate");
+        assert_eq!(mono_chunker.overruns(), 25);
+        assert_eq!(stereo_chunker.overruns(), 10);
+
+        let mono_chunks = mono_chunker.drain(0);
+        assert_eq!(mono_chunks.len(), RING_SECONDS);
+        assert_eq!(
+            &mono_chunks[0].samples[..special.len()],
+            &[0.0, 0.0, 0.0, 1.0, -1.0, 0.25]
+        );
+        let stereo_chunks = stereo_chunker.drain(0);
+        assert_eq!(stereo_chunks.len(), RING_SECONDS);
+        assert_eq!(&stereo_chunks[0].samples[..3], &[0.2, -0.2, 1.0]);
+    }
+
+    #[test]
+    fn zero_rate_channels_and_chunk_ms_degrade_safely_without_panicking() {
+        let (mut input, mut chunker) = tap(0, 0, 0);
+        input.push_mono(0.5);
+        input.push_interleaved([0.25, f32::NAN].iter().copied());
+        let drained = chunker.drain(0);
+        let finished = chunker.finish(0);
+        assert!(
+            drained
+                .iter()
+                .chain(&finished)
+                .flat_map(|chunk| chunk.samples.iter())
+                .all(|sample| sample.is_finite()),
+            "all emitted samples must stay finite"
+        );
+    }
 }
