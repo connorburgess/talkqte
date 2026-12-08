@@ -31,7 +31,8 @@ and Start carries them into its session.
   was deleted during the meeting therefore stays in the preparation until it
   expires. Its prepared session type clears at the same time once the saved
   meeting is written (saved meetings do not store session type).
-- **30 days after the meeting ends**, checked whenever the file is read or written.
+- **30 days after the meeting ends**, checked whenever the file is read or written
+  (already-expired entries are removed rather than written).
   At most 200 meetings are kept; beyond that the oldest go first.
 - **On Delete all meetings** (Settings → Meetings & storage).
 - **On Reset settings.**
