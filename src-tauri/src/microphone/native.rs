@@ -141,6 +141,7 @@ pub(crate) fn build_stream_with_backend(
                     stream,
                     backend: super::MicrophoneBackend::Cpal {
                         fallback_stage: None,
+                        fallback_os_status: None,
                     },
                 },
                 chunker,

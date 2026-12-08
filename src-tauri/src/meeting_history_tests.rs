@@ -2856,9 +2856,15 @@ fn a_kept_microphone_backend_round_trips_and_an_unknown_one_reads_as_absent() {
         MicrophoneBackend::VoiceProcessingIo,
         MicrophoneBackend::Cpal {
             fallback_stage: None,
+            fallback_os_status: None,
         },
         MicrophoneBackend::Cpal {
             fallback_stage: Some(FallbackStage::Initialize),
+            fallback_os_status: None,
+        },
+        MicrophoneBackend::Cpal {
+            fallback_stage: Some(FallbackStage::InputIo),
+            fallback_os_status: Some(-10865),
         },
     ] {
         kept.microphone = Some(backend);
@@ -2866,6 +2872,17 @@ fn a_kept_microphone_backend_round_trips_and_an_unknown_one_reads_as_absent() {
         let read: Content = serde_json::from_str(&text).unwrap();
         assert_eq!(read.microphone, Some(backend));
     }
+    // Earlier meetings without fallbackOsStatus deserialize cleanly.
+    let mut legacy = serde_json::to_value(&kept).unwrap();
+    legacy["microphone"] = serde_json::json!({"backend": "cpal", "fallbackStage": "inputIo"});
+    let read_legacy: Content = serde_json::from_value(legacy).unwrap();
+    assert_eq!(
+        read_legacy.microphone,
+        Some(MicrophoneBackend::Cpal {
+            fallback_stage: Some(FallbackStage::InputIo),
+            fallback_os_status: None,
+        })
+    );
     let mut value = serde_json::to_value(&kept).unwrap();
     // A value from a newer build never stops the meeting from opening.
     value["microphone"] = serde_json::json!({"backend": "futureBackend"});
@@ -2887,18 +2904,23 @@ fn a_kept_microphone_backend_stays_out_of_the_markdown_export() {
         MicrophoneBackend::VoiceProcessingIo,
         MicrophoneBackend::Cpal {
             fallback_stage: None,
+            fallback_os_status: None,
         },
         MicrophoneBackend::Cpal {
             fallback_stage: Some(FallbackStage::Initialize),
+            fallback_os_status: None,
         },
         MicrophoneBackend::Cpal {
             fallback_stage: Some(FallbackStage::VoiceProcessingProperty),
+            fallback_os_status: Some(-10879),
         },
     ];
     let forbidden = [
         "voiceprocessingio",
         "cpal",
         "fallbackstage",
+        "fallbackosstatus",
+        "-10879",
         "voiceprocessingproperty",
         "initialize",
         "micbackend",
