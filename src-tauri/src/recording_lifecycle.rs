@@ -351,4 +351,60 @@ mod tests {
         drop(guard);
         assert!(!is_active_in(&state));
     }
+
+    #[test]
+    fn empty_session_recording_folder_is_deleted_immediately_on_discard() {
+        use std::sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc,
+        };
+        struct NoopEncoder;
+        impl audio_recording::Encoder for NoopEncoder {
+            fn write(&mut self, _: &[f32]) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-recording-lifecycle-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let store = Store::open(Some(root.clone()), false);
+        let state = Mutex::new(State::default());
+        let open: audio_recording::OpenEncoder =
+            Arc::new(|_| Ok(Box::new(NoopEncoder) as Box<dyn audio_recording::Encoder>));
+
+        let outcome = start_in(&state, &store, 11, true, false, Some(open), |_| {});
+        assert!(matches!(outcome, StartOutcome::Started(_)));
+        let dir = state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .expect("live recording")
+            .1
+            .dir()
+            .to_path_buf();
+        assert!(dir.exists(), "recording folder created on start");
+
+        // End the empty (zero-frame) session without sending any audio chunks.
+        assert!(finish_in(&state, 11, 0));
+        assert!(dir.exists(), "folder waits until session keeps or discards");
+
+        // Discarding a different session leaves session 11's folder untouched.
+        discard_ended_for_in(&state, &store, 99);
+        assert!(dir.exists());
+
+        // Discarding session 11 deletes the empty recording folder immediately (PR #725).
+        discard_ended_for_in(&state, &store, 11);
+        assert!(
+            !dir.exists(),
+            "empty session recording folder must be deleted immediately"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

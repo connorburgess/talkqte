@@ -119,7 +119,7 @@ impl DelayEstimator {
     fn frame(&mut self) -> Option<Outcome> {
         let recent = &self.reference[MAX_LAG..];
         let rms = (recent.iter().map(|x| x * x).sum::<f32>() / FRAME as f32).sqrt();
-        if rms < ACTIVE_RMS {
+        if !rms.is_finite() || rms < ACTIVE_RMS {
             return None;
         }
         // Cross-correlation of the microphone frame against the reference

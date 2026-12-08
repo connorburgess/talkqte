@@ -155,6 +155,9 @@ pub struct Tee {
 impl Tee {
     /// Hands a chunk to the recorder without waiting. A full queue drops it.
     pub fn send(&self, track: Track, start_ms: u64, samples: &[f32]) {
+        if samples.is_empty() {
+            return;
+        }
         let message = Message::Chunk {
             track,
             start_ms,
@@ -269,7 +272,7 @@ fn run(
                 samples,
             } => (track, start_ms, samples),
         };
-        if failed {
+        if failed || samples.is_empty() {
             continue;
         }
         let writer = match writers.entry(track) {
@@ -347,7 +350,10 @@ fn place(writer: &mut Writer, start_ms: u64, samples: &[f32]) -> Result<(), Stri
         .encoder
         .as_mut()
         .ok_or_else(|| "the recording was closed.".to_string())?;
-    let at = start_ms * SAMPLE_RATE as u64 / 1_000;
+    let at = start_ms
+        .checked_mul(SAMPLE_RATE as u64)
+        .map(|samples| samples / 1_000)
+        .ok_or_else(|| "the session clock jumped, so the recording stopped.".to_string())?;
     if at > writer.written {
         let gap = at - writer.written;
         if gap * 1_000 / SAMPLE_RATE as u64 > MAX_FILL_MS {
@@ -985,6 +991,102 @@ mod tests {
             "{}",
             bytes.len()
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn empty_and_zero_frame_sessions_create_no_track_files() {
+        for send_empty in [false, true] {
+            let dir = folder(if send_empty { "zero-frame" } else { "empty" });
+            let recorder = Recorder::start(dir.clone(), pcm(), |_| {}).unwrap();
+            if send_empty {
+                let tee = recorder.tee();
+                tee.send(Track::Microphone, 0, &[]);
+                tee.send(Track::Call, 5_000, &[]);
+            }
+            let manifest = recorder.finish();
+            assert!(manifest.tracks.is_empty());
+            assert!(!dir.join("microphone.aac").exists());
+            assert!(!dir.join("call.aac").exists());
+            assert_eq!(Manifest::read(&dir), Some(manifest));
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn single_track_sessions_write_only_the_active_track() {
+        for (active, absent) in [
+            (Track::Call, Track::Microphone),
+            (Track::Microphone, Track::Call),
+        ] {
+            let dir = folder(match active {
+                Track::Call => "call-only",
+                Track::Microphone => "mic-only",
+            });
+            let recorder = Recorder::start(dir.clone(), pcm(), |_| {}).unwrap();
+            recorder.tee().send(active, 200, &tone(100));
+            let manifest = recorder.finish();
+            assert_eq!(manifest.tracks.len(), 1);
+            assert_eq!(manifest.tracks[&active].duration_ms, 300);
+            assert!(!manifest.tracks.contains_key(&absent));
+            assert!(dir.join(active.file()).exists());
+            assert!(!dir.join(absent.file()).exists());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn short_truncated_overlapping_and_clock_jump_frames_never_panic() {
+        let dir = folder("short-and-jump");
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = told.clone();
+        let recorder = Recorder::start(dir.clone(), pcm(), move |reason| {
+            seen.lock().unwrap().push(reason);
+        })
+        .unwrap();
+        let tee = recorder.tee();
+        // Sub-millisecond 1-sample, 3-sample, and 17-sample frames.
+        tee.send(Track::Microphone, 0, &[0.25]);
+        tee.send(Track::Microphone, 1, &[0.1, -0.1, 0.2]);
+        tee.send(Track::Microphone, 10, &[0.05; 17]);
+        // Completely behind already-written audio: skipped cleanly.
+        tee.send(Track::Microphone, 0, &[0.5; 5]);
+        // Clock jump past MAX_FILL_MS and overflowing u64::MAX stop cleanly without panicking.
+        tee.send(Track::Call, 0, &[0.2; 3]);
+        tee.send(Track::Call, MAX_FILL_MS + 1_000, &[0.2; 4]);
+        tee.send(Track::Microphone, u64::MAX, &[0.2; 4]);
+        let manifest = recorder.finish();
+        assert_eq!(manifest.tracks[&Track::Microphone].duration_ms, 11);
+        assert_eq!(
+            *told.lock().unwrap(),
+            vec!["the session clock jumped, so the recording stopped.".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_mac_encoder_handles_short_and_truncated_frames_cleanly() {
+        let dir = folder("aac-short");
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = told.clone();
+        let recorder = Recorder::start(dir.clone(), encoder().unwrap(), move |reason| {
+            seen.lock().unwrap().push(reason);
+        })
+        .unwrap();
+        let tee = recorder.tee();
+        tee.send(Track::Microphone, 0, &[0.1]);
+        tee.send(Track::Microphone, 5, &[0.2; 17]);
+        tee.send(Track::Call, 0, &[-0.1; 3]);
+        let manifest = recorder.finish();
+        assert!(
+            told.lock().unwrap().is_empty(),
+            "{:?}",
+            told.lock().unwrap()
+        );
+        assert_eq!(manifest.tracks.len(), 2);
+        assert!(dir.join("microphone.aac").exists());
+        assert!(dir.join("call.aac").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
