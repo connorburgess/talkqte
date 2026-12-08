@@ -1764,7 +1764,7 @@ mod tests {
             ),
             (
                 Provider::Deepgram,
-                "0123456789abcdef\00123456789abcdef".to_string(),
+                "0123456789abcdef\x000123456789abcdef".to_string(),
             ),
             (Provider::ElevenLabs, format!("sk_{}", "a".repeat(28))), // 31 chars (< 32)
             (Provider::ElevenLabs, format!("sk_{}", "a".repeat(254))), // 257 chars (> 256)
