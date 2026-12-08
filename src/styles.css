@@ -812,12 +812,14 @@ svg {
 .session-details-disclosure > summary {
   cursor: pointer;
   width: fit-content;
+  min-height: 24px;
+  line-height: 24px;
   color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .session-details-disclosure > summary:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
@@ -831,8 +833,9 @@ svg {
 .session-ready-details > summary {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-4) var(--space-12);
+  align-items: center;
+  min-height: 24px;
+  gap: var(--space-4) var(--space-8);
   color: var(--muted);
   text-decoration: none;
   line-height: 1.5;
@@ -842,6 +845,11 @@ svg {
   display: none;
 }
 .session-ready-recording {
+  color: var(--muted);
+}
+.session-ready-recording::after {
+  content: '·';
+  margin-left: var(--space-8);
   color: var(--muted);
 }
 .session-ready-more {
@@ -1631,13 +1639,18 @@ svg {
   cursor: pointer;
 }
 .transcript-cues-toggle[aria-pressed='true'] {
-  background: var(--cue-surface);
-  border-color: var(--border);
-  color: var(--ink);
+  background: var(--cue-asked-surface);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
 }
 .transcript-cues-toggle:hover {
   color: var(--ink);
   border-color: var(--border);
+}
+.transcript-cues-toggle[aria-pressed='true']:hover {
+  background: var(--selection);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
 }
 .transcript-cues-toggle:focus-visible {
   outline: 3px solid var(--focus);
@@ -1653,6 +1666,15 @@ svg {
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   color: var(--ink);
+}
+.transcript-inline-cue.is-asked {
+  background: var(--cue-asked-surface);
+  border: 1.5px solid var(--accent-ink);
+}
+.transcript-inline-cue.is-asked .transcript-inline-cue-kind.is-asked-kind {
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+  gap: 4px;
 }
 .transcript-inline-cue-head {
   display: flex;
