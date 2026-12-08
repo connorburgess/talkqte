@@ -508,4 +508,22 @@ mod tests {
         }
         assert_eq!(worker.join().unwrap(), 200);
     }
+
+    #[test]
+    fn callback_push_allocates_nothing_and_counts_drops_when_full() {
+        let (_gate, control, _capture, mut input, mut reader) = running(2, 1);
+        let block_ok = [0.25f32, -0.25, 0.5, -0.5];
+        let block_drop = [0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6];
+        let mut results = [Ok(()), Ok(()), Ok(())];
+
+        let allocs = crate::microphone::allocations_during(|| {
+            results[0] = input.push(&control, 0, &block_ok);
+            results[1] = input.push(&control, 2, &block_drop);
+            results[2] = input.push(&control, 5, &block_ok);
+        });
+        assert_eq!(allocs, 0, "handoff callback push must not allocate");
+        assert_eq!(results, [Ok(()), Err(Rejected::Full), Err(Rejected::Full)]);
+        assert_eq!(reader.dropped_frames(), 5);
+        assert_eq!(reader.try_next().unwrap().unwrap().samples(), &block_ok);
+    }
 }

@@ -1239,3 +1239,54 @@ fn suppress_replay() {
     );
     write("TALKQTE_RES_OUT", &out);
 }
+
+#[test]
+fn non_finite_samples_in_filter_reset_cleanly_without_poisoning_later_blocks() {
+    use super::filter::{Filter, BLOCK};
+
+    let mut filter = Filter::new(super::PARTITIONS);
+    let reference = vec![0.25f32; 2 * BLOCK];
+    let normal_mic = vec![0.1f32; BLOCK];
+    let mut out = Vec::new();
+
+    // Prime the filter's partition history with finite reference frames.
+    for _ in 0..super::PARTITIONS {
+        out.clear();
+        filter.process(&normal_mic, &reference, &mut out);
+        assert!(out.iter().all(|s| s.is_finite()));
+    }
+
+    // Feed a microphone block ending with NaN so `emit` sees a non-finite tail.
+    let mut bad_mic = vec![0.1f32; BLOCK];
+    bad_mic[BLOCK - 1] = f32::NAN;
+    out.clear();
+    filter.process(&bad_mic, &reference, &mut out);
+    assert_eq!(filter.counts.resets, 1);
+
+    // Subsequent finite blocks must remain finite and never inherit NaN via `last_out`.
+    for _ in 0..(super::PARTITIONS + 2) {
+        out.clear();
+        filter.process(&normal_mic, &reference, &mut out);
+        assert_eq!(out.len(), BLOCK);
+        assert!(
+            out.iter().all(|s| s.is_finite()),
+            "filter output poisoned after NaN reset"
+        );
+    }
+}
+
+#[test]
+fn delay_estimator_ignores_non_finite_reference_frames() {
+    use super::delay::{DelayEstimator, Outcome, FRAME};
+
+    let mut estimator = DelayEstimator::new();
+    let mic = vec![0.1f32; FRAME];
+    let mut bad_ref = vec![0.2f32; FRAME];
+    bad_ref[0] = f32::NAN;
+
+    // Even after more than MAX_FRAMES of NaN-tainted reference frames, the
+    // estimator must stay Pending rather than treating NaN RMS as active audio.
+    for _ in 0..25 {
+        assert_eq!(estimator.push(&mic, &bad_ref), Outcome::Pending);
+    }
+}

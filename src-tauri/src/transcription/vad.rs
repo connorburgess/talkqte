@@ -710,4 +710,125 @@ mod tests {
             "VAD printed unexpected output: {non_harness_lines:?}"
         );
     }
+
+    #[test]
+    fn dc_offset_nan_and_inf_never_poison_gate_state_or_panic() {
+        // Invalid thresholds and oversized pre-roll clamp safely to defaults.
+        for bad_threshold in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.5] {
+            let mut gate = VadGate::with_config(VadConfig {
+                rms_threshold: bad_threshold,
+                pre_roll_frames: usize::MAX,
+                hangover_frames: 2,
+            });
+            let mut emitted = 0usize;
+            gate.push_samples(&[0.0; FRAME_SAMPLES], |_, _| emitted += 1);
+            assert_eq!(emitted, 0);
+            assert_eq!(gate.state(), VadState::Silence);
+        }
+
+        // Sub-threshold DC offset stays suppressed in Silence.
+        let mut gate = VadGate::with_config(VadConfig {
+            rms_threshold: DEFAULT_RMS_THRESHOLD,
+            pre_roll_frames: 2,
+            hangover_frames: 2,
+        });
+        let mut emitted: Vec<(u64, Vec<i16>)> = Vec::new();
+        gate.push_samples(&[0.002; FRAME_SAMPLES * 2], |start, pcm| {
+            emitted.push((start, pcm.to_vec()));
+        });
+        gate.push_samples(&[-0.005; FRAME_SAMPLES * 2], |start, pcm| {
+            emitted.push((start, pcm.to_vec()));
+        });
+        assert!(emitted.is_empty());
+        assert_eq!(gate.state(), VadState::Silence);
+
+        // NaN, +Inf, and -Inf frames in Silence stay suppressed and sanitize to 0i16.
+        let mut poisoned = [0.0f32; FRAME_SAMPLES];
+        for (i, slot) in poisoned.iter_mut().enumerate() {
+            *slot = match i % 3 {
+                0 => f32::NAN,
+                1 => f32::INFINITY,
+                _ => f32::NEG_INFINITY,
+            };
+        }
+        gate.push_samples(&poisoned, |start, pcm| {
+            emitted.push((start, pcm.to_vec()));
+        });
+        assert!(emitted.is_empty());
+        assert_eq!(gate.state(), VadState::Silence);
+
+        // Abrupt transition from poisoned silence to speech flushes sanitized pre-roll
+        // and enters Speech cleanly.
+        let speech = sine_wave(440.0, 0.2, FRAME_SAMPLES);
+        gate.push_samples(&speech, |start, pcm| {
+            emitted.push((start, pcm.to_vec()));
+        });
+        assert_eq!(gate.state(), VadState::Speech);
+        assert_eq!(emitted.len(), 3, "2 pre-roll frames + 1 speech frame");
+        assert!(
+            emitted[1].1.iter().all(|&s| s == 0),
+            "non-finite pre-roll frame must quantize to 0"
+        );
+
+        // Non-finite frames during active Speech decay cleanly through Hangover to Silence.
+        for _ in 0..3 {
+            gate.push_samples(&poisoned, |start, pcm| {
+                emitted.push((start, pcm.to_vec()));
+            });
+        }
+        assert_eq!(gate.state(), VadState::Silence);
+        assert!(emitted[3].1.iter().all(|&s| s == 0));
+        assert!(emitted[4].1.iter().all(|&s| s == 0));
+
+        // Large / out-of-range DC offset clamps cleanly to +/-i16::MAX without panicking.
+        let mut dc_gate = VadGate::new();
+        let mut dc_out = Vec::new();
+        dc_gate.push_samples(&[3.5; FRAME_SAMPLES], |_, pcm| {
+            dc_out.extend_from_slice(pcm)
+        });
+        dc_gate.push_samples(&[-3.5; FRAME_SAMPLES], |_, pcm| {
+            dc_out.extend_from_slice(pcm)
+        });
+        assert_eq!(dc_gate.state(), VadState::Speech);
+        assert!(dc_out[..FRAME_SAMPLES].iter().all(|&s| s == i16::MAX));
+        assert!(dc_out[FRAME_SAMPLES..].iter().all(|&s| s == -i16::MAX));
+    }
+
+    #[test]
+    fn abrupt_silence_to_speech_and_flush_end_remainder_edge_cases() {
+        // Loud sub-20ms remainder at stream end flushes pre-roll and emits the remainder.
+        let mut gate = VadGate::with_config(VadConfig {
+            rms_threshold: DEFAULT_RMS_THRESHOLD,
+            pre_roll_frames: 2,
+            hangover_frames: 2,
+        });
+        let mut emitted: Vec<(u64, usize)> = Vec::new();
+        gate.push_samples(&[0.0; FRAME_SAMPLES * 3], |start, pcm| {
+            emitted.push((start, pcm.len()));
+        });
+        let short_onset = sine_wave(440.0, 0.25, 80);
+        gate.push_samples(&short_onset, |start, pcm| {
+            emitted.push((start, pcm.len()));
+        });
+        assert!(emitted.is_empty(), "sub-frame onset held until flush_end");
+        gate.flush_end(|start, pcm| emitted.push((start, pcm.len())));
+        assert_eq!(
+            emitted,
+            vec![
+                (FRAME_SAMPLES as u64, FRAME_SAMPLES),
+                ((FRAME_SAMPLES * 2) as u64, FRAME_SAMPLES),
+                ((FRAME_SAMPLES * 3) as u64, 80),
+            ]
+        );
+        assert_eq!(gate.state(), VadState::Speech);
+
+        // Non-finite sub-20ms remainder in Silence is suppressed on flush_end.
+        let mut quiet_gate = VadGate::new();
+        let mut quiet_emitted = 0usize;
+        quiet_gate.push_samples(&[f32::NAN, f32::INFINITY, 0.0], |_, _| quiet_emitted += 1);
+        quiet_gate.flush_end(|_, _| quiet_emitted += 1);
+        assert_eq!(quiet_emitted, 0);
+        assert_eq!(quiet_gate.state(), VadState::Silence);
+        assert_eq!(quiet_gate.suppressed_samples(), 3);
+    }
 }

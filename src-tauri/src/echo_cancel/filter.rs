@@ -121,7 +121,11 @@ impl Filter {
     /// Forgets everything learned, for a new bulk delay.
     pub fn reset(&mut self) {
         let counts = self.counts;
-        let last_out = self.last_out;
+        let last_out = if self.last_out.is_finite() {
+            self.last_out
+        } else {
+            0.0
+        };
         let used = self.used_filter;
         *self = Self::new(self.partitions);
         self.counts = counts;
@@ -349,7 +353,7 @@ impl Filter {
         }
         self.used_filter = cancelled.is_some();
         if let Some(last) = out.last() {
-            self.last_out = *last;
+            self.last_out = if last.is_finite() { *last } else { 0.0 };
         }
     }
 
