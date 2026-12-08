@@ -525,7 +525,9 @@ export function release(options, tools) {
     const sigPath = `${tarGz}.sig`;
     const signature = tools.fs.read(sigPath).trim();
     if (!options.dryRun && !signature)
-      throw new StepFailure('signing the updater archive produced an empty signature');
+      throw new StepFailure(
+        'signing the updater archive produced an empty signature',
+      );
     const assetUrl = `https://github.com/connorburgess/talkqte/releases/download/v${version}/${basename(tarGz)}`;
     const platformKeys =
       arch === 'universal'
@@ -692,7 +694,10 @@ function safeArtifactName(name) {
 export function verifyReleaseArtifacts(dir, { manifestName } = {}) {
   const problems = [];
   if (!existsSync(dir)) {
-    return { ok: false, problems: [`artifact directory does not exist: ${dir}`] };
+    return {
+      ok: false,
+      problems: [`artifact directory does not exist: ${dir}`],
+    };
   }
 
   const sumsPath = join(dir, 'SHA256SUMS');
@@ -762,7 +767,9 @@ export function verifyReleaseArtifacts(dir, { manifestName } = {}) {
         try {
           manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
         } catch {
-          problems.push(`release manifest is not valid JSON: ${resolvedManifest}`);
+          problems.push(
+            `release manifest is not valid JSON: ${resolvedManifest}`,
+          );
         }
       }
     }
@@ -786,7 +793,9 @@ export function verifyReleaseArtifacts(dir, { manifestName } = {}) {
         }
         manifestNames.add(entry.name);
         if (!sumEntries.has(entry.name)) {
-          problems.push(`manifest lists ${entry.name} which is absent from SHA256SUMS`);
+          problems.push(
+            `manifest lists ${entry.name} which is absent from SHA256SUMS`,
+          );
         } else if (sumEntries.get(entry.name) !== entry.sha256) {
           problems.push(
             `manifest checksum for ${entry.name} disagrees with SHA256SUMS`,
@@ -806,7 +815,9 @@ export function verifyReleaseArtifacts(dir, { manifestName } = {}) {
       }
       for (const name of sumEntries.keys()) {
         if (!manifestNames.has(name)) {
-          problems.push(`SHA256SUMS lists ${name} which is absent from manifest`);
+          problems.push(
+            `SHA256SUMS lists ${name} which is absent from manifest`,
+          );
         }
       }
 

@@ -591,7 +591,8 @@ test('non-notarized builds strip updater pubkey env and never generate updater f
     );
     assert.ok(
       !calls.some(
-        (call) => call[0] === 'npx' && call[1] === 'tauri' && call[2] === 'signer',
+        (call) =>
+          call[0] === 'npx' && call[1] === 'tauri' && call[2] === 'signer',
       ),
       `${mode} must not sign an updater archive`,
     );
@@ -628,7 +629,10 @@ function sha256Hex(content) {
   return createHash('sha256').update(content).digest('hex');
 }
 
-function writeArtifactFixture(t, { withUpdater = false, releaseFlag = true } = {}) {
+function writeArtifactFixture(
+  t,
+  { withUpdater = false, releaseFlag = true } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'release-verify-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const files = {
@@ -709,7 +713,9 @@ test('verifyReleaseArtifacts accepts intact artifacts and rejects tampered or mi
   assert.equal(missingRes.ok, false);
   assert.ok(
     missingRes.problems.some((p) =>
-      p.includes('missing artifact listed in SHA256SUMS: TalkQTE_0.1.0_aarch64.zip'),
+      p.includes(
+        'missing artifact listed in SHA256SUMS: TalkQTE_0.1.0_aarch64.zip',
+      ),
     ),
   );
 
@@ -748,7 +754,9 @@ test('verifyReleaseArtifacts accepts intact artifacts and rejects tampered or mi
   assert.equal(badSigRes.ok, false);
   assert.ok(
     badSigRes.problems.some((p) =>
-      p.includes('signature does not match TalkQTE_0.1.0_aarch64.app.tar.gz.sig'),
+      p.includes(
+        'signature does not match TalkQTE_0.1.0_aarch64.app.tar.gz.sig',
+      ),
     ),
   );
 });
