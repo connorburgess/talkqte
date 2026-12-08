@@ -35,6 +35,90 @@ const MIN_SCRATCH_FRAMES: usize = 8_192;
 /// Consecutive `AudioUnitRender` failures before flagging device failure.
 const MAX_CONSECUTIVE_RENDER_ERRORS: u32 = 16;
 
+/// CoreAudio `kAudioUnitErr_InvalidProperty`.
+pub(crate) const K_AUDIO_UNIT_ERR_INVALID_PROPERTY: i32 = -10879;
+/// CoreAudio `kAudioUnitErr_PropertyNotWritable`.
+pub(crate) const K_AUDIO_UNIT_ERR_PROPERTY_NOT_WRITABLE: i32 = -10865;
+
+/// Fixed stage and optional numeric CoreAudio `OSStatus` recorded when
+/// `VoiceProcessingIO` falls back to CPAL. Never holds device names or PII.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FallbackFailure {
+    pub stage: FallbackStage,
+    pub os_status: Option<i32>,
+}
+
+/// Ensures input I/O (bus 1, input scope) is enabled on a `VoiceProcessingIO`
+/// AudioUnit.
+///
+/// Unlike `AUHAL` (`kAudioUnitSubType_HALOutput`), macOS `VoiceProcessingIO`
+/// enables duplex input/output by default and may reject `AudioUnitSetProperty`
+/// for `kAudioOutputUnitProperty_EnableIO` with `kAudioUnitErr_PropertyNotWritable`,
+/// `kAudioUnitErr_InvalidPropertyValue`, or `kAudioUnitErr_InvalidProperty`.
+/// Reading `EnableIO` first avoids a failing write when input is already enabled;
+/// when the property itself is unsupported or read-only on `VoiceProcessingIO`,
+/// setup continues so `AudioUnitInitialize` and format validation determine
+/// whether input is usable.
+pub(crate) fn configure_input_io<G, S>(
+    mut get_enable_io: G,
+    mut set_enable_io: S,
+) -> Result<(), FallbackFailure>
+where
+    G: FnMut() -> Result<u32, i32>,
+    S: FnMut(u32) -> i32,
+{
+    match get_enable_io() {
+        Ok(enabled) if enabled != 0 => Ok(()),
+        Ok(_) => {
+            let status = set_enable_io(1);
+            if status == 0 {
+                Ok(())
+            } else {
+                Err(FallbackFailure {
+                    stage: FallbackStage::InputIo,
+                    os_status: Some(status),
+                })
+            }
+        }
+        Err(get_status) => {
+            let set_status = set_enable_io(1);
+            if set_status == 0
+                || (get_status == K_AUDIO_UNIT_ERR_INVALID_PROPERTY
+                    && matches!(
+                        set_status,
+                        K_AUDIO_UNIT_ERR_INVALID_PROPERTY | K_AUDIO_UNIT_ERR_PROPERTY_NOT_WRITABLE
+                    ))
+            {
+                Ok(())
+            } else {
+                Err(FallbackFailure {
+                    stage: FallbackStage::InputIo,
+                    os_status: Some(set_status),
+                })
+            }
+        }
+    }
+}
+
+/// Checks `kAudioOutputUnitProperty_HasIO` on the input bus after
+/// `AudioUnitInitialize`.
+///
+/// Only an explicit `Ok(0)` fails: `kAudioUnitErr_InvalidProperty` (or another
+/// property-query error) on `VoiceProcessingIO` must not force a fallback to
+/// CPAL when the unit has already initialized.
+pub(crate) fn verify_has_input_io<G>(mut get_has_io: G) -> Result<(), FallbackFailure>
+where
+    G: FnMut() -> Result<u32, i32>,
+{
+    match get_has_io() {
+        Ok(0) => Err(FallbackFailure {
+            stage: FallbackStage::InputIo,
+            os_status: None,
+        }),
+        Ok(_) | Err(_) => Ok(()),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SampleEncoding {
     Float32,
@@ -419,7 +503,7 @@ where
     A: FnOnce(
         Arc<Meter>,
         Option<u64>,
-    ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), FallbackStage>,
+    ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), FallbackFailure>,
     C: FnOnce(
         Arc<Meter>,
         Option<u64>,
@@ -433,12 +517,13 @@ where
             },
             chunker,
         )),
-        Err(stage) => open_cpal(meter, tap_chunk_ms).map(|(stream, chunker)| {
+        Err(failure) => open_cpal(meter, tap_chunk_ms).map(|(stream, chunker)| {
             (
                 OpenedStream {
                     stream,
                     backend: MicrophoneBackend::Cpal {
-                        fallback_stage: Some(stage),
+                        fallback_stage: Some(failure.stage),
+                        fallback_os_status: failure.os_status,
                     },
                 },
                 chunker,
@@ -471,15 +556,15 @@ pub(crate) fn default_input_device_name() -> Option<String> {
 
 mod native {
     use super::{
-        alloc_scratch, f32_asbd_for_rate, ingest_pcm_buffers, mono_f32_asbd, validate_asbd,
-        CallbackContext, RawPcmBuffer, SampleEncoding, ValidatedFormat, VoiceProcessingStream,
-        VoiceUnitOps, DEFAULT_MAX_FRAMES, FALLBACK_SAMPLE_RATE, MAX_CHANNELS,
-        MAX_CONSECUTIVE_RENDER_ERRORS, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, MIN_SCRATCH_FRAMES,
-        PREFERRED_SAMPLE_RATE,
+        alloc_scratch, configure_input_io, f32_asbd_for_rate, ingest_pcm_buffers, mono_f32_asbd,
+        validate_asbd, verify_has_input_io, CallbackContext, FallbackFailure, RawPcmBuffer,
+        SampleEncoding, ValidatedFormat, VoiceProcessingStream, VoiceUnitOps, DEFAULT_MAX_FRAMES,
+        FALLBACK_SAMPLE_RATE, MAX_CHANNELS, MAX_CONSECUTIVE_RENDER_ERRORS, MAX_SAMPLE_RATE,
+        MIN_SAMPLE_RATE, MIN_SCRATCH_FRAMES, PREFERRED_SAMPLE_RATE,
     };
     use crate::{
         audio_tap::tap,
-        microphone::{CaptureStream, Failure, FallbackStage, Meter},
+        microphone::{CaptureStream, FallbackStage, Meter},
     };
     use objc2_core_audio_types::{
         AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
@@ -685,7 +770,7 @@ mod native {
         }
     }
 
-    pub(super) fn default_input_device_info() -> Result<(u32, Option<String>), Failure> {
+    pub(super) fn default_input_device_info() -> Result<(u32, Option<String>), Option<i32>> {
         let addr = AudioObjectPropertyAddress {
             selector: K_AUDIO_HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE,
             scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
@@ -703,8 +788,11 @@ mod native {
                 (&mut device_id as *mut u32).cast(),
             )
         };
-        if status != 0 || device_id == 0 {
-            return Err(Failure::NoDevice);
+        if status != 0 {
+            return Err(Some(status));
+        }
+        if device_id == 0 {
+            return Err(None);
         }
 
         let name_addr = AudioObjectPropertyAddress {
@@ -781,7 +869,12 @@ mod native {
         }
     }
 
-    unsafe fn get_u32_property(unit: AudioUnit, id: u32, scope: u32, element: u32) -> Option<u32> {
+    unsafe fn get_u32_property_status(
+        unit: AudioUnit,
+        id: u32,
+        scope: u32,
+        element: u32,
+    ) -> Result<u32, i32> {
         let mut value: u32 = 0;
         let mut size = std::mem::size_of::<u32>() as u32;
         let status = unsafe {
@@ -794,14 +887,24 @@ mod native {
                 &mut size,
             )
         };
-        (status == 0 && size as usize == std::mem::size_of::<u32>()).then_some(value)
+        if status == 0 && size as usize == std::mem::size_of::<u32>() {
+            Ok(value)
+        } else if status != 0 {
+            Err(status)
+        } else {
+            Err(-50)
+        }
     }
 
-    unsafe fn get_asbd(
+    unsafe fn get_u32_property(unit: AudioUnit, id: u32, scope: u32, element: u32) -> Option<u32> {
+        unsafe { get_u32_property_status(unit, id, scope, element) }.ok()
+    }
+
+    unsafe fn get_asbd_status(
         unit: AudioUnit,
         scope: u32,
         element: u32,
-    ) -> Option<AudioStreamBasicDescription> {
+    ) -> Result<AudioStreamBasicDescription, Option<i32>> {
         let mut asbd: AudioStreamBasicDescription = unsafe { std::mem::zeroed() };
         let mut size = std::mem::size_of::<AudioStreamBasicDescription>() as u32;
         let status = unsafe {
@@ -814,8 +917,19 @@ mod native {
                 &mut size,
             )
         };
-        (status == 0 && size as usize == std::mem::size_of::<AudioStreamBasicDescription>())
-            .then_some(asbd)
+        if status == 0 && size as usize == std::mem::size_of::<AudioStreamBasicDescription>() {
+            Ok(asbd)
+        } else {
+            Err((status != 0).then_some(status))
+        }
+    }
+
+    unsafe fn get_asbd(
+        unit: AudioUnit,
+        scope: u32,
+        element: u32,
+    ) -> Option<AudioStreamBasicDescription> {
+        unsafe { get_asbd_status(unit, scope, element) }.ok()
     }
 
     unsafe fn set_asbd(
@@ -1003,9 +1117,12 @@ mod native {
     pub(crate) fn open(
         meter: Arc<Meter>,
         tap_chunk_ms: Option<u64>,
-    ) -> Result<(Box<dyn CaptureStream>, Option<crate::audio_tap::Chunker>), FallbackStage> {
+    ) -> Result<(Box<dyn CaptureStream>, Option<crate::audio_tap::Chunker>), FallbackFailure> {
         let (_device_id, device_name) =
-            default_input_device_info().map_err(|_| FallbackStage::DefaultInput)?;
+            default_input_device_info().map_err(|os_status| FallbackFailure {
+                stage: FallbackStage::DefaultInput,
+                os_status,
+            })?;
 
         let desc = AudioComponentDescription {
             component_type: K_AUDIO_UNIT_TYPE_OUTPUT,
@@ -1016,13 +1133,19 @@ mod native {
         };
         let component = unsafe { AudioComponentFindNext(std::ptr::null_mut(), &desc) };
         if component.is_null() {
-            return Err(FallbackStage::Component);
+            return Err(FallbackFailure {
+                stage: FallbackStage::Component,
+                os_status: None,
+            });
         }
 
         let mut unit: AudioUnit = std::ptr::null_mut();
         let status = unsafe { AudioComponentInstanceNew(component, &mut unit) };
         if status != 0 || unit.is_null() {
-            return Err(FallbackStage::Component);
+            return Err(FallbackFailure {
+                stage: FallbackStage::Component,
+                os_status: (status != 0).then_some(status),
+            });
         }
 
         let placeholder_format = ValidatedFormat {
@@ -1041,38 +1164,39 @@ mod native {
         let mut guard = VoiceProcessingStream::new(NativeVoiceUnit { unit }, device_name, ctx_ptr);
 
         unsafe {
-            if set_u32_property(
-                unit,
-                K_AUDIO_OUTPUT_UNIT_PROPERTY_ENABLE_IO,
-                K_AUDIO_UNIT_SCOPE_INPUT,
-                K_INPUT_BUS,
-                1,
-            ) != 0
-            {
-                return Err(FallbackStage::InputIo);
-            }
-
-            let has_input = get_u32_property(
-                unit,
-                K_AUDIO_OUTPUT_UNIT_PROPERTY_HAS_IO,
-                K_AUDIO_UNIT_SCOPE_INPUT,
-                K_INPUT_BUS,
-            )
-            .unwrap_or(0);
-            if has_input == 0 {
-                return Err(FallbackStage::InputIo);
-            }
+            configure_input_io(
+                || {
+                    get_u32_property_status(
+                        unit,
+                        K_AUDIO_OUTPUT_UNIT_PROPERTY_ENABLE_IO,
+                        K_AUDIO_UNIT_SCOPE_INPUT,
+                        K_INPUT_BUS,
+                    )
+                },
+                |enable| {
+                    set_u32_property(
+                        unit,
+                        K_AUDIO_OUTPUT_UNIT_PROPERTY_ENABLE_IO,
+                        K_AUDIO_UNIT_SCOPE_INPUT,
+                        K_INPUT_BUS,
+                        enable,
+                    )
+                },
+            )?;
 
             // Ensure hardware/OS AEC is active and uplink is unmuted.
-            if set_u32_property(
+            let bypass_status = set_u32_property(
                 unit,
                 K_AU_VOICE_IO_PROPERTY_BYPASS_VOICE_PROCESSING,
                 K_AUDIO_UNIT_SCOPE_GLOBAL,
                 0,
                 0,
-            ) != 0
-            {
-                return Err(FallbackStage::VoiceProcessingProperty);
+            );
+            if bypass_status != 0 {
+                return Err(FallbackFailure {
+                    stage: FallbackStage::VoiceProcessingProperty,
+                    os_status: Some(bypass_status),
+                });
             }
             let _ = set_u32_property(
                 unit,
@@ -1131,16 +1255,19 @@ mod native {
                 input_proc: Some(input_callback),
                 input_proc_ref_con: ctx_ptr.cast(),
             };
-            if AudioUnitSetProperty(
+            let input_cb_status = AudioUnitSetProperty(
                 unit,
                 K_AUDIO_OUTPUT_UNIT_PROPERTY_SET_INPUT_CALLBACK,
                 K_AUDIO_UNIT_SCOPE_GLOBAL,
                 0,
                 (&input_cb as *const AURenderCallbackStruct).cast(),
                 std::mem::size_of::<AURenderCallbackStruct>() as u32,
-            ) != 0
-            {
-                return Err(FallbackStage::InputCallback);
+            );
+            if input_cb_status != 0 {
+                return Err(FallbackFailure {
+                    stage: FallbackStage::InputCallback,
+                    os_status: Some(input_cb_status),
+                });
             }
 
             let output_cb = AURenderCallbackStruct {
@@ -1159,6 +1286,7 @@ mod native {
             // Try 16 kHz mono f32 first, then hardware/default-rate mono f32,
             // then the unit's original stream format.
             let mut initialized = false;
+            let mut last_init_status: Option<i32> = None;
             for rate in [PREFERRED_SAMPLE_RATE, default_rate] {
                 let in_target = mono_f32_asbd(rate);
                 if set_asbd(unit, K_AUDIO_UNIT_SCOPE_OUTPUT, K_INPUT_BUS, &in_target) == 0 {
@@ -1166,10 +1294,12 @@ mod native {
                         let out_target = f32_asbd_for_rate(orig_out, rate);
                         let _ = set_asbd(unit, K_AUDIO_UNIT_SCOPE_INPUT, K_OUTPUT_BUS, &out_target);
                     }
-                    if AudioUnitInitialize(unit) == 0 {
+                    let init_status = AudioUnitInitialize(unit);
+                    if init_status == 0 {
                         initialized = true;
                         break;
                     }
+                    last_init_status = Some(init_status);
                 }
             }
 
@@ -1180,19 +1310,40 @@ mod native {
                 if let Some(ref orig_out) = orig_out_asbd {
                     let _ = set_asbd(unit, K_AUDIO_UNIT_SCOPE_INPUT, K_OUTPUT_BUS, orig_out);
                 }
-                if AudioUnitInitialize(unit) == 0 {
+                let init_status = AudioUnitInitialize(unit);
+                if init_status == 0 {
                     initialized = true;
+                } else {
+                    last_init_status = Some(init_status);
                 }
             }
 
             if !initialized {
-                return Err(FallbackStage::Initialize);
+                return Err(FallbackFailure {
+                    stage: FallbackStage::Initialize,
+                    os_status: last_init_status,
+                });
             }
             guard.initialized = true;
 
-            let actual_asbd = get_asbd(unit, K_AUDIO_UNIT_SCOPE_OUTPUT, K_INPUT_BUS)
-                .ok_or(FallbackStage::InputFormat)?;
-            let validated = validate_asbd(&actual_asbd).map_err(|_| FallbackStage::InputFormat)?;
+            verify_has_input_io(|| {
+                get_u32_property_status(
+                    unit,
+                    K_AUDIO_OUTPUT_UNIT_PROPERTY_HAS_IO,
+                    K_AUDIO_UNIT_SCOPE_INPUT,
+                    K_INPUT_BUS,
+                )
+            })?;
+
+            let actual_asbd = get_asbd_status(unit, K_AUDIO_UNIT_SCOPE_OUTPUT, K_INPUT_BUS)
+                .map_err(|os_status| FallbackFailure {
+                    stage: FallbackStage::InputFormat,
+                    os_status,
+                })?;
+            let validated = validate_asbd(&actual_asbd).map_err(|_| FallbackFailure {
+                stage: FallbackStage::InputFormat,
+                os_status: None,
+            })?;
             let (tap_input, chunker) = match tap_chunk_ms {
                 Some(chunk_ms) => {
                     let (input, chunker) = tap(validated.sample_rate, 1, chunk_ms);
@@ -1590,11 +1741,16 @@ mod tests {
         assert_eq!(stream.backend, MicrophoneBackend::VoiceProcessingIo);
         assert!(!cpal_called.load(Ordering::SeqCst));
 
-        // VoiceProcessingIO fails -> falls back to CPAL cleanly.
+        // VoiceProcessingIO fails -> falls back to CPAL cleanly and preserves OSStatus.
         let (stream, chunker) = build_stream_with_fallback(
             Arc::new(Meter::default()),
             Some(100),
-            |_, _| Err(FallbackStage::Initialize),
+            |_, _| {
+                Err(FallbackFailure {
+                    stage: FallbackStage::Initialize,
+                    os_status: Some(-10851),
+                })
+            },
             |_, chunk_ms| {
                 let (_input, chunker) = tap(48_000, 1, chunk_ms.unwrap());
                 Ok((Box::new(StubStream("CPAL Fallback")), Some(chunker)))
@@ -1607,18 +1763,106 @@ mod tests {
         assert_eq!(
             stream.backend,
             MicrophoneBackend::Cpal {
-                fallback_stage: Some(FallbackStage::Initialize)
+                fallback_stage: Some(FallbackStage::Initialize),
+                fallback_os_status: Some(-10851),
             }
         );
         // Both fail -> surfaces CPAL's error cleanly.
         let err = build_stream_with_fallback(
             Arc::new(Meter::default()),
             None,
-            |_, _| Err(FallbackStage::InputFormat),
+            |_, _| {
+                Err(FallbackFailure {
+                    stage: FallbackStage::InputFormat,
+                    os_status: None,
+                })
+            },
             |_, _| Err(Failure::NoDevice),
         )
         .err();
         assert!(matches!(err, Some(Failure::NoDevice)));
+    }
+
+    #[test]
+    fn configure_input_io_skips_write_when_voice_processing_io_already_enables_input() {
+        let mut set_called = false;
+        let result = configure_input_io(
+            || Ok(1),
+            |_| {
+                set_called = true;
+                K_AUDIO_UNIT_ERR_PROPERTY_NOT_WRITABLE
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert!(
+            !set_called,
+            "should not write EnableIO when VoiceProcessingIO already reports input enabled"
+        );
+    }
+
+    #[test]
+    fn configure_input_io_enables_disabled_input_and_records_os_status_on_failure() {
+        let mut written = None;
+        assert_eq!(
+            configure_input_io(
+                || Ok(0),
+                |value| {
+                    written = Some(value);
+                    0
+                },
+            ),
+            Ok(())
+        );
+        assert_eq!(written, Some(1));
+
+        assert_eq!(
+            configure_input_io(|| Ok(0), |_| -50),
+            Err(FallbackFailure {
+                stage: FallbackStage::InputIo,
+                os_status: Some(-50),
+            })
+        );
+    }
+
+    #[test]
+    fn configure_input_io_tolerates_unsupported_or_read_only_enable_io_property() {
+        assert_eq!(
+            configure_input_io(
+                || Err(K_AUDIO_UNIT_ERR_INVALID_PROPERTY),
+                |_| K_AUDIO_UNIT_ERR_INVALID_PROPERTY,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            configure_input_io(
+                || Err(K_AUDIO_UNIT_ERR_INVALID_PROPERTY),
+                |_| K_AUDIO_UNIT_ERR_PROPERTY_NOT_WRITABLE,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            configure_input_io(|| Err(K_AUDIO_UNIT_ERR_INVALID_PROPERTY), |_| -50),
+            Err(FallbackFailure {
+                stage: FallbackStage::InputIo,
+                os_status: Some(-50),
+            })
+        );
+    }
+
+    #[test]
+    fn verify_has_input_io_rejects_explicit_zero_but_tolerates_unsupported_property() {
+        assert_eq!(verify_has_input_io(|| Ok(1)), Ok(()));
+        assert_eq!(
+            verify_has_input_io(|| Err(K_AUDIO_UNIT_ERR_INVALID_PROPERTY)),
+            Ok(())
+        );
+        assert_eq!(
+            verify_has_input_io(|| Ok(0)),
+            Err(FallbackFailure {
+                stage: FallbackStage::InputIo,
+                os_status: None,
+            })
+        );
     }
 
     #[test]
