@@ -1729,4 +1729,132 @@ mod tests {
         );
         assert_eq!(store.reads.lock().unwrap().len(), 4);
     }
+
+    #[test]
+    fn whitespace_only_control_char_and_length_boundary_keys_are_rejected_for_all_providers() {
+        let (keys, store, probe) = keys(ProbeResult::Accepted);
+        // Whitespace-only inputs must be refused for every provider.
+        for provider in Provider::ALL {
+            for blank in ["", "   ", "\t\n\r "] {
+                let err = keys.set(provider, blank).unwrap_err();
+                assert_eq!(err, KeyError::Shape(provider), "{provider:?} {blank:?}");
+            }
+        }
+        // Embedded control / header-injection chars and wrong prefixes / bounds.
+        let cases = [
+            (
+                Provider::Anthropic,
+                "sk-ant-fictional-test-key-000000".to_string(),
+            ),
+            (
+                Provider::Anthropic,
+                format!("sk-ant-api03-{}", "a".repeat(26)),
+            ), // 39 chars (< 40)
+            (
+                Provider::Anthropic,
+                format!("sk-ant-api03-{}", "a".repeat(244)),
+            ), // 257 chars (> 256)
+            (Provider::Anthropic, format!("{ANTHROPIC}\r\nX-Injected: 1")),
+            (Provider::Anthropic, format!("{ANTHROPIC}\0extra")),
+            (Provider::Deepgram, "a".repeat(31)),
+            (Provider::Deepgram, "a".repeat(129)),
+            (
+                Provider::Deepgram,
+                "0123456789abcdef\n0123456789abcdef".to_string(),
+            ),
+            (
+                Provider::Deepgram,
+                "0123456789abcdef\x000123456789abcdef".to_string(),
+            ),
+            (Provider::ElevenLabs, format!("sk_{}", "a".repeat(28))), // 31 chars (< 32)
+            (Provider::ElevenLabs, format!("sk_{}", "a".repeat(254))), // 257 chars (> 256)
+            (Provider::ElevenLabs, "a".repeat(31)),                   // legacy hex < 32
+            (Provider::ElevenLabs, "a".repeat(65)),                   // legacy hex > 64
+            (Provider::ElevenLabs, format!("{ELEVENLABS}\nX-Header: bad")),
+            (Provider::OpenAi, format!("sk-{}", "a".repeat(16))), // 19 chars (< 20)
+            (Provider::OpenAi, format!("sk-{}", "a".repeat(254))), // 257 chars (> 256)
+            (Provider::OpenAi, format!("{OPENAI}\r\nInjected: yes")),
+            (Provider::OpenAi, format!("{OPENAI}\tmore")),
+            (Provider::Gemini, format!("AIza{}", "a".repeat(25))), // 29 chars (< 30)
+            (Provider::Gemini, format!("AIza{}", "a".repeat(125))), // 129 chars (> 128)
+            (Provider::Gemini, format!("{GEMINI}\nsecondline")),
+            (Provider::Gemini, format!("{GEMINI}\0nul")),
+        ];
+        for (provider, bad) in &cases {
+            let err = keys.set(*provider, bad).unwrap_err();
+            assert_eq!(err, KeyError::Shape(*provider), "{provider:?}");
+            let msg = String::from(err);
+            assert!(!msg.contains(bad.as_str()), "{provider:?}: {msg}");
+            assert!(
+                !format!("{err:?}").contains(bad.as_str()),
+                "{provider:?} debug leaked input"
+            );
+        }
+        assert!(store.writes.lock().unwrap().is_empty());
+        assert!(probe.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn redaction_holds_across_debug_errors_and_status_snapshots_for_all_providers() {
+        let fixtures = [
+            (Provider::Anthropic, ANTHROPIC, "FICTIONALfictional"),
+            (Provider::Deepgram, DEEPGRAM, "0123456789abcdef"),
+            (Provider::ElevenLabs, ELEVENLABS, "sk_fictional0123"),
+            (Provider::OpenAi, OPENAI, "sk-proj-FICTIONAL"),
+            (Provider::Gemini, GEMINI, "AIzaSyFICTIONAL"),
+        ];
+
+        // Secret::Debug always redacts, never exposes raw key or fragments.
+        for (provider, raw, fragment) in fixtures {
+            let secret = validate(provider, raw).unwrap();
+            let debug = format!("{secret:?}");
+            assert_eq!(debug, "Secret(redacted)");
+            assert!(!debug.contains(raw) && !debug.contains(fragment));
+        }
+
+        // KeysStatus Debug and JSON never leak keys across Set, Verified, Rejected, Unreadable.
+        let (keys, store, _) = keys(ProbeResult::Accepted);
+        for (provider, raw, _) in fixtures {
+            keys.set(provider, raw).unwrap();
+        }
+        let verified_status = keys.test(Provider::Anthropic).unwrap();
+        keys.mark_rejected(&keys.get_with_revision(Provider::OpenAi).unwrap().1);
+        let rejected_status = keys.status();
+        *store.fail.lock().unwrap() = true;
+        let unreadable_status = keys.status();
+        *store.fail.lock().unwrap() = false;
+
+        for status in [verified_status, rejected_status, unreadable_status] {
+            let debug = format!("{status:?}");
+            let json = serde_json::to_string(&status).unwrap();
+            for (_, raw, fragment) in fixtures {
+                assert!(!debug.contains(raw) && !debug.contains(fragment));
+                assert!(!json.contains(raw) && !json.contains(fragment));
+            }
+        }
+
+        // Every KeyError variant and StoreError variant stays key-free in Debug and Display/message.
+        let mut errors = vec![KeyError::Store, KeyError::NoStore];
+        for provider in Provider::ALL {
+            errors.push(KeyError::Shape(provider));
+            errors.push(KeyError::NotSet(provider));
+            errors.push(KeyError::Unreachable(provider));
+        }
+        for err in errors {
+            let msg = err.message();
+            let owned = String::from(err);
+            let debug = format!("{err:?}");
+            for (_, raw, fragment) in fixtures {
+                assert!(!msg.contains(raw) && !msg.contains(fragment));
+                assert!(!owned.contains(raw) && !owned.contains(fragment));
+                assert!(!debug.contains(raw) && !debug.contains(fragment));
+            }
+        }
+        for store_err in [StoreError::Failed, StoreError::Unavailable] {
+            let debug = format!("{store_err:?}");
+            for (_, raw, fragment) in fixtures {
+                assert!(!debug.contains(raw) && !debug.contains(fragment));
+            }
+        }
+    }
 }
