@@ -18,7 +18,17 @@ export type MicrophoneBackend =
   | {
       backend: 'cpal';
       fallbackStage?: (typeof voiceProcessingFallbackStages)[number];
+      fallbackOsStatus?: number;
     };
+
+export function isValidOsStatus(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= -2_147_483_648 &&
+    value <= 2_147_483_647
+  );
+}
 
 /**
  * What a kept meeting's microphone backend says about voice processing, or
@@ -26,9 +36,10 @@ export type MicrophoneBackend =
  */
 export function keptMicrophoneLabel(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null;
-  const { backend, fallbackStage } = value as {
+  const { backend, fallbackStage, fallbackOsStatus } = value as {
     backend?: unknown;
     fallbackStage?: unknown;
+    fallbackOsStatus?: unknown;
   };
   if (backend === 'voiceProcessingIO') {
     return 'Microphone: voice processing on (VoiceProcessingIO)';
@@ -40,9 +51,11 @@ export function keptMicrophoneLabel(value: unknown): string | null {
   const stage = voiceProcessingFallbackStages.find(
     (stage) => stage === fallbackStage,
   );
-  return stage
-    ? `Microphone: voice processing failed at ${stage}, fell back to CPAL`
-    : null;
+  if (!stage) return null;
+  if (isValidOsStatus(fallbackOsStatus)) {
+    return `Microphone: voice processing failed at ${stage} (OSStatus ${fallbackOsStatus}), fell back to CPAL`;
+  }
+  return `Microphone: voice processing failed at ${stage}, fell back to CPAL`;
 }
 
 export interface MicrophoneSnapshot {

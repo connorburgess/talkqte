@@ -565,6 +565,7 @@ mod tests {
         let session = e.session();
         let fell_back = MicrophoneBackend::Cpal {
             fallback_stage: Some(FallbackStage::VoiceProcessingProperty),
+            fallback_os_status: Some(-10879),
         };
         // An earlier session's capture is not this one's.
         e.microphone_opened(
@@ -579,7 +580,11 @@ mod tests {
         let saved = serde_json::to_value(&kept).unwrap();
         assert_eq!(
             saved["microphone"],
-            serde_json::json!({"backend": "cpal", "fallbackStage": "voiceProcessingProperty"})
+            serde_json::json!({
+                "backend": "cpal",
+                "fallbackStage": "voiceProcessingProperty",
+                "fallbackOsStatus": -10879
+            })
         );
         // A resumed part without a capture keeps the earlier part's.
         let mut later = kept.clone();

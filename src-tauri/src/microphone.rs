@@ -51,7 +51,8 @@ pub enum FallbackStage {
 }
 
 /// Also kept with a meeting, so an echo analysis can tell whether voice
-/// processing ran: a name and a fixed stage only, never audio or a device.
+/// processing ran: a name, fixed stage, and optional numeric CoreAudio OSStatus
+/// only, never audio or a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "backend")]
 pub enum MicrophoneBackend {
@@ -60,8 +61,18 @@ pub enum MicrophoneBackend {
     VoiceProcessingIo,
     #[serde(rename = "cpal")]
     Cpal {
-        #[serde(rename = "fallbackStage", skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            rename = "fallbackStage",
+            skip_serializing_if = "Option::is_none"
+        )]
         fallback_stage: Option<FallbackStage>,
+        #[serde(
+            default,
+            rename = "fallbackOsStatus",
+            skip_serializing_if = "Option::is_none"
+        )]
+        fallback_os_status: Option<i32>,
     },
 }
 
@@ -860,6 +871,7 @@ pub(crate) mod tests {
             OpenedStream {
                 backend: MicrophoneBackend::Cpal {
                     fallback_stage: Some(FallbackStage::Initialize),
+                    fallback_os_status: None,
                 },
                 stream: Box::new(FakeStream {
                     starts: starts.clone(),
@@ -1098,6 +1110,7 @@ pub(crate) mod tests {
                 Ok(OpenedStream {
                     backend: MicrophoneBackend::Cpal {
                         fallback_stage: None,
+                        fallback_os_status: None,
                     },
                     stream: Box::new(BlockedStart {
                         entered: entered_tx,
@@ -1372,7 +1385,8 @@ pub(crate) mod tests {
             assert_eq!(
                 listening.current_backend,
                 Some(MicrophoneBackend::Cpal {
-                    fallback_stage: Some(FallbackStage::Initialize)
+                    fallback_stage: Some(FallbackStage::Initialize),
+                    fallback_os_status: None,
                 })
             );
             let lost_at = if failed {
@@ -1531,6 +1545,7 @@ pub(crate) mod tests {
                 Ok(OpenedStream {
                     backend: MicrophoneBackend::Cpal {
                         fallback_stage: None,
+                        fallback_os_status: None,
                     },
                     stream: Box::new(SlowStream {
                         entered: entered_tx,
