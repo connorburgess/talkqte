@@ -25,6 +25,9 @@ pub(crate) struct Run {
     /// The person turned the list off for this session (beside the cue
     /// controls). Cues and transcription carry on.
     off: bool,
+    /// Tests only: keep the shipped section switches across `reset_live_list`.
+    #[cfg(test)]
+    shipped_sections: bool,
 }
 
 /// A session's empty list. The engine's own tests keep every section, so
@@ -177,6 +180,26 @@ impl Engine {
             permitted: false,
             ever: false,
             off: false,
+            #[cfg(test)]
+            shipped_sections: false,
+        });
+        self.refresh_live_list_view();
+        self
+    }
+
+    /// Tests only: attach the live list's worker using the shipped section
+    /// switches (`LiveList::new(0)`, topics only) instead of `all_sections()`.
+    #[cfg(test)]
+    pub(crate) fn with_shipped_live_list(mut self, worker: ListWorker) -> Self {
+        self.live_list = Some(Run {
+            worker,
+            list: LiveList::new(0),
+            pending: None,
+            floor_ms: 0,
+            permitted: false,
+            ever: false,
+            off: false,
+            shipped_sections: true,
         });
         self.refresh_live_list_view();
         self
@@ -194,7 +217,18 @@ impl Engine {
         if let Some(run) = &mut self.live_list {
             run.worker.cancel();
             run.pending = None;
-            run.list = fresh_list();
+            #[cfg(test)]
+            {
+                run.list = if run.shipped_sections {
+                    LiveList::new(0)
+                } else {
+                    fresh_list()
+                };
+            }
+            #[cfg(not(test))]
+            {
+                run.list = fresh_list();
+            }
             run.floor_ms = 0;
             run.permitted = false;
             run.ever = false;
@@ -249,6 +283,12 @@ impl Engine {
             return Ok(());
         }
         run.off = off;
+        if off {
+            // Cancel any request in flight immediately so a reply already queued
+            // on the worker channel cannot be applied after turning the list off.
+            run.worker.cancel();
+            run.pending = None;
+        }
         self.poll_live_list();
         self.changed();
         Ok(())
@@ -1248,5 +1288,418 @@ mod tests {
         assert!(!history.recovery_text().contains("liveList"));
         engine.end();
         assert_eq!(engine.keepable_meeting(false).unwrap().live_list, None);
+    }
+
+    /// A cue evaluator that shows one cue on demand while staying quiet otherwise.
+    struct CueTrigger {
+        armed: std::sync::Arc<AtomicBool>,
+    }
+    impl Evaluator for CueTrigger {
+        fn evaluate(&mut self, request: &Request, _: &Cancellation) -> Result<String, Failure> {
+            let id = request
+                .sources()
+                .last()
+                .map(|s| s.id.clone())
+                .unwrap_or_default();
+            if self.armed.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                Ok(serde_json::json!({
+                    "action": "show",
+                    "cue": "Who owns the fictional checklist?",
+                    "sourceIds": [id],
+                })
+                .to_string())
+            } else {
+                Ok(serde_json::json!({
+                    "action": "quiet",
+                    "cue": null,
+                    "sourceIds": [id],
+                })
+                .to_string())
+            }
+        }
+    }
+
+    fn wait_for_cue(engine: &mut Engine) {
+        let until = Instant::now() + Duration::from_secs(2);
+        while engine.state.cue.is_none() {
+            assert!(Instant::now() < until, "expected cue evaluator to emit cue");
+            std::thread::sleep(Duration::from_millis(5));
+            engine.advance(100);
+        }
+    }
+
+    fn topic_op(text: &str, sources: &[&str]) -> serde_json::Value {
+        serde_json::json!({
+            "op": "add", "id": null, "into": null, "section": "topic", "text": text,
+            "ownerName": null, "ownerSpeakerOf": null, "due": null,
+            "reason": null, "sourceIds": sources
+        })
+    }
+
+    fn section_op(section: &str, text: &str, sources: &[&str]) -> serde_json::Value {
+        serde_json::json!({
+            "op": "add", "id": null, "into": null, "section": section, "text": text,
+            "ownerName": null, "ownerSpeakerOf": null, "due": null,
+            "reason": null, "sourceIds": sources
+        })
+    }
+
+    #[test]
+    fn shipped_default_on_live_list_emits_only_topics_across_view_peek_recovery_kept_export_and_ask(
+    ) {
+        let (inputs_tx, inputs) = mpsc::channel();
+        let (replies, replies_rx) = mpsc::channel();
+        let worker = Worker::start(Quiet, Duration::from_secs(5)).unwrap();
+        let list = ListWorker::start(
+            Scripted {
+                inputs: inputs_tx,
+                replies: replies_rx,
+            },
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let mut engine =
+            Engine::live_with_evaluator(worker, processor()).with_shipped_live_list(list);
+        engine.set_user_name(Some("Mara".into())).unwrap();
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        let review = engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        engine.approve_processing(review).unwrap();
+        let mut h = Harness {
+            engine,
+            inputs,
+            replies,
+            next: 0,
+        };
+
+        let line = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "We are planning the fictional autumn schedule.",
+        );
+        h.until(60_000);
+        let _ = h.sent();
+        // Model returns all four sections; shipped defaults must keep only topics.
+        h.answer(Ok(serde_json::json!({"ops": [
+            section_op("decision", "Fictional held decision marker", &[&line]),
+            section_op("action", "Fictional held action marker", &[&line]),
+            section_op("question", "Fictional held question marker?", &[&line]),
+            topic_op("Fictional unique topic marker", &[&line]),
+        ]})
+        .to_string()));
+
+        assert_eq!(h.view().sections, vec![Section::Topic]);
+        assert_eq!(h.view().items.len(), 1);
+        assert_eq!(h.view().items[0].section, Section::Topic);
+        assert_eq!(h.view().items[0].text, "Fictional unique topic marker");
+
+        // Dock peek exposes only the shipped topic.
+        h.engine.set_companion_list_peek(true, false).unwrap();
+        let peek = h.engine.cue_snapshot().list_peek.unwrap();
+        assert_eq!(peek.sections, vec![Section::Topic]);
+        assert_eq!(peek.items.len(), 1);
+        assert_eq!(peek.items[0].section, Section::Topic);
+        assert_eq!(peek.items[0].text, "Fictional unique topic marker");
+
+        // Current-session Ask request body must exclude the live-list topic text.
+        let scope = h.engine.question_scope().unwrap();
+        let target = crate::llm_provider::resolved_cue_model();
+        let prepared = h
+            .engine
+            .meeting_qa
+            .begin(&scope.ticket, "What topics were discussed?", &target)
+            .unwrap();
+        let ask_body = prepared.body().to_string();
+        assert!(ask_body.contains("fictional autumn schedule"));
+        assert!(!ask_body.contains("Fictional unique topic marker"));
+        assert!(!ask_body.contains("Fictional held"));
+        assert!(!ask_body.contains("liveList"));
+
+        // Recovery file and kept meeting preserve only the topic, never held sections.
+        let history = History::new("shipped-topics-only");
+        let store = history.store();
+        store.write_recovery(&recovery_of(&h.engine)).unwrap();
+        let recovery_text = history.recovery_text();
+        assert!(recovery_text.contains("Fictional unique topic marker"));
+        assert!(!recovery_text.contains("Fictional held"));
+
+        h.engine.begin_live_stop();
+        let session = h.engine.session();
+        assert!(h.engine.finish_live_stop(session));
+        // Ended-session Markdown export excludes live-list items too.
+        let ended_md = h.engine.markdown();
+        assert!(!ended_md.contains("Fictional unique topic marker"));
+        assert!(!ended_md.contains("Fictional held"));
+
+        let kept = store
+            .keep(
+                "Fictional autumn planning",
+                h.engine.keepable_meeting(false).unwrap(),
+            )
+            .unwrap();
+        let opened = store.open_meeting(&kept.id).unwrap();
+        let saved_list = opened.content.live_list.as_ref().unwrap();
+        assert_eq!(saved_list.len(), 1);
+        assert_eq!(saved_list[0].section, Section::Topic);
+        assert_eq!(saved_list[0].text, "Fictional unique topic marker");
+        assert!(!opened.markdown().contains("Fictional unique topic marker"));
+    }
+
+    #[test]
+    fn turning_live_list_off_mid_session_cancels_inflight_request_keeps_cues_and_transcription_running_and_resumes_cleanly(
+    ) {
+        let armed = std::sync::Arc::new(AtomicBool::new(false));
+        let (inputs_tx, inputs) = mpsc::channel();
+        let (replies, replies_rx) = mpsc::channel();
+        let worker = Worker::start(
+            CueTrigger {
+                armed: armed.clone(),
+            },
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let list = ListWorker::start(
+            Scripted {
+                inputs: inputs_tx,
+                replies: replies_rx,
+            },
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let mut engine =
+            Engine::live_with_evaluator(worker, processor()).with_shipped_live_list(list);
+        engine.set_user_name(Some("Mara".into())).unwrap();
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        let review = engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        engine.approve_processing(review).unwrap();
+        let mut h = Harness {
+            engine,
+            inputs,
+            replies,
+            next: 0,
+        };
+
+        // Minute 1: live list produces an initial topic.
+        let line1 = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Let us check the fictional orchard irrigation plan.",
+        );
+        h.until(60_000);
+        let _ = h.sent();
+        h.answer(Ok(serde_json::json!({"ops": [
+            topic_op("Orchard irrigation plan", &[&line1]),
+        ]})
+        .to_string()));
+        assert_eq!(h.view().phase, ListPhase::Updated);
+        assert_eq!(h.view().items.len(), 1);
+
+        // Minute 2: start a live-list request and queue a reply on the worker channel,
+        // then turn the live list off before polling so the in-flight reply must be cancelled.
+        let line2 = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Next we have fictional greenhouse shelving.",
+        );
+        h.until(125_000);
+        let _ = h.sent();
+        assert!(h.engine.live_list_pending_input().is_some());
+        h.replies
+            .send(Ok(serde_json::json!({"ops": [
+                topic_op("Late topic after off", &[&line2]),
+            ]})
+            .to_string()))
+            .unwrap();
+        // Give the worker thread a moment to push the reply into the channel.
+        std::thread::sleep(Duration::from_millis(20));
+
+        h.engine.set_live_list_off(true).unwrap();
+        assert_eq!(h.view().phase, ListPhase::Off);
+        assert_eq!(dock(&h)["listState"], "off");
+        assert!(h.engine.live_list_pending_input().is_none());
+        // The cancelled in-flight reply was not applied; the earlier topic stays.
+        assert_eq!(h.view().items.len(), 1);
+        assert_eq!(h.view().items[0].text, "Orchard irrigation plan");
+
+        // While live list is off, transcription and cues continue uninterrupted.
+        let transcript_before = h.engine.state.transcript.len();
+        armed.store(true, std::sync::atomic::Ordering::Release);
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Said while live list is off: who handles the checklist?",
+        );
+        assert_eq!(h.engine.state.transcript.len(), transcript_before + 1);
+        wait_for_cue(&mut h.engine);
+        assert_eq!(
+            h.engine.state.cue.as_ref().unwrap().question,
+            "Who owns the fictional checklist?"
+        );
+        // No live-list requests are sent even after another minute elapses.
+        h.until(200_000);
+        assert!(h.inputs.try_recv().is_err());
+
+        // Turning live list back on resumes cleanly without sending speech from while off.
+        h.engine.set_live_list_off(false).unwrap();
+        assert_eq!(h.view().phase, ListPhase::Updated);
+        assert_eq!(dock(&h)["listState"], "on");
+        let line4 = h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Back on: let us review fictional autumn seed packets.",
+        );
+        h.until(270_000);
+        let resumed_req = h.sent().to_string();
+        assert!(resumed_req.contains("fictional autumn seed packets"));
+        assert!(!resumed_req.contains("Said while live list is off"));
+        h.answer(Ok(serde_json::json!({"ops": [
+            topic_op("Autumn seed packets", &[&line4]),
+        ]})
+        .to_string()));
+        assert_eq!(h.view().items.len(), 2);
+        assert_eq!(h.view().items[1].text, "Autumn seed packets");
+    }
+
+    #[test]
+    fn live_list_timeout_malformed_json_and_failure_never_stop_transcription_or_cues() {
+        /// A list evaluator that simulates a timeout on call 1, malformed JSON on
+        /// call 2, and a provider error on call 3.
+        struct FaultyList {
+            inputs: mpsc::Sender<String>,
+            calls: usize,
+        }
+        impl ListEvaluator for FaultyList {
+            fn evaluate(
+                &mut self,
+                input: &str,
+                deadline: Instant,
+                cancelled: &AtomicBool,
+            ) -> Result<String, Failure> {
+                self.calls += 1;
+                let _ = self.inputs.send(input.into());
+                match self.calls {
+                    1 => {
+                        // Block until the worker deadline expires so ListWorker::poll
+                        // triggers Failure::Expired.
+                        while Instant::now() < deadline + Duration::from_millis(25)
+                            && !cancelled.load(std::sync::atomic::Ordering::Acquire)
+                        {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(Failure::Expired)
+                    }
+                    2 => Ok("{malformed json without closing brace".into()),
+                    _ => Err(Failure::Unreachable),
+                }
+            }
+        }
+
+        let armed = std::sync::Arc::new(AtomicBool::new(false));
+        let (inputs_tx, inputs) = mpsc::channel();
+        let worker = Worker::start(
+            CueTrigger {
+                armed: armed.clone(),
+            },
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let list = ListWorker::start(
+            FaultyList {
+                inputs: inputs_tx,
+                calls: 0,
+            },
+            Duration::from_millis(40),
+        )
+        .unwrap();
+        let mut engine =
+            Engine::live_with_evaluator(worker, processor()).with_shipped_live_list(list);
+        engine.set_user_name(Some("Mara".into())).unwrap();
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        let review = engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        engine.approve_processing(review).unwrap();
+        let (dummy_tx, _) = mpsc::channel();
+        let mut h = Harness {
+            engine,
+            inputs,
+            replies: dummy_tx,
+            next: 0,
+        };
+
+        let settle = |h: &mut Harness| {
+            let until = Instant::now() + Duration::from_secs(2);
+            while h.engine.live_list_pending_input().is_some() {
+                assert!(Instant::now() < until, "live list request did not settle");
+                std::thread::sleep(Duration::from_millis(5));
+                h.engine.poll_live_list();
+            }
+        };
+
+        // Failure 1: worker timeout -> Skipped.
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "First fictional line before timeout.",
+        );
+        h.until(60_000);
+        let _ = h.sent();
+        settle(&mut h);
+        assert_eq!(h.view().phase, ListPhase::Skipped);
+        assert_eq!(h.engine.state.status, Status::Running);
+
+        // Failure 2: malformed JSON reply -> Skipped.
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Second fictional line before malformed reply.",
+        );
+        h.until(125_000);
+        let _ = h.sent();
+        settle(&mut h);
+        assert_eq!(h.view().phase, ListPhase::Skipped);
+        assert_eq!(h.engine.state.status, Status::Running);
+
+        // Failure 3: provider error -> Stopped after 3 consecutive skips.
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Third fictional line before provider failure.",
+        );
+        h.until(190_000);
+        let _ = h.sent();
+        settle(&mut h);
+        assert_eq!(h.view().phase, ListPhase::Stopped);
+        assert_eq!(
+            h.view().stop_reason,
+            Some("the provider did not answer three times.")
+        );
+
+        // Transcription and cues must continue running uninterrupted.
+        assert_eq!(h.engine.state.status, Status::Running);
+        assert!(h.engine.has_processing_permission());
+        assert!(!matches!(
+            h.engine.evaluation_status(),
+            Some(EvaluationStatus::Unavailable(_))
+        ));
+        let transcript_before = h.engine.state.transcript.len();
+        armed.store(true, std::sync::atomic::Ordering::Release);
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Transcript continues after live list stopped: who owns the checklist?",
+        );
+        assert_eq!(h.engine.state.transcript.len(), transcript_before + 1);
+        wait_for_cue(&mut h.engine);
+        assert_eq!(
+            h.engine.state.cue.as_ref().unwrap().question,
+            "Who owns the fictional checklist?"
+        );
     }
 }

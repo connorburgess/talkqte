@@ -3318,3 +3318,62 @@ fn kept_meeting_export_selection_filters_cues_and_lines_preserving_merges_and_pr
     assert!(cues_off.contains("## Transcript"));
     assert!(cues_off.contains("None.\n"));
 }
+
+#[test]
+fn saved_meeting_live_list_is_excluded_from_ask_and_selective_markdown_exports() {
+    let folder = Folder::new("saved-live-list-ask-export");
+    let store = folder.store();
+    let mut meeting_content = content(1_700_000_000_000, "Fictional orchard transcript line.");
+    meeting_content.live_list = Some(vec![ListItem {
+        section: crate::live_list::Section::Topic,
+        text: "Fictional unique live-list topic marker".into(),
+        owner: None,
+        due: None,
+        state: crate::live_list::ItemState::Open,
+        at_ms: 4_000,
+        sources_at_ms: vec![4_000],
+    }]);
+    let saved = store
+        .keep("Fictional orchard review", meeting_content)
+        .unwrap();
+    let meeting = store.open_meeting(&saved.id).unwrap();
+
+    // Preserved in the kept meeting, excluded from full and selective Markdown exports.
+    assert_eq!(
+        meeting.content.live_list.as_ref().unwrap()[0].text,
+        "Fictional unique live-list topic marker"
+    );
+    let full = meeting.markdown();
+    let selective = meeting.markdown_with_selection(Some(&crate::engine::ExportSelection {
+        include_cues: Some(true),
+        cue_indices: None,
+        include_transcript: Some(true),
+        transcript_indices: Some(vec![0]),
+    }));
+    for export in [&full, &selective] {
+        assert!(!export.contains("Fictional unique live-list topic marker"));
+        assert!(!export.contains("liveList"));
+    }
+
+    // Saved-meeting Ask builds its request solely from transcript lines, never the live list.
+    let mut qa = crate::meeting_qa::Record::default();
+    let target = crate::llm_provider::resolved_cue_model();
+    let scope = qa
+        .prepare_source(
+            crate::meeting_qa::saved_lines(&meeting),
+            crate::meeting_qa::Source::Saved {
+                id: meeting.id.clone(),
+                revision: meeting.revision,
+            },
+            false,
+            target.clone(),
+        )
+        .unwrap();
+    let prepared = qa
+        .begin(&scope.ticket, "What was discussed?", &target)
+        .unwrap();
+    let body = prepared.body().to_string();
+    assert!(body.contains("Fictional orchard transcript line."));
+    assert!(!body.contains("Fictional unique live-list topic marker"));
+    assert!(!body.contains("liveList"));
+}
