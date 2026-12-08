@@ -695,4 +695,65 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn turning_off_attendees_clears_sides_and_keeps_domains_out_of_snapshots_and_storage() {
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster, Side,
+        };
+        let mut e = live();
+        let at = |name: &str, email: &str| Attendee {
+            name: clean_name(name),
+            domain: email_domain(email),
+            is_self: false,
+        };
+        e.set_speaker_attendees(Some(Roster::classify(
+            Some("northwind.example"),
+            vec![
+                at("Ada Park", "ada@northwind.example"),
+                at("Samira Chen", "samira@contoso.example"),
+            ],
+        )));
+        let session = e.state.session.clone();
+        ingest(
+            &mut e,
+            "a",
+            Some(0),
+            "My name is Ada.",
+            LineOrigin::Application,
+        );
+        ingest(
+            &mut e,
+            "s",
+            Some(1),
+            "My name is Samira.",
+            LineOrigin::Application,
+        );
+        let offers = pending(&e);
+        assert_eq!(offers[0].side, Some(Side::Ours));
+        assert_eq!(offers[1].side, Some(Side::Theirs));
+
+        // Turning off the attendee setting removes pending sides and rejects side apply,
+        // while keeping the spoken name offers intact.
+        e.set_speaker_attendees(None);
+        assert!(!e.speaker_suggestions.has_attendees());
+        let offers_after = pending(&e);
+        assert_eq!(offers_after.len(), 2);
+        assert!(offers_after.iter().all(|p| p.side.is_none()));
+        assert!(e
+            .respond_speaker_side(&session, &offers_after[0].id)
+            .is_err());
+
+        // Companion cue snapshot, recovery file, and kept meeting never carry
+        // attendee surnames or domains.
+        let companion = serde_json::to_string(&e.cue_snapshot()).unwrap();
+        let so_far = serde_json::to_string(&e.meeting_so_far(false).unwrap()).unwrap();
+        e.end();
+        let kept = serde_json::to_string(&e.keepable_meeting(false).unwrap()).unwrap();
+        for payload in [companion, so_far, kept] {
+            for absent in ["Park", "Chen", "northwind.example", "contoso.example"] {
+                assert!(!payload.contains(absent), "{absent} leaked");
+            }
+        }
+    }
 }
