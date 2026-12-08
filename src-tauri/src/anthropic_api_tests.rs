@@ -1676,42 +1676,60 @@ fn transient_429_5xx_and_timeout_never_stop_transcription_or_kill_live_session()
     // 2. Transient cue provider timeouts in an own-key session skip only the
     // timed-out request cleanly without stopping cues, transcription, or the
     // live session; subsequent requests continue working normally.
+    enum Step {
+        HoldUntilReleased {
+            release: std::sync::mpsc::Receiver<()>,
+            finished: std::sync::mpsc::Sender<()>,
+        },
+        Reply(Result<(u16, String), NoReply>),
+    }
     struct SlowThenFast {
-        delays: Arc<Mutex<VecDeque<(Duration, Result<(u16, String), NoReply>)>>>,
+        steps: Arc<Mutex<VecDeque<Step>>>,
         sent: Arc<AtomicUsize>,
     }
     impl Transport for SlowThenFast {
-        fn post(&mut self, _: &Secret, _: &[u8], timeout: Duration) -> Result<Reply, NoReply> {
+        fn post(&mut self, _: &Secret, _: &[u8], _: Duration) -> Result<Reply, NoReply> {
             self.sent.fetch_add(1, Ordering::SeqCst);
-            let (delay, reply) = self
-                .delays
+            let step = self
+                .steps
                 .lock()
                 .unwrap()
                 .pop_front()
-                .unwrap_or((Duration::ZERO, Err(NoReply::Lost)));
-            if !delay.is_zero() {
-                std::thread::sleep(delay.min(timeout + Duration::from_millis(20)));
+                .unwrap_or(Step::Reply(Err(NoReply::Lost)));
+            match step {
+                Step::HoldUntilReleased { release, finished } => {
+                    let _ = release.recv();
+                    let _ = finished.send(());
+                    Err(NoReply::Lost)
+                }
+                Step::Reply(reply) => {
+                    let (status, text) = reply?;
+                    Ok(Reply {
+                        status,
+                        body: Box::new(std::io::Cursor::new(text.into_bytes())),
+                    })
+                }
             }
-            let (status, text) = reply?;
-            Ok(Reply {
-                status,
-                body: Box::new(std::io::Cursor::new(text.into_bytes())),
-            })
         }
     }
 
     let quiet = decision("quiet", None, &["transcript:line-2"]);
-    let delays = Arc::new(Mutex::new(VecDeque::from([
-        // 1st request: exceeds deadline -> skipped cleanly.
-        (Duration::from_millis(120), Err(NoReply::Lost)),
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+    let steps = Arc::new(Mutex::new(VecDeque::from([
+        // 1st request: held past the worker deadline -> skipped cleanly.
+        Step::HoldUntilReleased {
+            release: release_rx,
+            finished: finished_tx,
+        },
         // 2nd request: succeeds after transient timeout.
-        (Duration::ZERO, Ok((200, sse(MODEL, &quiet, "end_turn")))),
+        Step::Reply(Ok((200, sse(MODEL, &quiet, "end_turn")))),
     ])));
     let sent = Arc::new(AtomicUsize::new(0));
     let adapter = AnthropicApi::new(
         haiku(),
         SlowThenFast {
-            delays,
+            steps,
             sent: sent.clone(),
         },
         Box::new(|| Ok(Secret::for_test(KEY))),
@@ -1752,7 +1770,7 @@ fn transient_429_5xx_and_timeout_never_stop_transcription_or_kill_live_session()
     let session = engine.session();
 
     let mut line_no = 0u64;
-    let mut ingest_and_settle = |eng: &mut Engine, text: &str| {
+    let mut ingest_and_settle = |eng: &mut Engine, text: &str, expected_sent: usize| {
         eng.advance(MIN_GAP_MS);
         line_no += 1;
         eng.ingest(
@@ -1768,7 +1786,9 @@ fn transient_429_5xx_and_timeout_never_stop_transcription_or_kill_live_session()
         )
         .unwrap();
         for _ in 0..2_000 {
-            if eng.evaluation_status() != Some(EvaluationStatus::Pending) {
+            if sent.load(Ordering::SeqCst) >= expected_sent
+                && eng.evaluation_status() != Some(EvaluationStatus::Pending)
+            {
                 return;
             }
             std::thread::sleep(Duration::from_millis(2));
@@ -1778,7 +1798,7 @@ fn transient_429_5xx_and_timeout_never_stop_transcription_or_kill_live_session()
     };
 
     // Transient timeout: skipped cleanly; cues, transcription, and live session stay active.
-    ingest_and_settle(&mut engine, "The fictional budget needs confirmation.");
+    ingest_and_settle(&mut engine, "The fictional budget needs confirmation.", 1);
     assert!(engine.has_processing_permission());
     assert_eq!(
         serde_json::to_value(engine.processing_issue()).unwrap(),
@@ -1788,12 +1808,12 @@ fn transient_429_5xx_and_timeout_never_stop_transcription_or_kill_live_session()
     assert!(engine.audio_approval(session).is_some());
     assert_eq!(engine.audio_withdrawal(session), None);
 
-    // Wait for the background worker thread to finish the expired transport call
-    // before dispatching the next request.
-    std::thread::sleep(Duration::from_millis(50));
+    // Release the expired transport call so the worker thread finishes cleanly.
+    release_tx.send(()).unwrap();
+    finished_rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
     // Subsequent speech dispatches and settles cleanly after the transient timeout.
-    ingest_and_settle(&mut engine, "The fictional draft is ready for review.");
+    ingest_and_settle(&mut engine, "The fictional draft is ready for review.", 2);
     assert!(engine.has_processing_permission());
     assert_eq!(
         serde_json::to_value(engine.processing_issue()).unwrap(),
