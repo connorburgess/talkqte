@@ -2167,4 +2167,139 @@ mod stop_path_privacy_tests {
         assert!(!any_audio_files_under(folder.path()));
         assert!(!folder.path().join("recovery.json").exists());
     }
+
+    #[test]
+    fn stopping_under_dont_keep_omits_live_list_and_clears_recovery_with_live_list() {
+        use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
+        use crate::engine::{
+            ConversationScope, ProcessingLocation, ProcessorConfiguration, ProcessorDisclosure,
+        };
+        use crate::live_list::net::{ListEvaluator, ListWorker};
+        use std::sync::atomic::AtomicBool;
+        use std::time::{Duration, Instant};
+
+        struct QuietCue;
+        impl Evaluator for QuietCue {
+            fn evaluate(&mut self, request: &Request, _: &Cancellation) -> Result<String, Failure> {
+                let id = request
+                    .sources()
+                    .last()
+                    .map(|s| s.id.clone())
+                    .unwrap_or_default();
+                Ok(
+                    serde_json::json!({"action": "quiet", "cue": null, "sourceIds": [id]})
+                        .to_string(),
+                )
+            }
+        }
+
+        struct OneTopic;
+        impl ListEvaluator for OneTopic {
+            fn evaluate(&mut self, _: &str, _: Instant, _: &AtomicBool) -> Result<String, Failure> {
+                Ok(serde_json::json!({
+                    "ops": [{
+                        "op": "add",
+                        "id": null,
+                        "into": null,
+                        "section": "topic",
+                        "text": "Fictional dont-keep live-list topic",
+                        "ownerName": null,
+                        "ownerSpeakerOf": null,
+                        "due": null,
+                        "reason": null,
+                        "sourceIds": ["transcript:fictional-mic-1"]
+                    }]
+                })
+                .to_string())
+            }
+        }
+
+        let folder = TempFolder::new("dont-keep-live-list");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let processor = ProcessorConfiguration::new(
+            "fictional".into(),
+            1,
+            "fixture-v1".into(),
+            ProcessingLocation::OnDevice,
+            "fictional-policy-v1".into(),
+            ProcessorDisclosure::new(
+                "Fictional worker".into(),
+                "Fictional in-memory test only.".into(),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .with_live_list()
+        .unwrap();
+        let worker = Worker::start(QuietCue, Duration::from_secs(5)).unwrap();
+        let list_worker = ListWorker::start(OneTopic, Duration::from_secs(5)).unwrap();
+        let mut engine =
+            Engine::live_with_evaluator(worker, processor).with_shipped_live_list(list_worker);
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::system_audio());
+        let review = engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        engine.approve_processing(review).unwrap();
+        engine.advance(2_000);
+        let session = engine.session();
+        engine
+            .ingest_from(
+                session,
+                LineOrigin::Microphone,
+                Segment {
+                    end_ms: None,
+                    id: "fictional-mic-1".into(),
+                    at_ms: 1_000,
+                    speaker: "You".into(),
+                    speaker_id: None,
+                    text: "We can deliver the fictional crates on Friday.".into(),
+                },
+            )
+            .unwrap();
+        while engine.state.elapsed_ms < 60_000 {
+            engine.advance(1_000);
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        while engine.live_list_pending_input().is_some() {
+            assert!(Instant::now() < until, "live list reply did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+            engine.poll_live_list();
+        }
+        assert_eq!(
+            engine.state.live_list.as_ref().unwrap().items[0].text,
+            "Fictional dont-keep live-list topic"
+        );
+
+        // Mid-session recovery.json contains the live-list topic.
+        write_recovery(&store, &engine);
+        let recovery_text = fs::read_to_string(folder.path().join("recovery.json")).unwrap();
+        assert!(recovery_text.contains("Fictional dont-keep live-list topic"));
+        assert!(recovery_text.contains("liveList"));
+
+        // Stopping under Don't keep saves no meeting and clears recovery.json completely.
+        engine.end();
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let notes = crate::saved_meeting_notes::SavedNotes::default();
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+
+        let outcome = handle_live_session_ended(
+            &store,
+            AfterSessionKeep::Off,
+            &state,
+            &keeping,
+            &notes,
+            &recordings,
+            session,
+            false,
+        );
+        assert_eq!(outcome, StopOutcome::None);
+        assert!(store.list(None).meetings.is_empty());
+        assert!(!folder.path().join("recovery.json").exists());
+        assert!(store.read_recovery().is_none());
+    }
 }
