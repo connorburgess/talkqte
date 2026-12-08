@@ -222,6 +222,7 @@ test('the diagnostics preview samples only a listening microphone with recognize
   const refresh = section.getByRole('button', { name: 'Refresh' });
   const backend = 'Current microphone backend: ';
   const stage = 'VoiceProcessingIO fallback stage: ';
+  const osStatus = 'VoiceProcessingIO fallback OSStatus: ';
   await expect(report).toContainText(backend + '-');
   await page.evaluate(() =>
     window.microphoneTest.send({
@@ -233,6 +234,7 @@ test('the diagnostics preview samples only a listening microphone with recognize
   await refresh.click();
   await expect(report).toContainText(backend + 'VoiceProcessingIO');
   await expect(report).toContainText(stage + '-');
+  await expect(report).toContainText(osStatus + '-');
   await page.evaluate(() =>
     window.microphoneTest.send({
       currentBackend: { backend: 'cpal', fallbackStage: 'inputFormat' },
@@ -241,15 +243,35 @@ test('the diagnostics preview samples only a listening microphone with recognize
   await refresh.click();
   await expect(report).toContainText(backend + 'CPAL');
   await expect(report).toContainText(stage + 'inputFormat');
+  await expect(report).toContainText(osStatus + '-');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      currentBackend: {
+        backend: 'cpal',
+        fallbackStage: 'inputIo',
+        fallbackOsStatus: -10865,
+      },
+    }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(backend + 'CPAL');
+  await expect(report).toContainText(stage + 'inputIo');
+  await expect(report).toContainText(osStatus + '-10865');
   await page.evaluate(() =>
     window.microphoneTest.send({ currentBackend: { backend: 'cpal' } }),
   );
   await refresh.click();
   await expect(report).toContainText(backend + 'CPAL');
   await expect(report).toContainText(stage + '-');
+  await expect(report).toContainText(osStatus + '-');
   for (const invalid of [
     { backend: 'FictionalMicrophone' },
     { backend: 'cpal', fallbackStage: 'FictionalMicrophone' },
+    {
+      backend: 'cpal',
+      fallbackStage: 'inputIo',
+      fallbackOsStatus: 'FictionalMicrophone',
+    },
     { backend: 'voiceProcessingIO', fallbackStage: 'initialize' },
     { backend: 'cpal', deviceName: 'FictionalMicrophone' },
   ]) {
@@ -260,6 +282,7 @@ test('the diagnostics preview samples only a listening microphone with recognize
     await refresh.click();
     await expect(report).toContainText(backend + '-');
     await expect(report).toContainText(stage + '-');
+    await expect(report).toContainText(osStatus + '-');
     await expect(report).not.toContainText('FictionalMicrophone');
   }
   await page.evaluate(() =>

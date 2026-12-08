@@ -13,6 +13,7 @@ import {
 } from './cueOutcomes';
 import type { ProcessingSnapshot } from './processing';
 import {
+  isValidOsStatus,
   voiceProcessingFallbackStages,
   type MicrophoneSnapshot,
 } from './microphone';
@@ -51,7 +52,9 @@ function code(value: unknown): string {
       : 'other';
 }
 
-function currentMicrophoneBackend(input: DiagnosticsInput): [string, string] {
+function currentMicrophoneBackend(
+  input: DiagnosticsInput,
+): [string, string, string] {
   const mic = input.microphone;
   const value = mic?.currentBackend;
   if (
@@ -63,8 +66,8 @@ function currentMicrophoneBackend(input: DiagnosticsInput): [string, string] {
     const keys = Object.keys(value);
     if (keys.length === 1 && keys[0] === 'backend') {
       if (value.backend === 'voiceProcessingIO')
-        return ['VoiceProcessingIO', '-'];
-      if (value.backend === 'cpal') return ['CPAL', '-'];
+        return ['VoiceProcessingIO', '-', '-'];
+      if (value.backend === 'cpal') return ['CPAL', '-', '-'];
     }
     if (
       keys.length === 2 &&
@@ -75,10 +78,24 @@ function currentMicrophoneBackend(input: DiagnosticsInput): [string, string] {
       const stage = voiceProcessingFallbackStages.find(
         (stage) => value.fallbackStage === stage,
       );
-      if (stage) return ['CPAL', stage];
+      if (stage) return ['CPAL', stage, '-'];
+    }
+    if (
+      keys.length === 3 &&
+      keys.includes('backend') &&
+      keys.includes('fallbackStage') &&
+      keys.includes('fallbackOsStatus') &&
+      value.backend === 'cpal'
+    ) {
+      const stage = voiceProcessingFallbackStages.find(
+        (stage) => value.fallbackStage === stage,
+      );
+      if (stage && isValidOsStatus(value.fallbackOsStatus)) {
+        return ['CPAL', stage, String(value.fallbackOsStatus)];
+      }
     }
   }
-  return ['-', '-'];
+  return ['-', '-', '-'];
 }
 
 function count(value: unknown): string {
@@ -121,7 +138,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     : usage.spentMicroUsd !== null && usage.spentMicroUsd !== undefined
       ? (usage.spentMicroUsd / 1e6).toFixed(3)
       : 'unavailable (custom model)';
-  const [backend, fallbackStage] = currentMicrophoneBackend(input);
+  const [backend, fallbackStage, fallbackOsStatus] =
+    currentMicrophoneBackend(input);
   const lines: [string, string][] = [
     ['TalkQTE', APP_VERSION],
     ['Build', input.desktop ? 'desktop' : 'browser preview'],
@@ -200,6 +218,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     ['Microphone', code(microphone?.status)],
     ['Current microphone backend', backend],
     ['VoiceProcessingIO fallback stage', fallbackStage],
+    ['VoiceProcessingIO fallback OSStatus', fallbackOsStatus],
     [
       'Cue requests',
       !usage

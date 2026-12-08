@@ -68,7 +68,7 @@ measure echo cancellation, or prove what the floating companion painted. The
 [current microphone backend](provider-keys.md) remains a separate capture
 observation, not a cue model or acoustic-quality diagnosis. Since PR #700 a kept
 meeting also records which backend its capture opened with (VoiceProcessingIO,
-or CPAL with the fixed fallback stage), shown in **Meetings** under **Meeting
+or CPAL with the fixed fallback stage and optional numeric CoreAudio OSStatus), shown in **Meetings** under **Meeting
 diagnostics** (`microphone` in `meeting.json`; `keptMicrophoneLabel` in
 `src/lib/microphone.ts`); it does not say how much echo was removed.
 
