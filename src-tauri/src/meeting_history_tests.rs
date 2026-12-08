@@ -3860,3 +3860,248 @@ fn transitive_speaker_merges_and_rename_flow_across_export_ask_and_notes_preserv
     assert!(split_md.contains("Ada Park: I will send the fictional invoice on Friday."));
     assert!(split_md.contains("Ada Park: Fictional closing note from speaker three."));
 }
+
+#[test]
+fn prior_context_excludes_focus_audio_mic_backend_live_list_application_and_transcript() {
+    use crate::context::NoteSource;
+    let folder = Folder::new("prior-context-strict-exclusions");
+    let store = folder.store();
+
+    let mut rich = content(
+        1_795_100_000_000,
+        "Transcriptonlyword hidden transcript sentence.",
+    );
+    rich.sources = Sources::Both;
+    rich.application = Some("FictionalCallApp".into());
+    rich.focus = vec!["Focusonlyword confirm greenhouse glass".into()];
+    rich.microphone = Some(crate::microphone::MicrophoneBackend::VoiceProcessingIo);
+    rich.transcript[0].label = Some(Label::Them);
+    rich.transcript[0].speaker_id = Some(0);
+    rich.speaker_names = BTreeMap::from([(0, "Speakeronlyword".into())]);
+    rich.live_list = Some(vec![ListItem {
+        section: crate::live_list::Section::Action,
+        text: "Livelistonlyword repair the irrigation valve".into(),
+        owner: Some("Robin".into()),
+        due: Some("Tuesday".into()),
+        state: crate::live_list::ItemState::Open,
+        at_ms: 4_000,
+        sources_at_ms: vec![4_000],
+    }]);
+    rich.meeting_notes = Some("Kept summary about cedar benches.".into());
+    rich.notes = "User note about mulch delivery.".into();
+
+    let saved = store.keep("Garden bench sync", rich).unwrap();
+
+    // Attach synthetic local audio files under <id>/audio/0/ to verify prior context ignores audio.
+    let audio_dir = folder.root().join(&saved.id).join("audio").join("0");
+    std::fs::create_dir_all(&audio_dir).unwrap();
+    std::fs::write(audio_dir.join("microphone.aac"), b"AUDIOONLYWORD-FAKE-AAC").unwrap();
+    std::fs::write(
+        audio_dir.join("audio.json"),
+        r#"{"version":1,"format":"aac-adts","sampleRate":16000,"channels":1,"offsetMs":0,"tracks":{"microphone":{"file":"microphone.aac","durationMs":1000}}}"#,
+    )
+    .unwrap();
+
+    // A second newer meeting with unrelated notes so we can verify non-note fields
+    // never match suggest_prior_context keyword ranking.
+    let mut newer = content(1_795_200_000_000, "Hello.");
+    newer.meeting_notes = None;
+    newer.notes = "General schedule check.".into();
+    let newer_saved = store.keep("Weekly schedule", newer).unwrap();
+
+    let opened = store.open_meeting(&saved.id).unwrap();
+    let item = opened
+        .context_item()
+        .expect("meeting with notes yields context_item");
+    assert!(item.excerpt.contains("Kept summary about cedar benches."));
+    assert!(item.excerpt.contains("User note about mulch delivery."));
+
+    let mut source = HistorySource::read(&store).unwrap();
+    let fetched = source.fetch(std::slice::from_ref(&saved.id)).unwrap();
+    assert_eq!(fetched.len(), 1);
+    let suggested = store
+        .suggest_prior_context(&["cedar benches".into()], None, 2)
+        .unwrap();
+    assert_eq!(suggested[0].source_id, saved.id);
+
+    for excerpt in [&item.excerpt, &fetched[0].excerpt, &suggested[0].excerpt] {
+        for forbidden in [
+            "Transcriptonlyword",
+            "Focusonlyword",
+            "FictionalCallApp",
+            "VoiceProcessingIo",
+            "micBackend",
+            "Livelistonlyword",
+            "Speakeronlyword",
+            "AUDIOONLYWORD",
+            "microphone.aac",
+            "What date should we aim for?",
+        ] {
+            assert!(
+                !excerpt.contains(forbidden),
+                "prior context leaked {forbidden}: {excerpt}"
+            );
+        }
+    }
+
+    // Keywords that appear ONLY in focus, live_list, transcript, or application must not
+    // boost `saved` above `newer_saved` in Auto prior-context ranking.
+    let by_excluded_keywords = store
+        .suggest_prior_context(
+            &["Focusonlyword Livelistonlyword Transcriptonlyword FictionalCallApp".into()],
+            None,
+            2,
+        )
+        .unwrap();
+    assert_eq!(
+        by_excluded_keywords[0].source_id, newer_saved.id,
+        "excluded fields must not influence suggest_prior_context ranking"
+    );
+}
+
+#[test]
+fn prior_context_enforces_2000_char_utf8_safe_bound_with_multibyte_characters() {
+    use crate::context::{NoteSource, MAX_EXCERPT_CHARS};
+    let folder = Folder::new("prior-context-utf8-bound");
+    let store = folder.store();
+
+    // 1. Single-field user notes with 2-, 3-, and 4-byte UTF-8 chars straddling char 2,000.
+    let mut single = content(1_795_100_000_000, "Transcript omitted.");
+    single.meeting_notes = None;
+    let body = format!("{}🌱中—é🌱tail", "é—中🌱".repeat(499)); // 1,996 + 9 = 2,005 chars
+    assert_eq!(body.chars().count(), MAX_EXCERPT_CHARS + 5);
+    single.notes = body;
+    let saved_single = store.keep("Multibyte single field", single).unwrap();
+
+    // 2. Combined meeting_notes + user notes exceeding 2,000 chars with emoji/CJK at the boundary.
+    let mut combined = content(1_795_200_000_000, "Transcript omitted.");
+    combined.meeting_notes = Some("計画—é🌱".repeat(300)); // 1,200 chars
+    combined.notes = "🌱Café—中".repeat(300); // 1,500 chars
+    let saved_combined = store.keep("Multibyte combined fields", combined).unwrap();
+
+    // Check HistorySource summaries (including 120-char UTF-8 preview) and fetch.
+    let mut source = HistorySource::read(&store).unwrap();
+    let summaries = source.summaries();
+    assert_eq!(summaries.len(), 2);
+    for summary in &summaries {
+        assert!(summary.preview.ends_with('…'));
+        assert_eq!(summary.preview.chars().count(), 121);
+        assert!(summary
+            .original_chars
+            .is_some_and(|n| n > MAX_EXCERPT_CHARS));
+    }
+
+    let fetched = source
+        .fetch(&[saved_single.id.clone(), saved_combined.id.clone()])
+        .unwrap();
+    assert_eq!(fetched.len(), 2);
+    for item in &fetched {
+        assert_eq!(item.excerpt.chars().count(), MAX_EXCERPT_CHARS);
+        assert!(item.original_chars.is_some_and(|n| n > MAX_EXCERPT_CHARS));
+    }
+    let single_item = fetched
+        .iter()
+        .find(|i| i.source_id == saved_single.id)
+        .unwrap();
+    assert_eq!(single_item.original_chars, Some(MAX_EXCERPT_CHARS + 5));
+    assert!(single_item.excerpt.ends_with("🌱中—é"));
+    assert!(!single_item.excerpt.contains("tail"));
+
+    // Check Auto suggest_prior_context enforces the exact same UTF-8-safe bound.
+    let suggested = store.suggest_prior_context(&[], None, 3).unwrap();
+    assert_eq!(suggested.len(), 2);
+    for item in &suggested {
+        assert_eq!(item.excerpt.chars().count(), MAX_EXCERPT_CHARS);
+        assert!(item.original_chars.is_some_and(|n| n > MAX_EXCERPT_CHARS));
+    }
+}
+
+#[test]
+fn prior_context_handles_deleted_archived_unarchived_and_empty_kept_meetings_cleanly() {
+    use crate::context::NoteSource;
+    let folder = Folder::new("prior-context-lifecycle");
+    let store = folder.store();
+
+    // Empty notes (even with focus, live_list, and transcript) never qualify for prior context.
+    let mut empty = content(1_795_100_000_000, "Transcript only.");
+    empty.notes = "  \n\t ".into();
+    empty.meeting_notes = None;
+    empty.focus = vec!["Confirm orchard schedule".into()];
+    empty.live_list = Some(vec![ListItem {
+        section: crate::live_list::Section::Decision,
+        text: "Use cedar posts.".into(),
+        owner: None,
+        due: None,
+        state: crate::live_list::ItemState::Open,
+        at_ms: 1_000,
+        sources_at_ms: vec![1_000],
+    }]);
+    let empty_saved = store.keep("Empty with focus", empty).unwrap();
+    assert!(store
+        .open_meeting(&empty_saved.id)
+        .unwrap()
+        .context_item()
+        .is_none());
+
+    let mut m1 = content(1_795_200_000_000, "Line 1.");
+    m1.notes = "Orchard compost notes.".into();
+    m1.meeting_notes = None;
+    let saved_1 = store.keep("Orchard compost", m1).unwrap();
+
+    let mut m2 = content(1_795_300_000_000, "Line 2.");
+    m2.notes = "Greenhouse roof notes.".into();
+    m2.meeting_notes = None;
+    let saved_2 = store.keep("Greenhouse roof", m2).unwrap();
+
+    // max_items == 0 returns empty cleanly.
+    assert!(store
+        .suggest_prior_context(&[], None, 0)
+        .unwrap()
+        .is_empty());
+
+    // Archiving excludes from Auto (suggest_prior_context), while unarchiving restores it.
+    store.set_archived(&saved_2.id, true).unwrap();
+    let auto_after_archive = store.suggest_prior_context(&[], None, 3).unwrap();
+    assert_eq!(
+        auto_after_archive
+            .iter()
+            .map(|i| i.source_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![saved_1.id.as_str()]
+    );
+    store.set_archived(&saved_2.id, false).unwrap();
+    let auto_after_unarchive = store.suggest_prior_context(&[], None, 3).unwrap();
+    assert_eq!(
+        auto_after_unarchive
+            .iter()
+            .map(|i| i.source_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![saved_2.id.as_str(), saved_1.id.as_str()]
+    );
+
+    // Deleting a kept meeting removes it from both Auto and Choose kept meetings (HistorySource).
+    store.delete(&saved_2.id).unwrap();
+    let auto_after_delete = store.suggest_prior_context(&[], None, 3).unwrap();
+    assert_eq!(
+        auto_after_delete
+            .iter()
+            .map(|i| i.source_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![saved_1.id.as_str()]
+    );
+    let mut source = HistorySource::read(&store).unwrap();
+    assert_eq!(source.skipped, 1, "only the empty meeting is skipped");
+    assert_eq!(
+        source
+            .summaries()
+            .iter()
+            .map(|s| s.source_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![saved_1.id.as_str()]
+    );
+    // Fetching a deleted ID returns empty cleanly without error.
+    assert!(source
+        .fetch(std::slice::from_ref(&saved_2.id))
+        .unwrap()
+        .is_empty());
+}

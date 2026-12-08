@@ -1849,10 +1849,15 @@ impl Runtime {
             return (true, self.sync_prior_notes());
         }
         let ids: Vec<String> = desired.iter().map(|item| item.source_id.clone()).collect();
-        for id in &ids {
-            self.auto_context_ids.insert(id.clone());
-        }
         let (_, cue_changed) = self.merge_imported_notes(context::Provider::History, &ids, desired);
+        for id in ids {
+            let trimmed = id.trim();
+            if self.context.items().iter().any(|item| {
+                item.provider == context::Provider::History && item.source_id == trimmed
+            }) {
+                self.auto_context_ids.insert(trimmed.to_string());
+            }
+        }
         (true, cue_changed)
     }
 }
@@ -2391,6 +2396,41 @@ impl Runtime {
         }
         granola_status_now(self)
     }
+    /// Applies a finished Granola listing only if `shared` is still the active
+    /// connection. A disconnect or account replacement while listing wins even
+    /// when the in-flight call returned `SourceError::Revoked`.
+    fn finish_granola_listing(
+        &mut self,
+        shared: &granola::Shared,
+        result: Result<(Vec<notes_file::NoteSummary>, usize), String>,
+    ) -> Result<PickedNotes, String> {
+        if !shared.is_current(self.granola.as_ref()) {
+            return Err("The Granola connection changed. Choose notes again.".into());
+        }
+        let (notes, skipped) = result?;
+        self.pending_file_pick = None;
+        self.pending_import = Some(context_import::PendingImport::new(Box::new(shared.clone())));
+        Ok(PickedNotes {
+            files: vec![],
+            file_name: "Granola · the last 30 days".into(),
+            notes,
+            skipped,
+            asks_for_dates: false,
+        })
+    }
+
+    /// Applies finished Granola Focus suggestions only if `shared` is still
+    /// the active connection.
+    fn finish_granola_focus_suggestions(
+        &self,
+        shared: &granola::Shared,
+        result: Result<Vec<String>, String>,
+    ) -> Result<Vec<String>, String> {
+        if !shared.is_current(self.granola.as_ref()) {
+            return Err("The Granola connection changed. Ask for suggestions again.".into());
+        }
+        result
+    }
 }
 
 #[tauri::command]
@@ -2423,25 +2463,13 @@ async fn list_granola_notes(state: tauri::State<'_, AppState>) -> Result<PickedN
         .clone()
         .ok_or("Connect Granola first.")?;
     let listing = shared.clone();
-    let (notes, skipped) = tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         listing.list_recent().map_err(|error| granola_error(&error))
     })
     .await
-    .map_err(|_| "Granola's notes could not be listed.".to_string())??;
+    .map_err(|_| "Granola's notes could not be listed.".to_string())?;
     let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
-    // A disconnect or account replacement while listing wins.
-    if !shared.is_current(runtime.granola.as_ref()) {
-        return Err("The Granola connection changed. Choose notes again.".into());
-    }
-    runtime.pending_file_pick = None;
-    runtime.pending_import = Some(context_import::PendingImport::new(Box::new(shared)));
-    Ok(PickedNotes {
-        files: vec![],
-        file_name: "Granola · the last 30 days".into(),
-        notes,
-        skipped,
-        asks_for_dates: false,
-    })
+    runtime.finish_granola_listing(&shared, result)
 }
 
 /// Asks Granola's assistant one fixed question about the person's recent
@@ -2473,10 +2501,7 @@ async fn suggest_granola_focus(state: tauri::State<'_, AppState>) -> Result<Vec<
     .await
     .map_err(|_| "Granola's suggestions could not be fetched.".to_string())?;
     let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
-    if !shared.is_current(runtime.granola.as_ref()) {
-        return Err("The Granola connection changed. Ask for suggestions again.".into());
-    }
-    result
+    runtime.finish_granola_focus_suggestions(&shared, result)
 }
 
 /// Checks once, on request, whether the imported Granola notes are still the
@@ -3865,6 +3890,130 @@ mod auto_prior_context_tests {
         assert_eq!(runtime.context.items().len(), 1);
         assert_eq!(runtime.context.items()[0].source_id, "manual-file");
         assert!(runtime.auto_context_ids.is_empty());
+    }
+
+    #[test]
+    fn auto_prior_context_respects_max_items_keeps_manual_history_and_is_idempotent() {
+        let mut runtime = Runtime::default();
+        // Manually import one kept meeting (Choose kept meetings) and 17 file notes = 18 manual items.
+        runtime.merge_imported_notes(
+            context::Provider::History,
+            &["manual-kept".into()],
+            vec![history_item("manual-kept", "Manual orchard review")],
+        );
+        let file_ids: Vec<String> = (0..17).map(|i| format!("f{i}")).collect();
+        let file_notes: Vec<context::ContextItem> = file_ids
+            .iter()
+            .map(|id| file_item(id, &format!("Reference {id}")))
+            .collect();
+        runtime.merge_imported_notes(context::Provider::File, &file_ids, file_notes);
+        assert_eq!(runtime.context.items().len(), 18);
+
+        // Candidates include the already-manual kept meeting plus 3 new ones;
+        // capacity is MAX_ITEMS - 18 = 2, and manual-kept is never duplicated or marked auto.
+        let candidates = vec![
+            history_item("manual-kept", "Manual orchard review"),
+            history_item("a1", "Seed catalogue"),
+            history_item("a2", "Compost schedule"),
+            history_item("a3", "Gate hinges"),
+        ];
+        let (changed, _) = runtime.apply_auto_prior_context(Some(candidates.clone()));
+        assert!(changed);
+        assert_eq!(runtime.context.items().len(), context::MAX_ITEMS);
+        assert!(!runtime.auto_context_ids.contains("manual-kept"));
+        assert!(runtime.auto_context_ids.contains("a1"));
+        assert!(runtime.auto_context_ids.contains("a2"));
+        assert!(!runtime.auto_context_ids.contains("a3"));
+
+        // Re-applying identical candidates is a no-op.
+        assert_eq!(
+            runtime.apply_auto_prior_context(Some(candidates)),
+            (false, false)
+        );
+
+        // Turning auto off removes only auto-selected items and preserves manual-kept.
+        let (changed, _) = runtime.apply_auto_prior_context(None);
+        assert!(changed);
+        assert_eq!(runtime.context.items().len(), 18);
+        assert!(runtime
+            .context
+            .items()
+            .iter()
+            .any(|item| item.provider == context::Provider::History
+                && item.source_id == "manual-kept"));
+        assert!(runtime.auto_context_ids.is_empty());
+
+        // When all MAX_ITEMS slots are held by manual imports, auto adds nothing and evicts nothing.
+        let extra_ids = vec!["f17".to_string(), "f18".to_string()];
+        let extra_notes = vec![file_item("f17", "Extra 17"), file_item("f18", "Extra 18")];
+        runtime.merge_imported_notes(context::Provider::File, &extra_ids, extra_notes);
+        assert_eq!(runtime.context.items().len(), context::MAX_ITEMS);
+        assert_eq!(
+            runtime.apply_auto_prior_context(Some(vec![history_item("a1", "Seed catalogue")])),
+            (false, false)
+        );
+        assert!(runtime.auto_context_ids.is_empty());
+    }
+
+    #[test]
+    fn replacing_auto_prior_context_withdraws_a_displayed_reminder_and_skips_invalid_ids() {
+        let mut runtime = Runtime {
+            engine: Engine::live(),
+            ..Runtime::default()
+        };
+        runtime.engine.start().unwrap();
+        runtime.engine.advance(10_000);
+
+        let (changed, _) = runtime.apply_auto_prior_context(Some(vec![history_item(
+            "m-compost",
+            "Compost rota handover",
+        )]));
+        assert!(changed);
+
+        // Trigger a context reminder quoting the auto-selected meeting.
+        let session = runtime.engine.session();
+        runtime
+            .engine
+            .ingest(
+                session,
+                engine::Segment {
+                    end_ms: None,
+                    id: "s1".into(),
+                    at_ms: 9_000,
+                    speaker: "Speaker 1".into(),
+                    speaker_id: None,
+                    text: "Let's get the compost rota handover sorted today.".into(),
+                },
+            )
+            .unwrap();
+        let shown = runtime
+            .engine
+            .state
+            .cue
+            .as_ref()
+            .and_then(|cue| cue.note.as_ref())
+            .expect("auto-selected kept meeting should raise a context reminder");
+        assert_eq!(shown.provider, context::Provider::History.id());
+        assert_eq!(shown.title, "Compost rota handover");
+
+        // Replacing auto-selected context with a different meeting withdraws the displayed cue.
+        let mut invalid = history_item("m-invalid", "Bad date meeting");
+        invalid.source_date = "not-a-date".into();
+        let (changed, cue_changed) = runtime.apply_auto_prior_context(Some(vec![
+            history_item("m-orchard", "Orchard gate latch"),
+            invalid,
+        ]));
+        assert!(changed);
+        assert!(
+            cue_changed,
+            "withdrawing the displayed reminder must report cue_changed"
+        );
+        assert!(runtime.engine.state.cue.is_none());
+        assert!(runtime.auto_context_ids.contains("m-orchard"));
+        assert!(
+            !runtime.auto_context_ids.contains("m-invalid"),
+            "rejected candidates must not leave phantom auto_context_ids"
+        );
     }
 }
 
