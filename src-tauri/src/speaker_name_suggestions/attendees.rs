@@ -98,7 +98,10 @@ pub fn clean_name(raw: &str) -> Option<String> {
 /// The lower-cased domain of an email address, or none. The local part is
 /// dropped here and never returned.
 pub fn email_domain(email: &str) -> Option<String> {
-    let (_, domain) = email.rsplit_once('@')?;
+    let (local, domain) = email.rsplit_once('@')?;
+    if local.trim().is_empty() {
+        return None;
+    }
     let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
     let valid = !domain.is_empty()
         && domain.len() <= MAX_DOMAIN_BYTES
@@ -113,7 +116,10 @@ pub fn email_domain(email: &str) -> Option<String> {
 }
 
 pub fn is_personal(domain: &str) -> bool {
-    PERSONAL_DOMAINS.contains(&domain)
+    let domain = domain.trim().trim_end_matches('.');
+    PERSONAL_DOMAINS
+        .iter()
+        .any(|personal| personal.eq_ignore_ascii_case(domain))
 }
 
 fn words(name: &str) -> Vec<String> {
@@ -126,14 +132,19 @@ impl Roster {
     /// (none, or a public mail domain) no side is known for anyone.
     pub fn classify(own_domain: Option<&str>, attendees: Vec<Attendee>) -> Self {
         let own = own_domain
-            .map(str::to_ascii_lowercase)
-            .filter(|d| !is_personal(d));
+            .map(|d| d.trim().trim_end_matches('.').to_ascii_lowercase())
+            .filter(|d| !d.is_empty() && !is_personal(d));
         let people = attendees
             .into_iter()
             .filter(|a| !a.is_self)
             .take(MAX_ATTENDEES)
             .map(|a| {
-                let side = match (&own, &a.domain) {
+                let domain = a
+                    .domain
+                    .as_deref()
+                    .map(|d| d.trim().trim_end_matches('.').to_ascii_lowercase())
+                    .filter(|d| !d.is_empty());
+                let side = match (&own, &domain) {
                     (Some(own), Some(domain)) if !is_personal(domain) => Some(if domain == own {
                         Side::Ours
                     } else {
@@ -322,5 +333,120 @@ mod tests {
             .collect();
         let roster = Roster::classify(Some("example.com"), many);
         assert_eq!(roster.counts(), (0, MAX_ATTENDEES, 0));
+    }
+
+    #[test]
+    fn mixed_case_subdomains_and_empty_domains_behave_conservatively() {
+        assert!(email_domain("@northwind.example").is_none());
+        assert!(email_domain("   @northwind.example").is_none());
+
+        // Mixed-case own domain and attendee emails normalize cleanly.
+        let roster = Roster::classify(
+            Some("  NORTHWIND.EXAMPLE. "),
+            vec![
+                me("self@Northwind.Example"),
+                at(Some("Ada Park"), "Ada.Park@Northwind.Example"),
+                // Raw unnormalized Attendee.domain also normalizes in classify.
+                Attendee {
+                    name: clean_name("Samira Chen"),
+                    domain: Some("Northwind.Example.".into()),
+                    is_self: false,
+                },
+                // Subdomain is not merged into the apex domain without a PSL.
+                at(Some("Ben Ortiz"), "ben@eu.northwind.example"),
+                at(Some("Cleo Ruiz"), "cleo@sub.contoso.example"),
+            ],
+        );
+        assert_eq!(roster.counts(), (2, 2, 0));
+        assert_eq!(roster.side_of("Ada"), Some(Side::Ours));
+        assert_eq!(roster.side_of("Samira Chen"), Some(Side::Ours));
+        assert_eq!(roster.side_of("Ben"), Some(Side::Theirs));
+        assert_eq!(roster.side_of("Cleo"), Some(Side::Theirs));
+
+        // Two attendees on the same subdomain as the account itself are colleagues.
+        let sub_roster = Roster::classify(
+            Some("EU.Northwind.Example"),
+            vec![
+                at(Some("Ada Park"), "ada@eu.northwind.example"),
+                at(Some("Samira Chen"), "samira@northwind.example"),
+            ],
+        );
+        assert_eq!(sub_roster.side_of("Ada"), Some(Side::Ours));
+        assert_eq!(sub_roster.side_of("Samira"), Some(Side::Theirs));
+
+        // Blank or missing own domain never classifies attendees as external.
+        for own in [None, Some(""), Some("   "), Some("...")] {
+            let unknown = Roster::classify(
+                own,
+                vec![
+                    at(Some("Ada Park"), "ada@northwind.example"),
+                    at(Some("Samira Chen"), "samira@contoso.example"),
+                ],
+            );
+            assert_eq!(unknown.counts(), (0, 0, 2), "{own:?}");
+            assert_eq!(unknown.side_of("Ada"), None);
+            assert_eq!(unknown.side_of("Samira"), None);
+        }
+    }
+
+    #[test]
+    fn consumer_email_domains_never_classify_unrelated_users_as_coworkers() {
+        for consumer in [
+            "gmail.com",
+            "Gmail.COM",
+            "gmail.com.",
+            "outlook.com",
+            "OUTLOOK.COM",
+            "icloud.com",
+            "iCloud.com",
+        ] {
+            assert!(is_personal(consumer), "{consumer}");
+            // Account on a consumer domain: another user on the same consumer
+            // domain must never be classified as Ours, nor a corporate guest as Theirs.
+            let roster = Roster::classify(
+                Some(consumer),
+                vec![
+                    me(&format!("self@{consumer}")),
+                    at(Some("Ada Park"), &format!("ada.park@{consumer}")),
+                    at(Some("Samira Chen"), "samira@northwind.example"),
+                ],
+            );
+            assert_eq!(roster.counts(), (0, 0, 2), "{consumer}");
+            assert_eq!(roster.side_of("Ada"), None, "{consumer}");
+            assert_eq!(roster.side_of("Samira"), None, "{consumer}");
+        }
+
+        // Corporate account with consumer-domain attendees (including unnormalized case).
+        let corp = Roster::classify(
+            Some("northwind.example"),
+            vec![
+                at(Some("Ada Park"), "ada@northwind.example"),
+                at(Some("Samira Chen"), "samira@Gmail.COM"),
+                at(Some("Ben Ortiz"), "ben@OUTLOOK.COM"),
+                Attendee {
+                    name: clean_name("Cleo Ruiz"),
+                    domain: Some("iCloud.COM".into()),
+                    is_self: false,
+                },
+            ],
+        );
+        assert_eq!(corp.counts(), (1, 0, 3));
+        assert_eq!(corp.side_of("Ada"), Some(Side::Ours));
+        assert_eq!(corp.side_of("Samira"), None);
+        assert_eq!(corp.side_of("Ben"), None);
+        assert_eq!(corp.side_of("Cleo"), None);
+    }
+
+    #[test]
+    fn duplicate_full_names_stay_ambiguous() {
+        let roster = Roster::classify(
+            Some("northwind.example"),
+            vec![
+                at(Some("Ada Park"), "ada1@northwind.example"),
+                at(Some("Ada Park"), "ada2@contoso.example"),
+            ],
+        );
+        assert_eq!(roster.side_of("Ada Park"), None);
+        assert_eq!(roster.side_of("Ada"), None);
     }
 }

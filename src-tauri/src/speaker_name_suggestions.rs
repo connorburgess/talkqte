@@ -135,6 +135,7 @@ impl Suggestions {
             if let Some(proposal) = existing {
                 if proposal.name.to_lowercase() != name.to_lowercase() && !proposal.conflicted {
                     proposal.conflicted = true;
+                    proposal.side = None;
                     proposal.sources.push(Source {
                         id: line.id.clone(),
                         at_ms: line.at_ms,
@@ -200,6 +201,7 @@ impl Suggestions {
                     if proposal.name.to_lowercase() != name.to_lowercase() {
                         if !proposal.conflicted {
                             proposal.conflicted = true;
+                            proposal.side = None;
                             // At most two sources: one for each name.
                             proposal.sources.truncate(1);
                             proposal.sources.push(first);
@@ -254,13 +256,16 @@ impl Suggestions {
         let mut changed = self.attendees != roster;
         self.attendees = roster;
         for slot in self.speakers.values_mut() {
-            let Some(proposal) = slot.as_mut().filter(|p| !p.conflicted) else {
+            let Some(proposal) = slot.as_mut() else {
                 continue;
             };
-            let side = self
-                .attendees
-                .as_ref()
-                .and_then(|r| r.side_of(&proposal.name));
+            let side = if proposal.conflicted {
+                None
+            } else {
+                self.attendees
+                    .as_ref()
+                    .and_then(|r| r.side_of(&proposal.name))
+            };
             if proposal.side != side {
                 proposal.side = side;
                 changed = true;
@@ -506,5 +511,33 @@ mod tests {
         // Stop clears the attendees with every offer.
         s.retire_all();
         assert!(!s.has_attendees() && s.list().is_empty());
+    }
+
+    #[test]
+    fn conflicted_offer_clears_side_and_stays_without_side_across_attendee_updates() {
+        let mut s = Suggestions::default();
+        s.set_attendees(Some(roster()));
+        s.observe(&line("a", 0, "Ben"));
+        assert_eq!(s.list()[0].side, Some(attendees::Side::Ours));
+
+        // A conflicting introduction clears the side immediately.
+        s.observe(&line("b", 0, "Cleo"));
+        assert!(s.list()[0].conflicted);
+        assert!(s.list()[0].side.is_none());
+
+        // Re-installing or turning off attendees never restores a side on a conflicted offer.
+        s.set_attendees(None);
+        assert!(s.list()[0].side.is_none());
+        s.set_attendees(Some(roster()));
+        assert!(s.list()[0].side.is_none());
+
+        // Same for a call-app conflict.
+        let mut t = Suggestions::default();
+        t.set_attendees(Some(roster()));
+        t.observe(&line("c", 1, "Ben"));
+        assert_eq!(t.list()[0].side, Some(attendees::Side::Ours));
+        t.apply_call_app(vec![finding(1, "Cleo", &[])], source);
+        assert!(t.list()[0].conflicted);
+        assert!(t.list()[0].side.is_none());
     }
 }
