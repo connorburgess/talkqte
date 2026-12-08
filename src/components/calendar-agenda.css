@@ -320,6 +320,11 @@
   font-weight: 600;
 }
 
+.calendar-allday-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 /* Chronological timed event list */
 
 .calendar-event-list {
