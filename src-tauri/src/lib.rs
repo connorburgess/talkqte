@@ -5814,4 +5814,112 @@ mod prepared_meeting_lifecycle_tests {
             vec!["Agree the launch plan for the newsletter"]
         );
     }
+
+    #[test]
+    fn prepared_attendees_stay_in_memory_never_write_to_prepared_meetings_json_and_clear_on_unselect(
+    ) {
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "talkqte-prepared-attendee-privacy-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("prepared-meetings.json");
+
+        let store = prepared_meetings::Store::open(Some(file.clone()));
+        let mut runtime = Runtime::default();
+        let now = 1_796_000_000;
+        let occ = r#"direct:["google","acct-fictional","primary","evt-privacy"]"#;
+        let key = prepared_meetings::key(occ, now);
+
+        runtime
+            .apply_selected_prepared(
+                key.clone(),
+                now + 3_600,
+                "Fictional Design Review".into(),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+        runtime
+            .engine
+            .update_notes("Fictional prep note.".into())
+            .unwrap();
+        runtime
+            .engine
+            .set_focus(vec!["Confirm rollout sequence".into()])
+            .unwrap();
+        runtime
+            .engine
+            .set_session_mode(SessionMode::Interview)
+            .unwrap();
+
+        // Populate in-memory attendee roster for this prepared meeting.
+        let roster = Roster::classify(
+            Some("northwind.example"),
+            vec![
+                Attendee {
+                    name: clean_name("Ada Park"),
+                    domain: email_domain("ada.park@northwind.example"),
+                    is_self: false,
+                },
+                Attendee {
+                    name: clean_name("Cleo Ruiz"),
+                    domain: email_domain("cleo.ruiz@contoso.example"),
+                    is_self: false,
+                },
+            ],
+        );
+        runtime.prepared_attendees = Some((key.clone(), roster));
+
+        // Persist prepared entry snapshot to prepared-meetings.json.
+        let (snap_key, snap_entry) = runtime.prepared_entry_snapshot().unwrap();
+        store.put(&snap_key, snap_entry, now).unwrap();
+
+        let disk_text = std::fs::read_to_string(&file).unwrap();
+        assert!(disk_text.contains("Fictional prep note."));
+        assert!(disk_text.contains("Confirm rollout sequence"));
+        assert!(disk_text.contains("\"sessionMode\":\"interview\""));
+        for forbidden in [
+            "Ada Park",
+            "Cleo Ruiz",
+            "northwind.example",
+            "contoso.example",
+            "ada.park",
+            "cleo.ruiz",
+            "Fictional Design Review",
+            "acct-fictional",
+            "evt-privacy",
+        ] {
+            assert!(
+                !disk_text.contains(forbidden),
+                "prepared-meetings.json must never persist `{forbidden}`"
+            );
+        }
+
+        // Unselecting clears in-memory attendees immediately.
+        let (_, changed) = runtime.apply_unselect_prepared().unwrap();
+        assert!(changed);
+        assert!(runtime.prepared_attendees.is_none());
+
+        // When allow_interview is false (e.g. lab mode), saved Interview degrades to Meeting.
+        let saved = store.get(&key, now).unwrap().unwrap();
+        let copy = runtime
+            .apply_selected_prepared(
+                key,
+                now + 3_600,
+                "Fictional Design Review".into(),
+                saved,
+                false,
+            )
+            .unwrap();
+        assert_eq!(copy.session_mode, SessionMode::Meeting);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

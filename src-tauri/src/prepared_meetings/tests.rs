@@ -341,3 +341,198 @@ fn session_kept_clears_prepared_session_mode_so_it_does_not_linger() {
         Some(entry("Fictional note.", &["Budget"]))
     );
 }
+
+#[test]
+fn notes_focus_and_session_mode_round_trip_per_event_and_occurrence() {
+    use crate::cue_evaluator::SessionMode;
+
+    let folder = Folder::new();
+    let store = Store::open(Some(folder.file()));
+
+    let occ_1 = key(
+        "direct:[\"google\",\"acct-fictional\",\"primary\",\"evt-series\"]",
+        NOW,
+    );
+    let occ_2 = key(
+        "direct:[\"google\",\"acct-fictional\",\"primary\",\"evt-series\"]",
+        NOW + 86_400,
+    );
+    let interview_key = key(
+        "direct:[\"google\",\"acct-fictional\",\"primary\",\"evt-candidate\"]",
+        NOW + 7_200,
+    );
+
+    let mut e1 = entry("Fictional standup notes.", &["Launch checklist"]);
+    e1.session_mode = Some(SessionMode::Meeting);
+    let mut e2 = entry("Fictional next-day notes.", &["Q3 staffing", "Risk review"]);
+    e2.session_mode = Some(SessionMode::Interview);
+    let mut e3 = entry("Fictional candidate screen.", &["System design"]);
+    e3.session_mode = Some(SessionMode::Interview);
+
+    store.put(&occ_1, e1, NOW).unwrap();
+    store.put(&occ_2, e2.clone(), NOW).unwrap();
+    store.put(&interview_key, e3.clone(), NOW).unwrap();
+
+    let reopened = Store::open(Some(folder.file()));
+    let got_1 = reopened.get(&occ_1, NOW).unwrap().unwrap();
+    assert_eq!(got_1.notes, "Fictional standup notes.");
+    assert_eq!(got_1.focus, vec!["Launch checklist"]);
+    assert_eq!(got_1.session_mode, None);
+    assert_eq!(got_1.effective_session_mode(), SessionMode::Meeting);
+
+    assert_eq!(reopened.get(&occ_2, NOW).unwrap(), Some(e2));
+    assert_eq!(reopened.get(&interview_key, NOW).unwrap(), Some(e3));
+    assert_eq!(
+        reopened
+            .markers(&[occ_1, occ_2, interview_key], NOW)
+            .unwrap(),
+        vec![
+            Marker {
+                notes: true,
+                focus: true,
+                session_mode: false,
+            },
+            Marker {
+                notes: true,
+                focus: true,
+                session_mode: true,
+            },
+            Marker {
+                notes: true,
+                focus: true,
+                session_mode: true,
+            },
+        ]
+    );
+}
+
+#[test]
+fn expiry_prunes_only_stale_entries_on_disk_and_ignores_already_expired_writes() {
+    use crate::cue_evaluator::SessionMode;
+
+    let folder = Folder::new();
+    let store = Store::open(Some(folder.file()));
+
+    let mut stale = entry("Fictional stale note.", &["Old topic"]);
+    stale.end_epoch_s = NOW + 100;
+    stale.session_mode = Some(SessionMode::Interview);
+
+    let mut active = entry("Fictional active note.", &["Current topic"]);
+    active.end_epoch_s = NOW + 10_000;
+    active.session_mode = Some(SessionMode::Interview);
+
+    store.put("stale", stale, NOW).unwrap();
+    store.put("active", active.clone(), NOW).unwrap();
+
+    // Advance past stale's 30-day expiry while active is still within window.
+    let after_stale = NOW + 100 + KEEP_AFTER_END_S;
+    assert_eq!(store.get("stale", after_stale).unwrap(), None);
+    assert_eq!(
+        store.get("active", after_stale).unwrap(),
+        Some(active.clone())
+    );
+
+    // Pruning must have persisted to disk without wiping the active entry.
+    let reopened = Store::open(Some(folder.file()));
+    assert_eq!(reopened.get("stale", after_stale).unwrap(), None);
+    assert_eq!(reopened.get("active", after_stale).unwrap(), Some(active));
+    let raw = fs::read_to_string(folder.file()).unwrap();
+    assert!(!raw.contains("Fictional stale note."));
+    assert!(raw.contains("Fictional active note."));
+
+    // Writing an already-expired entry does not persist it to disk.
+    let mut already_expired = entry("Fictional expired write.", &["Past"]);
+    already_expired.end_epoch_s = after_stale - KEEP_AFTER_END_S;
+    reopened
+        .put("expired-write", already_expired, after_stale)
+        .unwrap();
+    assert_eq!(reopened.get("expired-write", after_stale).unwrap(), None);
+    let raw = fs::read_to_string(folder.file()).unwrap();
+    assert!(!raw.contains("Fictional expired write."));
+}
+
+#[test]
+fn corrupted_truncated_and_oversized_files_degrade_safely_and_recover_on_next_save() {
+    let cases: &[(&str, &[u8])] = &[
+        ("empty", b""),
+        (
+            "truncated-json",
+            br#"{"version":1,"entries":{"k":{"notes":"Fic"#,
+        ),
+        ("wrong-root-array", b"[]"),
+        ("wrong-root-null", b"null"),
+        (
+            "wrong-field-types",
+            br#"{"version":1,"entries":{"k":{"notes":42,"focus":"bad","endEpochS":"nope"}}}"#,
+        ),
+        ("future-version", br#"{"version":99,"entries":{}}"#),
+    ];
+
+    for (label, bytes) in cases {
+        let folder = Folder::new();
+        fs::create_dir_all(&folder.0).unwrap();
+        fs::write(folder.file(), bytes).unwrap();
+        let store = Store::open(Some(folder.file()));
+        assert_eq!(store.get("k", NOW).unwrap(), None, "{label}");
+        assert_eq!(
+            store.markers(&["k".into()], NOW).unwrap(),
+            vec![Marker::default()],
+            "{label}"
+        );
+
+        // Next save atomically replaces the damaged file and persists cleanly.
+        let fresh = entry("Fictional recovered note.", &["Recovered"]);
+        store.put("k", fresh.clone(), NOW).unwrap();
+        let reopened = Store::open(Some(folder.file()));
+        assert_eq!(reopened.get("k", NOW).unwrap(), Some(fresh), "{label}");
+    }
+
+    // Oversized file (> MAX_FILE_BYTES) also reads as empty without panicking.
+    let folder = Folder::new();
+    fs::create_dir_all(&folder.0).unwrap();
+    let file = fs::File::create(folder.file()).unwrap();
+    file.set_len(MAX_FILE_BYTES + 1).unwrap();
+    drop(file);
+    let store = Store::open(Some(folder.file()));
+    assert_eq!(store.get("k", NOW).unwrap(), None);
+    let fresh = entry("Fictional after oversized.", &[]);
+    store.put("k", fresh.clone(), NOW).unwrap();
+    assert_eq!(
+        Store::open(Some(folder.file())).get("k", NOW).unwrap(),
+        Some(fresh)
+    );
+}
+
+#[test]
+fn session_kept_removes_fully_consumed_entry_from_disk_without_touching_siblings() {
+    use crate::cue_evaluator::SessionMode;
+
+    let folder = Folder::new();
+    let store = Store::open(Some(folder.file()));
+
+    let mut consumed = entry("Fictional full agenda.", &["Budget", "Rota"]);
+    consumed.session_mode = Some(SessionMode::Interview);
+    let mut sibling = entry("Fictional sibling agenda.", &["Timeline"]);
+    sibling.session_mode = Some(SessionMode::Interview);
+
+    store.put("consumed", consumed, NOW).unwrap();
+    store.put("sibling", sibling.clone(), NOW).unwrap();
+    store.started(21, "consumed".into());
+
+    store
+        .session_kept(
+            21,
+            "Fictional full agenda.\nFollow-up notes.",
+            &["Budget".into(), "Rota".into(), "Extra".into()],
+            NOW,
+        )
+        .unwrap();
+
+    // Fresh reopen from disk confirms consumed entry is gone and sibling survives.
+    let reopened = Store::open(Some(folder.file()));
+    assert_eq!(reopened.get("consumed", NOW).unwrap(), None);
+    assert_eq!(reopened.get("sibling", NOW).unwrap(), Some(sibling));
+    let raw = fs::read_to_string(folder.file()).unwrap();
+    assert!(!raw.contains("Fictional full agenda."));
+    assert!(raw.contains("Fictional sibling agenda."));
+}
