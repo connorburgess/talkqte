@@ -605,7 +605,7 @@ svg {
   margin: 0;
   padding: 0;
   gap: 8px 12px;
-  align-items: center;
+  align-items: flex-start;
 }
 .live-header-primary .session-strip.is-unified .session-state {
   gap: 8px;
@@ -738,12 +738,18 @@ svg {
 }
 @media (max-width: 520px) {
   .live-header-shell {
-    padding: 8px 10px;
-    gap: 6px;
+    padding: 10px 12px;
+    gap: 8px;
     margin-top: var(--space-12);
   }
   .live-header-primary {
-    gap: 6px 10px;
+    gap: 8px 10px;
+  }
+  .live-header-primary .session-strip.is-unified .session-actions {
+    width: 100%;
+  }
+  .live-header-primary .session-strip.is-unified .session-actions button {
+    min-height: 44px;
   }
   .microphone-more.is-unified-details > summary,
   .live-header-primary .microphone-input summary {
@@ -2354,6 +2360,7 @@ svg {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 4px;
   overflow: hidden;
 }
 /* One quiet line above the card: what is being captured, then the few
@@ -2535,7 +2542,9 @@ svg {
   border-color: var(--companion-live);
   color: var(--companion-live);
 }
-.companion-control.is-active {
+.companion-control.is-active,
+.companion-control.is-active:hover:not(:disabled),
+.companion-control.is-active:focus-visible {
   color: var(--companion-live);
   background: var(--companion-hover);
 }
@@ -2546,8 +2555,8 @@ svg {
 }
 .companion-list-state {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2557,6 +2566,7 @@ svg {
   border-radius: 7px;
   background: #181f28;
   color: var(--companion-muted);
+  pointer-events: none;
 }
 .floating-surface button:focus-visible {
   outline: 3px solid var(--companion-focus);
