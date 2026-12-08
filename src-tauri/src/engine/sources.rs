@@ -1218,4 +1218,88 @@ mod tests {
             Some("the selected application")
         );
     }
+
+    #[test]
+    fn short_backchannels_outside_window_or_against_long_lines_are_preserved() {
+        let mut guard = EchoGuard::default();
+        for (at, word) in [(10_000, "Yeah."), (20_000, "Right."), (30_000, "Okay.")] {
+            guard.heard_application(at, word);
+            let lower = word.trim_end_matches('.').to_lowercase();
+            // Exact SHORT_ECHO_WINDOW_MS (+/- 1,500 ms) is flagged as echo.
+            assert!(guard.is_echo(at - SHORT_ECHO_WINDOW_MS, &lower), "{word}");
+            assert!(guard.is_echo(at + SHORT_ECHO_WINDOW_MS, &lower), "{word}");
+            // 1 ms outside SHORT_ECHO_WINDOW_MS preserves genuine short user turns.
+            assert!(
+                !guard.is_echo(at - SHORT_ECHO_WINDOW_MS - 1, &lower),
+                "{word} before window"
+            );
+            assert!(
+                !guard.is_echo(at + SHORT_ECHO_WINDOW_MS + 1, &lower),
+                "{word} after window"
+            );
+        }
+
+        // Distinct short backchannels at the exact same timestamp are preserved.
+        assert!(!guard.is_echo(10_000, "Right."));
+        assert!(!guard.is_echo(10_000, "Okay."));
+        assert!(!guard.is_echo(20_000, "Yeah."));
+
+        // Short backchannels against a longer remote turn are never wiped, even
+        // at diff == 0 and even while speaker-bleed mode is armed.
+        armed(&mut guard);
+        guard.heard_application(
+            40_000,
+            "Yeah, we should move the fictional harbour review to Thursday, right?",
+        );
+        for backchannel in ["yeah", "Yeah.", "right", "Right.", "okay", "Okay."] {
+            assert!(!guard.is_echo(40_000, backchannel), "{backchannel}");
+        }
+    }
+
+    #[test]
+    fn timing_boundaries_empty_text_and_pair_echo_symmetry() {
+        let mut guard = EchoGuard::default();
+        // 6-word line (< POOL_EXACT_MIN_WORDS): uses ECHO_WINDOW_MS (+/- 4,000 ms) symmetrically.
+        let line = "Please send the fictional harbour schedule.";
+        guard.heard_application(50_000, line);
+
+        // Exact ECHO_WINDOW_MS (+/- 4,000 ms) matches; +/- 4,001 ms does not.
+        assert!(guard.is_echo(50_000 - ECHO_WINDOW_MS, line));
+        assert!(guard.is_echo(50_000 + ECHO_WINDOW_MS, line));
+        assert!(!guard.is_echo(50_000 - ECHO_WINDOW_MS - 1, line));
+        assert!(!guard.is_echo(50_000 + ECHO_WINDOW_MS + 1, line));
+
+        // Pair-echo helper is symmetric in stream order and rejects empty/punctuation input.
+        assert!(EchoGuard::is_pair_echo(
+            50_000,
+            line,
+            50_000 + ECHO_WINDOW_MS,
+            line
+        ));
+        assert!(EchoGuard::is_pair_echo(
+            50_000 + ECHO_WINDOW_MS,
+            line,
+            50_000,
+            line
+        ));
+        assert!(!EchoGuard::is_pair_echo(
+            50_000,
+            line,
+            50_000 + ECHO_WINDOW_MS + 1,
+            line
+        ));
+        for blank in ["", "   ", "...", "?!?"] {
+            assert!(!guard.is_echo(50_000, blank));
+            assert!(!EchoGuard::is_pair_echo(50_000, blank, 50_000, line));
+            assert!(!EchoGuard::is_pair_echo(50_000, line, 50_000, blank));
+        }
+
+        // BLEED_ARM_WINDOW_MS exact boundary: 300,000 ms still armed, 300,001 ms lapses.
+        let mut bleed = EchoGuard::default();
+        for at in [10_000, 10_000, 10_000] {
+            bleed.marked(at);
+        }
+        assert!(bleed.bleeding(10_000 + BLEED_ARM_WINDOW_MS));
+        assert!(!bleed.bleeding(10_000 + BLEED_ARM_WINDOW_MS + 1));
+    }
 }
