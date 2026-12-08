@@ -2424,7 +2424,8 @@ impl Engine {
         {
             *touched = true;
         }
-        if self.state.cues_paused
+        if self.live_stopping
+            || self.state.cues_paused
             || self
                 .cues_after_ms
                 .is_some_and(|resumed_at| segment.at_ms <= resumed_at)
@@ -2522,12 +2523,13 @@ impl Engine {
         // Putting something off counts as a topic change only when it is
         // the subject of the unread question on screen; otherwise it is an
         // ordinary line and the question and repeat history stay.
-        let deferred = self
-            .state
-            .cue
-            .as_ref()
-            .is_some_and(|cue| deferred_subject(&segment.text, &cue.evidence));
-        if (topic_shift(&segment.text) || deferred)
+        let deferred = !spoken_before_cue
+            && self
+                .state
+                .cue
+                .as_ref()
+                .is_some_and(|cue| deferred_subject(&segment.text, &cue.evidence));
+        if (!spoken_before_cue && (topic_shift(&segment.text) || deferred))
             && !self
                 .state
                 .cue
@@ -3885,8 +3887,11 @@ fn suggest(text: &str) -> Vec<(&'static str, String)> {
     let mut found = Vec::new();
     if text.split(['.', '?', '!', ';']).any(|sentence| {
         let sentence_words: Vec<_> = sentence
-            .split_whitespace()
-            .map(|word| word.trim_matches(|character: char| !character.is_alphanumeric()))
+            .split(|character: char| {
+                !character.is_alphanumeric() && character != '\'' && character != '’'
+            })
+            .map(|word| word.trim_matches(['\'', '’']))
+            .filter(|word| !word.is_empty())
             .collect();
         sentence_words.windows(2).enumerate().any(|(index, pair)| {
             is_word(pair[0], "someone")
@@ -4991,8 +4996,15 @@ fn resolves_with(kind: &str, text: &str, tasks: &[&str]) -> bool {
                     _ => {}
                 }
             }
-            if words.is_empty()
-                || QUESTION_OPENERS.contains(&words[0].0.as_str())
+            // Where the sentence starts after short words such as "Oh" or
+            // "Just".
+            let opens = words
+                .iter()
+                .take_while(|(word, _)| VOLUNTEER_LEAD_INS.contains(&word.as_str()))
+                .count();
+            if words
+                .get(opens)
+                .is_none_or(|(word, _)| QUESTION_OPENERS.contains(&word.as_str()))
                 || words.iter().any(|(word, _)| {
                     NEGATIONS.contains(&word.as_str())
                         || word.ends_with("n't")
@@ -5007,12 +5019,6 @@ fn resolves_with(kind: &str, text: &str, tasks: &[&str]) -> bool {
                     .map(|(word, _)| word.as_str())
                     .unwrap_or("")
             };
-            // Where the sentence starts after short words such as "Oh" or
-            // "Just".
-            let opens = words
-                .iter()
-                .take_while(|(word, _)| VOLUNTEER_LEAD_INS.contains(&word.as_str()))
-                .count();
             // "Leave that with me", "Leave the compost with me": the speaker
             // takes it on without a task verb. It must open the sentence,
             // with one to four words between "leave" and "with me", so
@@ -9659,6 +9665,320 @@ mod tests {
         }));
         assert!(empty_items.contains("## Cues shown\n\nNone.\n"));
         assert!(!empty_items.contains("## Transcript"));
+    }
+
+    #[test]
+    fn u1_streamed_punctuationless_case_and_dash_variations_for_owner_timing_and_open_question() {
+        // Missing-owner and vague-deadline triggers work on punctuationless
+        // streamed lines, mixed case, and em-dash boundaries.
+        for (line, expected) in [
+            ("someone should draft the garden roster", "Owner"),
+            ("SOMEONE COULD review the map", "Owner"),
+            ("Someone—should take the first draft", "Owner"),
+            ("we need the roster soon", "Timing"),
+            ("WE NEED THE ROSTER SOON", "Timing"),
+            ("SO, DOES ANYONE HAVE TIME TO REVIEW THE DRAFT?", OPEN),
+        ] {
+            let mut e = live_session();
+            e.ingest(e.session(), live("u1", 9_000, line)).unwrap();
+            let cue = e.state.cue.as_ref().unwrap_or_else(|| panic!("{line}"));
+            assert_eq!(cue.kind, expected, "{line}");
+        }
+
+        // Dash-separated noticing remarks, punctuationless farewells, and
+        // punctuationless open questions without '?' stay quiet.
+        for quiet in [
+            "Someone can — always tell when the bread is fresh",
+            "Someone can - hear it from the courtyard",
+            "TALK SOON",
+            "see you all soon",
+            "catch up soon",
+            "does anyone have time to review the draft",
+        ] {
+            let mut e = live_session();
+            e.ingest(e.session(), live("q1", 9_000, quiet)).unwrap();
+            assert!(
+                e.state.cue.is_none(),
+                "expected silence for streamed line: {quiet}"
+            );
+        }
+
+        // Multi-speaker turns: one cue at a time, and a second speaker's
+        // volunteer answer resolves the active Owner cue.
+        let mut e = live_session();
+        let mut s1 = live("m1", 9_000, "someone should draft the welcome leaflet");
+        s1.speaker = "Speaker 1".into();
+        e.ingest(e.session(), s1).unwrap();
+        let owner_id = e.state.cue.as_ref().unwrap().id.clone();
+        assert_eq!(e.state.cue.as_ref().unwrap().kind, "Owner");
+
+        e.advance(2_000);
+        let mut s2 = live("m2", 11_000, "we need the printer quotes soon");
+        s2.speaker = "Speaker 2".into();
+        e.ingest(e.session(), s2).unwrap();
+        assert_eq!(
+            e.state.cue.as_ref().unwrap().id,
+            owner_id,
+            "a second speaker's vague deadline must not replace an active cue"
+        );
+
+        e.advance(2_000);
+        let mut s3 = live("m3", 13_000, "i'll draft it");
+        s3.speaker = "Speaker 2".into();
+        e.ingest(e.session(), s3).unwrap();
+        assert!(
+            e.state.cue.is_none(),
+            "second speaker volunteering should withdraw the Owner cue"
+        );
+    }
+
+    #[test]
+    fn u2_punctuationless_lead_in_questions_do_not_falsely_resolve_cues() {
+        for (prompt, question_without_mark, real_answer) in [
+            (
+                "We need the garden brochure soon.",
+                "So should we finish by Friday",
+                "Sure, by Friday",
+            ),
+            (
+                "We could use either the green cover or the blue cover.",
+                "Well can we go with the blue cover",
+                "Yeah, let's go with the blue cover",
+            ),
+            (
+                "Someone should draft the welcome leaflet.",
+                "Okay who will take the draft",
+                "Okay, I'll take the draft",
+            ),
+            (
+                "Does anyone have time to review the draft?",
+                "Yes should we finish tomorrow",
+                "Right, I'll handle it",
+            ),
+        ] {
+            let mut e = live_session();
+            e.ingest(e.session(), live("p1", 9_000, prompt)).unwrap();
+            let id = e.state.cue.as_ref().unwrap().id.clone();
+            e.advance(2_000);
+            e.ingest(e.session(), live("q1", 11_000, question_without_mark))
+                .unwrap();
+            assert_eq!(
+                e.state.cue.as_ref().map(|c| c.id.as_str()),
+                Some(id.as_str()),
+                "punctuationless question after lead-in falsely resolved cue: {question_without_mark}"
+            );
+            e.advance(2_000);
+            e.ingest(e.session(), live("a1", 13_000, real_answer))
+                .unwrap();
+            assert!(
+                e.state.cue.as_ref().is_none_or(|c| c.kind == SAID),
+                "statement after lead-in should resolve cue: {real_answer}"
+            );
+        }
+    }
+
+    #[test]
+    fn u2_out_of_order_earlier_topic_shift_or_deferral_cannot_withdraw_newer_cue() {
+        for phrase in [
+            "Moving on to the garden map.",
+            "Let's leave that for another meeting.",
+        ] {
+            for (spoken_at, withdraws) in [(8_000, false), (9_500, true)] {
+                let mut e = Engine::live();
+                e.start().unwrap();
+                e.advance(10_000);
+                e.ingest_from(
+                    e.session(),
+                    LineOrigin::Application,
+                    live("a1", 9_000, "Someone should send the checklist."),
+                )
+                .unwrap();
+                assert_eq!(e.state.cue.as_ref().unwrap().source_id, "a1");
+                e.ingest(e.session(), live("m1", spoken_at, phrase))
+                    .unwrap();
+                assert_eq!(
+                    e.state
+                        .cue
+                        .as_ref()
+                        .is_some_and(|cue| cue.source_id == "a1"),
+                    !withdraws,
+                    "{phrase} at {spoken_at}"
+                );
+                // An earlier-spoken topic shift must also leave repeat history intact.
+                if !withdraws {
+                    let id = e.state.cue.as_ref().unwrap().id.clone();
+                    e.respond(&id, Response::Dismiss).unwrap();
+                    e.advance(15_000);
+                    e.ingest_from(
+                        e.session(),
+                        LineOrigin::Application,
+                        live("a2", 25_000, "Someone should send the roster."),
+                    )
+                    .unwrap();
+                    assert!(
+                        e.state.cue.is_none(),
+                        "repeat suppression should still hold after ignored earlier {phrase}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn u2_u5_live_stop_drain_and_freshness_boundary_drop_stale_cues_without_flashing() {
+        // Draining lines after begin_live_stop enter the transcript but never
+        // flash a cue card or record into shown_cues.
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.advance(10_000);
+        e.begin_live_stop();
+        assert!(e.is_live_stopping());
+        e.ingest(
+            e.session(),
+            live("d1", 9_000, "Someone should draft the garden roster soon."),
+        )
+        .unwrap();
+        assert_eq!(e.state.transcript.len(), 1);
+        assert!(e.state.cue.is_none());
+        assert!(e.shown_cues.is_empty());
+
+        // Exact CUE_MS freshness boundary: at_ms == now - CUE_MS is stale and
+        // stays quiet; at_ms == now - (CUE_MS - 1) is fresh and raises a cue.
+        let mut e = Engine::live();
+        e.start().unwrap();
+        e.advance(30_000);
+        e.ingest(
+            e.session(),
+            live("stale", 30_000 - CUE_MS, "Someone should draft the roster."),
+        )
+        .unwrap();
+        assert!(e.state.cue.is_none());
+        assert!(e.shown_cues.is_empty());
+
+        e.ingest(
+            e.session(),
+            live(
+                "fresh",
+                30_000 - (CUE_MS - 1),
+                "Someone should draft the roster.",
+            ),
+        )
+        .unwrap();
+        let cue = e.state.cue.as_ref().expect("1ms inside CUE_MS is fresh");
+        assert_eq!(cue.source_id, "fresh");
+        assert_eq!(cue.remaining_ms, 1);
+
+        // Same-tick immediate resolution never records into shown_cues and does
+        // not block a later cue of the same kind.
+        let mut e = play(&[
+            (1_000, "We need the garden brochure soon."),
+            (2_000, "Let's finish it tomorrow."),
+            (30_000, "We need the newsletter soon."),
+        ]);
+        e.advance(3_000);
+        assert!(
+            e.state.cue.as_ref().is_none_or(|c| c.kind == SAID),
+            "Timing cue was resolved before display"
+        );
+        assert!(
+            !e.shown_cues.iter().any(|c| c.kind == "Timing"),
+            "unshown resolved Timing cue must not be archived in shown_cues"
+        );
+        e.advance(27_000);
+        assert_eq!(
+            e.state.cue.as_ref().map(|c| c.kind.as_str()),
+            Some("Timing")
+        );
+    }
+
+    #[test]
+    fn u5_hold_prevents_auto_expiry_and_unused_suggestions_are_never_auto_archived() {
+        let mut e = live_session();
+        e.ingest(
+            e.session(),
+            live("h1", 9_000, "Someone should draft the welcome leaflet."),
+        )
+        .unwrap();
+        let id = e.state.cue.as_ref().unwrap().id.clone();
+        e.inspect_cue(&id).unwrap();
+
+        // Advance well past CUE_MS: held cue stays visible with remaining_ms == 0.
+        e.advance(30_000);
+        let cue = e.state.cue.as_ref().expect("held cue must not auto-expire");
+        assert_eq!(cue.id, id);
+        assert!(cue.held);
+        assert_eq!(cue.remaining_ms, 0);
+
+        // Topic shifts, deferrals, and new triggers do not clear or replace a held cue.
+        e.ingest(e.session(), live("h2", 39_000, "Moving on to the budget."))
+            .unwrap();
+        e.ingest(
+            e.session(),
+            live("h3", 39_500, "Let's leave that for another meeting."),
+        )
+        .unwrap();
+        e.ingest(e.session(), live("h4", 40_000, "We need the quotes soon."))
+            .unwrap();
+        assert_eq!(e.state.cue.as_ref().unwrap().id, id);
+
+        // A later answer keeps the held cue in place and attaches resolved_by.
+        e.advance(1_000);
+        e.ingest(e.session(), live("h5", 41_000, "Maya will take the draft."))
+            .unwrap();
+        let cue = e.state.cue.as_ref().unwrap();
+        assert_eq!(cue.id, id);
+        assert_eq!(
+            cue.resolved_by.as_ref().unwrap().evidence,
+            "Maya will take the draft."
+        );
+
+        // Dismiss clears it without writing unused suggestions into notes or
+        // default Markdown export, and never replays skipped triggers.
+        e.respond(&id, Response::Dismiss).unwrap();
+        assert!(e.state.cue.is_none());
+        assert!(e.state.notes.is_empty());
+        let md = e.markdown();
+        assert!(!md.contains("Who will take the first draft?"));
+        assert!(!md.contains("What date should we aim for?"));
+        assert!(!md.contains("Cues shown"));
+
+        // Case-insensitive OPEN question repeat suppression and Quiet cooldown.
+        e.set_sensitivity(Sensitivity::Quiet);
+        e.advance(35_000);
+        e.ingest(
+            e.session(),
+            live("o1", 76_000, "Who can check the south latch?"),
+        )
+        .unwrap();
+        let open_id = e.state.cue.as_ref().unwrap().id.clone();
+        assert_eq!(e.state.cue.as_ref().unwrap().kind, OPEN);
+        e.respond(&open_id, Response::Dismiss).unwrap();
+
+        // Inside Quiet 30s cooldown: even a different open question is suppressed.
+        e.advance(20_000);
+        e.ingest(
+            e.session(),
+            live("o2", 96_000, "Any thoughts on the compost schedule?"),
+        )
+        .unwrap();
+        assert!(e.state.cue.is_none());
+
+        // Past Quiet 30s cooldown, the same question in different case is still
+        // suppressed for REPEAT_MS, while a different open question shows.
+        e.advance(15_000);
+        e.ingest(
+            e.session(),
+            live("o3", 111_000, "WHO CAN CHECK THE SOUTH LATCH?"),
+        )
+        .unwrap();
+        assert!(e.state.cue.is_none());
+        e.advance(1_000);
+        e.ingest(
+            e.session(),
+            live("o4", 112_000, "Any thoughts on the compost schedule?"),
+        )
+        .unwrap();
+        assert_eq!(e.state.cue.as_ref().unwrap().kind, OPEN);
     }
 }
 
