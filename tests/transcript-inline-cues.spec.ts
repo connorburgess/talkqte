@@ -227,6 +227,7 @@ test('Saved Meeting shows inline cues on by default, toggles visibility, and hid
     'We can switch the fictional north pump on Friday.',
   );
   await expect(ordered.nth(1)).toHaveClass(/transcript-inline-cue/);
+  await expect(ordered.nth(1)).not.toHaveClass(/\bis-asked\b/);
   await expect(ordered.nth(1)).toContainText('Cue');
   await expect(ordered.nth(1)).toContainText('0:09');
   await expect(ordered.nth(1)).toContainText(
@@ -239,6 +240,7 @@ test('Saved Meeting shows inline cues on by default, toggles visibility, and hid
     'Let us keep the backup valve closed until Monday.',
   );
   await expect(ordered.nth(4)).toHaveClass(/transcript-inline-cue/);
+  await expect(ordered.nth(4)).toHaveClass(/\bis-asked\b/);
   await expect(ordered.nth(4)).toContainText('0:36');
   await expect(ordered.nth(4)).toContainText(
     'Confirm whether Monday maintenance is booked.',

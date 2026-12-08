@@ -3680,7 +3680,6 @@ function Notebook() {
                         <>
                           <span className="session-badge is-saved">Saved</span>
                           <span className="session-ended-meta">
-                            <span aria-hidden="true">·</span>{' '}
                             <span
                               className="session-ended-kept"
                               ref={keptStatusRef}
