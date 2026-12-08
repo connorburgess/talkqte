@@ -1,6 +1,6 @@
-// User-facing clarity, calendar privacy disclosure, dock prompt wrapping, and
-// keyboard/narrow ergonomics regressions for CalendarAgenda, CalendarPrompt,
-// CallEndPrompt, and KeepMeetingChoice. Fictional stand-in fixtures only.
+// User-facing clarity, dock prompt wrapping, and keyboard/narrow ergonomics
+// regressions for CalendarAgenda, CalendarPrompt, CallEndPrompt, and
+// KeepMeetingChoice. Fictional stand-in fixtures only.
 import { expect, test, type Page } from '@playwright/test';
 import { standIn, startLive } from './fixtures/stand-in';
 
@@ -12,7 +12,7 @@ async function openCompanion(page: Page, height = 232) {
   await standIn(page, '/?window=cue');
 }
 
-test('CalendarAgenda exposes a collapsible keyboard-accessible Calendar privacy disclosure and clean narrow recovery layout', async ({
+test('CalendarAgenda omits the static Calendar privacy accordion and keeps a clean narrow recovery layout', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -22,24 +22,10 @@ test('CalendarAgenda exposes a collapsible keyboard-accessible Calendar privacy 
   const agenda = page.getByRole('region', { name: 'Calendar agenda' });
   await expect(agenda).toBeVisible();
 
-  // Privacy disclosure starts collapsed and opens via keyboard without leaking titles.
-  const privacyToggle = agenda.getByRole('button', {
-    name: 'Calendar privacy',
-    exact: true,
-  });
-  await expect(privacyToggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(agenda.locator('.calendar-privacy-body')).toBeHidden();
-  const toggleBox = (await privacyToggle.boundingBox())!;
-  expect(toggleBox.height).toBeGreaterThanOrEqual(44);
-
-  await privacyToggle.press('Enter');
-  await expect(privacyToggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(agenda.locator('.calendar-privacy-body')).toBeVisible();
-  await expect(agenda.locator('.calendar-privacy-body')).toContainText(
-    'not sent to transcription or cue providers',
-  );
-  await privacyToggle.press('Enter');
-  await expect(privacyToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    agenda.getByRole('button', { name: 'Calendar privacy', exact: true }),
+  ).toHaveCount(0);
+  await expect(agenda.locator('.calendar-privacy-disclosure')).toHaveCount(0);
 
   // Error alert Retry button stays full-width and >= 44px tall at 390px with zero overflow.
   await page.evaluate(() =>
