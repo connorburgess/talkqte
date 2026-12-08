@@ -733,6 +733,60 @@ fn file_errors_name_no_path_and_quote_no_file_content() {
     }
 }
 
+#[test]
+fn context_file_and_local_path_refusals_never_leak_path_or_content() {
+    use talkqte_lib::notes_file::{explicit_path, FileSource, MAX_FILE_BYTES};
+    let folder = std::env::temp_dir().join(format!(
+        "talkqte-private-orchard-dir-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+
+    let mut messages = vec![
+        explicit_path("/private-orchard-dir/../secret-note.md").unwrap_err(),
+        explicit_path("file:///private-orchard-dir/secret-note.md").unwrap_err(),
+    ];
+    let cases: [(&str, Vec<u8>); 6] = [
+        ("secret-note.pdf", b"Priya brass key".to_vec()),
+        ("secret-note.txt", vec![b'P'; (MAX_FILE_BYTES + 1) as usize]),
+        ("secret-bin.md", b"Priya\0brass key".to_vec()),
+        ("secret-latin1.txt", b"Priya caf\xe9 key".to_vec()),
+        ("secret-empty.md", b"---\ntitle: Priya\n---\n\n".to_vec()),
+        (
+            "secret-transcript.txt",
+            b"Priya  00:00\nBrass key.\nSam  00:05\nShed.\nPriya  00:10\nLocked.\n".to_vec(),
+        ),
+    ];
+    for (name, bytes) in cases {
+        let path = folder.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        messages.push(FileSource::read(&path).unwrap_err());
+    }
+    let dir_path = folder.join("secret-subdir.md");
+    std::fs::create_dir(&dir_path).unwrap();
+    messages.push(FileSource::read(&dir_path).unwrap_err());
+    let _ = std::fs::remove_dir_all(&folder);
+
+    for message in &messages {
+        for private in [
+            "private-orchard-dir",
+            "secret-note",
+            "secret-bin",
+            "secret-latin1",
+            "secret-empty",
+            "secret-transcript",
+            "secret-subdir",
+            "Priya",
+            "brass key",
+            "/",
+            "\\",
+        ] {
+            assert!(!message.contains(private), "leaked {private}: {message}");
+        }
+    }
+}
+
 /// The requests a fictional server saw: each one's head and body.
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
 

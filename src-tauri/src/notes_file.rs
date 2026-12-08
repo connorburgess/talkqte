@@ -67,6 +67,9 @@ pub fn explicit_path(value: &str) -> Result<std::path::PathBuf, String> {
         || !path.is_absolute()
         || value.starts_with("//")
         || value.starts_with(r"\\")
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
     {
         return Err("Enter the full local file path, without quotes or a file URL.".into());
     }
@@ -1058,7 +1061,96 @@ mod tests {
         symlink(&regular, &alias).unwrap();
         assert_eq!(FileSource::read(&regular).unwrap().summaries().len(), 1);
         assert_eq!(FileSource::read(&alias).unwrap().summaries().len(), 1);
+        let dangling = folder.join("dangling.md");
+        symlink(folder.join("missing-target.md"), &dangling).unwrap();
+        assert_eq!(FileSource::read(&dangling).unwrap_err(), UNREADABLE);
+        let dir_alias = folder.join("dir-alias.md");
+        symlink(&directory, &dir_alias).unwrap();
+        assert_eq!(FileSource::read(&dir_alias).unwrap_err(), UNREADABLE);
+        let oversized = folder.join("oversized-target.md");
+        std::fs::write(&oversized, vec![b'a'; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        let oversized_alias = folder.join("oversized-alias.md");
+        symlink(&oversized, &oversized_alias).unwrap();
+        assert_eq!(FileSource::read(&oversized_alias).unwrap_err(), TOO_LARGE);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn realistic_fictional_exports_cover_frontmatter_quotes_malformed_blocks_and_empty_bodies() {
+        let md = |name: &str, text: &str| {
+            FileSource::parse_document(
+                text,
+                Document {
+                    kind: FileKind::Markdown,
+                    name,
+                    source_id: "file-fictional-n4".into(),
+                    revision: 1,
+                },
+            )
+        };
+        // Quoted dates (single, double, ISO timestamp), uppercase keys, `...` close, and leap day.
+        for (text, expected_title, expected_date) in [
+            (
+                "---\ntitle: 'Orchard water rota'\ndate: '2026-10-21'\n---\nCheck the west tap.\n",
+                "Orchard water rota",
+                "2026-10-21",
+            ),
+            (
+                "---\nTitle: \"Tool shed audit\"\nDate: '2026-10-21T14:30:00-05:00'\n...\nCount the rakes.\n",
+                "Tool shed audit",
+                "2026-10-21",
+            ),
+            (
+                "---\ntitle: \"\"\ndate: 2028-02-29\n---\n# Leap day planning\nConfirm greenhouse glass.\n",
+                "Leap day planning",
+                "2028-02-29",
+            ),
+            (
+                "---\ntitle: Fallback date line\ndate: \"\"\n---\nDate: 2026-11-09\nOrder compost bags.\n",
+                "Fallback date line",
+                "2026-11-09",
+            ),
+        ] {
+            let note = only_note(md("2026-09-01-ignored-name", text).unwrap());
+            assert_eq!(note.title, expected_title, "{text}");
+            assert_eq!(note.source_date, expected_date, "{text}");
+        }
+
+        // Filename ISO dates are never guessed; undated notes ask the user.
+        let from_dated_name = md(
+            "2026-10-21-garden-sync",
+            "# Garden sync\nReview the fictional seed list.\n",
+        )
+        .unwrap();
+        assert!(from_dated_name.asks_for_dates());
+        let note = only_note(from_dated_name);
+        assert_eq!(note.title, "Garden sync");
+        assert_eq!(note.source_date, "");
+
+        // Non-leap Feb 29, mismatched quotes, and malformed frontmatter stay safe and undated.
+        for text in [
+            "---\ndate: 2026-02-29\n---\nNotes after invalid leap day.\n",
+            "---\ndate: \"2026-10-21\n---\nNotes after mismatched quote.\n",
+            "---\n---\nNotes after empty rule pair.\n",
+        ] {
+            let note = only_note(md("Fallback name", text).unwrap());
+            assert_eq!(note.source_date, "", "{text}");
+            assert!(!note.excerpt.is_empty(), "{text}");
+        }
+        // A leading blank line before `---` keeps the block as body text rather than front matter.
+        let leading_blank = "\n---\ntitle: Not front matter\n---\nBody text.\n";
+        let note = only_note(md("Fallback name", leading_blank).unwrap());
+        assert_eq!(note.title, "Fallback name");
+        assert!(note.excerpt.starts_with("---\ntitle: Not front matter"));
+
+        // Frontmatter with no remaining body text (or only a heading) is refused.
+        for empty in [
+            "---\ntitle: Empty export\ndate: 2026-10-21\n---\n",
+            "---\ntitle: Whitespace export\ndate: 2026-10-21\n---\n   \n\t\n",
+            "---\ndate: 2026-10-21\n---\n# Only a heading\n\n",
+        ] {
+            assert_eq!(md("Empty export", empty).unwrap_err(), NO_TEXT, "{empty:?}");
+        }
     }
 
     #[test]
