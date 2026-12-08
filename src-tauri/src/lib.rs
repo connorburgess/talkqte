@@ -4931,10 +4931,13 @@ mod context_file_path_tests {
             "file:///notes.md",
             "https://example.test/notes.md",
             "//host/notes.md",
+            r"\\host\notes.md",
             "/notes\n.md",
             "/notes\0.md",
+            "/tmp/notes/../secret.md",
+            "/tmp/..",
         ] {
-            assert!(notes_file::explicit_path(value).is_err());
+            assert!(notes_file::explicit_path(value).is_err(), "{value:?}");
         }
         assert!(notes_file::explicit_path(&format!("/{}", "a".repeat(4096))).is_err());
         let absolute = std::env::temp_dir().join("fictional notes.md");
@@ -4942,6 +4945,135 @@ mod context_file_path_tests {
             notes_file::explicit_path(absolute.to_str().unwrap()).unwrap(),
             absolute
         );
+    }
+
+    #[test]
+    fn local_path_fallback_preview_and_import_stay_in_memory_and_excluded_from_exports_and_history()
+    {
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-fictional-p3-fallback-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let history_dir = root.join("history");
+        let notes_dir = root.join("private-allotment-dir");
+        std::fs::create_dir_all(&notes_dir).unwrap();
+
+        // Seed an unrelated fictional saved meeting to verify preview/import never mutates history.
+        let history = meeting_history::Store::open(Some(history_dir.clone()), false);
+        let mut seed_engine = engine::Engine::live();
+        seed_engine.start().unwrap();
+        seed_engine
+            .update_notes("Existing saved meeting line.".into())
+            .unwrap();
+        seed_engine.end();
+        let saved = history
+            .keep(
+                "Fictional existing meeting",
+                seed_engine.keepable_meeting(false).unwrap(),
+            )
+            .unwrap();
+        let saved_before = history.open_meeting(&saved.id).unwrap();
+
+        let state = AppState(Mutex::new(Runtime::default()));
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.engine = engine::Engine::live();
+            runtime
+                .engine
+                .update_notes("Own notebook line about seed packets.".into())
+                .unwrap();
+            runtime.engine.start().unwrap();
+            runtime.engine.advance(2_000);
+        }
+
+        // Preview via the explicit local-path fallback: basename only, hashed ID, nothing imported.
+        let md_path = notes_dir.join("orchard-handover.md");
+        std::fs::write(
+            &md_path,
+            "---\ntitle: Orchard padlock handover\ndate: '2026-10-21'\n---\nPriya keeps the fictional brass key in the potting shed.\n",
+        )
+        .unwrap();
+        let validated = notes_file::explicit_path(md_path.to_str().unwrap()).unwrap();
+        let ticket = begin_file_pick(&state).unwrap();
+        let picked =
+            tauri::async_runtime::block_on(read_context_file(&state, ticket, validated)).unwrap();
+        assert_eq!(picked.file_name, "orchard-handover.md");
+        assert!(!picked.file_name.contains("private-allotment-dir"));
+        assert_eq!(picked.notes.len(), 1);
+        assert!(picked.notes[0].source_id.starts_with("file-"));
+        assert!(!picked.notes[0].source_id.contains("private-allotment-dir"));
+        assert!(state.0.lock().unwrap().context.items().is_empty());
+        assert_eq!(history.list(None).meetings.len(), 1);
+        assert_eq!(history.open_meeting(&saved.id).unwrap(), saved_before);
+
+        // Import the single selected note through the pending import attempt.
+        let selected_id = picked.notes[0].source_id.clone();
+        let fetched = {
+            let mut runtime = state.0.lock().unwrap();
+            let mut attempt = runtime.pending_import.as_mut().unwrap().start().unwrap();
+            attempt
+                .fetch_with_dates(std::slice::from_ref(&selected_id), &Default::default())
+                .unwrap()
+        };
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.pending_import = None;
+            let (outcome, _) = runtime.merge_imported_notes(
+                context::Provider::File,
+                std::slice::from_ref(&selected_id),
+                fetched,
+            );
+            assert_eq!(outcome.added, 1);
+            let session = runtime.engine.session();
+            runtime
+                .engine
+                .ingest(
+                    session,
+                    engine::Segment {
+                        end_ms: None,
+                        id: "seg-1".into(),
+                        at_ms: 1_000,
+                        speaker: "Speaker".into(),
+                        speaker_id: None,
+                        text: "Let's check the orchard padlock handover today.".into(),
+                    },
+                )
+                .unwrap();
+            // Even when a note reminder is raised, imported note text stays out of exports and kept meetings.
+            runtime.engine.end();
+            runtime.engine.set_keep_meeting(true);
+            let notes_only = runtime.engine.markdown();
+            let with_selection = runtime.engine.markdown_with_selection(None);
+            let kept = runtime.engine.keepable_meeting(true).unwrap();
+            let kept_json = serde_json::to_string(&kept).unwrap();
+            for secret in [
+                "brass key",
+                "potting shed",
+                "private-allotment-dir",
+                "orchard-handover.md",
+                selected_id.as_str(),
+            ] {
+                assert!(!notes_only.contains(secret), "notes export leaked {secret}");
+                assert!(
+                    !with_selection.contains(secret),
+                    "full export leaked {secret}"
+                );
+                assert!(!kept_json.contains(secret), "kept meeting leaked {secret}");
+            }
+            assert!(runtime
+                .remove_imported_note(context::Provider::File, &selected_id)
+                .is_some());
+            assert!(runtime.context.items().is_empty());
+        }
+
+        // Pre-existing saved meeting on disk is completely unchanged.
+        assert_eq!(history.list(None).meetings.len(), 1);
+        assert_eq!(history.open_meeting(&saved.id).unwrap(), saved_before);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
