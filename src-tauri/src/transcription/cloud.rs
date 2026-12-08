@@ -668,7 +668,7 @@ impl CloudFeed {
                 end_ms,
                 samples: samples.to_vec(),
             });
-            if self.retry_at.is_some_and(|at| self.now_ms >= at) {
+            if self.reopener.is_some() && self.retry_at.is_some_and(|at| self.now_ms >= at) {
                 self.retry_at = None;
                 self.reopen()?;
             }
@@ -841,16 +841,23 @@ impl CloudFeed {
         self.deliver(events)
     }
 
+    /// Prevents opening any replacement stream while Stop flushes the last
+    /// captured audio. Any already-open stream still accepts audio until
+    /// [`Self::finish`].
+    pub(crate) fn disable_reconnect(&mut self) {
+        self.reopener = None;
+        self.pending_reconnect_gap = None;
+    }
+
     /// Sends what is queued, closes the stream and delivers its last finals.
     pub fn finish(mut self, wait: Duration) -> CloudStats {
+        // Stop sends what is left on this connection; it never opens another.
+        self.disable_reconnect();
         // Microphone audio still with the echo canceller goes first.
         if let Some(Echo::Microphone(microphone)) = self.echo.as_mut() {
             let ready = microphone.finish();
             let _ = self.push_ready(ready);
         }
-        // Stop sends what is left on this connection; it never opens another.
-        self.reopener = None;
-        self.pending_reconnect_gap = None;
         if self.failure.is_none() {
             // Held audio the open stream can still take goes first; what is
             // left, or everything held while waiting to reopen, is dropped.
@@ -2565,6 +2572,65 @@ mod tests {
         let reported = lost.lock().unwrap().clone();
         assert_eq!(reported.len(), 1);
         assert_eq!(reported[0], at - REPLAY_MAX_MS);
+
+        // Transcription resumes after the overflow + reconnect: finals for both
+        // replayed audio and newly captured audio arrive in order with unique IDs.
+        replacement
+            .events
+            .lock()
+            .unwrap()
+            .push(final_(1, 500, Some(0)));
+        feed.push(at, at + 1_000, &[0.25; 16_000]).unwrap();
+        let stream_ms = replacement.sent.lock().unwrap().iter().sum::<usize>() as u64 / 16;
+        replacement
+            .events
+            .lock()
+            .unwrap()
+            .push(final_(2, stream_ms.saturating_sub(500), Some(0)));
+        feed.poll().unwrap();
+        assert_eq!(feed.failure(), None);
+        let resumed: Vec<Segment> = _rx.try_iter().collect();
+        assert_eq!(resumed.len(), 2);
+        assert!(resumed[0].at_ms < resumed[1].at_ms);
+        assert_ne!(resumed[0].id, resumed[1].id);
+        assert!(resumed.iter().all(|s| s.speaker_id.is_none()));
+    }
+
+    #[test]
+    fn finish_with_echo_cancelling_while_backing_off_never_reopens_or_fails() {
+        let first = Script::default();
+        let failed = Arc::new(Mutex::new(Vec::new()));
+        let failed_log = failed.clone();
+        let (feed, _rx, opened, lost, _) = endless(&first, Arc::new(Mutex::new(None)));
+        let reference = crate::echo_cancel::link::Reference::new();
+        let _writer = crate::echo_cancel::link::Writer::new(reference.clone());
+        let mut feed = feed
+            .with_echo_cancelling(Some(reference))
+            .on_failure(move |f| failed_log.lock().unwrap().push(f));
+        // Push an initial chunk and wait past HOLD so it reaches the first stream.
+        feed.push(0, 100, &[0.1; 1_600]).unwrap();
+        std::thread::sleep(crate::echo_cancel::link::HOLD + Duration::from_millis(20));
+        feed.poll().unwrap();
+        // Fail first stream and its immediate replacement so the feed enters backoff
+        // (`retry_at = Some(1_100)`).
+        fail_with(&first, SttFailure::Network);
+        feed.poll().unwrap();
+        let replacement = opened.lock().unwrap()[0].clone();
+        fail_with(&replacement, SttFailure::Network);
+        feed.poll().unwrap();
+        assert!(feed.retry_at.is_some());
+        // Queue a mic chunk that stays held in the echo canceller (writer alive,
+        // no reference written) and whose end_ms crosses retry_at when flushed by finish().
+        feed.push(5_000, 5_100, &[0.2; 1_600]).unwrap();
+        assert_eq!(opened.lock().unwrap().len(), 1);
+        let stats = feed.finish(Duration::from_millis(10));
+        assert_eq!(opened.lock().unwrap().len(), 1, "must not reopen on finish");
+        assert!(
+            failed.lock().unwrap().is_empty(),
+            "clean stop must not fail"
+        );
+        assert!(lost.lock().unwrap().is_empty());
+        assert!(stats.dropped_samples >= 1_600);
     }
 
     #[test]

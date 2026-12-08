@@ -329,6 +329,10 @@ fn run(
             return;
         }
     };
+    if stop.load(Ordering::Acquire) {
+        socket.close();
+        return;
+    }
     let query = url.split_once('?').map_or("", |(_, query)| query);
     let _ = events.send(SttEvent::Connected {
         query: query.to_string(),
@@ -1364,5 +1368,48 @@ mod tests {
         let wire = fake.0.lock().unwrap();
         assert!(wire.text.iter().any(|t| t.contains(r#""commit":true"#)));
         assert!(wire.closed);
+    }
+
+    #[test]
+    fn abort_during_in_flight_connect_closes_socket_without_emitting_connected() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let fake = Fake::default();
+        struct HeldConnect {
+            entered: mpsc::Sender<()>,
+            release: Mutex<mpsc::Receiver<()>>,
+            inner: Fake,
+        }
+        impl Connector for HeldConnect {
+            fn connect(&self, url: &str, key: &str) -> Result<Box<dyn Socket>, SttFailure> {
+                self.entered.send(()).unwrap();
+                self.release.lock().unwrap().recv().unwrap();
+                self.inner.connect(url, key)
+            }
+        }
+        let mut stream = ElevenLabsStream::start(
+            HeldConnect {
+                entered: entered_tx,
+                release: Mutex::new(release_rx),
+                inner: fake.clone(),
+            },
+            RealtimeRequest::for_language(Language::English),
+            FICTIONAL_KEY.to_string(),
+            Duration::from_secs(60),
+        );
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        stream.abort();
+        release_tx.send(()).unwrap();
+        if let Some(thread) = stream.thread.take() {
+            thread.join().unwrap();
+        }
+        let events = stream.poll();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, SttEvent::Connected { .. })),
+            "aborted stream must not emit Connected: {events:?}"
+        );
+        assert!(fake.0.lock().unwrap().closed);
     }
 }
