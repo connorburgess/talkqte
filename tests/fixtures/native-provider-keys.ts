@@ -85,10 +85,10 @@ let cueModelOverride: string | null = null;
 let anthropicNotesModel = 'claude-opus-5-5';
 let notesModelOverride: string | null = null;
 let cueRunningList = true;
-/** Off by default, as in the app; `?liveList` starts with it turned on. */
+/** On by default, as in the app; `?liveList=off` starts with it turned off. */
 let liveList =
-  typeof location !== 'undefined' &&
-  new URLSearchParams(location.search).has('liveList');
+  typeof location === 'undefined' ||
+  new URLSearchParams(location.search).get('liveList') !== 'off';
 
 export function currentPreferences(): ProviderPreferences {
   const effectiveCueModel = cueModelOverride ?? defaultCueModel(cueProvider);
@@ -461,7 +461,7 @@ export const providerKeysTest = {
   setUsage(next: CueUsage | null) {
     usage = next;
   },
-  /** Starts with the live list setting on, as if turned on in Settings. */
+  /** Sets the live list setting, as if changed in Settings. */
   setLiveList(on: boolean) {
     liveList = on;
   },

@@ -320,9 +320,9 @@ pub struct Preferences {
     /// On unless the person turns it off: the next session's review and
     /// requests then include the running list of older session lines.
     pub cue_running_list: bool,
-    /// Off unless the person turns it on: the next session keeps the quiet
-    /// live list (`live_list.rs`), named in its review. Off by default
-    /// because no section passed the lab's pre-registered rule (round 3).
+    /// On unless the person turns it off: the next session keeps the quiet
+    /// live list (`live_list.rs`), named in its review (topics only; held
+    /// sections stay off in `live_list.rs`).
     pub live_list: bool,
     /// Lab flag, off by default: join fragmented lines into whole
     /// utterances in the next session's cue requests.
@@ -340,7 +340,7 @@ impl Default for Preferences {
             notes_model: crate::meeting_notes::DEFAULT_MODEL,
             notes_model_override: None,
             cue_running_list: true,
-            live_list: false,
+            live_list: true,
             cue_utterances: false,
             cue_owner_date_rule: false,
         }

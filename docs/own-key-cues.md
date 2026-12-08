@@ -245,10 +245,10 @@ stripped, shuffled) prepared for the non-Claude judge (held until 11 December
 produced 22 and 24 invalid responses against 0 in `S`; neither flag is turned
 on until the blind comparison is run.
 
-## Live list (off by default)
+## Live list
 
-**Settings → Your API keys → Keep a quiet live list** is off by default
-(`liveListOn` in settings; settings files without the key read as off). Like the running list, it can be changed only
+**Settings → Your API keys → Keep a quiet live list** is on by default
+(`liveListOn` in settings; settings files without the key read as on). Like the running list, it can be changed only
 when no live session is running and applies from the next one. It runs only
 in own-key sessions, beside cues. When it is on, the **Details** under
 **Ready for a meeting** and the session review both name it, and
@@ -295,9 +295,9 @@ the rest of that session.
   rated every section REVISE. Round 3 tested this engine with every section on
   and no section passed its rule: decisions were overstated and actions had
   wrong owners above the harm cap; topics (100% precision, no harmful items)
-  and open questions missed only the recall bar. The owner's rule is to ship
-  on by default only sections that pass, so the list is off by default and
-  keeps topics only when turned on. Measured cost when on: about $0.03 per
+  and open questions missed only the recall bar. Topics is on by default in
+  own-key sessions (with an explicit off switch in Settings and per session),
+  while the three held sections stay off. Measured cost when on: about $0.03 per
   meeting hour with Claude Haiku 5.5 (see `operating-estimates.md`).
   A fourth round on 6 December, on the same meetings, tested a revision aimed
   at action owners and settled decisions; it is not in this build. No section
