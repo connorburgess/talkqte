@@ -331,12 +331,12 @@ mod tests {
             "Change the running list when no live session is running."
         );
         assert!(crate::llm_provider::Preferences::default().cue_running_list);
-        // The live list: off by default, changed only between sessions.
+        // The live list: on by default, changed only between sessions.
         assert_eq!(
             set_live_list_when_closed(true, false).unwrap_err(),
             "Change the live list when no live session is running."
         );
-        assert!(!crate::llm_provider::Preferences::default().live_list);
+        assert!(crate::llm_provider::Preferences::default().live_list);
         assert!(
             crate::llm_provider::Preferences::default()
                 .snapshot()
