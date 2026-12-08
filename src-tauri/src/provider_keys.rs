@@ -1760,11 +1760,11 @@ mod tests {
             (Provider::Deepgram, "a".repeat(129)),
             (
                 Provider::Deepgram,
-                format!("0123456789abcdef\n0123456789abcdef"),
+                "0123456789abcdef\n0123456789abcdef".to_string(),
             ),
             (
                 Provider::Deepgram,
-                format!("0123456789abcdef\00123456789abcdef"),
+                "0123456789abcdef\00123456789abcdef".to_string(),
             ),
             (Provider::ElevenLabs, format!("sk_{}", "a".repeat(28))), // 31 chars (< 32)
             (Provider::ElevenLabs, format!("sk_{}", "a".repeat(254))), // 257 chars (> 256)
