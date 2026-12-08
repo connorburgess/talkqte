@@ -385,13 +385,27 @@ fn call_audio_that_cannot_open_reports_why_and_leaves_no_thread() {
         let result = spawn_stream::<Fake, _>(move || Err(error), 100);
         assert!(matches!(result, Err(e) if e == error));
     }
-    // A read failure ends the thread; Stop still returns.
+    // A read failure ends the thread, marks the stream failed, and releases
+    // the client; Stop still returns promptly.
     let calls = Calls::default();
     calls.fail_read.store(true, Ordering::SeqCst);
     let opened = calls.clone();
-    let (_chunker, mut stream) = spawn_stream(move || Ok(Fake::new(&opened)), 100).unwrap();
+    let (_chunker, mut stream) = spawn_paced(
+        move || Ok(Fake::new(&opened)),
+        100,
+        Duration::from_millis(1),
+    )
+    .unwrap();
+    let deadline = Instant::now() + WAIT;
+    while !stream.failed() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(stream.failed(), "mid-session read failure must be surfaced");
+    let stop_started = Instant::now();
     stream.stop();
+    assert!(stop_started.elapsed() < Duration::from_secs(1));
     assert!(calls.released.load(Ordering::SeqCst));
+    assert_eq!(calls.stops.load(Ordering::SeqCst), 1);
 }
 
 /// A cloud stream that returns one final per second of audio received.
@@ -557,4 +571,75 @@ fn nothing_is_opened_for_an_undeclared_application_or_sent_without_approval() {
         "no stream without approval"
     );
     assert!(calls.released.load(Ordering::SeqCst));
+}
+
+#[test]
+fn application_quit_mid_call_reports_ended_while_microphone_session_continues() {
+    let gate = Gate::default();
+    let (runtime, start) = session(&gate);
+    // Record a live microphone alongside the chosen application.
+    let session_id = {
+        let mut rt = runtime.lock().unwrap();
+        rt.live.as_mut().unwrap().microphone = Some(42);
+        rt.engine.session()
+    };
+    let calls = Calls::default();
+    let opened = Arc::new(AtomicU64::new(0));
+    let client = calls.clone();
+    let reads = calls.reads.clone();
+    let exited = calls.exited.clone();
+    let quitter = thread::spawn(move || {
+        let deadline = Instant::now() + WAIT;
+        while reads.load(Ordering::SeqCst) < 5 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        exited.store(true, Ordering::SeqCst);
+    });
+    let report = run_paced(
+        runtime.clone(),
+        start,
+        move |_, _| Ok(Fake::new(&client)),
+        streams(&opened),
+        Monitor::default(),
+        Duration::from_millis(1),
+    )
+    .unwrap();
+    quitter.join().unwrap();
+    assert_eq!(report.status.stage, Stage::Released);
+    assert_eq!(report.status.problem, Some(Problem::SourceGone));
+    assert!(calls.released.load(Ordering::SeqCst));
+    assert_eq!(gate.snapshot().unwrap().phase, Phase::Idle);
+
+    // Syncing the runtime reconciles the exited application source: status
+    // clearly reports application_ended while the microphone continues.
+    let mut rt = runtime.lock().unwrap();
+    rt.sync();
+    assert_eq!(rt.engine.state.status, crate::engine::Status::Running);
+    assert!(!rt.engine.is_live_stopping());
+    assert_eq!(rt.live.as_ref().unwrap().microphone, Some(42));
+    let status = rt.engine.state.sources.as_ref().unwrap();
+    assert!(status.sources.microphone);
+    assert!(status.application_attached);
+    assert_eq!(status.application_ended.as_deref(), Some("ended"));
+    rt.engine.advance(1_000);
+    rt.engine
+        .ingest_from(
+            session_id,
+            crate::engine::LineOrigin::Microphone,
+            crate::engine::Segment {
+                end_ms: None,
+                id: "mic-after-app-quit".into(),
+                at_ms: 800,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "Fictional microphone keeps going after the call app quits.".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(rt.engine.state.transcript[0].speaker, crate::engine::YOU);
+
+    // Stop during the degraded mic-only state releases cleanly.
+    let live = rt.take_live_for_stop().unwrap();
+    assert_eq!(live.microphone, Some(42));
+    assert!(rt.engine.finish_live_stop(session_id));
 }

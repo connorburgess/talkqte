@@ -403,10 +403,11 @@ impl Runtime {
         true
     }
 
-    /// The live session's microphone was refused, failed or stopped. A
-    /// session whose microphone never captured runs on with its call audio
-    /// once that has started; while the call audio is still starting it
-    /// waits; otherwise it ends, as before. Call under the runtime lock.
+    /// The live session's microphone was refused, failed, disconnected, or
+    /// stopped. A session that declared call audio waits while the call audio
+    /// is still starting and, once attached, runs on with call audio alone
+    /// (releasing the lost microphone start and any active microphone runner);
+    /// otherwise it ends. Call under the runtime lock.
     pub(crate) fn microphone_lost(&mut self) -> MicrophoneLost {
         let call = self
             .live
@@ -432,22 +433,31 @@ impl Runtime {
                 status.sources.is_system_audio() && status.application_ended.is_none()
             });
         let never_captured = live.runner.is_none();
-        match (never_captured && call_declared, call) {
-            // Not installed yet: the start installs it next, or says the
-            // call audio ended.
-            (true, None | Some(Attachment::Starting)) => MicrophoneLost::Waiting,
+        match (call_declared, call) {
+            // Not installed yet or still opening: the start installs it next,
+            // or reports that call audio could not start.
+            (true, None) if never_captured => MicrophoneLost::Waiting,
+            (true, Some(Attachment::Starting)) => MicrophoneLost::Waiting,
             (true, Some(Attachment::Attached)) => {
+                let code = if never_captured {
+                    MICROPHONE_NOT_STARTED
+                } else {
+                    MICROPHONE_DISCONNECTED
+                };
                 let continued = self.engine.continue_without_microphone(
                     session,
-                    MICROPHONE_NOT_STARTED,
+                    code,
                     crate::transcription::cloud::review_sentence,
                 );
-                let released = continued
-                    .then(|| self.live.as_mut().and_then(|live| live.microphone.take()))
-                    .flatten();
-                match (continued, released) {
-                    (true, released) => MicrophoneLost::CallAudioOnly(released),
-                    (false, _) => MicrophoneLost::Ended(self.take_live_for_stop()),
+                if continued {
+                    let (microphone, runner) = self
+                        .live
+                        .as_mut()
+                        .map(|live| (live.microphone.take(), live.runner.take()))
+                        .unwrap_or((None, None));
+                    MicrophoneLost::CallAudioOnly { microphone, runner }
+                } else {
+                    MicrophoneLost::Ended(self.take_live_for_stop())
                 }
             }
             _ => MicrophoneLost::Ended(self.take_live_for_stop()),
@@ -489,6 +499,8 @@ impl Runtime {
 
 /// Why a live session's microphone is not heard: it never started.
 pub(crate) const MICROPHONE_NOT_STARTED: &str = "not_started";
+/// Why a live session's microphone is not heard: it disconnected mid-session.
+pub(crate) const MICROPHONE_DISCONNECTED: &str = "disconnected";
 
 /// What became of a live session whose microphone was lost.
 pub(crate) enum MicrophoneLost {
@@ -497,8 +509,11 @@ pub(crate) enum MicrophoneLost {
     /// Its call audio is still starting; asked again on the next tick.
     Waiting,
     /// It runs on with its call audio alone; the caller releases the
-    /// microphone start, if one was still held.
-    CallAudioOnly(Option<u64>),
+    /// microphone start and stops its runner, if either was still held.
+    CallAudioOnly {
+        microphone: Option<u64>,
+        runner: Option<crate::live::LiveSession>,
+    },
 }
 
 #[cfg(test)]
@@ -958,7 +973,10 @@ mod tests {
         // the held microphone start is handed back for release.
         assert!(matches!(
             runtime.microphone_lost_with(Some(Attachment::Attached)),
-            MicrophoneLost::CallAudioOnly(Some(21))
+            MicrophoneLost::CallAudioOnly {
+                microphone: Some(21),
+                runner: None,
+            }
         ));
         let live = runtime.live.as_ref().expect("the session runs on");
         assert_eq!((live.session, live.microphone), (session, None));
@@ -1174,5 +1192,192 @@ mod tests {
             policy(&runtime),
             format!("Fictional in-memory test only. {BOTH}")
         );
+    }
+
+    #[test]
+    fn mid_session_microphone_disconnect_continues_on_call_audio_and_stop_releases_promptly() {
+        use crate::audio_tap::tap;
+        use crate::system_audio_tap::{Attachment, Handle, TapStream, CLOUD_CHUNK_MS};
+        use crate::transcription::cloud::{CloudFeed, Full, StreamingTranscriber, SttEvent};
+        use std::sync::atomic::AtomicU64;
+        use std::time::Instant;
+
+        struct IdleStream;
+        impl StreamingTranscriber for IdleStream {
+            fn push(&mut self, _: &[f32]) -> Result<(), Full> {
+                Ok(())
+            }
+            fn poll(&mut self) -> Vec<SttEvent> {
+                Vec::new()
+            }
+            fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+                Vec::new()
+            }
+            fn abort(&mut self) {}
+        }
+
+        struct CountingTap(Arc<AtomicU64>);
+        impl TapStream for CountingTap {
+            fn stop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let (mut runtime, session) = system_audio_session(engine::Engine::live());
+        // Attach an active microphone runner AND an attached call-audio tap.
+        let (_mic_in, mic_chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+        let mic_feed = CloudFeed::new(
+            session,
+            2,
+            Box::new(|| Ok(Box::new(IdleStream) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            |_, _| Ok(()),
+        );
+        let runner = crate::live::LiveSession::start_cloud(mic_chunker, session, 0, mic_feed);
+
+        let tap_stopped = Arc::new(AtomicU64::new(0));
+        let tap_stopped_open = tap_stopped.clone();
+        let (attached_tx, attached_rx) = mpsc::channel();
+        let (_tap_in, tap_chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+        let tap_feed = CloudFeed::new(
+            session,
+            1,
+            Box::new(|| Ok(Box::new(IdleStream) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            |_, _| Ok(()),
+        );
+        let tap_handle = Handle::start_with(
+            session,
+            0,
+            tap_feed,
+            move |_| Ok((tap_chunker, Box::new(CountingTap(tap_stopped_open)))),
+            move || {
+                let _ = attached_tx.send(());
+            },
+            |_| panic!("unexpected tap error"),
+        );
+        attached_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(tap_handle.attachment(), Attachment::Attached);
+
+        {
+            let live = runtime.live.as_mut().unwrap();
+            live.runner = Some(runner);
+            live.system_audio = Some(tap_handle);
+        }
+
+        // Microphone disconnects mid-session: session degrades cleanly to call
+        // audio only, hands back mic generation + runner for release, and keeps
+        // the call-audio tap running uninterrupted.
+        let MicrophoneLost::CallAudioOnly {
+            microphone: released_mic,
+            runner: released_runner,
+        } = runtime.microphone_lost()
+        else {
+            panic!("mid-session mic disconnect must continue on attached call audio");
+        };
+        assert_eq!(released_mic, Some(21));
+        let released_runner = released_runner.expect("mic runner returned for cleanup");
+        let runner_stop = Instant::now();
+        released_runner.stop();
+        assert!(runner_stop.elapsed() < Duration::from_secs(1));
+
+        assert_eq!(runtime.engine.state.status, engine::Status::Running);
+        assert!(!runtime.engine.is_live_stopping());
+        assert_eq!(
+            tap_stopped.load(Ordering::SeqCst),
+            0,
+            "call audio tap must stay running after mic disconnect"
+        );
+        let status = runtime.engine.state.sources.as_ref().unwrap();
+        assert!(!status.sources.microphone);
+        assert_eq!(
+            status.sources.application.as_deref(),
+            Some(engine::SYSTEM_AUDIO)
+        );
+        assert_eq!(
+            status.microphone_unavailable.as_deref(),
+            Some(MICROPHONE_DISCONNECTED)
+        );
+        // Call audio continues delivering Them lines.
+        runtime.engine.advance(500);
+        runtime
+            .engine
+            .ingest_from(
+                session,
+                engine::LineOrigin::Application,
+                engine::Segment {
+                    end_ms: None,
+                    id: "call-after-mic-drop".into(),
+                    at_ms: 400,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "Fictional remote speaker continues cleanly.".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(runtime.engine.state.transcript[0].speaker, engine::THEM);
+
+        // Stop during degraded call-audio-only state releases the remaining tap
+        // handle cleanly within a second.
+        let live = runtime.take_live_for_stop().unwrap();
+        assert!(live.microphone.is_none());
+        assert!(live.runner.is_none());
+        let stop_started = Instant::now();
+        live.system_audio.expect("tap handle still held").stop(true);
+        assert!(
+            stop_started.elapsed() < Duration::from_secs(1),
+            "degraded call-only stop must release within a second"
+        );
+        assert_eq!(tap_stopped.load(Ordering::SeqCst), 1);
+        assert!(runtime.engine.finish_live_stop(session));
+    }
+
+    #[test]
+    fn mid_session_microphone_disconnect_ends_session_when_call_audio_already_ended() {
+        use crate::audio_tap::tap;
+        use crate::system_audio_tap::{Attachment, CLOUD_CHUNK_MS};
+        use crate::transcription::cloud::{CloudFeed, Full, StreamingTranscriber, SttEvent};
+
+        struct IdleStream;
+        impl StreamingTranscriber for IdleStream {
+            fn push(&mut self, _: &[f32]) -> Result<(), Full> {
+                Ok(())
+            }
+            fn poll(&mut self) -> Vec<SttEvent> {
+                Vec::new()
+            }
+            fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+                Vec::new()
+            }
+            fn abort(&mut self) {}
+        }
+
+        let (mut runtime, session) = system_audio_session(engine::Engine::live());
+        let (_mic_in, mic_chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+        let mic_feed = CloudFeed::new(
+            session,
+            2,
+            Box::new(|| Ok(Box::new(IdleStream) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            |_, _| Ok(()),
+        );
+        runtime.live.as_mut().unwrap().runner = Some(crate::live::LiveSession::start_cloud(
+            mic_chunker,
+            session,
+            0,
+            mic_feed,
+        ));
+        // Call audio already dropped earlier, leaving mic-only.
+        runtime.engine.application_ended(session, "ended");
+
+        let MicrophoneLost::Ended(Some(live)) =
+            runtime.microphone_lost_with(Some(Attachment::Unavailable))
+        else {
+            panic!("losing the last remaining source must end the session");
+        };
+        assert_eq!(live.microphone, Some(21));
+        live.runner.expect("mic runner returned").end();
+        assert!(runtime.engine.is_live_stopping());
+        assert!(runtime.engine.finish_live_stop(session));
     }
 }
