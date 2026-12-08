@@ -1538,3 +1538,76 @@ fn attendee_reads_refuse_outlook_and_a_mismatched_event() {
             .is_empty()
     );
 }
+
+#[test]
+fn attendees_stay_in_memory_and_never_persist_to_accounts_disk_or_status() {
+    use super::host::Files;
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "talkqte-direct-cal-privacy-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, AtomicOrdering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let s = Script::with(vec![
+        google_calendars(),
+        json!({"items":[google_event("evt-1","Fictional review")],"nextSyncToken":"t"}),
+        json!({"id":"evt-1","attendees":[
+            {"email":"self@northwind.example","displayName":"Fictional Self","self":true},
+            {"email":"ben.ortiz@northwind.example","displayName":"Ben Ortiz"},
+            {"email":"cleo.ruiz@contoso.example","displayName":"Cleo Ruiz"}
+        ]}),
+    ]);
+    let store = Arc::new(Memory::default());
+    let h = Host::new(
+        Box::new(store),
+        Box::new(Files(dir.clone())),
+        Box::new(s),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    let id = prepared_account(&h, Provider::Google, "self@northwind.example");
+    h.sync(&id, PREPARE_AT).unwrap();
+    let (_own, list) = h
+        .attendees(&id, "fictional-calendar", "evt-1", PREPARE_AT)
+        .unwrap();
+    assert_eq!(list.len(), 3);
+
+    // Neither persisted accounts.json nor serialized Host::status() may contain attendees.
+    let accounts_json = std::fs::read_to_string(dir.join("accounts.json")).unwrap();
+    let status_json = serde_json::to_string(&h.status().unwrap()).unwrap();
+    for payload in [&accounts_json, &status_json] {
+        for forbidden in [
+            "Ben Ortiz",
+            "Cleo Ruiz",
+            "ben.ortiz",
+            "cleo.ruiz",
+            "contoso.example",
+            "attendees",
+            "never projected",
+        ] {
+            assert!(
+                !payload.contains(forbidden),
+                "unexpected attendee/private data `{forbidden}` persisted or exposed"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join("accounts.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Corrupted/truncated accounts.json fails closed with Error::Storage without panicking.
+    std::fs::write(dir.join("accounts.json"), b"{\"accounts\":[").unwrap();
+    assert_eq!(Files(dir.clone()).load().err(), Some(Error::Storage));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -153,7 +153,7 @@ impl Store {
         }
         self.with(now, |file| {
             let before = file.entries.get(key).cloned();
-            if entry.is_empty() {
+            if entry.is_empty() || entry.end_epoch_s.saturating_add(KEEP_AFTER_END_S) <= now {
                 file.entries.remove(key);
             } else {
                 file.entries.insert(key.to_owned(), entry);

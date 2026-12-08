@@ -3150,4 +3150,239 @@ mod tests {
             SpeechObservation::default()
         );
     }
+
+    #[test]
+    fn auto_start_ignores_arbitrary_mic_holders_and_respects_unavailable_and_busy_even_when_held() {
+        let start = Instant::now();
+
+        // Arbitrary non-call apps holding the mic (recorder, DAW, VM) never auto-start,
+        // whether frontmost themselves or while a known meeting app is frontmost.
+        for (bundle_id, name) in [
+            ("com.example.fictional-recorder", "Fictional Recorder"),
+            ("com.example.fictional-daw", "Fictional DAW"),
+            ("com.parallels.vm", "Parallels VM"),
+        ] {
+            let mut watcher = Watcher::default();
+            watcher.restore(false, true, &[]);
+            let arbitrary = Frontmost {
+                bundle_id: bundle_id.into(),
+                name: name.into(),
+            };
+            let own_front = holding(Some(arbitrary.clone()));
+            for tenth in 0..=40 {
+                let obs = watcher.observe_with(
+                    &own_front,
+                    false,
+                    true,
+                    start + Duration::from_millis(tenth * 100),
+                );
+                assert!(obs.auto_start.is_none(), "{bundle_id} auto-started");
+            }
+
+            let mut watcher_with_zoom_front = Watcher::default();
+            watcher_with_zoom_front.restore(false, true, &[]);
+            let zoom_front_arbitrary_mic = Signals {
+                microphone_in_use: true,
+                camera_in_use: false,
+                active_mic_apps: vec![arbitrary],
+                frontmost: zoom(),
+            };
+            for tenth in 0..=40 {
+                let obs = watcher_with_zoom_front.observe_with(
+                    &zoom_front_arbitrary_mic,
+                    false,
+                    true,
+                    start + Duration::from_millis(tenth * 100),
+                );
+                assert!(
+                    obs.auto_start.is_none(),
+                    "{bundle_id} behind Zoom auto-started"
+                );
+            }
+        }
+
+        // Known call app ACTUALLY holding the mic still skips when unavailable or busy.
+        let mut unavailable = Watcher::default();
+        unavailable.restore(false, true, &[]);
+        unavailable.observe_with(&holding(zoom()), false, false, start);
+        assert!(unavailable
+            .observe_with(&holding(zoom()), false, false, start + PREVIEW_SETTLE)
+            .auto_start
+            .is_none());
+
+        let mut busy_watcher = Watcher::default();
+        busy_watcher.restore(false, true, &[]);
+        busy_watcher.observe_with(&holding(zoom()), true, true, start);
+        assert!(busy_watcher
+            .observe_with(&holding(zoom()), true, true, start + PREVIEW_SETTLE)
+            .auto_start
+            .is_none());
+        // Spell was marked spent while busy, so dropping busy mid-spell does not auto-start.
+        assert!(busy_watcher
+            .observe_with(&holding(zoom()), false, true, start + PREVIEW_SETTLE * 2)
+            .auto_start
+            .is_none());
+    }
+
+    #[test]
+    fn not_for_exclusion_from_answer_blocks_auto_start_and_helper_subprocesses_until_cleared() {
+        let mut watcher = Watcher::default();
+        watcher.restore(true, false, &[]);
+        let start = Instant::now();
+        let chrome = Frontmost {
+            bundle_id: "com.google.Chrome".into(),
+            name: "Google Chrome".into(),
+        };
+        let chrome_helper = Signals {
+            microphone_in_use: true,
+            camera_in_use: false,
+            active_mic_apps: vec![Frontmost {
+                bundle_id: "com.google.Chrome.helper.renderer".into(),
+                name: "Google Chrome Helper".into(),
+            }],
+            frontmost: Some(chrome.clone()),
+        };
+
+        // Offer for Chrome -> user chooses "Not for this app".
+        watcher.observe_with(&holding(Some(chrome.clone())), false, true, start);
+        watcher.observe_with(
+            &holding(Some(chrome.clone())),
+            false,
+            true,
+            start + PREVIEW_SETTLE,
+        );
+        let offer_id = watcher.prompt().unwrap().id;
+        assert_eq!(
+            watcher.answer(offer_id, Answer::NotForThisApp, start + PREVIEW_SETTLE),
+            None
+        );
+        assert_eq!(watcher.not_for_ids(), ["com.google.Chrome"]);
+
+        // Enable auto-start: excluded Chrome (and its helper subprocess) never auto-starts.
+        watcher.set_auto_start(true);
+        let t1 = start + Duration::from_secs(10);
+        watcher.observe_with(&Signals::default(), false, true, t1);
+        watcher.observe_with(&chrome_helper, false, true, t1 + Duration::from_secs(1));
+        assert!(watcher
+            .observe_with(
+                &chrome_helper,
+                false,
+                true,
+                t1 + Duration::from_secs(1) + PREVIEW_SETTLE
+            )
+            .auto_start
+            .is_none());
+        assert_eq!(watcher.prompt(), None);
+
+        // Non-excluded Zoom holding the mic still auto-starts cleanly.
+        let t2 = t1 + Duration::from_secs(10);
+        watcher.observe_with(&Signals::default(), false, true, t2);
+        watcher.observe_with(&holding(zoom()), false, true, t2 + Duration::from_secs(1));
+        let started = watcher
+            .observe_with(
+                &holding(zoom()),
+                false,
+                true,
+                t2 + Duration::from_secs(1) + PREVIEW_SETTLE,
+            )
+            .auto_start
+            .expect("non-excluded Zoom auto-starts");
+        assert_eq!(started.bundle_id, "us.zoom.xos");
+
+        // Clearing not_for allows Chrome helper to auto-start again in a fresh spell.
+        watcher.clear_not_for();
+        assert!(watcher.not_for_ids().is_empty());
+        let t3 = t2 + Duration::from_secs(10);
+        watcher.observe_with(&Signals::default(), false, true, t3);
+        watcher.observe_with(&chrome_helper, false, true, t3 + Duration::from_secs(1));
+        let started_chrome = watcher
+            .observe_with(
+                &chrome_helper,
+                false,
+                true,
+                t3 + Duration::from_secs(1) + PREVIEW_SETTLE,
+            )
+            .auto_start
+            .expect("cleared Chrome auto-starts");
+        assert_eq!(started_chrome.bundle_id, "com.google.Chrome");
+    }
+
+    #[test]
+    fn duplicate_and_stale_detection_events_and_session_switches_are_ignored_cleanly() {
+        let mut watcher = Watcher::default();
+        watcher.restore(true, true, &[]);
+        let start = Instant::now();
+        let idle = Signals::default();
+
+        // Duplicate polls at the same timestamp do not double-trigger auto_start.
+        assert!(watcher
+            .observe_with(&holding(zoom()), false, true, start)
+            .auto_start
+            .is_none());
+        let settled_at = start + PREVIEW_SETTLE;
+        let first = watcher.observe_with(&holding(zoom()), false, true, settled_at);
+        assert!(first.auto_start.is_some());
+        let dup_same_ts = watcher.observe_with(&holding(zoom()), false, true, settled_at);
+        assert!(dup_same_ts.auto_start.is_none());
+        assert!(!dup_same_ts.prompt_changed);
+        // Out-of-order earlier timestamp is also a no-op.
+        let earlier = watcher.observe_with(&holding(zoom()), false, true, start);
+        assert!(earlier.auto_start.is_none());
+        assert!(!earlier.prompt_changed);
+
+        // Live session 20 sees a call end -> prompt shown.
+        watcher.observe_session(&slack_call(), Some(20), true, true, settled_at);
+        watcher.observe_speech(20, 3, settled_at);
+        let t_end = settled_at + Duration::from_secs(5);
+        watcher.observe_session(&idle, Some(20), true, true, t_end);
+        let shown = watcher.observe_session(&idle, Some(20), true, true, t_end + CALL_END_GRACE);
+        assert!(shown.call_end_changed);
+        let stale_prompt_id = watcher.call_end_prompt().unwrap().id;
+
+        // Duplicate idle polls at same timestamp emit no duplicate change.
+        assert!(
+            !watcher
+                .observe_session(&idle, Some(20), true, true, t_end + CALL_END_GRACE)
+                .call_end_changed
+        );
+
+        // Switching directly to session 21 clears session 20's prompt and rejects its stale ID.
+        let t_new = t_end + CALL_END_GRACE + Duration::from_secs(2);
+        let switched = watcher.observe_session(&idle, Some(21), true, true, t_new);
+        assert!(switched.call_end_changed);
+        assert_eq!(watcher.call_end_prompt(), None);
+        assert_eq!(
+            watcher.answer_call_end(stale_prompt_id, CallEndAnswer::StopAndSave),
+            CallEndOutcome::default()
+        );
+
+        // Duplicate StopAndSave on an active prompt triggers stop_and_save at most once.
+        watcher.observe_session(
+            &slack_call(),
+            Some(21),
+            true,
+            true,
+            t_new + Duration::from_secs(1),
+        );
+        watcher.observe_session(&idle, Some(21), true, true, t_new + Duration::from_secs(2));
+        watcher.observe_session(
+            &idle,
+            Some(21),
+            true,
+            true,
+            t_new + Duration::from_secs(2) + CALL_END_GRACE,
+        );
+        let active_id = watcher.call_end_prompt().unwrap().id;
+        assert_eq!(
+            watcher.answer_call_end(active_id, CallEndAnswer::StopAndSave),
+            CallEndOutcome {
+                changed: true,
+                stop_and_save: true,
+            }
+        );
+        assert_eq!(
+            watcher.answer_call_end(active_id, CallEndAnswer::StopAndSave),
+            CallEndOutcome::default()
+        );
+    }
 }
