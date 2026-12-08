@@ -2142,6 +2142,9 @@ svg {
   max-width: 60ch;
   margin-top: 4px;
 }
+.setting > div > p + button {
+  margin-top: var(--space-12);
+}
 .setting select {
   max-width: 100%;
   background: var(--paper);
@@ -2207,6 +2210,11 @@ svg {
   width: 17px;
   height: 17px;
   flex-shrink: 0;
+  margin-top: 2px;
+}
+.setting > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .setting input[type='text'] {
   width: 16rem;
@@ -2947,6 +2955,11 @@ svg {
     flex-direction: column;
     align-items: stretch;
   }
+  .setting:has(> input[type='checkbox']),
+  .setting:has(> svg) {
+    flex-direction: row;
+    align-items: flex-start;
+  }
   .setting-control,
   .setting > .setting-control:has(> select, > input),
   .setting > select {
@@ -2955,7 +2968,14 @@ svg {
     width: 100%;
   }
   .settings-nav {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+  }
+  .settings-nav a {
+    justify-content: center;
+    text-align: center;
   }
 }
 @media (max-width: 400px) {
@@ -3156,7 +3176,10 @@ svg {
 @media (max-width: 560px) {
   .update-build-details {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
+    gap: 2px;
+  }
+  .update-build-details dd + dt {
+    margin-top: var(--space-8);
   }
 }
 
