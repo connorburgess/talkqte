@@ -639,11 +639,13 @@ fn says_name_matches_whole_words_only() {
 
 #[test]
 fn default_shipped_flags_keep_only_topics_and_drop_all_held_section_operations() {
-    assert!(TOPICS_ON);
-    assert!(!DECISIONS_ON);
-    assert!(!ACTIONS_ON);
-    assert!(!OPEN_QUESTIONS_ON);
-    assert!(!QUESTION_ANSWERS_ON);
+    const {
+        assert!(TOPICS_ON);
+        assert!(!DECISIONS_ON);
+        assert!(!ACTIONS_ON);
+        assert!(!OPEN_QUESTIONS_ON);
+        assert!(!QUESTION_ANSWERS_ON);
+    }
 
     let mut list = LiveList::new(0);
     assert_eq!(list.sections(), vec![Section::Topic]);
