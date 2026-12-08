@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 2px 0 10px;
+  padding: 0 4px 0 12px;
   min-height: 40px;
   flex-shrink: 0;
 }
@@ -46,7 +46,7 @@
 .companion-transcript-open {
   margin-left: auto;
   min-height: 32px;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -58,6 +58,7 @@
   text-underline-offset: 2px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 160ms ease-out;
 }
 
 .companion-transcript-open:hover {
@@ -124,18 +125,25 @@
 }
 
 .companion-transcript-cue-return {
-  align-self: flex-start;
+  flex-shrink: 0;
   margin: 0 12px 4px;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid var(--accent-ink);
+  border-radius: 6px;
+  background: var(--cue-asked-surface);
   color: var(--accent-ink);
   font: inherit;
   font-size: var(--text-xs);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  line-height: 1.25;
+  text-align: left;
   cursor: pointer;
+  transition: background-color 160ms ease-out;
+}
+
+.companion-transcript-cue-return:hover {
+  background: var(--selection);
 }
 
 .companion-transcript-scroll {
@@ -144,10 +152,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  padding: 2px 12px 10px;
+  padding: 4px 12px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 .companion-transcript-scroll.has-latest {
@@ -232,6 +242,11 @@
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(13, 16, 20, 0.12);
+  transition: background-color 160ms ease-out;
+}
+
+.companion-transcript-latest:hover {
+  background: var(--hover);
 }
 
 .companion-transcript-stopped {
@@ -259,6 +274,9 @@
   }
   .companion-transcript-size,
   .companion-transcript-close,
+  .companion-transcript-open,
+  .companion-transcript-cue-return,
+  .companion-transcript-latest,
   .companion-transcript-resize-grip {
     transition: none;
   }
