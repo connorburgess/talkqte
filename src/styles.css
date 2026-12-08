@@ -2185,6 +2185,11 @@ svg {
   padding: 20px;
   box-shadow: var(--shadow-dock);
 }
+.export-dialog:not(.context-dialog)[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .export-dialog::backdrop {
   background: var(--backdrop);
 }
@@ -2192,6 +2197,7 @@ svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
 }
 .dialog-heading h2 {
   font-family: var(--font);
@@ -2203,6 +2209,7 @@ svg {
   font-size: var(--text-base);
   line-height: 1.55;
   margin: var(--space-8) 0 14px;
+  flex-shrink: 0;
 }
 .export-dialog pre {
   white-space: pre-wrap;
@@ -2212,17 +2219,22 @@ svg {
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   padding: 14px;
+  flex: 1 1 auto;
+  min-height: 120px;
   max-height: 45vh;
   overflow: auto;
+  scrollbar-color: var(--border) var(--band);
 }
 .export-dialog .export-error {
   color: var(--danger);
+  flex-shrink: 0;
 }
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
   padding-top: 12px;
+  flex-shrink: 0;
 }
 .loading {
   display: flex;

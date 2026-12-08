@@ -165,6 +165,10 @@
   border-color: var(--danger);
   color: var(--danger);
 }
+.secondary-button.history-danger:hover:not(:disabled) {
+  background: var(--danger-surface);
+  border-color: var(--danger);
+}
 .history {
   display: grid;
   gap: var(--space-12);
@@ -532,6 +536,13 @@
 .history-detail-head {
   display: grid;
   gap: var(--space-8);
+  padding: var(--space-4) 0 var(--space-8);
+}
+.history-detail-head h1 {
+  margin: 0;
+  font-size: var(--text-h1);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 .history-rename {
   display: grid;
@@ -730,7 +741,32 @@
   background: var(--band);
   border-radius: var(--radius-control);
 }
+/* Saved Meeting Ask shares the section framing and cue-surface answer tone
+   with the neighboring Saved Meeting sections. */
+.history .meeting-ask {
+  padding: var(--space-16);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.history .meeting-ask h2 {
+  font-size: var(--text-h3);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.history .meeting-ask .ask-entry {
+  background: var(--cue-surface);
+}
+.history .meeting-ask .ask-citations .text-button {
+  background: var(--paper);
+}
+.history .meeting-ask .ask-citations .text-button:hover:not(:disabled) {
+  background: var(--hover);
+}
 /* A kept meeting's local audio: a plain player above the transcript. */
+.meeting-audio .history-help {
+  margin-top: calc(-1 * var(--space-8));
+}
 .meeting-audio-controls {
   display: flex;
   flex-wrap: wrap;
@@ -749,11 +785,13 @@
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  white-space: nowrap;
 }
 .meeting-audio-track {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
+  margin-left: var(--space-4);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
@@ -773,29 +811,34 @@
    and uniform 1px border all round. The tint reaches out into the gutter
    (negative inline margin, padding less the border) so the turn's words stay
    where they were: as Play moves from turn to turn nothing below shifts. */
+#saved-meeting-transcript .transcript-segment:first-child {
+  padding-top: var(--space-8);
+}
 .transcript-segment.is-playing {
-  margin: 0 calc(-1 * var(--space-12));
-  padding: calc(var(--space-8) - 1px) calc(var(--space-12) - 1px);
+  margin: 0 calc(-1 * var(--space-8));
+  padding: calc(var(--space-8) - 1px);
   background: var(--cue-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
-}
-.transcript-segment.is-playing:first-child {
-  padding-top: calc(var(--space-4) - 1px);
 }
 .transcript-segment.is-playing .transcript-turn-body .transcript-paragraph {
   background: var(--paper);
 }
 /* A turn's time plays that turn's audio range and toggles pause when active. */
 .transcript-play-time {
-  padding: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
   border: 0;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--ink);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+.transcript-play-time:hover:not(:disabled) {
+  background: var(--hover);
 }
 .transcript-play-time:hover,
 .transcript-play-time:hover time,

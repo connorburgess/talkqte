@@ -3,19 +3,25 @@
 .export-picker {
   display: flex;
   flex-direction: column;
-  gap: var(--space-10, 10px);
-  margin: 12px 0;
-  padding: 12px 14px;
+  gap: var(--space-12);
+  margin: 0 0 var(--space-12);
+  padding: var(--space-12) 14px;
   background: var(--band);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   color: var(--ink);
+  flex-shrink: 0;
+  max-height: 36vh;
+  overflow-y: auto;
+  scrollbar-color: var(--border) var(--band);
 }
 
 .export-picker.is-embedded {
   margin: 10px 0 0;
   padding: 10px 12px;
   background: var(--paper);
+  max-height: none;
+  overflow-y: visible;
 }
 
 .export-picker-section {
@@ -65,16 +71,22 @@
 }
 
 .export-picker-summary {
-  display: inline-block;
+  display: list-item;
+  width: fit-content;
   font: 500 var(--text-xs)/1.4 var(--font-mono);
   color: var(--accent-ink);
   cursor: pointer;
   padding: 2px 4px;
 }
 
+.export-picker-summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .export-picker-panel {
-  margin-top: 8px;
-  padding: 8px 10px;
+  margin-top: var(--space-8);
+  padding: var(--space-8) 10px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
@@ -83,8 +95,8 @@
 .export-picker-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
 }
 
 .export-picker-action {
@@ -99,11 +111,13 @@
 }
 
 .export-picker-action:hover:not(:disabled) {
-  background: var(--band);
+  background: var(--hover);
 }
 
 .export-picker-action:disabled {
-  opacity: 0.5;
+  background: var(--band);
+  border-color: var(--line);
+  color: var(--muted);
   cursor: default;
 }
 
@@ -113,20 +127,27 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
+  gap: var(--space-4);
+  max-height: 150px;
   overflow-y: auto;
+  scrollbar-color: var(--border) var(--band);
 }
 
 .export-picker-item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-8);
   font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink);
   cursor: pointer;
-  padding: 2px 0;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: var(--radius-control);
+}
+
+.export-picker-item:hover {
+  background: var(--band);
 }
 
 .export-picker-item input {
