@@ -678,4 +678,78 @@ mod tests {
             vec![Some(0), Some(1), Some(2)]
         );
     }
+
+    #[test]
+    fn all_echo_saved_transcript_is_refused_and_merged_speaker_owner_keeps_raw_citation_index() {
+        let model = target(CueProvider::Anthropic);
+        let all_echo: Meeting = serde_json::from_value(serde_json::json!({
+            "id":"00000000000000000000000000000003", "revision":1,
+            "title":"Fictional echo-only call", "startedAtMs":1, "durationMs":100,
+            "sources":"both", "application":"Fictional Call", "notes":"",
+            "transcript":[
+                {"atMs":1000,"label":"you","echo":true,"text":"Fictional echo copy one."},
+                {"atMs":2000,"label":"you","echo":true,"text":"Fictional echo copy two."}
+            ], "cues":[]
+        }))
+        .unwrap();
+        let allowance = Allowance::default();
+        let mut state = Lifecycle::default();
+        let err = state
+            .plan(&all_echo, &allowance, false, model.clone())
+            .unwrap_err();
+        assert!(err.contains("Nothing was sent"), "{err}");
+        assert_eq!(allowance.usage().unwrap().sent_attempts, 0);
+
+        // Transitive merges 2 -> 1 -> 0 + rename 0 -> "Ada Park", with an echo at index 1.
+        let mut merged: Meeting = serde_json::from_value(serde_json::json!({
+            "id":"00000000000000000000000000000004", "revision":1,
+            "title":"Fictional harbor plan", "startedAtMs":1, "durationMs":100,
+            "sources":"both", "application":"Fictional Call", "notes":"",
+            "transcript":[
+                {"atMs":1000,"label":"them","speakerId":0,"text":"We should paint the fictional boathouse."},
+                {"atMs":1300,"label":"you","echo":true,"text":"We should paint the fictional boathouse."},
+                {"atMs":2000,"label":"them","speakerId":1,"text":"I can pick up primer on Wednesday."},
+                {"atMs":3000,"label":"them","speakerId":2,"text":"I will book the scaffolding for Friday."}
+            ], "cues":[]
+        }))
+        .unwrap();
+        merged.content.speaker_names.insert(1, "Ben Ortiz".into());
+        merged.content.speaker_merges =
+            crate::meeting_history::merge_speakers(&merged.content.speaker_merges, 2, 1).unwrap();
+        merged.content.speaker_merges =
+            crate::meeting_history::merge_speakers(&merged.content.speaker_merges, 1, 0).unwrap();
+        merged.content.speaker_names.insert(0, "Ada Park".into());
+
+        let prepared = input(&merged, false, model).unwrap();
+        // Raw indices skip index 1 (echo): [0, 2, 3].
+        assert_eq!(
+            prepared.saved_positions_for_test(),
+            vec![Some(0), Some(2), Some(3)]
+        );
+        let body = prepared.body()["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(body.matches("paint the fictional boathouse").count(), 1);
+        assert!(body.contains("L3 [00:03] Ada Park: I will book the scaffolding for Friday."));
+        assert!(!body.contains("Ben Ortiz"));
+
+        // Action item citing L3 (originally speaker 2 at raw index 3) validates owner "Ada Park"
+        // and keeps source_index == Some(3).
+        let reply = serde_json::json!({
+            "summary": [],
+            "decisions": [],
+            "actions": [{
+                "text": "Book the scaffolding.",
+                "owner": "Ada Park",
+                "due": "Friday",
+                "lines": ["L3"]
+            }],
+            "openQuestions": []
+        });
+        let checked = meeting_notes::check(&reply.to_string(), &prepared).unwrap();
+        assert_eq!(checked.items.len(), 1);
+        assert_eq!(checked.items[0].owner.as_deref(), Some("Ada Park"));
+        assert_eq!(checked.items[0].sources[0].source_index, Some(3));
+    }
 }

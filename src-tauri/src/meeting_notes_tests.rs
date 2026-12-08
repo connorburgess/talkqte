@@ -1847,3 +1847,242 @@ fn a_fictional_long_meeting_that_failed_as_a_whole_now_yields_notes() {
         .unwrap()
         .starts_with("Left out 7 items that failed a check: "));
 }
+
+#[test]
+fn merged_renamed_speaker_validates_action_owner_and_excludes_likely_echo_and_unaccepted_draft() {
+    let mut engine = Engine::live();
+    engine.start().unwrap();
+    engine.set_sources(crate::engine::SessionSources::both((
+        "Fictional Call",
+        "sel-1",
+    )));
+    let session = engine.session();
+    let session_id = engine.state.session.clone();
+    engine.advance(60_000);
+
+    // Three remote speakers, one likely-echo mic copy of Speaker 1, and one real You line.
+    engine
+        .ingest_from(
+            session,
+            crate::engine::LineOrigin::Application,
+            Segment {
+                end_ms: None,
+                id: "r1".into(),
+                at_ms: 10_000,
+                speaker: "Speaker".into(),
+                speaker_id: Some(0),
+                text: "Let us lock the fictional greenhouse roster today.".into(),
+            },
+        )
+        .unwrap();
+    assert!(engine
+        .ingest_from(
+            session,
+            crate::engine::LineOrigin::Microphone,
+            Segment {
+                end_ms: None,
+                id: "m-echo".into(),
+                at_ms: 10_400,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "Let us lock the fictional greenhouse roster today.".into(),
+            },
+        )
+        .is_err());
+    engine
+        .ingest_from(
+            session,
+            crate::engine::LineOrigin::Application,
+            Segment {
+                end_ms: None,
+                id: "r2".into(),
+                at_ms: 15_000,
+                speaker: "Speaker".into(),
+                speaker_id: Some(1),
+                text: "I can inspect the north irrigation valve on Tuesday.".into(),
+            },
+        )
+        .unwrap();
+    engine
+        .ingest_from(
+            session,
+            crate::engine::LineOrigin::Application,
+            Segment {
+                end_ms: None,
+                id: "r3".into(),
+                at_ms: 20_000,
+                speaker: "Speaker".into(),
+                speaker_id: Some(2),
+                text: "I will order the replacement hinges by Thursday.".into(),
+            },
+        )
+        .unwrap();
+    engine
+        .ingest_from(
+            session,
+            crate::engine::LineOrigin::Microphone,
+            Segment {
+                end_ms: None,
+                id: "m-real".into(),
+                at_ms: 25_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "I will bring the fictional key set tomorrow.".into(),
+            },
+        )
+        .unwrap();
+
+    // Confirm the mic copy was classified as a likely echo.
+    let echoes = &engine.state.sources.as_ref().unwrap().echoes;
+    assert_eq!(echoes.len(), 1);
+    assert_eq!(echoes[0].line.id, "m-echo");
+
+    // Rename Speaker 2 before merging, then perform transitive merges 2 -> 1 -> 0,
+    // then rename Speaker 1 -> "Ada Park".
+    engine.rename_speaker(1, "Ben Ortiz").unwrap();
+    engine.merge_session_speaker(&session_id, 2, 1).unwrap();
+    engine.merge_session_speaker(&session_id, 1, 0).unwrap();
+    engine.rename_speaker(0, "Ada Park").unwrap();
+    engine.end();
+
+    let plan = engine.meeting_notes_plan(false).unwrap();
+    assert_eq!(plan.transcript_lines, 4);
+    let first = engine
+        .begin_meeting_notes(false, &plan.fingerprint)
+        .unwrap();
+    let user = first.body()["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        user.matches("lock the fictional greenhouse roster today")
+            .count(),
+        1,
+        "likely_echo line must stay out of meeting notes request"
+    );
+    assert!(
+        user.contains("L1 [00:10] Ada Park: Let us lock the fictional greenhouse roster today.")
+    );
+    assert!(
+        user.contains("L2 [00:15] Ada Park: I can inspect the north irrigation valve on Tuesday.")
+    );
+    assert!(user.contains("L3 [00:20] Ada Park: I will order the replacement hinges by Thursday."));
+    assert!(user.contains("L4 [00:25] You: I will bring the fictional key set tomorrow."));
+    assert!(!user.contains("Ben Ortiz"));
+
+    // First attempt fails validation; one reviewed retry is then available.
+    assert!(engine.finish_meeting_notes(
+        session,
+        Err(Failure::Invalid(Invalid::OwnerNotInLines)),
+        Some(12),
+    ));
+    assert!(engine.meeting_notes().retry_available());
+
+    // Combined $1.00 worst-case budget cap blocks a retry whose sum exceeds $1.00,
+    // and at most one reviewed retry is admitted even when under the cap.
+    {
+        let mut capped = Record::default();
+        let mut req = prepare(opus(), &fragmented_transcript(), None).unwrap();
+        let bytes_plus_overhead = req.sent_bytes() as f64 + 1_500.0;
+        // Price so worst_micro_usd is ~600_000 ($0.60): two attempts = $1.20 > $1.00.
+        let unit = 600_000.0 / (bytes_plus_overhead + MAX_TOKENS as f64);
+        req.target.price = Some([unit, unit, unit, unit]);
+        assert!(req.worst_micro_usd() > 500_000 && req.worst_micro_usd() <= SPEND_CAP_MICRO_USD);
+        capped.begin(&req).unwrap();
+        capped.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(1));
+        assert_eq!(capped.check_retry(&req), Err(Refusal::SpendCap));
+
+        // Price so worst_micro_usd is ~400_000 ($0.40): two attempts = $0.80 <= $1.00,
+        // but a third attempt is still refused as RetryUnavailable.
+        let mut two_attempt = Record::default();
+        let unit_small = 400_000.0 / (bytes_plus_overhead + MAX_TOKENS as f64);
+        req.target.price = Some([unit_small, unit_small, unit_small, unit_small]);
+        two_attempt.begin(&req).unwrap();
+        two_attempt.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(1));
+        assert!(two_attempt.check_retry(&req).is_ok());
+        two_attempt.begin(&req).unwrap();
+        two_attempt.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(1));
+        assert!(!two_attempt.retry_available());
+        assert_eq!(
+            two_attempt.check_retry(&req),
+            Err(Refusal::RetryUnavailable)
+        );
+    }
+
+    // Take the single reviewed retry on the engine.
+    let retry_plan = engine.meeting_notes_retry_plan(false).unwrap();
+    let retry = engine
+        .begin_meeting_notes_retry(false, &retry_plan.fingerprint)
+        .unwrap();
+
+    // Superseded pre-merge name ("Ben Ortiz") is NOT accepted on Speaker 2's line.
+    let stale_owner_reply = json!({
+        "summary": [],
+        "decisions": [],
+        "actions": [{
+            "text": "Inspect the north irrigation valve.",
+            "owner": "Ben Ortiz",
+            "due": "Tuesday",
+            "lines": ["L2"]
+        }],
+        "openQuestions": []
+    });
+    assert_eq!(
+        check(&stale_owner_reply.to_string(), &retry).unwrap_err(),
+        Invalid::OwnerNotInLines
+    );
+
+    // Merged renamed speaker ("Ada Park") validates as action owner on Speaker 3's line (L3).
+    let valid_reply = json!({
+        "summary": [{
+            "text": "Ada Park will order replacement hinges by Thursday.",
+            "lines": ["L3"]
+        }],
+        "decisions": [],
+        "actions": [{
+            "text": "Order the replacement hinges.",
+            "owner": "Ada Park",
+            "due": "Thursday",
+            "lines": ["L3"]
+        }],
+        "openQuestions": []
+    });
+    let checked = check(&valid_reply.to_string(), &retry).unwrap();
+    assert_eq!(checked.items[1].owner.as_deref(), Some("Ada Park"));
+    assert!(checked
+        .markdown
+        .contains("Owner: Ada Park. Due: Thursday. (transcript 00:20)"));
+
+    let draft = Draft {
+        markdown: checked.markdown.clone(),
+        items: checked.items,
+        spent_micro_usd: Some(20),
+        notice: checked.notice,
+    };
+    assert!(engine.finish_meeting_notes(session, Ok(draft), Some(20)));
+    assert_eq!(engine.state.meeting_notes, Phase::Draft);
+    assert!(!engine.meeting_notes().retry_available());
+
+    // Unaccepted draft must stay out of both Markdown export and keepable meeting data.
+    assert!(!engine.markdown().contains("## Meeting notes"));
+    assert!(engine
+        .keepable_meeting(false)
+        .unwrap()
+        .meeting_notes
+        .is_none());
+
+    // Explicitly keeping the notes includes them in both exports and kept meeting content.
+    engine.keep_meeting_notes(&checked.markdown).unwrap();
+    assert_eq!(engine.state.meeting_notes, Phase::Kept);
+    assert!(engine
+        .markdown()
+        .contains("Owner: Ada Park. Due: Thursday."));
+    assert_eq!(
+        engine
+            .keepable_meeting(false)
+            .unwrap()
+            .meeting_notes
+            .as_deref(),
+        Some(checked.markdown.trim_end())
+    );
+}

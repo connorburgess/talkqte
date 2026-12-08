@@ -3377,3 +3377,486 @@ fn saved_meeting_live_list_is_excluded_from_ask_and_selective_markdown_exports()
     assert!(!body.contains("Fictional unique live-list topic marker"));
     assert!(!body.contains("liveList"));
 }
+
+#[test]
+fn corrupted_truncated_or_invalid_recovery_json_degrades_safely_without_wiping_kept_meetings() {
+    let folder = Folder::new("recovery-corrupt-preserves-kept");
+    let store = folder.store();
+
+    // Keep an existing fictional meeting with Focus, cues, notes, and attached audio.
+    let mut existing = content(1_700_000_000_000, "Fictional existing greenhouse check.");
+    existing.focus = vec!["Confirm fictional delivery window".into()];
+    let kept = store.keep("Fictional kept meeting", existing).unwrap();
+    let rec = fictional_recording(&store);
+    store.attach_audio(&kept.id, &rec, 0).unwrap();
+    let before = store.open_meeting(&kept.id).unwrap();
+
+    // Write a valid recovery.json first to obtain realistic JSON bytes for truncation.
+    let valid_recovery = Recovery {
+        title: Some("Fictional in-progress call".into()),
+        kept_id: Some(kept.id.clone()),
+        content: content(1_700_000_100_000, "Fictional mid-call line."),
+        recording: None,
+    };
+    store.write_recovery(&valid_recovery).unwrap();
+    let recovery_path = folder.root().join(RECOVERY);
+    let valid_bytes = fs::read(&recovery_path).unwrap();
+    assert!(valid_bytes.len() > 20);
+
+    // Prepare corrupted/invalid payloads: truncated JSON, empty file, oversized file,
+    // self-merge speakerMerges, and non-flat transitive speakerMerges.
+    let truncated = valid_bytes[..valid_bytes.len() / 2].to_vec();
+    let empty = Vec::new();
+    let oversized = vec![b' '; (MAX_RECOVERY_BYTES as usize) + 1_024];
+    let mut self_merge_json: Value = serde_json::from_slice(&valid_bytes).unwrap();
+    self_merge_json["content"]["speakerMerges"] = serde_json::json!({"0": 0});
+    let mut non_flat_json: Value = serde_json::from_slice(&valid_bytes).unwrap();
+    non_flat_json["content"]["speakerMerges"] = serde_json::json!({"2": 1, "1": 0});
+
+    for (label, payload) in [
+        ("truncated", truncated),
+        ("empty", empty),
+        ("oversized", oversized),
+        ("self-merge", serde_json::to_vec(&self_merge_json).unwrap()),
+        ("non-flat", serde_json::to_vec(&non_flat_json).unwrap()),
+    ] {
+        fs::write(&recovery_path, &payload).unwrap();
+        assert_eq!(
+            store.read_recovery(),
+            None,
+            "{label} recovery.json must degrade to None"
+        );
+        // Existing kept meeting and its attached audio remain completely intact.
+        let listed = store.list(None);
+        assert_eq!(listed.meetings.len(), 1, "{label} must not wipe list");
+        assert_eq!(listed.meetings[0].id, kept.id);
+        assert_eq!(store.open_meeting(&kept.id).unwrap(), before);
+        assert_eq!(store.audio_parts(&kept.id).len(), 1);
+        store.clean_recordings(None);
+        assert_eq!(store.audio_parts(&kept.id).len(), 1);
+    }
+
+    // A fresh valid write_recovery cleanly replaces the damaged file and round-trips.
+    store.write_recovery(&valid_recovery).unwrap();
+    assert_eq!(store.read_recovery(), Some(valid_recovery));
+}
+
+#[test]
+fn resuming_into_existing_saved_meeting_preserves_prior_content_and_audio_without_duplicates() {
+    use crate::engine::{Engine, LineOrigin, Segment, SessionSources};
+
+    let folder = Folder::new("resume-existing-saved");
+    let store = folder.store();
+
+    // Part 1: live session with transcript, notes, Focus, a cue, and kept meeting notes.
+    let mut first = Engine::live();
+    first.start().unwrap();
+    first.set_sources(SessionSources::both(("Fictional Call", "sel-1")));
+    let s1 = first.session();
+    first
+        .update_notes("Fictional notes from part one.".into())
+        .unwrap();
+    first
+        .set_focus(vec![
+            "Check fictional greenhouse vents".into(),
+            "Confirm Friday seed delivery".into(),
+        ])
+        .unwrap();
+    first.advance(10_000);
+    first
+        .ingest_from(
+            s1,
+            LineOrigin::Application,
+            Segment {
+                end_ms: None,
+                id: "p1-a".into(),
+                at_ms: 2_000,
+                speaker: "Speaker".into(),
+                speaker_id: Some(0),
+                text: "Fictional part one opening.".into(),
+            },
+        )
+        .unwrap();
+    first
+        .ingest_from(
+            s1,
+            LineOrigin::Microphone,
+            Segment {
+                end_ms: None,
+                id: "p1-b".into(),
+                at_ms: 6_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "Fictional part one reply.".into(),
+            },
+        )
+        .unwrap();
+    first.end();
+
+    let mut initial = first.keepable_meeting(true).unwrap();
+    initial.cues.push(Cue {
+        at_ms: 7_000,
+        kind: "Timing".into(),
+        question: "Is Friday confirmed for the fictional seed delivery?".into(),
+        evidence: "Fictional part one opening.".into(),
+    });
+    initial.meeting_notes = Some("## Meeting notes\n\n- Original fictional summary.".into());
+    let saved = store.keep("Fictional greenhouse sync", initial).unwrap();
+    let rec0 = fictional_recording(&store);
+    store.attach_audio(&saved.id, &rec0, 0).unwrap();
+
+    // Person also saves a local summary edit before resuming.
+    let edited = store
+        .edit_meeting_notes(
+            &saved.id,
+            saved.revision,
+            Some("## Meeting notes\n\n- Person-edited fictional summary.".into()),
+        )
+        .unwrap();
+    assert_eq!(edited.content.focus.len(), 2);
+
+    // Part 2: resume into the existing saved meeting, preserving earlier Focus when
+    // later Focus is empty, adding new lines and a new cue, and attaching audio/1.
+    let resumed = first
+        .resume_point(Some((saved.id.clone(), edited.content.clone())), true)
+        .unwrap();
+    let mut second = Engine::live();
+    second
+        .update_notes("Fictional notes from part one.\nAdded in part two.".into())
+        .unwrap();
+    second.start().unwrap();
+    second.continue_meeting(resumed);
+    second.set_sources(SessionSources::both(("Fictional Call", "sel-1")));
+    let s2 = second.session();
+    let offset_ms = second.meeting_offset_ms();
+    second.advance(8_000);
+    second
+        .ingest_from(
+            s2,
+            LineOrigin::Application,
+            Segment {
+                end_ms: None,
+                id: "p2-a".into(),
+                at_ms: 1_000,
+                speaker: "Speaker".into(),
+                speaker_id: Some(0),
+                text: "Fictional part two continuation.".into(),
+            },
+        )
+        .unwrap();
+    second
+        .ingest_from(
+            s2,
+            LineOrigin::Microphone,
+            Segment {
+                end_ms: None,
+                id: "p2-b".into(),
+                at_ms: 4_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "Fictional part two wrap-up.".into(),
+            },
+        )
+        .unwrap();
+    second.end();
+
+    let mut merged = second.keepable_meeting(true).unwrap();
+    merged.cues.push(Cue {
+        at_ms: offset_ms + 3_000,
+        kind: "Owner".into(),
+        question: "Who owns the fictional follow-up?".into(),
+        evidence: "Fictional part two continuation.".into(),
+    });
+    store.update(&saved.id, merged).unwrap();
+    let rec1 = fictional_recording(&store);
+    store.attach_audio(&saved.id, &rec1, offset_ms).unwrap();
+
+    // Reopen and verify zero duplicate lines and complete preservation of prior data + audio.
+    let reopened = store.open_meeting(&saved.id).unwrap();
+    let texts: Vec<&str> = reopened
+        .content
+        .transcript
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        vec![
+            "Fictional part one opening.",
+            "Fictional part one reply.",
+            "Fictional part two continuation.",
+            "Fictional part two wrap-up.",
+        ]
+    );
+    assert_eq!(reopened.content.gaps.len(), 1);
+    assert_eq!(
+        reopened.content.notes,
+        "Fictional notes from part one.\nAdded in part two."
+    );
+    assert_eq!(
+        reopened.content.focus,
+        vec![
+            "Check fictional greenhouse vents".to_string(),
+            "Confirm Friday seed delivery".to_string(),
+        ]
+    );
+    assert_eq!(reopened.content.cues.len(), 2);
+    assert_eq!(reopened.content.cues[0].at_ms, 7_000);
+    assert_eq!(reopened.content.cues[1].at_ms, offset_ms + 3_000);
+    assert_eq!(
+        reopened.content.meeting_notes.as_deref(),
+        Some("## Meeting notes\n\n- Original fictional summary.")
+    );
+    assert_eq!(
+        reopened.content.meeting_notes_edit.as_deref(),
+        Some("## Meeting notes\n\n- Person-edited fictional summary.")
+    );
+
+    let parts = store.audio_parts(&saved.id);
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].1.offset_ms, 0);
+    assert_eq!(parts[1].1.offset_ms, offset_ms);
+    assert!(parts[0].0.ends_with("audio/0"));
+    assert!(parts[1].0.ends_with("audio/1"));
+}
+
+#[test]
+fn transitive_speaker_merges_and_rename_flow_across_export_ask_and_notes_preserving_citations() {
+    let folder = Folder::new("transitive-speaker-merges");
+    let store = folder.store();
+
+    let mut meeting_content = content(1_700_000_000_000, "");
+    meeting_content.sources = Sources::Both;
+    meeting_content.application = Some("Fictional Call".into());
+    meeting_content.transcript = vec![
+        Line {
+            at_ms: 1_000,
+            end_ms: None,
+            label: Some(Label::Them),
+            echo: false,
+            speaker_id: Some(0),
+            text: "Fictional kickoff from speaker zero.".into(),
+        },
+        Line {
+            at_ms: 1_400,
+            end_ms: None,
+            label: Some(Label::You),
+            echo: true,
+            speaker_id: None,
+            text: "Fictional kickoff from speaker zero.".into(),
+        },
+        Line {
+            at_ms: 2_000,
+            end_ms: None,
+            label: Some(Label::Them),
+            echo: false,
+            speaker_id: Some(1),
+            text: "I will check the fictional pump gauge on Monday.".into(),
+        },
+        Line {
+            at_ms: 3_000,
+            end_ms: None,
+            label: Some(Label::Them),
+            echo: false,
+            speaker_id: Some(2),
+            text: "I will send the fictional invoice on Friday.".into(),
+        },
+        Line {
+            at_ms: 4_000,
+            end_ms: None,
+            label: Some(Label::Them),
+            echo: false,
+            speaker_id: Some(3),
+            text: "Fictional closing note from speaker three.".into(),
+        },
+        Line {
+            at_ms: 5_000,
+            end_ms: None,
+            label: Some(Label::You),
+            echo: false,
+            speaker_id: None,
+            text: "Sounds good for the fictional schedule.".into(),
+        },
+    ];
+    let saved = store
+        .keep("Fictional orchard review", meeting_content)
+        .unwrap();
+    let initial = store.open_meeting(&saved.id).unwrap();
+
+    // Prepare an Ask scope before merges; revision bumps must invalidate it.
+    let mut qa = crate::meeting_qa::Record::default();
+    let target = crate::llm_provider::resolved_cue_model();
+    let _old_scope = qa
+        .prepare_source(
+            crate::meeting_qa::saved_lines(&initial),
+            crate::meeting_qa::Source::Saved {
+                id: initial.id.clone(),
+                revision: initial.revision,
+            },
+            false,
+            target.clone(),
+        )
+        .unwrap();
+
+    // Rename speaker 1 first, then perform transitive & repeated merges:
+    // 2 -> 1, then 1 -> 0, then 3 -> 1 (into an already-merged speaker), then rename 0 -> Ada Park.
+    store.rename_speaker(&saved.id, 1, "Ben Ortiz").unwrap();
+    let step1 = store.merge_speaker(&saved.id, 2, 1).unwrap();
+    assert_eq!(step1.content.speaker_merges, BTreeMap::from([(2, 1)]));
+    let step2 = store.merge_speaker(&saved.id, 1, 0).unwrap();
+    assert_eq!(
+        step2.content.speaker_merges,
+        BTreeMap::from([(1, 0), (2, 0)])
+    );
+    let step3 = store.merge_speaker(&saved.id, 3, 1).unwrap();
+    assert_eq!(
+        step3.content.speaker_merges,
+        BTreeMap::from([(1, 0), (2, 0), (3, 0)])
+    );
+    // Duplicate and cyclic merges are rejected without mutating state.
+    assert!(matches!(
+        store.merge_speaker(&saved.id, 2, 0),
+        Err(Error::SpeakerMerge)
+    ));
+    assert!(matches!(
+        store.merge_speaker(&saved.id, 0, 2),
+        Err(Error::SpeakerMerge)
+    ));
+    let merged = store.rename_speaker(&saved.id, 0, "Ada Park").unwrap();
+
+    // Raw speaker IDs on transcript lines never changed.
+    let raw_ids: Vec<Option<u32>> = merged
+        .content
+        .transcript
+        .iter()
+        .map(|line| line.speaker_id)
+        .collect();
+    assert_eq!(
+        raw_ids,
+        vec![Some(0), None, Some(1), Some(2), Some(3), None]
+    );
+
+    // Full and selective Markdown exports reflect Ada Park for all merged speakers.
+    let full_md = merged.markdown();
+    let selective_md = merged.markdown_with_selection(Some(&crate::engine::ExportSelection {
+        include_cues: Some(false),
+        cue_indices: None,
+        include_transcript: Some(true),
+        transcript_indices: Some(vec![0, 2, 3, 4, 5]),
+    }));
+    for md in [&full_md, &selective_md] {
+        assert!(md.contains("Ada Park: Fictional kickoff from speaker zero."));
+        assert!(md.contains("Ada Park: I will check the fictional pump gauge on Monday."));
+        assert!(md.contains("Ada Park: I will send the fictional invoice on Friday."));
+        assert!(md.contains("Ada Park: Fictional closing note from speaker three."));
+        assert!(md.contains("You: Sounds good for the fictional schedule."));
+        assert!(!md.contains("Ben Ortiz"));
+        assert!(!md.contains("Speaker 2"));
+        assert!(!md.contains("Speaker 3"));
+        assert!(!md.contains("Speaker 4"));
+    }
+
+    // Ask invalidates the pre-merge revision and keeps exact raw positional citation IDs
+    // (skipping the likely echo at raw index 1).
+    assert!(!qa.matches_saved(&merged));
+    let ask_ids: Vec<String> = crate::meeting_qa::saved_lines(&merged)
+        .map(|line| line.id)
+        .collect();
+    assert_eq!(
+        ask_ids,
+        vec![
+            "saved-line-0",
+            "saved-line-2",
+            "saved-line-3",
+            "saved-line-4",
+            "saved-line-5",
+        ]
+    );
+
+    // Meeting notes request carries Ada Park for every merged line, skips echo index 1,
+    // validates Ada Park as action owner on speaker 2's line, and preserves raw source_index.
+    let (positions, segments): (Vec<usize>, Vec<crate::engine::Segment>) = merged
+        .content
+        .transcript
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.echo)
+        .map(|(index, line)| {
+            (
+                index,
+                crate::engine::Segment {
+                    end_ms: None,
+                    id: format!("saved-line-{index}"),
+                    at_ms: line.at_ms,
+                    speaker: match line.label {
+                        Some(Label::You) => crate::engine::YOU,
+                        Some(Label::Them) => crate::engine::THEM,
+                        None => "Unknown speaker",
+                    }
+                    .into(),
+                    speaker_id: line.speaker_id,
+                    text: line.text.clone(),
+                },
+            )
+        })
+        .unzip();
+    let mut prepared = crate::meeting_notes::prepare_for_with_speakers(
+        target,
+        &segments,
+        None,
+        &merged.content.speaker_names,
+        &merged.content.speaker_merges,
+    )
+    .unwrap();
+    prepared.bind_saved_positions(positions);
+    let request_text = prepared.body()["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        request_text.contains("L3 [00:03] Ada Park: I will send the fictional invoice on Friday.")
+    );
+    assert!(!request_text.contains("Ben Ortiz"));
+
+    let valid_reply = serde_json::json!({
+        "summary": [],
+        "decisions": [],
+        "actions": [{
+            "text": "Send the fictional invoice.",
+            "owner": "Ada Park",
+            "due": "Friday",
+            "lines": ["L3"]
+        }],
+        "openQuestions": []
+    });
+    let checked = crate::meeting_notes::check(&valid_reply.to_string(), &prepared).unwrap();
+    assert_eq!(checked.items[0].owner.as_deref(), Some("Ada Park"));
+    assert_eq!(checked.items[0].sources[0].source_index, Some(3));
+
+    let stale_name_reply = serde_json::json!({
+        "summary": [],
+        "decisions": [],
+        "actions": [{
+            "text": "Check the fictional pump gauge.",
+            "owner": "Ben Ortiz",
+            "due": "Monday",
+            "lines": ["L2"]
+        }],
+        "openQuestions": []
+    });
+    assert_eq!(
+        crate::meeting_notes::check(&stale_name_reply.to_string(), &prepared).unwrap_err(),
+        crate::meeting_notes::Invalid::OwnerNotInLines
+    );
+
+    // Unmerging speaker 1 restores Ben Ortiz for speaker 1 while keeping 2 and 3 merged into Ada Park.
+    let split = store.unmerge_speaker(&saved.id, 1).unwrap();
+    assert_eq!(
+        split.content.speaker_merges,
+        BTreeMap::from([(2, 0), (3, 0)])
+    );
+    let split_md = split.markdown();
+    assert!(split_md.contains("Ben Ortiz: I will check the fictional pump gauge on Monday."));
+    assert!(split_md.contains("Ada Park: I will send the fictional invoice on Friday."));
+    assert!(split_md.contains("Ada Park: Fictional closing note from speaker three."));
+}
