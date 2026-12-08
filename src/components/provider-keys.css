@@ -72,10 +72,16 @@
 }
 .provider-advanced > summary {
   cursor: pointer;
+  width: fit-content;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   padding: 4px 0;
+  border-radius: 4px;
+}
+.provider-advanced > summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 .provider-advanced-body {
   display: grid;
@@ -242,6 +248,7 @@
 .provider-key select {
   font-family: var(--font);
   font-size: var(--text-base);
+  padding: 5px 24px 5px 10px;
 }
 .provider-key .provider-running-list {
   display: flex;
@@ -389,7 +396,8 @@
   margin-top: 4px;
 }
 @media (max-width: 520px), (pointer: coarse) {
-  .settings-more > summary {
+  .settings-more > summary,
+  .provider-advanced > summary {
     box-sizing: border-box;
     min-height: 44px;
     padding: 12px 0;
