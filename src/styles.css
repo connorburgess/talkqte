@@ -1608,6 +1608,86 @@ svg {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
+.transcript-cues-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-sm);
+  padding: 3px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.transcript-cues-toggle[aria-pressed='true'] {
+  background: var(--cue-surface);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.transcript-cues-toggle:hover {
+  color: var(--ink);
+  border-color: var(--border);
+}
+.transcript-cues-toggle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.transcript-inline-cue {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-8) 0;
+  padding: 8px 12px;
+  max-width: 68ch;
+  background: var(--cue-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  color: var(--ink);
+}
+.transcript-inline-cue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.35;
+}
+.transcript-inline-cue-label {
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.transcript-inline-cue-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.transcript-inline-cue-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.transcript-inline-cue-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 .context-panel {
   margin-top: var(--space-8);
   padding: 0 0 var(--space-16);

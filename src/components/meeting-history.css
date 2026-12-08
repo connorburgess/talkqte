@@ -572,6 +572,12 @@
   justify-content: space-between;
   gap: var(--space-8);
 }
+.history-section-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
 /* Saved focus lines, read-only. */
 .history-focus {
   margin: 0;

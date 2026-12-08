@@ -75,6 +75,8 @@ import {
   groupTranscriptTurns,
   type GroupableLine,
 } from './lib/transcriptTurns';
+import { interleaveTranscriptCues } from './lib/transcriptCues';
+import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
@@ -2025,6 +2027,7 @@ function Notebook() {
     return () => window.removeEventListener('focus', onFocus);
   }, [view, settingsSection, refreshDefaultDevice]);
   const [showEchoes, setShowEchoes] = useState(false);
+  const [showInlineCues, setShowInlineCues] = useState(true);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [sessionHistory, setSessionHistory] = useState<HistoryStatus | null>(
     null,
@@ -2366,6 +2369,7 @@ function Notebook() {
   }, [focusError, suggestionError]);
   useEffect(() => {
     setCitedLine(null);
+    setShowInlineCues(true);
   }, [state?.session]);
   useEffect(() => {
     let disposed = false;
@@ -4440,7 +4444,8 @@ function Notebook() {
                     )}
                     {(state.transcript.length > 0 ||
                       sessionLive ||
-                      simulated) && (
+                      simulated ||
+                      (state.shownCues?.length ?? 0) > 0) && (
                       <div className="transcript-toolbar">
                         {(sessionLive || simulated) && (
                           <p className="muted small">
@@ -4459,9 +4464,22 @@ function Notebook() {
                               : 'Fictional replay · not from microphone audio'}
                           </p>
                         )}
-                        {state.transcript.length > 0 && (
+                        {(state.transcript.length > 0 ||
+                          (state.shownCues?.length ?? 0) > 0) && (
                           <div className="transcript-toolbar-actions">
-                            {citedLine && (
+                            {(state.shownCues?.length ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                className="transcript-cues-toggle"
+                                aria-pressed={showInlineCues}
+                                onClick={() =>
+                                  setShowInlineCues((open) => !open)
+                                }
+                              >
+                                Show cues ({state.shownCues!.length})
+                              </button>
+                            )}
+                            {state.transcript.length > 0 && citedLine && (
                               <button
                                 type="button"
                                 className="text-button"
@@ -4478,39 +4496,48 @@ function Notebook() {
                                 Back to Ask
                               </button>
                             )}
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() => {
-                                const latest = state.transcript.at(-1);
-                                const element =
-                                  latest &&
-                                  document.getElementById(
-                                    `transcript-line-${latest.id}`,
-                                  );
-                                if (element) {
-                                  element.focus();
-                                  element.scrollIntoView({ block: 'nearest' });
-                                }
-                              }}
-                            >
-                              Jump to latest line
-                            </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() => {
-                                setCitedLine(null);
-                                setTab('ask');
-                                setPanelFocus({
-                                  panel: 'ask',
-                                  seq: Date.now(),
-                                });
-                              }}
-                            >
-                              <MessageSquareText size={14} aria-hidden="true" />
-                              Ask about transcript
-                            </button>
+                            {state.transcript.length > 0 && (
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => {
+                                  const latest = state.transcript.at(-1);
+                                  const element =
+                                    latest &&
+                                    document.getElementById(
+                                      `transcript-line-${latest.id}`,
+                                    );
+                                  if (element) {
+                                    element.focus();
+                                    element.scrollIntoView({
+                                      block: 'nearest',
+                                    });
+                                  }
+                                }}
+                              >
+                                Jump to latest line
+                              </button>
+                            )}
+                            {state.transcript.length > 0 && (
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => {
+                                  setCitedLine(null);
+                                  setTab('ask');
+                                  setPanelFocus({
+                                    panel: 'ask',
+                                    seq: Date.now(),
+                                  });
+                                }}
+                              >
+                                <MessageSquareText
+                                  size={14}
+                                  aria-hidden="true"
+                                />
+                                Ask about transcript
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -4564,6 +4591,13 @@ function Notebook() {
                           }),
                         ),
                       );
+                      const inlineCues = showInlineCues
+                        ? (state.shownCues ?? [])
+                        : [];
+                      const interleavedEntries = interleaveTranscriptCues(
+                        groupedTurns,
+                        inlineCues,
+                      );
                       return (
                         <>
                           {echoCount > 0 && (
@@ -4580,8 +4614,17 @@ function Notebook() {
                               </button>
                             </div>
                           )}
-                          {groupedTurns.length ? (
-                            groupedTurns.map((turn) => {
+                          {interleavedEntries.length ? (
+                            interleavedEntries.map((entry) => {
+                              if (entry.kind === 'cue') {
+                                return (
+                                  <TranscriptInlineCue
+                                    key={`notebook-inline-cue-${entry.cueIndex}`}
+                                    cue={entry.cue}
+                                  />
+                                );
+                              }
+                              const turn = entry.item;
                               if (turn.isEcho) {
                                 const { segment } = turn.lines[0];
                                 return (

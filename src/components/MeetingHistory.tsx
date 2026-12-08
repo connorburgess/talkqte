@@ -76,6 +76,11 @@ import {
   availableAudioEndMs,
   type GroupableLine,
 } from '../lib/transcriptTurns';
+import {
+  interleaveTranscriptCues,
+  partitionCuesByGaps,
+} from '../lib/transcriptCues';
+import { TranscriptInlineCue } from './TranscriptInlineCue';
 import './meeting-history.css';
 import { thisDevice, usePlatform } from '../lib/platform';
 
@@ -186,6 +191,7 @@ export function MeetingHistory({
   const exportRequestRef = useRef(0);
   const [exportError, setExportError] = useState('');
   const [showEchoes, setShowEchoes] = useState(false);
+  const [showInlineCues, setShowInlineCues] = useState(true);
   const [citedEcho, setCitedEcho] =
     useState<KeptMeeting['transcript'][number]>();
   const exportDialog = useRef<HTMLDialogElement>(null);
@@ -193,6 +199,7 @@ export function MeetingHistory({
 
   useEffect(() => {
     setShowEchoes(false);
+    setShowInlineCues(true);
     setCitedEcho(undefined);
   }, [selected?.id]);
 
@@ -1218,6 +1225,8 @@ export function MeetingHistory({
             selected.transcript.length - visibleTranscript.length;
           // A resumed meeting is split where it was not transcribed.
           const gaps = selected.gaps ?? [];
+          const cueCount = selected.cues.length;
+          const cuesByPart = partitionCuesByGaps(selected.cues, gaps);
           const transcriptParts: (typeof visibleTranscript)[] = [];
           let rest = visibleTranscript;
           for (const gap of gaps) {
@@ -1272,7 +1281,26 @@ export function MeetingHistory({
                 }),
               ),
             );
-            return grouped.map((turn, turnIndex) => {
+            const partCues = showInlineCues
+              ? (cuesByPart[partIndex] ?? [])
+              : [];
+            const entries = interleaveTranscriptCues(
+              grouped,
+              partCues.map((entry) => entry.cue),
+            );
+            return entries.map((entry) => {
+              if (entry.kind === 'cue') {
+                const originalCueIndex =
+                  partCues[entry.cueIndex]?.cueIndex ?? entry.cueIndex;
+                return (
+                  <TranscriptInlineCue
+                    key={`inline-cue-${partIndex}-${originalCueIndex}`}
+                    cue={entry.cue}
+                  />
+                );
+              }
+              const turn = entry.item;
+              const turnIndex = entry.itemIndex;
               if (turn.isEcho) {
                 const { line } = turn.lines[0];
                 return (
@@ -1464,21 +1492,35 @@ export function MeetingHistory({
                 <h2 id={`${id}-transcript-heading`}>
                   Transcript ({spokenTranscript.length})
                 </h2>
-                {echoCount > 0 && (
-                  <button
-                    type="button"
-                    className="transcript-echo-toggle"
-                    aria-expanded={hiddenCount === 0}
-                    onClick={() => {
-                      setCitedEcho(undefined);
-                      ++citationRequest.current;
-                      setShowEchoes(hiddenCount > 0);
-                    }}
-                  >
-                    {hiddenCount === 0
-                      ? `Hide ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`
-                      : `Show ${hiddenCount} likely echo ${hiddenCount === 1 ? 'line' : 'lines'}`}
-                  </button>
+                {(cueCount > 0 || echoCount > 0) && (
+                  <div className="history-section-controls">
+                    {cueCount > 0 && (
+                      <button
+                        type="button"
+                        className="transcript-cues-toggle"
+                        aria-pressed={showInlineCues}
+                        onClick={() => setShowInlineCues((open) => !open)}
+                      >
+                        Show cues ({cueCount})
+                      </button>
+                    )}
+                    {echoCount > 0 && (
+                      <button
+                        type="button"
+                        className="transcript-echo-toggle"
+                        aria-expanded={hiddenCount === 0}
+                        onClick={() => {
+                          setCitedEcho(undefined);
+                          ++citationRequest.current;
+                          setShowEchoes(hiddenCount > 0);
+                        }}
+                      >
+                        {hiddenCount === 0
+                          ? `Hide ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`
+                          : `Show ${hiddenCount} likely echo ${hiddenCount === 1 ? 'line' : 'lines'}`}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
               {selected.transcript.length === 0 ? (
