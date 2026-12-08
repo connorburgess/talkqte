@@ -1017,3 +1017,31 @@ test('the framework marker stops counting once release builds link its crate', (
     'development features: objc2-fictional-spike-kit is now linked into release builds, so FictionalSpikeKit no longer shows that a bundle was built with fictional-spike; update DEVELOPMENT_FRAMEWORKS in scripts/release-preflight.mjs',
   ]);
 });
+
+test('updater preflight rejects mixed insecure endpoints, empty endpoints, bare https, and non-string pubkey', (t) => {
+  const cases = [
+    {
+      endpoints: [
+        'https://updates.example/latest.json',
+        'http://updates.example/fallback.json',
+      ],
+      pubkey: 'fictional-key',
+    },
+    { endpoints: [], pubkey: 'fictional-key' },
+    { endpoints: ['https://'], pubkey: 'fictional-key' },
+    { endpoints: [123], pubkey: 'fictional-key' },
+    { endpoints: ['https://updates.example/latest.json'], pubkey: null },
+  ];
+  for (const updater of cases) {
+    const { root } = fixture(t, {
+      config: (config) => {
+        config.plugins = { updater };
+      },
+    });
+    assert.match(
+      failures(preflight({ root }))[0],
+      /^updater: needs/,
+      `expected updater failure for ${JSON.stringify(updater)}`,
+    );
+  }
+});

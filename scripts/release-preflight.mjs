@@ -576,7 +576,9 @@ export function checkSources(
     );
   else {
     const endpoints = Array.isArray(updater.endpoints) ? updater.endpoints : [];
-    const insecure = endpoints.filter((url) => !/^https:\/\//.test(`${url}`));
+    const insecure = endpoints.filter(
+      (url) => typeof url !== 'string' || !/^https:\/\/[^/\s]+/.test(url),
+    );
     const pubkey =
       typeof updater.pubkey === 'string'
         ? updater.pubkey.trim() ||

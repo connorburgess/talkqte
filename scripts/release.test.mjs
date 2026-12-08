@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,12 +10,14 @@ import {
   LABEL,
   localRequirement,
   TAURI_SIGNING_VARIABLES,
+  UPDATER_PUBKEY_VARIABLES,
   artifactStem,
   buildEnvironment,
   credentials,
   parseArguments,
   parseSubmission,
   release,
+  verifyReleaseArtifacts,
 } from './release.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'release.mjs');
@@ -553,4 +556,207 @@ test('a local-identity build signs with a fixed requirement, verifies it, and is
   );
   assert.equal(manifest.mode, 'local');
   assert.equal(manifest.release, false);
+});
+
+test('non-notarized builds strip updater pubkey env and never generate updater feeds or archives', () => {
+  const dirtyEnv = {
+    ...signing,
+    ...apiKey,
+    KEEP: 'yes',
+    TAURI_SIGNING_PRIVATE_KEY: 'fictional-private-key',
+    TALKQTE_UPDATER_PUBKEY: 'fictional-pubkey',
+    TAURI_UPDATER_PUBKEY: 'fictional-pubkey-2',
+  };
+
+  for (const mode of ['unsigned', 'adhoc', 'local', 'signed']) {
+    const cleaned = buildEnvironment(dirtyEnv, mode);
+    assert.equal(cleaned.KEEP, 'yes');
+    for (const name of UPDATER_PUBKEY_VARIABLES)
+      assert.equal(name in cleaned, false, `${mode} should strip ${name}`);
+
+    const { tools, calls, written } = fakeTools();
+    release(
+      {
+        ...base,
+        mode,
+        ...(mode === 'local' ? { localIdentity: LOCAL } : {}),
+        env: dirtyEnv,
+      },
+      tools,
+    );
+    assert.equal(
+      '/fictional/out/latest.json' in written,
+      false,
+      `${mode} must not write latest.json`,
+    );
+    assert.ok(
+      !calls.some(
+        (call) =>
+          call[0] === 'npx' && call[1] === 'tauri' && call[2] === 'signer',
+      ),
+      `${mode} must not sign an updater archive`,
+    );
+  }
+
+  // Notarized builds preserve updater pubkey env while still stripping private signing keys.
+  const notarizedEnv = buildEnvironment(dirtyEnv, 'notarized');
+  assert.equal(notarizedEnv.TALKQTE_UPDATER_PUBKEY, 'fictional-pubkey');
+  assert.equal('TAURI_SIGNING_PRIVATE_KEY' in notarizedEnv, false);
+});
+
+test('notarized release refuses an empty updater signature file', () => {
+  const { tools } = fakeTools();
+  tools.fs.read = () => '   \n';
+  assert.throws(
+    () =>
+      release(
+        {
+          ...base,
+          mode: 'notarized',
+          env: {
+            ...signing,
+            ...apiKey,
+            TAURI_SIGNING_PRIVATE_KEY: 'fictional-private-key',
+          },
+        },
+        tools,
+      ),
+    /empty signature/,
+  );
+});
+
+function sha256Hex(content) {
+  return createHash('sha256').update(content).digest('hex');
+}
+
+function writeArtifactFixture(
+  t,
+  { withUpdater = false, releaseFlag = true } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'release-verify-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = {
+    'TalkQTE_0.1.0_aarch64.dmg': 'fictional-dmg-bytes',
+    'TalkQTE_0.1.0_aarch64.zip': 'fictional-zip-bytes',
+  };
+  if (withUpdater) {
+    const sig = 'dW50cnVzdGVkIGNvbW1lbnQ6IGZpY3Rpb25hbCBzaWduYXR1cmU=';
+    files['TalkQTE_0.1.0_aarch64.app.tar.gz'] = 'fictional-tarball-bytes';
+    files['TalkQTE_0.1.0_aarch64.app.tar.gz.sig'] = `${sig}\n`;
+    files['latest.json'] = `${JSON.stringify(
+      {
+        version: '0.1.0',
+        notes: 'TalkQTE 0.1.0',
+        pub_date: '2026-12-01T09:00:00Z',
+        platforms: {
+          'darwin-aarch64': {
+            signature: sig,
+            url: 'https://downloads.example.invalid/v0.1.0/TalkQTE_0.1.0_aarch64.app.tar.gz',
+          },
+        },
+      },
+      null,
+      2,
+    )}\n`;
+  }
+  const manifestFiles = [];
+  const sumLines = [];
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(dir, name), content);
+    const digest = sha256Hex(content);
+    sumLines.push(`${digest}  ${name}`);
+    manifestFiles.push({
+      name,
+      bytes: Buffer.byteLength(content),
+      sha256: digest,
+    });
+  }
+  writeFileSync(join(dir, 'SHA256SUMS'), `${sumLines.join('\n')}\n`);
+  writeFileSync(
+    join(dir, 'TalkQTE_0.1.0_aarch64.manifest.json'),
+    `${JSON.stringify(
+      {
+        product: 'TalkQTE',
+        identifier: 'com.talkqte.desktop',
+        version: '0.1.0',
+        arch: 'aarch64',
+        mode: releaseFlag ? 'notarized' : 'unsigned',
+        release: releaseFlag,
+        files: manifestFiles,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  return dir;
+}
+
+test('verifyReleaseArtifacts accepts intact artifacts and rejects tampered or missing files cleanly', (t) => {
+  const intact = writeArtifactFixture(t, { withUpdater: true });
+  assert.deepEqual(verifyReleaseArtifacts(intact), { ok: true, problems: [] });
+
+  // Tampered artifact fails with checksum mismatch.
+  const tampered = writeArtifactFixture(t);
+  writeFileSync(join(tampered, 'TalkQTE_0.1.0_aarch64.dmg'), 'tampered-bytes!');
+  const tamperedRes = verifyReleaseArtifacts(tampered);
+  assert.equal(tamperedRes.ok, false);
+  assert.ok(
+    tamperedRes.problems.some((p) =>
+      p.includes('checksum mismatch for TalkQTE_0.1.0_aarch64.dmg'),
+    ),
+  );
+
+  // Missing artifact fails cleanly without throwing.
+  const missing = writeArtifactFixture(t);
+  rmSync(join(missing, 'TalkQTE_0.1.0_aarch64.zip'));
+  const missingRes = verifyReleaseArtifacts(missing);
+  assert.equal(missingRes.ok, false);
+  assert.ok(
+    missingRes.problems.some((p) =>
+      p.includes(
+        'missing artifact listed in SHA256SUMS: TalkQTE_0.1.0_aarch64.zip',
+      ),
+    ),
+  );
+
+  // Path traversal in SHA256SUMS is rejected.
+  const traversal = writeArtifactFixture(t);
+  writeFileSync(
+    join(traversal, 'SHA256SUMS'),
+    `${'a'.repeat(64)}  ../escape.dmg\n`,
+  );
+  const traversalRes = verifyReleaseArtifacts(traversal);
+  assert.equal(traversalRes.ok, false);
+  assert.ok(
+    traversalRes.problems.some((p) => p.includes('unsafe path: ../escape.dmg')),
+  );
+
+  // Non-release manifest carrying latest.json is rejected.
+  const nonReleaseUpdater = writeArtifactFixture(t, {
+    withUpdater: true,
+    releaseFlag: false,
+  });
+  const nonReleaseRes = verifyReleaseArtifacts(nonReleaseUpdater);
+  assert.equal(nonReleaseRes.ok, false);
+  assert.ok(
+    nonReleaseRes.problems.some((p) =>
+      p.includes('latest.json is present in a non-release manifest'),
+    ),
+  );
+
+  // latest.json with mismatched signature is rejected.
+  const badSig = writeArtifactFixture(t, { withUpdater: true });
+  writeFileSync(
+    join(badSig, 'TalkQTE_0.1.0_aarch64.app.tar.gz.sig'),
+    'different-signature\n',
+  );
+  const badSigRes = verifyReleaseArtifacts(badSig);
+  assert.equal(badSigRes.ok, false);
+  assert.ok(
+    badSigRes.problems.some((p) =>
+      p.includes(
+        'signature does not match TalkQTE_0.1.0_aarch64.app.tar.gz.sig',
+      ),
+    ),
+  );
 });
