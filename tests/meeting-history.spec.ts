@@ -344,7 +344,9 @@ test('Meetings lists kept meetings newest first, searches by text, and opens rea
       .getByText('Review takes two days.'),
   ).toBeVisible();
   await expect(
-    page.getByText('Will the draft be ready Wednesday?'),
+    page
+      .getByRole('region', { name: 'Cues shown (1)' })
+      .getByText('Will the draft be ready Wednesday?'),
   ).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Transcript (2)', level: 2 }),
