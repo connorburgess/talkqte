@@ -9029,6 +9029,86 @@ mod tests {
     }
 
     #[test]
+    fn imported_notes_from_granola_and_history_stay_out_of_markdown_exports_and_kept_meetings() {
+        use crate::context::{ContextItem, Provider};
+        for provider in [Provider::Granola, Provider::History, Provider::File] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(10_000);
+            e.set_keep_meeting(true);
+            e.update_notes("Manual session note about watering cans.".into())
+                .unwrap();
+            e.set_notes(vec![ContextItem {
+                provider,
+                source_id: "prior-unique-id".into(),
+                title: "Greenhouse glazing schedule".into(),
+                source_date: "2026-11-04".into(),
+                excerpt: "IMPORTEDEXCERPTONLY: Cedar frame delivery arrives Thursday.".into(),
+                original_chars: None,
+                revision: 2,
+            }]);
+
+            // Matching line raises a context reminder quoting the imported note.
+            e.ingest(
+                e.session(),
+                live(
+                    "w1",
+                    9_000,
+                    "Let's confirm the greenhouse glazing schedule before noon.",
+                ),
+            )
+            .unwrap();
+            let cue = e
+                .state
+                .cue
+                .as_ref()
+                .expect("imported note should trigger a context reminder");
+            assert_eq!(cue.kind, CONTEXT);
+            assert_eq!(cue.note.as_ref().unwrap().provider, provider.id());
+            assert!(cue.evidence.contains("IMPORTEDEXCERPTONLY"));
+
+            // End session so keepable_meeting() is produced.
+            e.end();
+
+            // 1. Markdown export (even with keep_meeting = true) excludes imported note & context cue.
+            let md = e.markdown();
+            assert!(md.contains("Manual session note about watering cans."));
+            for forbidden in [
+                "IMPORTEDEXCERPTONLY",
+                "Cedar frame delivery",
+                "prior-unique-id",
+                CONTEXT,
+            ] {
+                assert!(
+                    !md.contains(forbidden),
+                    "markdown leaked {forbidden} for {provider:?}: {md}"
+                );
+            }
+
+            // 2. Kept-meeting persistence (Content and on-disk meeting JSON) excludes imported note & context cue.
+            let kept_content = e
+                .keepable_meeting(true)
+                .expect("ended live session with notes and transcript is keepable");
+            assert!(
+                kept_content.cues.is_empty(),
+                "context reminders must never be persisted in kept meeting cues"
+            );
+            let serialized = serde_json::to_string(&kept_content).unwrap();
+            for forbidden in [
+                "IMPORTEDEXCERPTONLY",
+                "Cedar frame delivery",
+                "prior-unique-id",
+                CONTEXT,
+            ] {
+                assert!(
+                    !serialized.contains(forbidden),
+                    "kept meeting content leaked {forbidden} for {provider:?}: {serialized}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn one_title_word_or_a_short_title_is_not_enough_and_a_note_is_shown_once() {
         let mut e = with_notes();
         e.ingest(e.session(), live("w1", 9_000, "The guide is late."))

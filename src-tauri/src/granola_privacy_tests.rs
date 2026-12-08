@@ -4,7 +4,10 @@
 
 use super::*;
 use crate::granola::{
-    tests::{fictional_server, fictional_sign_in_service, sign_in_through, tokens, Answer},
+    tests::{
+        fictional_server, fictional_server_with_gate, fictional_sign_in_service, sign_in_through,
+        tokens, Answer,
+    },
     Connection,
 };
 use std::{sync::mpsc, thread, time::Duration};
@@ -230,4 +233,141 @@ fn a_refused_sign_in_reports_nothing_the_browser_return_carried() {
     assert!(!request_lines(&seen)
         .iter()
         .any(|line| line.contains("/token")));
+}
+
+#[test]
+fn disconnect_while_listing_or_suggesting_discards_late_results_and_keeps_replacement_clean() {
+    // 1. Listing in flight when Disconnect runs: Shared returns SourceError::Revoked,
+    //    and finish_granola_listing must report the connection-change message (not a
+    //    provider revocation) without installing a pending import.
+    let (started, received) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let (endpoint, _) = fictional_server_with_gate(Answer::Json, Some((started, resume)));
+    let mut runtime = Runtime::default();
+    let cancel = runtime.begin_granola_sign_in().unwrap();
+    let connection = Connection::open_at(&endpoint, &tokens(), false).unwrap();
+    runtime
+        .finish_granola_sign_in(&cancel, Ok(connection))
+        .unwrap();
+    let shared = runtime.granola.clone().unwrap();
+    let in_flight = shared.clone();
+    let listing_handle =
+        thread::spawn(move || in_flight.list_recent().map_err(|e| granola_error(&e)));
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    runtime.disconnect_granola();
+    release.send(()).unwrap();
+    let late_listing = listing_handle.join().unwrap();
+    assert!(late_listing.is_err());
+    assert_eq!(
+        runtime
+            .finish_granola_listing(&shared, late_listing)
+            .err()
+            .as_deref(),
+        Some("The Granola connection changed. Choose notes again.")
+    );
+    assert!(
+        runtime.pending_import.is_none(),
+        "retired listing must not install a pending import"
+    );
+
+    // Even if a listing finished Ok right before Disconnect + reconnect to a new session,
+    // the retired session's Ok result is discarded cleanly and never touches the replacement.
+    let (new_endpoint, _) = fictional_server(Answer::Json);
+    let next_cancel = runtime.begin_granola_sign_in().unwrap();
+    let replacement = Connection::open_at(&new_endpoint, &tokens(), false).unwrap();
+    runtime
+        .finish_granola_sign_in(&next_cancel, Ok(replacement))
+        .unwrap();
+    assert_eq!(
+        runtime
+            .finish_granola_listing(&shared, Ok((vec![], 0)))
+            .err()
+            .as_deref(),
+        Some("The Granola connection changed. Choose notes again.")
+    );
+    assert!(runtime.pending_import.is_none());
+
+    // 2. Focus suggestion in flight when Disconnect runs: late error or late Ok is discarded.
+    let (started, received) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let (suggest_endpoint, _) = fictional_server_with_gate(Answer::Json, Some((started, resume)));
+    let mut runtime = Runtime::default();
+    let cancel = runtime.begin_granola_sign_in().unwrap();
+    let connection = Connection::open_at(&suggest_endpoint, &tokens(), false).unwrap();
+    runtime
+        .finish_granola_sign_in(&cancel, Ok(connection))
+        .unwrap();
+    let shared = runtime.granola.clone().unwrap();
+    let in_flight = shared.clone();
+    let suggest_handle =
+        thread::spawn(move || in_flight.suggest_focus().map_err(|e| granola_error(&e)));
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    runtime.disconnect_granola();
+    release.send(()).unwrap();
+    let late_suggestions = suggest_handle.join().unwrap();
+    assert_eq!(
+        runtime
+            .finish_granola_focus_suggestions(&shared, late_suggestions)
+            .err()
+            .as_deref(),
+        Some("The Granola connection changed. Ask for suggestions again.")
+    );
+    assert_eq!(
+        runtime
+            .finish_granola_focus_suggestions(&shared, Ok(vec!["Stale focus line".into()]))
+            .err()
+            .as_deref(),
+        Some("The Granola connection changed. Ask for suggestions again.")
+    );
+}
+
+#[test]
+fn debug_and_error_diagnostics_never_leak_tokens_bearer_headers_or_note_content() {
+    let secret_tokens = tokens();
+    let (endpoint, _) = fictional_server(Answer::Json);
+    let connection = Connection::open_at(&endpoint, &secret_tokens, false).unwrap();
+    let shared = granola::Shared::new(connection);
+    let token_debug = format!("{secret_tokens:?}");
+    let shared_debug = format!("{shared:?}");
+
+    for diagnostic in [&token_debug, &shared_debug] {
+        for forbidden in [
+            "fictional-token",
+            "Bearer",
+            "Authorization",
+            "watering cans",
+        ] {
+            assert!(
+                !diagnostic.contains(forbidden),
+                "diagnostic leaked {forbidden}: {diagnostic}"
+            );
+        }
+    }
+
+    for error in [
+        context::SourceError::Expired,
+        context::SourceError::Revoked,
+        context::SourceError::RateLimited {
+            retry_after: Duration::from_secs(12),
+        },
+        context::SourceError::Interrupted,
+        context::SourceError::Unavailable,
+        context::SourceError::UnsupportedFormat,
+    ] {
+        let message = granola_error(&error);
+        for forbidden in [
+            "fictional-token",
+            "Bearer",
+            "Authorization",
+            "http://",
+            "https://",
+        ] {
+            assert!(
+                !message.contains(forbidden),
+                "granola_error leaked {forbidden}: {message}"
+            );
+        }
+    }
 }

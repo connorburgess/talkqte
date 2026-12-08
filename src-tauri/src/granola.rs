@@ -2333,9 +2333,10 @@ pub(crate) mod tests {
     /// How the fictional server answers: normally (as JSON or an event
     /// stream), with an HTTP status, with a JSON-RPC error, or with a tool
     /// result that reports failure.
-    #[derive(Clone, Copy)]
+    #[derive(Clone)]
     pub(crate) enum Answer {
         Json,
+        JsonPayload(Value),
         EventStream,
         TaggedListing,
         TaggedDetails(&'static str),
@@ -2355,7 +2356,7 @@ pub(crate) mod tests {
 
     type ResponseGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
-    fn fictional_server_with_gate(
+    pub(crate) fn fictional_server_with_gate(
         answer: Answer,
         mut gate: Option<ResponseGate>,
     ) -> (String, Seen) {
@@ -2472,6 +2473,18 @@ pub(crate) mod tests {
                     }
                     Some("tools/call") if request["params"]["name"] == "query_granola_meetings" => {
                         json!({"content": [{"type": "text", "text": "Here is what is still open:\n\n1. Agree the launch plan for the newsletter\n2. Decide who owns the compost bins\n- “Settle the volunteer schedule”\n- Agree the launch plan for the newsletter\n\nLet me know if you want more detail."}]})
+                    }
+                    Some("tools/call")
+                        if matches!(answer, Answer::JsonPayload(_))
+                            && matches!(
+                                request["params"]["name"].as_str(),
+                                Some("list_meetings" | "get_meetings")
+                            ) =>
+                    {
+                        let Answer::JsonPayload(ref payload) = answer else {
+                            unreachable!()
+                        };
+                        json!({"content": [{"type": "text", "text": payload.to_string()}]})
                     }
                     // Every note comes back whatever was asked, so the
                     // client's own selection filter is exercised.
@@ -3248,5 +3261,47 @@ The default range is the last thirty days.
         let text = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"ok\":true}}\n\n";
         assert_eq!(sse_message(text, 4).unwrap()["result"]["ok"], true);
         assert!(sse_message(text, 9).is_none());
+    }
+
+    #[test]
+    fn multibyte_utf8_notes_and_previews_respect_character_bounds_without_panicking() {
+        // Construct a fictional note whose 2,000-character boundary lands right inside
+        // 2-, 3-, and 4-byte UTF-8 scalar values (é, —, 中, 🌱).
+        let prefix = "é—中🌱".repeat(499); // 1,996 chars
+        let boundary = "🌱中—é🌱trailing"; // pushes total to 2,009 chars
+        let body = format!("{prefix}{boundary}");
+        let total_chars = body.chars().count();
+        assert_eq!(total_chars, MAX_EXCERPT_CHARS + 9);
+
+        let reply = json!({
+            "meetings": [{
+                "id": "m-utf8",
+                "title": format!("{}🌱", "Café—計画".repeat(40)),
+                "meeting_at": "2026-11-05T10:00:00Z",
+                "updated_at": "2026-11-05T11:00:00Z",
+                "notes": body,
+            }]
+        });
+        let (endpoint, _) = fictional_server(Answer::JsonPayload(reply));
+        let mut connection = Connection::open_at(&endpoint, &tokens(), false).unwrap();
+
+        let (summaries, _) = connection.list_recent().unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].title.chars().count(), MAX_TITLE_CHARS);
+        assert_eq!(summaries[0].preview.chars().count(), PREVIEW_CHARS + 1);
+        assert!(summaries[0].preview.ends_with('…'));
+
+        let fetched = connection.fetch(&["m-utf8".into()]).unwrap();
+        assert_eq!(fetched.len(), 1);
+        assert_eq!(fetched[0].excerpt.chars().count(), MAX_EXCERPT_CHARS);
+        assert_eq!(fetched[0].original_chars, Some(total_chars));
+        assert!(fetched[0].excerpt.ends_with("🌱中—é"));
+        assert!(!fetched[0].excerpt.contains("trailing"));
+
+        // Focus suggestions also stay UTF-8-safe when truncated to MAX_SUGGESTION_CHARS.
+        let long_line = format!("- {}", "🌱é—中".repeat(60));
+        let suggestions = suggestions_in(&long_line);
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].chars().count(), MAX_SUGGESTION_CHARS);
     }
 }
