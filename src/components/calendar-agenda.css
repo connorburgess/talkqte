@@ -154,56 +154,6 @@
   line-clamp: 3;
 }
 
-/* Compact collapsible Calendar privacy disclosure. */
-.calendar-privacy-disclosure {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-}
-
-.calendar-privacy-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 2px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.35;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.calendar-privacy-toggle:hover {
-  color: var(--ink);
-}
-
-.calendar-privacy-toggle:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.calendar-privacy-body {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--band);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  max-width: 68ch;
-}
-
-.calendar-privacy-body[hidden] {
-  display: none;
-}
-
 .calendar-freshness {
   font-family: var(--font-mono);
   font-size: var(--text-micro);
@@ -899,8 +849,7 @@
   .text-button.calendar-settings-link,
   .calendar-allday-chip,
   .calendar-event-row,
-  .secondary-button.live-glance-btn,
-  .calendar-privacy-toggle {
+  .secondary-button.live-glance-btn {
     min-height: 44px;
   }
   .calendar-agenda-alert .calendar-compact-btn,

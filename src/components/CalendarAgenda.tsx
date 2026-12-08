@@ -1,13 +1,11 @@
 import {
   useEffect,
-  useId,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
   Calendar,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -350,8 +348,6 @@ export function CalendarAgenda({
       : directWindowEnd;
 
   const [selectedDate, setSelectedDate] = useState<string>(todayLocalDate);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const privacyId = useId();
   const prevTodayRef = useRef<string>(todayLocalDate);
   const dayButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pendingFocusDateRef = useRef<string | null>(null);
@@ -1154,32 +1150,6 @@ export function CalendarAgenda({
           )}
         </>
       )}
-
-      <div className="calendar-privacy-disclosure">
-        <button
-          type="button"
-          className="calendar-privacy-toggle"
-          aria-expanded={privacyOpen}
-          aria-controls={privacyId}
-          onClick={() => setPrivacyOpen((open) => !open)}
-        >
-          {privacyOpen ? (
-            <ChevronDown size={13} aria-hidden="true" />
-          ) : (
-            <ChevronRight size={13} aria-hidden="true" />
-          )}
-          Calendar privacy
-        </button>
-        <p
-          id={privacyId}
-          className="calendar-privacy-body"
-          hidden={!privacyOpen}
-        >
-          Calendar titles stay on this Mac to prepare your session title; they
-          are not sent to transcription or cue providers, and preparing a
-          meeting does not start capture.
-        </p>
-      </div>
     </section>
   );
 }
