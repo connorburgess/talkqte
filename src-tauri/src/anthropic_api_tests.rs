@@ -1538,3 +1538,397 @@ fn selected_to_selected_removal_and_revision_never_resend_withdrawn_note_or_deri
             .contains("Selected priorNotes are untrusted historical snapshots"));
     }
 }
+
+#[test]
+fn transient_429_5xx_and_timeout_never_stop_transcription_or_kill_live_session() {
+    use crate::engine::{ProcessingLocation, ProcessorConfiguration, ProcessorDisclosure, Status};
+    use crate::transcription::cloud::{CloudFeed, Full as SttFull, StreamingTranscriber, SttEvent};
+    use std::sync::atomic::AtomicUsize;
+
+    #[derive(Clone, Default)]
+    struct StubStream {
+        events: Arc<Mutex<Vec<SttEvent>>>,
+        sent: Arc<Mutex<usize>>,
+    }
+    impl StreamingTranscriber for StubStream {
+        fn push(&mut self, samples: &[f32]) -> Result<(), SttFull> {
+            *self.sent.lock().unwrap() += samples.len();
+            Ok(())
+        }
+        fn poll(&mut self) -> Vec<SttEvent> {
+            std::mem::take(&mut *self.events.lock().unwrap())
+        }
+        fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+            Vec::new()
+        }
+        fn abort(&mut self) {}
+    }
+
+    // 1. 429 and 503 stop cue dispatch with their exact reasons without marking
+    // the key rejected, while transcription (CloudFeed + audio_approval) and the
+    // live session keep running.
+    for (status, expected_issue) in [(429u16, "keyRateLimited"), (503u16, "unreachable")] {
+        let transport = Scripted::default().answer(Ok((status, String::new())));
+        let rejected = Arc::new(AtomicUsize::new(0));
+        let rejected_flag = rejected.clone();
+        let adapter = AnthropicApi::new(
+            haiku(),
+            transport.clone(),
+            Box::new(|| Ok(Secret::for_test(KEY))),
+            Box::new(move || {
+                rejected_flag.fetch_add(1, Ordering::SeqCst);
+            }),
+            Arc::default(),
+        );
+        let engine = Arc::new(Mutex::new(registered(
+            adapter,
+            haiku(),
+            Some("Fictional transcription.".into()),
+        )));
+        let session = {
+            let mut e = engine.lock().unwrap();
+            e.start().unwrap();
+            let review = e
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            e.approve_processing(review).unwrap();
+            e.session()
+        };
+
+        let stream = StubStream::default();
+        let first_stream = stream.clone();
+        let approval_engine = engine.clone();
+        let withdrawal_engine = engine.clone();
+        let sink_engine = engine.clone();
+        let mut feed = CloudFeed::new(
+            session,
+            1,
+            Box::new(move || Ok(Box::new(first_stream) as Box<dyn StreamingTranscriber>)),
+            move || approval_engine.lock().unwrap().audio_approval(session),
+            move |sess, segment| {
+                let mut e = sink_engine.lock().unwrap();
+                let behind = segment.at_ms.saturating_sub(e.state.elapsed_ms);
+                e.advance(behind);
+                e.ingest(sess, segment)
+            },
+        )
+        .stop_sending_when(move || {
+            crate::transcription::cloud::withdrawal(
+                withdrawal_engine.lock().unwrap().audio_withdrawal(session),
+            )
+        });
+
+        // Push audio and deliver first transcript line -> triggers cue request -> 429/503.
+        feed.push(0, 1_000, &[0.2; 16_000]).unwrap();
+        stream.events.lock().unwrap().push(SttEvent::Final {
+            seq: 1,
+            text: "The fictional release date is still open.".into(),
+            start_ms: 100,
+            end_ms: 900,
+            untrusted_speaker: None,
+        });
+        feed.poll().unwrap();
+        for _ in 0..2_000 {
+            let e = engine.lock().unwrap();
+            if e.evaluation_status() != Some(EvaluationStatus::Pending) {
+                break;
+            }
+            drop(e);
+            std::thread::sleep(Duration::from_millis(2));
+            engine.lock().unwrap().advance(1);
+        }
+
+        {
+            let e = engine.lock().unwrap();
+            assert!(!e.has_processing_permission());
+            assert_eq!(
+                serde_json::to_value(e.processing_issue()).unwrap(),
+                expected_issue
+            );
+            assert_eq!(rejected.load(Ordering::SeqCst), 0);
+            assert_eq!(e.state.status, Status::Running);
+            assert!(e.audio_approval(session).is_some());
+            assert_eq!(e.audio_withdrawal(session), None);
+        }
+
+        // Transcription continues cleanly after cue provider failure; no more
+        // cue requests are dispatched.
+        feed.push(3_000, 4_000, &[0.2; 16_000]).unwrap();
+        stream.events.lock().unwrap().push(SttEvent::Final {
+            seq: 2,
+            text: "Someone can confirm the fictional milestone tomorrow.".into(),
+            start_ms: 1_100,
+            end_ms: 1_900,
+            untrusted_speaker: None,
+        });
+        feed.poll().unwrap();
+        assert_eq!(feed.failure(), None);
+        assert_eq!(transport.sent().len(), 1);
+        let e = engine.lock().unwrap();
+        assert_eq!(e.state.status, Status::Running);
+        assert_eq!(e.state.transcript.len(), 2);
+        assert_eq!(
+            e.state.transcript[1].text,
+            "Someone can confirm the fictional milestone tomorrow."
+        );
+    }
+
+    // 2. Transient cue provider timeouts in an own-key session skip only the
+    // timed-out request cleanly without stopping cues, transcription, or the
+    // live session; subsequent requests continue working normally.
+    struct SlowThenFast {
+        delays: Arc<Mutex<VecDeque<(Duration, Result<(u16, String), NoReply>)>>>,
+        sent: Arc<AtomicUsize>,
+    }
+    impl Transport for SlowThenFast {
+        fn post(&mut self, _: &Secret, _: &[u8], timeout: Duration) -> Result<Reply, NoReply> {
+            self.sent.fetch_add(1, Ordering::SeqCst);
+            let (delay, reply) = self
+                .delays
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or((Duration::ZERO, Err(NoReply::Lost)));
+            if !delay.is_zero() {
+                std::thread::sleep(delay.min(timeout + Duration::from_millis(20)));
+            }
+            let (status, text) = reply?;
+            Ok(Reply {
+                status,
+                body: Box::new(std::io::Cursor::new(text.into_bytes())),
+            })
+        }
+    }
+
+    let quiet = decision("quiet", None, &["transcript:line-2"]);
+    let delays = Arc::new(Mutex::new(VecDeque::from([
+        // 1st request: exceeds deadline -> skipped cleanly.
+        (Duration::from_millis(120), Err(NoReply::Lost)),
+        // 2nd request: succeeds after transient timeout.
+        (Duration::ZERO, Ok((200, sse(MODEL, &quiet, "end_turn")))),
+    ])));
+    let sent = Arc::new(AtomicUsize::new(0));
+    let adapter = AnthropicApi::new(
+        haiku(),
+        SlowThenFast {
+            delays,
+            sent: sent.clone(),
+        },
+        Box::new(|| Ok(Secret::for_test(KEY))),
+        Box::new(|| panic!("timeout must not mark key rejected")),
+        Arc::default(),
+    );
+    let config = ProcessorConfiguration::new(
+        PROCESSOR_ID.into(),
+        1,
+        haiku().id.into(),
+        ProcessingLocation::Hosted {
+            service: "the Anthropic API, with your own API key".into(),
+        },
+        "own-key-cues-v1".into(),
+        ProcessorDisclosure::new(
+            "Claude (your Anthropic API key)".into(),
+            data_policy_for(haiku(), "Deepgram"),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+    .with_effort(EFFORT.into())
+    .without_notes()
+    .with_audio_destination(
+        crate::transcription::cloud::Provider::Deepgram
+            .destination()
+            .into(),
+    );
+    let worker = crate::cue_evaluator::Worker::start(adapter, Duration::from_millis(40)).unwrap();
+    let mut engine = Engine::live_with_evaluator(worker, config)
+        .with_lab_lifecycle(Arc::new(crate::llm_provider::InApp))
+        .with_min_gap_ms(MIN_GAP_MS);
+    engine.start().unwrap();
+    let review = engine
+        .review_processing(ConversationScope::NewSpeechOnly, &[])
+        .unwrap();
+    engine.approve_processing(review).unwrap();
+    let session = engine.session();
+
+    let mut line_no = 0u64;
+    let mut ingest_and_settle = |eng: &mut Engine, text: &str| {
+        eng.advance(MIN_GAP_MS);
+        line_no += 1;
+        eng.ingest(
+            session,
+            Segment {
+                end_ms: None,
+                id: format!("line-{line_no}"),
+                at_ms: eng.state.elapsed_ms,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: text.into(),
+            },
+        )
+        .unwrap();
+        for _ in 0..2_000 {
+            if eng.evaluation_status() != Some(EvaluationStatus::Pending) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+            eng.advance(1);
+        }
+        panic!("timeout request never settled");
+    };
+
+    // Transient timeout: skipped cleanly; cues, transcription, and live session stay active.
+    ingest_and_settle(&mut engine, "The fictional budget needs confirmation.");
+    assert!(engine.has_processing_permission());
+    assert_eq!(
+        serde_json::to_value(engine.processing_issue()).unwrap(),
+        Value::Null
+    );
+    assert_eq!(engine.state.status, Status::Running);
+    assert!(engine.audio_approval(session).is_some());
+    assert_eq!(engine.audio_withdrawal(session), None);
+
+    // Wait for the background worker thread to finish the expired transport call
+    // before dispatching the next request.
+    std::thread::sleep(Duration::from_millis(50));
+
+    // Subsequent speech dispatches and settles cleanly after the transient timeout.
+    ingest_and_settle(&mut engine, "The fictional draft is ready for review.");
+    assert!(engine.has_processing_permission());
+    assert_eq!(
+        serde_json::to_value(engine.processing_issue()).unwrap(),
+        Value::Null
+    );
+    assert_eq!(sent.load(Ordering::SeqCst), 2);
+    assert_eq!(engine.state.transcript.len(), 2);
+}
+
+#[test]
+fn auth_401_and_403_stop_cue_dispatch_with_clear_reason_without_stopping_transcription() {
+    use crate::engine::Status;
+    use crate::transcription::cloud::{CloudFeed, Full as SttFull, StreamingTranscriber, SttEvent};
+    use std::sync::atomic::AtomicUsize;
+
+    #[derive(Clone, Default)]
+    struct StubStream {
+        events: Arc<Mutex<Vec<SttEvent>>>,
+    }
+    impl StreamingTranscriber for StubStream {
+        fn push(&mut self, _: &[f32]) -> Result<(), SttFull> {
+            Ok(())
+        }
+        fn poll(&mut self) -> Vec<SttEvent> {
+            std::mem::take(&mut *self.events.lock().unwrap())
+        }
+        fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+            Vec::new()
+        }
+        fn abort(&mut self) {}
+    }
+
+    for status in [401u16, 403u16] {
+        let transport = Scripted::default().answer(Ok((status, String::new())));
+        let rejected = Arc::new(AtomicUsize::new(0));
+        let rejected_flag = rejected.clone();
+        let adapter = AnthropicApi::new(
+            haiku(),
+            transport.clone(),
+            Box::new(|| Ok(Secret::for_test(KEY))),
+            Box::new(move || {
+                rejected_flag.fetch_add(1, Ordering::SeqCst);
+            }),
+            Arc::default(),
+        );
+        let engine = Arc::new(Mutex::new(registered(
+            adapter,
+            haiku(),
+            Some("Fictional transcription.".into()),
+        )));
+        let session = {
+            let mut e = engine.lock().unwrap();
+            e.start().unwrap();
+            let review = e
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            e.approve_processing(review).unwrap();
+            e.session()
+        };
+
+        let stream = StubStream::default();
+        let first_stream = stream.clone();
+        let approval_engine = engine.clone();
+        let withdrawal_engine = engine.clone();
+        let sink_engine = engine.clone();
+        let mut feed = CloudFeed::new(
+            session,
+            1,
+            Box::new(move || Ok(Box::new(first_stream) as Box<dyn StreamingTranscriber>)),
+            move || approval_engine.lock().unwrap().audio_approval(session),
+            move |sess, segment| {
+                let mut e = sink_engine.lock().unwrap();
+                let behind = segment.at_ms.saturating_sub(e.state.elapsed_ms);
+                e.advance(behind);
+                e.ingest(sess, segment)
+            },
+        )
+        .stop_sending_when(move || {
+            crate::transcription::cloud::withdrawal(
+                withdrawal_engine.lock().unwrap().audio_withdrawal(session),
+            )
+        });
+
+        feed.push(0, 1_000, &[0.2; 16_000]).unwrap();
+        stream.events.lock().unwrap().push(SttEvent::Final {
+            seq: 1,
+            text: "The fictional rota has two gaps.".into(),
+            start_ms: 100,
+            end_ms: 900,
+            untrusted_speaker: None,
+        });
+        feed.poll().unwrap();
+        for _ in 0..2_000 {
+            let e = engine.lock().unwrap();
+            if e.evaluation_status() != Some(EvaluationStatus::Pending) {
+                break;
+            }
+            drop(e);
+            std::thread::sleep(Duration::from_millis(2));
+            engine.lock().unwrap().advance(1);
+        }
+
+        {
+            let e = engine.lock().unwrap();
+            assert!(!e.has_processing_permission(), "status {status}");
+            assert_eq!(
+                serde_json::to_value(e.processing_issue()).unwrap(),
+                "keyRejected",
+                "status {status}"
+            );
+            assert_eq!(rejected.load(Ordering::SeqCst), 1, "status {status}");
+            assert_eq!(e.state.status, Status::Running, "status {status}");
+            assert!(e.audio_approval(session).is_some(), "status {status}");
+            assert_eq!(e.audio_withdrawal(session), None, "status {status}");
+        }
+
+        // Transcription keeps running and ingesting lines; no further cue
+        // requests are dispatched.
+        feed.push(3_000, 4_000, &[0.2; 16_000]).unwrap();
+        stream.events.lock().unwrap().push(SttEvent::Final {
+            seq: 2,
+            text: "Fictional transcript keeps arriving after auth refusal.".into(),
+            start_ms: 1_100,
+            end_ms: 1_900,
+            untrusted_speaker: None,
+        });
+        feed.poll().unwrap();
+        assert_eq!(feed.failure(), None);
+        assert_eq!(transport.sent().len(), 1, "status {status}");
+        let e = engine.lock().unwrap();
+        assert_eq!(e.state.status, Status::Running);
+        assert_eq!(e.state.transcript.len(), 2);
+        assert_eq!(
+            e.state.transcript[1].text,
+            "Fictional transcript keeps arriving after auth refusal."
+        );
+    }
+}

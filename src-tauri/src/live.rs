@@ -102,6 +102,7 @@ impl LiveSession {
         let Ok((mut chunker, mut feed)) = thread.join() else {
             return Report::default();
         };
+        feed.disable_reconnect();
         for chunk in chunker.finish(self.session_start_ms) {
             push(&mut feed, chunk);
         }
@@ -425,5 +426,220 @@ mod tests {
         let line = engine.state.transcript.last().unwrap();
         assert_eq!((line.at_ms, line.speaker.as_str()), (200, "Speaker"));
         assert!(line.id.starts_with(&format!("c{session}-2-")));
+    }
+
+    #[test]
+    fn stop_while_backing_off_exits_promptly_without_opening_replacement_stream() {
+        use crate::transcription::cloud::SttFailure;
+        use std::time::Instant;
+
+        #[derive(Clone, Default)]
+        struct FailOnce {
+            events: Arc<Mutex<Vec<SttEvent>>>,
+            aborted: Arc<AtomicBool>,
+        }
+        impl StreamingTranscriber for FailOnce {
+            fn push(&mut self, _: &[f32]) -> Result<(), Full> {
+                Ok(())
+            }
+            fn poll(&mut self) -> Vec<SttEvent> {
+                std::mem::take(&mut *self.events.lock().unwrap())
+            }
+            fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+                Vec::new()
+            }
+            fn abort(&mut self) {
+                self.aborted.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let engine = live_engine();
+        let session = engine.lock().unwrap().session();
+        let (sink, _) = sink(&engine);
+        let first = FailOnce::default();
+        first
+            .events
+            .lock()
+            .unwrap()
+            .push(SttEvent::Failed(SttFailure::Network));
+        let opened = Arc::new(Mutex::new(0usize));
+        let opened_count = opened.clone();
+        let failures = Arc::new(Mutex::new(Vec::new()));
+        let failure_log = failures.clone();
+        let first_stream = first.clone();
+        let feed = CloudFeed::new(
+            session,
+            2,
+            Box::new(move || Ok(Box::new(first_stream) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            sink,
+        )
+        .reconnect_with(Box::new(move || {
+            let mut n = opened_count.lock().unwrap();
+            *n += 1;
+            let replacement = FailOnce::default();
+            // First replacement immediately fails so feed enters 1 s backoff.
+            replacement
+                .events
+                .lock()
+                .unwrap()
+                .push(SttEvent::Failed(SttFailure::Network));
+            Ok(Box::new(replacement) as Box<dyn StreamingTranscriber>)
+        }))
+        .on_failure(move |f| failure_log.lock().unwrap().push(f));
+
+        let (mut input, chunker) = tap(16_000, 1, 100);
+        let live = LiveSession::start_cloud(chunker, session, 0, feed);
+        // Trigger initial stream open, first failure, immediate replacement, and
+        // second failure into 1 s backoff.
+        input.push_interleaved(std::iter::repeat_n(0.2, SAMPLE_RATE / 5));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while *opened.lock().unwrap() < 1 {
+            assert!(Instant::now() < deadline, "never entered reconnect");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Let the replacement's failure be polled into backoff.
+        std::thread::sleep(DRAIN_EVERY * 2);
+        // Queue >1 s of audio so chunker.finish() would cross retry_at if Stop
+        // did not disable reconnects first.
+        input.push_interleaved(std::iter::repeat_n(0.3, SAMPLE_RATE * 2));
+        let started_stop = Instant::now();
+        let report = live.stop();
+        assert!(
+            started_stop.elapsed() < Duration::from_secs(2),
+            "stop while backing off must exit promptly, took {:?}",
+            started_stop.elapsed()
+        );
+        assert_eq!(
+            *opened.lock().unwrap(),
+            1,
+            "stop must not open a replacement stream"
+        );
+        assert!(
+            failures.lock().unwrap().is_empty(),
+            "clean stop must not fire on_failure"
+        );
+        assert!(
+            report.transcription.dropped_samples > 0,
+            "held audio during backoff is accounted as dropped"
+        );
+    }
+
+    #[test]
+    fn ring_buffer_overflow_during_outage_drops_cleanly_and_resumes_after_reconnect() {
+        use crate::audio_tap::RING_SECONDS;
+        use crate::transcription::cloud::SttFailure;
+        use std::time::Instant;
+
+        #[derive(Clone)]
+        struct ControlledStream {
+            inner: Loudness,
+            injected: Arc<Mutex<Vec<SttEvent>>>,
+        }
+        impl ControlledStream {
+            fn new(line: &'static str) -> Self {
+                Self {
+                    inner: Loudness::new(line),
+                    injected: Arc::default(),
+                }
+            }
+        }
+        impl StreamingTranscriber for ControlledStream {
+            fn push(&mut self, samples: &[f32]) -> Result<(), Full> {
+                self.inner.push(samples)
+            }
+            fn poll(&mut self) -> Vec<SttEvent> {
+                let mut events = std::mem::take(&mut *self.injected.lock().unwrap());
+                events.extend(self.inner.poll());
+                events
+            }
+            fn finish(&mut self, wait: Duration) -> Vec<SttEvent> {
+                self.inner.finish(wait)
+            }
+            fn abort(&mut self) {
+                self.inner.abort();
+            }
+        }
+
+        let engine = live_engine();
+        let session = engine.lock().unwrap().session();
+        let (sink, outcomes) = sink(&engine);
+        let first = ControlledStream::new("Fictional opening before outage.");
+        let first_clone = first.clone();
+        let outage = Arc::new(AtomicBool::new(false));
+        let outage_flag = outage.clone();
+        let reconnected = Arc::new(AtomicBool::new(false));
+        let reconnected_flag = reconnected.clone();
+        let feed = CloudFeed::new(
+            session,
+            2,
+            Box::new(move || Ok(Box::new(first_clone) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            sink,
+        )
+        .reconnect_with(Box::new(move || {
+            if outage_flag.load(Ordering::Acquire) {
+                return Err(SttFailure::Network);
+            }
+            let next = ControlledStream::new("Fictional speech after reconnect.");
+            next.injected.lock().unwrap().push(SttEvent::Connected {
+                query: "fictional".into(),
+            });
+            reconnected_flag.store(true, Ordering::Release);
+            Ok(Box::new(next) as Box<dyn StreamingTranscriber>)
+        }));
+
+        let (mut input, chunker) = tap(16_000, 1, 100);
+        let live = LiveSession::start_cloud(chunker, session, 0, feed);
+
+        // 1. Transcribe an initial line before the outage.
+        input.push_interleaved(std::iter::repeat_n(0.4, SAMPLE_RATE));
+        assert!(outcomes.recv_timeout(Duration::from_secs(3)).unwrap());
+
+        // 2. Drop the connection and refuse reconnects while flooding the tap's
+        // bounded ring buffer past RING_SECONDS (must never panic or block).
+        outage.store(true, Ordering::Release);
+        first
+            .injected
+            .lock()
+            .unwrap()
+            .push(SttEvent::Failed(SttFailure::Network));
+        input.push_interleaved(std::iter::repeat_n(0.4, SAMPLE_RATE * (RING_SECONDS + 3)));
+
+        // 3. End the outage and push fresh speech so the replacement connects
+        // and resumes transcribing.
+        outage.store(false, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !reconnected.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "never reconnected after outage");
+            input.push_interleaved(std::iter::repeat_n(0.4, SAMPLE_RATE / 2));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        input.push_interleaved(std::iter::repeat_n(0.4, SAMPLE_RATE));
+        let report = live.stop();
+        assert!(
+            report.tap_overruns > 0,
+            "ring buffer overflow during outage must be counted"
+        );
+        let engine = engine.lock().unwrap();
+        let texts: Vec<&str> = engine
+            .state
+            .transcript
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect();
+        assert!(texts.contains(&"Fictional opening before outage."));
+        assert!(
+            texts.contains(&"Fictional speech after reconnect."),
+            "transcription must resume after ring overflow and reconnect: {texts:?}"
+        );
+        assert!(
+            engine
+                .state
+                .transcript
+                .windows(2)
+                .all(|w| w[0].at_ms <= w[1].at_ms),
+            "transcript timestamps remain monotonic across overflow and reconnect"
+        );
     }
 }
