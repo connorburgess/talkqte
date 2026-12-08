@@ -765,3 +765,173 @@ fn shapes_left_to_other_rules_stay_quiet() {
         assert_ne!(kind(&e), Some(ASKED), "{line}");
     }
 }
+
+#[test]
+fn u3_u4_punctuationless_case_positions_and_other_addressee_rules() {
+    let spoken_for = |user: &str, lines: &[&str]| {
+        let (mut e, session) = start(false, false);
+        e.set_user_name(Some(user.into())).unwrap();
+        for (n, line) in lines.iter().enumerate() {
+            say(
+                &mut e,
+                session,
+                LineOrigin::Microphone,
+                &format!("u{n}"),
+                10_000 + n as u64 * 1_500,
+                line,
+            )
+            .unwrap();
+        }
+        e
+    };
+
+    // Punctuationless streamed transcripts: start, middle, end, case differences, and split fragments.
+    for lines in [
+        &["Ada can you check the northwind schedule"][..],
+        &["ada can you check the northwind schedule"],
+        &["ADA can you check the northwind schedule"],
+        &["the northwind timeline moved Ada can you confirm it"],
+        &["what do you think Ada"],
+        &["any thoughts Ada"],
+        &["so Ada", "can you check the northwind schedule"],
+        &["Ada.", "Send me the northwind deck."],
+    ] {
+        let e = spoken_for("Ada Park", lines);
+        assert_eq!(kind(&e), Some(ASKED), "{lines:?}");
+    }
+
+    // Questions clearly addressed to another participant by name stay quiet.
+    for line in [
+        "Samira, can you remind Ada?",
+        "Hey Samira, did you contact Ada?",
+        "Samira, can you take the first draft?",
+        "Ada Chen can you send the northwind deck",
+    ] {
+        let e = spoken_for("Ada Park", &[line]);
+        assert_eq!(kind(&e), None, "{line}");
+    }
+}
+
+#[test]
+fn asked_you_stays_for_45_seconds_without_model_and_expires_cleanly() {
+    let (mut e, session) = start(true, false);
+    e.set_user_name(Some("Ada Park".into())).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        10_000,
+        "Ada can you confirm the northwind schedule",
+    )
+    .unwrap();
+    let cue = e.state.cue.as_ref().expect("asked");
+    assert_eq!(cue.kind, ASKED);
+    assert_eq!(cue.total_ms, ASKED_MS);
+    assert_eq!(ASKED_MS, 45_000);
+
+    // At 44,999 ms after the segment (elapsed_ms = 54,999), the cue is still up.
+    let before_expiry = 10_000 + ASKED_MS - 1;
+    e.advance(before_expiry - e.state.elapsed_ms);
+    assert_eq!(kind(&e), Some(ASKED));
+
+    // At 45,000 ms (elapsed_ms = 55,000), it expires cleanly; a direct question
+    // immediately afterward still skips the pause.
+    e.advance(1);
+    assert_eq!(kind(&e), None);
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a2",
+        56_000,
+        "Ada can you share the contoso notes",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+}
+
+#[test]
+fn user_reply_clears_unread_mention_respects_held_asked_and_ignores_older_mic_lines() {
+    // An unread "Mentioned you" card clears when the listener replies, with no pause.
+    let (mut e, session) = start(true, true);
+    e.set_user_name(Some("Samira Chen".into())).unwrap();
+    let cooldown = e.cooldown_until;
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        10_000,
+        "Samira, I sent the northwind draft.",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(MENTIONED));
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        12_000,
+        "Thanks, I see it now.",
+    )
+    .unwrap();
+    e.advance(ECHO_HOLD_MS + 100);
+    assert_eq!(kind(&e), None);
+    assert_eq!(e.cooldown_until, cooldown);
+
+    // An inspected (held) "Asked you" card stays on screen when the listener speaks.
+    let (mut e, session) = start(true, false);
+    e.set_user_name(Some("Samira Chen".into())).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        10_000,
+        "Samira can you confirm the northwind schedule",
+    )
+    .unwrap();
+    let id = e.state.cue.as_ref().unwrap().id.clone();
+    e.inspect_cue(&id).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Microphone,
+        "m1",
+        12_000,
+        "Yes, I will confirm it right after this.",
+    )
+    .unwrap();
+    e.advance(ECHO_HOLD_MS + 100);
+    assert_eq!(kind(&e), Some(ASKED));
+
+    // A delayed microphone line stamped before the question does not clear the newer cue.
+    let (mut e, session) = start(true, false);
+    e.set_user_name(Some("Samira Chen".into())).unwrap();
+    say(
+        &mut e,
+        session,
+        LineOrigin::Application,
+        "a1",
+        20_000,
+        "Samira can you confirm the northwind schedule",
+    )
+    .unwrap();
+    assert_eq!(kind(&e), Some(ASKED));
+    e.ingest_from(
+        session,
+        LineOrigin::Microphone,
+        Segment {
+            end_ms: None,
+            id: "m-early".into(),
+            at_ms: 15_000,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: "An earlier line that arrived late.".into(),
+        },
+    )
+    .unwrap();
+    e.advance(ECHO_HOLD_MS + 100);
+    assert_eq!(kind(&e), Some(ASKED));
+}
