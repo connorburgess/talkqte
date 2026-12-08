@@ -376,7 +376,6 @@ function FloatingQuestion() {
   const dismissedCueId = useRef<string | null>(null);
   const peekButtonRef = useRef<HTMLButtonElement>(null);
   const restorePeekFocus = useRef(false);
-  const prevShowNotesPeek = useRef(false);
   const cueId = state?.cue?.id;
   const hasPreparedNotes =
     live &&
@@ -397,28 +396,26 @@ function FloatingQuestion() {
   const transcriptCount = state?.transcriptCount ?? 0;
   const transcriptPeekButtonRef = useRef<HTMLButtonElement>(null);
   const restoreTranscriptPeekFocus = useRef(false);
-  const prevShowTranscriptPeek = useRef(false);
   const setTranscriptPeek = (open: boolean, restoreFocus = false) => {
-    if (!open && restoreFocus) restoreTranscriptPeekFocus.current = true;
-    void run(() => bridge.command('set_companion_transcript_peek', { open }));
+    restoreTranscriptPeekFocus.current = !open && restoreFocus;
+    void run(() =>
+      bridge.command('set_companion_transcript_peek', { open }).catch((err) => {
+        if (!open && restoreFocus) restoreTranscriptPeekFocus.current = false;
+        throw err;
+      }),
+    );
   };
   useEffect(() => {
-    const wasOpen = prevShowTranscriptPeek.current;
-    prevShowTranscriptPeek.current = showTranscriptPeek;
-    if (wasOpen && !showTranscriptPeek && restoreTranscriptPeekFocus.current) {
-      restoreTranscriptPeekFocus.current = false;
-      requestAnimationFrame(() => {
-        if (
-          document.hasFocus() &&
-          (document.activeElement === document.body ||
-            !document.activeElement ||
-            document.activeElement.closest('.companion-shell'))
-        ) {
-          transcriptPeekButtonRef.current?.focus();
-        }
-      });
-    } else if (!showTranscriptPeek && !busy) {
-      restoreTranscriptPeekFocus.current = false;
+    if (!restoreTranscriptPeekFocus.current || busy || showTranscriptPeek)
+      return;
+    restoreTranscriptPeekFocus.current = false;
+    if (
+      document.hasFocus() &&
+      (!document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement.closest('.companion-shell'))
+    ) {
+      transcriptPeekButtonRef.current?.focus();
     }
   }, [showTranscriptPeek, busy]);
   // The live list: a count of items added or changed since its peek was
@@ -437,33 +434,30 @@ function FloatingQuestion() {
     !!active;
   const listPeekButtonRef = useRef<HTMLButtonElement>(null);
   const restoreListPeekFocus = useRef(false);
-  const prevShowListPeek = useRef(false);
   const setListPeek = (open: boolean, restoreFocus = false, tall = false) => {
-    if (!open && restoreFocus) restoreListPeekFocus.current = true;
+    restoreListPeekFocus.current = !open && restoreFocus;
     void run(() =>
-      bridge.command('set_companion_list_peek', {
-        open,
-        ...(open && tall ? { tall: true } : {}),
-      }),
+      bridge
+        .command('set_companion_list_peek', {
+          open,
+          ...(open && tall ? { tall: true } : {}),
+        })
+        .catch((err) => {
+          if (!open && restoreFocus) restoreListPeekFocus.current = false;
+          throw err;
+        }),
     );
   };
   useEffect(() => {
-    const wasOpen = prevShowListPeek.current;
-    prevShowListPeek.current = showListPeek;
-    if (wasOpen && !showListPeek && restoreListPeekFocus.current) {
-      restoreListPeekFocus.current = false;
-      requestAnimationFrame(() => {
-        if (
-          document.hasFocus() &&
-          (document.activeElement === document.body ||
-            !document.activeElement ||
-            document.activeElement.closest('.companion-shell'))
-        ) {
-          listPeekButtonRef.current?.focus();
-        }
-      });
-    } else if (!showListPeek && !busy) {
-      restoreListPeekFocus.current = false;
+    if (!restoreListPeekFocus.current || busy || showListPeek) return;
+    restoreListPeekFocus.current = false;
+    if (
+      document.hasFocus() &&
+      (!document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement.closest('.companion-shell'))
+    ) {
+      listPeekButtonRef.current?.focus();
     }
   }, [showListPeek, busy]);
   const densePeekBar = live && (hasPreparedNotes || listOn);
@@ -485,28 +479,24 @@ function FloatingQuestion() {
       mic?.status !== 'error') ||
     !capturing;
   const setNotesPeek = (open: boolean, restoreFocus = false) => {
-    if (!open && restoreFocus) {
-      restorePeekFocus.current = true;
-    }
-    void run(() => bridge.command('set_companion_notes_peek', { open }));
+    restorePeekFocus.current = !open && restoreFocus;
+    void run(() =>
+      bridge.command('set_companion_notes_peek', { open }).catch((err) => {
+        if (!open && restoreFocus) restorePeekFocus.current = false;
+        throw err;
+      }),
+    );
   };
   useEffect(() => {
-    const wasOpen = prevShowNotesPeek.current;
-    prevShowNotesPeek.current = showNotesPeek;
-    if (wasOpen && !showNotesPeek && restorePeekFocus.current) {
-      restorePeekFocus.current = false;
-      requestAnimationFrame(() => {
-        if (
-          document.hasFocus() &&
-          (document.activeElement === document.body ||
-            !document.activeElement ||
-            document.activeElement.closest('.companion-shell'))
-        ) {
-          peekButtonRef.current?.focus();
-        }
-      });
-    } else if (!showNotesPeek && !busy) {
-      restorePeekFocus.current = false;
+    if (!restorePeekFocus.current || busy || showNotesPeek) return;
+    restorePeekFocus.current = false;
+    if (
+      document.hasFocus() &&
+      (!document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement.closest('.companion-shell'))
+    ) {
+      peekButtonRef.current?.focus();
     }
   }, [showNotesPeek, busy]);
   useEffect(() => {
