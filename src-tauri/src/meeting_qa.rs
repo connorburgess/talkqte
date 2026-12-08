@@ -1471,4 +1471,448 @@ mod tests {
         );
         assert!(out.answer.is_err());
     }
+
+    #[test]
+    fn exact_512_kib_envelope_limit_accepts_at_limit_and_refuses_one_byte_over_without_tail_fallback(
+    ) {
+        let model = target();
+        let probe_question = "\0".repeat(1000);
+        // Build a fictional transcript whose full serialized provider envelope
+        // hits MAX_BYTES (512 KiB) exactly.
+        let mut base = vec![Line {
+            id: "line-0".into(),
+            at_ms: 0,
+            text: "Opening fictional greenhouse decision.".into(),
+        }];
+        let filler_line = |index: usize, len: usize| Line {
+            id: format!("line-{index}"),
+            at_ms: index as u64 * 1000,
+            text: "a".repeat(len),
+        };
+        for index in 1..120 {
+            base.push(filler_line(index, 4000));
+        }
+        let mut sized = base.clone();
+        sized.push(filler_line(120, 0));
+        let empty_len = serde_json::to_vec(&request_body(&model, &sized, &[], &probe_question))
+            .unwrap()
+            .len();
+        assert!(
+            empty_len < MAX_BYTES,
+            "baseline envelope ({empty_len}) must fit under 512 KiB"
+        );
+        // Plain ASCII 'a' adds 1 byte per char to the inner JSON string and to
+        // the outer JSON-escaped string (no extra escaping).
+        let exact_pad = MAX_BYTES - empty_len;
+        sized.last_mut().unwrap().text = "a".repeat(exact_pad);
+        let exact_len = serde_json::to_vec(&request_body(&model, &sized, &[], &probe_question))
+            .unwrap()
+            .len();
+        assert_eq!(exact_len, MAX_BYTES);
+
+        let mut record = Record::default();
+        let source = Source::Current {
+            session: "fictional-boundary".into(),
+        };
+        let scope = record
+            .prepare_source(sized.clone(), source.clone(), false, model.clone())
+            .expect("exact 512 KiB envelope must be accepted");
+        assert_eq!(scope.lines.len(), sized.len());
+        assert_eq!(scope.lines[0].id, "line-0");
+        assert!(!scope.omitted);
+
+        // One byte over 512 KiB must be refused cleanly with no tail fallback.
+        let mut over = sized.clone();
+        over.last_mut().unwrap().text.push('a');
+        assert_eq!(
+            serde_json::to_vec(&request_body(&model, &over, &[], &probe_question))
+                .unwrap()
+                .len(),
+            MAX_BYTES + 1
+        );
+        let mut over_record = Record::default();
+        let err = over_record
+            .prepare_source(over, source.clone(), false, model.clone())
+            .unwrap_err();
+        assert!(err.contains("512 KiB"), "{err}");
+        assert!(over_record.plan.is_none());
+        assert_eq!(over_record.count, 0);
+        assert_eq!(over_record.reserved, 0);
+
+        // A transcript that fits at 512 KiB alone must refuse once an accepted
+        // prior Q&A turn pushes the combined envelope past 512 KiB.
+        let prepared = record
+            .begin(&scope.ticket, "What was decided first?", &model)
+            .unwrap();
+        assert!(record.finish(
+            &prepared,
+            "What was decided first?".into(),
+            &Ok(Answer {
+                answer: "The opening fictional greenhouse decision was set.".into(),
+                insufficient: false,
+                citations: vec!["line-0".into()],
+                checks: vec![],
+            }),
+        ));
+        record.last = None;
+        let combined_err = record
+            .prepare_source(sized, source, false, model)
+            .unwrap_err();
+        assert!(combined_err.contains("512 KiB"), "{combined_err}");
+        assert!(combined_err.contains("conversation"), "{combined_err}");
+        assert!(record.plan.is_none());
+    }
+
+    #[test]
+    fn ask_excludes_imported_notes_manual_notes_saved_notes_and_cross_meeting_history() {
+        let mut engine = Engine::live();
+        engine.start().unwrap();
+        engine.set_sources(crate::engine::SessionSources::system_audio());
+        engine.state.notes = "Fictional manual note secret-manual-marker.".into();
+        engine
+            .set_focus(vec!["Fictional focus item greenhouse-focus-marker".into()])
+            .unwrap();
+        engine.set_notes(vec![crate::context::ContextItem {
+            provider: crate::context::Provider::File,
+            source_id: "fictional-imported-1".into(),
+            title: "Fictional imported brief secret-import-title".into(),
+            source_date: "2026-04-01".into(),
+            excerpt: "Fictional imported excerpt secret-import-excerpt.".into(),
+            original_chars: None,
+            revision: 1,
+        }]);
+        engine.advance(1_000);
+        let session = engine.session();
+        engine
+            .ingest_from(
+                session,
+                crate::engine::LineOrigin::Application,
+                Segment {
+                    end_ms: None,
+                    id: "app-line-0".into(),
+                    at_ms: 1_000,
+                    speaker: "Other".into(),
+                    speaker_id: None,
+                    text: "The fictional orchard rota moves to Saturday morning.".into(),
+                },
+            )
+            .unwrap();
+        engine.advance(400);
+        // Same speech reaching the microphone shortly after is classified as
+        // likely_echo and excluded from the current-session Ask transcript.
+        assert!(engine
+            .ingest_from(
+                session,
+                crate::engine::LineOrigin::Microphone,
+                Segment {
+                    end_ms: None,
+                    id: "mic-echo-1".into(),
+                    at_ms: 1_400,
+                    speaker: "You".into(),
+                    speaker_id: None,
+                    text: "The fictional orchard rota moves to Saturday morning.".into(),
+                },
+            )
+            .is_err());
+        assert_eq!(
+            engine.state.sources.as_ref().map(|s| s.echoes.len()),
+            Some(1)
+        );
+
+        let scope = engine.question_scope().unwrap();
+        assert_eq!(
+            scope
+                .lines
+                .iter()
+                .map(|l| l.id.as_str())
+                .collect::<Vec<_>>(),
+            ["app-line-0"]
+        );
+        let target_model = engine.meeting_qa.plan.as_ref().unwrap().1.clone();
+        let prepared = engine
+            .meeting_qa
+            .begin(&scope.ticket, "When is the orchard rota?", &target_model)
+            .unwrap();
+        let body = prepared.body().to_string();
+        assert!(body.contains("app-line-0"));
+        assert!(!body.contains("mic-echo-1"));
+        assert!(!body.contains("secret-manual-marker"));
+        assert!(!body.contains("greenhouse-focus-marker"));
+        assert!(!body.contains("secret-import-title"));
+        assert!(!body.contains("secret-import-excerpt"));
+
+        // Saved-meeting Ask excludes saved notes, cues, and unkept echoes, and
+        // switching meetings clears prior conversation (no cross-meeting leak).
+        let meeting_a: crate::meeting_history::Meeting = serde_json::from_value(json!({
+            "id": "00000000000000000000000000000010",
+            "revision": 1,
+            "title": "Fictional Meeting Alpha",
+            "startedAtMs": 1,
+            "durationMs": 100,
+            "sources": "both",
+            "application": "Fictional Call",
+            "notes": "Fictional saved note alpha-note-marker.",
+            "meetingNotes": "Fictional saved summary alpha-summary-marker.",
+            "transcript": [
+                {"atMs": 1000, "label": "them", "text": "Alpha greenhouse roof needs glass."},
+                {"atMs": 1300, "label": "you", "echo": true, "text": "Alpha echo-only-marker."}
+            ],
+            "cues": [
+                {"atMs": 1500, "kind": "clarify", "question": "Alpha cue-only-marker."}
+            ]
+        }))
+        .unwrap();
+        let meeting_b: crate::meeting_history::Meeting = serde_json::from_value(json!({
+            "id": "00000000000000000000000000000011",
+            "revision": 1,
+            "title": "Fictional Meeting Beta",
+            "startedAtMs": 2,
+            "durationMs": 100,
+            "sources": "both",
+            "application": "Fictional Call",
+            "notes": "Fictional saved note beta-note-marker.",
+            "transcript": [
+                {"atMs": 2000, "label": "them", "text": "Beta watering schedule starts Tuesday."}
+            ],
+            "cues": []
+        }))
+        .unwrap();
+
+        let mut saved_record = Record::default();
+        let model = target();
+        let scope_a = saved_record
+            .prepare_source(
+                saved_lines(&meeting_a),
+                Source::Saved {
+                    id: meeting_a.id.clone(),
+                    revision: meeting_a.revision,
+                },
+                false,
+                model.clone(),
+            )
+            .unwrap();
+        let req_a = saved_record
+            .begin(&scope_a.ticket, "What needs repair?", &model)
+            .unwrap();
+        let body_a = req_a.body().to_string();
+        assert!(body_a.contains("Alpha greenhouse roof needs glass."));
+        assert!(!body_a.contains("alpha-note-marker"));
+        assert!(!body_a.contains("alpha-summary-marker"));
+        assert!(!body_a.contains("echo-only-marker"));
+        assert!(!body_a.contains("cue-only-marker"));
+        assert!(saved_record.finish(
+            &req_a,
+            "What needs repair?".into(),
+            &Ok(Answer {
+                answer: "Alpha greenhouse roof needs glass.".into(),
+                insufficient: false,
+                citations: vec!["saved-line-0".into()],
+                checks: vec![],
+            }),
+        ));
+
+        saved_record.last = None;
+        let scope_b = saved_record
+            .prepare_source(
+                saved_lines(&meeting_b),
+                Source::Saved {
+                    id: meeting_b.id.clone(),
+                    revision: meeting_b.revision,
+                },
+                false,
+                model.clone(),
+            )
+            .unwrap();
+        assert_eq!(scope_b.prior_pairs, 0);
+        assert_eq!(scope_b.omitted_pairs, 0);
+        let req_b = saved_record
+            .begin(&scope_b.ticket, "When does watering start?", &model)
+            .unwrap();
+        let body_b = req_b.body().to_string();
+        assert!(body_b.contains("Beta watering schedule starts Tuesday."));
+        assert!(!body_b.contains("Alpha greenhouse roof"));
+        assert!(!body_b.contains("What needs repair?"));
+        assert!(!body_b.contains("beta-note-marker"));
+    }
+
+    #[test]
+    fn excluded_echo_and_out_of_range_citations_are_rejected_and_long_bullets_shorten_cleanly() {
+        let meeting: crate::meeting_history::Meeting = serde_json::from_value(json!({
+            "id": "00000000000000000000000000000012",
+            "revision": 1,
+            "title": "Fictional Orchard Planning",
+            "startedAtMs": 1,
+            "durationMs": 100,
+            "sources": "both",
+            "application": "Fictional Call",
+            "notes": "",
+            "transcript": [
+                {"atMs": 1000, "label": "them", "text": "Priya brings the fictional apple press."},
+                {"atMs": 1400, "label": "you", "echo": true, "text": "Priya brings the fictional apple press."},
+                {"atMs": 2000, "label": "you", "text": "Tom patches the gazebo by Friday."}
+            ],
+            "cues": []
+        }))
+        .unwrap();
+        let mut record = Record::default();
+        let model = target();
+        let scope = record
+            .prepare_source(
+                saved_lines(&meeting),
+                Source::Saved {
+                    id: meeting.id.clone(),
+                    revision: meeting.revision,
+                },
+                false,
+                model.clone(),
+            )
+            .unwrap();
+        let prepared = record
+            .begin(&scope.ticket, "What did the team agree?", &model)
+            .unwrap();
+
+        // Citing only the excluded echo line ID or out-of-range IDs fails cleanly.
+        for bad_id in ["saved-line-1", "saved-line-999", "saved-line--1", "", "   "] {
+            let reply = json!({
+                "answer": "Priya brings the fictional apple press.",
+                "insufficient": false,
+                "citations": [bad_id],
+            })
+            .to_string();
+            let err = validate(&reply, &prepared).unwrap_err();
+            assert!(err.starts_with(UNCHECKED), "{bad_id:?}: {err}");
+        }
+
+        // Mixing excluded echo / out-of-range IDs with valid IDs keeps only valid IDs.
+        let mixed = json!({
+            "answer": "Two tasks were assigned.\n\n- Priya brings the apple press.\n- Tom patches the gazebo.",
+            "insufficient": false,
+            "citations": ["saved-line-2", "saved-line-1", "saved-line-999", "saved-line-0"],
+        })
+        .to_string();
+        let checked = validate(&mixed, &prepared).unwrap();
+        assert_eq!(checked.citations, ["saved-line-0", "saved-line-2"]);
+        assert_eq!(
+            checked.checks,
+            ["2 cited lines were not in this transcript and were removed."]
+        );
+
+        // Multi-paragraph + bullet answer over 2,400 chars shortens at a line
+        // boundary without exceeding MAX_ANSWER_CHARS.
+        let mut bullets = String::from("Key fictional decisions from the call:\n\n");
+        for i in 0..55 {
+            bullets.push_str(&format!(
+                "- Fictional orchard item {i}: confirm crate count before Saturday.\n"
+            ));
+        }
+        assert!(bullets.chars().count() > MAX_ANSWER_CHARS);
+        let long_reply = json!({
+            "answer": bullets,
+            "insufficient": false,
+            "citations": ["saved-line-0", "saved-line-2"],
+        })
+        .to_string();
+        let shortened = validate(&long_reply, &prepared).unwrap();
+        assert!(shortened.answer.chars().count() <= MAX_ANSWER_CHARS);
+        assert!(shortened.answer.contains("\n- Fictional orchard item 0:"));
+        assert!(shortened.answer.ends_with("Saturday."));
+        assert_eq!(
+            shortened.checks,
+            ["Shortened to the 2,400-character answer limit."]
+        );
+
+        // Honest insufficient-evidence multi-paragraph answer drops any spurious citations.
+        let insufficient_reply = json!({
+            "answer": "The transcript does not mention a rain contingency.\n\n- Only the apple press and gazebo patch were discussed.",
+            "insufficient": true,
+            "citations": ["saved-line-1", "saved-line-999"],
+        })
+        .to_string();
+        let checked_insuff = validate(&insufficient_reply, &prepared).unwrap();
+        assert!(checked_insuff.insufficient);
+        assert!(checked_insuff.citations.is_empty());
+        assert!(checked_insuff.answer.contains("\n\n- Only the apple press"));
+    }
+
+    #[test]
+    fn prior_conversation_respects_chat_bytes_cap_and_ignores_failed_turns_while_guarding_inflight()
+    {
+        let mut record = Record::default();
+        let model = target();
+
+        // A failed finish must not add to history or increment accepted_pairs.
+        let failed_req = pending(&mut record);
+        assert!(record.finish(
+            &failed_req,
+            "Failed question?".into(),
+            &Err("The provider could not answer.".into()),
+        ));
+        assert!(record.history().is_empty());
+        assert_eq!(record.accepted_pairs, 0);
+
+        // Add 3 large accepted Q&A pairs (> 4.5 KiB each, so 3 exceed CHAT_BYTES = 12 KiB).
+        for index in 0..3 {
+            record.last = None;
+            let req = pending(&mut record);
+            let big_answer = format!("Turn-{index}: {}", "g".repeat(2350));
+            let big_question = format!("Question-{index}: {}", "q".repeat(950));
+            assert!(record.finish(
+                &req,
+                big_question,
+                &Ok(Answer {
+                    answer: big_answer,
+                    insufficient: false,
+                    citations: vec!["line-0".into()],
+                    checks: vec![],
+                }),
+            ));
+        }
+        // Even with 3 turns (within CHAT_PAIRS), each turn is ~3.4 KiB so
+        // 3 turns (~10.2 KiB) fit; add a 4th huge turn with escaped quotes to
+        // exceed CHAT_BYTES with 2 turns while staying <= CHAT_PAIRS.
+        record.forget();
+        record.last = None;
+        for index in 0..3 {
+            record.last = None;
+            let req = pending(&mut record);
+            let escaped_answer = format!("Escaped-{index}: {}", "\"".repeat(2200));
+            let escaped_question = format!("Ask-{index}: {}", "\"".repeat(900));
+            assert!(record.finish(
+                &req,
+                escaped_question,
+                &Ok(Answer {
+                    answer: escaped_answer,
+                    insufficient: false,
+                    citations: vec!["line-0".into()],
+                    checks: vec![],
+                }),
+            ));
+        }
+        record.last = None;
+        let scope = record.prepare(&lines(3), model.clone()).unwrap();
+        // Each escaped turn serializes to > 6.2 KiB, so at most 1 fits under 12 KiB.
+        assert_eq!(scope.prior_pairs, 1);
+        assert_eq!(scope.omitted_pairs, 2);
+
+        // Serialized guard: once a request is active on the same source, both
+        // prepare_source and begin refuse cleanly without clobbering active.
+        let active = record
+            .begin(&scope.ticket, "Newest question?", &model)
+            .unwrap();
+        let active_body = active.body().to_string();
+        assert!(active_body.contains("Ask-2:"));
+        assert!(!active_body.contains("Ask-0:"));
+        assert_eq!(
+            record.prepare(&lines(3), model.clone()).unwrap_err(),
+            "An answer is already in progress."
+        );
+        assert_eq!(
+            record
+                .begin(&scope.ticket, "Concurrent question?", &model)
+                .err()
+                .as_deref(),
+            Some("An answer is already in progress.")
+        );
+        assert!(record.accepts(&active));
+    }
 }
