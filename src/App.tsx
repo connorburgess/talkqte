@@ -475,7 +475,7 @@ function FloatingQuestion() {
   // The recording dot stays whatever the bar shows; its word "Rec" gives way
   // to these, which the 320px bar has no room to show beside it whole.
   const statusWordShown =
-    (state?.model === 'stopped' && !state.cuesPaused) ||
+    (live && state?.model === 'stopped' && !state.cuesPaused) ||
     microphoneControl ||
     (live && !!state?.cuesPaused) ||
     (live &&
@@ -623,7 +623,7 @@ function FloatingQuestion() {
                     glyph says it where the bar has no room for words; the
                     full reason is in the title and the accessible name.
                     Transcription goes on either way. */}
-                {state?.model === 'stopped' && !state.cuesPaused && (
+                {live && state?.model === 'stopped' && !state.cuesPaused && (
                   // The state keeps a glyph, so it is still shown when the
                   // bar has no room for its words.
                   <span
@@ -642,7 +642,8 @@ function FloatingQuestion() {
                     )}
                   </span>
                 )}
-                {state?.model === 'stopped' &&
+                {live &&
+                  state?.model === 'stopped' &&
                   !state.cuesPaused &&
                   (state.modelIssue ? (
                     <strong
