@@ -3219,7 +3219,43 @@ fn start_system_audio_tap(
             }
         },
         move |err| {
-            if let Ok(mut runtime) = unavailable_app.state::<AppState>().0.lock() {
+            let alone = unavailable_app
+                .state::<AppState>()
+                .0
+                .lock()
+                .is_ok_and(|runtime| {
+                    runtime.engine.session() == session
+                        && runtime
+                            .engine
+                            .sources()
+                            .is_some_and(|sources| !sources.microphone)
+                });
+            if alone && err == system_audio_tap::TapError::StreamEnded {
+                // Heard alone because the microphone was unavailable: when the
+                // call-audio capture stream itself drops, end the session off
+                // the tap thread (which finish_live joins).
+                let app = unavailable_app.clone();
+                std::thread::spawn(move || {
+                    let live = app
+                        .state::<AppState>()
+                        .0
+                        .lock()
+                        .ok()
+                        .and_then(|mut runtime| {
+                            let live = runtime
+                                .live
+                                .as_ref()
+                                .is_some_and(|live| live.session == session)
+                                .then(|| runtime.take_live_for_stop())
+                                .flatten();
+                            publish(&app, &mut runtime);
+                            live
+                        });
+                    if let Some(live) = live {
+                        finish_live(&app, live, false);
+                    }
+                });
+            } else if let Ok(mut runtime) = unavailable_app.state::<AppState>().0.lock() {
                 runtime.engine.application_ended(session, err.ended_code());
                 publish(&unavailable_app, &mut runtime);
             }
@@ -3690,13 +3726,18 @@ fn run_application() {
                             }
                             live_control::MicrophoneLost::Ended(None)
                             | live_control::MicrophoneLost::Waiting => {}
-                            live_control::MicrophoneLost::CallAudioOnly(released) => {
+                            live_control::MicrophoneLost::CallAudioOnly { microphone, runner } => {
                                 publish(&handle, &mut runtime);
-                                if let Some(generation) = released {
+                                if microphone.is_some() || runner.is_some() {
                                     let app = handle.clone();
                                     let controller = controller.inner().clone();
                                     tauri::async_runtime::spawn_blocking(move || {
-                                        microphone::stop_blocking(&app, controller, generation)
+                                        if let Some(generation) = microphone {
+                                            microphone::stop_blocking(&app, controller, generation);
+                                        }
+                                        if let Some(runner) = runner {
+                                            runner.stop();
+                                        }
                                     });
                                 }
                             }

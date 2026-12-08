@@ -533,6 +533,7 @@ fn run_paced<A: Access, C: Client>(
 /// client before it exits.
 struct Running {
     stop: Arc<AtomicBool>,
+    failed: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -540,8 +541,13 @@ impl TapStream for Running {
     fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
+    }
+
+    fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
     }
 }
 
@@ -575,8 +581,10 @@ where
     F: FnOnce() -> Result<C, TapError> + Send + 'static,
 {
     let stop = Arc::new(AtomicBool::new(false));
+    let failed = Arc::new(AtomicBool::new(false));
     let (opened, answer) = mpsc::channel::<Result<Chunker, TapError>>();
     let stopping = stop.clone();
+    let failed_flag = failed.clone();
     let thread = thread::Builder::new()
         .name("talkqte-windows-loopback".into())
         .spawn(move || {
@@ -596,6 +604,7 @@ where
             while !stopping.load(Ordering::Acquire) {
                 if let Err(problem) = client.read(&mut input) {
                     record(problem, None);
+                    failed_flag.store(true, Ordering::Release);
                     break;
                 }
                 thread::park_timeout(poll);
@@ -608,6 +617,7 @@ where
         .map_err(|_| TapError::StartFailed)?;
     let mut running = Running {
         stop,
+        failed,
         thread: Some(thread),
     };
     match answer.recv() {

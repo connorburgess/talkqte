@@ -20,7 +20,7 @@ use crate::{
 };
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         Arc,
     },
     thread::JoinHandle,
@@ -59,7 +59,7 @@ pub(crate) const CLOUD_CHUNK_MS: u64 = 100;
 /// to the session clock when audio resumes (e.g. after `tapautostart` delay).
 const GAP_REALIGN_MS: u64 = 1_500;
 
-/// Why the global system audio capture could not start.
+/// Why the global system audio capture could not start or stopped unexpectedly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TapError {
     /// Core Audio process taps require macOS 14.2 or later; Windows process
@@ -72,6 +72,9 @@ pub enum TapError {
     StartFailed,
     /// The tap delivered an audio format TalkQTE cannot read.
     UnsupportedFormat,
+    /// An already-attached capture stream ended unexpectedly mid-session
+    /// (for example, a Windows audio device disconnect).
+    StreamEnded,
 }
 
 impl TapError {
@@ -80,6 +83,7 @@ impl TapError {
             Self::Unsupported => "unsupported",
             Self::PermissionDenied => "permission_denied",
             Self::StartFailed | Self::UnsupportedFormat => "not_started",
+            Self::StreamEnded => "ended",
         }
     }
 }
@@ -87,6 +91,11 @@ impl TapError {
 /// An active native (or test) system-audio tap stream.
 pub trait TapStream: Send {
     fn stop(&mut self);
+    /// Whether the underlying capture stream failed or ended unexpectedly
+    /// after starting (for example, a device disconnect).
+    fn failed(&self) -> bool {
+        false
+    }
 }
 
 /// Raw planar or interleaved f32 buffer view for downmixing without allocation.
@@ -174,12 +183,16 @@ pub enum Attachment {
     Unavailable,
 }
 
+const STATE_STARTING: u8 = 0;
+const STATE_ATTACHED: u8 = 1;
+const STATE_UNAVAILABLE: u8 = 2;
+const STATE_STOPPED: u8 = 3;
+
 /// Handle to a running (or starting) system audio tap worker.
 pub struct Handle {
     stop: Arc<AtomicBool>,
     flush: Arc<AtomicBool>,
-    started: Arc<AtomicBool>,
-    unavailable: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -220,12 +233,10 @@ impl Handle {
     {
         let stop = Arc::new(AtomicBool::new(false));
         let flush = Arc::new(AtomicBool::new(false));
-        let started = Arc::new(AtomicBool::new(false));
-        let unavailable = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(AtomicU8::new(STATE_STARTING));
         let stop_flag = stop.clone();
         let flush_flag = flush.clone();
-        let started_flag = started.clone();
-        let unavailable_flag = unavailable.clone();
+        let state_flag = state.clone();
 
         let thread = std::thread::Builder::new()
             .name("talkqte-system-audio-tap".into())
@@ -237,25 +248,41 @@ impl Handle {
                 let (mut chunker, mut stream) = match open_tap(CLOUD_CHUNK_MS) {
                     Ok(opened) => opened,
                     Err(err) => {
-                        unavailable_flag.store(true, Ordering::Release);
-                        if !stop_flag.load(Ordering::Acquire) {
+                        let was_starting = state_flag
+                            .compare_exchange(
+                                STATE_STARTING,
+                                STATE_UNAVAILABLE,
+                                Ordering::AcqRel,
+                                Ordering::Acquire,
+                            )
+                            .is_ok();
+                        if was_starting && !stop_flag.load(Ordering::Acquire) {
                             on_unavailable(err);
                         }
                         feed.end();
                         return;
                     }
                 };
-                if stop_flag.load(Ordering::Acquire) {
+                if stop_flag.load(Ordering::Acquire)
+                    || state_flag
+                        .compare_exchange(
+                            STATE_STARTING,
+                            STATE_ATTACHED,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        )
+                        .is_err()
+                {
                     stream.stop();
                     feed.end();
                     return;
                 }
-                started_flag.store(true, Ordering::Release);
                 on_attached();
 
                 let tap_started = Instant::now();
                 let mut clock = TapClock::new(session_start_ms);
                 let mut stream_stopped = false;
+                let mut stream_failed = false;
                 let mut accounted_ms = chunker.accounted_ms();
 
                 while !stop_flag.load(Ordering::Acquire) {
@@ -289,6 +316,16 @@ impl Handle {
                         stream_stopped = true;
                         break;
                     }
+                    if stream.failed() {
+                        stream.stop();
+                        stream_stopped = true;
+                        stream_failed = true;
+                        state_flag.store(STATE_UNAVAILABLE, Ordering::Release);
+                        if !stop_flag.load(Ordering::Acquire) {
+                            on_unavailable(TapError::StreamEnded);
+                        }
+                        break;
+                    }
                     // Returns early when the microphone is waiting for call
                     // audio not yet drained.
                     feed.wait(DRAIN_EVERY);
@@ -298,7 +335,9 @@ impl Handle {
                     stream.stop();
                 }
 
-                if flush_flag.load(Ordering::Acquire) && feed.failure().is_none() {
+                if flush_flag.load(Ordering::Acquire) && !stream_failed && feed.failure().is_none()
+                {
+                    feed.disable_reconnect();
                     let now_elapsed = tap_started.elapsed();
                     let remaining = chunker.finish(0);
                     if !remaining.is_empty() {
@@ -319,8 +358,7 @@ impl Handle {
         Self {
             stop,
             flush,
-            started,
-            unavailable,
+            state,
             thread: Some(thread),
         }
     }
@@ -328,12 +366,10 @@ impl Handle {
     /// Whether the tap has opened and feeds its session, is still opening,
     /// or could not open.
     pub fn attachment(&self) -> Attachment {
-        if self.started.load(Ordering::Acquire) {
-            Attachment::Attached
-        } else if self.unavailable.load(Ordering::Acquire) {
-            Attachment::Unavailable
-        } else {
-            Attachment::Starting
+        match self.state.load(Ordering::Acquire) {
+            STATE_ATTACHED => Attachment::Attached,
+            STATE_UNAVAILABLE | STATE_STOPPED => Attachment::Unavailable,
+            _ => Attachment::Starting,
         }
     }
 
@@ -342,25 +378,33 @@ impl Handle {
     /// still blocked waiting on an OS permission prompt, signals cancellation so
     /// Stop never hangs.
     pub fn stop(mut self, flush: bool) {
+        self.stop_inner(flush);
+    }
+
+    fn stop_inner(&mut self, flush: bool) {
         self.flush.store(flush, Ordering::Release);
         self.stop.store(true, Ordering::Release);
-        if self.started.load(Ordering::Acquire) {
-            if let Some(thread) = self.thread.take() {
-                let _ = thread.join();
-            }
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        let claimed_starting = self
+            .state
+            .compare_exchange(
+                STATE_STARTING,
+                STATE_STOPPED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok();
+        if !claimed_starting {
+            let _ = thread.join();
         }
     }
 }
 
 impl Drop for Handle {
     fn drop(&mut self) {
-        self.flush.store(false, Ordering::Release);
-        self.stop.store(true, Ordering::Release);
-        if self.started.load(Ordering::Acquire) {
-            if let Some(thread) = self.thread.take() {
-                let _ = thread.join();
-            }
-        }
+        self.stop_inner(false);
     }
 }
 
@@ -881,6 +925,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct FakeStreamState {
         stopped: Arc<AtomicU64>,
+        failed: Arc<AtomicBool>,
     }
 
     struct FakeStream(FakeStreamState);
@@ -888,6 +933,10 @@ mod tests {
     impl TapStream for FakeStream {
         fn stop(&mut self) {
             self.0.stopped.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn failed(&self) -> bool {
+            self.0.failed.load(Ordering::Acquire)
         }
     }
 
@@ -1253,5 +1302,256 @@ mod tests {
         }];
         let aligned = clock.align_accounted(next, Duration::from_millis(15_900), Some(15_900));
         assert_eq!(aligned[0].start_ms, 16_800);
+    }
+
+    #[test]
+    fn mid_session_stream_drop_reports_ended_while_microphone_continues_and_stop_releases_promptly()
+    {
+        let mut engine = Engine::live();
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::system_audio());
+        let session = engine.session();
+        let engine = Arc::new(std::sync::Mutex::new(engine));
+
+        let (attached_tx, attached_rx) = mpsc::channel();
+        let (ended_tx, ended_rx) = mpsc::channel();
+        let state = FakeStreamState::default();
+        let state_for_open = state.clone();
+        let eng_err = engine.clone();
+        let (_input, chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+        let stream = Loudness::new("Fictional remote line.");
+        let feed = CloudFeed::new(
+            session,
+            1,
+            Box::new(move || Ok(Box::new(stream) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            |_, _| Ok(()),
+        );
+
+        let handle = Handle::start_with(
+            session,
+            0,
+            feed,
+            move |_| Ok((chunker, Box::new(FakeStream(state_for_open)))),
+            move || {
+                let _ = attached_tx.send(());
+            },
+            move |err| {
+                eng_err
+                    .lock()
+                    .unwrap()
+                    .application_ended(session, err.ended_code());
+                let _ = ended_tx.send(err);
+            },
+        );
+
+        attached_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(handle.attachment(), Attachment::Attached);
+
+        // Simulate a mid-session call-audio device/stream drop.
+        state.failed.store(true, Ordering::Release);
+        let err = ended_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(err, TapError::StreamEnded);
+        assert_eq!(err.ended_code(), "ended");
+        assert_eq!(handle.attachment(), Attachment::Unavailable);
+        assert_eq!(state.stopped.load(Ordering::SeqCst), 1);
+
+        // Engine reflects call audio ended while microphone continues uninterrupted.
+        {
+            let mut e = engine.lock().unwrap();
+            assert_eq!(e.state.status, crate::engine::Status::Running);
+            assert_eq!(
+                e.state
+                    .sources
+                    .as_ref()
+                    .and_then(|s| s.application_ended.as_deref()),
+                Some("ended")
+            );
+            e.advance(500);
+            e.ingest_from(
+                session,
+                LineOrigin::Microphone,
+                crate::engine::Segment {
+                    end_ms: None,
+                    id: "mic-after-drop".into(),
+                    at_ms: 400,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: "Fictional microphone continues after call audio drop.".into(),
+                },
+            )
+            .unwrap();
+            assert_eq!(e.state.transcript.last().unwrap().speaker, YOU);
+        }
+
+        let stop_started = Instant::now();
+        handle.stop(true);
+        assert!(
+            stop_started.elapsed() < Duration::from_secs(1),
+            "stop after stream drop must return promptly"
+        );
+        assert_eq!(
+            state.stopped.load(Ordering::SeqCst),
+            1,
+            "stream is not double-stopped"
+        );
+    }
+
+    #[test]
+    fn stop_during_backoff_exits_promptly_without_opening_replacement_stream() {
+        use crate::transcription::cloud::SttFailure;
+
+        #[derive(Clone, Default)]
+        struct FailOnce {
+            events: Arc<std::sync::Mutex<Vec<SttEvent>>>,
+        }
+        impl StreamingTranscriber for FailOnce {
+            fn push(&mut self, _: &[f32]) -> Result<(), Full> {
+                Ok(())
+            }
+            fn poll(&mut self) -> Vec<SttEvent> {
+                std::mem::take(&mut *self.events.lock().unwrap())
+            }
+            fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+                Vec::new()
+            }
+            fn abort(&mut self) {}
+        }
+
+        let first = FailOnce::default();
+        first
+            .events
+            .lock()
+            .unwrap()
+            .push(SttEvent::Failed(SttFailure::Network));
+        let opened = Arc::new(std::sync::Mutex::new(0usize));
+        let opened_count = opened.clone();
+        let first_stream = first.clone();
+        let feed = CloudFeed::new(
+            1,
+            1,
+            Box::new(move || Ok(Box::new(first_stream) as Box<dyn StreamingTranscriber>)),
+            || Some(0),
+            |_, _| Ok(()),
+        )
+        .reconnect_with(Box::new(move || {
+            let mut n = opened_count.lock().unwrap();
+            *n += 1;
+            let replacement = FailOnce::default();
+            replacement
+                .events
+                .lock()
+                .unwrap()
+                .push(SttEvent::Failed(SttFailure::Network));
+            Ok(Box::new(replacement) as Box<dyn StreamingTranscriber>)
+        }));
+
+        let (mut input, chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+        let state = FakeStreamState::default();
+        let state_for_open = state.clone();
+        let (attached_tx, attached_rx) = mpsc::channel();
+        let handle = Handle::start_with(
+            1,
+            0,
+            feed,
+            move |_| Ok((chunker, Box::new(FakeStream(state_for_open)))),
+            move || {
+                let _ = attached_tx.send(());
+            },
+            |_| panic!("unexpected tap error"),
+        );
+        attached_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        input.push_interleaved(std::iter::repeat_n(0.2, SAMPLE_RATE / 5));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while *opened.lock().unwrap() < 1 {
+            assert!(Instant::now() < deadline, "never entered reconnect");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(DRAIN_EVERY * 2);
+
+        // Push audio that would cross retry_at during flush if Stop did not
+        // disable reconnect first.
+        input.push_interleaved(std::iter::repeat_n(0.3, SAMPLE_RATE * 2));
+        let stop_started = Instant::now();
+        handle.stop(true);
+        assert!(
+            stop_started.elapsed() < Duration::from_secs(1),
+            "stop while backing off must return promptly, took {:?}",
+            stop_started.elapsed()
+        );
+        assert_eq!(
+            *opened.lock().unwrap(),
+            1,
+            "stop must not open a replacement stream"
+        );
+        assert_eq!(state.stopped.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn stop_while_open_is_blocked_returns_promptly_and_cancels_late_attachment() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (cleaned_tx, cleaned_rx) = mpsc::channel();
+        let attached = Arc::new(AtomicBool::new(false));
+        let attached_flag = attached.clone();
+        let state = FakeStreamState::default();
+        let state_for_open = state.clone();
+        let (_input, chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+        let feed = CloudFeed::new(
+            1,
+            1,
+            Box::new(|| panic!("stream must not open after Stop")),
+            || Some(0),
+            |_, _| Ok(()),
+        );
+
+        struct NotifyDrop {
+            inner: FakeStream,
+            cleaned: mpsc::Sender<()>,
+        }
+        impl TapStream for NotifyDrop {
+            fn stop(&mut self) {
+                self.inner.stop();
+                let _ = self.cleaned.send(());
+            }
+        }
+
+        let handle = Handle::start_with(
+            1,
+            0,
+            feed,
+            move |_| {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                Ok((
+                    chunker,
+                    Box::new(NotifyDrop {
+                        inner: FakeStream(state_for_open),
+                        cleaned: cleaned_tx,
+                    }) as Box<dyn TapStream>,
+                ))
+            },
+            move || {
+                attached_flag.store(true, Ordering::SeqCst);
+            },
+            |_| panic!("unexpected unavailable callback after Stop"),
+        );
+
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(handle.attachment(), Attachment::Starting);
+        let stop_started = Instant::now();
+        handle.stop(true);
+        assert!(
+            stop_started.elapsed() < Duration::from_secs(1),
+            "stop during blocked open must not hang"
+        );
+        release_tx.send(()).unwrap();
+        cleaned_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(
+            !attached.load(Ordering::SeqCst),
+            "late open must never invoke on_attached after Stop"
+        );
+        assert_eq!(state.stopped.load(Ordering::SeqCst), 1);
     }
 }
