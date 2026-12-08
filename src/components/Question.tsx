@@ -354,6 +354,7 @@ export function Question({
           </h2>
         </div>
         <button
+          type="button"
           className="cue-time"
           aria-label={cue.held ? 'Held' : 'Hold'}
           title={
@@ -455,13 +456,18 @@ export function Question({
       </div>
       {/* Last in reading order; drawn in the corner. */}
       <button
+        type="button"
         className="dismiss-question"
         aria-label="Dismiss"
         title="Dismiss"
         disabled={busy}
         onClick={onDismiss}
       >
-        <X size={compact ? 15 : 18} strokeWidth={compact ? 1.75 : 2} />
+        <X
+          size={compact ? 15 : 18}
+          strokeWidth={compact ? 1.75 : 2}
+          aria-hidden="true"
+        />
       </button>
     </section>
   );
