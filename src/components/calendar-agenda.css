@@ -230,7 +230,7 @@
 .calendar-day-pill:focus-visible {
   position: relative;
   z-index: 1;
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -321,8 +321,8 @@
 }
 
 .calendar-allday-chip:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 /* Chronological timed event list */
@@ -361,7 +361,7 @@
 }
 
 .calendar-event-row:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
