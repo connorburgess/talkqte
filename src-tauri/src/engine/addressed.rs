@@ -218,6 +218,8 @@ struct Word {
     capital: bool,
     /// A comma, semicolon, colon or dash straight after it: a pause.
     pause_after: bool,
+    /// A period, question mark or exclamation mark straight after it.
+    sentence_end: bool,
 }
 
 fn normal(word: &str) -> String {
@@ -247,10 +249,14 @@ fn words(text: &str) -> Vec<Word> {
                 .chars()
                 .next()
                 .is_some_and(char::is_uppercase);
+            let sentence_end = piece
+                .trim_end_matches(['"', '“', '”', '‘', '’', '\'', ')', ']'])
+                .ends_with(['.', '?', '!']);
             out.push(Word {
                 norm,
                 capital,
                 pause_after: index + 1 < count,
+                sentence_end,
             });
         }
     }
@@ -379,6 +385,8 @@ impl Listener {
             _ => {}
         }
         end == start + 1
+            && !words[start].pause_after
+            && !words[start].sentence_end
             && self.surname.is_some()
             && next.is_some_and(|word| {
                 word.capital
@@ -553,6 +561,9 @@ pub(super) fn asked(name: &str, text: &str) -> Option<String> {
                     }
                     if start == lead + 2 && before_word == Some("and") && with_other(lead) {
                         return asks(after);
+                    }
+                    if super::asked_of_someone(name, &sentence) {
+                        return false;
                     }
                     // The pair later in the sentence, then a pause and a request
                     // to "you": "…but I'm passing it to Mara and Dana, you could
@@ -1158,5 +1169,43 @@ mod tests {
         assert!(!empty_ask(NAME, "Thanks Mara, how many came to the party?"));
         assert!(!empty_ask(NAME, "Mara, what's the plan?"));
         assert!(!empty_ask(NAME, "Thanks Mara. Could you share the deck?"));
+    }
+
+    #[test]
+    fn questions_addressed_to_another_participant_by_name_are_ignored() {
+        for line in [
+            "Samira, can you remind Ada?",
+            "Hey Samira, did you contact Ada?",
+            "Samira, will you brief Ada?",
+            "Samira, can you take the first draft?",
+        ] {
+            assert!(asked("Ada", line).is_none(), "{line}");
+            assert!(asked("Ada Park", line).is_none(), "{line}");
+        }
+        // A second sentence in the same line addressed to the listener still counts.
+        assert_eq!(
+            asked(
+                "Ada Park",
+                "Samira, can you remind Ada? Ada, can you share the northwind budget?"
+            )
+            .as_deref(),
+            Some("Ada, can you share the northwind budget?")
+        );
+    }
+
+    #[test]
+    fn pause_or_period_after_first_name_is_not_mistaken_for_another_surname() {
+        for line in [
+            "Ada. Send me the northwind deck.",
+            "Ada, Send me the northwind deck",
+            "Ada, Thoughts?",
+            "Ada. Thoughts?",
+            "ADA can you confirm the northwind schedule",
+            "ada can you confirm the northwind schedule",
+        ] {
+            assert!(asked("Ada Park", line).is_some(), "{line}");
+        }
+        // Without a pause or period, a different capitalized surname is still someone else.
+        assert!(asked("Ada Park", "Ada Chen can you send the northwind deck").is_none());
     }
 }
