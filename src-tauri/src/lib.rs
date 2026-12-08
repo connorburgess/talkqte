@@ -5356,6 +5356,46 @@ mod update_ipc_tests {
             );
         }
 
+        // Paused live session still holds updates and refuses checks/installs.
+        {
+            let state = app.state::<AppState>();
+            let mut runtime = state.0.lock().unwrap();
+            runtime.engine.state.status = engine::Status::Paused;
+        }
+        let paused_status: serde_json::Value =
+            invoke("update_status").unwrap().deserialize().unwrap();
+        assert_eq!(paused_status["hold"], "liveSession");
+        assert_eq!(paused_status["available"], serde_json::Value::Null);
+        for cmd in ["check_for_updates", "download_and_install_update"] {
+            let err = invoke(cmd).unwrap_err();
+            assert_eq!(
+                err.as_str().unwrap(),
+                "Update paused until this session ends."
+            );
+        }
+
+        // Active local recording still holds updates even if the session has ended.
+        {
+            let state = app.state::<AppState>();
+            let mut runtime = state.0.lock().unwrap();
+            runtime.engine.state.status = engine::Status::Ended;
+            runtime.engine.set_recording(Some(engine::RecordingState {
+                on: true,
+                captured: true,
+                stopped: None,
+            }));
+        }
+        let rec_status: serde_json::Value = invoke("update_status").unwrap().deserialize().unwrap();
+        assert_eq!(rec_status["hold"], "liveSession");
+        assert_eq!(rec_status["available"], serde_json::Value::Null);
+        for cmd in ["check_for_updates", "download_and_install_update"] {
+            let err = invoke(cmd).unwrap_err();
+            assert_eq!(
+                err.as_str().unwrap(),
+                "Update paused until this session ends."
+            );
+        }
+
         // Lab run refuses checks, installs, and preference writes.
         let mut lab_context = application_context();
         lab_context.config_mut().app.windows.clear();

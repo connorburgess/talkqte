@@ -37,6 +37,7 @@ import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -89,6 +90,13 @@ export const TAURI_SIGNING_VARIABLES = [
   'TAURI_SIGNING_PRIVATE_KEY',
   'TAURI_SIGNING_PRIVATE_KEY_PATH',
   'TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
+];
+
+/** Updater public-key variables that must stay unset in non-notarized builds
+ * so unsigned/ordinary builds never enable in-app updates by accident. */
+export const UPDATER_PUBKEY_VARIABLES = [
+  'TALKQTE_UPDATER_PUBKEY',
+  'TAURI_UPDATER_PUBKEY',
 ];
 
 export function parseArguments(argv) {
@@ -232,10 +240,12 @@ export function credentials(mode, env, localIdentity) {
 }
 
 /** The build's environment: everything except what would make Tauri sign or
- * notarize the bundle itself. */
-export function buildEnvironment(env) {
+ * notarize the bundle itself, plus updater public keys for non-notarized modes. */
+export function buildEnvironment(env, mode = 'notarized') {
   const copy = { ...env };
   for (const name of TAURI_SIGNING_VARIABLES) delete copy[name];
+  if (mode !== 'notarized')
+    for (const name of UPDATER_PUBKEY_VARIABLES) delete copy[name];
   return copy;
 }
 
@@ -412,7 +422,7 @@ export function release(options, tools) {
         ...(options.universal ? ['--target', 'universal-apple-darwin'] : []),
       ],
       {
-        env: buildEnvironment(env),
+        env: buildEnvironment(env, mode),
         shown: [
           'scripts/release-build.mjs',
           '--bundles',
@@ -500,7 +510,7 @@ export function release(options, tools) {
     env.TAURI_SIGNING_PRIVATE_KEY?.trim() ||
     env.TAURI_SIGNING_PRIVATE_KEY_PATH?.trim(),
   );
-  if (hasUpdaterKey) {
+  if (mode === 'notarized' && hasUpdaterKey) {
     step('Package and sign the updater archive');
     const tarGz = join(out, `${stem}.app.tar.gz`);
     run('tar', ['-czf', tarGz, '-C', work, `${productName}.app`], {
@@ -514,6 +524,8 @@ export function release(options, tools) {
     });
     const sigPath = `${tarGz}.sig`;
     const signature = tools.fs.read(sigPath).trim();
+    if (!options.dryRun && !signature)
+      throw new StepFailure('signing the updater archive produced an empty signature');
     const assetUrl = `https://github.com/connorburgess/talkqte/releases/download/v${version}/${basename(tarGz)}`;
     const platformKeys =
       arch === 'universal'
@@ -660,6 +672,216 @@ export function release(options, tools) {
   );
   for (const { name, sha256: digest } of files) log(`  ${digest}  ${name}`);
   return { out, dmg, zip, manifest };
+}
+
+function safeArtifactName(name) {
+  return (
+    typeof name === 'string' &&
+    name.length > 0 &&
+    basename(name) === name &&
+    !name.includes('/') &&
+    !name.includes('\\') &&
+    name !== '.' &&
+    name !== '..'
+  );
+}
+
+/** Verifies SHA256SUMS, manifest.json, and (when present) latest.json against
+ * the files in `dir`. Returns `{ ok, problems }` without throwing on missing
+ * or tampered artifacts. */
+export function verifyReleaseArtifacts(dir, { manifestName } = {}) {
+  const problems = [];
+  if (!existsSync(dir)) {
+    return { ok: false, problems: [`artifact directory does not exist: ${dir}`] };
+  }
+
+  const sumsPath = join(dir, 'SHA256SUMS');
+  const sumEntries = new Map();
+  if (!existsSync(sumsPath)) {
+    problems.push('SHA256SUMS is missing');
+  } else {
+    const lines = readFileSync(sumsPath, 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => line.length > 0);
+    if (!lines.length) problems.push('SHA256SUMS is empty');
+    for (const line of lines) {
+      const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
+      if (!match) {
+        problems.push(`SHA256SUMS has malformed line: ${line}`);
+        continue;
+      }
+      const [, digest, name] = match;
+      if (!safeArtifactName(name)) {
+        problems.push(`SHA256SUMS names an unsafe path: ${name}`);
+        continue;
+      }
+      if (sumEntries.has(name)) {
+        problems.push(`SHA256SUMS lists ${name} more than once`);
+        continue;
+      }
+      sumEntries.set(name, digest);
+      const filePath = join(dir, name);
+      if (!existsSync(filePath)) {
+        problems.push(`missing artifact listed in SHA256SUMS: ${name}`);
+        continue;
+      }
+      const actual = sha256(filePath);
+      if (actual !== digest) {
+        problems.push(
+          `checksum mismatch for ${name}: expected ${digest}, got ${actual}`,
+        );
+      }
+    }
+  }
+
+  let resolvedManifest = manifestName;
+  if (!resolvedManifest) {
+    const manifests = readdirSync(dir).filter((name) =>
+      name.endsWith('.manifest.json'),
+    );
+    if (manifests.length === 0) {
+      problems.push('release manifest (*.manifest.json) is missing');
+    } else if (manifests.length > 1) {
+      problems.push(
+        `multiple release manifests found (${manifests.join(', ')}); pass manifestName`,
+      );
+    } else {
+      resolvedManifest = manifests[0];
+    }
+  }
+
+  let manifest = null;
+  if (resolvedManifest) {
+    if (!safeArtifactName(resolvedManifest)) {
+      problems.push(`manifest name is unsafe: ${resolvedManifest}`);
+    } else {
+      const manifestPath = join(dir, resolvedManifest);
+      if (!existsSync(manifestPath)) {
+        problems.push(`release manifest is missing: ${resolvedManifest}`);
+      } else {
+        try {
+          manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        } catch {
+          problems.push(`release manifest is not valid JSON: ${resolvedManifest}`);
+        }
+      }
+    }
+  }
+
+  if (manifest) {
+    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+      problems.push('release manifest has no files entries');
+    } else {
+      const manifestNames = new Set();
+      for (const entry of manifest.files) {
+        if (!entry || !safeArtifactName(entry.name)) {
+          problems.push(
+            `release manifest has invalid file entry: ${JSON.stringify(entry?.name)}`,
+          );
+          continue;
+        }
+        if (manifestNames.has(entry.name)) {
+          problems.push(`release manifest lists ${entry.name} more than once`);
+          continue;
+        }
+        manifestNames.add(entry.name);
+        if (!sumEntries.has(entry.name)) {
+          problems.push(`manifest lists ${entry.name} which is absent from SHA256SUMS`);
+        } else if (sumEntries.get(entry.name) !== entry.sha256) {
+          problems.push(
+            `manifest checksum for ${entry.name} disagrees with SHA256SUMS`,
+          );
+        }
+        const filePath = join(dir, entry.name);
+        if (!existsSync(filePath)) {
+          problems.push(`missing artifact listed in manifest: ${entry.name}`);
+          continue;
+        }
+        const actualSize = statSync(filePath).size;
+        if (typeof entry.bytes !== 'number' || actualSize !== entry.bytes) {
+          problems.push(
+            `size mismatch for ${entry.name}: expected ${entry.bytes}, got ${actualSize}`,
+          );
+        }
+      }
+      for (const name of sumEntries.keys()) {
+        if (!manifestNames.has(name)) {
+          problems.push(`SHA256SUMS lists ${name} which is absent from manifest`);
+        }
+      }
+
+      if (manifestNames.has('latest.json')) {
+        if (manifest.release !== true) {
+          problems.push(
+            'latest.json is present in a non-release manifest (release !== true)',
+          );
+        }
+        const latestPath = join(dir, 'latest.json');
+        if (existsSync(latestPath)) {
+          let latest;
+          try {
+            latest = JSON.parse(readFileSync(latestPath, 'utf8'));
+          } catch {
+            problems.push('latest.json is not valid JSON');
+          }
+          if (latest) {
+            if (latest.version !== manifest.version) {
+              problems.push(
+                `latest.json version ${latest.version} does not match manifest version ${manifest.version}`,
+              );
+            }
+            const platforms =
+              latest.platforms && typeof latest.platforms === 'object'
+                ? Object.entries(latest.platforms)
+                : [];
+            if (!platforms.length) {
+              problems.push('latest.json has no platform entries');
+            }
+            for (const [platform, info] of platforms) {
+              if (
+                !info ||
+                typeof info.url !== 'string' ||
+                !/^https:\/\/[^/\s]+/.test(info.url)
+              ) {
+                problems.push(
+                  `latest.json platform ${platform} has non-https or invalid url`,
+                );
+              } else {
+                const archiveName = basename(new URL(info.url).pathname);
+                if (!manifestNames.has(archiveName)) {
+                  problems.push(
+                    `latest.json platform ${platform} references ${archiveName} missing from manifest`,
+                  );
+                }
+                const sigName = `${archiveName}.sig`;
+                const sigPath = join(dir, sigName);
+                if (!manifestNames.has(sigName) || !existsSync(sigPath)) {
+                  problems.push(
+                    `latest.json platform ${platform} is missing signature file ${sigName}`,
+                  );
+                } else if (
+                  typeof info.signature !== 'string' ||
+                  !info.signature.trim()
+                ) {
+                  problems.push(
+                    `latest.json platform ${platform} has an empty signature`,
+                  );
+                } else if (
+                  readFileSync(sigPath, 'utf8').trim() !== info.signature.trim()
+                ) {
+                  problems.push(
+                    `latest.json platform ${platform} signature does not match ${sigName}`,
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return { ok: problems.length === 0, problems };
 }
 
 /** Effects for a real run. */
