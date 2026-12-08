@@ -164,7 +164,7 @@ test('every dock bar button is reachable by Tab and Shift+Tab with Direction C f
   await expect(bar.getByRole('button')).toHaveCount(expectedNames.length);
 
   // Start from body and Tab forward across all six dock controls.
-  await page.locator('body').click({ position: { x: 1, y: 1 } });
+  await page.mouse.click(1, 1);
   for (const name of expectedNames) {
     await page.keyboard.press(tabKey(browserName));
     const btn = bar.getByRole('button', { name, exact: true });

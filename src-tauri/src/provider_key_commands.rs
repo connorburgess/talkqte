@@ -279,9 +279,14 @@ fn set_language_when_closed(
 mod tests {
     use super::*;
     use crate::transcription::cloud::{language, provider, Language, Provider as SttProvider};
+    use std::sync::Mutex;
+
+    /// Serializes tests that mutate process-global provider preference statics.
+    static PREF_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn the_provider_changes_only_between_sessions() {
+        let _guard = PREF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             set_provider_when_closed(true, SttProvider::ElevenLabs).unwrap_err(),
             "Change the transcription provider when no live session is running."
@@ -299,6 +304,7 @@ mod tests {
 
     #[test]
     fn the_language_changes_only_between_sessions() {
+        let _guard = PREF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             set_language_when_closed(true, Language::Multilingual).unwrap_err(),
             "Change the transcription language when no live session is running."
@@ -316,6 +322,7 @@ mod tests {
 
     #[test]
     fn cue_provider_and_model_override_change_only_between_sessions() {
+        let _guard = PREF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use crate::llm_provider::CueProvider;
         assert_eq!(
             set_cue_provider_when_closed(true, CueProvider::OpenAi).unwrap_err(),
@@ -357,5 +364,47 @@ mod tests {
         assert_eq!(prefs.cue_provider, CueProvider::Anthropic);
         assert_eq!(prefs.cue_model_override, None);
         assert_eq!(prefs.effective_cue_model, "claude-haiku-5-5");
+    }
+
+    #[test]
+    fn refused_live_session_preference_changes_leave_state_unchanged_and_closed_changes_apply() {
+        let _guard = PREF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use crate::llm_provider::CueProvider;
+
+        let before_prefs = provider_preferences();
+        let before_stt = provider();
+        let before_lang = language();
+
+        assert!(set_cue_provider_when_closed(true, CueProvider::Gemini).is_err());
+        assert!(set_cue_model_override_when_closed(true, Some("gpt-5")).is_err());
+        assert!(set_cue_model_override_when_closed(true, None).is_err());
+        assert!(set_cue_running_list_when_closed(true, !before_prefs.cue_running_list).is_err());
+        assert!(set_live_list_when_closed(true, !before_prefs.live_list).is_err());
+        assert!(set_provider_when_closed(true, SttProvider::ElevenLabs).is_err());
+        assert!(set_language_when_closed(true, Language::Multilingual).is_err());
+
+        assert_eq!(provider_preferences(), before_prefs);
+        assert_eq!(provider(), before_stt);
+        assert_eq!(language(), before_lang);
+
+        // Closed session allows toggling running/live list and clearing override
+        // via whitespace-only input; restore defaults before releasing the lock.
+        let toggled = set_cue_running_list_when_closed(false, false).unwrap();
+        assert!(!toggled.cue_running_list);
+        let restored = set_cue_running_list_when_closed(false, true).unwrap();
+        assert!(restored.cue_running_list);
+
+        let toggled = set_live_list_when_closed(false, false).unwrap();
+        assert!(!toggled.live_list);
+        let restored = set_live_list_when_closed(false, true).unwrap();
+        assert!(restored.live_list);
+
+        let custom = set_cue_model_override_when_closed(false, Some("claude-sonnet-4-6")).unwrap();
+        assert_eq!(
+            custom.cue_model_override.as_deref(),
+            Some("claude-sonnet-4-6")
+        );
+        let cleared = set_cue_model_override_when_closed(false, Some("   ")).unwrap();
+        assert_eq!(cleared.cue_model_override, None);
     }
 }
