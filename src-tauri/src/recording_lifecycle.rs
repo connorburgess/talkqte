@@ -38,6 +38,18 @@ pub(crate) fn state() -> &'static Mutex<State> {
     &STATE
 }
 
+/// Whether a local audio recording is active or its state is currently busy.
+pub(crate) fn is_active() -> bool {
+    is_active_in(&STATE)
+}
+
+pub(crate) fn is_active_in(state: &Mutex<State>) -> bool {
+    match state.try_lock() {
+        Ok(guard) => guard.live.is_some(),
+        Err(_) => true,
+    }
+}
+
 pub(crate) enum StartOutcome {
     Off,
     Started(audio_recording::Tee),
@@ -326,5 +338,17 @@ mod tests {
         );
         assert!(state.ended.is_none());
         assert_eq!(take_ended_for(&mut state, 7), None);
+    }
+
+    #[test]
+    fn active_recording_check_reports_idle_and_busy_lock() {
+        let state = Mutex::new(State::default());
+        assert!(!is_active_in(&state));
+
+        // While another thread or flush holds the recording mutex, treat it as active.
+        let guard = state.lock().unwrap();
+        assert!(is_active_in(&state));
+        drop(guard);
+        assert!(!is_active_in(&state));
     }
 }

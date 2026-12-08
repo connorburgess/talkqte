@@ -208,6 +208,62 @@ impl Inner {
             error: self.error.clone(),
         }
     }
+
+    fn finish_check(
+        &mut self,
+        outcome: Result<Option<(Offer, Option<tauri_plugin_updater::Update>)>, String>,
+        hold_after: Option<Hold>,
+        user_initiated: bool,
+        check_at_launch: bool,
+    ) -> (UpdateStatus, Option<String>) {
+        self.operation_active = false;
+        let mut return_err = None;
+        match outcome {
+            Ok(Some((offer, pending_update))) => {
+                self.pending_update = pending_update;
+                self.offered = None;
+                self.error = None;
+                self.downloaded_bytes = None;
+                self.total_bytes = None;
+                match self.deferral.consider(Some(offer), hold_after) {
+                    Decision::Offer(offer) => {
+                        self.offered = Some(offer);
+                        self.phase = Phase::Available;
+                    }
+                    Decision::Deferred(_) => self.phase = Phase::Deferred,
+                    Decision::None => self.phase = Phase::UpToDate,
+                }
+            }
+            Ok(None) => {
+                self.pending_update = None;
+                self.offered = None;
+                self.deferral = Deferral::default();
+                self.downloaded_bytes = None;
+                self.total_bytes = None;
+                self.error = None;
+                self.phase = Phase::UpToDate;
+            }
+            Err(message) => {
+                if user_initiated {
+                    self.phase = Phase::Error;
+                    self.error = Some(message.clone());
+                    return_err = Some(message);
+                } else {
+                    self.phase = if self.deferral.pending().is_some() || self.offered.is_some() {
+                        if hold_after.is_some() {
+                            Phase::Deferred
+                        } else {
+                            Phase::Available
+                        }
+                    } else {
+                        Phase::Idle
+                    };
+                    self.error = None;
+                }
+            }
+        }
+        (self.snapshot(hold_after, check_at_launch), return_err)
+    }
 }
 
 pub(crate) struct Controller(Mutex<Inner>);
@@ -263,6 +319,9 @@ impl Controller {
         let Ok(mut inner) = self.0.lock() else {
             return (None, false);
         };
+        if !check_at_launch {
+            inner.pending_launch_check = false;
+        }
         let hold_changed = inner.last_hold != hold;
         let should_launch = hold.is_none()
             && inner.pending_launch_check
@@ -372,6 +431,13 @@ pub(crate) async fn check_updates<R: tauri::Runtime>(
 
     let check_at_launch = saved_check_at_launch(app);
     let hold = current_hold(app);
+    if !user_initiated && !check_at_launch {
+        if let Ok(mut inner) = controller.0.lock() {
+            inner.pending_launch_check = false;
+            return Ok(inner.snapshot(hold, false));
+        }
+        return Err("Updates are unavailable.".into());
+    }
     if let Some(active_hold) = hold {
         if !user_initiated {
             if let Ok(mut inner) = controller.0.lock() {
@@ -413,61 +479,17 @@ pub(crate) async fn check_updates<R: tauri::Runtime>(
 
     let hold_after = current_hold(app);
     let check_at_launch = saved_check_at_launch(app);
+    let outcome = match result {
+        Ok(Some(update)) => Ok(Some((offer_from_update(&update), Some(update)))),
+        Ok(None) => Ok(None),
+        Err(err) => Err(updates::map_updater_error(&err)),
+    };
     let mut inner = controller
         .0
         .lock()
         .map_err(|_| "Updates are unavailable.".to_owned())?;
-    inner.operation_active = false;
-
-    let mut return_err: Option<String> = None;
-    match result {
-        Ok(Some(update)) => {
-            let offer = offer_from_update(&update);
-            inner.pending_update = Some(update);
-            inner.offered = None;
-            inner.error = None;
-            inner.downloaded_bytes = None;
-            inner.total_bytes = None;
-            match inner.deferral.consider(Some(offer), hold_after) {
-                Decision::Offer(offer) => {
-                    inner.offered = Some(offer);
-                    inner.phase = Phase::Available;
-                }
-                Decision::Deferred(_) => inner.phase = Phase::Deferred,
-                Decision::None => inner.phase = Phase::UpToDate,
-            }
-        }
-        Ok(None) => {
-            inner.pending_update = None;
-            inner.offered = None;
-            inner.deferral = Deferral::default();
-            inner.downloaded_bytes = None;
-            inner.total_bytes = None;
-            inner.error = None;
-            inner.phase = Phase::UpToDate;
-        }
-        Err(err) => {
-            let message = updates::map_updater_error(&err);
-            if user_initiated {
-                inner.phase = Phase::Error;
-                inner.error = Some(message.clone());
-                return_err = Some(message);
-            } else {
-                inner.phase = if inner.deferral.pending().is_some() || inner.offered.is_some() {
-                    if hold_after.is_some() {
-                        Phase::Deferred
-                    } else {
-                        Phase::Available
-                    }
-                } else {
-                    Phase::Idle
-                };
-                inner.error = None;
-            }
-        }
-    }
-
-    let status = inner.snapshot(hold_after, check_at_launch);
+    let (status, return_err) =
+        inner.finish_check(outcome, hold_after, user_initiated, check_at_launch);
     drop(inner);
     emit_status(app, &status);
     if let Some(err) = return_err {
@@ -501,6 +523,11 @@ pub(crate) fn set_check_for_updates_at_launch<R: tauri::Runtime>(
         return Err("Lab runs do not save update settings.".into());
     }
     store.record(|settings| settings.check_for_updates_at_launch = enabled);
+    if !enabled {
+        if let Ok(mut inner) = controller.0.lock() {
+            inner.pending_launch_check = false;
+        }
+    }
     let hold = current_hold(&app);
     let status = controller.status(hold, store.saved().check_for_updates_at_launch);
     emit_status(&app, &status);
@@ -573,15 +600,14 @@ pub(crate) async fn download_and_install_update<R: tauri::Runtime>(
                 }
                 drop(progress);
 
+                let hold_now = should_emit.then(|| current_hold(&progress_app)).flatten();
+                let check_at_launch = should_emit && saved_check_at_launch(&progress_app);
                 if let Some(ctrl) = progress_app.try_state::<Controller>() {
                     if let Ok(mut inner) = ctrl.0.lock() {
                         inner.downloaded_bytes = Some(downloaded);
                         inner.total_bytes = content_length;
                         if should_emit {
-                            let status = inner.snapshot(
-                                current_hold(&progress_app),
-                                saved_check_at_launch(&progress_app),
-                            );
+                            let status = inner.snapshot(hold_now, check_at_launch);
                             drop(inner);
                             emit_status(&progress_app, &status);
                         }
@@ -752,5 +778,141 @@ mod tests {
         let status = controller.status(None, true);
         assert!(status.lab_run);
         assert!(!status.check_at_launch);
+    }
+
+    #[test]
+    fn in_flight_check_that_completes_mid_call_defers_offer_until_call_ends() {
+        let controller = Controller::new("0.1.0".into(), true, false);
+        let offer = Offer {
+            version: "0.2.0".into(),
+            notes: Some("Fictional stability release.".into()),
+            published: Some("2026-12-01T09:00:00Z".into()),
+            url: "https://downloads.example.invalid/TalkQTE.app.tar.gz".into(),
+            signature: "fictional-sig".into(),
+        };
+
+        // Check starts while idle.
+        {
+            let mut inner = controller.0.lock().unwrap();
+            inner.operation_active = true;
+            inner.phase = Phase::Checking;
+            let checking = inner.snapshot(None, true);
+            assert_eq!(checking.phase, Phase::Checking);
+            assert_eq!(checking.available, None);
+        }
+
+        // A live session starts before the network check returns.
+        let (hold_status, trigger_launch) = controller.sync_hold(Some(Hold::LiveSession), true);
+        assert!(!trigger_launch);
+        let hold_status = hold_status.expect("entering hold should emit");
+        assert_eq!(hold_status.hold, Some(HoldReason::LiveSession));
+        assert_eq!(hold_status.available, None);
+
+        // The in-flight check completes with a newer version while the call is active:
+        // it must stay deferred with no offer surfaced mid-call.
+        let (mid_call, err) = {
+            let mut inner = controller.0.lock().unwrap();
+            inner.finish_check(
+                Ok(Some((offer.clone(), None))),
+                Some(Hold::LiveSession),
+                false,
+                true,
+            )
+        };
+        assert_eq!(err, None);
+        assert_eq!(mid_call.phase, Phase::Deferred);
+        assert_eq!(mid_call.hold, Some(HoldReason::LiveSession));
+        assert_eq!(mid_call.available, None);
+
+        // Switching to a call-audio-only or microphone hold keeps the offer hidden.
+        for hold in [Hold::ApplicationAudio, Hold::Microphone, Hold::Dictation] {
+            let status = controller.status(Some(hold), true);
+            assert_eq!(status.phase, Phase::Deferred);
+            assert_eq!(status.hold, Some(hold.into()));
+            assert_eq!(status.available, None);
+        }
+
+        // Once the call and all capture stop, the offer surfaces cleanly.
+        let (released, trigger_launch) = controller.sync_hold(None, true);
+        assert!(!trigger_launch);
+        let released = released.expect("clearing hold should release deferred offer");
+        assert_eq!(released.phase, Phase::Available);
+        assert_eq!(released.hold, None);
+        assert_eq!(
+            released.available.as_ref().map(|a| a.version.as_str()),
+            Some("0.2.0")
+        );
+    }
+
+    #[test]
+    fn in_flight_check_errors_and_up_to_date_stay_quiet_mid_call() {
+        let controller = Controller::new("0.1.0".into(), true, false);
+        {
+            let mut inner = controller.0.lock().unwrap();
+            inner.operation_active = true;
+            inner.phase = Phase::Checking;
+        }
+        let (mid_call_err, returned_err) = {
+            let mut inner = controller.0.lock().unwrap();
+            inner.finish_check(
+                Err("Could not reach the update server.".into()),
+                Some(Hold::LiveSession),
+                true,
+                true,
+            )
+        };
+        assert_eq!(
+            returned_err.as_deref(),
+            Some("Could not reach the update server.")
+        );
+        assert_eq!(mid_call_err.hold, Some(HoldReason::LiveSession));
+        assert_eq!(mid_call_err.error, None);
+        assert_eq!(mid_call_err.available, None);
+
+        // A launch check returning up-to-date mid-call also stays silent.
+        let (mid_call_ok, err) = {
+            let mut inner = controller.0.lock().unwrap();
+            inner.operation_active = true;
+            inner.phase = Phase::Checking;
+            inner.finish_check(Ok(None), Some(Hold::ApplicationAudio), false, true)
+        };
+        assert_eq!(err, None);
+        assert_eq!(mid_call_ok.phase, Phase::Idle);
+        assert_eq!(mid_call_ok.hold, Some(HoldReason::ApplicationAudio));
+        assert_eq!(mid_call_ok.available, None);
+    }
+
+    #[test]
+    fn deferred_launch_check_waits_for_all_holds_and_cancels_when_disabled() {
+        let controller = Controller::new("0.1.0".into(), true, false);
+        {
+            let mut inner = controller.0.lock().unwrap();
+            inner.pending_launch_check = true;
+            inner.last_hold = Some(Hold::LiveSession);
+        }
+
+        // Overlapping holds keep the deferred launch check from firing.
+        let (_, trigger) = controller.sync_hold(Some(Hold::ApplicationAudio), true);
+        assert!(!trigger);
+        let (_, trigger) = controller.sync_hold(Some(Hold::Microphone), true);
+        assert!(!trigger);
+
+        // Once all holds clear, it triggers once.
+        let (_, trigger) = controller.sync_hold(None, true);
+        assert!(trigger);
+        let (_, trigger_again) = controller.sync_hold(None, true);
+        assert!(!trigger_again);
+
+        // If check_at_launch is disabled while held, the pending launch check is cancelled
+        // and does not fire even if re-enabled later.
+        {
+            let mut inner = controller.0.lock().unwrap();
+            inner.pending_launch_check = true;
+            inner.last_hold = Some(Hold::LiveSession);
+        }
+        let (_, trigger) = controller.sync_hold(Some(Hold::LiveSession), false);
+        assert!(!trigger);
+        let (_, trigger) = controller.sync_hold(None, true);
+        assert!(!trigger);
     }
 }

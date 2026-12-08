@@ -213,9 +213,10 @@ pub(crate) fn hold_for(
     microphone: Option<crate::microphone::Status>,
     application_audio: bool,
     dictation_active: bool,
+    recording_active: bool,
 ) -> Option<Hold> {
     use crate::microphone::Status;
-    if live_session_open {
+    if live_session_open || recording_active {
         return Some(Hold::LiveSession);
     }
     if application_audio {
@@ -239,11 +240,19 @@ impl crate::Runtime {
         microphone: Option<crate::microphone::Status>,
         dictation_active: bool,
     ) -> Option<Hold> {
+        let recording_active = self
+            .engine
+            .state
+            .recording
+            .as_ref()
+            .is_some_and(|recording| recording.on)
+            || crate::recording_lifecycle::is_active();
         hold_for(
             self.live_session_open(),
             microphone,
             self.live_source.is_some() || self.source_session.is_some(),
             dictation_active,
+            recording_active,
         )
     }
 }
@@ -456,27 +465,41 @@ mod tests {
 
     #[test]
     fn anything_listening_holds_an_update() {
-        assert_eq!(hold_for(false, Some(Status::Off), false, false), None);
-        assert_eq!(hold_for(false, Some(Status::Error), false, false), None);
         assert_eq!(
-            hold_for(true, Some(Status::Off), false, false),
+            hold_for(false, Some(Status::Off), false, false, false),
+            None
+        );
+        assert_eq!(
+            hold_for(false, Some(Status::Error), false, false, false),
+            None
+        );
+        assert_eq!(
+            hold_for(true, Some(Status::Off), false, false, false),
             Some(Hold::LiveSession)
         );
         for status in [Status::Starting, Status::Listening, Status::Stopping] {
             assert_eq!(
-                hold_for(false, Some(status), false, false),
+                hold_for(false, Some(status), false, false, false),
                 Some(Hold::Microphone)
             );
         }
         // A microphone whose state cannot be read without waiting is busy.
-        assert_eq!(hold_for(false, None, false, false), Some(Hold::Microphone));
         assert_eq!(
-            hold_for(false, Some(Status::Off), true, false),
+            hold_for(false, None, false, false, false),
+            Some(Hold::Microphone)
+        );
+        assert_eq!(
+            hold_for(false, Some(Status::Off), true, false, false),
             Some(Hold::ApplicationAudio)
         );
         assert_eq!(
-            hold_for(false, Some(Status::Off), false, true),
+            hold_for(false, Some(Status::Off), false, true, false),
             Some(Hold::Dictation)
+        );
+        // Active local recording holds updates even if the live session flag is off.
+        assert_eq!(
+            hold_for(false, Some(Status::Off), false, false, true),
+            Some(Hold::LiveSession)
         );
     }
 
@@ -551,6 +574,45 @@ mod tests {
             Some(Hold::LiveSession)
         );
         runtime.engine.state.status = crate::engine::Status::Ended;
+        assert_eq!(runtime.update_hold(Some(Status::Off), false), None);
+    }
+
+    #[test]
+    fn the_runtime_holds_while_starting_or_recording_locally() {
+        let mut runtime = crate::Runtime::default();
+        assert_eq!(runtime.update_hold(Some(Status::Off), false), None);
+
+        // Starting a live session holds updates before engine status flips to Running.
+        let ticket = runtime.begin_live_start().unwrap();
+        assert_eq!(
+            runtime.update_hold(Some(Status::Off), false),
+            Some(Hold::LiveSession)
+        );
+        drop(ticket);
+        assert_eq!(runtime.update_hold(Some(Status::Off), false), None);
+
+        // An active local recording holds updates even when engine status is Ended.
+        runtime.engine.state.status = crate::engine::Status::Ended;
+        runtime
+            .engine
+            .set_recording(Some(crate::engine::RecordingState {
+                on: true,
+                captured: true,
+                stopped: None,
+            }));
+        assert_eq!(
+            runtime.update_hold(Some(Status::Off), false),
+            Some(Hold::LiveSession)
+        );
+
+        // Once the recording finishes, the hold clears.
+        runtime
+            .engine
+            .set_recording(Some(crate::engine::RecordingState {
+                on: false,
+                captured: true,
+                stopped: None,
+            }));
         assert_eq!(runtime.update_hold(Some(Status::Off), false), None);
     }
 
