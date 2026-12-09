@@ -131,6 +131,15 @@ export function ContextNotes({
   // A file without a source date may stay undated; an entered date is optional.
   const needsDate = (note: NoteSummary) =>
     !!picked?.asksForDates && !note.sourceDate;
+  const dateLabel = (note: NoteSummary) => {
+    const duplicateTitle =
+      !!note.fileName &&
+      (picked?.notes.filter((other) => other.title === note.title).length ??
+        0) > 1;
+    return duplicateTitle
+      ? `Date of ${note.title} (${note.fileName})`
+      : `Date of ${note.title}`;
+  };
   // A complete date the app accepts; a year before 1900 counts as missing.
   const entered = (id: string) => {
     const date = dates[id] ?? '';
@@ -828,7 +837,7 @@ export function ContextNotes({
                   <input
                     type="date"
                     min="1900-01-01"
-                    aria-label={`Date of ${note.title}`}
+                    aria-label={dateLabel(note)}
                     disabled={working}
                     value={dates[note.sourceId] ?? ''}
                     onChange={(e) => {

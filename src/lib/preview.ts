@@ -508,6 +508,85 @@ export function pickContextFile(): PickedNotes {
       })),
     };
   }
+  if (kind === 'batch-mixed') {
+    const longNote: ContextItem = {
+      provider: 'file',
+      sourceId: 'file-batch-long',
+      title: 'Fictional long brief',
+      sourceDate: '',
+      excerpt: 'é'.repeat(2000) + 'Tail not imported.',
+      revision: 1,
+    };
+    const duplicateA: ContextItem = {
+      provider: 'file',
+      sourceId: 'file-batch-dup-a',
+      title: 'Weekly sync',
+      sourceDate: '',
+      excerpt: 'Fictional note from alpha file.',
+      revision: 1,
+    };
+    const duplicateB: ContextItem = {
+      provider: 'file',
+      sourceId: 'file-batch-dup-b',
+      title: 'Weekly sync',
+      sourceDate: '',
+      excerpt: 'Fictional note from beta file.',
+      revision: 1,
+    };
+    pickedNotes = [longNote, duplicateA, duplicateB, ...noteFiles.text.notes];
+    return {
+      fileName: '6 files',
+      skipped: 0,
+      asksForDates: true,
+      files: [
+        { fileName: 'Long brief.md', noteCount: 1, error: null },
+        { fileName: 'alpha.md', noteCount: 1, error: null },
+        { fileName: 'beta.md', noteCount: 1, error: null },
+        { fileName: 'Rota.txt', noteCount: 1, error: null },
+        {
+          fileName: 'Agenda.pdf',
+          noteCount: 0,
+          error: refusedFiles.unsupported,
+        },
+        {
+          fileName: 'Oversized.txt',
+          noteCount: 0,
+          error: refusedFiles['too-large'],
+        },
+      ],
+      notes: [
+        {
+          sourceId: longNote.sourceId,
+          title: longNote.title,
+          sourceDate: '',
+          preview: longNote.excerpt.slice(0, 120) + '…',
+          fileName: 'Long brief.md',
+          originalChars: 2018,
+        },
+        {
+          sourceId: duplicateA.sourceId,
+          title: duplicateA.title,
+          sourceDate: '',
+          preview: duplicateA.excerpt,
+          fileName: 'alpha.md',
+        },
+        {
+          sourceId: duplicateB.sourceId,
+          title: duplicateB.title,
+          sourceDate: '',
+          preview: duplicateB.excerpt,
+          fileName: 'beta.md',
+        },
+        {
+          sourceId: noteFiles.text.notes[0].sourceId,
+          title: noteFiles.text.notes[0].title,
+          sourceDate: noteFiles.text.notes[0].sourceDate,
+          preview: noteFiles.text.notes[0].excerpt,
+          fileName: 'Rota.txt',
+        },
+      ],
+    };
+  }
   if (refusedFiles[kind]) throw new Error(refusedFiles[kind]);
   const file =
     kind === 'long'

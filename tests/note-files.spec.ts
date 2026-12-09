@@ -278,3 +278,39 @@ test('a long undated reference discloses shortening before and after explicit im
       .filter({ hasText: '1 shortened to first 2,000 characters' }),
   ).toHaveCount(1);
 });
+
+test('a mixed multi-file batch previews truncation, distinct duplicate-title dates, and per-file refusals', async ({
+  page,
+}) => {
+  await chooseFile(page, 'batch-mixed');
+  const dialog = page.getByRole('dialog', {
+    name: /Choose notes from 6 files/,
+  });
+  const results = dialog.getByRole('list', { name: 'Selected file results' });
+  await expect(results).toContainText('Agenda.pdf');
+  await expect(results).toContainText('Oversized.txt');
+  await expect(results).toContainText(
+    'That file is larger than 1 MB. Choose a smaller notes file.',
+  );
+  await expect(dialog).toContainText(
+    'Shortened on import: keeps first 2,000 of 2,018 characters',
+  );
+  // Duplicate-title undated files get distinct accessible date labels.
+  await expect(
+    dialog.getByLabel('Date of Weekly sync (alpha.md)'),
+  ).toBeVisible();
+  await expect(
+    dialog.getByLabel('Date of Weekly sync (beta.md)'),
+  ).toBeVisible();
+  await dialog.getByRole('checkbox', { name: /Fictional long brief/ }).check();
+  await dialog
+    .getByRole('checkbox', { name: /Weekly sync.*alpha\.md/ })
+    .check();
+  await dialog.getByLabel('Date of Weekly sync (alpha.md)').fill('2026-10-24');
+  await dialog.getByRole('button', { name: 'Import 2 selected' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(panel(page).getByRole('listitem')).toHaveCount(2);
+  await expect(panel(page)).toContainText('Excerpt · 2,000 / 2,018 chars');
+  await expect(panel(page)).toContainText('2026-10-24 · From a file');
+  await expect(panel(page)).not.toContainText('Tail not imported.');
+});

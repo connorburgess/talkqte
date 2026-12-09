@@ -327,7 +327,7 @@ impl FileSource {
                 provider: Provider::File,
                 source_id: note.id,
                 title: note.title,
-                source_date: note.date,
+                source_date: note.date.trim().to_string(),
                 excerpt: note.text,
                 original_chars: None,
                 revision: note.revision,
@@ -1475,5 +1475,291 @@ mod batch_tests {
         assert_eq!(summaries.len(), 4);
         assert!(files[4].error.as_deref().unwrap().contains("4 MB"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mixed_batch_reports_per_file_refusals_without_leaking_paths_or_contents_while_preserving_valid_notes(
+    ) {
+        use crate::context_import::PendingImport;
+
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-fictional-batch-mixed-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("private-harbour-notes");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let valid_md = dir.join("harbour.md");
+        std::fs::write(
+            &valid_md,
+            "# Harbour jetty notes\nCheck the fictional timber latch.",
+        )
+        .unwrap();
+        let valid_long = dir.join("long-brief.markdown");
+        let long_body = format!("{}TAIL_SECRET", "b".repeat(2_015));
+        std::fs::write(
+            &valid_long,
+            format!("---\ntitle: Long fictional brief\ndate: 2026-10-19\n---\n{long_body}"),
+        )
+        .unwrap();
+        let valid_txt = dir.join("rota.txt");
+        std::fs::write(
+            &valid_txt,
+            "Date: 2026-11-04\nConfirm the Saturday ferry rota.",
+        )
+        .unwrap();
+        let valid_json = dir.join("bundle.json");
+        std::fs::write(
+            &valid_json,
+            r#"{"notes":[
+                {"id":"j-dated","title":"Boathouse log","date":" 2026-11-05 ","text":"Inspect fictional lifejackets."},
+                {"id":"j-undated","title":"Slipway checklist","date":"   ","text":"Sweep the fictional slipway."}
+            ]}"#,
+        )
+        .unwrap();
+
+        let bad_ext = dir.join("agenda.pdf");
+        std::fs::write(&bad_ext, b"PDF_SECRET_BODY").unwrap();
+        let bad_binary = dir.join("binary.md");
+        std::fs::write(&bad_binary, b"BINARY_SECRET\0PAYLOAD").unwrap();
+        let bad_large = dir.join("oversized.txt");
+        std::fs::write(&bad_large, vec![b'z'; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        let bad_transcript = dir.join("otter-call.txt");
+        std::fs::write(
+            &bad_transcript,
+            "Robin Vale  00:00\nTRANSCRIPT_SECRET_ONE\nSam Okafor  00:05\nSecond line.\nRobin Vale  00:10\nThird line.\n",
+        )
+        .unwrap();
+        let bad_srt = dir.join("captions.srt");
+        std::fs::write(&bad_srt, "1\n00:00:01,000 --> 00:00:03,000\nSRT_SECRET\n").unwrap();
+        let bad_empty = dir.join("empty.md");
+        std::fs::write(&bad_empty, "---\ntitle: Empty only\n---\n   \n").unwrap();
+
+        let paths = vec![
+            valid_md,
+            bad_ext,
+            valid_long,
+            bad_binary,
+            valid_txt,
+            bad_large,
+            bad_transcript,
+            valid_json,
+            bad_srt,
+            bad_empty,
+        ];
+        let (source, summaries, files) = FileSource::read_batch(&paths).unwrap();
+        assert_eq!(files.len(), 10);
+        assert_eq!(summaries.len(), 5);
+
+        // Valid notes keep selection order, basenames, dates (or empty), and original_chars.
+        assert_eq!(summaries[0].title, "Harbour jetty notes");
+        assert_eq!(summaries[0].source_date, "");
+        assert_eq!(summaries[0].file_name.as_deref(), Some("harbour.md"));
+        assert_eq!(summaries[0].original_chars, None);
+
+        assert_eq!(summaries[1].title, "Long fictional brief");
+        assert_eq!(summaries[1].source_date, "2026-10-19");
+        assert_eq!(summaries[1].original_chars, Some(2_026));
+
+        assert_eq!(summaries[2].title, "rota");
+        assert_eq!(summaries[2].source_date, "2026-11-04");
+
+        assert_eq!(summaries[3].source_id, "j-dated");
+        assert_eq!(summaries[3].source_date, "2026-11-05");
+        assert_eq!(summaries[4].source_id, "j-undated");
+        assert_eq!(summaries[4].source_date, "");
+
+        // Every invalid file reports a plain refusal with no path or content leak.
+        for index in [1, 3, 5, 6, 8, 9] {
+            assert_eq!(files[index].note_count, 0, "index {index}");
+            let err = files[index].error.as_deref().expect("expected refusal");
+            for secret in [
+                "private-harbour-notes",
+                "PDF_SECRET_BODY",
+                "BINARY_SECRET",
+                "TRANSCRIPT_SECRET_ONE",
+                "SRT_SECRET",
+                "Empty only",
+            ] {
+                assert!(!err.contains(secret), "refusal leaked {secret}: {err}");
+            }
+        }
+        assert!(files[1].error.as_deref().unwrap().contains("Markdown"));
+        assert!(files[3]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("not plain text"));
+        assert!(files[5].error.as_deref().unwrap().contains("1 MB"));
+        assert!(files[6].error.as_deref().unwrap().contains("transcript"));
+        assert!(files[8].error.as_deref().unwrap().contains("transcript"));
+        assert!(files[9].error.as_deref().unwrap().contains("no note text"));
+
+        // Optional dates fill undated Markdown and empty-date JSON notes, never replace known dates.
+        let ids: Vec<String> = summaries.iter().map(|s| s.source_id.clone()).collect();
+        let dates = HashMap::from([
+            (summaries[0].source_id.clone(), "2026-10-20".to_string()),
+            (summaries[2].source_id.clone(), "2026-12-01".to_string()),
+            ("j-undated".to_string(), "2026-10-22".to_string()),
+        ]);
+        let mut pending = PendingImport::new(Box::new(source));
+        let fetched = pending
+            .start()
+            .unwrap()
+            .fetch_with_dates(&ids, &dates)
+            .unwrap();
+        let mut store = ContextStore::default();
+        let outcome = store.merge(Provider::File, &ids, fetched);
+        assert_eq!(
+            (outcome.added, outcome.shortened, outcome.rejected),
+            (5, 1, 0)
+        );
+        assert_eq!(store.items()[0].source_date, "2026-10-20");
+        assert_eq!(store.items()[1].excerpt.chars().count(), 2_000);
+        assert_eq!(store.items()[1].original_chars, Some(2_026));
+        assert!(!store.items()[1].excerpt.contains("TAIL_SECRET"));
+        assert_eq!(
+            store.items()[2].source_date,
+            "2026-11-04",
+            "known file date must not be replaced"
+        );
+        assert_eq!(store.items()[3].source_date, "2026-11-05");
+        assert_eq!(store.items()[4].source_date, "2026-10-22");
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn batch_enforces_session_cap_deduplication_and_revision_updates() {
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-fictional-batch-cap-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let mut store = ContextStore::default();
+        // Seed 18 notes via JSON batch first.
+        let seed_notes: Vec<_> = (0..18)
+            .map(|i| {
+                serde_json::json!({
+                    "id": format!("seed-{i}"),
+                    "title": format!("Seed {i}"),
+                    "date": "2026-10-01",
+                    "text": format!("Fictional seed note {i}")
+                })
+            })
+            .collect();
+        let seed_path = root.join("seed.json");
+        std::fs::write(
+            &seed_path,
+            serde_json::json!({"notes": seed_notes}).to_string(),
+        )
+        .unwrap();
+        let (mut seed_src, seed_summaries, _) = FileSource::read_batch(&[seed_path]).unwrap();
+        let seed_ids: Vec<String> = seed_summaries.into_iter().map(|s| s.source_id).collect();
+        let seed_fetched = seed_src.fetch(&seed_ids).unwrap();
+        assert_eq!(
+            store.merge(Provider::File, &seed_ids, seed_fetched).added,
+            18
+        );
+
+        // Pick 4 more files: 2 added to reach 20, 2 over the session cap.
+        let paths: Vec<_> = (0..4)
+            .map(|i| {
+                let p = root.join(format!("extra-{i}.md"));
+                std::fs::write(&p, format!("# Extra {i}\nFictional extra body {i}.")).unwrap();
+                p
+            })
+            .collect();
+        let (mut src, summaries, _) = FileSource::read_batch(&paths).unwrap();
+        let ids: Vec<String> = summaries.into_iter().map(|s| s.source_id).collect();
+        let outcome = store.merge(Provider::File, &ids, src.fetch(&ids).unwrap());
+        assert_eq!((outcome.added, outcome.over_limit), (2, 2));
+        assert_eq!(store.items().len(), crate::context::MAX_ITEMS);
+
+        // Re-picking the first two unchanged files deduplicates without error.
+        let (mut again_src, again_summaries, _) = FileSource::read_batch(&paths[..2]).unwrap();
+        let again_ids: Vec<String> = again_summaries.into_iter().map(|s| s.source_id).collect();
+        let again = store.merge(
+            Provider::File,
+            &again_ids,
+            again_src.fetch(&again_ids).unwrap(),
+        );
+        assert_eq!((again.added, again.updated, again.unchanged), (0, 0, 2));
+
+        // Saving a newer revision of extra-0 replaces it even at the 20-note cap,
+        // while a new 21st file in the same batch is still refused as over_limit.
+        std::fs::write(&paths[0], "# Extra 0\nUpdated fictional extra body.").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
+        std::fs::File::options()
+            .write(true)
+            .open(&paths[0])
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let (mut rev_src, rev_summaries, _) =
+            FileSource::read_batch(&[paths[0].clone(), paths[2].clone()]).unwrap();
+        let rev_ids: Vec<String> = rev_summaries.into_iter().map(|s| s.source_id).collect();
+        let rev = store.merge(Provider::File, &rev_ids, rev_src.fetch(&rev_ids).unwrap());
+        assert_eq!((rev.updated, rev.over_limit), (1, 1));
+        assert_eq!(store.items().len(), crate::context::MAX_ITEMS);
+        assert!(store
+            .items()
+            .iter()
+            .any(|item| item.excerpt.contains("Updated fictional extra body.")));
+
+        // An older modification time never rolls back the newer revision.
+        std::fs::write(&paths[0], "# Extra 0\nOlder fictional extra body.").unwrap();
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        std::fs::File::options()
+            .write(true)
+            .open(&paths[0])
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+        let (mut old_src, old_summaries, _) = FileSource::read_batch(&[paths[0].clone()]).unwrap();
+        let old_ids: Vec<String> = old_summaries.into_iter().map(|s| s.source_id).collect();
+        let old = store.merge(Provider::File, &old_ids, old_src.fetch(&old_ids).unwrap());
+        assert_eq!((old.updated, old.unchanged), (0, 1));
+        assert!(store
+            .items()
+            .iter()
+            .any(|item| item.excerpt.contains("Updated fictional extra body.")));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn all_invalid_batch_returns_zero_notes_and_per_file_refusals() {
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-fictional-batch-all-invalid-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let paths = vec![
+            root.join("doc.pdf"),
+            root.join("empty.md"),
+            root.join("subs.vtt"),
+        ];
+        std::fs::write(&paths[0], b"SECRET_PDF").unwrap();
+        std::fs::write(&paths[1], "   \n").unwrap();
+        std::fs::write(
+            &paths[2],
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nSECRET_VTT",
+        )
+        .unwrap();
+        let (_source, summaries, files) = FileSource::read_batch(&paths).unwrap();
+        assert!(summaries.is_empty());
+        assert_eq!(files.len(), 3);
+        for file in &files {
+            assert_eq!(file.note_count, 0);
+            let err = file.error.as_deref().unwrap();
+            assert!(!err.contains("SECRET_PDF"));
+            assert!(!err.contains("SECRET_VTT"));
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 }
