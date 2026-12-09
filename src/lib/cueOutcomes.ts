@@ -1,5 +1,22 @@
-import type { CueOutcomes, ProcessingSnapshot } from './processing';
+import type {
+  CueOutcomes,
+  ProcessingSnapshot,
+  QuietReasonCategory,
+  QuietReasonCounts,
+} from './processing';
 import type { Snapshot } from './types';
+
+export const quietReasonCategories = [
+  ['garbledTranscript', 'garbled transcript'],
+  ['alreadyAnswered', 'already answered'],
+  ['nothingActionable', 'nothing actionable'],
+  ['tooEarly', 'too early'],
+  ['other', 'other'],
+] as const;
+
+const quietReasonKeys = new Set<string>(
+  quietReasonCategories.map(([key]) => key),
+);
 
 const counts = [
   'dispatched',
@@ -77,7 +94,44 @@ export function validatedCueOutcomes(value: unknown): CueOutcomes | null {
     return null;
   if (!result.registered && counts.some((key) => result[key] !== 0))
     return null;
+  if (raw.quietReasons !== undefined) {
+    if (
+      !raw.quietReasons ||
+      typeof raw.quietReasons !== 'object' ||
+      Array.isArray(raw.quietReasons)
+    )
+      return null;
+    const entries = Object.entries(raw.quietReasons as Record<string, unknown>);
+    if (!result.registered && entries.length > 0) return null;
+    let total = 0;
+    const cleaned: QuietReasonCounts = {};
+    for (const [key, value] of entries) {
+      if (
+        !quietReasonKeys.has(key) ||
+        !Number.isSafeInteger(value) ||
+        (value as number) <= 0
+      )
+        return null;
+      total += value as number;
+      if (!Number.isSafeInteger(total) || total > result.quiet) return null;
+      cleaned[key as QuietReasonCategory] = value as number;
+    }
+    if (Object.keys(cleaned).length > 0) result.quietReasons = cleaned;
+  }
   return result;
+}
+
+/** Concise fixed-category count summary for Copy diagnostics, or null when empty. */
+export function formatQuietReasons(outcomes: CueOutcomes): string | null {
+  const reasons = outcomes.quietReasons;
+  if (!reasons) return null;
+  const parts: string[] = [];
+  for (const [key, label] of quietReasonCategories) {
+    const count = reasons[key];
+    if (typeof count === 'number' && Number.isSafeInteger(count) && count > 0)
+      parts.push(`${label} ${count}`);
+  }
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 /** Never attribute a different/late processing snapshot to the shown session. */
