@@ -80,6 +80,12 @@ import {
   interleaveTranscriptCues,
   partitionCuesByGaps,
 } from '../lib/transcriptCues';
+import {
+  collectSpeakerOptions,
+  filterTranscriptTurns,
+  formatTranscriptFilterStatus,
+  splitHighlightMatches,
+} from '../lib/transcriptSearch';
 import { TranscriptInlineCue } from './TranscriptInlineCue';
 import './meeting-history.css';
 import { thisDevice, usePlatform } from '../lib/platform';
@@ -192,6 +198,9 @@ export function MeetingHistory({
   const [exportError, setExportError] = useState('');
   const [showEchoes, setShowEchoes] = useState(false);
   const [showInlineCues, setShowInlineCues] = useState(true);
+  const [transcriptQuery, setTranscriptQuery] = useState('');
+  const [speakerFilter, setSpeakerFilter] = useState<string | null>(null);
+  const transcriptSearchInput = useRef<HTMLInputElement>(null);
   const [citedEcho, setCitedEcho] =
     useState<KeptMeeting['transcript'][number]>();
   const exportDialog = useRef<HTMLDialogElement>(null);
@@ -200,6 +209,8 @@ export function MeetingHistory({
   useEffect(() => {
     setShowEchoes(false);
     setShowInlineCues(true);
+    setTranscriptQuery('');
+    setSpeakerFilter(null);
     setCitedEcho(undefined);
   }, [selected?.id]);
 
@@ -803,6 +814,8 @@ export function MeetingHistory({
       const generation = openRequestRef.current;
       const section = transcriptSection.current;
       setCitedEcho(line.echo ? line : undefined);
+      setTranscriptQuery('');
+      setSpeakerFilter(null);
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (
@@ -1239,12 +1252,8 @@ export function MeetingHistory({
           const heardSpeakers = selected.transcript.flatMap((line) =>
             line.speakerId !== undefined ? [line.speakerId] : [],
           );
-          const renderTurns = (
-            lines: typeof visibleTranscript,
-            partIndex: number,
-          ) => {
-            const partGapEndMs = gaps[partIndex]?.atMs ?? null;
-            const grouped = groupTranscriptTurns(
+          const groupedParts = transcriptParts.map((lines) =>
+            groupTranscriptTurns(
               lines.map(
                 (
                   line,
@@ -1280,12 +1289,75 @@ export function MeetingHistory({
                   line,
                 }),
               ),
+            ),
+          );
+          const speakerOptions = collectSpeakerOptions(groupedParts.flat());
+          const activeSpeakerKey = (() => {
+            if (!speakerFilter) return null;
+            if (speakerOptions.some((o) => o.key === speakerFilter)) {
+              return speakerFilter;
+            }
+            if (speakerFilter.startsWith('id:')) {
+              const rawId = Number(speakerFilter.slice(3));
+              if (Number.isInteger(rawId)) {
+                const resolvedKey = `id:${mergedSpeaker(rawId, selected.speakerMerges)}`;
+                if (speakerOptions.some((o) => o.key === resolvedKey)) {
+                  return resolvedKey;
+                }
+              }
+            }
+            return null;
+          })();
+          const filteredParts = groupedParts.map((partTurns) =>
+            filterTranscriptTurns(partTurns, {
+              query: transcriptQuery,
+              speakerKey: activeSpeakerKey,
+            }),
+          );
+          const totalMatchCount = filteredParts.reduce(
+            (sum, part) => sum + part.matchCount,
+            0,
+          );
+          const totalShownTurns = filteredParts.reduce(
+            (sum, part) => sum + part.turns.length,
+            0,
+          );
+          const hasTranscriptQuery = transcriptQuery.trim().length > 0;
+          const hasTranscriptFilter =
+            hasTranscriptQuery || activeSpeakerKey !== null;
+          const filterStatus = formatTranscriptFilterStatus({
+            query: transcriptQuery,
+            speakerKey: activeSpeakerKey,
+            matchCount: totalMatchCount,
+            shownTurns: totalShownTurns,
+          });
+          const renderHighlightedText = (text: string) => {
+            if (!hasTranscriptQuery) return text;
+            return splitHighlightMatches(text, transcriptQuery).map(
+              (part, index) =>
+                part.match ? (
+                  <mark key={index} className="transcript-search-match">
+                    {part.text}
+                  </mark>
+                ) : (
+                  <Fragment key={index}>{part.text}</Fragment>
+                ),
+            );
+          };
+          const renderTurns = (
+            grouped: (typeof groupedParts)[number],
+            filteredTurns: (typeof groupedParts)[number],
+            partIndex: number,
+          ) => {
+            const partGapEndMs = gaps[partIndex]?.atMs ?? null;
+            const originalTurnIndex = new Map(
+              grouped.map((turn, idx) => [turn.id, idx]),
             );
             const partCues = showInlineCues
               ? (cuesByPart[partIndex] ?? [])
               : [];
             const entries = interleaveTranscriptCues(
-              grouped,
+              filteredTurns,
               partCues.map((entry) => entry.cue),
             );
             return entries.map((entry) => {
@@ -1300,7 +1372,8 @@ export function MeetingHistory({
                 );
               }
               const turn = entry.item;
-              const turnIndex = entry.itemIndex;
+              const turnIndex =
+                originalTurnIndex.get(turn.id) ?? entry.itemIndex;
               if (turn.isEcho) {
                 const { line } = turn.lines[0];
                 return (
@@ -1318,7 +1391,7 @@ export function MeetingHistory({
                       id={`saved-transcript-${selected.id}-${selected.revision}-${turn.id}`}
                       tabIndex={-1}
                     >
-                      {line.text}
+                      {renderHighlightedText(line.text)}
                     </p>
                   </article>
                 );
@@ -1470,7 +1543,7 @@ export function MeetingHistory({
                               data-at-ms={line.atMs}
                               title={clockTime(line.atMs)}
                             >
-                              {line.text}
+                              {renderHighlightedText(line.text)}
                             </span>
                           </Fragment>
                         ))}
@@ -1523,21 +1596,125 @@ export function MeetingHistory({
                   </div>
                 )}
               </div>
+              {visibleTranscript.length > 0 && (
+                <div className="transcript-filter-bar">
+                  <div className="transcript-search-row">
+                    <div className="transcript-search">
+                      <Search size={15} aria-hidden="true" />
+                      <input
+                        ref={transcriptSearchInput}
+                        id={`${id}-transcript-search`}
+                        type="search"
+                        value={transcriptQuery}
+                        placeholder="Find in transcript"
+                        aria-label="Find in transcript"
+                        onChange={(event) =>
+                          setTranscriptQuery(event.target.value)
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && transcriptQuery) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setTranscriptQuery('');
+                          }
+                        }}
+                      />
+                      {transcriptQuery && (
+                        <button
+                          type="button"
+                          className="icon-button transcript-search-clear"
+                          aria-label="Clear transcript search"
+                          onClick={() => {
+                            setTranscriptQuery('');
+                            transcriptSearchInput.current?.focus();
+                          }}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    {filterStatus && (
+                      <span
+                        className="transcript-search-count"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {filterStatus}
+                      </span>
+                    )}
+                  </div>
+                  {speakerOptions.length >= 2 && (
+                    <div
+                      className="transcript-speaker-filters"
+                      role="group"
+                      aria-label="Filter by speaker"
+                    >
+                      <button
+                        type="button"
+                        className="transcript-speaker-filter-btn"
+                        aria-pressed={activeSpeakerKey === null}
+                        onClick={() => setSpeakerFilter(null)}
+                      >
+                        All speakers
+                      </button>
+                      {speakerOptions.map((option) => (
+                        <button
+                          key={option.key}
+                          type="button"
+                          className="transcript-speaker-filter-btn"
+                          aria-pressed={activeSpeakerKey === option.key}
+                          onClick={() =>
+                            setSpeakerFilter((current) =>
+                              current === option.key ? null : option.key,
+                            )
+                          }
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {selected.transcript.length === 0 ? (
                 <p className="history-help">No transcript lines.</p>
-              ) : visibleTranscript.length === 0 ? null : (
+              ) : visibleTranscript.length === 0 ? null : hasTranscriptFilter &&
+                totalShownTurns === 0 ? (
+                <div className="transcript-filter-empty" role="status">
+                  <p>No matching lines.</p>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      setTranscriptQuery('');
+                      setSpeakerFilter(null);
+                      requestAnimationFrame(() =>
+                        transcriptSearchInput.current?.focus(),
+                      );
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              ) : (
                 <div className="transcript">
-                  {transcriptParts.map((part, index) => (
-                    <Fragment key={`part-${index}`}>
-                      {index > 0 && (
-                        <p className="transcript-gap" role="note">
-                          {clockTime(gaps[index - 1].atMs)} ·{' '}
-                          {gapText(gaps[index - 1])}
-                        </p>
-                      )}
-                      {renderTurns(part, index)}
-                    </Fragment>
-                  ))}
+                  {groupedParts.map((part, index) => {
+                    const filteredPartTurns = filteredParts[index].turns;
+                    if (hasTranscriptFilter && filteredPartTurns.length === 0) {
+                      return null;
+                    }
+                    return (
+                      <Fragment key={`part-${index}`}>
+                        {index > 0 && (
+                          <p className="transcript-gap" role="note">
+                            {clockTime(gaps[index - 1].atMs)} ·{' '}
+                            {gapText(gaps[index - 1])}
+                          </p>
+                        )}
+                        {renderTurns(part, filteredPartTurns, index)}
+                      </Fragment>
+                    );
+                  })}
                 </div>
               )}
             </section>

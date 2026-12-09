@@ -6,6 +6,7 @@
     <title>Transcript turn grouping · TalkQTE</title>
     <link rel="stylesheet" href="../../src/styles.css" />
     <link rel="stylesheet" href="../../src/components/meeting-ask.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
     <style>
       body {
         padding: var(--space-16);
@@ -189,6 +190,71 @@
               </p>
             </div>
           </article>
+        </div>
+      </section>
+      <section>
+        <h2>Saved transcript · find in transcript &amp; speaker filter</h2>
+        <div class="transcript-filter-bar">
+          <div class="transcript-search-row">
+            <div class="transcript-search">
+              <input
+                type="search"
+                value="pump"
+                aria-label="Find in transcript"
+                readonly
+              />
+            </div>
+            <span class="transcript-search-count">2 matches</span>
+          </div>
+          <div
+            class="transcript-speaker-filters"
+            role="group"
+            aria-label="Filter by speaker"
+          >
+            <button
+              type="button"
+              class="transcript-speaker-filter-btn"
+              aria-pressed="false"
+            >
+              All speakers
+            </button>
+            <button
+              type="button"
+              class="transcript-speaker-filter-btn"
+              aria-pressed="true"
+            >
+              Priya
+            </button>
+            <button
+              type="button"
+              class="transcript-speaker-filter-btn"
+              aria-pressed="false"
+            >
+              You
+            </button>
+          </div>
+        </div>
+        <div class="transcript">
+          <article class="transcript-segment">
+            <div class="transcript-segment-head">
+              <strong>Priya</strong>
+              <time>0:12</time>
+            </div>
+            <div class="transcript-turn-body">
+              <p class="transcript-paragraph">
+                <span class="transcript-line" title="0:12"
+                  >We can switch the fictional north
+                  <mark class="transcript-search-match">pump</mark> on Friday
+                  and keep the backup
+                  <mark class="transcript-search-match">pump</mark> ready.</span
+                >
+              </p>
+            </div>
+          </article>
+        </div>
+        <div class="transcript-filter-empty" style="margin-top: var(--space-12)">
+          <p>No matching lines.</p>
+          <button type="button" class="secondary-button">Clear filters</button>
         </div>
       </section>
     </main>
