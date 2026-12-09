@@ -68,6 +68,16 @@ export interface StopTarget {
   operation: string | null;
   microphone: string;
 }
+/** Fixed privacy-safe category for why a cue evaluation chose quiet. */
+export type QuietReasonCategory =
+  | 'garbledTranscript'
+  | 'alreadyAnswered'
+  | 'nothingActionable'
+  | 'tooEarly'
+  | 'other';
+
+export type QuietReasonCounts = Partial<Record<QuietReasonCategory, number>>;
+
 /** Session-bound engine outcomes, not provider billing or cue usefulness proof. */
 export interface CueOutcomes {
   registered: boolean;
@@ -83,6 +93,8 @@ export interface CueOutcomes {
   errors: number;
   blocked: number;
   lastIssue: CueOutcomeIssue;
+  /** Optional aggregate quiet-reason counts by fixed category only; omitted when empty. */
+  quietReasons?: QuietReasonCounts;
 }
 export interface ProcessingSnapshot {
   /** Monotonic across sessions; late snapshots cannot restore an older state. */

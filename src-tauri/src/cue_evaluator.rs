@@ -595,6 +595,195 @@ impl ObservedAction {
         }
     }
 }
+/// Fixed privacy-safe category for why a cue evaluation chose quiet.
+/// Derived in memory from a short model reason string, then the raw string is
+/// immediately discarded so no free text or transcript words are ever kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuietReasonCategory {
+    GarbledTranscript,
+    AlreadyAnswered,
+    NothingActionable,
+    TooEarly,
+    Other,
+}
+
+impl QuietReasonCategory {
+    /// Classify a short quiet reason string in memory into a fixed enum
+    /// category. Never retains or returns any substring of `reason`.
+    pub fn classify(reason: &str) -> Self {
+        // Bound classification work on untrusted input while respecting UTF-8 boundaries.
+        let bounded = match reason.char_indices().nth(512) {
+            Some((idx, _)) => &reason[..idx],
+            None => reason,
+        };
+        let lower = bounded.trim().to_ascii_lowercase();
+        if lower.is_empty() {
+            return Self::Other;
+        }
+        match lower.as_str() {
+            "garbledtranscript" | "garbled_transcript" | "garbled" => {
+                return Self::GarbledTranscript;
+            }
+            "alreadyanswered" | "already_answered" => return Self::AlreadyAnswered,
+            "tooearly" | "too_early" => return Self::TooEarly,
+            "nothingactionable" | "nothing_actionable" => return Self::NothingActionable,
+            "other" => return Self::Other,
+            _ => {}
+        }
+        if [
+            "garbled",
+            "unintelligible",
+            "fragmented",
+            "fragment",
+            "inaudible",
+            "gibberish",
+            "corrupt",
+            "asr",
+            "transcription error",
+            "transcript error",
+            "echo",
+            "crosstalk",
+            "unclear audio",
+            "cut off",
+            "cutoff",
+            "broken sentence",
+            "mangled",
+            "noisy",
+            "noise",
+            "mumbled",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+        {
+            return Self::GarbledTranscript;
+        }
+        if [
+            "already answered",
+            "already addressed",
+            "already asked",
+            "already resolved",
+            "already covered",
+            "already stated",
+            "already confirmed",
+            "already clarified",
+            "already known",
+            "already shown",
+            "already mentioned",
+            "answered",
+            "resolved",
+            "duplicate",
+            "repeated",
+            "repeat",
+            "redundant",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+        {
+            return Self::AlreadyAnswered;
+        }
+        if [
+            "too early",
+            "stale",
+            "outdated",
+            "mid-sentence",
+            "mid sentence",
+            "partial sentence",
+            "incomplete",
+            "still speaking",
+            "active explanation",
+            "let them finish",
+            "let answer develop",
+            "developing",
+            "in progress",
+            "ongoing",
+            "wait",
+            "premature",
+            "not finished",
+            "unfinished",
+            "recently asked",
+            "just asked",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+        {
+            return Self::TooEarly;
+        }
+        if [
+            "nothing actionable",
+            "no actionable",
+            "not actionable",
+            "no cue",
+            "no gap",
+            "no conflict",
+            "no commitment",
+            "no issue",
+            "no question",
+            "small talk",
+            "chitchat",
+            "chit-chat",
+            "greeting",
+            "pleasantry",
+            "routine",
+            "status update",
+            "brainstorm",
+            "hypothetical",
+            "tentative",
+            "casual",
+            "off-topic",
+            "off topic",
+            "unrelated",
+            "irrelevant",
+            "no help",
+            "nothing to add",
+            "not needed",
+            "unnecessary",
+            "normal conversation",
+            "nothing urgent",
+            "nothing consequential",
+            "no contradiction",
+            "no omission",
+            "complete response",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+        {
+            return Self::NothingActionable;
+        }
+        Self::Other
+    }
+}
+
+/// Extracts and removes an optional `quietReason` or `reason` field from a
+/// `quiet` reply object, classifying it immediately into a fixed enum category
+/// and discarding the raw string so no free text leaves normalization.
+/// Rejects reason fields on non-quiet actions, duplicate reason keys, or
+/// non-string/non-null values.
+pub(crate) fn take_quiet_reason(
+    object: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<QuietReasonCategory>, ()> {
+    let has_quiet_reason = object.contains_key("quietReason");
+    let has_reason = object.contains_key("reason");
+    if !has_quiet_reason && !has_reason {
+        return Ok(None);
+    }
+    let is_quiet = object.get("action").and_then(serde_json::Value::as_str) == Some("quiet");
+    if !is_quiet || (has_quiet_reason && has_reason) {
+        return Err(());
+    }
+    let key = if has_quiet_reason {
+        "quietReason"
+    } else {
+        "reason"
+    };
+    let value = object.remove(key).expect("key checked");
+    match value {
+        serde_json::Value::String(raw) => Ok(Some(QuietReasonCategory::classify(&raw))),
+        serde_json::Value::Null => Ok(None),
+        _ => Err(()),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ObservationSupport {
     #[default]
@@ -608,6 +797,8 @@ pub struct ReplyObservation {
     pub normalized: ObservedAction,
     /// Unavailable when retired without an adapter observation; never infer support.
     pub support: ObservationSupport,
+    /// Fixed category derived in memory from an optional quiet reason string.
+    pub quiet_reason: Option<QuietReasonCategory>,
 }
 impl ReplyObservation {
     pub(crate) fn unobserved() -> Self {
@@ -1462,6 +1653,7 @@ mod tests {
                 raw: ObservedAction::Show,
                 normalized: ObservedAction::Quiet,
                 support: ObservationSupport::Supported,
+                quiet_reason: None,
             };
             let input = request(false);
             let mut worker = Worker::start(
@@ -1497,6 +1689,7 @@ mod tests {
                 raw: ObservedAction::Show,
                 normalized: ObservedAction::Quiet,
                 support: ObservationSupport::Supported,
+                quiet_reason: None,
             }
         }
     }
@@ -1531,8 +1724,85 @@ mod tests {
             ReplyObservation {
                 raw: ObservedAction::Show,
                 normalized: ObservedAction::Quiet,
-                support: ObservationSupport::Supported
+                support: ObservationSupport::Supported,
+                quiet_reason: None,
             }
         );
+    }
+
+    #[test]
+    fn quiet_reason_classifier_maps_fixed_categories_and_discards_free_text() {
+        use QuietReasonCategory as Q;
+        for (raw, expected) in [
+            ("garbledTranscript", Q::GarbledTranscript),
+            ("garbled_transcript", Q::GarbledTranscript),
+            (
+                "Fragmented ASR audio with echo around FICTIONAL_SENTINEL",
+                Q::GarbledTranscript,
+            ),
+            ("alreadyAnswered", Q::AlreadyAnswered),
+            (
+                "Question already answered by Priya in the previous line",
+                Q::AlreadyAnswered,
+            ),
+            ("Duplicate of an earlier cue", Q::AlreadyAnswered),
+            ("tooEarly", Q::TooEarly),
+            (
+                "Too early: partial sentence while speaker is still explaining",
+                Q::TooEarly,
+            ),
+            ("Stale context from earlier topic", Q::TooEarly),
+            ("nothingActionable", Q::NothingActionable),
+            (
+                "Small talk and routine update with no commitment or gap",
+                Q::NothingActionable,
+            ),
+            ("", Q::Other),
+            ("   ", Q::Other),
+            (
+                "FICTIONAL_PRIVATE_SENTINEL completely uncategorized text",
+                Q::Other,
+            ),
+        ] {
+            let category = Q::classify(raw);
+            assert_eq!(category, expected, "raw: {raw:?}");
+            let serialized = serde_json::to_string(&category).unwrap();
+            assert!(!serialized.contains("SENTINEL"));
+            assert!(!serialized.contains("Priya"));
+        }
+        // Long multi-byte input stays bounded and never panics.
+        let long = format!("{} garbled", "é".repeat(600));
+        assert_eq!(Q::classify(&long), Q::Other);
+    }
+
+    #[test]
+    fn take_quiet_reason_strips_raw_text_and_rejects_misplaced_fields() {
+        let mut quiet: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{"action":"quiet","cue":null,"sourceIds":["e1"],"quietReason":"Fragmented audio mentioning FICTIONAL_SENTINEL"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            take_quiet_reason(&mut quiet),
+            Ok(Some(QuietReasonCategory::GarbledTranscript))
+        );
+        assert!(!quiet.contains_key("quietReason"));
+        assert!(!serde_json::to_string(&quiet).unwrap().contains("SENTINEL"));
+
+        let mut quiet_null: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{"action":"quiet","cue":null,"sourceIds":["e1"],"quietReason":null}"#,
+        )
+        .unwrap();
+        assert_eq!(take_quiet_reason(&mut quiet_null), Ok(None));
+        assert!(!quiet_null.contains_key("quietReason"));
+
+        for invalid in [
+            r#"{"action":"show","cue":"Who owns it?","sourceIds":["e1"],"quietReason":"nothing actionable"}"#,
+            r#"{"action":"quiet","cue":null,"sourceIds":["e1"],"quietReason":"too early","reason":"duplicate"}"#,
+            r#"{"action":"quiet","cue":null,"sourceIds":["e1"],"quietReason":42}"#,
+        ] {
+            let mut obj: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_str(invalid).unwrap();
+            assert_eq!(take_quiet_reason(&mut obj), Err(()), "input: {invalid}");
+        }
     }
 }

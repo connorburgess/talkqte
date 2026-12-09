@@ -221,3 +221,146 @@ fn saved_evidence_waits_for_worker_settlement_and_resets_identity_with_counters(
     assert_eq!(next.parts[0].outcomes.dispatched, 0);
     assert_eq!(next.parts[0].snapshot_revision, 0);
 }
+
+#[test]
+fn quiet_reason_counts_aggregate_privately_deserialize_compatibly_and_stay_out_of_markdown() {
+    use crate::cue_evaluator::{
+        ObservationSupport, ObservedAction, QuietReasonCategory as Q, ReplyObservation,
+    };
+    use std::collections::BTreeMap;
+
+    struct ScriptedQuiet {
+        reasons: std::vec::IntoIter<Option<Q>>,
+        last: ReplyObservation,
+    }
+    impl Evaluator for ScriptedQuiet {
+        fn evaluate(&mut self, request: &Request, _: &Cancellation) -> Result<String, Failure> {
+            let reason = self.reasons.next().flatten();
+            self.last = ReplyObservation {
+                raw: ObservedAction::Quiet,
+                normalized: ObservedAction::Quiet,
+                support: ObservationSupport::Supported,
+                quiet_reason: reason,
+            };
+            let id = &request.sources().last().unwrap().id;
+            Ok(serde_json::json!({"action":"quiet","cue":null,"sourceIds":[id]}).to_string())
+        }
+        fn take_observation(&mut self) -> ReplyObservation {
+            std::mem::take(&mut self.last)
+        }
+    }
+
+    let worker = Worker::start(
+        ScriptedQuiet {
+            reasons: vec![
+                Some(Q::classify(
+                    "Fragmented transcript mentioning FICTIONAL_PRIVATE_SENTINEL",
+                )),
+                Some(Q::classify("Already answered by Maya")),
+                Some(Q::classify("Garbled audio echo")),
+                None,
+            ]
+            .into_iter(),
+            last: ReplyObservation::default(),
+        },
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    let mut engine = Engine::live_with_evaluator(worker, fictional_processor());
+    engine.start().unwrap();
+    let review = engine
+        .review_processing(ConversationScope::NewSpeechOnly, &[])
+        .unwrap();
+    engine.approve_processing(review).unwrap();
+
+    for (i, line) in [
+        "Fictional line one about the greenhouse schedule.",
+        "Fictional line two confirming the greenhouse owner.",
+        "Fictional line three with noisy audio.",
+        "Fictional line four routine check-in.",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at_ms = (i as u64 + 1) * 3_000;
+        engine.advance(3_000);
+        engine
+            .ingest(
+                engine.session(),
+                Segment {
+                    end_ms: None,
+                    id: format!("line-{}", i + 1),
+                    at_ms,
+                    speaker: "Speaker".into(),
+                    speaker_id: None,
+                    text: line.into(),
+                },
+            )
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while engine.cue_outcomes().pending != 0 {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(1));
+            engine.poll_evaluation();
+        }
+    }
+    engine.end();
+
+    let outcomes = engine.cue_outcomes();
+    assert_eq!(outcomes.dispatched, 4);
+    assert_eq!(outcomes.quiet, 4);
+    assert_eq!(
+        outcomes.quiet_reasons,
+        BTreeMap::from([(Q::GarbledTranscript, 2), (Q::AlreadyAnswered, 1)])
+    );
+    balanced(&engine);
+
+    // Serialized CueOutcomes holds only fixed category keys and zero free text.
+    let json = serde_json::to_value(&outcomes).unwrap();
+    let serialized = json.to_string();
+    assert!(!serialized.contains("SENTINEL"));
+    assert!(!serialized.contains("Maya"));
+    assert_eq!(
+        json["quietReasons"],
+        serde_json::json!({"garbledTranscript": 2, "alreadyAnswered": 1})
+    );
+
+    // Backward-compatible deserialization: legacy JSON without quietReasons loads cleanly.
+    let mut legacy = json.clone();
+    legacy.as_object_mut().unwrap().remove("quietReasons");
+    let parsed_legacy: CueOutcomes = serde_json::from_value(legacy).unwrap();
+    assert!(parsed_legacy.quiet_reasons.is_empty());
+
+    // Unknown/free-text quietReason keys are rejected on deserialization.
+    let mut bad_key = json;
+    bad_key["quietReasons"] = serde_json::json!({"FICTIONAL_PRIVATE_SENTINEL": 1});
+    assert!(serde_json::from_value::<CueOutcomes>(bad_key).is_err());
+
+    // Kept meeting Markdown export excludes cueOutcomes and quietReasons completely.
+    let kept = engine.keepable_meeting(false).unwrap();
+    assert_eq!(kept.cue_outcomes.as_ref(), Some(&outcomes));
+    let meeting = crate::meeting_history::Meeting {
+        id: "fictional-meeting".into(),
+        title: "Greenhouse planning".into(),
+        revision: 1,
+        folder: None,
+        archived: false,
+        content: kept,
+    };
+    let md = meeting.markdown();
+    for forbidden in [
+        "quietReasons",
+        "Quiet reasons",
+        "garbledTranscript",
+        "alreadyAnswered",
+        "nothingActionable",
+        "tooEarly",
+        "SENTINEL",
+    ] {
+        assert!(!md.contains(forbidden), "Markdown leaked {forbidden}");
+    }
+
+    // Starting a new session resets quiet_reasons.
+    engine.start().unwrap();
+    assert!(engine.cue_outcomes().quiet_reasons.is_empty());
+}

@@ -1,6 +1,8 @@
 //! Session-owned, fixed-size diagnostics. No requests, text, source identifiers,
 //! credentials, provider responses, or wall-clock timestamps are retained here.
 use super::*;
+pub use crate::cue_evaluator::QuietReasonCategory;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -22,6 +24,10 @@ pub struct CueOutcomes {
     pub blocked: u64,
     /// Last fixed stopping issue, retained through revoke and session end.
     pub last_issue: Option<projection::Issue>,
+    /// Aggregate counts of why the model chose quiet, by fixed category only.
+    /// Omitted when empty; never stores free text or transcript words.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub quiet_reasons: BTreeMap<QuietReasonCategory, u64>,
 }
 
 impl CueOutcomes {
@@ -40,6 +46,11 @@ impl CueOutcomes {
             EvaluationOutcome::Resolved => &mut self.resolved,
             EvaluationOutcome::Withdrawn => &mut self.withdrawn,
         };
+        *count = count.saturating_add(1);
+    }
+
+    pub(super) fn record_quiet_reason(&mut self, category: QuietReasonCategory) {
+        let count = self.quiet_reasons.entry(category).or_insert(0);
         *count = count.saturating_add(1);
     }
 
