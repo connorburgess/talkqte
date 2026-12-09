@@ -1,5 +1,13 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ArrowDown,
   ArrowDownToLine,
   ArrowUpRight,
   AudioLines,
@@ -2162,6 +2170,113 @@ function Notebook() {
     return () => clearTimeout(timer);
   }, [panelFocus, citation]);
   const [tab, setTab] = useState<'notes' | 'transcript' | 'ask'>('notes');
+  const transcriptScrollRef = useRef<HTMLDivElement>(null);
+  const transcriptPinnedRef = useRef(true);
+  const [transcriptPaused, setTranscriptPaused] = useState(false);
+  const [unreadTranscriptCount, setUnreadTranscriptCount] = useState(0);
+  const lastSeenTranscriptCountRef = useRef(0);
+  const lastTranscriptSessionRef = useRef<string | null>(null);
+  const prevTabRef = useRef(tab);
+  const liveTranscript = state?.transcript ?? [];
+  const lastLiveTranscriptLine = liveTranscript[liveTranscript.length - 1];
+  const liveTranscriptSignature = `${liveTranscript.length}:${lastLiveTranscriptLine?.id ?? ''}:${lastLiveTranscriptLine?.text.length ?? 0}:${lastLiveTranscriptLine?.partial ? 1 : 0}`;
+  const TRANSCRIPT_PIN_THRESHOLD_PX = 48;
+
+  useLayoutEffect(() => {
+    const sessionId = state?.session ?? null;
+    const sessionChanged = sessionId !== lastTranscriptSessionRef.current;
+    if (sessionChanged) {
+      lastTranscriptSessionRef.current = sessionId;
+      transcriptPinnedRef.current = true;
+      setTranscriptPaused(false);
+      setUnreadTranscriptCount(0);
+      lastSeenTranscriptCountRef.current = liveTranscript.length;
+    }
+
+    const enteredTranscript =
+      tab === 'transcript' && prevTabRef.current !== 'transcript';
+    prevTabRef.current = tab;
+
+    if (tab !== 'transcript') {
+      lastSeenTranscriptCountRef.current = liveTranscript.length;
+      return;
+    }
+
+    const el = transcriptScrollRef.current;
+    if (!el) {
+      lastSeenTranscriptCountRef.current = liveTranscript.length;
+      return;
+    }
+
+    const added = sessionChanged
+      ? 0
+      : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
+    lastSeenTranscriptCountRef.current = liveTranscript.length;
+
+    if (citation) {
+      return;
+    }
+
+    if (enteredTranscript) {
+      transcriptPinnedRef.current = true;
+      setTranscriptPaused(false);
+      setUnreadTranscriptCount(0);
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+
+    const overflows =
+      el.scrollHeight - el.clientHeight > TRANSCRIPT_PIN_THRESHOLD_PX;
+    const nearBottom =
+      el.scrollHeight - el.scrollTop - el.clientHeight <=
+      TRANSCRIPT_PIN_THRESHOLD_PX;
+
+    if (transcriptPinnedRef.current || !overflows || nearBottom) {
+      el.scrollTop = el.scrollHeight;
+      transcriptPinnedRef.current = true;
+      setTranscriptPaused(false);
+      setUnreadTranscriptCount(0);
+    } else {
+      setTranscriptPaused(true);
+      if (added > 0) {
+        setUnreadTranscriptCount((count) => count + added);
+      }
+    }
+  }, [
+    tab,
+    state?.session,
+    liveTranscriptSignature,
+    liveTranscript.length,
+    citation,
+  ]);
+
+  const handleTranscriptScroll = () => {
+    const el = transcriptScrollRef.current;
+    if (!el) return;
+    const nearBottom =
+      el.scrollHeight - el.scrollTop - el.clientHeight <=
+      TRANSCRIPT_PIN_THRESHOLD_PX;
+    transcriptPinnedRef.current = nearBottom;
+    if (nearBottom) {
+      setTranscriptPaused(false);
+      setUnreadTranscriptCount(0);
+    } else if (
+      el.scrollHeight - el.clientHeight >
+      TRANSCRIPT_PIN_THRESHOLD_PX
+    ) {
+      setTranscriptPaused(true);
+    }
+  };
+
+  const jumpToLatestTranscript = () => {
+    const el = transcriptScrollRef.current;
+    transcriptPinnedRef.current = true;
+    setTranscriptPaused(false);
+    setUnreadTranscriptCount(0);
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  };
   const [notes, setNotes] = useState('');
   const [userName, setUserName] = useState('');
   const [nameError, setNameError] = useState('');
@@ -4516,6 +4631,7 @@ function Notebook() {
                                 type="button"
                                 className="text-button"
                                 onClick={() => {
+                                  jumpToLatestTranscript();
                                   const latest = state.transcript.at(-1);
                                   const element =
                                     latest &&
@@ -4630,254 +4746,296 @@ function Notebook() {
                             </div>
                           )}
                           {interleavedEntries.length ? (
-                            interleavedEntries.map((entry) => {
-                              if (entry.kind === 'cue') {
-                                return (
-                                  <TranscriptInlineCue
-                                    key={`notebook-inline-cue-${entry.cueIndex}`}
-                                    cue={entry.cue}
-                                  />
-                                );
-                              }
-                              const turn = entry.item;
-                              if (turn.isEcho) {
-                                const { segment } = turn.lines[0];
-                                return (
-                                  <article
-                                    className={`transcript-segment is-echo${citedLine === segment.id ? ' is-cited' : ''}`}
-                                    key={segment.id}
-                                    id={`transcript-line-${segment.id}`}
-                                    tabIndex={-1}
-                                  >
-                                    <div className="transcript-segment-head">
-                                      <strong>{segment.speaker}</strong>
-                                      <time>{clockTime(segment.atMs)}</time>
-                                      <span className="transcript-echo-label">
-                                        Likely an echo of Them · not used for
-                                        cues
-                                      </span>
-                                    </div>
-                                    <p>{segment.text}</p>
-                                    <div className="transcript-echo-actions">
-                                      <button
-                                        className="secondary-button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          void run(() =>
-                                            bridge.command(
-                                              'resolve_echo_line',
-                                              {
-                                                id: segment.id,
-                                                keep: true,
-                                              },
-                                            ),
-                                          )
-                                        }
+                            <div className="transcript-scroll-wrap">
+                              <div
+                                ref={transcriptScrollRef}
+                                className={`transcript-scroll${transcriptPaused ? ' has-jump-latest' : ''}`}
+                                role="log"
+                                aria-live="off"
+                                aria-label={
+                                  live ? 'Live transcript' : 'Transcript'
+                                }
+                                tabIndex={0}
+                                onScroll={handleTranscriptScroll}
+                              >
+                                {interleavedEntries.map((entry) => {
+                                  if (entry.kind === 'cue') {
+                                    return (
+                                      <TranscriptInlineCue
+                                        key={`notebook-inline-cue-${entry.cueIndex}`}
+                                        cue={entry.cue}
+                                      />
+                                    );
+                                  }
+                                  const turn = entry.item;
+                                  if (turn.isEcho) {
+                                    const { segment } = turn.lines[0];
+                                    return (
+                                      <article
+                                        className={`transcript-segment is-echo${citedLine === segment.id ? ' is-cited' : ''}`}
+                                        key={segment.id}
+                                        id={`transcript-line-${segment.id}`}
+                                        tabIndex={-1}
                                       >
-                                        It was me
-                                      </button>
-                                      <button
-                                        className="secondary-button transcript-echo-remove"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          void run(() =>
-                                            bridge.command(
-                                              'resolve_echo_line',
-                                              {
-                                                id: segment.id,
-                                                keep: false,
-                                              },
-                                            ),
-                                          )
-                                        }
-                                      >
-                                        Remove
-                                      </button>
-                                    </div>
-                                  </article>
-                                );
-                              }
-                              const displaySpeaker =
-                                turn.speakerId !== undefined
-                                  ? (state.speakerNames?.[turn.speakerId] ??
-                                    turn.speaker)
-                                  : turn.speaker;
-                              const mergeOptions =
-                                turn.speakerId !== undefined
-                                  ? speakerMergeOptions(
-                                      turn.speakerId,
-                                      heardSpeakers,
-                                      state.speakerNames,
-                                      state.speakerMerges,
-                                    )
-                                  : null;
-                              return (
-                                <article
-                                  className="transcript-segment"
-                                  key={turn.id}
-                                >
-                                  <div className="transcript-segment-head">
-                                    {turn.speakerId !== undefined ? (
-                                      <SpeakerChip
-                                        speakerId={turn.speakerId}
-                                        label={displaySpeaker}
-                                        quickLabels={speakerQuickLabels(
-                                          state.meetingTitle ?? meetingTitle,
-                                          displaySpeaker,
-                                        )}
-                                        disabled={busy}
-                                        isEditing={
-                                          editingSpeaker?.key === turn.id &&
-                                          editingSpeaker.speakerId ===
-                                            turn.speakerId
-                                        }
-                                        onStartEdit={() =>
-                                          setEditingSpeaker({
-                                            key: turn.id,
-                                            speakerId: turn.speakerId!,
-                                          })
-                                        }
-                                        onCancelEdit={() =>
-                                          setEditingSpeaker(null)
-                                        }
-                                        onRename={async (speakerId, name) => {
-                                          await bridge.command(
-                                            'rename_speaker',
-                                            {
-                                              session: state.session,
+                                        <div className="transcript-segment-head">
+                                          <strong>{segment.speaker}</strong>
+                                          <time>{clockTime(segment.atMs)}</time>
+                                          <span className="transcript-echo-label">
+                                            Likely an echo of Them · not used
+                                            for cues
+                                          </span>
+                                        </div>
+                                        <p>{segment.text}</p>
+                                        <div className="transcript-echo-actions">
+                                          <button
+                                            className="secondary-button"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              void run(() =>
+                                                bridge.command(
+                                                  'resolve_echo_line',
+                                                  {
+                                                    id: segment.id,
+                                                    keep: true,
+                                                  },
+                                                ),
+                                              )
+                                            }
+                                          >
+                                            It was me
+                                          </button>
+                                          <button
+                                            className="secondary-button transcript-echo-remove"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              void run(() =>
+                                                bridge.command(
+                                                  'resolve_echo_line',
+                                                  {
+                                                    id: segment.id,
+                                                    keep: false,
+                                                  },
+                                                ),
+                                              )
+                                            }
+                                          >
+                                            Remove
+                                          </button>
+                                        </div>
+                                      </article>
+                                    );
+                                  }
+                                  const displaySpeaker =
+                                    turn.speakerId !== undefined
+                                      ? (state.speakerNames?.[turn.speakerId] ??
+                                        turn.speaker)
+                                      : turn.speaker;
+                                  const mergeOptions =
+                                    turn.speakerId !== undefined
+                                      ? speakerMergeOptions(
+                                          turn.speakerId,
+                                          heardSpeakers,
+                                          state.speakerNames,
+                                          state.speakerMerges,
+                                        )
+                                      : null;
+                                  return (
+                                    <article
+                                      className="transcript-segment"
+                                      key={turn.id}
+                                    >
+                                      <div className="transcript-segment-head">
+                                        {turn.speakerId !== undefined ? (
+                                          <SpeakerChip
+                                            speakerId={turn.speakerId}
+                                            label={displaySpeaker}
+                                            quickLabels={speakerQuickLabels(
+                                              state.meetingTitle ??
+                                                meetingTitle,
+                                              displaySpeaker,
+                                            )}
+                                            disabled={busy}
+                                            isEditing={
+                                              editingSpeaker?.key === turn.id &&
+                                              editingSpeaker.speakerId ===
+                                                turn.speakerId
+                                            }
+                                            onStartEdit={() =>
+                                              setEditingSpeaker({
+                                                key: turn.id,
+                                                speakerId: turn.speakerId!,
+                                              })
+                                            }
+                                            onCancelEdit={() =>
+                                              setEditingSpeaker(null)
+                                            }
+                                            onRename={async (
                                               speakerId,
                                               name,
-                                            },
-                                          );
-                                          setEditingSpeaker(null);
-                                        }}
-                                        mergeTargets={mergeOptions?.targets}
-                                        joinedSpeakers={mergeOptions?.joined}
-                                        onMerge={async (
-                                          speakerId,
-                                          intoSpeakerId,
-                                        ) => {
-                                          await bridge.command(
-                                            'merge_speaker',
-                                            {
-                                              session: state.session,
+                                            ) => {
+                                              await bridge.command(
+                                                'rename_speaker',
+                                                {
+                                                  session: state.session,
+                                                  speakerId,
+                                                  name,
+                                                },
+                                              );
+                                              setEditingSpeaker(null);
+                                            }}
+                                            mergeTargets={mergeOptions?.targets}
+                                            joinedSpeakers={
+                                              mergeOptions?.joined
+                                            }
+                                            onMerge={async (
                                               speakerId,
                                               intoSpeakerId,
-                                            },
-                                          );
-                                          setEditingSpeaker(null);
-                                        }}
-                                        onSplit={async (speakerId) => {
-                                          await bridge.command(
-                                            'unmerge_speaker',
-                                            {
-                                              session: state.session,
-                                              speakerId,
-                                            },
-                                          );
-                                          setEditingSpeaker(null);
-                                        }}
-                                      />
-                                    ) : (
-                                      <strong>
-                                        {displaySpeaker || 'Unknown speaker'}
-                                      </strong>
-                                    )}
-                                    <time>
-                                      {formatTurnTime(
-                                        turn.startAtMs,
-                                        turn.endAtMs,
-                                      )}
-                                    </time>
-                                  </div>
-                                  <div className="transcript-turn-body">
-                                    {turn.paragraphs.map(
-                                      (paragraph, pIndex) => (
-                                        <p
-                                          key={paragraph[0].id}
-                                          className="transcript-paragraph"
-                                          data-paragraph-index={pIndex}
-                                        >
-                                          {paragraph.map(
-                                            ({ segment }, lIndex) => {
-                                              const isCited =
-                                                citedLine === segment.id;
-                                              return (
-                                                <Fragment key={segment.id}>
-                                                  {lIndex > 0 ? ' ' : null}
-                                                  <span
-                                                    id={`transcript-line-${segment.id}`}
-                                                    className={`transcript-line${isCited ? ' is-cited' : ''}${segment.partial ? ' is-partial' : ''}`}
-                                                    tabIndex={-1}
-                                                    data-line-id={segment.id}
-                                                    data-at-ms={segment.atMs}
-                                                    title={clockTime(
-                                                      segment.atMs,
-                                                    )}
-                                                  >
-                                                    {isCited && (
-                                                      <time className="transcript-line-cited-time">
-                                                        {clockTime(
+                                            ) => {
+                                              await bridge.command(
+                                                'merge_speaker',
+                                                {
+                                                  session: state.session,
+                                                  speakerId,
+                                                  intoSpeakerId,
+                                                },
+                                              );
+                                              setEditingSpeaker(null);
+                                            }}
+                                            onSplit={async (speakerId) => {
+                                              await bridge.command(
+                                                'unmerge_speaker',
+                                                {
+                                                  session: state.session,
+                                                  speakerId,
+                                                },
+                                              );
+                                              setEditingSpeaker(null);
+                                            }}
+                                          />
+                                        ) : (
+                                          <strong>
+                                            {displaySpeaker ||
+                                              'Unknown speaker'}
+                                          </strong>
+                                        )}
+                                        <time>
+                                          {formatTurnTime(
+                                            turn.startAtMs,
+                                            turn.endAtMs,
+                                          )}
+                                        </time>
+                                      </div>
+                                      <div className="transcript-turn-body">
+                                        {turn.paragraphs.map(
+                                          (paragraph, pIndex) => (
+                                            <p
+                                              key={paragraph[0].id}
+                                              className="transcript-paragraph"
+                                              data-paragraph-index={pIndex}
+                                            >
+                                              {paragraph.map(
+                                                ({ segment }, lIndex) => {
+                                                  const isCited =
+                                                    citedLine === segment.id;
+                                                  return (
+                                                    <Fragment key={segment.id}>
+                                                      {lIndex > 0 ? ' ' : null}
+                                                      <span
+                                                        id={`transcript-line-${segment.id}`}
+                                                        className={`transcript-line${isCited ? ' is-cited' : ''}${segment.partial ? ' is-partial' : ''}`}
+                                                        tabIndex={-1}
+                                                        data-line-id={
+                                                          segment.id
+                                                        }
+                                                        data-at-ms={
+                                                          segment.atMs
+                                                        }
+                                                        title={clockTime(
                                                           segment.atMs,
                                                         )}
-                                                      </time>
-                                                    )}
-                                                    {segment.text}
-                                                  </span>
-                                                </Fragment>
-                                              );
-                                            },
-                                          )}
-                                        </p>
-                                      ),
-                                    )}
-                                  </div>
-                                  {speakerSuggestions.proposals
-                                    .filter((proposal) =>
-                                      turn.lines.some(
-                                        ({ segment }) =>
-                                          segment.id ===
-                                          proposal.sources[0]?.id,
-                                      ),
-                                    )
-                                    .map((proposal) => (
-                                      <SpeakerNameSuggestion
-                                        key={`${state.session}:${proposal.id}`}
-                                        proposal={proposal}
-                                        session={state.session}
-                                        onRespond={(accept, side) =>
-                                          speakerSuggestions.respond(
-                                            proposal,
-                                            state.session,
-                                            accept,
-                                            side,
-                                          )
-                                        }
-                                        onSource={(id) => {
-                                          document
-                                            .getElementById(
-                                              `transcript-line-${id}`,
-                                            )
-                                            ?.focus({ preventScroll: true });
-                                          document
-                                            .getElementById(
-                                              `transcript-line-${id}`,
-                                            )
-                                            ?.scrollIntoView({
-                                              block: 'nearest',
-                                            });
-                                        }}
-                                        onEdit={() =>
-                                          setEditingSpeaker({
-                                            key: turn.id,
-                                            speakerId: proposal.speakerId,
-                                          })
-                                        }
-                                      />
-                                    ))}
-                                </article>
-                              );
-                            })
+                                                      >
+                                                        {isCited && (
+                                                          <time className="transcript-line-cited-time">
+                                                            {clockTime(
+                                                              segment.atMs,
+                                                            )}
+                                                          </time>
+                                                        )}
+                                                        {segment.text}
+                                                      </span>
+                                                    </Fragment>
+                                                  );
+                                                },
+                                              )}
+                                            </p>
+                                          ),
+                                        )}
+                                      </div>
+                                      {speakerSuggestions.proposals
+                                        .filter((proposal) =>
+                                          turn.lines.some(
+                                            ({ segment }) =>
+                                              segment.id ===
+                                              proposal.sources[0]?.id,
+                                          ),
+                                        )
+                                        .map((proposal) => (
+                                          <SpeakerNameSuggestion
+                                            key={`${state.session}:${proposal.id}`}
+                                            proposal={proposal}
+                                            session={state.session}
+                                            onRespond={(accept, side) =>
+                                              speakerSuggestions.respond(
+                                                proposal,
+                                                state.session,
+                                                accept,
+                                                side,
+                                              )
+                                            }
+                                            onSource={(id) => {
+                                              document
+                                                .getElementById(
+                                                  `transcript-line-${id}`,
+                                                )
+                                                ?.focus({
+                                                  preventScroll: true,
+                                                });
+                                              document
+                                                .getElementById(
+                                                  `transcript-line-${id}`,
+                                                )
+                                                ?.scrollIntoView({
+                                                  block: 'nearest',
+                                                });
+                                            }}
+                                            onEdit={() =>
+                                              setEditingSpeaker({
+                                                key: turn.id,
+                                                speakerId: proposal.speakerId,
+                                              })
+                                            }
+                                          />
+                                        ))}
+                                    </article>
+                                  );
+                                })}
+                              </div>
+                              {transcriptPaused && (
+                                <button
+                                  type="button"
+                                  className="transcript-jump-latest"
+                                  onClick={jumpToLatestTranscript}
+                                >
+                                  <ArrowDown size={14} aria-hidden="true" />
+                                  <span>Jump to latest</span>
+                                  {unreadTranscriptCount > 0 && (
+                                    <span className="transcript-jump-latest-count">
+                                      {unreadTranscriptCount} new
+                                    </span>
+                                  )}
+                                </button>
+                              )}
+                            </div>
                           ) : echoCount > 0 ? null : (
                             <div className="empty-inline">
                               <MessageCircle size={25} />
