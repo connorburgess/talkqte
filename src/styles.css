@@ -1362,6 +1362,64 @@ svg {
   min-height: var(--control-h-sm);
   font-size: var(--text-sm);
 }
+.transcript-scroll {
+  max-height: clamp(280px, calc(100vh - 300px), 680px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.transcript-scroll:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.transcript-jump-latest-anchor {
+  position: sticky;
+  bottom: var(--space-12);
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-8);
+  pointer-events: none;
+  z-index: 2;
+}
+.transcript-jump-latest {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-sm);
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(13, 16, 20, 0.12);
+  transition:
+    background-color 160ms ease-out,
+    border-color 160ms ease-out;
+}
+.transcript-jump-latest:hover {
+  background: var(--band);
+  border-color: var(--ink);
+}
+.transcript-jump-latest:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.transcript-jump-latest-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+}
 /* Each speaker's run reads like the companion's live transcript peek: one
    quiet name and time above it, then a bubble per pause-separated part, with
    space (not rules) between turns. */
