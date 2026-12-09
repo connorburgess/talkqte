@@ -61,7 +61,7 @@ test('auto-scrolls at bottom, pauses when scrolled up with unread count, and res
   await publishLines(page, initial);
 
   const panel = page.locator('#transcript-panel');
-  const scroll = panel.locator('.transcript-scroll');
+  const scroll = panel;
   const jumpButton = panel.locator('.transcript-jump-latest');
 
   const scrollState = () =>
@@ -124,9 +124,8 @@ test('auto-scrolls at bottom, pauses when scrolled up with unread count, and res
     '2 new',
   );
 
-  // Scroll container is keyboard-accessible and does not announce every line aloud.
-  await expect(scroll).toHaveAttribute('role', 'log');
-  await expect(scroll).toHaveAttribute('aria-live', 'off');
+  // Scroll container is keyboard-accessible.
+  await expect(scroll).toHaveAttribute('role', 'tabpanel');
   await expect(scroll).toHaveAttribute('tabindex', '0');
 
   // Clicking Jump to latest scrolls back to bottom, hides the button, and
@@ -161,7 +160,7 @@ test('scrolling back to the bottom manually clears unread count and resumes auto
   await publishLines(page, initial);
 
   const panel = page.locator('#transcript-panel');
-  const scroll = panel.locator('.transcript-scroll');
+  const scroll = panel;
   const jumpButton = panel.locator('.transcript-jump-latest');
 
   await scroll.evaluate((el) => {

@@ -1362,9 +1362,6 @@ svg {
   min-height: var(--control-h-sm);
   font-size: var(--text-sm);
 }
-.transcript-scroll-wrap {
-  position: relative;
-}
 .transcript-scroll {
   max-height: clamp(280px, calc(100vh - 300px), 680px);
   overflow-y: auto;
@@ -1372,20 +1369,22 @@ svg {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
-.transcript-scroll.has-jump-latest {
-  padding-bottom: 52px;
-}
 .transcript-scroll:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
-.transcript-jump-latest {
-  position: absolute;
-  left: 50%;
+.transcript-jump-latest-anchor {
+  position: sticky;
   bottom: var(--space-12);
-  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-8);
+  pointer-events: none;
   z-index: 2;
+}
+.transcript-jump-latest {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
