@@ -10,6 +10,7 @@ import {
   currentCueOutcomes,
   cueOutcomeCounts,
   cueOutcomeMessage,
+  formatQuietReasons,
 } from './cueOutcomes';
 import type { ProcessingSnapshot } from './processing';
 import {
@@ -242,6 +243,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     lines.push(['Model cue processor registered', flag(outcomes.registered)]);
     for (const [key, label] of cueOutcomeCounts)
       lines.push([label, String(outcomes[key])]);
+    const quietReasons = formatQuietReasons(outcomes);
+    if (quietReasons) lines.push(['Quiet reasons', quietReasons]);
     lines.push(['Last session stopping issue', outcomes.lastIssue ?? '-']);
   }
   lines.push(...decisionDiagnosticLines(session, processing));

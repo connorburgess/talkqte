@@ -16,7 +16,14 @@ and estimated cue spend. A stopped issue is different from a quiet decision.
 The live processing panel may show the latest quiet decision. **Show diagnostics**
 also shows a session-wide outcome summary when the processing and session tokens
 match. **Review outcome counts** separates quiet decisions, accepted model cues,
-gated/outdated/cancelled work, failures and pre-queue blocks. **Refresh** takes a
+gated/outdated/cancelled work, failures and pre-queue blocks. When a quiet reply
+carries a short reason string, TalkQTE classifies it in memory into one of five
+fixed categories (`garbledTranscript`, `alreadyAnswered`, `nothingActionable`,
+`tooEarly`, `other`), discards the raw string immediately, and keeps only
+aggregate category counts (`quietReasons`, omitted when empty and excluded from
+Markdown exports). When non-zero, **Copy diagnostics** includes a concise
+`Quiet reasons:` count line with fixed labels only — never model free text or
+transcript words. **Refresh** takes a
 new snapshot; an unavailable summary never means zero or quiet.
 
 The native usage counter is process-local and survives Stop until another

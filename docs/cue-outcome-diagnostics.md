@@ -42,6 +42,12 @@ remains separate and unchanged.
 - `lastIssue`: the last fixed stopping-issue code, retained after controls/end.
   It is not raw provider error text and may be absent when a skipped failure did
   not stop processing.
+- `quietReasons`: optional aggregate counts by fixed category
+  (`garbledTranscript`, `alreadyAnswered`, `nothingActionable`, `tooEarly`,
+  `other`), omitted when empty. Each count is classified in memory from an
+  optional short quiet reason string, which is immediately discarded; no free
+  text or transcript words are stored, serialized, copied, or exported to
+  Markdown. Its sum never exceeds `quiet`.
 
 For normal, non-saturated counters, every dispatch has exactly one disposition:
 `pending + quiet + shown + resolved + withdrawn + suppressed + stale + cancelled + errors`.

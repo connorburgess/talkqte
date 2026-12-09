@@ -723,6 +723,7 @@ pub fn normalized_observed(
         let action = action.to_lowercase();
         object.insert("action".into(), Value::String(action));
     }
+    let quiet_reason = crate::cue_evaluator::take_quiet_reason(object).ok()?;
     let action = object.get("action").and_then(Value::as_str);
     let keep = matches!(
         (on_screen, action),
@@ -738,6 +739,7 @@ pub fn normalized_observed(
         observation.normalized = crate::cue_evaluator::ObservedAction::parse(
             value.get("action").and_then(Value::as_str),
         );
+        observation.quiet_reason = quiet_reason;
         Some(value.to_string())
     }
 }
@@ -1585,5 +1587,29 @@ mod decision_observation_tests {
             validator.check("{}", &request, OnScreen::Nothing),
             Err(Failure::Refused)
         );
+    }
+
+    #[test]
+    fn normalized_observed_classifies_quiet_reason_and_strips_raw_text() {
+        use crate::cue_evaluator::QuietReasonCategory;
+        let request = input(false);
+        let mut observation = ReplyObservation::default();
+        let raw_reply = serde_json::json!({
+            "action": "quiet",
+            "cue": null,
+            "sourceIds": ["fictional"],
+            "reason": "Already answered in prior line mentioning FICTIONAL_SECRET_SENTINEL"
+        })
+        .to_string();
+        let normalized =
+            normalized_observed(&raw_reply, &request, OnScreen::Nothing, &mut observation)
+                .expect("quiet reply with reason normalizes");
+        assert!(!normalized.contains("SENTINEL"));
+        assert!(!normalized.contains("reason"));
+        assert_eq!(
+            observation.quiet_reason,
+            Some(QuietReasonCategory::AlreadyAnswered)
+        );
+        assert_eq!(observation.normalized, ObservedAction::Quiet);
     }
 }

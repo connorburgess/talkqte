@@ -295,3 +295,92 @@ test('the diagnostics preview samples only a listening microphone with recognize
   await expect(report).toContainText(backend + '-');
   await expect(report).toContainText(stage + '-');
 });
+
+test('diagnostics format fixed-category quiet reasons when non-zero and reject unsafe keys', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const reports = await page.evaluate(async () => {
+    const modulePath = '/src/lib/diagnostics.ts';
+    const { diagnosticsReport } = await import(/* @vite-ignore */ modulePath);
+    const base = {
+      desktop: true,
+      liveAvailable: true,
+      session: {
+        live: true,
+        simulated: false,
+        session: 'session-quiet-1',
+        status: 'ended',
+        elapsedMs: 60_000,
+        transcript: [],
+      },
+      processing: {
+        session: 'session-quiet-1',
+        phase: 'ended',
+        processor: { id: 'anthropic-api' },
+        approved: null,
+        issue: null,
+        capture: 'off',
+      },
+      usage: null,
+      keys: null,
+      microphone: null,
+      preferences: null,
+      transcriptionProvider: null,
+      language: null,
+    };
+    const outcomes = {
+      registered: true,
+      dispatched: 8,
+      pending: 0,
+      quiet: 8,
+      shown: 0,
+      resolved: 0,
+      withdrawn: 0,
+      suppressed: 0,
+      stale: 0,
+      cancelled: 0,
+      errors: 0,
+      blocked: 0,
+      lastIssue: null,
+    };
+    const withReasons = (quietReasons?: Record<string, unknown>) =>
+      diagnosticsReport({
+        ...base,
+        processing: {
+          ...base.processing,
+          outcomes:
+            quietReasons === undefined
+              ? outcomes
+              : { ...outcomes, quietReasons },
+        } as never,
+      });
+    return {
+      omitted: withReasons(undefined),
+      empty: withReasons({}),
+      populated: withReasons({
+        garbledTranscript: 2,
+        alreadyAnswered: 1,
+        nothingActionable: 3,
+        tooEarly: 1,
+        other: 1,
+      }),
+      unknownKey: withReasons({ FICTIONAL_PRIVATE_SENTINEL: 1 }),
+      exceedsQuiet: withReasons({ garbledTranscript: 9 }),
+      zeroEntry: withReasons({ other: 0 }),
+    };
+  });
+
+  expect(reports.omitted).not.toContain('Quiet reasons:');
+  expect(reports.empty).not.toContain('Quiet reasons:');
+  expect(reports.populated).toContain(
+    'Quiet reasons: garbled transcript 2, already answered 1, nothing actionable 3, too early 1, other 1',
+  );
+  for (const name of ['unknownKey', 'exceedsQuiet', 'zeroEntry'] as const) {
+    expect(reports[name], name).toContain(
+      'Session cue outcomes: Outcome details are unavailable for this meeting.',
+    );
+    expect(reports[name], name).not.toContain('Quiet reasons:');
+    expect(reports[name], name).not.toContain('SENTINEL');
+  }
+});
