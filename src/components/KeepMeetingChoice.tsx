@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as bridge from '../lib/bridge';
 import type { Snapshot } from '../lib/types';
 import {
@@ -17,12 +17,18 @@ import './keep-meeting.css';
 export function KeepMeetingChoice({
   snapshot,
   onPreview,
+  onBusyChange,
 }: {
   snapshot: Snapshot;
   onPreview: (markdown: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const id = useId();
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const [error, setError] = useState('');
   const requestId = useRef(0);
   const ended =

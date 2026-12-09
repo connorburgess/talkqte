@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   ChevronRight,
+  Copy,
   Pencil,
   Plus,
   Search,
@@ -88,6 +89,7 @@ import {
 } from '../lib/transcriptSearch';
 import { TranscriptInlineCue } from './TranscriptInlineCue';
 import './meeting-history.css';
+import { copyMarkdownToClipboard } from '../lib/copyMarkdown';
 import { thisDevice, usePlatform } from '../lib/platform';
 
 function sourceDescription(meeting: KeptMeeting) {
@@ -196,6 +198,9 @@ export function MeetingHistory({
   const [exportUpdating, setExportUpdating] = useState(false);
   const exportRequestRef = useRef(0);
   const [exportError, setExportError] = useState('');
+  const [exportCopyStatus, setExportCopyStatus] = useState('');
+  const exportCopyReq = useRef(0);
+  const exportPre = useRef<HTMLPreElement>(null);
   const [showEchoes, setShowEchoes] = useState(false);
   const [showInlineCues, setShowInlineCues] = useState(true);
   const [transcriptQuery, setTranscriptQuery] = useState('');
@@ -325,6 +330,11 @@ export function MeetingHistory({
       exportButton.current?.focus();
     }
   }, [exportPreview]);
+
+  useEffect(() => {
+    ++exportCopyReq.current;
+    setExportCopyStatus('');
+  }, [exportPreview, exportUpdating]);
 
   useEffect(() => {
     if (renaming) renameInput.current?.focus();
@@ -685,6 +695,18 @@ export function MeetingHistory({
     } finally {
       if (req === exportRequestRef.current) setExportUpdating(false);
     }
+  };
+
+  const copyExport = async () => {
+    if (!exportPreview?.trim()) return;
+    const req = ++exportCopyReq.current;
+    setExportCopyStatus('');
+    const status = await copyMarkdownToClipboard(
+      exportPreview,
+      exportPre.current,
+      platform,
+    );
+    if (req === exportCopyReq.current) setExportCopyStatus(status);
   };
 
   const saveExport = async () => {
@@ -1765,12 +1787,17 @@ export function MeetingHistory({
               onChange={(next) => void updateExportSelection(next)}
             />
           )}
-          <pre>{exportPreview}</pre>
+          <pre ref={exportPre} tabIndex={-1}>
+            {exportPreview}
+          </pre>
           {exportError && (
             <p role="alert" className="export-error">
               {exportError}
             </p>
           )}
+          <p role="status" aria-live="polite" className="export-copy-status">
+            {exportCopyStatus}
+          </p>
           <div className="dialog-actions">
             <button
               type="button"
@@ -1778,6 +1805,15 @@ export function MeetingHistory({
               onClick={() => setExportPreview(null)}
             >
               Cancel
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy || exportUpdating || !exportPreview?.trim()}
+              onClick={() => void copyExport()}
+            >
+              <Copy size={16} aria-hidden="true" />
+              Copy Markdown
             </button>
             <button
               type="button"
