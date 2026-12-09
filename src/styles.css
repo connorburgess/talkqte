@@ -2408,10 +2408,21 @@ svg {
   color: var(--danger);
   flex-shrink: 0;
 }
+.export-dialog .export-copy-status {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  margin: var(--space-8) 0 0;
+  flex-shrink: 0;
+}
+.export-dialog .export-copy-status:empty {
+  margin: 0;
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+  flex-wrap: wrap;
   padding-top: 12px;
   flex-shrink: 0;
 }

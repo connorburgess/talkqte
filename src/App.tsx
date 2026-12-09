@@ -18,6 +18,7 @@ import {
   CloudAlert,
   CloudOff,
   CloudUpload,
+  Copy,
   CornerUpLeft,
   EyeOff,
   FileText,
@@ -64,6 +65,7 @@ import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
 import { useRecheckOnReturn } from './lib/useRecheckOnReturn';
 import { PermissionCheck } from './components/PermissionCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
+import { copyMarkdownToClipboard } from './lib/copyMarkdown';
 import { KeepInHistory } from './components/KeepInHistory';
 import { RecoveryOffer } from './components/RecoveryOffer';
 import { MeetingHistory } from './components/MeetingHistory';
@@ -2498,6 +2500,10 @@ function Notebook() {
   const confirmedName = useRef('');
   const pendingName = useRef<{ value: string; edit: number } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [exportUpdating, setExportUpdating] = useState(false);
+  const [exportCopyStatus, setExportCopyStatus] = useState('');
+  const exportCopyReq = useRef(0);
+  const exportPre = useRef<HTMLPreElement>(null);
   const [notice, setNotice] = useState('');
   const [liveStatus, setLiveStatus] = useState<LiveStatus | null>(null);
   const [contextItems, setContextItems] = useState<ContextItem[]>([]);
@@ -2814,6 +2820,10 @@ function Notebook() {
         exportButton.current?.focus();
     }
   }, [preview, busy]);
+  useEffect(() => {
+    ++exportCopyReq.current;
+    setExportCopyStatus('');
+  }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
   const emptyEndedLive =
@@ -3126,6 +3136,17 @@ function Notebook() {
       await bridge.command('update_notes', { notes });
       setPreview(await bridge.exportPreview());
     });
+  const copyExport = async () => {
+    if (!preview?.trim()) return;
+    const req = ++exportCopyReq.current;
+    setExportCopyStatus('');
+    const status = await copyMarkdownToClipboard(
+      preview,
+      exportPre.current,
+      platform,
+    );
+    if (req === exportCopyReq.current) setExportCopyStatus(status);
+  };
 
   // Said beside the capture source: whether this session's audio is kept.
   const audioKept = state?.recording?.on
@@ -6101,19 +6122,42 @@ function Notebook() {
         </div>
         <p>The exact text that will be saved as Markdown.</p>
         {preview !== null && (
-          <KeepMeetingChoice snapshot={state} onPreview={setPreview} />
+          <KeepMeetingChoice
+            snapshot={state}
+            onPreview={setPreview}
+            onBusyChange={setExportUpdating}
+          />
         )}
-        <pre>{preview}</pre>
+        <pre ref={exportPre} tabIndex={-1}>
+          {preview}
+        </pre>
         {error && (
           <p role="alert" className="export-error">
             {error}
           </p>
         )}
+        <p role="status" aria-live="polite" className="export-copy-status">
+          {exportCopyStatus}
+        </p>
         <div className="dialog-actions">
-          <button className="secondary-button" onClick={() => setPreview(null)}>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setPreview(null)}
+          >
             Cancel
           </button>
           <button
+            type="button"
+            className="secondary-button"
+            disabled={busy || exportUpdating || !preview?.trim()}
+            onClick={() => void copyExport()}
+          >
+            <Copy size={16} aria-hidden="true" />
+            Copy Markdown
+          </button>
+          <button
+            type="button"
             className="primary-button"
             disabled={busy}
             onClick={() =>
