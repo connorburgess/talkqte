@@ -111,11 +111,21 @@ pub fn valid_counts(c: &CueOutcomes) -> bool {
     let sum = terminal.into_iter().try_fold(c.pending, |a, n| {
         (n <= SAFE).then_some(n).and_then(|n| a.checked_add(n))
     });
+    let quiet_reason_sum = c.quiet_reasons.values().try_fold(0u64, |a, &n| {
+        (n > 0 && n <= SAFE)
+            .then_some(n)
+            .and_then(|n| a.checked_add(n))
+    });
     c.dispatched <= SAFE
         && c.blocked <= SAFE
         && c.pending <= 1
         && sum == Some(c.dispatched)
-        && (c.registered || (c.dispatched == 0 && c.blocked == 0 && c.last_issue.is_none()))
+        && quiet_reason_sum.is_some_and(|total| total <= c.quiet)
+        && (c.registered
+            || (c.dispatched == 0
+                && c.blocked == 0
+                && c.last_issue.is_none()
+                && c.quiet_reasons.is_empty()))
 }
 fn counts_advance(old: &CueOutcomes, new: &CueOutcomes) -> bool {
     old.registered == new.registered
@@ -145,6 +155,9 @@ fn counts_advance(old: &CueOutcomes, new: &CueOutcomes) -> bool {
             new.blocked,
         ])
         .all(|(a, b)| b >= a)
+        && old.quiet_reasons.iter().all(|(category, &count)| {
+            new.quiet_reasons.get(category).copied().unwrap_or(0) >= count
+        })
 }
 impl History {
     pub fn unavailable(issue: Issue) -> Self {
@@ -601,5 +614,60 @@ mod tests {
                 .unavailable,
             Some(Issue::IdentityUnavailable)
         );
+    }
+
+    #[test]
+    fn quiet_reasons_enforce_bounds_monotonicity_and_legacy_compatibility() {
+        use crate::cue_evaluator::QuietReasonCategory as Q;
+        use std::collections::BTreeMap;
+
+        let mut p = part(1, 0);
+        p.outcomes.pending = 0;
+        p.outcomes.dispatched = 3;
+        p.outcomes.quiet = 3;
+        p.outcomes.quiet_reasons =
+            BTreeMap::from([(Q::GarbledTranscript, 2), (Q::NothingActionable, 1)]);
+        assert!(valid_counts(&p.outcomes));
+
+        // Sum exceeding quiet is invalid.
+        let mut over = p.outcomes.clone();
+        over.quiet_reasons.insert(Q::TooEarly, 1);
+        assert!(!valid_counts(&over));
+
+        // Zero count entry is invalid.
+        let mut zero = p.outcomes.clone();
+        zero.quiet_reasons.insert(Q::Other, 0);
+        assert!(!valid_counts(&zero));
+
+        // Monotonic advancement succeeds; regression is rejected as conflict.
+        let base = History::single(p.clone());
+        let mut next = base.clone();
+        next.parts[0].snapshot_revision = 1;
+        next.parts[0].outcomes.dispatched = 4;
+        next.parts[0].outcomes.quiet = 4;
+        next.parts[0].outcomes.quiet_reasons.insert(Q::TooEarly, 1);
+        let advanced = base.overlay(&next, 10);
+        assert_eq!(advanced, next);
+
+        let mut regressed = next.clone();
+        regressed.parts[0].snapshot_revision = 2;
+        regressed.parts[0]
+            .outcomes
+            .quiet_reasons
+            .insert(Q::GarbledTranscript, 1);
+        assert_eq!(
+            advanced.overlay(&regressed, 10).unavailable,
+            Some(Issue::Conflict)
+        );
+
+        // Legacy serialized History without quietReasons deserializes cleanly.
+        let mut legacy_json = serde_json::to_value(&base).unwrap();
+        legacy_json["parts"][0]["outcomes"]
+            .as_object_mut()
+            .unwrap()
+            .remove("quietReasons");
+        let parsed: History = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(parsed.unavailable, None);
+        assert!(parsed.parts[0].outcomes.quiet_reasons.is_empty());
     }
 }

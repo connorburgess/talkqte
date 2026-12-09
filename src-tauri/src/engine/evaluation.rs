@@ -1125,6 +1125,9 @@ impl Engine {
                     let quiet_before = self.cue_outcomes.quiet;
                     self.apply_evaluation(&submitted.request, decision, submitted.number);
                     if self.cue_outcomes.quiet > quiet_before {
+                        if let Some(category) = observation.quiet_reason {
+                            self.cue_outcomes.record_quiet_reason(category);
+                        }
                         self.decision_diagnostics
                             .quiet(submitted.diagnostic_input, observation);
                     }

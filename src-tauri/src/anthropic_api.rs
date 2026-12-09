@@ -641,6 +641,7 @@ fn normalized_observed(
         let action = action.to_lowercase();
         object.insert("action".into(), Value::String(action));
     }
+    let quiet_reason = crate::cue_evaluator::take_quiet_reason(object).ok()?;
     let action = object.get("action").and_then(Value::as_str);
     let keep = matches!(
         (on_screen, action),
@@ -656,6 +657,7 @@ fn normalized_observed(
         observation.normalized = crate::cue_evaluator::ObservedAction::parse(
             value.get("action").and_then(Value::as_str),
         );
+        observation.quiet_reason = quiet_reason;
         Some(value.to_string())
     }
 }
@@ -1042,5 +1044,43 @@ mod decision_observation_tests {
             None
         );
         assert_eq!(observation.raw, ObservedAction::Unknown);
+    }
+
+    #[test]
+    fn normalized_observed_classifies_quiet_reason_and_strips_raw_text() {
+        use crate::cue_evaluator::QuietReasonCategory;
+        let request = input(false);
+        let mut observation = ReplyObservation::default();
+        let raw_reply = serde_json::json!({
+            "action": "quiet",
+            "cue": null,
+            "sourceIds": ["fictional"],
+            "quietReason": "Garbled transcript around FICTIONAL_SECRET_SENTINEL"
+        })
+        .to_string();
+        let normalized =
+            normalized_observed(&raw_reply, &request, OnScreen::Nothing, &mut observation)
+                .expect("quiet reply with reason normalizes");
+        assert!(!normalized.contains("SENTINEL"));
+        assert!(!normalized.contains("quietReason"));
+        assert_eq!(
+            observation.quiet_reason,
+            Some(QuietReasonCategory::GarbledTranscript)
+        );
+        assert_eq!(observation.normalized, ObservedAction::Quiet);
+
+        // Reason field on a show action is rejected.
+        let bad_show = serde_json::json!({
+            "action": "show",
+            "cue": "Who owns the delivery?",
+            "sourceIds": ["fictional"],
+            "reason": "FICTIONAL_SECRET_SENTINEL"
+        })
+        .to_string();
+        assert_eq!(
+            normalized_observed(&bad_show, &request, OnScreen::Nothing, &mut observation),
+            None
+        );
+        assert_eq!(observation.quiet_reason, None);
     }
 }
