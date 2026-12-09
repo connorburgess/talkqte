@@ -2031,10 +2031,15 @@ async fn pick_context_file(
     })
     .await
     .map_err(|_| "Could not open the file chooser.")?;
-    let Some(path) = picked.transpose()? else {
+    let Some(paths) = picked.transpose()? else {
+        clear_file_pick(&state, &ticket);
         return Ok(None);
     };
-    read_context_files(&state, ticket, path).await.map(Some)
+    if paths.is_empty() {
+        clear_file_pick(&state, &ticket);
+        return Ok(None);
+    }
+    read_context_files(&state, ticket, paths).await.map(Some)
 }
 
 /// An explicit local path avoids the system chooser when its service is unavailable.
@@ -2055,6 +2060,18 @@ fn begin_file_pick(state: &AppState) -> Result<Arc<()>, String> {
     runtime.pending_file_pick = Some(ticket.clone());
     runtime.pending_import = None;
     Ok(ticket)
+}
+
+fn clear_file_pick(state: &AppState, ticket: &Arc<()>) {
+    if let Ok(mut runtime) = state.0.lock() {
+        if runtime
+            .pending_file_pick
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, ticket))
+        {
+            runtime.pending_file_pick = None;
+        }
+    }
 }
 
 async fn read_context_file(
@@ -2096,8 +2113,17 @@ async fn read_context_files(
     let skipped = source.skipped;
     let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
     finish_file_pick(&mut runtime, &ticket, source)?;
+    let file_name = if count == 1 {
+        files
+            .first()
+            .map(|file| file.file_name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "1 file".into())
+    } else {
+        format!("{count} files")
+    };
     Ok(PickedNotes {
-        file_name: format!("{count} files"),
+        file_name,
         notes,
         skipped,
         asks_for_dates: true,
@@ -5263,6 +5289,110 @@ mod context_file_path_tests {
         // Pre-existing saved meeting on disk is completely unchanged.
         assert_eq!(history.list(None).meetings.len(), 1);
         assert_eq!(history.open_meeting(&saved.id).unwrap(), saved_before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn single_file_batch_uses_basename_and_multi_file_batch_stays_in_memory_and_out_of_exports() {
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-fictional-batch-privacy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let notes_dir = root.join("private-boathouse-dir");
+        std::fs::create_dir_all(&notes_dir).unwrap();
+
+        let state = AppState(Mutex::new(Runtime::default()));
+        let single_path = notes_dir.join("single-note.md");
+        std::fs::write(&single_path, "# Single note\nFictional boat paint list.").unwrap();
+
+        // Single-file native batch pick uses the basename rather than "1 files".
+        let first_ticket = begin_file_pick(&state).unwrap();
+        let second_ticket = begin_file_pick(&state).unwrap();
+        clear_file_pick(&state, &first_ticket);
+        assert!(state.0.lock().unwrap().pending_file_pick.is_some());
+        let single = tauri::async_runtime::block_on(read_context_files(
+            &state,
+            second_ticket,
+            vec![single_path.clone()],
+        ))
+        .unwrap();
+        assert_eq!(single.file_name, "single-note.md");
+        assert!(!single.file_name.contains("private-boathouse-dir"));
+
+        // Multi-file batch with 2 valid files and 1 invalid file.
+        let second_path = notes_dir.join("dated-rota.txt");
+        std::fs::write(
+            &second_path,
+            "Date: 2026-11-06\nFictional lantern schedule.",
+        )
+        .unwrap();
+        let invalid_path = notes_dir.join("ignored.pdf");
+        std::fs::write(&invalid_path, b"SECRET_PDF_CONTENT").unwrap();
+
+        let batch_ticket = begin_file_pick(&state).unwrap();
+        let batch = tauri::async_runtime::block_on(read_context_files(
+            &state,
+            batch_ticket,
+            vec![single_path, second_path, invalid_path],
+        ))
+        .unwrap();
+        assert_eq!(batch.file_name, "3 files");
+        assert_eq!(batch.notes.len(), 2);
+        assert_eq!(batch.files.len(), 3);
+        let refusal = batch.files[2].error.as_deref().unwrap();
+        assert!(!refusal.contains("private-boathouse-dir"));
+        assert!(!refusal.contains("SECRET_PDF_CONTENT"));
+
+        // Import both valid notes with an optional date for the undated Markdown file.
+        let ids: Vec<String> = batch.notes.iter().map(|n| n.source_id.clone()).collect();
+        let dates = std::collections::HashMap::from([(ids[0].clone(), "2026-11-05".to_string())]);
+        let fetched = {
+            let mut runtime = state.0.lock().unwrap();
+            let mut attempt = runtime.pending_import.as_mut().unwrap().start().unwrap();
+            attempt.fetch_with_dates(&ids, &dates).unwrap()
+        };
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.pending_import = None;
+            runtime.engine = engine::Engine::live();
+            runtime
+                .engine
+                .update_notes("Own fictional notebook line.".into())
+                .unwrap();
+            runtime.engine.start().unwrap();
+            let (outcome, _) = runtime.merge_imported_notes(context::Provider::File, &ids, fetched);
+            assert_eq!(outcome.added, 2);
+            assert_eq!(runtime.context.items().len(), 2);
+            assert_eq!(runtime.context.items()[0].source_date, "2026-11-05");
+            assert_eq!(runtime.context.items()[1].source_date, "2026-11-06");
+
+            runtime.engine.end();
+            runtime.engine.set_keep_meeting(true);
+            let notes_only = runtime.engine.markdown();
+            let with_selection = runtime.engine.markdown_with_selection(None);
+            let kept = runtime.engine.keepable_meeting(true).unwrap();
+            let kept_json = serde_json::to_string(&kept).unwrap();
+            for secret in [
+                "boat paint list",
+                "lantern schedule",
+                "private-boathouse-dir",
+                "single-note.md",
+                "dated-rota.txt",
+                ids[0].as_str(),
+                ids[1].as_str(),
+            ] {
+                assert!(!notes_only.contains(secret), "notes export leaked {secret}");
+                assert!(
+                    !with_selection.contains(secret),
+                    "full export leaked {secret}"
+                );
+                assert!(!kept_json.contains(secret), "kept meeting leaked {secret}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }
