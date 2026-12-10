@@ -337,3 +337,6 @@
     animation: none;
   }
 }
+.ob-start-blocked-action {
+  margin-top: var(--space-12);
+}

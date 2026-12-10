@@ -503,6 +503,26 @@ For direct macOS delivery, plan Developer ID signing and notarization using the 
 
 Current public first use is the clearly labeled fictional concept preview and following development; it requires no installation, account or capture permission. There is no in-app demo or speech-model download in the current app. For a later supported build, validate installation and compatibility, explain the chosen provider credential arrangement, per-minute/per-request costs and retention before processing review, and show that transcription and cues stay off until session approval. Ask for OS permissions when the chosen capture action needs them, explain provider and permission-denial recovery, and make cancellation, Stop and the disclosed bounded transcription drain clear. The shipped credential arrangement and this supported first-use journey remain open acceptance work.
 
+### P2 in-app first-run check — 10 December 2026
+
+**P2** stays open. This check covers only the in-app half of the path: a brand-new profile (no settings, no keys, no meetings) through setup to **Ready for a meeting** and a first fictional live session, walked in the browser test harness at 1320 px and 390 px with fictional keys, the native fixtures and no provider calls. `tests/first-run-journey.spec.ts` now runs that whole path at both widths: setup opens by itself, a blank key cannot be saved, a wrong-shaped key is refused with what a right one starts with, Step 4 explains why Start is not ready and leads back to the keys, saving both keys (without pressing **Test key**) is enough, **Start live session** in setup starts the session, **Stop live session** in the notebook ends it, nothing leaves the page's own origin, and no step overflows horizontally.
+
+Fixed in the same change:
+
+- Step 4's chip said **Ready to start** while **Start live session** was disabled and nothing said why. It now reads **Not ready**, shows the app's own live-status reason in a **Not ready to start** card and offers **Add keys in Step 2**.
+- Step 2 did not say which of the five provider rows a session needs, or what **Selected** meant. Its lead now says a session needs one transcription key and one cue key, the two marked Selected, and that other services are chosen in Settings.
+- Step 4's **What is sent** ended with a lab-only reference (**Cue processing → Review processing**) that a newcomer cannot act on; it is removed.
+
+Remaining gaps, not fixed here:
+
+- With neither key saved, the notebook and Step 4 name one missing key at a time (the cue key first), so a person adds Anthropic and is then told about Deepgram. Naming both needs a change to the Rust live-status reason.
+- Setup marks Deepgram and Anthropic as **Selected** even when setup is reopened after choosing another service in Settings; choosing ElevenLabs, OpenAI or Gemini is possible only in Settings.
+- Saved keys are not checked unless the person presses **Test key**, so a well-shaped but wrong key is found only when a session starts. Checking on save would send the key to the provider without a press, against the current "nothing is sent until you press Test key" promise; that is an owner decision.
+- Step 3 lists the microphone and System Audio Recording Only prompts but not the Keychain password prompt that the starting copy mentions for unsigned builds; whether a signed build shows it is unverified.
+- Not checkable in the browser harness: a signed and notarized download from the website and its first launch, the website-to-app handoff, the native macOS microphone, System Audio Recording Only and Keychain prompts and their denial recovery, real Deepgram and Anthropic key checks, and a first session against real audio. The fixture's cue-processing panel shows no cue model during the fictional session; the app's real panel was not observed.
+
+Acceptance check for the next step: on a clean Mac, a person who has never seen TalkQTE downloads the signed build from the website, adds their own two keys and starts and stops a first session without development tools or help, with the time taken and every question they asked recorded.
+
 When a later stage is approved, use one bounded acquisition/onboarding experiment at a time. Record the audience, channel hypothesis, supported build, success criteria, observed setup friction, and next decision. Start with participant feedback and manual observations; analytics, forms, paid promotion, and outreach are separate product/execution decisions. Do not collect meeting content to measure conversion.
 
 ## Development milestones

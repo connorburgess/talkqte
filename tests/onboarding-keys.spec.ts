@@ -136,7 +136,7 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
   await expect(page.getByText('Step 2 of 4')).toBeVisible();
   await expect(
     page.getByText(
-      'Nothing is sent until you press Test. Skip a key to add it later in Settings.',
+      'A live session needs one transcription key and one cue key, the two marked Selected; other services can be chosen later in Settings. Nothing is sent until you press Test key.',
     ),
   ).toBeVisible();
   const calls = await page.evaluate(() => window.providerKeysTest.calls);

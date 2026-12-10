@@ -22,6 +22,9 @@ interface OnboardingProps {
   transcription?: string;
   /** The configured cue service, once a key is set. */
   cueProvider?: string | null;
+  /** Why a live session cannot start yet (usually a missing key), or null
+   * when it can. */
+  liveUnavailableReason?: string | null;
 }
 
 const STEP_META: Record<
@@ -58,6 +61,7 @@ export function Onboarding({
   onKeysChanged,
   transcription,
   cueProvider,
+  liveUnavailableReason,
 }: OnboardingProps) {
   const [step, setStep] = useState<Step>(1);
   const [keyStore, setKeyStore] = useState<KeyStore>();
@@ -132,7 +136,9 @@ export function Onboarding({
                   ? 'No keyring on this system'
                   : `Stored in ${keyStoreLabel(keyStore?.kind)}`,
             }
-          : STEP_META[step];
+          : step === 4 && liveUnavailableReason
+            ? { ...STEP_META[4], badge: 'Not ready', badgeClass: undefined }
+            : STEP_META[step];
 
   return (
     <section
@@ -231,8 +237,9 @@ export function Onboarding({
           {step === 2 && (
             <>
               <p className="ob-lead">
-                Nothing is sent until you press Test. Skip a key to add it later
-                in Settings.
+                A live session needs one transcription key and one cue key, the
+                two marked Selected; other services can be chosen later in
+                Settings. Nothing is sent until you press Test key.
               </p>
               <ProviderKeysRows showWhereToGet onKeysChanged={onKeysChanged} />
             </>
@@ -276,6 +283,21 @@ export function Onboarding({
 
           {step === 4 && (
             <>
+              {liveUnavailableReason && (
+                <div className="ob-perm-card ob-start-blocked">
+                  <h2>Not ready to start</h2>
+                  <p role="status">
+                    {liveUnavailableReason.replace(/ in Settings/g, '')}
+                  </p>
+                  <button
+                    type="button"
+                    className="secondary-button ob-foot-button ob-start-blocked-action"
+                    onClick={() => setStep(2)}
+                  >
+                    Add keys in Step 2
+                  </button>
+                </div>
+              )}
               <p className="ob-lead">
                 Start sends audio to{' '}
                 {transcription ?? 'your transcription service'} and recent lines
@@ -310,9 +332,7 @@ export function Onboarding({
                     For transcription, session audio, up to 480 minutes per
                     session. For cue decisions, up to six recent transcript
                     lines, the cue on screen and earlier cues, and your session
-                    name if set; never audio, your notes or focus lines. Lab
-                    runs keep the{' '}
-                    <strong>Cue processing → Review processing</strong> review.
+                    name if set; never audio, your notes or focus lines.
                   </p>
                 </details>
               </div>
