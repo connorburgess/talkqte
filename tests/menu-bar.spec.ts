@@ -28,7 +28,7 @@ async function settings(page: Page, presence: Presence = {}, path = '/') {
 const presence = (page: Page) =>
   page.evaluate(() => window.captureTest.presence());
 
-test('both are off by default, and Settings says what off and on mean', async ({
+test('keep running is on and Open at login off by default, and Settings says what each means', async ({
   page,
 }) => {
   const section = await settings(page);
@@ -36,14 +36,20 @@ test('both are off by default, and Settings says what off and on mean', async ({
     name: 'Keep running in the menu bar when the notebook is closed',
   });
   const login = section.getByRole('checkbox', { name: 'Open at login' });
-  await expect(keep).not.toBeChecked();
+  await expect(keep).toBeChecked();
   await expect(login).not.toBeChecked();
   await expect(section).toContainText(
-    'Off by default: closing the notebook quits TalkQTE.',
+    'On by default: closing the notebook hides it so call detection keeps running.',
+  );
+  await expect(section).toContainText(
+    'When off, closing the notebook quits TalkQTE.',
   );
   await expect(section).toContainText(
     'nothing starts from the menu bar by itself',
   );
+  await keep.uncheck();
+  await expect(keep).not.toBeChecked();
+  expect((await presence(page)).keepRunning).toBe(false);
   await keep.check();
   await expect(keep).toBeChecked();
   expect((await presence(page)).keepRunning).toBe(true);

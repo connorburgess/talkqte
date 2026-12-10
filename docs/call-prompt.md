@@ -80,13 +80,14 @@ before any read.
 ## The app has to be running
 
 TalkQTE notices a call only while it is running. Three things make that
-dependable, each the person's choice:
+dependable:
 
 - The setting is saved, so once turned on it stays on at the next launch.
 - **Settings → Menu bar and login → Keep running in the menu bar when the
-  notebook is closed** (off by default). With it on, closing the notebook
+  notebook is closed** (on by default since 10 December 2026, never in a lab
+  run; saved as `keepRunningInMenuBarOn`). With it on, closing the notebook
   leaves TalkQTE in the menu bar and out of the Dock, still watching if the
-  prompt is on. With it off, closing the notebook quits, as before, except
+  prompt is on. With it off, closing the notebook quits, except
   during a live session: then closing it hides the notebook to the menu bar
   (or, with no menu bar item, only minimizes it), so a meeting never ends
   because a window was closed (`menu_bar::on_close`).
