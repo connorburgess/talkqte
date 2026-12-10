@@ -96,6 +96,111 @@ test('CalendarPrompt wraps long titles so start timing stays visible in standard
   }
 });
 
+test('a calendar title too long for the dock is shortened, never the time it starts', async ({
+  page,
+}) => {
+  const title =
+    'Quarterly partner programme review with the regional distribution leads and the fictional finance steering group';
+  for (const [size, height, minutes, when] of [
+    ['standard', 232, 4, 'Starts in 4 min'],
+    ['large', 276, -3, 'Started 3 min ago'],
+  ] as const) {
+    await openCompanion(page, height);
+    await page.evaluate(
+      async ([qSize, value, mins]) => {
+        await window.liveTest.setQuestionSize(qSize);
+        await window.liveTest.publish({
+          calendarPrompt: { id: 22, title: value, minutesUntilStart: mins },
+        });
+      },
+      [size, title, minutes] as const,
+    );
+    // Assistive technology still hears the whole sentence.
+    const card = page.getByRole('region', {
+      name: `${title} ${when.toLowerCase()}`,
+    });
+    await expect(card).toBeVisible();
+    const timing = card.locator('.calendar-prompt-when');
+    await expect(timing).toBeVisible();
+    const fit = await card.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const t = el.querySelector('.calendar-prompt-when')!;
+      const r = t.getBoundingClientRect();
+      const name = el.querySelector('.calendar-prompt-name')!;
+      return {
+        inside: r.top >= box.top && r.bottom <= box.bottom,
+        oneLine: r.height < 30,
+        nameClamped: name.scrollHeight > name.clientHeight + 2,
+        text: getComputedStyle(t, '::first-letter').textTransform,
+        scrollHeight: document.querySelector('main')!.scrollHeight,
+      };
+    });
+    // The time is on its own visible line, capitalised there; the title gives way.
+    expect(fit).toMatchObject({
+      inside: true,
+      oneLine: true,
+      nameClamped: true,
+      text: 'uppercase',
+    });
+    expect(fit.scrollHeight).toBeLessThanOrEqual(height);
+  }
+});
+
+test('a long meeting application name wraps in the call offer and Turn off offers keeps its row', async ({
+  page,
+}) => {
+  const app = 'Fictional Enterprise Conferencing Suite';
+  for (const [size, height] of [
+    ['standard', 232],
+    ['large', 276],
+  ] as const) {
+    await openCompanion(page, height);
+    await page.evaluate(
+      async ([qSize, application]) => {
+        await window.liveTest.setQuestionSize(qSize);
+        await window.liveTest.publish({
+          callPrompt: { id: 23, application, kind: 'meeting' },
+        });
+      },
+      [size, app] as const,
+    );
+    await expect(page.getByRole('status')).toHaveText(`Call in ${app}`);
+    const notFor = page.getByRole('button', { name: `Not for ${app}` });
+    const off = page.getByRole('button', { name: 'Turn off offers' });
+    await expect(notFor).toBeVisible();
+    await expect(off).toBeVisible();
+    const layout = await page.evaluate(() => {
+      const title = document.querySelector(
+        '.call-start-prompt .call-prompt-title',
+      )!;
+      const off = document.querySelector('.call-prompt-off')!;
+      const notFor = document.querySelector('.call-prompt-not-for-app')!;
+      return {
+        titleWhole: title.scrollHeight <= title.clientHeight + 2,
+        offWhole: off.scrollWidth <= off.clientWidth + 1,
+        sameRow:
+          Math.abs(
+            off.getBoundingClientRect().top -
+              notFor.getBoundingClientRect().top,
+          ) < 2,
+        height: document.querySelector('main')!.scrollHeight,
+        width: document.documentElement.scrollWidth,
+      };
+    });
+    expect(layout).toMatchObject({
+      titleWhole: true,
+      offWhole: true,
+      sameRow: true,
+    });
+    expect(layout.height).toBeLessThanOrEqual(height);
+    expect(layout.width).toBeLessThanOrEqual(320);
+    // The offer never takes focus from the meeting.
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
+      'BODY',
+    );
+  }
+});
+
 test('CallEndPrompt announces its title via status role and KeepMeetingChoice keeps 44px narrow label target', async ({
   page,
 }) => {

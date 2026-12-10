@@ -17,8 +17,10 @@ retains only an occurrence identifier, sanitized title, timestamps, and a meetin
 link boolean. It uses the existing objc2, Foundation, and block2 dependencies with
 a small EventKit framework bridge; no dependency or license notice is added.
 
-About two minutes before start, one companion card offers **Prepare session** and
-**Dismiss**. The same occurrence is offered once per app launch (a recurring
+About two minutes before start, one companion card names the meeting, says when
+it starts (**Starts in 2 min**, **Starting now**, **Started 1 min ago**) and
+offers **Prepare session** and **Dismiss**. A long title is shortened to two
+lines (three with larger text); the start time keeps its own line. The same occurrence is offered once per app launch (a recurring
 meeting's next occurrence is separate). A prompt disappears when the event ends,
 changes outside the window, loses its meeting link, permission is revoked, or a
 session starts. The companion receives only a numeric prompt ID, title bounded

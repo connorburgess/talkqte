@@ -134,24 +134,48 @@
   flex-shrink: 0;
 }
 
-/* Pre-call CalendarPrompt dock title wrapping so start timing is never clipped. */
+/* Pre-call CalendarPrompt: a long title is clamped, and when the meeting
+   starts keeps its own line so the timing is never clipped with it. */
 .call-prompt.calendar-prompt .calendar-prompt-head {
   align-items: flex-start;
 }
 
 .call-prompt.calendar-prompt .calendar-prompt-title {
   white-space: normal;
+  overflow: visible;
+  line-height: 1.24;
+}
+
+.calendar-prompt-name {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.24;
+  overflow-wrap: anywhere;
 }
 
-.call-prompt.calendar-prompt.is-large .calendar-prompt-title {
+.call-prompt.calendar-prompt.is-large .calendar-prompt-name {
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+
+.calendar-prompt-when {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--companion-fg);
+}
+
+.calendar-prompt-when::first-letter {
+  text-transform: uppercase;
+}
+
+.call-prompt.calendar-prompt.is-large .calendar-prompt-when {
+  font-size: var(--text-base);
 }
 
 .calendar-freshness {
@@ -307,6 +331,7 @@
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 500;
+  text-align: left;
 }
 
 .calendar-allday-chip:hover:not(:disabled) {
@@ -355,9 +380,14 @@
     border-color 140ms ease-out;
 }
 
-.calendar-event-row:hover:not(:disabled):not(.is-prepared) {
+.calendar-event-row:hover:not(:disabled):not(.is-prepared):not(.is-now) {
   background: var(--band);
   border-color: var(--border);
+}
+
+/* Hover keeps the meeting in progress recognisable. */
+.calendar-event-row.is-now:hover:not(:disabled):not(.is-prepared) {
+  border-color: var(--ink);
 }
 
 .calendar-event-row:focus-visible {
@@ -840,10 +870,14 @@
   }
   .calendar-agenda-meta {
     width: 100%;
+    flex-wrap: nowrap;
     justify-content: space-between;
   }
+  /* The source line wraps beside Refresh and Calendar settings rather
+     than pushing them onto a row of their own. */
   .calendar-freshness {
     flex: 1 1 auto;
+    min-width: 0;
   }
   .calendar-nav-btn {
     min-width: 44px;
