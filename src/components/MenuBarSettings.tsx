@@ -16,9 +16,10 @@ function message(failure: unknown, fallback: string) {
   return typeof failure === 'string' && failure ? failure : fallback;
 }
 
-/** Settings: keep running in the menu bar when the notebook is closed, and
- * Open at login. Both off by default. Open at login is what macOS says,
- * read each time this section opens. */
+/** Settings: keep running in the menu bar when the notebook is closed (on
+ * by default, so call detection keeps working), and Open at login (off by
+ * default). Open at login is what macOS says, read each time this section
+ * opens. */
 export function MenuBarSettings() {
   const [presence, setPresence] = useState<Presence | null>(null);
   const [error, setError] = useState('');
@@ -80,9 +81,9 @@ export function MenuBarSettings() {
           <span>Keep running in the menu bar when the notebook is closed</span>
         </label>
         <p className="small muted">
-          Off by default: closing the notebook quits TalkQTE. When on, closing
-          hides the window so call detection keeps running; quit from the menu
-          bar.
+          On by default: closing the notebook hides it so call detection keeps
+          running. Quit from the menu bar. When off, closing the notebook quits
+          TalkQTE.
         </p>
         <label className="processing-option">
           <input

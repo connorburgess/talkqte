@@ -105,7 +105,11 @@ pub struct Settings {
     /// None means all; an explicit empty set means no calendars.
     pub calendar_selected_ids: Option<Vec<String>>,
     /// Closing the notebook leaves TalkQTE in the menu bar instead of
-    /// quitting. Off until the person turns it on.
+    /// quitting, so the call-starting offer keeps working. On unless turned
+    /// off; ignored where there is no menu bar item and in lab runs. Saved as
+    /// `keepRunningInMenuBarOn`; the earlier `keepRunningInMenuBar` key is
+    /// ignored, because it was written on every save while the default was
+    /// off, so a saved `false` could not be told from a choice.
     pub keep_running_in_menu_bar: bool,
     /// What to do with a non-empty live session when it ends.
     pub after_session_keep: AfterSessionKeep,
@@ -189,7 +193,7 @@ impl Default for Settings {
             calendar_prompts: false,
             calendar_agenda: false,
             calendar_selected_ids: None,
-            keep_running_in_menu_bar: false,
+            keep_running_in_menu_bar: true,
             after_session_keep: AfterSessionKeep::Auto,
             check_for_updates_at_launch: true,
             auto_prior_context: true,
@@ -327,7 +331,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         calendar_selected_ids: crate::calendar_agenda::parse_ids(object.get("calendarSelectedIds")),
         keep_running_in_menu_bar: field(
             &object,
-            "keepRunningInMenuBar",
+            "keepRunningInMenuBarOn",
             defaults.keep_running_in_menu_bar,
         ),
         after_session_keep: field(&object, "afterSessionKeep", defaults.after_session_keep),
@@ -380,7 +384,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "calendarPrompts": settings.calendar_prompts,
         "calendarAgenda": settings.calendar_agenda,
         "calendarSelectedIds": settings.calendar_selected_ids,
-        "keepRunningInMenuBar": settings.keep_running_in_menu_bar,
+        "keepRunningInMenuBarOn": settings.keep_running_in_menu_bar,
         "afterSessionKeep": settings.after_session_keep,
         "checkForUpdatesAtLaunch": settings.check_for_updates_at_launch,
         "autoPriorContext": settings.auto_prior_context,
@@ -698,7 +702,7 @@ mod tests {
             calendar_prompts: true,
             calendar_agenda: true,
             calendar_selected_ids: Some(vec!["fictional-calendar".into()]),
-            keep_running_in_menu_bar: true,
+            keep_running_in_menu_bar: false,
             after_session_keep: AfterSessionKeep::Ask,
             check_for_updates_at_launch: false,
             auto_prior_context: false,
@@ -793,7 +797,7 @@ mod tests {
                 "cueRunningListOn",
                 "cueUtterancesOn",
                 "floatingWindow",
-                "keepRunningInMenuBar",
+                "keepRunningInMenuBarOn",
                 "liveListOn",
                 "meetSpeakerNames",
                 "mentionCuesOn",
@@ -1124,6 +1128,26 @@ mod tests {
         // on: neither value is read as a choice to turn it on.
         assert!(!parse(br#"{"version": 1, "mentionCues": true}"#).mention_cues);
         assert!(!parse(br#"{"version": 1, "mentionCues": false}"#).mention_cues);
+    }
+
+    #[test]
+    fn keep_running_in_menu_bar_defaults_on_and_parses_safely() {
+        assert!(Settings::default().keep_running_in_menu_bar);
+        assert!(parse(br#"{"version": 1}"#).keep_running_in_menu_bar);
+        let off = Settings {
+            keep_running_in_menu_bar: false,
+            ..Settings::default()
+        };
+        assert!(!parse(&render(&off)).keep_running_in_menu_bar);
+        assert!(
+            parse(br#"{"version": 1, "keepRunningInMenuBarOn": "no"}"#).keep_running_in_menu_bar
+        );
+        // The earlier key was saved on every write while the default was
+        // off: neither value is read as a choice.
+        assert!(
+            parse(br#"{"version": 1, "keepRunningInMenuBar": false}"#).keep_running_in_menu_bar
+        );
+        assert!(parse(br#"{"version": 1, "keepRunningInMenuBar": true}"#).keep_running_in_menu_bar);
     }
 
     #[test]

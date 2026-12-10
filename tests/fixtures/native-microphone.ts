@@ -159,7 +159,7 @@ let callPrompt = {
  * login item is registered. */
 const presence = {
   menuBar: true,
-  keepRunning: false,
+  keepRunning: true,
   openAtLogin: 'off' as 'off' | 'on' | 'needsApproval' | 'unavailable',
   approval: false,
   loginItemsOpened: 0,
