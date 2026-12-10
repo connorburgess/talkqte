@@ -3823,7 +3823,7 @@ fn run_application() {
                     camera_check_commands::stop_on_lifecycle(app);
                     let keep = app
                         .try_state::<settings::Store>()
-                        .is_some_and(|store| store.saved().keep_running_in_menu_bar);
+                        .is_some_and(|store| settings_commands::keeps_running(&store));
                     // A meeting in progress outlives its notebook window.
                     let live = app
                         .state::<AppState>()

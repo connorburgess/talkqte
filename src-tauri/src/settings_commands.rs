@@ -207,7 +207,7 @@ fn presence(
 ) -> Presence {
     Presence {
         menu_bar: crate::menu_bar::has_item(app),
-        keep_running: store.saved().keep_running_in_menu_bar,
+        keep_running: keeps_running(store),
         open_at_login: login.0.status(),
         error,
     }
@@ -222,6 +222,13 @@ pub(crate) fn presence_settings(
 ) -> Result<Presence, String> {
     main_only(&window)?;
     Ok(presence(&app, &store, &login, None))
+}
+
+/// Whether closing the notebook leaves TalkQTE in the menu bar: the saved
+/// choice (on by default), never in a lab run, whose launch describes the
+/// whole run and has no call-starting offer to keep watching.
+pub(crate) fn keeps_running(store: &Store) -> bool {
+    store.saved().keep_running_in_menu_bar && !crate::settings::lab_run()
 }
 
 /// Whether closing the notebook leaves TalkQTE in the menu bar. Saved.
