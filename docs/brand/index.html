@@ -2149,6 +2149,49 @@
         box-shadow: 0 12px 28px rgba(13, 16, 20, 0.22);
       }
 
+      /* Compact companion cards (end, calendar and call-ended prompts):
+         the void carbon dock frame around the #151a21 card, as the offer
+         specimens above draw it inline. */
+      .dock-prompt-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px 12px;
+      }
+
+      .dock-prompt-preview {
+        width: min(320px, 100%);
+        margin: 10px 0 14px;
+        padding: 6px;
+        background: #0d1014;
+        border: 1px solid #252c36;
+        border-radius: 18px;
+        box-shadow: 0 12px 28px rgba(13, 16, 20, 0.22);
+      }
+
+      .dock-prompt-card {
+        padding: 10px 12px;
+        background: #151a21;
+        color: #f5f7fa;
+        border: 1px solid #252c36;
+        border-radius: 13px;
+      }
+
+      .dock-prompt-card .dock-prompt-title {
+        padding-right: 0;
+      }
+
+      .dock-prompt-card .dock-prompt-actions {
+        flex-wrap: nowrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .dock-prompt-card .dock-prompt-actions > span {
+        flex: 1 1 0;
+        white-space: nowrap;
+      }
+
       .dock-prompt-close {
         position: absolute;
         top: 6px;
@@ -5945,7 +5988,96 @@
                       "
                     >
                       <span>Not for Fictional Call</span>
-                      <span>Off</span>
+                      <span>Turn off offers</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="comp-col">
+                <span class="mono-label comp-label"
+                  >21b · Long application name (standard · title wraps to two
+                  lines, Not for shortens)</span
+                >
+                <div class="dock-prompt" style="padding: 6px">
+                  <div
+                    style="
+                      background: #151a21;
+                      border: 1px solid #252c36;
+                      border-radius: 13px;
+                      padding: 10px 12px 6px;
+                    "
+                  >
+                    <div
+                      style="display: flex; align-items: flex-start; gap: 8px"
+                    >
+                      <svg
+                        width="22"
+                        height="22"
+                        viewBox="0 0 32 32"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="0.5"
+                          y="0.5"
+                          width="31"
+                          height="31"
+                          rx="3.5"
+                          fill="#0d1014"
+                          stroke="#505c6e"
+                          stroke-width="1"
+                        />
+                        <path
+                          d="M8 13V8h5M24 19v5h-5"
+                          fill="none"
+                          stroke="#f5f7fa"
+                          stroke-width="2.4"
+                          stroke-linecap="square"
+                        />
+                        <rect
+                          x="10.5"
+                          y="14.5"
+                          width="11"
+                          height="3"
+                          rx="1"
+                          fill="#ebb45b"
+                        />
+                      </svg>
+                      <div class="dock-prompt-title" style="padding-right: 0">
+                        Call in Fictional Enterprise Conferencing Suite
+                      </div>
+                    </div>
+                    <div class="dock-prompt-actions" style="margin-top: 10px">
+                      <span class="dock-prompt-btn-primary" style="flex: 1"
+                        >▶ Start</span
+                      >
+                      <span class="dock-prompt-btn" style="flex: 1"
+                        >Not now</span
+                      >
+                    </div>
+                    <div
+                      style="
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        margin-top: 2px;
+                        min-height: 44px;
+                        padding: 0 4px;
+                        font-size: 12px;
+                        color: #9aa4b2;
+                      "
+                    >
+                      <span
+                        style="
+                          min-width: 0;
+                          overflow: hidden;
+                          text-overflow: ellipsis;
+                          white-space: nowrap;
+                        "
+                        >Not for Fictional Enterprise Conferencing Suite</span
+                      >
+                      <span style="flex-shrink: 0; white-space: nowrap"
+                        >Turn off offers</span
+                      >
                     </div>
                   </div>
                 </div>
@@ -6022,7 +6154,7 @@
                       "
                     >
                       <span>Not for Fictional Browser</span>
-                      <span>Off</span>
+                      <span>Turn off offers</span>
                     </div>
                   </div>
                 </div>
@@ -6098,7 +6230,7 @@
                         color: #9aa4b2;
                       "
                     >
-                      <span>Off</span>
+                      <span>Turn off offers</span>
                     </div>
                   </div>
                 </div>
@@ -6175,7 +6307,7 @@
                       "
                     >
                       <span>Not for Fictional Call</span>
-                      <span>Off</span>
+                      <span>Turn off offers</span>
                     </div>
                   </div>
                 </div>
@@ -6189,7 +6321,11 @@
               <code>callPrompt</code> is present. Four controls:
               <code>Start</code>, <code>Not now</code>,
               <code>Not for &lt;App&gt;</code> (when named), and
-              <code>Off</code>. Settings controls live in
+              <code>Turn off offers</code>. A long application name wraps the
+              title to two lines instead of cutting it off, and its
+              <code>Not for</code> action shortens with an ellipsis (full name
+              in its tooltip) so <code>Turn off offers</code> keeps its row.
+              Settings controls live in
               <code>src/components/CallPromptSetting.tsx</code> (Panel 15).
             </div>
             <div class="dock-prompt-spec">
@@ -6238,10 +6374,65 @@
               <div class="dock-prompt-preview">
                 <div class="dock-prompt-card">
                   <div class="dock-prompt-title">
-                    Weekly Design Sync starts in 2 min
+                    <span
+                      style="
+                        display: -webkit-box;
+                        -webkit-line-clamp: 2;
+                        line-clamp: 2;
+                        -webkit-box-orient: vertical;
+                        overflow: hidden;
+                      "
+                      >Weekly Design Sync</span
+                    >
+                    <span
+                      style="
+                        display: block;
+                        margin-top: 2px;
+                        font-size: 13px;
+                        font-weight: 500;
+                        letter-spacing: 0;
+                      "
+                      >Starts in 2 min</span
+                    >
                   </div>
                   <p class="dock-prompt-copy">
-                    Open the notebook with this meeting’s title, or dismiss.
+                    Prepares the notebook title locally; nothing is captured or
+                    sent.
+                  </p>
+                  <div class="dock-prompt-actions">
+                    <span class="dock-prompt-btn-primary">Prepare session</span>
+                    <span class="dock-prompt-btn">Dismiss</span>
+                  </div>
+                </div>
+              </div>
+              <div class="dock-prompt-preview">
+                <div class="dock-prompt-card">
+                  <div class="dock-prompt-title">
+                    <span
+                      style="
+                        display: -webkit-box;
+                        -webkit-line-clamp: 2;
+                        line-clamp: 2;
+                        -webkit-box-orient: vertical;
+                        overflow: hidden;
+                      "
+                      >Quarterly partner programme review with the regional
+                      distribution leads and the finance group</span
+                    >
+                    <span
+                      style="
+                        display: block;
+                        margin-top: 2px;
+                        font-size: 13px;
+                        font-weight: 500;
+                        letter-spacing: 0;
+                      "
+                      >Started 3 min ago</span
+                    >
+                  </div>
+                  <p class="dock-prompt-copy">
+                    Prepares the notebook title locally; nothing is captured or
+                    sent.
                   </p>
                   <div class="dock-prompt-actions">
                     <span class="dock-prompt-btn-primary">Prepare session</span>
@@ -6261,13 +6452,16 @@
               notes, or attendees. Settings live in
               <code>src/components/CalendarSettings.tsx</code> (Panel 15).
               Standard and large text share the companion's existing card rules.
-              The label changes to <code>starting now</code> at start and
-              <code>started 1 min ago</code> afterwards. Both actions disable
-              while submitting. No card is present while off or in a session. In
-              the notebook, Prepare session reveals an editable
-              <code>Meeting title</code> field and <code>Clear</code> control;
-              Start live session applies the title locally and removes the
-              field.
+              The title sits above when the meeting starts:
+              <code>Starts in 2 min</code>, <code>Starting now</code> at start
+              and <code>Started 1 min ago</code> afterwards, read together with
+              the title as one status. A long title is shortened to two lines
+              (three at larger text); the time keeps its own line and is never
+              cut off. Both actions disable while submitting. No card is present
+              while off or in a session. In the notebook, Prepare session
+              reveals an editable <code>Meeting title</code> field and
+              <code>Clear</code> control; Start live session applies the title
+              locally and removes the field.
             </div>
             <div class="dock-prompt-spec">
               <div class="dock-prompt-meta">
@@ -11042,9 +11236,9 @@ Date: 2026-11-23 · Length: 06:42
                   >Keep running in the menu bar when the notebook is closed</em
                 >
                 (on by default) and <em>Open at login</em> (off by default),
-                with what on and off mean; Open at login states On, Off, Needs approval (with an
-                <em>Open Login Items</em> button) and Unavailable. Built from
-                the shared <code>setting</code>,
+                with what on and off mean; Open at login states On, Off, Needs
+                approval (with an <em>Open Login Items</em> button) and
+                Unavailable. Built from the shared <code>setting</code>,
                 <code>processing-option</code> and
                 <code>secondary-button</code> styles; not drawn here yet.
               </p>

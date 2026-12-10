@@ -11,15 +11,10 @@ export interface CalendarPromptOffer {
 
 export type CalendarPromptAnswer = 'start' | 'dismiss';
 
-function headingText(offer: CalendarPromptOffer): string {
-  if (offer.minutesUntilStart > 0) {
-    return `${offer.title} starts in ${offer.minutesUntilStart} min`;
-  }
-  if (offer.minutesUntilStart === 0) {
-    return `${offer.title} starting now`;
-  }
-  const ago = Math.abs(offer.minutesUntilStart);
-  return `${offer.title} started ${ago} min ago`;
+function whenText(minutesUntilStart: number): string {
+  if (minutesUntilStart > 0) return `starts in ${minutesUntilStart} min`;
+  if (minutesUntilStart === 0) return 'starting now';
+  return `started ${Math.abs(minutesUntilStart)} min ago`;
 }
 
 /** Calm floating dock card for an upcoming or just-started calendar meeting.
@@ -47,7 +42,12 @@ export function CalendarPrompt({
           className="call-prompt-title calendar-prompt-title"
           role="status"
         >
-          {headingText(offer)}
+          {/* The title may be clamped; when it starts sits on its own line
+              so it is never cut off. Read together as one sentence. */}
+          <span className="calendar-prompt-name">{offer.title}</span>{' '}
+          <span className="calendar-prompt-when">
+            {whenText(offer.minutesUntilStart)}
+          </span>
         </p>
       </div>
       <p className="call-prompt-detail">
