@@ -283,8 +283,17 @@ fn cap(file: &mut File) {
 }
 
 /// A damaged, oversized or newer file reads as empty and is left alone
-/// until the next save replaces it.
+/// until the next save replaces it. Within a readable file, each entry is
+/// read on its own: one this build cannot read (say, a session type from a
+/// newer build after going back a version) is skipped, and every other
+/// meeting's preparation is kept.
 fn read(path: &Path) -> File {
+    #[derive(Deserialize)]
+    struct Wire {
+        version: u32,
+        #[serde(default)]
+        entries: BTreeMap<String, serde_json::Value>,
+    }
     let Ok(meta) = fs::metadata(path) else {
         return File::default();
     };
@@ -294,8 +303,15 @@ fn read(path: &Path) -> File {
     let Ok(bytes) = fs::read(path) else {
         return File::default();
     };
-    match serde_json::from_slice::<File>(&bytes) {
-        Ok(file) if file.version == VERSION => file,
+    match serde_json::from_slice::<Wire>(&bytes) {
+        Ok(wire) if wire.version == VERSION => File {
+            version: VERSION,
+            entries: wire
+                .entries
+                .into_iter()
+                .filter_map(|(key, value)| Some((key, serde_json::from_value(value).ok()?)))
+                .collect(),
+        },
         _ => File::default(),
     }
 }

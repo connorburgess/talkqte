@@ -317,6 +317,46 @@ fn older_entries_without_session_mode_deserialize_as_meeting_default() {
 }
 
 #[test]
+fn one_unreadable_entry_does_not_lose_the_other_meetings_preparation() {
+    let folder = Folder::new();
+    fs::create_dir_all(&folder.0).unwrap();
+    let end = NOW + 3_600;
+    // "panel" is a session type this build does not know, as a newer build
+    // might write before the person goes back a version.
+    fs::write(
+        folder.file(),
+        format!(
+            r#"{{"version":1,"entries":{{
+"orchard":{{"notes":"Fictional pruning plan.","focus":["Pears first"],"endEpochS":{end}}},
+"panel":{{"notes":"Fictional panel prep.","sessionMode":"panel","endEpochS":{end}}},
+"boathouse":{{"notes":"Fictional slipway list.","sessionMode":"interview","endEpochS":{end}}}
+}}}}"#
+        ),
+    )
+    .unwrap();
+
+    let store = Store::open(Some(folder.file()));
+    let orchard = store.get("orchard", NOW).unwrap().unwrap();
+    assert_eq!(orchard.notes, "Fictional pruning plan.");
+    assert_eq!(orchard.focus, vec!["Pears first"]);
+    let boathouse = store.get("boathouse", NOW).unwrap().unwrap();
+    assert_eq!(
+        boathouse.session_mode,
+        Some(crate::cue_evaluator::SessionMode::Interview)
+    );
+    assert_eq!(store.get("panel", NOW).unwrap(), None);
+
+    // A later save keeps both readable meetings.
+    store
+        .put("gate", entry("Fictional sign wording.", &[]), NOW)
+        .unwrap();
+    let reopened = Store::open(Some(folder.file()));
+    for key in ["orchard", "boathouse", "gate"] {
+        assert!(reopened.get(key, NOW).unwrap().is_some(), "{key}");
+    }
+}
+
+#[test]
 fn session_kept_clears_prepared_session_mode_so_it_does_not_linger() {
     use crate::cue_evaluator::SessionMode;
 
