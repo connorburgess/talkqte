@@ -90,7 +90,10 @@ pub struct Settings {
     pub overlay_enabled: bool,
     pub panels: Panels,
     pub user_name: Option<String>,
-    /// The "a call seems to be starting" offer: off until turned on.
+    /// The "a call seems to be starting" offer: on unless turned off. Saved
+    /// as `callPrompt.offerOn`; the earlier `callPrompt.enabled` key is
+    /// ignored, because it was written on every save while the default was
+    /// off, so a saved `false` could not be told from a choice.
     pub call_prompt_enabled: bool,
     /// Start a live session automatically when a known call app or browser
     /// activates the microphone. Off by default; never enabled in lab runs.
@@ -278,7 +281,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         .and_then(valid_name);
     let call_prompt = object.get("callPrompt").and_then(Value::as_object);
     let call_prompt_enabled = call_prompt
-        .and_then(|prompt| prompt.get("enabled"))
+        .and_then(|prompt| prompt.get("offerOn"))
         .and_then(Value::as_bool)
         .unwrap_or(defaults.call_prompt_enabled);
     let call_prompt_auto_start = call_prompt
@@ -377,7 +380,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "panels": settings.panels,
         "userName": settings.user_name,
         "callPrompt": {
-            "enabled": settings.call_prompt_enabled,
+            "offerOn": settings.call_prompt_enabled,
             "autoStart": settings.call_prompt_auto_start,
             "notFor": settings.call_prompt_not_for,
         },
@@ -869,7 +872,7 @@ mod tests {
     #[test]
     fn a_version_1_file_reads_as_written() {
         let file = br#"{
-  "callPrompt": { "enabled": true, "notFor": ["com.microsoft.teams2"] },
+  "callPrompt": { "offerOn": true, "notFor": ["com.microsoft.teams2"] },
   "companionPosition": "topCenter",
   "floatingWindow": true,
   "notesModel": "claude-sonnet-5-5",
@@ -903,9 +906,9 @@ mod tests {
     /// Whole files as earlier releases rendered them (keys from `render` at
     /// each commit; values fictional). Every choice an earlier release could
     /// save is kept, keys it did not know take today's defaults, and the
-    /// three keys retired when a default changed (`cueRunningList`,
-    /// `mentionCues`, `keepRunningInMenuBar`) are ignored as documented on
-    /// `Settings`. Change a fixture only with a migration.
+    /// four keys retired when a default changed (`cueRunningList`,
+    /// `mentionCues`, `keepRunningInMenuBar`, `callPrompt.enabled`) are
+    /// ignored as documented on `Settings`. Change a fixture only with a migration.
     #[test]
     fn files_written_by_each_earlier_release_keep_their_choices() {
         // 24 November (945a6fcc): the first settings file.
@@ -942,12 +945,11 @@ mod tests {
             }
         );
 
-        // Known limit: the call offer's default turned on later on 25 November
-        // (2a41bf4f) without a new key, so a `false` this release wrote by
-        // default still reads as a choice to keep it off. Settings shows it
-        // off and the person can turn it on.
+        // The call offer's default turned on later on 25 November (2a41bf4f)
+        // without a new key, so this release wrote `enabled: false` by
+        // default. That key is retired: the offer reads as on.
         assert!(
-            !parse(br#"{"version": 1, "callPrompt": {"enabled": false, "notFor": []}}"#)
+            parse(br#"{"version": 1, "callPrompt": {"enabled": false, "notFor": []}}"#)
                 .call_prompt_enabled
         );
 
@@ -980,7 +982,8 @@ mod tests {
                 cue_provider: CueProvider::Gemini,
                 cue_model_override: Some("gemini-3-flash".into()),
                 sensitivity: Sensitivity::Quiet,
-                call_prompt_enabled: false,
+                // Retired key: saved on every write while the default was off.
+                call_prompt_enabled: true,
                 call_prompt_auto_start: true,
                 after_session_keep: AfterSessionKeep::Ask,
                 check_for_updates_at_launch: false,
@@ -1112,6 +1115,7 @@ mod tests {
                 "\"cueRunningList\"",
                 "\"mentionCues\"",
                 "\"keepRunningInMenuBar\"",
+                "\"enabled\"",
             ] {
                 assert!(!text.contains(retired), "{retired}");
             }
@@ -1136,7 +1140,7 @@ mod tests {
                 "panels": { "sidebarWidth": 9000, "notesRatio": 0.4 },
                 "userName": "Robert'); DROP",
                 "callPrompt": {
-                    "enabled": true,
+                    "offerOn": "yes",
                     "notFor": ["us.zoom.xos", "com.example.unknown", 4, "us.zoom.xos"]
                 },
                 "transcript": "an unknown field is ignored",
@@ -1244,9 +1248,9 @@ mod tests {
         assert!(Settings::default().call_prompt_enabled);
         assert!(!Settings::default().call_prompt_auto_start);
         assert!(parse(br#"{"version":1}"#).call_prompt_enabled);
-        assert!(parse(br#"{"version":1,"callPrompt":{"enabled":"no"}}"#).call_prompt_enabled);
-        assert!(!parse(br#"{"version":1,"callPrompt":{"enabled":true}}"#).call_prompt_auto_start);
-        let parsed = parse(br#"{"version":1,"callPrompt":{"enabled":false,"autoStart":true}}"#);
+        assert!(parse(br#"{"version":1,"callPrompt":{"offerOn":"no"}}"#).call_prompt_enabled);
+        assert!(!parse(br#"{"version":1,"callPrompt":{"offerOn":true}}"#).call_prompt_auto_start);
+        let parsed = parse(br#"{"version":1,"callPrompt":{"offerOn":false,"autoStart":true}}"#);
         assert!(!parsed.call_prompt_enabled);
         assert!(parsed.call_prompt_auto_start);
         let non_bool = parse(br#"{"version":1,"callPrompt":{"autoStart":"yes"}}"#);
@@ -1346,6 +1350,24 @@ mod tests {
         // on: neither value is read as a choice to turn it on.
         assert!(!parse(br#"{"version": 1, "mentionCues": true}"#).mention_cues);
         assert!(!parse(br#"{"version": 1, "mentionCues": false}"#).mention_cues);
+    }
+
+    #[test]
+    fn a_call_offer_turned_off_stays_off_and_an_old_saved_off_reads_as_on() {
+        let off = Settings {
+            call_prompt_enabled: false,
+            ..Settings::default()
+        };
+        assert!(!parse(&render(&off)).call_prompt_enabled);
+        // A file from before the new key: `enabled: false` was written on
+        // every save while the default was off, so it is not read as a choice.
+        // Skipped applications and starting automatically are still kept.
+        let old = parse(
+            br#"{"version": 1, "callPrompt": {"enabled": false, "autoStart": false, "notFor": ["us.zoom.xos"]}}"#,
+        );
+        assert!(old.call_prompt_enabled);
+        assert!(!old.call_prompt_auto_start);
+        assert_eq!(old.call_prompt_not_for, vec!["us.zoom.xos".to_string()]);
     }
 
     #[test]
