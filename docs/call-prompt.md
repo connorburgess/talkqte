@@ -32,8 +32,10 @@ Both, and both settings themselves, are kept in the [settings file](../PRIVACY.m
 and apply at the next launch. **Not for _App_** is kept as the application's
 bundle identifier only, and only for the known meeting applications and
 browsers below, which Settings names from a fixed list after a restart. The companion
-offer is **on by default** on macOS (off in lab runs), while **Start
-automatically** is **off by default**.
+offer is **on by default** on macOS (off in lab runs; saved as
+`callPrompt.offerOn` since 10 December 2026, and the earlier
+`callPrompt.enabled` key is ignored because builds wrote it as off by default
+before 25 November), while **Start automatically** is **off by default**.
 
 ## Signals assessed
 
