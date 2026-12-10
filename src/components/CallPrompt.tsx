@@ -57,7 +57,7 @@ export function CallPrompt({
   const app = offer.application;
   return (
     <section
-      className={`call-prompt${large ? ' is-large' : ''}`}
+      className={`call-prompt call-start-prompt${large ? ' is-large' : ''}`}
       aria-labelledby="call-prompt-title"
     >
       <div className="call-prompt-head">
@@ -86,8 +86,9 @@ export function CallPrompt({
       <div className="call-prompt-subtle-actions">
         {app && (
           <button
-            className="call-prompt-quiet"
+            className="call-prompt-quiet call-prompt-not-for-app"
             disabled={busy}
+            title={`Don’t offer for ${app} again`}
             onClick={() => onAnswer('notForThisApp')}
           >
             Not for {app}

@@ -2806,6 +2806,35 @@ svg {
 .call-prompt-off {
   margin-left: auto;
 }
+/* A long application name wraps to a second line instead of being cut
+   off, and its "Not for" action shortens so Turn off offers keeps its row. */
+.call-start-prompt .call-prompt-head {
+  align-items: flex-start;
+}
+.call-start-prompt .call-prompt-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.call-start-prompt .call-prompt-mark {
+  margin-top: -1px;
+}
+.call-start-prompt .call-prompt-subtle-actions {
+  flex-wrap: nowrap;
+}
+.call-prompt-not-for-app {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.call-start-prompt .call-prompt-off {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .call-prompt.is-large .call-prompt-quiet {
   font-size: var(--text-sm);
 }
