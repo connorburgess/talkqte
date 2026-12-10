@@ -613,6 +613,12 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
 }
+/* "Asked you" keeps the tint and full amber border it has in the notebook,
+   the companion and the transcript's inline cue. */
+.history-cue-item.is-asked {
+  background: var(--cue-asked-surface);
+  border: 1.5px solid var(--accent-ink);
+}
 .history-cue-head {
   display: flex;
   align-items: center;
