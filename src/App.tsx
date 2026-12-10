@@ -3801,6 +3801,11 @@ function Notebook() {
             onKeysChanged={refreshLiveStatus}
             transcription={liveStatus?.transcription}
             cueProvider={liveStatus?.cueProvider}
+            liveUnavailableReason={
+              liveStatus && !liveStatus.available
+                ? (liveStatus.reason ?? 'Live transcription is unavailable.')
+                : null
+            }
           />
         )}
 
