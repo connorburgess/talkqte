@@ -2426,6 +2426,14 @@ svg {
   padding-top: 12px;
   flex-shrink: 0;
 }
+/* On a narrow window three export actions would wrap into a ragged pair
+   and an orphan; stack them full width in reading order instead. */
+@media (max-width: 520px) {
+  .export-dialog .dialog-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
 .loading {
   display: flex;
   flex-direction: column;

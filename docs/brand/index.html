@@ -7607,7 +7607,7 @@
                           <strong>☑ Cues shown</strong>
                           <span
                             class="mono-label"
-                            style="color: var(--g-accent-ink)"
+                            style="color: var(--g-amber-ink)"
                             >▸ Choose cues (2 of 2)</span
                           >
                         </div>
@@ -7622,7 +7622,7 @@
                           <strong>☑ Transcript</strong>
                           <span
                             class="mono-label"
-                            style="color: var(--g-accent-ink)"
+                            style="color: var(--g-amber-ink)"
                             >▸ Choose lines (3 of 3)</span
                           >
                         </div>
@@ -7648,6 +7648,25 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                   <span class="nb-btn">Copy Markdown</span>
                   <span class="nb-btn-primary">↓ Choose destination</span>
                 </div>
+              </div>
+              <p class="panel-muted" style="margin-top: 10px">
+                Narrow window (520 px or less): the three actions stack full
+                width in reading order instead of wrapping into a pair and an
+                orphan.
+              </p>
+              <div
+                style="
+                  max-width: 320px;
+                  margin-top: 6px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                  text-align: center;
+                "
+              >
+                <span class="nb-btn">Cancel</span>
+                <span class="nb-btn">Copy Markdown</span>
+                <span class="nb-btn-primary">↓ Choose destination</span>
               </div>
               <div
                 class="panel-error-box"
@@ -11176,6 +11195,45 @@ Date: 2026-11-23 · Length: 06:42
             empty-state recovery, live partial-to-final updates, long-gap
             breaks, unknown-speaker isolation, and echo callouts.
           </p>
+          <h3>Saved meeting · Cues shown list</h3>
+          <p>
+            The list above Ask keeps each cue's kind and time. An Asked you cue
+            keeps the same warm tint, full 1.5px amber border and
+            <code>@</code> mark it has in the notebook, the companion and the
+            transcript's inline cue; every other kind keeps the calm default.
+          </p>
+          <div style="display: grid; gap: 8px; max-width: 560px">
+            <div
+              style="
+                padding: 12px;
+                background: #f8f7f4;
+                border: 1px solid var(--g-line);
+                border-radius: 8px;
+              "
+            >
+              <span class="mono-label" style="color: var(--g-amber-ink)"
+                >You could ask · 0:14</span
+              >
+              <p style="font-weight: 600; margin-top: 4px">
+                Who signs off on the Friday sensor swap?
+              </p>
+            </div>
+            <div
+              style="
+                padding: 12px;
+                background: var(--g-asked-bg);
+                border: 1.5px solid var(--g-amber-ink);
+                border-radius: 8px;
+              "
+            >
+              <span class="mono-label" style="color: var(--g-amber-ink)"
+                >@ Asked you · 0:40</span
+              >
+              <p style="font-weight: 600; margin-top: 4px">
+                Do you have the brass gauge?
+              </p>
+            </div>
+          </div>
           <h3>Saved transcript with one cited echo</h3>
           <p>
             Following a citation reveals its line. View transcript keeps the

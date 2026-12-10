@@ -542,7 +542,7 @@ fn a_kept_meeting_exports_notes_cues_and_transcript_without_unkept_fields() {
     let kept = store.keep("Orchard review", both).unwrap();
     let markdown = store.open_meeting(&kept.id).unwrap().markdown();
     assert!(markdown.starts_with("# Orchard review\n\n"));
-    assert!(markdown.contains("Length 30:00 · Microphone and application"));
+    assert!(markdown.contains("Length 30:00 · Microphone and system audio"));
     assert!(!markdown.contains("Fictional Call"));
     assert!(markdown.contains("Bring the fictional ladder."));
     assert!(markdown.contains("## Decisions\n\n- Review takes two days."));

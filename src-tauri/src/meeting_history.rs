@@ -562,7 +562,7 @@ impl Meeting {
             (Sources::Application, Some(app)) => format!("Application ({})", flat(app)),
             (Sources::Application, None) => "Application".to_string(),
             (Sources::Both, Some(app)) => format!("Microphone and {}", flat(app)),
-            (Sources::Both, None) => "Microphone and application".to_string(),
+            (Sources::Both, None) => "Microphone and system audio".to_string(),
         };
         if let Some(started) = started {
             out.push_str(&format!(

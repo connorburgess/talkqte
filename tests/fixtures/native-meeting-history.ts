@@ -1247,7 +1247,7 @@ export function command(
               : 'Application'
             : meeting.application
               ? `Microphone and ${flat(meeting.application)}`
-              : 'Microphone and application';
+              : 'Microphone and system audio';
       const lines = [
         `# ${flat(meeting.title)}`,
         '',

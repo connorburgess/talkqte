@@ -1193,18 +1193,27 @@ export function MeetingHistory({
             <p className="history-help">No cues shown.</p>
           ) : (
             <ul className="history-cues">
-              {selected.cues.map((cue, index) => (
-                <li key={`${cue.atMs}-${index}`} className="history-cue-item">
-                  <div className="history-cue-head">
-                    <span>{cue.kind}</span>
-                    <time>{clockTime(cue.atMs)}</time>
-                  </div>
-                  <p className="history-cue-question">{cue.question}</p>
-                  {cue.evidence.trim() && (
-                    <p className="history-help">From: “{cue.evidence}”</p>
-                  )}
-                </li>
-              ))}
+              {selected.cues.map((cue, index) => {
+                const asked = cue.kind.trim().toLowerCase() === 'asked you';
+                return (
+                  <li
+                    key={`${cue.atMs}-${index}`}
+                    className={`history-cue-item${asked ? ' is-asked' : ''}`}
+                  >
+                    <div className="history-cue-head">
+                      <span>
+                        {asked && <span aria-hidden="true">@ </span>}
+                        {cue.kind}
+                      </span>
+                      <time>{clockTime(cue.atMs)}</time>
+                    </div>
+                    <p className="history-cue-question">{cue.question}</p>
+                    {cue.evidence.trim() && (
+                      <p className="history-help">From: “{cue.evidence}”</p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
