@@ -9568,8 +9568,10 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      Nothing is sent until you press Test. Skip a key to add it
-                      later in Settings.
+                      A live session needs one transcription key and one cue
+                      key, the two marked Selected; other services can be chosen
+                      later in Settings. Nothing is sent until you press Test
+                      key.
                     </p>
 
                     <div class="sk-row" style="margin-top: 12px">
@@ -9705,7 +9707,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <li>“Step 2 of 4. Stored in macOS Keychain.”</li>
                   <li>“Heading level 2: Connect your service keys.”</li>
                   <li>
-                    Network notice: “Nothing is sent until you press Test…”
+                    Lead: which keys a session needs, then “Nothing is sent
+                    until you press Test key.”
                   </li>
                   <li>
                     Each provider heading, status chip, dashboard instruction,
@@ -10036,6 +10039,73 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   </li>
                 </ol>
               </div>
+            </aside>
+          </div>
+
+          <!-- STEP 4 OF 4 · NOT READY -->
+          <div class="spec-title mono-label">
+            <strong
+              >Step 4 of 4 · Not ready (a key is missing or refused)</strong
+            >
+            <span
+              >Chip says Not ready · the app's own reason · Add keys in Step 2 ·
+              Start stays disabled</span
+            >
+          </div>
+          <div class="ob-step-wrap">
+            <div class="ob-frame">
+              <div class="ob-canvas">
+                <div class="ob-head">
+                  <span class="mono-label" style="color: var(--g-amber-ink)"
+                    >Step 4 of 4</span
+                  >
+                  <span class="sk-chip">Not ready</span>
+                </div>
+                <div class="ob-body">
+                  <div class="ob-h2">How a live session starts and stops</div>
+                  <div class="ob-perm-card">
+                    <strong class="panel-h3">Not ready to start</strong>
+                    <p
+                      class="panel-muted"
+                      style="margin-top: 8px; font-size: 13px"
+                    >
+                      Add your Anthropic API key to start a live session.
+                    </p>
+                    <span class="sk-btn" style="margin-top: 12px"
+                      >Add keys in Step 2</span
+                    >
+                  </div>
+                  <p
+                    class="panel-muted"
+                    style="margin-top: 8px; max-width: 60ch"
+                  >
+                    Start sends audio to your transcription service and recent
+                    lines to your cue service, until you stop.
+                  </p>
+                </div>
+                <div class="ob-foot">
+                  <span class="sk-btn">Skip setup</span>
+                  <div class="ob-foot-group">
+                    <span class="sk-btn">Back</span>
+                    <span class="sk-btn">Go to the notebook</span>
+                    <span
+                      class="sk-btn-primary"
+                      aria-disabled="true"
+                      style="opacity: 0.5"
+                      >Start live session</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+            <aside class="ob-a11y">
+              <strong class="panel-h3">Step 4 · Not ready</strong>
+              <p class="panel-muted" style="margin-top: 4px; font-size: 12px">
+                The reason is the app's live-status reason without “in
+                Settings”, read as a status. <code>Add keys in Step 2</code>
+                returns to Step 2 with focus on its heading. The chip never says
+                Ready to start while Start is disabled.
+              </p>
             </aside>
           </div>
 
