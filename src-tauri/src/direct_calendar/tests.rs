@@ -1611,3 +1611,46 @@ fn attendees_stay_in_memory_and_never_persist_to_accounts_disk_or_status() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 29 November (aa84e0b9): `accounts.json` before `rateUntil` was added.
+/// A connected account and its calendar choices load in this build.
+#[test]
+fn accounts_saved_before_rate_limits_were_kept_still_load() {
+    use super::host::Files;
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "talkqte-direct-cal-upgrade-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, AtomicOrdering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("accounts.json"),
+        br#"{"accounts":[{"id":"fictional-account-1","provider":"google","label":"rowan@orchard.example","calendars":[{"id":"fictional-calendar","name":"Orchard","selected":true},{"id":"fictional-holidays","name":"Holidays","selected":false}],"disabled":false}]}"#,
+    )
+    .unwrap();
+
+    let h = Host::new(
+        Box::new(Arc::new(Memory::default())),
+        Box::new(Files(dir.clone())),
+        Box::new(Script::with(vec![])),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    let status = h.status().unwrap();
+    assert_eq!(status.accounts.len(), 1);
+    let account = &status.accounts[0];
+    assert_eq!(account.label, "rowan@orchard.example");
+    assert_eq!(account.provider, Provider::Google);
+    assert_eq!(
+        account
+            .calendars
+            .iter()
+            .map(|c| (c.name.as_str(), c.selected))
+            .collect::<Vec<_>>(),
+        vec![("Orchard", true), ("Holidays", false)]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

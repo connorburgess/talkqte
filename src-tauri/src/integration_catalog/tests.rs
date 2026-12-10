@@ -519,3 +519,22 @@ fn empty_or_restricted_component_values_cannot_erase_a_retained_transcript() {
             .contains(&"retainedComponentsNotConfirmed".into()));
     }
 }
+
+/// 29 November (689e81bd): `catalog.json` before retry deadlines were kept
+/// (`retryNotBeforeMs`) and with entries that never had a local summary.
+#[test]
+fn a_catalog_saved_before_retry_deadlines_opens_with_every_entry() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(&fixture.0).unwrap();
+    fs::write(
+        fixture.0.join("catalog.json"),
+        br#"{"version":1,"scope":{"provider":"granola","accountId":"fictional-account","workspaceId":"fictional-garden","accessScope":"personalNotes"},"entries":[{"source":{"sourceId":"fictional-note-1","title":"Garden planning","meetingDate":"2026-10-31T23:30:00-07:00","dateBasis":"meeting_at","providerCreatedAtMs":10,"providerUpdatedAtMs":20,"components":[{"kind":"summary","text":"Plant the pears in March."}],"coverage":["transcriptNotFetched"]},"importedAtMs":100,"fetchedAtMs":100,"revision":1,"available":true}],"coverage":["workspaceScopeOnly"],"lastScanAtMs":100}"#,
+    )
+    .unwrap();
+    let catalog = Catalog::open(&fixture.0, scope()).unwrap();
+    assert_eq!(catalog.entries().len(), 1);
+    let entry = &catalog.entries()[0];
+    assert_eq!(entry.source.components[0].text, "Plant the pears in March.");
+    assert_eq!(entry.local_summary, None);
+    assert_eq!(entry.local_summary_revision, 0);
+}

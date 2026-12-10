@@ -2730,3 +2730,7 @@ impl Store {
 #[cfg(test)]
 #[path = "meeting_history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "meeting_history_upgrade_tests.rs"]
+mod upgrade_tests;

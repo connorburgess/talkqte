@@ -900,6 +900,224 @@ mod tests {
         assert_eq!(parse(&render(&settings)), settings);
     }
 
+    /// Whole files as earlier releases rendered them (keys from `render` at
+    /// each commit; values fictional). Every choice an earlier release could
+    /// save is kept, keys it did not know take today's defaults, and the
+    /// three keys retired when a default changed (`cueRunningList`,
+    /// `mentionCues`, `keepRunningInMenuBar`) are ignored as documented on
+    /// `Settings`. Change a fixture only with a migration.
+    #[test]
+    fn files_written_by_each_earlier_release_keep_their_choices() {
+        // 24 November (945a6fcc): the first settings file.
+        let nov_24 = parse(
+            br#"{
+  "version": 1,
+  "transcriptionLanguage": "multi",
+  "notesModel": "claude-haiku-5-5",
+  "questionSize": "large",
+  "companionPosition": "topLeft",
+  "sensitivity": "focused",
+  "floatingWindow": false,
+  "panels": { "sidebarWidth": 280.0, "notesRatio": 0.55 },
+  "userName": "Rowan",
+  "callPrompt": { "enabled": true, "notFor": ["us.zoom.xos"] }
+}"#,
+        );
+        assert_eq!(
+            nov_24,
+            Settings {
+                transcription_language: Language::Multilingual,
+                notes_model: "claude-haiku-5-5",
+                question_size: QuestionSize::Large,
+                companion_position: CompanionPosition::TopLeft,
+                sensitivity: Sensitivity::Focused,
+                overlay_enabled: false,
+                panels: Panels {
+                    sidebar_width: Some(280.0),
+                    notes_ratio: Some(0.55),
+                },
+                user_name: Some("Rowan".into()),
+                call_prompt_not_for: vec!["us.zoom.xos".into()],
+                ..Settings::default()
+            }
+        );
+
+        // Known limit: the call offer's default turned on later on 25 November
+        // (2a41bf4f) without a new key, so a `false` this release wrote by
+        // default still reads as a choice to keep it off. Settings shows it
+        // off and the person can turn it on.
+        assert!(
+            !parse(br#"{"version": 1, "callPrompt": {"enabled": false, "notFor": []}}"#)
+                .call_prompt_enabled
+        );
+
+        // 25 November (0c50d458): providers, keep-after-session, updates.
+        let nov_25 = parse(
+            br#"{
+  "version": 1,
+  "transcriptionProvider": "elevenlabs",
+  "transcriptionLanguage": "en",
+  "cueProvider": "gemini",
+  "cueModelOverride": "gemini-3-flash",
+  "notesModel": "claude-opus-5-5",
+  "notesModelOverride": null,
+  "questionSize": "standard",
+  "companionPosition": "bottomRight",
+  "sensitivity": "quiet",
+  "floatingWindow": true,
+  "panels": { "sidebarWidth": null, "notesRatio": null },
+  "userName": null,
+  "callPrompt": { "enabled": false, "autoStart": true, "notFor": [] },
+  "keepRunningInMenuBar": false,
+  "afterSessionKeep": "ask",
+  "checkForUpdatesAtLaunch": false
+}"#,
+        );
+        assert_eq!(
+            nov_25,
+            Settings {
+                transcription_provider: TranscriptionProvider::ElevenLabs,
+                cue_provider: CueProvider::Gemini,
+                cue_model_override: Some("gemini-3-flash".into()),
+                sensitivity: Sensitivity::Quiet,
+                call_prompt_enabled: false,
+                call_prompt_auto_start: true,
+                after_session_keep: AfterSessionKeep::Ask,
+                check_for_updates_at_launch: false,
+                // Retired key: saved on every write while the default was off.
+                keep_running_in_menu_bar: true,
+                ..Settings::default()
+            }
+        );
+
+        // 1 December (089399fd~1): calendar, companion drag, prior context,
+        // and the retired `cueRunningList` and `mentionCues` keys.
+        let dec_1 = parse(
+            br#"{
+  "version": 1,
+  "transcriptionProvider": "deepgram",
+  "transcriptionLanguage": "en",
+  "cueProvider": "anthropic",
+  "cueModelOverride": null,
+  "notesModel": "claude-sonnet-5-5",
+  "notesModelOverride": null,
+  "cueRunningList": false,
+  "questionSize": "standard",
+  "companionPosition": "topCenter",
+  "companionDragged": [640, 48],
+  "sensitivity": "balanced",
+  "mentionCues": true,
+  "floatingWindow": true,
+  "panels": { "sidebarWidth": 240.0, "notesRatio": null },
+  "userName": "Ines",
+  "callPrompt": { "enabled": true, "autoStart": false, "notFor": ["com.google.Chrome"] },
+  "calendarPrompts": true,
+  "calendarAgenda": true,
+  "calendarSelectedIds": ["fictional-calendar-a"],
+  "keepRunningInMenuBar": true,
+  "afterSessionKeep": "off",
+  "checkForUpdatesAtLaunch": true,
+  "autoPriorContext": false,
+  "meetSpeakerNames": true
+}"#,
+        );
+        assert_eq!(
+            dec_1,
+            Settings {
+                notes_model: "claude-sonnet-5-5",
+                companion_position: CompanionPosition::TopCenter,
+                companion_dragged: Some((640, 48)),
+                panels: Panels {
+                    sidebar_width: Some(240.0),
+                    notes_ratio: None,
+                },
+                user_name: Some("Ines".into()),
+                call_prompt_not_for: vec!["com.google.Chrome".into()],
+                calendar_prompts: true,
+                calendar_agenda: true,
+                calendar_selected_ids: Some(vec!["fictional-calendar-a".into()]),
+                after_session_keep: AfterSessionKeep::Off,
+                auto_prior_context: false,
+                meet_speaker_names: true,
+                // Retired keys take today's defaults.
+                cue_running_list: true,
+                mention_cues: false,
+                ..Settings::default()
+            }
+        );
+
+        // 9 December (1cd58f5c~1): everything but the menu bar rename.
+        let dec_9 = parse(
+            br#"{
+  "version": 1,
+  "transcriptionProvider": "deepgram",
+  "transcriptionLanguage": "en",
+  "cueProvider": "openai",
+  "cueModelOverride": null,
+  "notesModel": "claude-opus-5-5",
+  "notesModelOverride": null,
+  "cueRunningListOn": false,
+  "liveListOn": false,
+  "cueUtterancesOn": true,
+  "cueOwnerDateRuleOn": false,
+  "questionSize": "standard",
+  "companionPosition": "topRight",
+  "companionDragged": null,
+  "sensitivity": "balanced",
+  "mentionCuesOn": true,
+  "recordAudio": true,
+  "floatingWindow": true,
+  "panels": { "sidebarWidth": null, "notesRatio": 0.5 },
+  "userName": null,
+  "callPrompt": { "enabled": true, "autoStart": false, "notFor": [] },
+  "calendarPrompts": false,
+  "calendarAgenda": false,
+  "calendarSelectedIds": [],
+  "keepRunningInMenuBar": false,
+  "afterSessionKeep": "auto",
+  "checkForUpdatesAtLaunch": true,
+  "autoPriorContext": true,
+  "meetSpeakerNames": false,
+  "speakerSidesFromAttendees": false
+}"#,
+        );
+        assert_eq!(
+            dec_9,
+            Settings {
+                cue_provider: CueProvider::OpenAi,
+                cue_running_list: false,
+                live_list: false,
+                cue_utterances: true,
+                companion_position: CompanionPosition::TopRight,
+                mention_cues: true,
+                record_audio: true,
+                panels: Panels {
+                    sidebar_width: None,
+                    notes_ratio: Some(0.5),
+                },
+                calendar_selected_ids: Some(vec![]),
+                speaker_sides_from_attendees: false,
+                keep_running_in_menu_bar: true,
+                ..Settings::default()
+            }
+        );
+
+        // Each reads back unchanged once this release has saved it, in the
+        // current keys only.
+        for settings in [nov_24, nov_25, dec_1, dec_9] {
+            let bytes = render(&settings);
+            assert_eq!(parse(&bytes), settings);
+            let text = String::from_utf8(bytes).unwrap();
+            for retired in [
+                "\"cueRunningList\"",
+                "\"mentionCues\"",
+                "\"keepRunningInMenuBar\"",
+            ] {
+                assert!(!text.contains(retired), "{retired}");
+            }
+        }
+    }
+
     #[test]
     fn each_invalid_field_takes_its_default_and_the_rest_are_kept() {
         let parsed = parse(
