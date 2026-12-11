@@ -40,6 +40,18 @@
   color: var(--ink);
   white-space: pre-wrap;
 }
+.context-list li .context-item-excerpt.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.context-list li .context-excerpt-toggle {
+  min-height: var(--control-h-sm);
+  margin-top: 2px;
+  font-size: var(--text-sm);
+}
 .context-list li .context-freshness {
   display: block;
   margin-top: 8px;
@@ -165,14 +177,36 @@
 }
 
 .context-file-results {
+  flex: 0 1 auto;
+  min-height: 3em;
+  margin-block: 0 4px;
   padding-left: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
+}
+.context-file-results li.is-refused {
+  color: var(--danger);
+}
+.context-file-results li.is-refused strong {
+  color: var(--ink);
 }
 .context-file-results li {
   margin-block: 8px;
 }
 .context-file-results p {
   margin-block: 4px;
+  color: var(--muted);
+}
+/* The note list keeps room for a few choices, and Import stays in view,
+   however many files were refused or however short the window. */
+.context-dialog .context-choices {
+  flex: 1 1 auto;
+  min-height: min(8rem, 18vh);
+}
+.context-dialog .context-choose-all,
+.context-dialog .dialog-actions {
+  flex-shrink: 0;
 }
 
 .context-excerpt-chip {
@@ -192,6 +226,13 @@
   }
   .context-choices .context-date {
     padding-left: 8px;
+  }
+  /* Two actions fit side by side, which leaves the note list more room. */
+  .export-dialog.context-dialog .dialog-actions {
+    flex-direction: row;
+  }
+  .export-dialog.context-dialog .dialog-actions > button {
+    flex: 1 1 0;
   }
   .export-dialog.context-dialog > p {
     margin: 6px 0 8px;
