@@ -73,10 +73,12 @@ pub struct Settings {
     pub cue_running_list: bool,
     /// The quiet live list for own-key sessions; on unless turned off.
     pub live_list: bool,
-    /// Lab flag, off by default and with no control in the app: own-key cue
-    /// requests join fragmented lines into whole utterances
-    /// (`engine/evaluation/utterances.rs`). Set only in the settings file,
-    /// pending a blind comparison.
+    /// Own-key cue requests join one speaker's split lines into whole
+    /// utterances (`engine/evaluation/utterances.rs`); on unless turned off.
+    /// Saved as `cueWholeUtterancesOn`; the earlier `cueUtterancesOn` key is
+    /// ignored, because it was written on every save while this was an
+    /// off-by-default lab flag, so a saved `false` could not be told from a
+    /// choice.
     pub cue_utterances: bool,
     /// Lab flag, off by default and with no control in the app: own-key cue
     /// requests use the stronger owner-or-date wording. Set only in the
@@ -182,7 +184,7 @@ impl Default for Settings {
             notes_model_override: None,
             cue_running_list: true,
             live_list: true,
-            cue_utterances: false,
+            cue_utterances: true,
             cue_owner_date_rule: false,
             question_size: QuestionSize::Standard,
             companion_position: CompanionPosition::BottomRight,
@@ -318,7 +320,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         notes_model_override,
         cue_running_list: field(&object, "cueRunningListOn", defaults.cue_running_list),
         live_list: field(&object, "liveListOn", defaults.live_list),
-        cue_utterances: field(&object, "cueUtterancesOn", defaults.cue_utterances),
+        cue_utterances: field(&object, "cueWholeUtterancesOn", defaults.cue_utterances),
         cue_owner_date_rule: field(&object, "cueOwnerDateRuleOn", defaults.cue_owner_date_rule),
         question_size: field(&object, "questionSize", defaults.question_size),
         companion_position: field(&object, "companionPosition", defaults.companion_position),
@@ -368,7 +370,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "notesModelOverride": settings.notes_model_override,
         "cueRunningListOn": settings.cue_running_list,
         "liveListOn": settings.live_list,
-        "cueUtterancesOn": settings.cue_utterances,
+        "cueWholeUtterancesOn": settings.cue_utterances,
         "cueOwnerDateRuleOn": settings.cue_owner_date_rule,
         "questionSize": settings.question_size,
         "companionPosition": settings.companion_position,
@@ -798,7 +800,7 @@ mod tests {
                 "cueOwnerDateRuleOn",
                 "cueProvider",
                 "cueRunningListOn",
-                "cueUtterancesOn",
+                "cueWholeUtterancesOn",
                 "floatingWindow",
                 "keepRunningInMenuBarOn",
                 "liveListOn",
@@ -906,9 +908,9 @@ mod tests {
     /// Whole files as earlier releases rendered them (keys from `render` at
     /// each commit; values fictional). Every choice an earlier release could
     /// save is kept, keys it did not know take today's defaults, and the
-    /// four keys retired when a default changed (`cueRunningList`,
-    /// `mentionCues`, `keepRunningInMenuBar`, `callPrompt.enabled`) are
-    /// ignored as documented on `Settings`. Change a fixture only with a migration.
+    /// five keys retired when a default changed (`cueRunningList`,
+    /// `mentionCues`, `keepRunningInMenuBar`, `callPrompt.enabled`,
+    /// `cueUtterancesOn`) are ignored as documented on `Settings`. Change a fixture only with a migration.
     #[test]
     fn files_written_by_each_earlier_release_keep_their_choices() {
         // 24 November (945a6fcc): the first settings file.
@@ -1090,7 +1092,8 @@ mod tests {
                 cue_provider: CueProvider::OpenAi,
                 cue_running_list: false,
                 live_list: false,
-                cue_utterances: true,
+                // Retired key (`cueUtterancesOn`): whole utterances take
+                // today's default, on.
                 companion_position: CompanionPosition::TopRight,
                 mention_cues: true,
                 record_audio: true,
@@ -1116,6 +1119,7 @@ mod tests {
                 "\"mentionCues\"",
                 "\"keepRunningInMenuBar\"",
                 "\"enabled\"",
+                "\"cueUtterancesOn\"",
             ] {
                 assert!(!text.contains(retired), "{retired}");
             }
@@ -1404,21 +1408,26 @@ mod tests {
     }
 
     #[test]
-    fn cue_lab_flags_default_off_and_parse_safely() {
+    fn whole_utterances_default_on_and_the_owner_date_flag_stays_off() {
         let defaults = Settings::default();
-        assert!(!defaults.cue_utterances && !defaults.cue_owner_date_rule);
+        assert!(defaults.cue_utterances && !defaults.cue_owner_date_rule);
         let old = parse(br#"{"version": 1}"#);
-        assert!(!old.cue_utterances && !old.cue_owner_date_rule);
-        let on = parse(br#"{"version": 1, "cueUtterancesOn": true, "cueOwnerDateRuleOn": true}"#);
-        assert!(on.cue_utterances && on.cue_owner_date_rule);
-        let only = parse(br#"{"version": 1, "cueUtterancesOn": true}"#);
-        assert!(only.cue_utterances && !only.cue_owner_date_rule);
-        assert!(!parse(br#"{"version": 1, "cueUtterancesOn": "yes"}"#).cue_utterances);
+        assert!(old.cue_utterances && !old.cue_owner_date_rule);
+        let off =
+            parse(br#"{"version": 1, "cueWholeUtterancesOn": false, "cueOwnerDateRuleOn": true}"#);
+        assert!(!off.cue_utterances && off.cue_owner_date_rule);
+        assert!(parse(br#"{"version": 1, "cueWholeUtterancesOn": "no"}"#).cue_utterances);
+        assert!(!parse(br#"{"version": 1, "cueOwnerDateRuleOn": "yes"}"#).cue_owner_date_rule);
+        // Turned off in Settings, it stays off.
         let saved = parse(&render(&Settings {
-            cue_owner_date_rule: true,
+            cue_utterances: false,
             ..Settings::default()
         }));
-        assert!(saved.cue_owner_date_rule && !saved.cue_utterances);
+        assert!(!saved.cue_utterances && !saved.cue_owner_date_rule);
+        // The earlier lab key was saved as `false` on every write while it was
+        // off by default: neither value is read as a choice.
+        assert!(parse(br#"{"version": 1, "cueUtterancesOn": false}"#).cue_utterances);
+        assert!(parse(br#"{"version": 1, "cueUtterancesOn": true}"#).cue_utterances);
     }
 
     #[test]

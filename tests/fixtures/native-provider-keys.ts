@@ -73,6 +73,7 @@ export const commands = [
   'set_cue_model_override',
   'set_cue_running_list',
   'set_live_list',
+  'set_cue_utterances',
   'set_notes_model_override',
 ];
 let sttProvider: 'deepgram' | 'elevenlabs' = 'deepgram';
@@ -85,6 +86,8 @@ let cueModelOverride: string | null = null;
 let anthropicNotesModel = 'claude-opus-5-5';
 let notesModelOverride: string | null = null;
 let cueRunningList = true;
+/** On by default, as in the app. */
+let cueUtterances = true;
 /** On by default, as in the app; `?liveList=off` starts with it turned off. */
 let liveList =
   typeof location === 'undefined' ||
@@ -112,6 +115,7 @@ export function currentPreferences(): ProviderPreferences {
     effectiveNotesCustom: !isCuratedNotes,
     cueRunningList,
     liveList,
+    cueUtterances,
   };
 }
 
@@ -439,6 +443,12 @@ async function answer(name: string, args?: Record<string, string>) {
           'Change the live list when no live session is running.',
         );
       liveList = (args?.on as unknown) === true;
+      return currentPreferences();
+    }
+    case 'set_cue_utterances': {
+      if (sessionRunning)
+        throw new Error('Change line joining when no live session is running.');
+      cueUtterances = (args?.on as unknown) === true;
       return currentPreferences();
     }
     case 'set_notes_model_override': {

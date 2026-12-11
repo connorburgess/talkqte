@@ -1,8 +1,9 @@
-//! The optional whole utterances of the lab's flag: a request's lines are
+//! Whole utterances: a request's lines are
 //! written to the model as whole utterances, joining consecutive lines one
 //! speaker said close together while the earlier one ends without closing
-//! punctuation, as transcription often splits a sentence. Off unless the
-//! reviewed processor opts in (`ProcessorConfiguration::with_utterances`).
+//! punctuation, as transcription often splits a sentence. Used only when the
+//! reviewed processor opts in (`ProcessorConfiguration::with_utterances`),
+//! which own-key sessions do unless the person turns it off in Settings.
 //!
 //! Only how the lines are written changes: every line stays its own source
 //! with its own id, so a cue still cites lines, the freshness gate still
