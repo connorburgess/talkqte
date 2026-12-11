@@ -361,6 +361,12 @@
     flex-wrap: wrap;
     gap: 4px 8px;
   }
+  /* Pausing cues shortens the status tag, so the model's name joins the
+     heading line; at the heading's own line height that line keeps its
+     height and the buttons below stay where they were. */
+  .processing-panel.is-unified.is-unified-inline .processing-provider-summary {
+    line-height: 1.3;
+  }
   .processing-panel.is-unified.is-unified-inline .processing-actions {
     flex-direction: row;
     flex-wrap: wrap;
