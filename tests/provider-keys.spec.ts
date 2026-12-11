@@ -396,6 +396,32 @@ test('native fixture: the running list is on by default, turns off across IPC as
   await expect(box).not.toBeChecked();
 });
 
+test('native fixture: joining split lines is on by default, turns off across IPC as a boolean, and a running session refuses a change', async ({
+  page,
+}) => {
+  await openNative(page);
+  const box = page.getByRole('checkbox', {
+    name: "Join each speaker's split lines",
+  });
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(
+    page.getByText('Line joining off from the next live session.'),
+  ).toBeVisible();
+  await expect(box).not.toBeChecked();
+  expect(
+    await page.evaluate(
+      () => window.providerKeysTest.preferences().cueUtterances,
+    ),
+  ).toBe(false);
+  await page.evaluate(() => window.providerKeysTest.setSessionRunning(true));
+  await box.click();
+  await expect(
+    page.getByText('Change line joining when no live session is running.'),
+  ).toBeVisible();
+  await expect(box).not.toBeChecked();
+});
+
 test('native fixture: ElevenLabs key entry, test, removal, and Transcription provider selector work', async ({
   page,
 }) => {

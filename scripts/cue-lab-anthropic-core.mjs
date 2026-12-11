@@ -106,10 +106,11 @@ export function anthropicSchemaFor(input) {
  * interview paragraph (meeting mode never sees interview framing), and
  * runningList true, sent only with the optional running list on, uses the
  * stricter reminder rule, which needs an earlier moment to join, and adds the
- * promise-and-close exception (a missing date or owner may get one cue). Two
- * lab flags, off by default, add their own parts: utterances true adds the
- * note on joined events (scripts/cue-utterances.mjs), and ownerDateRule true
- * replaces the ownership sentence with the stronger owner-or-date wording.
+ * promise-and-close exception (a missing date or owner may get one cue).
+ * utterances true (sent by the app unless the person turns whole utterances
+ * off) adds the note on joined events (scripts/cue-utterances.mjs), and
+ * ownerDateRule true (a lab flag, off by default) replaces the ownership
+ * sentence with the stronger owner-or-date wording.
  * Without these fields the prompt is the meeting prompt, unchanged. The shared
  * compact prompt (Codex and CLI routes) has none of them.
  */
@@ -137,7 +138,7 @@ export function anthropicSystemPrompt(input) {
     p.nameNote +
     p.historyNote +
     p.askedNote +
-    // Lab flag, off by default: events may join lines into whole utterances.
+    // Whole utterances (on by default in the app): events may join lines.
     (input?.utterances === true ? p.utterancesNote : '')
   );
 }

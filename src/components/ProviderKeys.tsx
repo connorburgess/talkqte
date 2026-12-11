@@ -19,6 +19,7 @@ import {
   removeKey,
   setCueModelOverride,
   setCueRunningList,
+  setCueUtterances,
   setLiveList,
   setCueProvider,
   setKey,
@@ -443,6 +444,29 @@ function CueProviderAndModelChoice({
     }
   };
 
+  const [joinNote, setJoinNote] = useState('');
+  const [joinError, setJoinError] = useState('');
+  const changeUtterances = async (on: boolean) => {
+    setBusy(true);
+    setJoinError('');
+    setJoinNote('');
+    try {
+      const updated = await setCueUtterances(on);
+      onChange(updated);
+      setJoinNote(
+        updated.cueUtterances
+          ? 'Line joining on from the next live session.'
+          : 'Line joining off from the next live session.',
+      );
+    } catch (failure) {
+      setJoinError(
+        message(failure, 'The line joining setting was not changed.'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const [liveListNote, setLiveListNote] = useState('');
   const [liveListError, setLiveListError] = useState('');
   const changeLiveList = async (on: boolean) => {
@@ -642,6 +666,39 @@ function CueProviderAndModelChoice({
           listNote && (
             <p className="provider-key-note" role="status">
               {listNote}
+            </p>
+          )
+        )}
+      </div>
+
+      <div className="provider-key provider-language provider-running-list-row">
+        <label className="provider-running-list">
+          <input
+            type="checkbox"
+            checked={prefs?.cueUtterances ?? true}
+            disabled={!prefs || busy}
+            aria-describedby={`${id}-join-help${joinError ? ` ${id}-join-error` : ''}`}
+            onChange={(event) => void changeUtterances(event.target.checked)}
+          />
+          <span>Join each speaker's split lines</span>
+        </label>
+        <p id={`${id}-join-help`} className="provider-key-role">
+          On by default. Transcription often splits one sentence across lines;
+          cue requests join them so the model reads whole sentences. The same
+          lines are sent either way.
+        </p>
+        {joinError ? (
+          <p
+            id={`${id}-join-error`}
+            className="provider-keys-error"
+            role="alert"
+          >
+            {joinError}
+          </p>
+        ) : (
+          joinNote && (
+            <p className="provider-key-note" role="status">
+              {joinNote}
             </p>
           )
         )}
