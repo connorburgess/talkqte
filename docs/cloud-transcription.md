@@ -322,6 +322,12 @@ did not flag fell to 7 (42 with no cancellation, 137 with the filter alone)
 and no real line was wrongly flagged (8 with no cancellation); 12 of 198
 near-end lines were missing, against 3 with the filter alone, 11 of them while
 the call was speaking (Deepgram's own run-to-run variation is about 8 lines).
+A double-talk-aware version (11 December 2026: a residual from the spread
+of the echo ratio, a band-energy or a coherence double-talk detector) was
+tried offline and not adopted: every setting traded the person's lines lost
+for echo copies left, and none met the bar set before replaying it. Where the
+person speaks over the call and the suppressor cuts most, their speech is no
+louder than the echo the filter leaves, so suppression alone cannot keep it.
 Neither is checked in a live call. The
 microphone passes through unchanged while no call audio plays, before a delay
 is found, when no copy is found (headphones), and in any 16 ms block that
