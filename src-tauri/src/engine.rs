@@ -2433,6 +2433,20 @@ impl Engine {
             return;
         }
         if self.evaluation.is_some() {
+            // The Still open list is not left to the model either: a wrap-up
+            // line raises it as it does without one, ahead of "Asked you".
+            // While it holds the one cue slot no request is sent (nothing on
+            // screen is the model's to judge), so the list never reaches the
+            // provider and a reply already in flight cannot replace it.
+            self.maybe_still_open(&segment.id, &segment.text, segment.at_ms, now);
+            if self
+                .state
+                .cue
+                .as_ref()
+                .is_some_and(|cue| cue.kind == STILL_OPEN)
+            {
+                return;
+            }
             // A question put to the user by name is not left to the model:
             // the same rule raises "Asked you" ahead of any model cue and
             // past the pause. The model still hears the line, but its reply

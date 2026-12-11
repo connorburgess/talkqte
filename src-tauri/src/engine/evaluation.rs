@@ -1715,6 +1715,7 @@ mod tests {
     mod mention_tests;
     mod outcomes_tests;
     mod running_list_tests;
+    mod still_open_tests;
     mod usefulness_tests;
     mod utterances_tests;
     use super::*;
