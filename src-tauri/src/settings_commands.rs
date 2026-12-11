@@ -158,6 +158,20 @@ pub(crate) fn set_speaker_sides_from_attendees(
     Ok(store.saved().speaker_sides_from_attendees)
 }
 
+/// What Reset settings removes from disk: the settings file and the notes
+/// and focus prepared for calendar meetings. Kept meetings, their recordings
+/// and recovery file, integrations and Keychain items are not touched.
+pub(crate) fn reset_stored(
+    store: &Store,
+    prepared: Option<&crate::prepared_meetings::Store>,
+) -> Result<(), String> {
+    store.reset()?;
+    match prepared {
+        Some(prepared) => prepared.clear(),
+        None => Ok(()),
+    }
+}
+
 /// Deletes the settings file and returns every setting to its default.
 /// Refused during a live session, whose language and choices are fixed.
 #[tauri::command]
@@ -173,9 +187,11 @@ pub(crate) async fn reset_settings(
         if runtime.live_session_open() {
             return Err("Reset settings when no live session is running.".into());
         }
-        store.reset()?;
-        // Reset also clears notes and focus prepared for calendar meetings.
-        crate::clear_prepared_meetings(&app)?;
+        reset_stored(
+            &store,
+            app.try_state::<crate::prepared_meetings::Store>()
+                .as_deref(),
+        )?;
         apply(&mut runtime, &Settings::default());
         crate::companion::reset_drag(&app);
         crate::publish(&app, &mut runtime);

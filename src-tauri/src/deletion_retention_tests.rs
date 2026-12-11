@@ -1,0 +1,546 @@
+//! Deletion and retention completeness (ROADMAP P3): for each way a person
+//! removes a meeting's data, nothing of that meeting is left anywhere in the
+//! app's data folder or in the session's memory, and nothing outside it is
+//! touched. Every test builds a fictional data folder in a temporary
+//! directory, shaped like the app's own: `settings.json`,
+//! `prepared-meetings.json`, an integration file, and `meetings/` with kept
+//! meetings, their audio, the recovery file and live recording folders.
+//! Each fictional meeting carries a unique marker word so a leftover copy
+//! is found in any file, whatever its format.
+use super::*;
+use crate::{
+    audio_recording::{Encoder, OpenEncoder, Track},
+    context::{ContextItem, Provider},
+    engine::{Engine, LineOrigin, Segment, SessionSources},
+    meeting_history::RecoveredAudio,
+    recording_lifecycle::{self, StartOutcome},
+    Runtime,
+};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Markers for the fictional meetings; each appears only in its own data.
+const DELETED: &str = "Quillfeather";
+const SIBLING: &str = "Basaltgrove";
+const RECOVERED: &str = "Lanternmoss";
+
+struct DataFolder(PathBuf);
+
+impl DataFolder {
+    fn new(name: &str) -> Self {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "talkqte-fictional-deletion-{name}-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        // Files outside the meetings folder that no meeting deletion may
+        // change: preferences and an integration's connection record.
+        fs::write(
+            path.join("settings.json"),
+            br#"{"version":1,"userName":"Fictional Person","recordAudio":true}"#,
+        )
+        .unwrap();
+        let integration = path.join("integrations").join("fireflies");
+        fs::create_dir_all(&integration).unwrap();
+        fs::write(
+            integration.join("connection.json"),
+            br#"{"version":1,"account":"fictional-account","keySaved":true}"#,
+        )
+        .unwrap();
+        Self(path)
+    }
+
+    fn meetings(&self) -> PathBuf {
+        self.0.join(crate::meeting_history::DIR)
+    }
+
+    fn prepared_path(&self) -> PathBuf {
+        self.0.join("prepared-meetings.json")
+    }
+}
+
+impl Drop for DataFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct SyntheticEncoder(File);
+
+impl Encoder for SyntheticEncoder {
+    fn write(&mut self, samples: &[f32]) -> Result<(), String> {
+        self.0
+            .write_all(&vec![0u8; samples.len() * 2])
+            .map_err(|e| e.to_string())
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<(), String> {
+        self.0.flush().map_err(|e| e.to_string())
+    }
+}
+
+fn synthetic_encoder() -> OpenEncoder {
+    Arc::new(|path: &Path| {
+        let file = File::create(path).map_err(|e| e.to_string())?;
+        Ok(Box::new(SyntheticEncoder(file)) as Box<dyn Encoder>)
+    })
+}
+
+/// An ended fictional live session whose title and line carry `marker`,
+/// with a finished local recording in `recordings` when `record` is set.
+fn ended_session(
+    store: &Store,
+    recordings: &Mutex<recording_lifecycle::State>,
+    marker: &str,
+    record: bool,
+) -> (Engine, u64) {
+    let mut engine = Engine::live();
+    engine.set_record_audio(record);
+    engine.start().unwrap();
+    engine.set_sources(SessionSources::system_audio());
+    engine.set_meeting_title(Some(format!("{marker} planning")));
+    engine.advance(2_000);
+    let session = engine.session();
+    if record {
+        let StartOutcome::Started(tee) = recording_lifecycle::start_in(
+            recordings,
+            store,
+            session,
+            true,
+            false,
+            Some(synthetic_encoder()),
+            |_| {},
+        ) else {
+            panic!("a fictional recording should start");
+        };
+        tee.send(Track::Microphone, 0, &[0.1_f32; 160]);
+    }
+    engine
+        .ingest_from(
+            session,
+            LineOrigin::Microphone,
+            Segment {
+                end_ms: None,
+                id: format!("fictional-{marker}"),
+                at_ms: 1_000,
+                speaker: "You".into(),
+                speaker_id: None,
+                text: format!("The {marker} crates ship on Friday."),
+            },
+        )
+        .unwrap();
+    if record {
+        assert!(recording_lifecycle::finish_in(recordings, session, 0));
+    }
+    engine.end();
+    (engine, session)
+}
+
+/// Keeps a fictional meeting carrying `marker`, with its audio when
+/// `record` is set. Returns its ID.
+fn keep_meeting(store: &Store, marker: &str, record: bool) -> String {
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, session) = ended_session(store, &recordings, marker, record);
+    let content = engine.keepable_meeting(false).unwrap();
+    let id = store
+        .keep(&format!("{marker} planning"), content)
+        .unwrap()
+        .id;
+    recording_lifecycle::attach_in(&recordings, store, session, &id);
+    assert_eq!(store.audio_parts(&id).len(), usize::from(record));
+    id
+}
+
+/// A recovery file left by a crash mid-session, with its recording folder,
+/// carrying `marker`; `kept_id` when the crashed session continued a kept
+/// meeting.
+fn crashed_session(store: &Store, marker: &str, kept_id: Option<&str>) -> Recovery {
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(store, &recordings, marker, true);
+    let folder = recordings
+        .lock()
+        .unwrap()
+        .ended_folder_for_test()
+        .expect("the crashed session's recording folder");
+    let recovery = Recovery {
+        title: Some(format!("{marker} planning")),
+        kept_id: kept_id.map(str::to_string),
+        content: engine.keepable_meeting(false).unwrap(),
+        recording: Some(RecoveredAudio {
+            folder,
+            offset_ms: 0,
+        }),
+    };
+    store.write_recovery(&recovery).unwrap();
+    recovery
+}
+
+fn item(provider: Provider, id: &str, marker: &str) -> ContextItem {
+    ContextItem {
+        provider,
+        source_id: id.into(),
+        title: format!("{marker} planning"),
+        source_date: "2026-11-02".into(),
+        excerpt: format!("Notes on the {marker} crates."),
+        original_chars: None,
+        revision: 1,
+    }
+}
+
+/// Every file under `root`, with its bytes.
+fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                found.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// Files under `root` holding `marker` in their bytes or path.
+fn holding(root: &Path, marker: &str) -> Vec<PathBuf> {
+    files(root)
+        .into_iter()
+        .filter(|(path, bytes)| {
+            path.to_string_lossy().contains(marker)
+                || bytes.windows(marker.len()).any(|w| w == marker.as_bytes())
+        })
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// Directories under `root/.recording`, the live and unkept recordings.
+fn live_recordings(meetings: &Path) -> Vec<PathBuf> {
+    fs::read_dir(meetings.join(".recording"))
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default()
+}
+
+fn state_with(runtime: Runtime) -> AppState {
+    AppState(Mutex::new(runtime))
+}
+
+#[test]
+fn deleting_a_kept_meeting_leaves_nothing_of_it_and_touches_nothing_else() {
+    let data = DataFolder::new("delete-one");
+    let store = Store::open(Some(data.meetings()), false);
+    let prepared = crate::prepared_meetings::Store::open(Some(data.prepared_path()));
+    prepared
+        .put(
+            "fictional-key",
+            crate::prepared_meetings::Entry {
+                notes: "Bring the fictional seed list.".into(),
+                focus: vec!["Seed order".into()],
+                session_mode: None,
+                end_epoch_s: crate::prepared_meetings::now_s() + 3_600,
+                description: None,
+            },
+            crate::prepared_meetings::now_s(),
+        )
+        .unwrap();
+    let deleted = keep_meeting(&store, DELETED, true);
+    let sibling = keep_meeting(&store, SIBLING, true);
+
+    // The deleted meeting was chosen by hand as prior context (not
+    // auto-selected), and the sibling was auto-selected.
+    let mut runtime = Runtime::default();
+    runtime.merge_imported_notes(
+        Provider::History,
+        std::slice::from_ref(&deleted),
+        vec![item(Provider::History, &deleted, DELETED)],
+    );
+    runtime.apply_auto_prior_context(Some(vec![item(Provider::History, &sibling, SIBLING)]));
+    let state = state_with(runtime);
+    let keeping = Keeping::default();
+
+    let own_folder = data.meetings().join(&deleted);
+    let index = data.meetings().join("index.json");
+    let outside: BTreeMap<_, _> = files(&data.0)
+        .into_iter()
+        .filter(|(path, _)| !path.starts_with(&own_folder) && path != &index)
+        .collect();
+    assert!(!holding(&data.0, DELETED).is_empty());
+
+    store.delete(&deleted).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &state, &deleted);
+    let changed = state.0.lock().unwrap().forget_deleted_meeting(&deleted);
+    assert!(
+        changed.is_some(),
+        "a chosen kept meeting leaves Prior context"
+    );
+
+    assert!(!own_folder.exists());
+    assert_eq!(holding(&data.0, DELETED), Vec::<PathBuf>::new());
+    assert!(!fs::read_to_string(&index).unwrap().contains(&deleted));
+    let after = files(&data.0);
+    for (path, bytes) in &outside {
+        assert_eq!(after.get(path), Some(bytes), "{} changed", path.display());
+    }
+    assert_eq!(
+        after.len(),
+        outside.len() + 1,
+        "only the index was rewritten"
+    );
+    assert!(store.open_meeting(&deleted).is_err());
+    let listed: Vec<_> = store
+        .list(None)
+        .meetings
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(listed, vec![sibling.clone()]);
+    assert_eq!(store.audio_parts(&sibling).len(), 1);
+
+    let runtime = state.0.lock().unwrap();
+    let context: Vec<_> = runtime
+        .context
+        .items()
+        .iter()
+        .map(|i| i.source_id.as_str())
+        .collect();
+    assert_eq!(context, vec![sibling.as_str()]);
+    assert!(!runtime.auto_context_ids.contains(&deleted));
+    assert!(!runtime.dismissed_auto_context_ids.contains(&deleted));
+    assert!(runtime.auto_context_ids.contains(&sibling));
+}
+
+#[test]
+fn deleting_a_meeting_drops_a_recovered_transcript_that_continues_it() {
+    let data = DataFolder::new("delete-continued");
+    let store = Store::open(Some(data.meetings()), false);
+    let deleted = keep_meeting(&store, DELETED, false);
+    let sibling = keep_meeting(&store, SIBLING, false);
+    // A resumed session continuing the deleted meeting crashed: its
+    // recovery file holds that meeting's transcript so far, offered at the
+    // next launch exactly as manage() reads it.
+    crashed_session(&store, DELETED, Some(&deleted));
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = store.read_recovery();
+    let state = state_with(Runtime::default());
+
+    store.delete(&deleted).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &state, &deleted);
+
+    assert!(keeping.0.lock().unwrap().recovery.is_none());
+    assert!(store.read_recovery().is_none());
+    assert!(!data.meetings().join("recovery.json").exists());
+    assert_eq!(live_recordings(&data.meetings()), Vec::<PathBuf>::new());
+    assert_eq!(holding(&data.0, DELETED), Vec::<PathBuf>::new());
+    assert_eq!(store.list(None).meetings.len(), 1);
+    assert!(store.open_meeting(&sibling).is_ok());
+}
+
+#[test]
+fn deleting_a_meeting_keeps_a_recovered_transcript_of_another_meeting() {
+    let data = DataFolder::new("delete-other-offer");
+    let store = Store::open(Some(data.meetings()), false);
+    let deleted = keep_meeting(&store, DELETED, false);
+    let sibling = keep_meeting(&store, SIBLING, false);
+    for continues in [None, Some(sibling.as_str())] {
+        crashed_session(&store, RECOVERED, continues);
+        let keeping = Keeping::default();
+        keeping.0.lock().unwrap().recovery = store.read_recovery();
+        let before = files(&data.meetings().join(".recording"));
+        let recovery_file = fs::read(data.meetings().join("recovery.json")).unwrap();
+
+        forget_deleted_meeting_in(&store, &keeping, &state_with(Runtime::default()), &deleted);
+
+        let offer = keeping.0.lock().unwrap().recovery.clone();
+        assert_eq!(offer.unwrap().kept_id.as_deref(), continues);
+        assert_eq!(
+            fs::read(data.meetings().join("recovery.json")).unwrap(),
+            recovery_file
+        );
+        assert_eq!(files(&data.meetings().join(".recording")), before);
+    }
+}
+
+#[test]
+fn a_live_sessions_recovery_file_survives_deleting_the_meeting_an_old_offer_continued() {
+    let data = DataFolder::new("delete-while-live");
+    let store = Store::open(Some(data.meetings()), false);
+    let deleted = keep_meeting(&store, DELETED, false);
+    let offer = crashed_session(&store, DELETED, Some(&deleted));
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer.clone());
+    // A new live session has since started and writes its own recovery
+    // file; deleting the old offer's meeting must not remove that file.
+    let mut engine = Engine::live();
+    engine.start().unwrap();
+    let state = state_with(Runtime {
+        engine,
+        ..Runtime::default()
+    });
+    assert!(state.0.lock().unwrap().live_session_running());
+    let live = Recovery {
+        title: Some(format!("{RECOVERED} planning")),
+        kept_id: None,
+        content: offer.content.clone(),
+        recording: None,
+    };
+    store.write_recovery(&live).unwrap();
+
+    store.delete(&deleted).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &state, &deleted);
+
+    assert!(keeping.0.lock().unwrap().recovery.is_none());
+    assert!(data.meetings().join("recovery.json").is_file());
+    assert_eq!(live_recordings(&data.meetings()), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn delete_all_meetings_leaves_no_meeting_offer_preparation_or_prior_context_and_keeps_the_rest() {
+    let data = DataFolder::new("delete-all");
+    let store = Store::open(Some(data.meetings()), false);
+    let prepared = crate::prepared_meetings::Store::open(Some(data.prepared_path()));
+    prepared
+        .put(
+            "fictional-key",
+            crate::prepared_meetings::Entry {
+                notes: format!("Bring the {DELETED} seed list."),
+                focus: vec![],
+                session_mode: None,
+                end_epoch_s: crate::prepared_meetings::now_s() + 3_600,
+                description: None,
+            },
+            crate::prepared_meetings::now_s(),
+        )
+        .unwrap();
+    let first = keep_meeting(&store, DELETED, true);
+    let second = keep_meeting(&store, SIBLING, false);
+    crashed_session(&store, RECOVERED, None);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = store.read_recovery();
+
+    let mut runtime = Runtime::default();
+    runtime.merge_imported_notes(
+        Provider::History,
+        std::slice::from_ref(&first),
+        vec![item(Provider::History, &first, DELETED)],
+    );
+    runtime.apply_auto_prior_context(Some(vec![item(Provider::History, &second, SIBLING)]));
+    runtime.merge_imported_notes(
+        Provider::File,
+        &["fictional-file".into()],
+        vec![item(Provider::File, "fictional-file", "Imported")],
+    );
+    let settings = fs::read(data.0.join("settings.json")).unwrap();
+    let integrations = files(&data.0.join("integrations"));
+
+    assert_eq!(store.delete_all().unwrap(), 2);
+    forget_all_meetings_in(&keeping, Some(&prepared));
+    let changed = state_with(runtime);
+    let mut runtime = changed.0.lock().unwrap();
+    assert!(runtime.forget_all_kept_meetings().is_some());
+
+    for marker in [DELETED, SIBLING, RECOVERED] {
+        assert_eq!(holding(&data.0, marker), Vec::<PathBuf>::new(), "{marker}");
+    }
+    assert!(!data.meetings().exists());
+    assert!(!data.prepared_path().exists());
+    assert!(keeping.0.lock().unwrap().recovery.is_none());
+    assert!(keeping.0.lock().unwrap().kept.is_none());
+    assert_eq!(fs::read(data.0.join("settings.json")).unwrap(), settings);
+    assert_eq!(files(&data.0.join("integrations")), integrations);
+    let left: Vec<_> = runtime
+        .context
+        .items()
+        .iter()
+        .map(|i| (i.provider, i.source_id.as_str()))
+        .collect();
+    assert_eq!(left, vec![(Provider::File, "fictional-file")]);
+    assert!(runtime.auto_context_ids.is_empty());
+    assert!(runtime.dismissed_auto_context_ids.is_empty());
+}
+
+#[test]
+fn declining_a_crash_recovery_removes_it_and_its_recording_and_nothing_else() {
+    let data = DataFolder::new("decline-recovery");
+    let store = Store::open(Some(data.meetings()), false);
+    let sibling = keep_meeting(&store, SIBLING, true);
+    crashed_session(&store, RECOVERED, None);
+    // An earlier run also left an unkept recording that no recovery file
+    // names; launch cleanup takes it, as manage() does.
+    let orphan = store.new_recording_dir().unwrap();
+    fs::write(orphan.join("microphone.aac"), [0u8; 16]).unwrap();
+    let recovery = store.read_recovery().unwrap();
+    recording_lifecycle::clean_at_launch(
+        &store,
+        recovery.recording.as_ref().map(|a| a.folder.as_str()),
+    );
+    assert!(!orphan.exists());
+    assert_eq!(live_recordings(&data.meetings()).len(), 1);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(recovery);
+    let outside: BTreeMap<_, _> = files(&data.0)
+        .into_iter()
+        .filter(|(path, _)| {
+            !path.starts_with(data.meetings().join(".recording"))
+                && path != &data.meetings().join("recovery.json")
+        })
+        .collect();
+
+    let offer = keeping.0.lock().unwrap().recovery.take().unwrap();
+    discard_recovery_offer_in(&store, &state_with(Runtime::default()), &offer);
+
+    assert_eq!(holding(&data.0, RECOVERED), Vec::<PathBuf>::new());
+    assert_eq!(live_recordings(&data.meetings()), Vec::<PathBuf>::new());
+    assert!(store.read_recovery().is_none());
+    assert_eq!(files(&data.0), outside);
+    assert_eq!(store.audio_parts(&sibling).len(), 1);
+}
+
+#[test]
+fn reset_settings_removes_preferences_and_preparations_and_leaves_meetings_untouched() {
+    let data = DataFolder::new("reset");
+    let store = Store::open(Some(data.meetings()), false);
+    keep_meeting(&store, SIBLING, true);
+    crashed_session(&store, RECOVERED, None);
+    let prepared = crate::prepared_meetings::Store::open(Some(data.prepared_path()));
+    prepared
+        .put(
+            "fictional-key",
+            crate::prepared_meetings::Entry {
+                notes: format!("Bring the {DELETED} seed list."),
+                focus: vec![],
+                session_mode: None,
+                end_epoch_s: crate::prepared_meetings::now_s() + 3_600,
+                description: None,
+            },
+            crate::prepared_meetings::now_s(),
+        )
+        .unwrap();
+    let (settings, _) = crate::settings::Store::open(Some(data.0.join("settings.json")), false);
+    let meetings = files(&data.meetings());
+    let integrations = files(&data.0.join("integrations"));
+
+    crate::settings_commands::reset_stored(&settings, Some(&prepared)).unwrap();
+
+    assert!(!data.0.join("settings.json").exists());
+    assert!(!data.prepared_path().exists());
+    assert_eq!(holding(&data.0, DELETED), Vec::<PathBuf>::new());
+    assert_eq!(files(&data.meetings()), meetings);
+    assert_eq!(files(&data.0.join("integrations")), integrations);
+}

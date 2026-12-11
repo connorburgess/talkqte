@@ -21,6 +21,37 @@ impl Runtime {
         Some(self.sync_prior_notes())
     }
 
+    /// Kept meeting `id` was deleted: its notes leave Prior context whether
+    /// they were auto-selected or chosen, and nothing remembers the ID.
+    /// `None` when it was not in Prior context.
+    pub(crate) fn forget_deleted_meeting(&mut self, id: &str) -> Option<bool> {
+        let id = id.trim();
+        self.auto_context_ids.remove(id);
+        self.dismissed_auto_context_ids.remove(id);
+        self.remove_imported_note(Provider::History, id)
+    }
+
+    /// Every kept meeting was deleted: none of their notes stay in Prior
+    /// context, auto-selected or chosen. `None` when none were there.
+    pub(crate) fn forget_all_kept_meetings(&mut self) -> Option<bool> {
+        self.auto_context_ids.clear();
+        self.dismissed_auto_context_ids.clear();
+        let ids: Vec<String> = self
+            .context
+            .items()
+            .iter()
+            .filter(|item| item.provider == Provider::History)
+            .map(|item| item.source_id.clone())
+            .collect();
+        let mut result = None;
+        for id in ids {
+            if let Some(changed) = self.remove_imported_note(Provider::History, &id) {
+                result = Some(result.unwrap_or(false) | changed);
+            }
+        }
+        result
+    }
+
     /// Gives the engine the notes a reminder may quote, with their
     /// warnings, and the kept notes that are held back. Returns whether a
     /// visible cue changed, so both windows are told.

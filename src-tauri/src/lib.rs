@@ -1098,13 +1098,6 @@ pub(crate) fn prepared_session_kept(
     }
 }
 
-/// "Delete all saved meetings" and Reset settings clear every preparation.
-pub(crate) fn clear_prepared_meetings(app: &tauri::AppHandle) -> Result<(), String> {
-    match app.try_state::<prepared_meetings::Store>() {
-        Some(store) => store.clear(),
-        None => Ok(()),
-    }
-}
 /// "Mentioned you" cues on or off: a line that names the person shows at
 /// most once every three minutes. Saved in Settings.
 #[tauri::command]
