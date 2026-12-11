@@ -66,6 +66,59 @@ impl Keeping {
     }
 }
 
+/// After kept meeting `id` was deleted: forgets it as this session's kept
+/// meeting and any reviewed export, and lets go of a recovered transcript
+/// offered at launch that continues it. That offer holds the deleted
+/// meeting's whole transcript, and keeping it would write the meeting back,
+/// so it goes with the meeting, with its recording and recovery file (unless
+/// a live session is writing that file now).
+fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, state: &AppState, id: &str) {
+    let offer = keeping.0.lock().ok().and_then(|mut keeping| {
+        if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
+            keeping.kept = None;
+        }
+        keeping.export = None;
+        if keeping
+            .recovery
+            .as_ref()
+            .is_some_and(|recovery| recovery.kept_id.as_deref() == Some(id))
+        {
+            keeping.recovery.take()
+        } else {
+            None
+        }
+    });
+    if let Some(offer) = offer {
+        if let Some(audio) = &offer.recording {
+            crate::recording_lifecycle::discard_recovered(store, audio);
+        }
+        clear_recovery_unless_live_in(state, store);
+    }
+}
+
+/// After **Delete all meetings** removed the meetings folder: nothing kept,
+/// exported or recovered from it is held any longer, and notes prepared for
+/// calendar meetings go too.
+fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_meetings::Store>) {
+    if let Ok(mut keeping) = keeping.0.lock() {
+        keeping.kept = None;
+        keeping.export = None;
+        keeping.recovery = None;
+    }
+    if let Some(prepared) = prepared {
+        let _ = prepared.clear();
+    }
+}
+
+/// A recovered transcript was declined: it, its recording and its recovery
+/// file go (the file stays only while a live session is writing it).
+fn discard_recovery_offer_in(store: &Store, state: &AppState, recovery: &Recovery) {
+    if let Some(audio) = &recovery.recording {
+        crate::recording_lifecycle::discard_recovered(store, audio);
+    }
+    clear_recovery_unless_live_in(state, store);
+}
+
 struct Kept {
     session: u64,
     id: String,
@@ -806,21 +859,17 @@ pub(crate) async fn delete_kept_meeting(
     blocking(&app, move |store| store.delete(&target))
         .await?
         .map_err(message)?;
-    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-        if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
-            keeping.kept = None;
-        }
-        keeping.export = None;
-    }
+    forget_deleted_meeting_in(
+        &app.state::<Store>(),
+        &app.state::<Keeping>(),
+        &app.state::<AppState>(),
+        &id,
+    );
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
-        let was_auto = runtime.auto_context_ids.remove(&id);
-        runtime.dismissed_auto_context_ids.remove(&id);
-        if was_auto {
-            if let Some(cue_changed) =
-                runtime.remove_imported_note(crate::context::Provider::History, &id)
-            {
-                crate::emit_context(&app, &mut runtime, cue_changed);
-            }
+        // Auto-selected or chosen, a deleted meeting's notes leave Prior
+        // context at once.
+        if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
+            crate::emit_context(&app, &mut runtime, cue_changed);
         }
         let session = runtime.engine.history_session();
         if runtime
@@ -845,26 +894,15 @@ pub(crate) async fn delete_all_kept_meetings(
     let count = blocking(&app, |store| store.delete_all())
         .await?
         .map_err(message)?;
-    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-        keeping.kept = None;
-        keeping.export = None;
-    }
-    // Notes prepared for calendar meetings go with the saved meetings.
-    let _ = crate::clear_prepared_meetings(&app);
+    // Notes prepared for calendar meetings go with the saved meetings, and a
+    // recovered transcript offered at launch goes with its recovery file.
+    forget_all_meetings_in(
+        &app.state::<Keeping>(),
+        app.try_state::<crate::prepared_meetings::Store>()
+            .as_deref(),
+    );
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
-        let auto_ids: Vec<String> = runtime.auto_context_ids.drain().collect();
-        runtime.dismissed_auto_context_ids.clear();
-        let mut removed_any = false;
-        let mut cue_changed = false;
-        for id in auto_ids {
-            if let Some(changed) =
-                runtime.remove_imported_note(crate::context::Provider::History, &id)
-            {
-                removed_any = true;
-                cue_changed |= changed;
-            }
-        }
-        if removed_any {
+        if let Some(cue_changed) = runtime.forget_all_kept_meetings() {
             crate::emit_context(&app, &mut runtime, cue_changed);
         }
         if runtime.end_prompt.is_some() {
@@ -1386,10 +1424,7 @@ pub(crate) async fn answer_recovery(
             }
         }
     } else {
-        if let Some(audio) = &recovery.recording {
-            let store = app.state::<Store>();
-            crate::recording_lifecycle::discard_recovered(&store, audio);
-        }
+        discard_recovery_offer_in(&app.state::<Store>(), &app.state::<AppState>(), &recovery);
         None
     };
     clear_recovery_unless_live(&app);
@@ -1593,13 +1628,16 @@ pub(crate) async fn respond_to_end_prompt(
             let result = blocking(&app, move |store| store.delete(&target)).await?;
             match result {
                 Ok(()) => {
-                    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                        if keeping.kept.as_ref().is_some_and(|k| k.id == id) {
-                            keeping.kept = None;
-                        }
-                        keeping.export = None;
-                    }
+                    forget_deleted_meeting_in(
+                        &app.state::<Store>(),
+                        &app.state::<Keeping>(),
+                        &state,
+                        &id,
+                    );
                     if let Ok(mut runtime) = state.0.lock() {
+                        if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
+                            crate::emit_context(&app, &mut runtime, cue_changed);
+                        }
                         if runtime
                             .end_prompt
                             .as_ref()
@@ -2303,3 +2341,7 @@ mod stop_path_privacy_tests {
         assert!(store.read_recovery().is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "deletion_retention_tests.rs"]
+mod deletion_retention_tests;
