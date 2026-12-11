@@ -196,7 +196,13 @@ re-seeking, re-seeking once only past 0.5 s (PR #669). The second track plays
 without pitch preservation, so a nudge briefly shifts its pitch by up to 5%:
 in Chromium, pitch-preserving time stretch set the element clock back 10–16 ms
 each time a nudge began or the track became audible, so after a late start the
-two element clocks were 20–40 ms apart once audible. The aim is to keep the two
+two element clocks were 20–40 ms apart once audible. The trade-off is at the
+start: both tracks play muted until they have held in step for 160 ms, so the
+first 160 ms or more after each Play, seek, turn, Track change or next part
+of a resumed meeting in Both plays unheard (the position keeps moving), up to 1.5 s before the first track
+is heard alone (PR #803). Microphone and Call alone start without this wait.
+This keeps two-track playback in step; it does not remove the call's sound
+recorded by the microphone, which is **T6**. The aim is to keep the two
 audible tracks within 20 ms of each other. This is not sample-accurate synchronization (`currentTime` is
 the element's clock, not when sound leaves the device; the native shared
 playback clock is separate work), and it cannot remove acoustic echo already in
