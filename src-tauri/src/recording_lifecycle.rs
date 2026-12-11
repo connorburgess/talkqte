@@ -34,6 +34,14 @@ static STATE: Mutex<State> = Mutex::new(State {
     ended: None,
 });
 
+#[cfg(test)]
+impl State {
+    /// The folder name of the finished recording waiting to be kept.
+    pub(crate) fn ended_folder_for_test(&self) -> Option<String> {
+        self.ended.as_ref().and_then(|(_, dir, _)| folder_name(dir))
+    }
+}
+
 pub(crate) fn state() -> &'static Mutex<State> {
     &STATE
 }
