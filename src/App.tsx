@@ -522,6 +522,30 @@ function FloatingQuestion() {
         .querySelector<HTMLElement>('.companion-bar button:not(:disabled)')
         ?.focus();
   }, [busy, cueId]);
+  // Escape closes the open peek, the list first, then the transcript, then
+  // the prepared notes.
+  const closeOpenPeek = (): boolean => {
+    if (busy) return false;
+    if (showListPeek) setListPeek(false, true);
+    else if (showTranscriptPeek) setTranscriptPeek(false, true);
+    else if (showNotesPeek) setNotesPeek(false, true);
+    else return false;
+    return true;
+  };
+  const closeOpenPeekRef = useRef(closeOpenPeek);
+  closeOpenPeekRef.current = closeOpenPeek;
+  // macOS WebKit, which the app runs in, does not focus a button on a mouse
+  // click, so after clicking the pill or a peek's own buttons focus is on
+  // the body and the shell never sees Escape. Take it there too.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.target !== document.body) return;
+      if (closeOpenPeekRef.current()) event.preventDefault();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
   return (
     <main className="floating-surface" aria-label="Meeting companion">
       {/* The window's title for heading navigation; the bar shows none. */}
@@ -533,17 +557,8 @@ function FloatingQuestion() {
       <div
         className={`companion-shell${edge === 'bottom' ? ' is-bottom' : ''}`}
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
-          if (showListPeek) {
-            event.preventDefault();
-            setListPeek(false, true);
-          } else if (showTranscriptPeek) {
-            event.preventDefault();
-            setTranscriptPeek(false, true);
-          } else if (showNotesPeek) {
-            event.preventDefault();
-            setNotesPeek(false, true);
-          }
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
+          if (closeOpenPeek()) event.preventDefault();
         }}
       >
         {active ? (
