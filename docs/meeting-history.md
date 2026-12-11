@@ -184,13 +184,20 @@ load or play failure pauses both tracks and leaves Play available to retry, and
 preparation gives up after 15 seconds with a retry message. In Both, the two
 tracks start muted, since each element's audio output starts on its own clock
 (PR #702): every 20 ms the second track (in `audio.json` order) is pulled toward the first by
-a rate change of up to ±25%, and once they are within 20 ms both fade in
-together over 60 ms. If that has not happened within 1.5 s, the first track is
+a rate change of up to ±25%. Once they are within 10 ms the second track goes
+back to normal speed, and both fade in together over 60 ms only after they have
+stayed within 10 ms for 160 ms, since a rate change reaches Chromium's element
+clock about 100 ms late. If that has not happened within 1.5 s, the first track is
 heard alone and the second joins once in step, so misaligned tracks are
 never both audible. During playback the player then samples the gap every
-150 ms (averaged over three samples) and keeps the second track in step by a rate
-change of at most ±5% rather than by re-seeking, re-seeking once only past
-0.5 s (PR #669). This is not sample-accurate synchronization (`currentTime` is
+150 ms (averaged over three samples) and, once it passes 10 ms, pulls the second
+track back to within 4 ms by a rate change of at most ±5% rather than by
+re-seeking, re-seeking once only past 0.5 s (PR #669). The second track plays
+without pitch preservation, so a nudge briefly shifts its pitch by up to 5%:
+in Chromium, pitch-preserving time stretch set the element clock back 10–16 ms
+each time a nudge began or the track became audible, so after a late start the
+two element clocks were 20–40 ms apart once audible. The aim is to keep the two
+audible tracks within 20 ms of each other. This is not sample-accurate synchronization (`currentTime` is
 the element's clock, not when sound leaves the device; the native shared
 playback clock is separate work), and it cannot remove acoustic echo already in
 a recording. Nothing is decoded whole. In

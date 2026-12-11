@@ -37,11 +37,17 @@ const PREPARE_TIMEOUT_MS = 15_000;
 const READY_CHECK_MS = 50;
 // "Both" keeps the follower track in step by nudging its playback rate,
 // not by re-seeking it: a re-seek lands late in WebKit, so the gap kept
-// swinging and every correction was an audible jump. Within the dead band
-// the follower plays at 1; up to the re-seek limit its rate moves by
-// SYNC_GAIN per second of gap, at most SYNC_MAX_NUDGE either way; past
-// the limit (a real stall) it re-seeks once and goes back to nudging.
+// swinging and every correction was an audible jump. The two heard tracks
+// are kept within SYNC_DEAD_BAND_S, so the nudge starts at half of it
+// (SYNC_NUDGE_FROM_S) and runs until the follower is back within
+// SYNC_NUDGE_UNTIL_S, then plays at 1: a track that starts or drifts near
+// the edge is pulled to the middle instead of sitting on the edge. Up to
+// the re-seek limit its rate moves by SYNC_GAIN per second of gap, at most
+// SYNC_MAX_NUDGE either way; past the limit (a real stall) it re-seeks once
+// and goes back to nudging.
 const SYNC_DEAD_BAND_S = 0.02;
+const SYNC_NUDGE_FROM_S = SYNC_DEAD_BAND_S / 2;
+const SYNC_NUDGE_UNTIL_S = 0.004;
 const SYNC_RESEEK_S = 0.5;
 const SYNC_MAX_NUDGE = 0.05;
 const SYNC_GAIN = 2;
@@ -53,12 +59,23 @@ const SYNC_SMOOTHING = 3;
 // echo and smear of the first click. Both start muted; every
 // SYNC_GATE_TICK_MS the follower is pulled in, faster than the audible
 // nudge because nothing is heard yet (SYNC_GATE_GAIN, at most
-// SYNC_GATE_MAX_NUDGE), and both fade in together once within the dead
-// band. A gate that has not closed by SYNC_GATE_LEAD_ALONE_MS lets the lead
-// alone be heard (one track cannot echo); the follower joins once in step.
+// SYNC_GATE_MAX_NUDGE). A rate change reaches a Chromium element's clock
+// about 100 ms late, and its clock can jump when it does, so one reading in
+// the band while the follower is still sped up or slowed down is not in
+// step: once within SYNC_NUDGE_FROM_S the follower goes back to rate 1, and
+// both fade in together only after it has stayed there for
+// SYNC_GATE_SETTLE_MS. The follower does not preserve pitch: Chromium's
+// pitch-preserving time stretch sets its clock back 10 to 16 ms whenever a
+// nudge begins or it becomes audible, enough to undo a nudge and cross the
+// dead band, while plain resampling moves it smoothly. The cost is that a
+// nudge of a few percent slightly raises or lowers the pitch of one track
+// while it lasts. A gate that has not closed by SYNC_GATE_LEAD_ALONE_MS lets
+// the lead alone be heard (one track cannot echo); the follower joins once
+// in step.
 const SYNC_GATE_TICK_MS = 20;
 const SYNC_GATE_GAIN = 10;
 const SYNC_GATE_MAX_NUDGE = 0.25;
+const SYNC_GATE_SETTLE_MS = 160;
 const SYNC_GATE_LEAD_ALONE_MS = 1_500;
 // A short fade in, so becoming audible is not itself a click.
 const FADE_STEPS = 4;
@@ -233,8 +250,11 @@ export function MeetingAudioPlayer({
   // A nudge never carries over into a new start, turn, part or Track.
   const resetRates = () => {
     gaps.current.clear();
-    for (const element of Object.values(elements.current))
-      if (element) element.playbackRate = 1;
+    for (const element of Object.values(elements.current)) {
+      if (!element) continue;
+      element.playbackRate = 1;
+      element.preservesPitch = true;
+    }
   };
 
   // Nothing stays muted or faded into a new start, turn, part or Track.
@@ -270,23 +290,29 @@ export function MeetingAudioPlayer({
     const began = performance.now();
     let reseeked = false;
     let leadHeard = false;
+    // When the follower last went back to rate 1 within the band.
+    let settling: number | null = null;
     const tick = () => {
       if (generation.current !== gen) return;
       if (!lead.paused && !follower.paused) {
         const gap = follower.currentTime - lead.currentTime;
-        if (Math.abs(gap) <= SYNC_DEAD_BAND_S) {
+        if (Math.abs(gap) <= SYNC_NUDGE_FROM_S) {
           follower.playbackRate = 1;
-          gaps.current.delete(follower);
-          gate.current = null;
-          if (!leadHeard) fadeIn(lead, gen);
-          fadeIn(follower, gen);
-          return;
-        }
-        if (Math.abs(gap) > SYNC_RESEEK_S && !reseeked) {
+          settling ??= performance.now();
+          if (performance.now() - settling >= SYNC_GATE_SETTLE_MS) {
+            gaps.current.delete(follower);
+            gate.current = null;
+            if (!leadHeard) fadeIn(lead, gen);
+            fadeIn(follower, gen);
+            return;
+          }
+        } else if (Math.abs(gap) > SYNC_RESEEK_S && !reseeked) {
+          settling = null;
           reseeked = true;
           follower.playbackRate = 1;
           follower.currentTime = lead.currentTime;
         } else {
+          settling = null;
           follower.playbackRate =
             1 -
             Math.max(
@@ -400,6 +426,7 @@ export function MeetingAudioPlayer({
       if (lead && follower) {
         lead.muted = true;
         follower.muted = true;
+        follower.preservesPitch = false;
       }
       setPositionMs(part.offsetMs + at * 1000);
       // Both start in the same task. A webview can play a track yet never
@@ -441,7 +468,10 @@ export function MeetingAudioPlayer({
       other.playbackRate = 1;
       other.currentTime = lead.currentTime;
       gaps.current.delete(other);
-    } else if (Math.abs(gap) <= SYNC_DEAD_BAND_S) {
+    } else if (
+      Math.abs(gap) <= SYNC_NUDGE_UNTIL_S ||
+      (Math.abs(gap) <= SYNC_NUDGE_FROM_S && other.playbackRate === 1)
+    ) {
       if (other.playbackRate !== 1) other.playbackRate = 1;
     } else {
       const nudge = Math.max(
@@ -478,7 +508,8 @@ export function MeetingAudioPlayer({
         // joins once in step, never before.
         if (
           other.muted &&
-          Math.abs(other.currentTime - lead.currentTime) <= SYNC_DEAD_BAND_S
+          other.playbackRate === 1 &&
+          Math.abs(other.currentTime - lead.currentTime) <= SYNC_NUDGE_FROM_S
         )
           fadeIn(other, generation.current);
         follow(other, lead);
