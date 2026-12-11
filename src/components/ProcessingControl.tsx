@@ -10,6 +10,7 @@ import {
   type ProcessingScope,
   type ProcessingSnapshot,
 } from '../lib/processing';
+import { useBodyEscape } from '../lib/useBodyEscape';
 import './processing.css';
 
 /** Present to assistive technology, absent from the visual layout. */
@@ -338,6 +339,15 @@ export function ProcessingControl({
       launcher.current?.focus();
   }, [busy, snapshot]);
 
+  // Escape cancels the source picker, also after a mouse click on one of
+  // its checkboxes, which macOS WebKit does not focus.
+  const cancelEditing = (): boolean => {
+    if (!editing || busy === 'approve') return false;
+    void closeReview();
+    return true;
+  };
+  useBodyEscape(editing, cancelEditing);
+
   async function closeReview() {
     const ticket = ++serial.current;
     restoreFocus.current = true;
@@ -554,10 +564,7 @@ export function ProcessingControl({
       className={`processing-panel${compactLive ? ' is-compact-live' : ''}${unified ? ' is-unified' : ''}${unifiedQuiet ? ' is-unified-inline' : ''}`}
       aria-labelledby="processing-title"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && editing && busy !== 'approve') {
-          event.preventDefault();
-          void closeReview();
-        }
+        if (event.key === 'Escape' && cancelEditing()) event.preventDefault();
       }}
     >
       <div className="processing-heading">

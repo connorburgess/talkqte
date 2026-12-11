@@ -301,6 +301,8 @@ test('transcript peek keeps up to 120 lines and supports height toggle, keyboard
 
   // When anchored at bottom, dragging the top edge upward grows height cleanly.
   await page.evaluate(() => window.liveTest.anchor('bottom'));
+  // The handle moves to the top edge; measure it only once it is there.
+  await expect(resize).toHaveClass(/is-top-edge/);
   const box = (await resize.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -309,4 +311,19 @@ test('transcript peek keeps up to 120 lines and supports height toggle, keyboard
   await expect
     .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
     .toBeGreaterThanOrEqual(340);
+
+  // Escape during a drag puts the height back and leaves the peek open,
+  // even when focus was on the body before the drag began.
+  const dragged = await page.evaluate(() => window.liveTest.transcriptHeight());
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  const again = (await resize.boundingBox())!;
+  await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(again.x + again.width / 2, again.y + 40);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(view).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.transcriptHeight()))
+    .toBe(dragged);
 });

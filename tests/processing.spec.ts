@@ -139,6 +139,27 @@ test('keyboard cancellation restores focus and forgets a draft', async ({
   expect(await calls(page, 'approve_processing_scope')).toEqual([]);
 });
 
+test('Escape cancels the source picker after a mouse click on one of its checkboxes', async ({
+  page,
+}) => {
+  await open(page);
+  const launcher = page.getByRole('button', { name: 'Review processing' });
+  await expect(launcher).toBeEnabled();
+  await launcher.click();
+  const recent = page.getByRole('checkbox', {
+    name: 'Also include recent conversation',
+  });
+  await recent.click();
+  await expect(recent).toBeChecked();
+  // macOS WebKit, which the installed app runs in, does not focus a clicked
+  // checkbox, so focus stays on the body. Every engine covers that here.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('Escape');
+  await expect(recent).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+  expect(await calls(page, 'approve_processing_scope')).toEqual([]);
+});
+
 test('processing controls send only the originating session and scope', async ({
   page,
 }) => {

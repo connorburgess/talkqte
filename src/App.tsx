@@ -182,6 +182,7 @@ import { MenuBarSettings } from './components/MenuBarSettings';
 import { UpdateSettings } from './components/UpdateSettings';
 import { watchUpdates, type UpdateStatus } from './lib/updates';
 import { savedPanelSizes, savePanelSizes } from './lib/savedSettings';
+import { useBodyEscape } from './lib/useBodyEscape';
 import {
   type EchoLine,
   applicationEndedText,
@@ -532,20 +533,12 @@ function FloatingQuestion() {
     else return false;
     return true;
   };
-  const closeOpenPeekRef = useRef(closeOpenPeek);
-  closeOpenPeekRef.current = closeOpenPeek;
-  // macOS WebKit, which the app runs in, does not focus a button on a mouse
-  // click, so after clicking the pill or a peek's own buttons focus is on
-  // the body and the shell never sees Escape. Take it there too.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (event.target !== document.body) return;
-      if (closeOpenPeekRef.current()) event.preventDefault();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  // macOS WebKit leaves focus on the body after a click on the pill or a
+  // peek's own buttons, so the shell would never see Escape.
+  useBodyEscape(
+    showListPeek || showTranscriptPeek || showNotesPeek,
+    closeOpenPeek,
+  );
   return (
     <main className="floating-surface" aria-label="Meeting companion">
       {/* The window's title for heading navigation; the bar shows none. */}
