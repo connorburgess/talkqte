@@ -134,6 +134,10 @@ export function CompanionTranscriptPeek({
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
+        // Preventing the default also stops the click focusing the handle,
+        // and Escape on the body closes the peek. Focus it, so Escape
+        // cancels the drag instead, as with the notebook's panel divider.
+        event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture?.(event.pointerId);
         dragRef.current = {
           pointerId: event.pointerId,

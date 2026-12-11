@@ -93,7 +93,10 @@ test('Settings mount performs passive snapshot only (zero auto-enumeration) and 
   await expect(img).toHaveClass(/is-mirrored/);
   await expect(card.getByLabel('Camera', { exact: true })).toBeVisible();
 
-  // Escape stops the active preview and returns focus to Check camera.
+  // Escape stops the active preview and returns focus to Check camera. macOS
+  // WebKit, which the installed app runs in, does not focus a clicked button,
+  // so start from the body: Escape must work there too.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press('Escape');
   await expect(card).toHaveAttribute('data-camera-state', 'off');
   await expect(img).toHaveCount(0);
