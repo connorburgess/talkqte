@@ -751,7 +751,7 @@ export function ProcessingControl({
         )}
         {(active || paused) && (
           <button
-            className="secondary-button"
+            className="secondary-button processing-pause"
             aria-describedby={
               approved && isOwnKeyProcessor(snapshot?.processor?.id)
                 ? 'own-key-pause-help'

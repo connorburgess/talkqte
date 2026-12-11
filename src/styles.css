@@ -751,6 +751,14 @@ svg {
   .live-header-primary .session-strip.is-unified .session-actions button {
     min-height: 44px;
   }
+  /* Pausing cues lengthens this line to two; keeping room for both means
+     the Pause button does not move away from under the pointer. */
+  .live-header-primary
+    .session-strip.is-live
+    .session-state-copy
+    > p:first-of-type:not([role]) {
+    min-height: 3em;
+  }
   .microphone-more.is-unified-details > summary,
   .live-header-primary .microphone-input summary {
     padding: 12px 0;
@@ -1275,7 +1283,7 @@ svg {
   align-items: center;
   justify-content: space-between;
   min-height: 36px;
-  padding: 0 var(--space-4) 8px;
+  padding: 0 0 8px;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
 }
@@ -1305,8 +1313,37 @@ svg {
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--muted);
-  padding: var(--space-12) var(--space-4) 0;
+  padding: var(--space-12) 0 0;
   max-width: 60ch;
+}
+/* One stable height during a session: the cue's place is kept whether it is
+   empty, paused, holding a cue or swapping one cue for the next, so a cue
+   arriving or going never moves the notes or the live list. A usual cue with
+   a long source fits; only an unusually long one grows the card. The card
+   and the waiting text fill the place, so the footnote never moves either. */
+.companion {
+  container: cue-column / inline-size;
+}
+.cue-slot {
+  --cue-slot-h: 20rem;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--cue-slot-h);
+}
+.cue-slot.is-large {
+  --cue-slot-h: 23rem;
+}
+@container cue-column (max-width: 440px) {
+  .cue-slot {
+    --cue-slot-h: 23rem;
+  }
+  .cue-slot.is-large {
+    --cue-slot-h: 27rem;
+  }
+}
+.cue-slot > .question,
+.cue-slot > .question-idle {
+  flex: 1 0 auto;
 }
 /* In the notebook, the cue card has room so the 44px Hold control's focus
    ring never overlaps the question above or the source label below. */

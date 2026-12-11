@@ -297,6 +297,12 @@
   align-items: baseline;
   gap: 8px;
 }
+/* The status tag keeps the width of its usual "Model connection on", so a
+   shorter one such as "Cues paused" never lets the row rewrap: pausing cues
+   leaves the buttons, and everything below the header, where they were. */
+.processing-panel.is-unified.is-unified-inline .processing-heading > span {
+  min-width: calc(19ch + 19 * 0.06em);
+}
 .processing-panel.is-unified.is-unified-inline > p {
   margin-top: 0;
   font-size: var(--text-sm);
@@ -343,6 +349,12 @@
   min-height: var(--control-h-sm);
   padding: 4px 10px;
   font-size: var(--text-sm);
+}
+/* Pause cues and Resume cues share one width, so pausing never rewraps the
+   row: the buttons stay under the pointer and nothing below moves. */
+.processing-panel.is-unified.is-unified-inline .processing-pause {
+  min-width: 10.5em;
+  justify-content: center;
 }
 .processing-panel.is-unified.is-unified-inline > .processing-muted {
   flex: 1 1 100%;
