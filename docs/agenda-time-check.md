@@ -1,0 +1,114 @@
+# Agenda time check (proposed)
+
+Status: design only, 11 December 2026. Nothing here is built. Proposed as roadmap item **U12**. The owner sees this design before any code is written.
+
+One new deterministic cue for keeping a meeting on target. Near the end of a calendar meeting, if some of the person's Focus lines have not come up, one card says how much time is left and how many lines are still open:
+
+```
+┌──────────────────────────────────────────────┐
+│ ● Time check                               × │
+│ 10 min left · 2 of 4 focus lines not raised  │
+│ yet                                          │
+│ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬░░░░░░░░░░░░░░░ │
+│ Still to raise: Confirm contract sign-off w… │
+└──────────────────────────────────────────────┘
+```
+
+It uses the existing cue card unchanged: lead, statement, time bar, source row, one stable height, a full border and no one-sided accent. The brand specimen sheet shows it as **15b · Time check (Designed, not built)** under the companion cue states in [docs/brand/index.html](brand/index.html).
+
+## What exists today (read from the code)
+
+- **Focus lines.** There are up to five, each at most 80 characters (`MAX_FOCUS_LINES`, `MAX_FOCUS_CHARS`, `set_focus` in `src-tauri/src/engine.rs`). A line is _touched_ once any transcript line uses at least two of its identifying words, or three for a long line (`focus_match`). This is checked for every line before the cue-pause, cues-paused and model checks, so the touched flags stay current in rule-only sessions, model sessions and paused sessions alike. A mention counts even when it was taken back or put to someone else. This is a word match, not a judgment that the topic was dealt with.
+- **Still open.** `maybe_still_open` shows the untouched lines once per session, as "Not covered: a · b" with the lead "From your focus" (`src/components/Question.tsx`). It fires only on a wrap-up phrase line (`wraps_up`: "anything else", "out of time", …), needs an empty cue slot, ignores the pause that follows another cue and stays 45 s. It is left out of a kept meeting's record, because it holds focus lines.
+- **Gap: Still open does not run when a cue model is connected.** In a session with an evaluator, the line handler takes the model branch and returns before it reaches `maybe_still_open` (`engine.rs`, the `if self.evaluation.is_some()` block). Own-key sessions are the normal case, so Still open is effectively rule-only. I found this by reading the code; no test has confirmed it. A test should confirm it before anything relies on it.
+- **End times.** The engine has no meeting end time today. One is available at Start from two places: the prepared Home agenda meeting (`prepared_meetings::Selected.end_epoch_s`, held as `prepared` in `src-tauri/src/lib.rs`) and the calendar event in the call-prompt window (`CalendarEvent.end_epoch_s` in `src-tauri/src/calendar.rs`). Only that event's title reaches the engine today (`take_active_title` → `set_meeting_title` in `live_control.rs`).
+- **Model requests.** According to [own-key cues](own-key-cues.md), a request carries the cue on screen and up to four earlier cues, and never carries focus lines.
+
+## Recommended behaviour
+
+**When it fires.** It fires once per meeting. All of these must hold:
+
+1. The session started from a calendar meeting with a known start and end: the prepared meeting, or the single event in the call-prompt window. Without that, there is no card.
+2. The scheduled length is at least 20 minutes.
+3. The trigger point has been reached: **10 minutes left** for meetings of 40 minutes or more, or **25% of the scheduled length left** (rounded down to the minute, at least 5) for shorter ones. A 30-minute meeting gets it at 7 minutes left, a 20-minute meeting at 5.
+4. The session has been running for at least 10 minutes. This keeps it quiet for someone who joins late.
+5. At least one Focus line is untouched.
+6. The person can take it in: the slot is empty, there is no pause after another cue, cues are not paused, the session is not stopping, and the listener is not mid-turn (the existing `LISTENER_NEAR_MS` rule).
+
+If condition 6 holds back the card, it waits. The window closes 3 minutes after the trigger point (for example, between 10 and 7 minutes left). If the card has not shown by then, it is skipped and never shown late.
+
+It is timer-driven, polled like the quiet live list's once-a-minute poll (`poll_live_list`). It does not depend on a transcript line. As a result it works the same with and without a cue model.
+
+**When the meeting runs over.** Nothing fires after the scheduled end, and there is no "over time" card. A meeting that wraps up before the trigger point gets the Still open card at wrap-up, as today.
+
+**What it says.** The lead is **Time check**. The statement is one line on a standard card and wraps to two at most:
+
+- `10 min left · 2 of 4 focus lines not raised yet` (recommended)
+- with one line open: `10 min left · 1 of 3 focus lines not raised yet`
+- with all lines open: `10 min left · none of your 3 focus lines raised yet`
+
+The minute count is the real time left when the card appears, rounded up. The source row is `Still to raise: <line> · <line>`, truncated to one line with an ellipsis. The card's text and screen-reader announcement (`cueAnnouncement`) carry the full lines. The wording says "raised", not "covered", because the check is a word match: it can tell that a topic has not been named, not that it has been settled.
+
+Alternatives considered: naming the lines in the statement (`10 min left · Not raised: Contract sign-off · Pilot owner`; long lines break the one-glance read), or putting time second (`2 focus lines still open · 10 min to go`; the time is what makes this card different from Still open).
+
+**Where it shows.** It uses the single existing cue slot and the existing card component, in the call dock and the notebook's cue area. It adds no new surface, no sound and no change of focus, and the arrival animation is the standard one. The height stays stable because it is the same card. It lasts the standard 18 s and can be held or dismissed. Like Said and Mentioned you, which ask for nothing, it leaves no pause behind it.
+
+**How it relates to Still open.** It comes first, and a meeting gets at most one focus-coverage card. If a time check has shown, Still open does not fire at wrap-up. If no time check showed (no end time, a short meeting, or an early wrap-up), Still open works as today.
+
+Alternatives considered: replacing Still open entirely (this loses ad-hoc and early-ending meetings), or showing both (two cards about the same list).
+
+A separate follow-up is to make Still open run in model sessions (see the gap above). The time check does not depend on that change.
+
+**Inputs and what is sent.** The inputs are the calendar event's start and end (already on this Mac), the Focus lines and their touched flags. There is **no model call and nothing leaves the device**. Implementation must keep two requirements, and test both:
+
+- A time check card on screen, or in the earlier-cues list, is left out of model requests. It holds Focus lines, and own-key requests promise never to carry them.
+- Like Still open, it is left out of a kept meeting's record.
+
+**Setting and default.** It is **on by default**, with an off switch in Settings next to the other cue settings: "Time check near the end of calendar meetings". The default follows the owner's rule that "defaults should just work" (owner, 1–2 December 2026). It also fits the rare-cue rule, because it fires only when the person both prepared Focus lines and joined a calendar meeting, it is limited to one card per meeting, and it takes the place of Still open, so it adds no extra card. It shows under every timing setting, including Focused, because by definition it is about the focus.
+
+Alternative considered: off by default. Few people would find it, and it would never be judged on real meetings.
+
+## Edge cases
+
+| Case                                                                         | Behaviour                                                                                                                                                                |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Calendar not connected, or ad-hoc meeting                                    | No end time, so there is no card and no prompt to connect a calendar. Still open still covers wrap-up.                                                                   |
+| Focus empty                                                                  | No card. A bare "10 min left" repeats the clock the person already has.                                                                                                  |
+| Two candidate events (back-to-back or overlapping) and no prepared selection | No end time, so there is no card. The wrong meeting's end is worse than silence.                                                                                         |
+| Calendar event edited during the meeting                                     | The end captured at Start is used. Re-reading the calendar mid-meeting is out of scope.                                                                                  |
+| Clock change (time zone, NTP, wake from sleep)                               | Calendar end and now are both epoch time, so a time zone change does nothing. A jump that lands inside the window can still fire; a jump past the window skips the card. |
+| Focus lines edited mid-meeting                                               | Kept lines keep their touched flag (`set_focus` already does this). The count uses the lines as they are when the card appears.                                          |
+| Session stopped and continued (resume)                                       | Uses the same end if the session was started from the same meeting. The once-per-meeting flag carries over.                                                              |
+| Interview session type                                                       | Same rules. Focus lines are just as useful there.                                                                                                                        |
+
+## How it will be tested
+
+- **Rust engine tests, fictional meetings, fake clock.** These cover:
+  - The card fires once at the trigger point with untouched lines.
+  - No card when:
+    - all lines are touched
+    - there is no end time
+    - the meeting is under 20 minutes
+    - it is within the first 10 minutes
+    - the meeting is past its end
+  - It waits for a busy slot or a listener turn, and skips once the window closes.
+  - The copy for one line, some lines and all lines open.
+  - A clock jump into the window and a jump past it.
+  - It works with a fake evaluator connected.
+  - Still open is suppressed after a time check.
+  - The card is left out of model requests and kept records.
+- **Browser test.** The card renders with the lead, statement and truncated source row at the same height as other cues, and passes axe. The specimen passes `npm run test:borders`.
+
+## How it will be judged
+
+1. **Blind replay check.** The meetings are fictional scenarios plus replayed real transcripts from the private lab folder. For each one, Focus lines are written _before_ reading the transcript, and the replay marks where the card would fire. A judge who did not write the feature rates each firing as helped, neutral or distracting, against a no-card control. The proposed bar is at least 10 meetings, 60% helped and at most 10% distracting, reported as blind figures only. No paid model call is needed to fire the card. Judging cost stays within the cue lab budget.
+2. **Real-meeting trial.** The owner uses it in at least 3 real calendar meetings with Focus lines and notes whether it appeared, whether it was in time, and whether anything changed because of it.
+
+**Readiness.** The next blocker after the build is the blind check above. Acceptance check: in a real calendar meeting with an untouched Focus line, the card appears once between the trigger point and 3 minutes after it, causes no layout jump and sends nothing off the device.
+
+## Risks
+
+- **False "not raised".** The word match misses a topic discussed in other words, so the card can point at something already dealt with. The "not raised yet" wording, a single card and the blind check address this.
+- **Calendar time is not meeting time.** Meetings end early or run over. The card is a nudge, never a countdown, and nothing fires after the end.
+- **Small audience.** It needs Focus lines and a calendar meeting. How often people write Focus lines is unknown, so the trial should record it.
+- **Privacy regression.** If the card ever reaches a model request or a kept record, Focus lines would leave their boundary. Both requirements have tests listed above.
