@@ -234,6 +234,15 @@ Chromium misreads an ADTS file's duration.
   **Prior context** for the session, whether it was auto-selected or chosen
   with **Choose kept meetings**, and drops a recovered transcript that
   continues it (see Recovery after a crash).
+  Deleting waits for the live session: while one is starting, running,
+  paused or still stopping, **Delete meeting…** in Meetings and **Delete all
+  meetings…** in Settings are disabled with the reason
+  `Delete meetings when no live session is running.`, and the commands
+  (including the companion card's **Delete**) refuse with that message, as
+  **Reset settings** does. A resumed session would otherwise save the deleted
+  meeting's earlier part again, and **Delete all meetings** would remove the
+  running session's recording folder. The check and the deletion happen under
+  the session lock, so a session cannot start part-way through.
   **Delete all meetings** (Settings, with an inline confirmation) removes the
   whole `meetings` folder, including files that could not be read, the
   recovery file and any recording; it also removes notes prepared for
@@ -275,8 +284,8 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `merge_kept_meeting_speaker`     | Marks one diarized speaker as the same person as another in a kept meeting (labels only)                                                   |
 | `unmerge_kept_meeting_speaker`   | Undoes that merge, so the speaker shows its own label again                                                                                |
 | `set_kept_meeting_archived`      | Marks a kept meeting archived/unarchived (excluded from auto prior context when archived)                                                  |
-| `delete_kept_meeting`            | Deletes one for good                                                                                                                       |
-| `delete_all_kept_meetings`       | Deletes the whole folder                                                                                                                   |
+| `delete_kept_meeting`            | Deletes one for good; refused while a live session is open                                                                                 |
+| `delete_all_kept_meetings`       | Deletes the whole folder; refused while a live session is open                                                                             |
 | `kept_meeting_export_preview`    | Builds the Markdown preview for one kept meeting and holds it for save                                                                     |
 | `export_kept_meeting`            | Saves the exact reviewed Markdown for a kept meeting through the native dialog                                                             |
 | `list_kept_meetings_for_context` | Lists kept meetings' notes and meeting notes (never transcripts) for Prior context selection                                               |
@@ -313,7 +322,9 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
   optional collapsible folder sections with create/rename/delete and moving
   meetings without losing any on folder delete, search across folders,
   read-only detail with folder selector, rename, reviewed Markdown export,
-  delete confirmation, narrow layout, unreadable/newer/lab-run notices).
+  delete confirmation, narrow layout, unreadable/newer/lab-run notices), and
+  **Delete meeting…** / **Delete all meetings…** disabled with their reason
+  during a running or paused live session and available again after Stop.
 - `tests/accessibility.spec.ts`: automated axe-core checks on the **Meetings**
   list, opened meeting detail and export review dialog.
 

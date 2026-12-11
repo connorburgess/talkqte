@@ -2839,6 +2839,10 @@ function Notebook() {
   // so every `simulated` branch is unreachable in the app.
   const simulated = !!state?.simulated && state.status === 'running';
   const isActive = live || simulated || preparing || finishing;
+  // Kept meetings cannot be deleted while a session starts, runs, is paused
+  // or is still finishing; Rust refuses too (DELETE_WHILE_LIVE).
+  const deletionWaits =
+    isActive || (!!state?.live && state.status === 'paused');
   const isEnded = sessionLive && !live && !preparing && !finishing;
   // Use only the current snapshot: Rust retains the reason through Stop and
   // clears recording state when the next session replaces this one.
@@ -5529,6 +5533,7 @@ function Notebook() {
               <MeetingHistory
                 refreshKey={historyRevision}
                 openRequest={openMeetingRequest}
+                deletionWaits={deletionWaits}
               />
             ) : (
               <ImportedContextView
@@ -5974,6 +5979,7 @@ function Notebook() {
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
                 onDeleted={() => setHistoryRevision((r) => r + 1)}
+                deletionWaits={deletionWaits}
               />
               <section className="setting">
                 <div>

@@ -18,6 +18,7 @@ import {
 import { desktop } from '../lib/bridge';
 import {
   createMeetingFolder,
+  DELETE_WHILE_LIVE,
   deleteKeptMeeting,
   deleteMeetingFolder,
   exportKeptMeeting,
@@ -108,9 +109,12 @@ function sourceDescription(meeting: KeptMeeting) {
 export function MeetingHistory({
   refreshKey,
   openRequest,
+  deletionWaits = false,
 }: {
   refreshKey?: number;
   openRequest?: { id: string; seq: number } | null;
+  /** A live session is open, so Delete meeting waits for Stop. */
+  deletionWaits?: boolean;
 }) {
   const id = useId();
   const platform = usePlatform();
@@ -921,7 +925,10 @@ export function MeetingHistory({
                 ref={deleteButton}
                 type="button"
                 className="secondary-button history-danger"
-                disabled={busy}
+                disabled={busy || deletionWaits}
+                aria-describedby={
+                  deletionWaits ? `${id}-delete-waits` : undefined
+                }
                 onClick={() => {
                   setRenaming(false);
                   setDeleteFailed(false);
@@ -935,6 +942,12 @@ export function MeetingHistory({
             )}
           </div>
         </div>
+
+        {deletionWaits && !confirmDelete && (
+          <p className="history-help" id={`${id}-delete-waits`}>
+            {DELETE_WHILE_LIVE}
+          </p>
+        )}
 
         <p className="visually-hidden" role="status">
           {notice}
@@ -967,11 +980,14 @@ export function MeetingHistory({
               Delete “{selected.title}” from {thisDevice(platform)}? This cannot
               be undone.
             </p>
+            {deletionWaits && (
+              <p className="history-help">{DELETE_WHILE_LIVE}</p>
+            )}
             <div className="history-actions">
               <button
                 type="button"
                 className="secondary-button history-danger"
-                disabled={busy}
+                disabled={busy || deletionWaits}
                 onClick={() => void confirmDeleteMeeting()}
               >
                 {deleteFailed ? 'Retry delete' : 'Delete meeting'}

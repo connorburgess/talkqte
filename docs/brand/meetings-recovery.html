@@ -274,6 +274,17 @@
         color: var(--danger);
       }
 
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .waits-help {
+        margin: 6px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
       .review-meta {
         display: grid;
         gap: 6px;
@@ -361,7 +372,8 @@
         <p class="spec-copy">
           Direction C specimen for saved meeting reading hierarchy, dirty-draft
           conflict reconciliation, save and delete failure recovery, list-load
-          retry, and tucked developer diagnostics. All data shown is fictional.
+          retry, Delete waiting for a live session, and tucked developer
+          diagnostics. All data shown is fictional.
         </p>
       </header>
 
@@ -506,6 +518,55 @@
             <div class="actions">
               <button type="button" class="btn">Try again</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="spec-delete-waits">
+        <div class="sheet-head">
+          <h2 id="spec-delete-waits">4. Delete waits for the live session</h2>
+          <span class="chip">Built</span>
+        </div>
+        <p class="spec-copy">
+          While a live session is starting, running, paused or stopping,
+          <strong>Delete meeting…</strong> (Meetings detail) and
+          <strong>Delete all meetings…</strong> (Settings → Meetings) are
+          disabled, and the reason is their accessible description. Both are
+          available again after Stop. Fictional content.
+        </p>
+        <div class="grid-2">
+          <div>
+            <div class="actions">
+              <button type="button" class="btn">Rename</button>
+              <button type="button" class="btn">Export Markdown…</button>
+              <button type="button" class="btn">Archive</button>
+              <button
+                type="button"
+                class="btn is-danger"
+                disabled
+                aria-describedby="spec-waits-one"
+              >
+                Delete meeting…
+              </button>
+            </div>
+            <p class="waits-help" id="spec-waits-one">
+              Delete meetings when no live session is running.
+            </p>
+          </div>
+          <div>
+            <div class="actions">
+              <button
+                type="button"
+                class="btn is-danger"
+                disabled
+                aria-describedby="spec-waits-all"
+              >
+                Delete all meetings…
+              </button>
+            </div>
+            <p class="waits-help" id="spec-waits-all">
+              Delete meetings when no live session is running.
+            </p>
           </div>
         </div>
       </section>

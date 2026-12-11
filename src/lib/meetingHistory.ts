@@ -290,6 +290,11 @@ export function setKeptMeetingArchived(id: string, archived: boolean) {
   return invoke<KeptSummary>('set_kept_meeting_archived', { id, archived });
 }
 
+/** Why Delete is unavailable during a live session; matches the error Rust
+ * returns if a delete is attempted anyway. */
+export const DELETE_WHILE_LIVE =
+  'Delete meetings when no live session is running.';
+
 export function deleteKeptMeeting(id: string) {
   if (!desktop) return browserOnly();
   return invoke<void>('delete_kept_meeting', { id });

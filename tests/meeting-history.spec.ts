@@ -441,6 +441,75 @@ test('Meetings renames, exports the reviewed Markdown, and deletes with confirma
   ).toBe(true);
 });
 
+test('Delete meeting and Delete all meetings wait for a live session to stop, with the reason shown', async ({
+  page,
+}) => {
+  await openNative(page);
+  await page.evaluate(() =>
+    window.historyTest.add({
+      title: 'Fictional orchard sync',
+      startedAtMs: Date.UTC(2026, 10, 3, 9),
+      durationMs: 600_000,
+      sources: 'microphone',
+      transcript: [{ atMs: 1_000, text: 'The gate code changes on Monday.' }],
+      notes: '',
+      cues: [],
+    }),
+  );
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      live: true,
+      status: 'running',
+      transcript: [],
+      cue: null,
+    }),
+  );
+  const reason = 'Delete meetings when no live session is running.';
+
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await page.getByRole('button', { name: /^Fictional orchard sync/ }).click();
+  const deleteOne = page.getByRole('button', {
+    name: 'Delete meeting…',
+    exact: true,
+  });
+  await expect(deleteOne).toBeDisabled();
+  await expect(deleteOne).toHaveAccessibleDescription(reason);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .click();
+  const section = page.getByRole('region', { name: 'Meetings' });
+  const deleteAll = section.getByRole('button', {
+    name: 'Delete all meetings…',
+  });
+  await expect(deleteAll).toBeDisabled();
+  await expect(deleteAll).toHaveAccessibleDescription(reason);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    1,
+  );
+
+  // A paused session is still live.
+  await page.evaluate(() => window.liveTest.publish({ status: 'paused' }));
+  await expect(deleteAll).toBeDisabled();
+
+  // After Stop, both are available again.
+  await page.evaluate(() => window.liveTest.publish({ status: 'ended' }));
+  await expect(deleteAll).toBeEnabled();
+  await expect(section).toContainText('1 saved meeting.');
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await page.getByRole('button', { name: /^Fictional orchard sync/ }).click();
+  await expect(deleteOne).toBeEnabled();
+  await expect(page.getByText(reason)).toHaveCount(0);
+  await deleteOne.click();
+  await page
+    .getByRole('group', { name: /Delete “Fictional orchard sync”/ })
+    .getByRole('button', { name: 'Delete meeting', exact: true })
+    .click();
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+});
+
 test('Meetings discloses unreadable entries, lab runs, and newer versions', async ({
   page,
 }) => {
