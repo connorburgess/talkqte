@@ -82,7 +82,7 @@ only, redirects disabled, and one overall 8-second timeout. Each request sends:
 
 `scripts/fixtures/anthropic-request.json` holds seven fictional requests: one
 in Interview mode, one with lines joined into whole utterances and one with the
-owner-or-date wording (both lab flags, [off by default](#whole-utterances-and-owner-or-date-wording-lab-flags-off-by-default)). The lab's Node test and the app's Rust test both
+owner-or-date wording ([whole utterances on by default, owner-or-date off](#whole-utterances-on-by-default-and-owner-or-date-wording-lab-flag)). The lab's Node test and the app's Rust test both
 build them and must match the fixture exactly: model, system text, user
 message string, schema, thinking setting and the spend estimate.
 
@@ -91,7 +91,7 @@ The system prompt has two fixed variants, chosen only by the request's
 paragraph or its `"Earlier:"` framing; Interview mode adds that paragraph.
 Each variant is byte-stable, so the provider caches each separately; the
 approved selected-notes projection appends its rule to either. The running
-list and the two lab flags below each choose their own variants the same way,
+list, whole utterances and the owner-or-date flag below each choose their own variants the same way,
 through one field of the request (`runningList`, `utterances`,
 `ownerDateRule`); without those fields the prompt is unchanged.
 
@@ -184,31 +184,38 @@ and owner feedback, the running list is on by default for own-key sessions.
   knew the setups and counted "partly useful" generously. The two judges agreed
   on 66% of cues, which is only fair agreement (Cohen's kappa about 0.3).
 
-## Whole utterances and owner-or-date wording (lab flags, off by default)
+## Whole utterances (on by default) and owner-or-date wording (lab flag)
 
-Two cue-request changes are built but off, prepared for a blind comparison by
-a non-Claude judge (not before 11 December 2026). Neither has a control in the
-app. Each is a key in the settings file only, read once when a session is set
-up, so a change applies from the next live session. Each can be turned on
-without the other, so each can be judged alone.
+Two cue-request changes were built for T7 and compared by a non-Claude blind
+judge on 11 December 2026 ([result](#blind-judge-result-11-december-2026)).
+Whole utterances passed and is on by default; the owner-or-date wording failed
+the harm rule and stays an off-by-default lab flag. Each is read once when a
+session is set up, so a change applies from the next live session, and each
+works without the other.
 
-- **Whole utterances** (`cueUtterancesOn`). Transcription often splits one
-  sentence across several lines. With this on, the request joins consecutive
-  lines into one event when they are next to each other in the session
-  transcript, come from the same speaker (label and diarized speaker),
-  started at most 10 seconds apart, and the earlier line ends without closing
-  punctuation. One event joins at most four lines and 1,000 bytes of text.
-  A joined event lists every line's id in `ids`, oldest first, and the request
-  carries `"utterances": true`, which adds one note to the system prompt.
-  Only how the lines are written changes. The same lines are sent as before,
-  each still its own source with its own id and time, so a cue still cites
-  lines, the freshness gate still needs a cited line under 18 seconds old,
-  and the source, repeat and echo checks are unchanged. The four-line limit
-  keeps a cue citing a whole utterance within the four-id limit. The rule is
-  `engine/evaluation/utterances.rs` in the app and `scripts/cue-utterances.mjs`
-  in the lab; `scripts/fixtures/cue-utterances.json` pins both to the same
-  answers on fictional lines.
-- **Owner-or-date wording** (`cueOwnerDateRuleOn`). With this on, the request
+- **Whole utterances** (on by default; **Settings → Your API keys → Join each
+  speaker's split lines**, saved as `cueWholeUtterancesOn`). Transcription
+  often splits one sentence across several lines. With this on, the request
+  joins consecutive lines into one event when they are next to each other in
+  the session transcript, come from the same speaker (label and diarized
+  speaker), started at most 10 seconds apart, and the earlier line ends
+  without closing punctuation. One event joins at most four lines and 1,000
+  bytes of text. A joined event lists every line's id in `ids`, oldest first,
+  and the request carries `"utterances": true`, which adds one note to the
+  system prompt. Only how the lines are written changes. The same lines are
+  sent as before, each still its own source with its own id and time, so a cue
+  still cites lines, the freshness gate still needs a cited line under 18
+  seconds old, and the source, repeat and echo checks are unchanged. The
+  four-line limit keeps a cue citing a whole utterance within the four-id
+  limit. The rule is `engine/evaluation/utterances.rs` in the app and
+  `scripts/cue-utterances.mjs` in the lab; `scripts/fixtures/cue-utterances.json`
+  pins both to the same answers on fictional lines. Turn it off in Settings
+  (only when no live session is running) to send each line as its own event
+  again. While it was a lab flag it was saved as `cueUtterancesOn`, written as
+  `false` on every save; that key is now ignored, so earlier settings files
+  read as on.
+- **Owner-or-date wording** (`cueOwnerDateRuleOn`, off by default, a key in
+  the settings file only with no control in the app). With this on, the request
   carries `"ownerDateRule": true`, and the system prompt's ownership sentence
   is replaced by a stronger one. It says a task someone commits to now that
   the lines leave without an owner or a date is a gap worth one short cue,
@@ -216,9 +223,9 @@ without the other, so each can be judged alone.
   commitments. The text is `ownershipRule` and `ownerDateRule` in
   `scripts/fixtures/cue-decision.json`.
 
-Neither flag changes what is disclosed in the session review, because neither
+Neither change alters what is disclosed in the session review, because neither
 changes which lines are sent. A request with approved prior notes uses the
-selected-notes projection, which neither flag changes.
+selected-notes projection, which neither changes.
 
 Why these two: the T7 replays of six saved zero-cue meetings found the model
 gave "garbled or unclear transcript" as its reason for 54% of its quiet
@@ -240,10 +247,45 @@ settled in the lab ledger under `u1-whole-utterances`):
 Across the 21 moments two Claude judges had marked in T7, cards shown near
 those moments were 2 and 1 in `S`, 2 and 1 in `J`, and 5 and 3 in `JO` (r1 and
 r2). Those 87 shown cards deduplicate to 83 blind items (arm and run labels
-stripped, shuffled) prepared for the non-Claude judge (held until 11 December
-2026). Higher card counts are not evidence of usefulness, and `J` and `JO` also
-produced 22 and 24 invalid responses against 0 in `S`; neither flag is turned
-on until the blind comparison is run.
+stripped, shuffled) for the non-Claude judge. Higher card counts are not
+evidence of usefulness, and `J` and `JO` also produced 22 and 24 invalid
+responses against 0 in `S`.
+
+### Blind judge result (11 December 2026)
+
+One non-Claude judge, gpt-6-astra through the Codex CLI on a subscription
+login (one item per request, no tools, no access to arm labels), rated all 83
+items with the rubric written before the run: useful, partly or not; and
+whether a card should have been shown at that moment (must, may or must not).
+The analysis was also fixed before the run. Counts are per arm over 4.2
+replayed hours (six meetings, 2.1 hours, twice each); a card shown in two runs
+counts twice. The cues were made by Haiku 5.5.
+
+| Arm | Cards shown | Useful | Partly | Not | Must not | Useful per hour | Must not per hour |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shipped (`S`) | 15 | 3 | 5 | 7 | 7 | 0.71 | 1.67 |
+| Whole utterances (`J`) | 13 | 6 | 4 | 3 | 3 | 1.43 | 0.71 |
+| Whole utterances + owner-or-date (`JO`) | 59 | 19 | 28 | 12 | 16 | 4.52 | 3.81 |
+
+The reading fixed in advance: an arm is worth a real-meeting trial only if its
+useful cards per hour are at least the shipped arm's, and its must-not cards
+per hour exceed the shipped arm's by no more than 1. A useful count within 2
+cards of the shipped arm's counts as no clear difference.
+
+- **`J` against `S`:** 3 more useful cards (just past the 2-card margin) and
+  fewer must-not cards. Whole utterances passes both rules and is the
+  candidate for a real-meeting trial.
+- **`JO` against `S` and `J`:** 13 more useful cards than `J`, but 3.81
+  must-not cards per hour against 1.67 in `S`, over the 1-per-hour limit.
+  The gain over `J` comes from adding the owner-or-date wording, not from
+  joining, and it fails the harm rule, so the wording is not a trial
+  candidate as it stands.
+
+A single judge's ratings are evidence for or against a trial, not proof that
+cards help. On the owner's decision (11 December 2026), whole utterances is on
+by default from this result, with the Settings switch to turn it off, and the
+owner's next real meeting is the trial; the owner-or-date wording stays off.
+The acceptance test remains real meetings on an installed build (ROADMAP T7).
 
 ## Live list
 

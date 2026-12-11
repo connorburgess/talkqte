@@ -69,7 +69,9 @@ fn input(h: &Harness) -> String {
 fn flags_are_off_unless_the_reviewed_processor_opts_in() {
     let processor = fictional_processor();
     assert!(!processor.utterances && !processor.owner_date_rule);
-    assert!(!crate::llm_provider::Preferences::default().cue_utterances);
+    // The app opts in to whole utterances by default; the owner-or-date
+    // wording stays a lab flag.
+    assert!(crate::llm_provider::Preferences::default().cue_utterances);
     assert!(!crate::llm_provider::Preferences::default().cue_owner_date_rule);
     // A flag is part of the reviewed configuration: a review of one cannot
     // approve the other.

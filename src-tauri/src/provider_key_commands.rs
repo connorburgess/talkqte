@@ -132,6 +132,33 @@ fn set_cue_running_list_when_closed(
     Ok(crate::llm_provider::set_cue_running_list(on))
 }
 
+/// Turns whole utterances on or off for the next live session. On by
+/// default; refused while a live session is open, so a session's reviewed
+/// configuration stays as it started.
+#[tauri::command]
+pub fn set_cue_utterances(
+    app: tauri::AppHandle,
+    state: tauri::State<crate::AppState>,
+    on: bool,
+) -> Result<crate::llm_provider::ProviderPreferences, String> {
+    let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    let prefs = set_cue_utterances_when_closed(runtime.live_session_open(), on)?;
+    crate::settings_commands::record(&app, |settings| {
+        settings.cue_utterances = prefs.cue_utterances;
+    });
+    Ok(prefs)
+}
+
+fn set_cue_utterances_when_closed(
+    session_open: bool,
+    on: bool,
+) -> Result<crate::llm_provider::ProviderPreferences, String> {
+    if session_open {
+        return Err("Change line joining when no live session is running.".into());
+    }
+    Ok(crate::llm_provider::set_cue_utterances(on))
+}
+
 /// Turns the quiet live list on or off for the next live session. On by
 /// default; refused while a live session is open, so a session's review
 /// always matches what it sends.
@@ -344,6 +371,12 @@ mod tests {
             "Change the live list when no live session is running."
         );
         assert!(crate::llm_provider::Preferences::default().live_list);
+        // Whole utterances: on by default, changed only between sessions.
+        assert_eq!(
+            set_cue_utterances_when_closed(true, false).unwrap_err(),
+            "Change line joining when no live session is running."
+        );
+        assert!(crate::llm_provider::Preferences::default().cue_utterances);
         assert!(
             crate::llm_provider::Preferences::default()
                 .snapshot()
@@ -380,6 +413,7 @@ mod tests {
         assert!(set_cue_model_override_when_closed(true, None).is_err());
         assert!(set_cue_running_list_when_closed(true, !before_prefs.cue_running_list).is_err());
         assert!(set_live_list_when_closed(true, !before_prefs.live_list).is_err());
+        assert!(set_cue_utterances_when_closed(true, !before_prefs.cue_utterances).is_err());
         assert!(set_provider_when_closed(true, SttProvider::ElevenLabs).is_err());
         assert!(set_language_when_closed(true, Language::Multilingual).is_err());
 
@@ -398,6 +432,11 @@ mod tests {
         assert!(!toggled.live_list);
         let restored = set_live_list_when_closed(false, true).unwrap();
         assert!(restored.live_list);
+
+        let toggled = set_cue_utterances_when_closed(false, false).unwrap();
+        assert!(!toggled.cue_utterances);
+        let restored = set_cue_utterances_when_closed(false, true).unwrap();
+        assert!(restored.cue_utterances);
 
         let custom = set_cue_model_override_when_closed(false, Some("claude-sonnet-4-6")).unwrap();
         assert_eq!(
