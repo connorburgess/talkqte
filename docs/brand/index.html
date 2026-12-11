@@ -1304,6 +1304,27 @@
         color: var(--g-amber-ink);
       }
 
+      /* 07c: the cue's place keeps one height (src/styles.css .cue-slot) */
+      .cue-place-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 18px;
+        margin-top: 14px;
+      }
+      .cue-place-slot {
+        display: flex;
+        flex-direction: column;
+        min-height: 284px;
+        margin-top: 8px;
+        padding: 12px;
+        /* Dashed all round: marks the reserved place in the specimen only. */
+        border: 1px dashed var(--g-line);
+        border-radius: 8px;
+      }
+      .cue-place-fill {
+        flex: 1 0 auto;
+      }
+
       .panel-section {
         padding: 14px 0;
         border-top: 1px solid var(--g-line);
@@ -7535,6 +7556,93 @@
                   Seed swap venue · Volunteer rota · Bench bookings · Next
                   month's plot handover
                 </p>
+              </div>
+            </article>
+
+            <!-- 7c. The cue's place during a session: one height -->
+            <article class="panel-card is-wide" id="cue-place-states">
+              <div class="panel-card-tag mono-label">
+                <span>07c · The cue's place during a session</span
+                ><span>Waiting · cue · paused · one height</span>
+              </div>
+              <p class="panel-muted">
+                During a session the cue keeps one place of one height (20rem
+                in a wide column, 23rem below 440px, more at the larger text
+                setting). Waiting words, a cue, the next cue and paused cues all
+                fill it, and the footnote sits at its foot, so nothing below
+                (the live list, or the notes in a narrow window) moves when a
+                cue comes, is replaced or goes. Only an unusually long cue with
+                a long source grows the card.
+              </p>
+              <div class="cue-place-row">
+                <div class="cue-place">
+                  <span class="mono-label" style="color: var(--g-muted)"
+                    >Waiting</span
+                  >
+                  <div class="cue-place-slot">
+                    <div class="cue-place-fill">
+                      <p style="font-size: 15px; font-weight: 600">
+                        A little room to think.
+                      </p>
+                      <p class="panel-muted" style="margin-top: 4px">
+                        Nothing to answer.
+                      </p>
+                    </div>
+                    <p class="nb-cue-foot">
+                      Cues come from the model on approved lines.
+                    </p>
+                  </div>
+                </div>
+                <div class="cue-place">
+                  <span class="mono-label" style="color: var(--g-muted)"
+                    >Cue</span
+                  >
+                  <div class="cue-place-slot">
+                    <div class="nb-cue-card cue-place-fill">
+                      <div class="nb-cue-top">
+                        <span class="nb-cue-lead"
+                          ><span class="cmp-dot"></span>You could ask</span
+                        >
+                        <span class="nb-cue-x">×</span>
+                      </div>
+                      <div class="nb-cue-statement" style="font-size: 18px">
+                        Who is ordering the shade cloth?
+                      </div>
+                      <div class="nb-cue-time">
+                        <span class="nb-cue-track"
+                          ><span class="nb-cue-fill"></span
+                        ></span>
+                      </div>
+                      <div class="nb-cue-source">
+                        <span class="nb-cue-source-label"
+                          >From this conversation</span
+                        >
+                        <p class="nb-cue-source-quote">
+                          “Fictional: we should check the shade cloth is ordered
+                          before the volunteers arrive.”
+                        </p>
+                      </div>
+                    </div>
+                    <p class="nb-cue-foot">
+                      Cues come from the model on approved lines.
+                    </p>
+                  </div>
+                </div>
+                <div class="cue-place">
+                  <span class="mono-label" style="color: var(--g-muted)"
+                    >Paused</span
+                  >
+                  <div class="cue-place-slot">
+                    <div class="cue-place-fill">
+                      <p style="font-size: 15px; font-weight: 600">
+                        Cues are paused.
+                      </p>
+                      <p class="panel-muted" style="margin-top: 4px">
+                        Speech during the pause won’t trigger cues.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </article>
 

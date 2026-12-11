@@ -5146,61 +5146,65 @@ function Notebook() {
                         : 'Live cues are unavailable. Check Settings for provider status and live-session setup requirements.'}
                   </p>
                 ) : (
-                  <CueCard
-                    cue={state.cue}
-                    size={state.questionSize}
-                    busy={busy}
-                    onDismiss={dismiss}
-                    onHold={holdCue}
-                    empty={
-                      <div className="question-idle">
-                        <h3>
-                          {preparing
-                            ? cancelling
-                              ? 'Cancelling start.'
-                              : 'Starting session…'
-                            : finishing
-                              ? 'Finishing session…'
-                              : live && state.transcription?.stopped
-                                ? 'Transcription stopped.'
-                                : state.cuesPaused
-                                  ? 'Cues are paused.'
-                                  : live || simulated
-                                    ? 'A little room to think.'
-                                    : 'Cues have stopped.'}
-                        </h3>
-                        <p>
-                          {preparing
-                            ? cancelling
-                              ? 'Waiting for preparation to finish before you can start again.'
-                              : 'Cues will appear here once capture starts.'
-                            : finishing
-                              ? 'Releasing capture and stopping cues.'
-                              : live && state.transcription?.stopped
-                                ? 'Check the alert above to restore live cues.'
-                                : state.cuesPaused
-                                  ? 'Speech during the pause won’t trigger cues.'
-                                  : live || simulated
-                                    ? 'Nothing to answer.'
-                                    : 'Start a new session for cues.'}
+                  <div
+                    className={`cue-slot${state.questionSize === 'large' ? ' is-large' : ''}`}
+                  >
+                    <CueCard
+                      cue={state.cue}
+                      size={state.questionSize}
+                      busy={busy}
+                      onDismiss={dismiss}
+                      onHold={holdCue}
+                      empty={
+                        <div className="question-idle">
+                          <h3>
+                            {preparing
+                              ? cancelling
+                                ? 'Cancelling start.'
+                                : 'Starting session…'
+                              : finishing
+                                ? 'Finishing session…'
+                                : live && state.transcription?.stopped
+                                  ? 'Transcription stopped.'
+                                  : state.cuesPaused
+                                    ? 'Cues are paused.'
+                                    : live || simulated
+                                      ? 'A little room to think.'
+                                      : 'Cues have stopped.'}
+                          </h3>
+                          <p>
+                            {preparing
+                              ? cancelling
+                                ? 'Waiting for preparation to finish before you can start again.'
+                                : 'Cues will appear here once capture starts.'
+                              : finishing
+                                ? 'Releasing capture and stopping cues.'
+                                : live && state.transcription?.stopped
+                                  ? 'Check the alert above to restore live cues.'
+                                  : state.cuesPaused
+                                    ? 'Speech during the pause won’t trigger cues.'
+                                    : live || simulated
+                                      ? 'Nothing to answer.'
+                                      : 'Start a new session for cues.'}
+                          </p>
+                        </div>
+                      }
+                    />
+                    {(live || simulated) &&
+                      !state.cuesPaused &&
+                      !(live && state.transcription?.stopped && !state.cue) && (
+                        <p className="companion-footnote">
+                          {state.live && capture.state?.processor
+                            ? capture.state.approved
+                              ? 'Cues come from the model on approved lines.'
+                              : 'Cues are off until you enable Cue processing above.'
+                            : state.live
+                              ? 'Phrase rules only—use a cue or let it pass.'
+                              : 'Fictional replay with pre-authored cues.'}
                         </p>
-                      </div>
-                    }
-                  />
+                      )}
+                  </div>
                 )}
-                {(live || simulated) &&
-                  !state.cuesPaused &&
-                  !(live && state.transcription?.stopped && !state.cue) && (
-                    <p className="companion-footnote">
-                      {state.live && capture.state?.processor
-                        ? capture.state.approved
-                          ? 'Cues come from the model on approved lines.'
-                          : 'Cues are off until you enable Cue processing above.'
-                        : state.live
-                          ? 'Phrase rules only—use a cue or let it pass.'
-                          : 'Fictional replay with pre-authored cues.'}
-                    </p>
-                  )}
                 {state.liveList && (
                   <LiveList
                     list={state.liveList}
