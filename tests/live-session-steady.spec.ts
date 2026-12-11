@@ -80,7 +80,9 @@ const positions = (page: Page) =>
     };
   });
 
-for (const width of [1320, 390]) {
+// 1180px is narrow enough that the Cue processing buttons wrap under the
+// model's name, as they do at 1320px with some fonts.
+for (const width of [1320, 1180, 390]) {
   test(`at ${width}px a cue arriving, being replaced and going moves neither the notes nor the live list`, async ({
     page,
   }) => {
