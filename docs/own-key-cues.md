@@ -186,8 +186,8 @@ and owner feedback, the running list is on by default for own-key sessions.
 
 ## Whole utterances and owner-or-date wording (lab flags, off by default)
 
-Two cue-request changes are built but off, prepared for a blind comparison by
-a non-Claude judge (not before 11 December 2026). Neither has a control in the
+Two cue-request changes are built but off. A non-Claude blind judge compared
+them on 11 December 2026 ([result](#blind-judge-result-11-december-2026)). Neither has a control in the
 app. Each is a key in the settings file only, read once when a session is set
 up, so a change applies from the next live session. Each can be turned on
 without the other, so each can be judged alone.
@@ -240,10 +240,43 @@ settled in the lab ledger under `u1-whole-utterances`):
 Across the 21 moments two Claude judges had marked in T7, cards shown near
 those moments were 2 and 1 in `S`, 2 and 1 in `J`, and 5 and 3 in `JO` (r1 and
 r2). Those 87 shown cards deduplicate to 83 blind items (arm and run labels
-stripped, shuffled) prepared for the non-Claude judge (held until 11 December
-2026). Higher card counts are not evidence of usefulness, and `J` and `JO` also
-produced 22 and 24 invalid responses against 0 in `S`; neither flag is turned
-on until the blind comparison is run.
+stripped, shuffled) for the non-Claude judge. Higher card counts are not
+evidence of usefulness, and `J` and `JO` also produced 22 and 24 invalid
+responses against 0 in `S`.
+
+### Blind judge result (11 December 2026)
+
+One non-Claude judge, gpt-6-astra through the Codex CLI on a subscription
+login (one item per request, no tools, no access to arm labels), rated all 83
+items with the rubric written before the run: useful, partly or not; and
+whether a card should have been shown at that moment (must, may or must not).
+The analysis was also fixed before the run. Counts are per arm over 4.2
+replayed hours (six meetings, 2.1 hours, twice each); a card shown in two runs
+counts twice. The cues were made by Haiku 5.5.
+
+| Arm | Cards shown | Useful | Partly | Not | Must not | Useful per hour | Must not per hour |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shipped (`S`) | 15 | 3 | 5 | 7 | 7 | 0.71 | 1.67 |
+| Whole utterances (`J`) | 13 | 6 | 4 | 3 | 3 | 1.43 | 0.71 |
+| Whole utterances + owner-or-date (`JO`) | 59 | 19 | 28 | 12 | 16 | 4.52 | 3.81 |
+
+The reading fixed in advance: an arm is worth a real-meeting trial only if its
+useful cards per hour are at least the shipped arm's, and its must-not cards
+per hour exceed the shipped arm's by no more than 1. A useful count within 2
+cards of the shipped arm's counts as no clear difference.
+
+- **`J` against `S`:** 3 more useful cards (just past the 2-card margin) and
+  fewer must-not cards. Whole utterances passes both rules and is the
+  candidate for a real-meeting trial.
+- **`JO` against `S` and `J`:** 13 more useful cards than `J`, but 3.81
+  must-not cards per hour against 1.67 in `S`, over the 1-per-hour limit.
+  The gain over `J` comes from adding the owner-or-date wording, not from
+  joining, and it fails the harm rule, so the wording is not a trial
+  candidate as it stands.
+
+A single judge's ratings are evidence for or against a trial, not proof that
+cards help. Both flags stay off by default; the acceptance test remains real
+meetings on an installed build (ROADMAP T7).
 
 ## Live list
 
