@@ -287,6 +287,62 @@ by default from this result, with the Settings switch to turn it off, and the
 owner's next real meeting is the trial; the owner-or-date wording stays off.
 The acceptance test remains real meetings on an installed build (ROADMAP T7).
 
+### Owner-or-date wording, second round (11 December 2026)
+
+Two revised owner-or-date wordings were tried against the current default
+(whole utterances on, owner-or-date off, `J`). Both were aimed at the 15
+cards the first judge said must not be shown, most of them asking for an
+owner or date the lines had already given, or firing on an unfinished
+sentence or a goodbye.
+
+- **`JO2a`** asks only for the missing piece and lists what is not a gap: "I'll"
+  or "I'm going to" names the owner, today, tomorrow or a weekday is a date,
+  and an unfinished sentence, work already under way, how something works, a
+  problem with no agreed next step, and goodbyes or social plans do not count.
+- **`JO2b`** is `JO2a` plus two limits: ask only when someone else would be
+  left waiting (a handoff, deliverable or follow-up), and only after the
+  commitment is finished and a later line has moved on without supplying it.
+
+Both used the existing flag mechanism (the `ownerDateRule` text); nothing in the
+app changed. The round was pre-registered before any replay, with the first
+round's rubric and rules and `J` as the baseline. Its inputs were the six
+meetings the wordings were tuned on, six saved meetings never used in a
+cue-wording round (held out), and eight fictional scenarios, each replayed
+twice through Haiku 5.5 (120 runs, no failures, $3.20 estimated spend settled
+in the lab ledger). The same judge, gpt-6-astra through the Codex CLI
+subscription, rated all 214 distinct cards blind (one item per request, no arm
+labels). Its labels were hashed before the analysis ran. Counts are per arm
+over 8.95 replayed hours of real meetings (4.48 hours, twice each); a card
+shown in two runs counts twice.
+
+| Arm | Set | Cards shown | Useful | Must not | Useful per hour | Must not per hour |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `J` | All real meetings | 32 | 10 | 13 | 1.12 | 1.45 |
+| `JO2a` | All real meetings | 97 | 41 | 25 | 4.58 | 2.79 |
+| `JO2b` | All real meetings | 34 | 10 | 11 | 1.12 | 1.23 |
+| `J` | Held out | 18 | 5 | 8 | 0.97 | 1.56 |
+| `JO2a` | Held out | 52 | 21 | 17 | 4.09 | 3.31 |
+| `JO2b` | Held out | 17 | 2 | 7 | 0.39 | 1.36 |
+
+On the eight fictional scenarios the judge rated 16, 13 and 9 cards useful for
+`J`, `JO2a` and `JO2b`, and 2 must-not in each arm.
+
+The pre-registered rules required an arm to keep useful cards per hour at
+least at `J`'s and must-not cards per hour no more than 1 above `J`'s, on all
+real meetings and on the held-out meetings alone. A useful count within 2
+cards counts as no clear difference.
+
+- **`JO2a`** found 31 more useful cards than `J` but failed the harm rule
+  (2.79 against a limit of 2.45; held out, 3.31 against 2.56). It passed only
+  on the six meetings it was tuned on, so the exclusions fit those meetings
+  and did not carry over.
+- **`JO2b`** kept must-not cards slightly below `J`'s but added no useful
+  cards (10 against 10). On the held-out meetings it had 3 fewer useful cards,
+  which fails the useful rule.
+
+Neither wording is a candidate, so the owner-or-date flag keeps its first
+wording, off by default. One judge's ratings are evidence, not proof.
+
 ## Live list
 
 **Settings → Your API keys → Keep a quiet live list** is on by default
