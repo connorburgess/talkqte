@@ -7734,6 +7734,93 @@
               </div>
             </article>
 
+            <!-- 8b. Prior context: long excerpt, list motion, refused files -->
+            <article class="panel-card" id="prior-context-list-states">
+              <div class="panel-card-tag mono-label">
+                <span>08b · Prior context list &amp; file results</span
+                ><span>ContextNotes.tsx · built</span>
+              </div>
+              <div class="panel-section">
+                <strong style="font-size: 13px">Fictional long brief</strong>
+                <span
+                  class="mono-label"
+                  style="display: block; color: var(--g-muted); margin-top: 2px"
+                  >UNKNOWN DATE · FROM A FILE</span
+                >
+                <p
+                  class="panel-muted"
+                  style="
+                    margin-top: 4px;
+                    display: -webkit-box;
+                    -webkit-box-orient: vertical;
+                    -webkit-line-clamp: 4;
+                    overflow: hidden;
+                  "
+                >
+                  Collapsed (default): an excerpt longer than four lines is held
+                  to four, ending in an ellipsis, so twenty selected notes stay
+                  scannable beside the notebook. The fictional brief lists the
+                  print shop's two-day lead time, the volunteer rota, the path
+                  signs and the gate latch check before the open day, and more
+                  besides that only shows when asked.
+                </p>
+                <span
+                  style="
+                    display: inline-block;
+                    margin-top: 2px;
+                    font-size: 12px;
+                    color: var(--g-accent-ink, #875500);
+                    text-decoration: underline;
+                  "
+                  >Show all</span
+                >
+                <span class="panel-muted" style="font-size: 12px">
+                  · expanded, it reads Show less (<code>aria-expanded</code>).
+                  Short excerpts have no toggle.</span
+                >
+                <p
+                  class="panel-muted"
+                  style="margin-top: 10px; font-size: 12px"
+                >
+                  Adding or removing a note eases the list's height over 220ms
+                  (ease-out) so the rows below slide instead of jumping; with
+                  Reduce Motion the change is immediate.
+                </p>
+              </div>
+              <div class="panel-section">
+                <strong style="font-size: 13px"
+                  >Choose notes from 6 files</strong
+                >
+                <ul
+                  style="margin: 6px 0 0; padding-left: 20px; font-size: 13px"
+                >
+                  <li style="color: var(--g-danger, #9c3418)">
+                    <strong style="color: var(--g-ink)">Agenda.pdf</strong> ·
+                    Not read
+                    <p class="panel-muted" style="margin: 2px 0 0">
+                      TalkQTE reads notes from a Markdown (.md) or plain-text
+                      (.txt) file, or a TalkQTE JSON notes file.
+                    </p>
+                  </li>
+                  <li style="color: var(--g-danger, #9c3418)">
+                    <strong style="color: var(--g-ink)">Oversized.txt</strong>
+                    · Not read
+                    <p class="panel-muted" style="margin: 2px 0 0">
+                      That file is larger than 1 MB. Choose a smaller notes
+                      file.
+                    </p>
+                  </li>
+                  <li><strong>Long brief.md</strong> · 1 note ready</li>
+                  <li><strong>Rota.txt</strong> · 1 note ready</li>
+                </ul>
+                <p class="panel-muted" style="margin-top: 8px; font-size: 12px">
+                  Refused files lead the list. In a short window the file list
+                  scrolls on its own, the note choices keep room for a few rows
+                  and Cancel and Import stay in view.
+                </p>
+              </div>
+            </article>
+
             <!-- 9. Export dialog -->
             <article class="panel-card">
               <div class="panel-card-tag mono-label">
