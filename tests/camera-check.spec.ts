@@ -52,6 +52,17 @@ async function openCaptureSettings(page: Page) {
 }
 
 async function axeViolations(page: Page) {
+  // Let colour transitions settle first: a section link that has just lost
+  // its current state fades for 140 ms, and axe reads a blend of the two
+  // states if it samples mid-fade.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze();

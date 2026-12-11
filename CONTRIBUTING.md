@@ -25,6 +25,16 @@ npm run tauri -- build --debug --bundles app
 
 On Linux, Playwright may also need system dependencies: `npx playwright install --with-deps chromium webkit`. The native app currently targets macOS; a browser test on another platform does not establish native support there.
 
+On some Macs (seen on macOS 26.4 on Apple silicon), Playwright's WebKit build 2388 (Playwright 1.65) places mouse events at the wrong position, so every WebKit click fails with "`<html>` intercepts pointer events". Linux CI is not affected. The cause is in the browser build, not the repository: Playwright 1.64's WebKit 2370 places events correctly there and works with the repository's Playwright. To run WebKit locally on an affected Mac, install that build once and point the WebKit project at it:
+
+```sh
+(cd "$(mktemp -d)" && npx -y playwright@1.64.0 install webkit)
+PLAYWRIGHT_WEBKIT_EXECUTABLE=~/Library/Caches/ms-playwright/webkit-2370/pw_run.sh \
+  npx playwright test tests/live-list.spec.ts --project=webkit --workers=1
+```
+
+Leave `PLAYWRIGHT_WEBKIT_EXECUTABLE` unset elsewhere. If port 1420 is already in use, for example by `npm run desktop`, set `PLAYWRIGHT_PORT=1421` to start a separate preview server.
+
 Rust tests cover question expiry, pause, stale responses, saved-question replay, note limits, and the restricted overlay payload. Playwright exercises the notebook in Chromium and WebKit, including export review, keyboard navigation, and a narrow layout with reduced motion. Browser tests do not prove native overlay behavior. Check the actual macOS app when changing native commands, permissions, or windows.
 
 Pull-request checks also require an author-matching sign-off trailer on each contribution commit and reject common tool-attribution credits in commit messages and PR text. These automated checks complement human review; they do not establish a contributor's legal identity, verify contributor-agreement acceptance, or catch every possible credit format.
