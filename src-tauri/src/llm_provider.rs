@@ -324,8 +324,9 @@ pub struct Preferences {
     /// live list (`live_list.rs`), named in its review (topics only; held
     /// sections stay off in `live_list.rs`).
     pub live_list: bool,
-    /// Lab flag, off by default: join fragmented lines into whole
-    /// utterances in the next session's cue requests.
+    /// On unless the person turns it off: the next session's cue requests
+    /// join one speaker's split lines into whole utterances (the same lines,
+    /// written differently).
     pub cue_utterances: bool,
     /// Lab flag, off by default: the stronger owner-or-date wording in the
     /// next session's cue requests.
@@ -341,7 +342,7 @@ impl Default for Preferences {
             notes_model_override: None,
             cue_running_list: true,
             live_list: true,
-            cue_utterances: false,
+            cue_utterances: true,
             cue_owner_date_rule: false,
         }
     }
@@ -385,6 +386,7 @@ impl Preferences {
             effective_notes_custom: notes.custom,
             cue_running_list: self.cue_running_list,
             live_list: self.live_list,
+            cue_utterances: self.cue_utterances,
         }
     }
 }
@@ -403,6 +405,7 @@ pub struct ProviderPreferences {
     pub effective_notes_custom: bool,
     pub cue_running_list: bool,
     pub live_list: bool,
+    pub cue_utterances: bool,
 }
 
 fn store() -> &'static Mutex<Preferences> {
@@ -461,6 +464,15 @@ pub fn set_cue_model_override(override_id: Option<String>) -> ProviderPreference
 pub fn set_cue_running_list(on: bool) -> ProviderPreferences {
     if let Ok(mut prefs) = store().lock() {
         prefs.cue_running_list = on;
+        return prefs.snapshot();
+    }
+    Preferences::default().snapshot()
+}
+
+/// Turns whole utterances on or off for the next live session.
+pub fn set_cue_utterances(on: bool) -> ProviderPreferences {
+    if let Ok(mut prefs) = store().lock() {
+        prefs.cue_utterances = on;
         return prefs.snapshot();
     }
     Preferences::default().snapshot()
@@ -1118,8 +1130,9 @@ pub fn register_cue_engine<E: Evaluator>(
             config = with_list;
         }
     }
-    // The two lab flags, read once like the running list. Neither changes
-    // which lines are sent, so neither changes the review's wording.
+    // Whole utterances (on unless turned off) and the owner-or-date lab
+    // flag, read once like the running list. Neither changes which lines are
+    // sent, so neither changes the review's wording.
     if preferences().cue_utterances {
         config = config.with_utterances();
     }

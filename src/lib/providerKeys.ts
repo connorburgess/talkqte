@@ -144,6 +144,8 @@ export interface ProviderPreferences {
   cueRunningList: boolean;
   /** On by default: the quiet live list for the next live session. */
   liveList: boolean;
+  /** On by default: cue requests join one speaker's split lines. */
+  cueUtterances: boolean;
 }
 
 // The browser preview keeps fictional keys in memory and contacts nothing.
@@ -166,6 +168,7 @@ let previewPrefs: {
   notesModelOverride: string | null;
   cueRunningList: boolean;
   liveList: boolean;
+  cueUtterances: boolean;
 } = {
   cueProvider: 'anthropic',
   cueModelOverride: null,
@@ -173,6 +176,7 @@ let previewPrefs: {
   notesModelOverride: null,
   cueRunningList: true,
   liveList: true,
+  cueUtterances: true,
 };
 
 function isCuratedCue(provider: CueProvider, id: string) {
@@ -208,6 +212,7 @@ function currentPreviewPrefs(): ProviderPreferences {
     effectiveNotesCustom: !isCuratedNotes(provider, effectiveNotesModel),
     cueRunningList: previewPrefs.cueRunningList,
     liveList: previewPrefs.liveList,
+    cueUtterances: previewPrefs.cueUtterances,
   };
 }
 
@@ -428,6 +433,17 @@ export async function setCueRunningList(
     return notifyPreviewPrefs();
   }
   return invoke<ProviderPreferences>('set_cue_running_list', { on });
+}
+
+/** Turns joining one speaker's split lines on or off for the next live session. */
+export async function setCueUtterances(
+  on: boolean,
+): Promise<ProviderPreferences> {
+  if (!desktop) {
+    previewPrefs.cueUtterances = on;
+    return notifyPreviewPrefs();
+  }
+  return invoke<ProviderPreferences>('set_cue_utterances', { on });
 }
 
 /** Turns the live list on or off for the next live session. */

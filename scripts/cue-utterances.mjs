@@ -1,10 +1,12 @@
-// The optional whole utterances of the lab's flag: a cue request's lines are
+// Whole utterances (on by default in the app since 11 December 2026, with a
+// Settings switch to turn them off): a cue request's lines are
 // written to the model as whole utterances, joining consecutive lines one
 // speaker said close together while the earlier one ends without closing
 // punctuation, as transcription often splits a sentence. The app's copy is
 // src-tauri/src/engine/evaluation/utterances.rs;
-// scripts/fixtures/cue-utterances.json pins both to the same answers. Off
-// unless a session's reviewed configuration opts in.
+// scripts/fixtures/cue-utterances.json pins both to the same answers. Used
+// only when a session's reviewed configuration opts in, as the app's does by
+// default; a lab replay chooses per arm.
 //
 // Only how the lines are written changes: each line keeps its own id, a
 // joined event lists them all, so a cue still cites lines and the freshness
