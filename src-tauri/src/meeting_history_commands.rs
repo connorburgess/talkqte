@@ -99,6 +99,37 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, state: &AppState,
 /// After **Delete all meetings** removed the meetings folder: nothing kept,
 /// exported or recovered from it is held any longer, and notes prepared for
 /// calendar meetings go too.
+/// Why a kept meeting cannot be deleted now. A live session that continues
+/// a kept meeting would save its earlier part again, and its recording
+/// folder sits beside the kept meetings, so deletion waits for Stop.
+pub(crate) const DELETE_WHILE_LIVE: &str = "Delete meetings when no live session is running.";
+
+/// Runs `delete` unless a live session is starting, running or still
+/// finishing, as Reset settings does. The session lock is held throughout,
+/// so a session cannot start while meetings are being deleted.
+fn unless_live<T>(
+    state: &AppState,
+    delete: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, String> {
+    let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    if runtime.live_session_open() {
+        return Err(DELETE_WHILE_LIVE.into());
+    }
+    let result = delete().map_err(message);
+    drop(runtime);
+    result
+}
+
+/// Deletes one kept meeting's files, refused during a live session.
+fn delete_meeting_in(store: &Store, state: &AppState, id: &str) -> Result<(), String> {
+    unless_live(state, || store.delete(id))
+}
+
+/// Deletes every kept meeting's files, refused during a live session.
+fn delete_all_in(store: &Store, state: &AppState) -> Result<usize, String> {
+    unless_live(state, || store.delete_all())
+}
+
 fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_meetings::Store>) {
     if let Ok(mut keeping) = keeping.0.lock() {
         keeping.kept = None;
@@ -856,9 +887,11 @@ pub(crate) async fn delete_kept_meeting(
 ) -> Result<(), String> {
     main_only(&window)?;
     let target = id.clone();
-    blocking(&app, move |store| store.delete(&target))
-        .await?
-        .map_err(message)?;
+    let worker = app.clone();
+    blocking(&app, move |store| {
+        delete_meeting_in(store, &worker.state::<AppState>(), &target)
+    })
+    .await??;
     forget_deleted_meeting_in(
         &app.state::<Store>(),
         &app.state::<Keeping>(),
@@ -891,9 +924,11 @@ pub(crate) async fn delete_all_kept_meetings(
     app: tauri::AppHandle,
 ) -> Result<usize, String> {
     main_only(&window)?;
-    let count = blocking(&app, |store| store.delete_all())
-        .await?
-        .map_err(message)?;
+    let worker = app.clone();
+    let count = blocking(&app, move |store| {
+        delete_all_in(store, &worker.state::<AppState>())
+    })
+    .await??;
     // Notes prepared for calendar meetings go with the saved meetings, and a
     // recovered transcript offered at launch goes with its recovery file.
     forget_all_meetings_in(
@@ -1625,7 +1660,11 @@ pub(crate) async fn respond_to_end_prompt(
                 return Ok(());
             };
             let target = id.clone();
-            let result = blocking(&app, move |store| store.delete(&target)).await?;
+            let worker = app.clone();
+            let result = blocking(&app, move |store| {
+                delete_meeting_in(store, &worker.state::<AppState>(), &target)
+            })
+            .await?;
             match result {
                 Ok(()) => {
                     forget_deleted_meeting_in(
@@ -1651,8 +1690,7 @@ pub(crate) async fn respond_to_end_prompt(
                     crate::companion::refresh(&app);
                     Ok(())
                 }
-                Err(error) => {
-                    let msg = error.message().to_string();
+                Err(msg) => {
                     if let Ok(mut runtime) = state.0.lock() {
                         if let Some(p) =
                             runtime.end_prompt.as_mut().filter(|p| p.session == session)

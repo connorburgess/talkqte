@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import {
+  DELETE_WHILE_LIVE,
   deleteAllKeptMeetings,
   failure,
   historyStatus,
@@ -36,8 +37,11 @@ function defaultFolder(platform: PlatformCapabilities | null) {
  * meetings with an inline confirmation. */
 export function MeetingHistorySettings({
   onDeleted,
+  deletionWaits = false,
 }: {
   onDeleted?: () => void;
+  /** A live session is open, so Delete all meetings waits for Stop. */
+  deletionWaits?: boolean;
 }) {
   const id = useId();
   const platform = usePlatform();
@@ -168,7 +172,8 @@ export function MeetingHistorySettings({
               <div className="history-actions">
                 <button
                   className="secondary-button history-danger"
-                  disabled={busy || count === 0}
+                  disabled={busy || count === 0 || deletionWaits}
+                  aria-describedby={`${id}-count`}
                   onClick={() => {
                     setNotice('');
                     setConfirming(true);
@@ -176,12 +181,14 @@ export function MeetingHistorySettings({
                 >
                   Delete all meetings…
                 </button>
-                <span className="history-help">
+                <span className="history-help" id={`${id}-count`}>
                   {count === 0
                     ? 'No saved meetings.'
-                    : count === 1
-                      ? '1 saved meeting.'
-                      : `${count} saved meetings.`}
+                    : deletionWaits
+                      ? DELETE_WHILE_LIVE
+                      : count === 1
+                        ? '1 saved meeting.'
+                        : `${count} saved meetings.`}
                 </span>
               </div>
             )}
@@ -191,11 +198,17 @@ export function MeetingHistorySettings({
           <div className="history-actions">
             <button
               className="secondary-button history-danger"
-              disabled={busy}
+              disabled={busy || deletionWaits}
+              aria-describedby={deletionWaits ? `${id}-count` : undefined}
               onClick={() => setConfirming(true)}
             >
               Delete all meetings…
             </button>
+            {deletionWaits && (
+              <span className="history-help" id={`${id}-count`}>
+                {DELETE_WHILE_LIVE}
+              </span>
+            )}
           </div>
         )}
         {confirming && (
@@ -209,10 +222,13 @@ export function MeetingHistorySettings({
               prepared for calendar meetings go too. This cannot be undone.
               Export any you want to keep first.
             </p>
+            {deletionWaits && (
+              <p className="history-help">{DELETE_WHILE_LIVE}</p>
+            )}
             <div className="history-actions">
               <button
                 className="secondary-button history-danger"
-                disabled={busy}
+                disabled={busy || deletionWaits}
                 onClick={() => {
                   setBusy(true);
                   setError('');

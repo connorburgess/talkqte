@@ -476,6 +476,71 @@ fn delete_all_meetings_leaves_no_meeting_offer_preparation_or_prior_context_and_
 }
 
 #[test]
+fn deleting_meetings_waits_for_a_live_session_to_stop_and_leaves_its_recording() {
+    let data = DataFolder::new("refuse-while-live");
+    let store = Store::open(Some(data.meetings()), false);
+    let kept = keep_meeting(&store, DELETED, true);
+    let sibling = keep_meeting(&store, SIBLING, false);
+
+    // A live session is running and recording beside the kept meetings.
+    let mut runtime = Runtime::default();
+    let ticket = runtime.begin_live_start().unwrap();
+    let (ticket, ()) = ticket.load(|| Ok(())).unwrap();
+    let session = runtime.install_live_start(&ticket).unwrap();
+    drop(ticket);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let StartOutcome::Started(tee) = recording_lifecycle::start_in(
+        &recordings,
+        &store,
+        session,
+        true,
+        false,
+        Some(synthetic_encoder()),
+        |_| {},
+    ) else {
+        panic!("a fictional live recording should start");
+    };
+    tee.send(Track::Microphone, 0, &[0.1_f32; 160]);
+    let recording = live_recordings(&data.meetings());
+    assert_eq!(recording.len(), 1, "the live session records");
+    let state = state_with(runtime);
+    let kept_files = files(&data.meetings().join(&kept));
+    let index = fs::read(data.meetings().join("index.json")).unwrap();
+
+    let refused = |state: &AppState| {
+        assert_eq!(
+            delete_meeting_in(&store, state, &kept).err().as_deref(),
+            Some(DELETE_WHILE_LIVE)
+        );
+        assert_eq!(
+            delete_all_in(&store, state).err().as_deref(),
+            Some(DELETE_WHILE_LIVE)
+        );
+        assert_eq!(files(&data.meetings().join(&kept)), kept_files);
+        assert_eq!(fs::read(data.meetings().join("index.json")).unwrap(), index);
+        assert_eq!(live_recordings(&data.meetings()), recording);
+        assert!(recording[0].is_dir());
+    };
+    refused(&state);
+
+    // Stop has begun but the session is still finishing.
+    let live = state.0.lock().unwrap().take_live_for_stop();
+    assert!(state.0.lock().unwrap().live_session_open());
+    refused(&state);
+
+    assert!(recording_lifecycle::finish_in(&recordings, session, 0));
+    assert!(state.0.lock().unwrap().engine.finish_live_stop(session));
+    drop(live);
+    assert!(!state.0.lock().unwrap().live_session_open());
+
+    delete_meeting_in(&store, &state, &kept).unwrap();
+    assert!(!data.meetings().join(&kept).exists());
+    assert_eq!(holding(&data.0, DELETED).len(), 0);
+    assert_eq!(delete_all_in(&store, &state).unwrap(), 1);
+    assert!(store.open_meeting(&sibling).is_err());
+}
+
+#[test]
 fn declining_a_crash_recovery_removes_it_and_its_recording_and_nothing_else() {
     let data = DataFolder::new("decline-recovery");
     let store = Store::open(Some(data.meetings()), false);

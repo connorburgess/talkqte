@@ -814,6 +814,14 @@ mockIPC(
     if (meetingNotesFixture.commands.includes(command))
       return meetingNotesFixture.command(command, args, publish, () => session);
     if (historyFixture.commands.includes(command)) {
+      // As in Rust: kept meetings are not deleted during a live session.
+      if (
+        (command === 'delete_kept_meeting' ||
+          command === 'delete_all_kept_meetings') &&
+        session.live &&
+        (session.status === 'running' || session.status === 'paused')
+      )
+        throw 'Delete meetings when no live session is running.';
       const hadPrompt = !!session.endPrompt;
       const result = historyFixture.command(
         command,
