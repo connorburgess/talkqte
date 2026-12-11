@@ -908,103 +908,123 @@ test('a real stall in both tracks re-seeks the follower exactly once', async ({
 // nothing is heard from both while they are further apart. This is the
 // element clock only, not the device output; WebKit is left to the
 // Controlled Audio cases because CI's WebKitGTK may treat a rate change as a
-// seek.
-test('real media elements play both tracks within 20 ms of each other without re-seeking', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Chromium element clock only');
-  await page.addInitScript(() => {
-    const made: HTMLAudioElement[] = [];
-    const seeks = new Map<HTMLAudioElement, number>();
-    const Real = window.Audio;
-    window.Audio = function () {
-      const element = new Real();
-      made.push(element);
-      seeks.set(element, 0);
-      element.addEventListener('seeking', () =>
-        seeks.set(element, seeks.get(element)! + 1),
-      );
-      return element;
-    } as unknown as typeof Audio;
-    (window as unknown as { realAudio: unknown }).realAudio = { made, seeks };
-  });
-  await open(page, true, timingMeeting, [
-    {
-      part: 0,
-      offsetMs: 0,
-      tracks: [
-        { track: 'microphone', durationMs: 5_000 },
-        { track: 'call', durationMs: 5_000 },
-      ],
-    },
-  ]);
-  const player = page.getByRole('region', { name: 'Audio' });
-  await player.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
-  const sample = () =>
-    page.evaluate(() => {
-      const { made, seeks } = (
-        window as unknown as {
-          realAudio: {
-            made: HTMLAudioElement[];
-            seeks: Map<HTMLAudioElement, number>;
-          };
-        }
-      ).realAudio;
-      const [lead, follower] = made.filter(
-        (element) => element.src && !element.paused,
-      );
-      if (!lead || !follower) return null;
-      const heard = (element: HTMLAudioElement) =>
-        !element.muted && element.volume > 0;
-      return {
-        gap: Math.abs(follower.currentTime - lead.currentTime),
-        seeks: seeks.get(follower)!,
-        rate: follower.playbackRate,
-        both: heard(lead) && heard(follower),
-        heard: heard(lead) || heard(follower),
-      };
-    });
-  await expect.poll(sample).not.toBeNull();
-  const first = (await sample())!;
-  // Until both are heard: never both while apart, and no seek.
-  const before: { gap: number; both: boolean; seeks: number }[] = [];
-  await expect
-    .poll(
-      async () => {
-        const now = await sample();
-        if (!now) return 'not playing';
-        before.push(now);
-        return now.both ? 'heard' : 'silent';
+// seek. A Mac starts both clocks together, so the second case starts the
+// second track 80 ms late on purpose: the gate then really pulls it in, and a
+// real element applies that rate change about 100 ms late, which a gate that
+// opened on one reading inside 20 ms let be heard at 20 to 40 ms apart.
+for (const lagMs of [0, 80]) {
+  test(`real media elements play both tracks within 20 ms of each other without re-seeking${lagMs ? `, the second started ${lagMs} ms late` : ''}`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Chromium element clock only');
+    await page.addInitScript((lag) => {
+      if (lag) {
+        // The second play() in a task starts lag ms later, in its own task.
+        const play = HTMLMediaElement.prototype.play;
+        let earlier = false;
+        HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+          if (!earlier) {
+            earlier = true;
+            setTimeout(() => (earlier = false), 0);
+            return play.call(this);
+          }
+          return new Promise<void>((resolve, reject) =>
+            setTimeout(() => play.call(this).then(resolve, reject), lag),
+          );
+        };
+      }
+      const made: HTMLAudioElement[] = [];
+      const seeks = new Map<HTMLAudioElement, number>();
+      const Real = window.Audio;
+      window.Audio = function () {
+        const element = new Real();
+        made.push(element);
+        seeks.set(element, 0);
+        element.addEventListener('seeking', () =>
+          seeks.set(element, seeks.get(element)! + 1),
+        );
+        return element;
+      } as unknown as typeof Audio;
+      (window as unknown as { realAudio: unknown }).realAudio = { made, seeks };
+    }, lagMs);
+    await open(page, true, timingMeeting, [
+      {
+        part: 0,
+        offsetMs: 0,
+        tracks: [
+          { track: 'microphone', durationMs: 5_000 },
+          { track: 'call', durationMs: 5_000 },
+        ],
       },
-      { intervals: [10] },
-    )
-    .toBe('heard');
-  for (const now of before) {
-    if (now.both) expect(now.gap).toBeLessThanOrEqual(0.02);
-    expect(now.seeks).toBe(first.seeks);
-  }
-  // From the first audible moment: within 20 ms, no seek, a gentle rate.
-  let worst = 0;
-  let samples = 0;
-  for (let i = 0; i < 25; i++) {
-    await page.waitForTimeout(100);
-    const now = await sample();
-    if (!now) break;
-    samples += 1;
-    expect(now.both).toBe(true);
-    worst = Math.max(worst, now.gap);
-    expect(now.seeks).toBe(first.seeks);
-    expect(now.rate).toBeGreaterThanOrEqual(0.95);
-    expect(now.rate).toBeLessThanOrEqual(1.05);
-  }
-  // The tone is about five seconds long; most of the window is sampled.
-  expect(samples).toBeGreaterThanOrEqual(15);
-  expect(worst).toBeLessThanOrEqual(0.02);
-});
+    ]);
+    const player = page.getByRole('region', { name: 'Audio' });
+    await player.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(
+      player.getByRole('button', { name: 'Pause', exact: true }),
+    ).toBeVisible();
+    const sample = () =>
+      page.evaluate(() => {
+        const { made, seeks } = (
+          window as unknown as {
+            realAudio: {
+              made: HTMLAudioElement[];
+              seeks: Map<HTMLAudioElement, number>;
+            };
+          }
+        ).realAudio;
+        const [lead, follower] = made.filter(
+          (element) => element.src && !element.paused,
+        );
+        if (!lead || !follower) return null;
+        const heard = (element: HTMLAudioElement) =>
+          !element.muted && element.volume > 0;
+        return {
+          gap: Math.abs(follower.currentTime - lead.currentTime),
+          seeks: seeks.get(follower)!,
+          rate: follower.playbackRate,
+          both: heard(lead) && heard(follower),
+          heard: heard(lead) || heard(follower),
+        };
+      });
+    await expect.poll(sample).not.toBeNull();
+    const first = (await sample())!;
+    // Until both are heard: never both while apart, and no seek.
+    const before: { gap: number; both: boolean; seeks: number }[] = [];
+    await expect
+      .poll(
+        async () => {
+          const now = await sample();
+          if (!now) return 'not playing';
+          before.push(now);
+          return now.both ? 'heard' : 'silent';
+        },
+        { intervals: [10] },
+      )
+      .toBe('heard');
+    for (const now of before) {
+      if (now.both) expect(now.gap).toBeLessThanOrEqual(0.02);
+      expect(now.seeks).toBe(first.seeks);
+    }
+    // From the first audible moment: within 20 ms, no seek, a gentle rate.
+    let worst = 0;
+    let samples = 0;
+    for (let i = 0; i < 25; i++) {
+      await page.waitForTimeout(100);
+      const now = await sample();
+      if (!now) break;
+      samples += 1;
+      expect(now.both).toBe(true);
+      worst = Math.max(worst, now.gap);
+      expect(now.seeks).toBe(first.seeks);
+      expect(now.rate).toBeGreaterThanOrEqual(0.95);
+      expect(now.rate).toBeLessThanOrEqual(1.05);
+    }
+    // The tone is about five seconds long; most of the window is sampled.
+    expect(samples).toBeGreaterThanOrEqual(15);
+    expect(worst).toBeLessThanOrEqual(0.02);
+  });
+}
 
 test('both tracks stay silent while the call track starts 80 ms behind, then are heard together', async ({
   page,
