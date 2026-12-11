@@ -2,6 +2,12 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = process.env.PLAYWRIGHT_PORT || '1420';
 const baseURL = `http://127.0.0.1:${port}`;
+// Local macOS only: Playwright's WebKit build 2388 (Playwright 1.65) delivers
+// mouse events at the wrong position on some Macs (seen on macOS 26.4), so
+// every click fails with "<html> intercepts pointer events". Point this at a
+// WebKit build that works there; see CONTRIBUTING.md. Unset elsewhere,
+// including CI.
+const webkitExecutable = process.env.PLAYWRIGHT_WEBKIT_EXECUTABLE;
 
 export default defineConfig({
   testDir: './tests',
@@ -29,6 +35,9 @@ export default defineConfig({
       use: {
         ...devices['Desktop Safari'],
         viewport: { width: 1320, height: 880 },
+        ...(webkitExecutable
+          ? { launchOptions: { executablePath: webkitExecutable } }
+          : {}),
       },
     },
   ],
