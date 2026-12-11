@@ -23,6 +23,7 @@ import {
   type CameraCheckIdentity,
   type CameraCheckSnapshot,
 } from '../lib/cameraCheck';
+import { useBodyEscape } from '../lib/useBodyEscape';
 import './camera-check.css';
 
 interface AuthorizedPreviewOwner {
@@ -749,6 +750,26 @@ export function CameraCheck({ visible }: { visible: boolean }) {
     });
   };
 
+  // Escape stops an active preview or a pending start. Escape on the body
+  // counts too: macOS WebKit leaves focus there after a mouse click on the
+  // card's buttons.
+  const stopOnEscape = (): boolean => {
+    const state = snapshot.state;
+    const stoppable =
+      state === 'previewing' ||
+      state === 'starting' ||
+      (pendingAction === 'start' && pendingRequestIdRef.current !== null);
+    if (!stoppable || state === 'stopping') return false;
+    handleStopClick();
+    return true;
+  };
+  useBodyEscape(
+    snapshot.state === 'previewing' ||
+      snapshot.state === 'starting' ||
+      pendingAction === 'start',
+    stopOnEscape,
+  );
+
   if (!desktop) return null;
 
   const isPreviewing = snapshot.state === 'previewing';
@@ -795,14 +816,7 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       aria-labelledby={`${id}-heading`}
       data-camera-state={snapshot.state}
       onKeyDown={(event) => {
-        if (
-          event.key === 'Escape' &&
-          (isActive || canCancelPendingStart) &&
-          !isStopping
-        ) {
-          event.preventDefault();
-          handleStopClick();
-        }
+        if (event.key === 'Escape' && stopOnEscape()) event.preventDefault();
       }}
     >
       <div className="camera-check-head">

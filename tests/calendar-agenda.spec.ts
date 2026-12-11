@@ -357,6 +357,25 @@ test('date navigation, week strip keyboard nav, empty day, and truncated disclos
   await expect(agenda).toContainText('Overnight maintenance handoff');
 });
 
+test('after a click on Next day the arrow keys keep changing the day, even where a click does not focus the button', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await page.getByRole('button', { name: 'Use Apple Calendar' }).click();
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  const heading = agenda.getByRole('heading', { level: 2 });
+  await expect(agenda).toBeVisible();
+  // macOS WebKit, which the installed app runs in, does not focus a clicked
+  // button. A dispatched click does not focus it in any engine either.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await agenda.getByRole('button', { name: 'Next day' }).dispatchEvent('click');
+  await expect(heading).toContainText('Tomorrow');
+  await page.keyboard.press('ArrowRight');
+  await expect(agenda).toContainText('No meetings scheduled.');
+  await page.keyboard.press('ArrowLeft');
+  await expect(heading).toContainText('Tomorrow');
+});
+
 test('Live session keeps Stop/consent primary, shows paused-while-live Schedule glance, and handles mid-session revocation', async ({
   page,
 }) => {

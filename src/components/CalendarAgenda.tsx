@@ -668,9 +668,13 @@ export function CalendarAgenda({
                   aria-keyshortcuts="ArrowLeft"
                   title="Previous day (←)"
                   disabled={!canPrev}
-                  onClick={() => {
+                  onClick={(event) => {
                     const prev = addDays(activeDate, -1);
-                    moveSelectedDay(prev, prev <= horizonStartDate);
+                    const atEdge = prev <= horizonStartDate;
+                    // macOS WebKit does not focus a clicked button, so the
+                    // arrow keys would not reach this group after a click.
+                    if (!atEdge) event.currentTarget.focus();
+                    moveSelectedDay(prev, atEdge);
                   }}
                 >
                   <ChevronLeft size={15} aria-hidden="true" />
@@ -690,9 +694,13 @@ export function CalendarAgenda({
                   aria-keyshortcuts="ArrowRight"
                   title="Next day (→)"
                   disabled={!canNext}
-                  onClick={() => {
+                  onClick={(event) => {
                     const next = addDays(activeDate, 1);
-                    moveSelectedDay(next, next >= horizonEndDate);
+                    const atEdge = next >= horizonEndDate;
+                    // macOS WebKit does not focus a clicked button, so the
+                    // arrow keys would not reach this group after a click.
+                    if (!atEdge) event.currentTarget.focus();
+                    moveSelectedDay(next, atEdge);
                   }}
                 >
                   <ChevronRight size={15} aria-hidden="true" />
