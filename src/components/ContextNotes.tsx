@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -25,7 +25,51 @@ import {
   GranolaUpdateCheck,
   useGranolaUpdateCheck,
 } from './GranolaUpdateCheck';
+import { useSmoothHeight } from '../lib/useSmoothHeight';
 import './context-date.css';
+
+/**
+ * A selected note's excerpt, held to a few lines so twenty notes stay
+ * scannable beside the notebook. The whole imported excerpt is one click away.
+ */
+function ContextExcerpt({ text, title }: { text: string; title: string }) {
+  const [open, setOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setClamped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, text]);
+  return (
+    <>
+      <p
+        ref={ref}
+        id={id}
+        className={`context-item-excerpt${open ? '' : ' is-clamped'}`}
+      >
+        {text}
+      </p>
+      {(clamped || open) && (
+        <button
+          type="button"
+          className="text-button context-excerpt-toggle"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label={`${open ? 'Show less of' : 'Show all of'} ${title}`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </>
+  );
+}
 
 /**
  * Prior notes the user imported from a file for this session. They are shown
@@ -122,6 +166,12 @@ export function ContextNotes({
   const connectButton = useRef<HTMLButtonElement>(null);
   const returnConnectFocus = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  // Adding or removing a note eases the list's height instead of jumping.
+  const listFrame = useRef<HTMLDivElement>(null);
+  useSmoothHeight(
+    listFrame,
+    items.map((item) => `${item.provider}:${item.sourceId}`).join('\n'),
+  );
   const selectionLimit =
     pickedFrom === 'granola' ? 10 : pickedFrom === 'file' ? 20 : 200;
   const allChosen =
@@ -535,91 +585,93 @@ export function ContextNotes({
             count={items.filter((item) => item.provider === 'granola').length}
           />
         )}
-        {items.length > 0 && (
-          <ul className="context-list">
-            {items.map((item) => (
-              <li key={`${item.provider}:${item.sourceId}`}>
-                <div>
-                  <div className="context-item-head">
-                    <strong>{item.title}</strong>
-                    {item.autoSelected && (
-                      <span className="context-auto-chip">Auto</span>
+        <div ref={listFrame} className="context-list-frame">
+          {items.length > 0 && (
+            <ul className="context-list">
+              {items.map((item) => (
+                <li key={`${item.provider}:${item.sourceId}`}>
+                  <div>
+                    <div className="context-item-head">
+                      <strong>{item.title}</strong>
+                      {item.autoSelected && (
+                        <span className="context-auto-chip">Auto</span>
+                      )}
+                      {item.originalChars && (
+                        <span className="context-excerpt-chip small">
+                          Excerpt · 2,000 /{' '}
+                          {item.originalChars.toLocaleString()} chars
+                        </span>
+                      )}
+                    </div>
+                    <span className="muted small context-provenance">
+                      {item.sourceDate || 'Unknown date'} ·{' '}
+                      {item.provider === 'granola'
+                        ? 'From Granola'
+                        : item.provider === 'history'
+                          ? item.autoSelected
+                            ? 'Auto-selected from kept meetings'
+                            : 'From a kept meeting'
+                          : 'From a file'}
+                    </span>
+                    <ContextExcerpt text={item.excerpt} title={item.title} />
+                    {item.provider === 'granola' && (
+                      <GranolaNoteFreshness
+                        freshness={updates.freshness.find(
+                          (note) => note.sourceId === item.sourceId,
+                        )}
+                      />
                     )}
                     {item.originalChars && (
-                      <span className="context-excerpt-chip small">
-                        Excerpt · 2,000 / {item.originalChars.toLocaleString()}{' '}
-                        chars
-                      </span>
+                      <p className="context-excerpt-note">
+                        Excerpt only: kept first 2,000 of{' '}
+                        {item.originalChars.toLocaleString()} characters. The
+                        rest of the original note was not imported.
+                      </p>
                     )}
                   </div>
-                  <span className="muted small context-provenance">
-                    {item.sourceDate || 'Unknown date'} ·{' '}
-                    {item.provider === 'granola'
-                      ? 'From Granola'
-                      : item.provider === 'history'
-                        ? item.autoSelected
-                          ? 'Auto-selected from kept meetings'
-                          : 'From a kept meeting'
-                        : 'From a file'}
-                  </span>
-                  <p className="context-item-excerpt">{item.excerpt}</p>
-                  {item.provider === 'granola' && (
-                    <GranolaNoteFreshness
-                      freshness={updates.freshness.find(
-                        (note) => note.sourceId === item.sourceId,
-                      )}
-                    />
-                  )}
-                  {item.originalChars && (
-                    <p className="context-excerpt-note">
-                      Excerpt only: kept first 2,000 of{' '}
-                      {item.originalChars.toLocaleString()} characters. The rest
-                      of the original note was not imported.
-                    </p>
-                  )}
-                </div>
-                <div className="context-item-actions">
-                  {item.provider === 'history' && bridge.desktop && (
+                  <div className="context-item-actions">
+                    {item.provider === 'history' && bridge.desktop && (
+                      <button
+                        type="button"
+                        className="text-button context-archive-button"
+                        aria-label={`Archive ${item.title} (${item.sourceDate || 'Unknown date'}) so it is never auto-selected`}
+                        title="Archive (never include again)"
+                        disabled={busy || working}
+                        onClick={(event) => {
+                          focusBeforeRemoval(event.currentTarget);
+                          void run(async () => {
+                            await setKeptMeetingArchived(item.sourceId, true);
+                            onNotice(`Archived “${item.title}”.`);
+                          });
+                        }}
+                      >
+                        Archive
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="text-button context-archive-button"
-                      aria-label={`Archive ${item.title} (${item.sourceDate || 'Unknown date'}) so it is never auto-selected`}
-                      title="Archive (never include again)"
+                      className="icon-button"
+                      aria-label={`Remove ${item.title} (${item.sourceDate || 'Unknown date'})`}
+                      title="Remove for this session"
                       disabled={busy || working}
                       onClick={(event) => {
                         focusBeforeRemoval(event.currentTarget);
-                        void run(async () => {
-                          await setKeptMeetingArchived(item.sourceId, true);
-                          onNotice(`Archived “${item.title}”.`);
-                        });
+                        void run(() =>
+                          bridge.command('remove_context_item', {
+                            provider: item.provider,
+                            sourceId: item.sourceId,
+                          }),
+                        );
                       }}
                     >
-                      Archive
+                      <X size={15} />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={`Remove ${item.title} (${item.sourceDate || 'Unknown date'})`}
-                    title="Remove for this session"
-                    disabled={busy || working}
-                    onClick={(event) => {
-                      focusBeforeRemoval(event.currentTarget);
-                      void run(() =>
-                        bridge.command('remove_context_item', {
-                          provider: item.provider,
-                          sourceId: item.sourceId,
-                        }),
-                      );
-                    }}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         <div className="context-info-disclosure">
           <button
             type="button"
@@ -703,10 +755,17 @@ export function ContextNotes({
             className="context-file-results"
             aria-label="Selected file results"
           >
-            {picked.files.map((file, index) => (
-              <li key={index}>
-                <strong>{file.fileName}</strong> · {file.noteCount}{' '}
-                {file.noteCount === 1 ? 'note ready' : 'notes ready'}
+            {/* Refused files lead, so a short window never hides them below
+                the ready ones. */}
+            {[
+              ...picked.files.filter((file) => file.error),
+              ...picked.files.filter((file) => !file.error),
+            ].map((file, index) => (
+              <li key={index} className={file.error ? 'is-refused' : undefined}>
+                <strong>{file.fileName}</strong> ·{' '}
+                {file.error
+                  ? 'Not read'
+                  : `${file.noteCount} ${file.noteCount === 1 ? 'note ready' : 'notes ready'}`}
                 {file.error && (
                   <p className="small" role="status">
                     {file.error}
