@@ -343,6 +343,56 @@ cards counts as no clear difference.
 Neither wording is a candidate, so the owner-or-date flag keeps its first
 wording, off by default. One judge's ratings are evidence, not proof.
 
+### Owner-or-date wording with an already-said guard, third round (11 December 2026)
+
+The third round kept `JO2a`'s wording and added a narrow check in code, as
+earlier rounds had done for conflict wording and repeats. The arm was `JO3`. A
+model cue that asks who owns a task or when it is due was dropped when every
+part it asked for had already been said. The check looked from the first cited
+line, including the same speaker's lines up to 10 seconds before it, through
+the last line the request held. An owner meant a first-person commitment such
+as "I'll" or "I'm going to"; a date meant today, tomorrow, a weekday, a month,
+a clock time and the like. The check was designed only from the six tuning
+meetings and the earlier rounds' tags, never from the held-out cards. On round
+two's tuning cards it would have removed 4 of 8 must-not cards and none of 37
+useful or partly useful ones. Three other checks were tried there and set
+aside: dropping cues on unfinished sentences or closing words, and waiting a
+few seconds to recheck. Each removed useful cards.
+
+The same check was written for the app and the lab replay, pinned to the same
+answers on fictional lines, and replayed against `J` with the second round's
+inputs, rubric, rules and judge. The pre-registration was hashed before any
+replay. There were 80 runs with no failures; $2.14 estimated spend was settled
+in the lab ledger. The judge rated 171 distinct cards blind, and its labels
+were hashed before the analysis ran. In the replays, the check dropped 2 cards
+on the tuning meetings, 3 on the held-out meetings and 4 on the fictional
+scenarios.
+
+| Arm | Set | Cards shown | Useful | Must not | Useful per hour | Must not per hour |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `J` | All real meetings | 41 | 11 | 16 | 1.23 | 1.79 |
+| `JO3` | All real meetings | 98 | 34 | 30 | 3.80 | 3.35 |
+| `J` | Held out | 26 | 7 | 11 | 1.36 | 2.14 |
+| `JO3` | Held out | 56 | 19 | 21 | 3.70 | 4.09 |
+
+`JO3` found 23 more useful cards than `J` but failed the harm rule on all real
+meetings (3.35 must-not cards per hour against a limit of 2.79) and on the
+held-out meetings (4.09 against 3.14). It also failed narrowly on the tuning
+meetings (2.36 against 2.31). On the fictional scenarios it had 12 useful
+cards against `J`'s 19, and 2 must-not cards in each arm. Half of `JO3`'s
+must-not cards on real meetings (15 of 30) were still tagged as already
+answered. Most of those answers did not take the form the check reads, or came
+after the card. The check is not merged, and the owner-or-date flag keeps its
+first wording, off by default.
+
+Across three rounds the pattern has held. Owner-or-date cues roughly triple
+the useful cards on real meetings, and they also show about twice as many
+cards that should not be shown. Neither wording nor this word check closed
+that gap. Another round of the same kind does not look worthwhile. Something
+of a different kind would be needed, such as a second model call that checks
+the lines around a card before it is shown, and it would have to be judged the
+same way.
+
 ## Live list
 
 **Settings → Your API keys → Keep a quiet live list** is on by default
