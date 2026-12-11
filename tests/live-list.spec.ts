@@ -249,6 +249,15 @@ test('the dock shows a count of new items, and its peek lists open actions with 
   await expect(peek).toHaveCount(0);
   await expect(control).toBeFocused();
 
+  // macOS WebKit, which the app runs in, leaves focus on the body after a
+  // mouse click on a button; Escape still closes the peek from there.
+  await control.click();
+  await expect(peek).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('Escape');
+  await expect(peek).toHaveCount(0);
+  await expect(control).toBeFocused();
+
   // Ten or more changes read 9+ on the pill.
   const many = midMeeting(400_000);
   many.items = Array.from({ length: 12 }, (_, index) =>
