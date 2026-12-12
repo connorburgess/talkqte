@@ -11,6 +11,7 @@ mod evaluation;
 mod history;
 mod live_list;
 mod sources;
+mod time_check;
 pub use evaluation::{
     CaptureState, ConversationScope, CueOutcomes, EvaluationIssue, EvaluationOutcome,
     EvaluationStatus, NoteSelection, NoteSummary, ProcessingError, ProcessingLocation,
@@ -21,6 +22,7 @@ pub use evaluation::{
 pub use history::{EndPrompt, EndPromptAction, EndPromptState, Resumed};
 pub use live_list::{DockListState, ListPeek, LiveListView};
 pub use sources::{Declared, SessionSources, SourcesStatus, SYSTEM_AUDIO, THEM, YOU};
+pub use time_check::MeetingWindow;
 
 const CUE_MS: u64 = 18_000;
 /// A question asked of the user stays long enough for them to answer.
@@ -230,6 +232,9 @@ pub const MAX_FOCUS_LINES: usize = 5;
 pub const MAX_REMINDERS: usize = 3;
 /// The cue kind that lists the focus lines a conversation never touched.
 pub const STILL_OPEN: &str = "Still open";
+/// The cue kind that, near the end of a calendar meeting, says how much time
+/// is left and how many focus lines have not been raised.
+pub const TIME_CHECK: &str = "Time check";
 /// The cue kind that quotes a spoken date or commitment, word for word.
 pub const SAID: &str = "Said";
 /// The most characters of a quoted line a Said cue shows.
@@ -542,6 +547,9 @@ pub struct Snapshot {
     /// Whether "Mentioned you" cues show: the person's choice in Settings,
     /// on unless they turn it off. Off on an engine no setting has reached.
     pub mention_cues: bool,
+    /// Whether the agenda time check shows near the end of a calendar
+    /// meeting: the person's choice in Settings, on unless they turn it off.
+    pub time_check: bool,
     /// The person's setting: keep a local audio recording of each live
     /// session, on this Mac only. Off unless they turn it on.
     pub record_audio: bool,
@@ -974,6 +982,14 @@ pub struct Engine {
     reminders_shown: usize,
     /// Whether the once-per-session list of untouched focus lines was shown.
     still_open_shown: bool,
+    /// The calendar meeting this session started from, for the time check.
+    meeting_window: Option<MeetingWindow>,
+    /// Whether this meeting's time check was shown; then Still open is not.
+    time_check_shown: bool,
+    /// In tests, the wall clock the time check reads when the session clock
+    /// is zero; it then moves with the session clock.
+    #[cfg(test)]
+    fake_epoch_ms: Option<u64>,
     /// Imported notes prepared for matching, and the keys already shown.
     notes: Vec<NoteTerms>,
     processing_context_digest: [u8; 32],
@@ -1082,6 +1098,7 @@ impl Engine {
                 companion_position: CompanionPosition::BottomRight,
                 question_size: QuestionSize::Standard,
                 mention_cues: false,
+                time_check: true,
                 record_audio: false,
                 recording: None,
                 live: script.segments.is_empty() && script.duration_ms == u64::MAX,
@@ -1140,6 +1157,10 @@ impl Engine {
             focus_touched: vec![],
             reminders_shown: 0,
             still_open_shown: false,
+            meeting_window: None,
+            time_check_shown: false,
+            #[cfg(test)]
+            fake_epoch_ms: None,
             notes: vec![],
             processing_context_digest: evaluation::context_fingerprint(&[]),
             shown_notes: vec![],
@@ -1509,9 +1530,9 @@ impl Engine {
         self.unshown = None;
         self.state.revision += 1;
         // Each published cue is considered for the session's record once.
-        // Reminders quoting an imported note and the Still open list of focus
-        // lines are left out, so a kept meeting holds no imported-note
-        // content or focus line; a model cue's lines are kept as transcript
+        // Reminders quoting an imported note, the Still open list and the time
+        // check of focus lines are left out, so a kept meeting holds no
+        // imported-note content or focus line; a model cue's lines are kept as transcript
         // text only, without the speaker label or time its evidence shows.
         if let Some(cue) = &self.state.cue {
             if self.last_recorded_cue.as_deref() != Some(cue.id.as_str()) {
@@ -1520,6 +1541,7 @@ impl Engine {
                     && cue.note.is_none()
                     && cue.kind != CONTEXT
                     && cue.kind != STILL_OPEN
+                    && cue.kind != TIME_CHECK
                 {
                     let evidence = if cue.sources.is_empty() {
                         cue.evidence.clone()
@@ -1594,6 +1616,7 @@ impl Engine {
         self.focus_touched = vec![false; self.state.focus.len()];
         self.reminders_shown = 0;
         self.still_open_shown = false;
+        self.time_check_shown = false;
         self.next_segment = 0;
         self.cooldown_until = 0;
         self.line_floor = [0; 2];
@@ -1763,9 +1786,9 @@ impl Engine {
         if let Some(cue) = self.state.cue.as_mut() {
             cue.remaining_ms = self.cue_deadline.saturating_sub(now);
             if cue.remaining_ms == 0 && !cue.held {
-                // A quote or a mention leaves no pause behind it: it asked
-                // for nothing.
-                let quote = cue.kind == SAID || cue.kind == MENTIONED;
+                // A quote, a mention or a time check leaves no pause behind
+                // it: it asked for nothing.
+                let quote = cue.kind == SAID || cue.kind == MENTIONED || cue.kind == TIME_CHECK;
                 self.state.cue = None;
                 self.evaluated_cue = None;
                 if !quote {
@@ -1796,6 +1819,7 @@ impl Engine {
         }
         self.poll_evaluation();
         self.poll_live_list();
+        self.poll_time_check();
         self.changed();
     }
 
@@ -2753,6 +2777,7 @@ impl Engine {
     fn maybe_still_open(&mut self, id: &str, text: &str, at_ms: u64, now: u64) {
         if self.state.cue.is_some()
             || self.still_open_shown
+            || self.time_check_shown
             || now - at_ms >= CUE_MS
             || !wraps_up(text)
         {
@@ -3142,8 +3167,9 @@ impl Engine {
             .filter(|cue| cue.id == id)
             .ok_or("That question has already passed.")?
             .kind;
-        // Dismissing a quote or a mention says no to nothing that was asked.
-        let quote = kind == SAID || kind == MENTIONED;
+        // Dismissing a quote, a mention or a time check says no to nothing
+        // that was asked.
+        let quote = kind == SAID || kind == MENTIONED || kind == TIME_CHECK;
         self.invalidate_evaluation();
         self.evaluated_cue = None;
         if let Some(cue) = self.state.cue.take() {

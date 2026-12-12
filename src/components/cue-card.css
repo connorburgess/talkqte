@@ -388,6 +388,14 @@
   margin: 3px 0 0;
   color: var(--cue-soft);
 }
+/* A time check's open focus lines: one line, cut with an ellipsis, so the
+   card keeps its one height. */
+.cue-card .cue-open-lines {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
 .cue-card .cue-sources {
   list-style: none;
   margin: 0;

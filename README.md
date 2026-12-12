@@ -14,6 +14,7 @@ The goal is simple: help you follow the conversation and respond well while it i
 
 - **One cue at a time, with its source,** in a floating companion beside your call. Hold it, dismiss it or let it pass; **Pause cues** stops cues while transcription continues. [Companion](docs/glance-mode.md)
 - **"Asked you"** when someone puts a question to you by name. [Name rules](docs/cue-model.md#the-listeners-name-beside-the-model)
+- **A time check** near the end of a calendar meeting you wrote focus lines for: one card with the time left and the lines not raised yet. Decided on your computer with no model call; it can be turned off in Settings. [Time check](docs/agenda-time-check.md)
 - **Live transcription** of your microphone and, on macOS 14.2 or later and on Windows, the call's audio from other apps. [Provider setup](docs/provider-keys.md)
 - **A quiet live list** of the conversation's topics, updated about once a minute beside the cues. On by default in own-key sessions; it never interrupts and can be turned off in Settings or for one session. [Live list](docs/own-key-cues.md#live-list)
 - **Cited notes and answers after the call:** request meeting notes that cite the transcript, then edit, keep or discard them; ask about a meeting and get answers that cite its lines. [Meeting notes](docs/meeting-notes.md) · [Ask](docs/live-questions.md)

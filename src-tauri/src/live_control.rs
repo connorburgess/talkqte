@@ -316,8 +316,22 @@ impl Runtime {
                 let _ = engine.set_session_mode(free.session_mode);
             }
         }
+        let pending_window = self.pending_calendar_window.take();
+        let active_window = self.calendar.active_window(None);
         let pending_title = self.pending_calendar_title.take();
         let active_title = self.calendar.take_active_title();
+        // The agenda time check's meeting: the prepared Home agenda meeting,
+        // else the one calendar event the prompt matched. The end captured
+        // here is the one used, even if the event changes later.
+        let calendar_window = match (&self.prepared, &pending_title) {
+            (Some(selected), _) => Some((selected.start_epoch_s, selected.end_epoch_s)),
+            (None, Some(_)) => pending_window,
+            (None, None) => active_title.as_ref().and(active_window),
+        };
+        engine.set_meeting_window(
+            calendar_window
+                .and_then(|(start, end)| engine::MeetingWindow::from_epoch_s(start, end)),
+        );
         let resolved_title = match &ticket.meeting_title {
             Some(explicit) => explicit.clone(),
             None => pending_title.or(active_title),
@@ -326,6 +340,10 @@ impl Runtime {
         engine.start()?;
         if let Some(resumed) = resumed {
             engine.continue_meeting(resumed);
+            // The same meeting continues: its end and its one time check
+            // carry over.
+            engine
+                .continue_time_check(self.engine.meeting_window(), self.engine.time_check_shown());
         }
         engine.set_sources(ticket.sources.clone());
         engine.state.auto_started = auto_started;
@@ -788,6 +806,47 @@ mod tests {
             assert!(!companion.contains("Fictional"));
             assert!(!companion.contains("meetingTitle"));
         }
+    }
+
+    #[test]
+    fn a_calendar_meetings_start_and_end_reach_the_session_and_nothing_else_does() {
+        let (start, end) = (1_900_000_000, 1_900_003_600);
+        let window = engine::MeetingWindow::from_epoch_s(start, end);
+        // The event the calendar prompt matched.
+        let mut runtime = Runtime {
+            pending_calendar_title: Some("Fictional Planning".into()),
+            pending_calendar_window: Some((start, end)),
+            ..Runtime::default()
+        };
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert_eq!(runtime.engine.meeting_window(), window);
+        assert!(runtime.pending_calendar_window.is_none());
+        // The prepared Home agenda meeting.
+        let mut runtime = Runtime {
+            prepared: Some(crate::prepared_meetings::Selected {
+                key: "fictional-key".into(),
+                start_epoch_s: start,
+                end_epoch_s: end,
+            }),
+            ..Runtime::default()
+        };
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert_eq!(runtime.engine.meeting_window(), window);
+        let companion = serde_json::to_string(&runtime.engine.cue_snapshot()).unwrap();
+        assert!(!companion.contains(&start.to_string()));
+        // No calendar meeting: no end time.
+        let mut runtime = Runtime::default();
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert_eq!(runtime.engine.meeting_window(), None);
     }
 
     #[test]

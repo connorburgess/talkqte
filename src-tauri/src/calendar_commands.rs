@@ -132,6 +132,7 @@ pub(crate) async fn set_calendar_prompts(
                 crate::publish(&app, &mut runtime);
             }
             runtime.pending_calendar_title = None;
+            runtime.pending_calendar_window = None;
             crate::settings_commands::record_calendar_prompts(&app, false);
         }
         crate::companion::refresh(&app);
@@ -230,9 +231,11 @@ pub(crate) fn respond_to_calendar_prompt(
 ) -> Result<(), String> {
     let title = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+        let window = runtime.calendar.active_window(Some(id));
         let title = runtime.calendar.answer(id, answer);
         if let Some(ref matched) = title {
             runtime.pending_calendar_title = Some(matched.clone());
+            runtime.pending_calendar_window = window;
         }
         crate::publish(&app, &mut runtime);
         title

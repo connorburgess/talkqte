@@ -315,6 +315,10 @@ struct EventKey {
 struct ActivePrompt {
     prompt: Prompt,
     key: EventKey,
+    /// The event's start and end, kept only when it was the one candidate
+    /// in the window: with two, the wrong meeting's end would be worse than
+    /// none. Read by the agenda time check; never stored or sent.
+    window: Option<(i64, i64)>,
 }
 
 fn minutes_until_start(delta_secs: i64) -> i64 {
@@ -388,6 +392,15 @@ impl Watcher {
         self.active.take().map(|active| active.prompt.title)
     }
 
+    /// The scheduled start and end of the prompt `id` (any prompt when
+    /// None), if it is showing and was the only candidate event.
+    pub fn active_window(&self, id: Option<u64>) -> Option<(i64, i64)> {
+        self.active
+            .as_ref()
+            .filter(|active| id.is_none_or(|id| active.prompt.id == id))
+            .and_then(|active| active.window)
+    }
+
     /// Observes the latest events from `CalendarSource` in the tight window.
     /// Returns `true` when the displayed prompt changed.
     pub fn observe(&mut self, events: &[CalendarEvent], busy: bool, now_epoch_s: i64) -> bool {
@@ -414,6 +427,9 @@ impl Watcher {
                     active.prompt.minutes_until_start != mins || active.prompt.title != title;
                 active.prompt.minutes_until_start = mins;
                 active.prompt.title = title;
+                if let Some(window) = &mut active.window {
+                    window.1 = matched.end_epoch_s;
+                }
                 return changed;
             }
             return self.clear_active();
@@ -443,6 +459,7 @@ impl Watcher {
                 .then_with(|| a.id.cmp(&b.id))
         });
 
+        let sole = candidates.len() == 1;
         let Some((chosen, title)) = candidates.into_iter().next() else {
             return false;
         };
@@ -464,6 +481,7 @@ impl Watcher {
                 minutes_until_start: minutes_until_start(chosen.start_epoch_s - now_epoch_s),
             },
             key,
+            window: sole.then_some((chosen.start_epoch_s, chosen.end_epoch_s)),
         });
         true
     }
@@ -1274,6 +1292,48 @@ mod tests {
         all_day.is_all_day = true;
         assert!(!fresh.observe(&[all_day], false, start - 60));
         assert_eq!(fresh.prompt(), None);
+    }
+
+    #[test]
+    fn the_time_check_gets_an_end_time_only_from_a_single_matched_event() {
+        let start = 1_700_000_000;
+        let mut watcher = Watcher::default();
+        watcher.set_enabled(true);
+        let one = [event(
+            "e1",
+            "Fictional Planning",
+            start,
+            start + 3_600,
+            true,
+        )];
+        assert!(watcher.observe(&one, false, start - 60));
+        let id = watcher.prompt().unwrap().id;
+        assert_eq!(watcher.active_window(Some(id + 1)), None);
+        assert_eq!(
+            watcher.active_window(Some(id)),
+            Some((start, start + 3_600))
+        );
+        // The event's end moved before Start: the new end is used.
+        let moved = [event(
+            "e1",
+            "Fictional Planning",
+            start,
+            start + 2_700,
+            true,
+        )];
+        watcher.observe(&moved, false, start - 30);
+        assert_eq!(watcher.active_window(None), Some((start, start + 2_700)));
+
+        // Two candidate events: the wrong meeting's end is worse than none.
+        let mut watcher = Watcher::default();
+        watcher.set_enabled(true);
+        let two = [
+            event("e1", "Fictional Planning", start, start + 3_600, true),
+            event("e2", "Fictional Review", start + 60, start + 1_800, true),
+        ];
+        assert!(watcher.observe(&two, false, start - 60));
+        assert!(watcher.prompt().is_some());
+        assert_eq!(watcher.active_window(None), None);
     }
 
     #[test]

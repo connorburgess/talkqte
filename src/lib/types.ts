@@ -249,6 +249,9 @@ export interface ExportSelection {
   transcriptIndices?: number[];
 }
 export interface Snapshot extends CueSnapshot {
+  /** Settings: the agenda time check near the end of a calendar meeting
+   * (on unless turned off). */
+  timeCheck?: boolean;
   /** Settings: keep a local audio recording of each session (off unless
    * turned on; macOS only). */
   recordAudio?: boolean;
@@ -309,6 +312,7 @@ export type Commands = {
   update_notes: { notes: string };
   set_sensitivity: { value: Snapshot['sensitivity'] };
   set_mention_cues: { enabled: boolean };
+  set_time_check: { enabled: boolean };
   set_record_audio: { enabled: boolean };
   set_user_name: { name: string | null };
   set_focus: { lines: string[] };
