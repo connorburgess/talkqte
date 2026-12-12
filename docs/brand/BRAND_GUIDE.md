@@ -152,7 +152,7 @@ One object carries identically across the notebook, the floating companion, and 
    - `Just said` / `Said earlier` (quoted commitment or date; no repeated source under it)
    - `Asked you` (direct address by name; see exception below)
    - `Asked the group` (open question to the room)
-   - `From your focus` (`Still open` focus reminder)
+   - `From your focus` (`Still open` focus reminder; built, off in the current build)
    - `From your notes` (imported prior-note reminder, with provenance date and optional `Not verified` notice)
      Dismiss (`×`) sits quietly in the top-right corner (`44×44px` hit target in the app; non-interactive glyph on the site).
 2. **Cue statement:** Complete, self-contained sentence in upright Manrope (`600`–`700`) at glance size.
