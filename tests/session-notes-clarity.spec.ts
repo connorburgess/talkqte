@@ -182,7 +182,7 @@ test('Settings groups are named by headings in the interface font, not eyebrows'
     .getByRole('link', { name: 'Capture & prompts', exact: true })
     .click();
   const label = page.locator('.settings-subgroup-label', {
-    hasText: 'Call detection',
+    hasText: 'Calendars',
   });
   await expect(label).toHaveCSS('text-transform', 'none');
   await expect(label).toHaveCSS('font-weight', '600');

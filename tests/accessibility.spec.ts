@@ -146,6 +146,30 @@ test('the notebook, the review and a two-source session with a cue have no autom
   expect(await violations(page), 'settings').toEqual([]);
 });
 
+test('every Settings section has no automated accessibility violations, wide and narrow', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: 'Settings sections' });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const section of [
+      'Providers & keys',
+      'Cues & companion',
+      'Capture & prompts',
+      'Meetings & storage',
+      'Integrations',
+      'Privacy & setup',
+    ]) {
+      const link = nav.getByRole('link', { name: section, exact: true });
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      expect(await violations(page), `${section} at ${width}px`).toEqual([]);
+    }
+  }
+});
+
 test('an active microphone check has no automated accessibility violations in Settings or the compact Notebook bar', async ({
   page,
 }) => {

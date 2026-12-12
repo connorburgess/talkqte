@@ -2242,6 +2242,11 @@ svg {
 .settings-group .setting:first-of-type {
   margin-top: 0;
 }
+/* The first setting after the device checks keeps a group's distance from
+ * the check cards above it. */
+.settings-group .settings-subgroup + .setting {
+  margin-top: var(--space-16);
+}
 .settings-group .provider-keys {
   padding-top: var(--space-12);
 }
@@ -2933,7 +2938,8 @@ svg {
 .end-prompt.is-large .secondary-button {
   font-size: var(--text-sm);
 }
-.call-prompt-setting-option {
+/* A checkbox option in a setting sits a step below the line above it. */
+.setting-option {
   margin-top: var(--space-8);
 }
 .call-prompt-not-for {

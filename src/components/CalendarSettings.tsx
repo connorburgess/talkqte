@@ -348,7 +348,7 @@ export function CalendarSettings({
           </p>
           {settings && (
             <>
-              <label className="processing-option call-prompt-setting-option">
+              <label className="processing-option setting-option">
                 <input
                   type="checkbox"
                   checked={settings.enabled}
@@ -421,7 +421,7 @@ export function CalendarSettings({
           ) : (
             agenda && (
               <>
-                <label className="processing-option call-prompt-setting-option">
+                <label className="processing-option setting-option">
                   <input
                     type="checkbox"
                     checked={agenda.agendaEnabled}

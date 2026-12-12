@@ -5911,9 +5911,15 @@ function Notebook() {
 
               <div
                 className="settings-subgroup"
-                aria-label="Local device checks"
+                role="group"
+                aria-labelledby="settings-device-checks"
               >
-                <p className="settings-subgroup-label">Local device checks</p>
+                <p
+                  id="settings-device-checks"
+                  className="settings-subgroup-label"
+                >
+                  Local device checks
+                </p>
                 <div className="settings-device-stack">
                   {!liveCaptureBar && (
                     <MicrophoneControl
@@ -5932,7 +5938,6 @@ function Notebook() {
                 </div>
               </div>
 
-              <p className="settings-subgroup-label">Audio recording</p>
               <section className="setting" aria-labelledby="record-audio-title">
                 <div>
                   <h2 id="record-audio-title">
@@ -5968,12 +5973,13 @@ function Notebook() {
                 />
               </section>
 
-              <p className="settings-subgroup-label">Call detection</p>
               <CallPromptSetting
                 key={settingsEpoch}
                 transcription={liveStatus?.transcription}
                 cueProvider={liveStatus?.cueProvider}
               />
+
+              <MenuBarSettings key={`menu-bar-${settingsEpoch}`} />
 
               <h2
                 id="settings-calendars"
@@ -5997,9 +6003,6 @@ function Notebook() {
                 onSyncDirectAccount={handleSyncDirectAccount}
                 onDisconnectDirectAccount={handleDisconnectDirectAccount}
               />
-
-              <p className="settings-subgroup-label">Desktop app</p>
-              <MenuBarSettings key={`menu-bar-${settingsEpoch}`} />
             </div>
 
             <div
