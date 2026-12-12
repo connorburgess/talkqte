@@ -142,6 +142,35 @@ In the two meetings where the card did not fire, the transcript ended before the
 
 The bar itself is unchanged. With 0 of 17 rated helped, no reasonable threshold would pass the current wording.
 
+## Still open blind replay (12 December 2026): inconclusive, too few cards
+
+This check looked at the existing Still open card on its own, with the time check turned off. It changed no code, wording or threshold.
+
+**Method.**
+
+- **Build.** The merged engine at `0adc2243`, which includes PR #816. `TIME_CHECK_ENABLED` is false, so no time check fired.
+- **Meetings.** The same 19 meetings as the U12 check (12 real, 7 fictional), with the same Focus lines. Those lines had been written from titles only and sealed before any transcript was read, and none was edited. Because these meetings were reused, this is a diagnostic check, not a held-out validation.
+- **Replay.** The same private harness pattern as U12: every transcript line through the engine, a fake clock ticking once a second, default settings, no cue model. The harness was not committed. Nothing was added to any transcript, so every wrap-up line counted is one the meeting really had. For each wrap-up line, the harness recorded why Still open did or did not fire.
+- **Pre-registration.** The bar, the judge instructions, the item format, the randomization and the rule for too few firings were written and hashed before the replay ran. The bar was the U12 one: at least 10 meetings with a card, at least 60% helped, at most 10% distracting. If fewer than 10 meetings fired, the result would be "inconclusive: too few cards" whatever the ratings, and any cards would still be judged as a diagnostic.
+- **Judge.** The same blind judge, run the same way as for U12: Codex `gpt-6-astra` on the subscription runner, $0, a 60 s deadline and one stateless request per item. It saw the transcript up to the card, the next 5 minutes, and the card against a no-card control in random order. It was not shown the implementation or the U12 result. Its label was hashed before the key was joined.
+
+| Measure                                      |                    Result |         Bar |
+| -------------------------------------------- | ------------------------: | ----------: |
+| Meetings replayed                            | 19 (12 real, 7 fictional) |           — |
+| Meetings where Still open fired              |   1 (1 real, 0 fictional) | at least 10 |
+| Meetings with no sentence-opening wrap-up    |                  18 of 19 |           — |
+| Meetings with a wrap-up line, card not shown |                         0 |           — |
+| Card rated helped / neutral / distracting    |                 0 / 0 / 1 |           — |
+| No-card control rated neutral                |                    1 of 1 |           — |
+
+**Why it did not fire.** In all 18 meetings without a card, no line opened a sentence with a wrap-up phrase (`wraps_up`), so Still open was never considered. No wrap-up line was lost because every Focus line was already touched, or because another cue held the slot. One more count was not pre-registered: a wrap-up phrase appeared anywhere in a line in 7 of the 19 meetings, 8 lines in all, and only 3 of those came in the last fifth of a transcript. Meetings here rarely close with the listed phrases, and when they do, the phrase seldom opens a sentence. The one card fired about four-fifths of the way through its meeting and listed 2 of 3 Focus lines.
+
+**Result.** Inconclusive: too few cards (1 firing, bar 10). The bars were not lowered. The one card was rated distracting and its control neutral. One card cannot show a rate, but it points the same way as U12, not the other way.
+
+**Limitations.** The corpus was reused, it was small, and the Focus lines were written from titles. Only the path without a cue model was replayed. In a model session Still open is checked ahead of the model, but a model cue already on screen could still block it, which this check did not exercise. Some transcripts may stop before the closing remarks; this was not measured.
+
+**Next acceptance check.** Still open cannot be shown to help with this trigger on this corpus. Any change to its trigger or its coverage signal is a separate design that is shown before it is built. That change then needs a blind replay under the same protocol on meetings not used to tune it: at least 10 natural firings, at least 60% helped and at most 10% distracting. Whether to gate the card off until then is a separate decision.
+
 ## Risks
 
 - **False "not raised".** The word match misses a topic discussed in other words, so the card can point at something already dealt with. The "not raised yet" wording, a single card and the blind check address this.
