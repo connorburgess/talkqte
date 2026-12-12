@@ -1,9 +1,12 @@
 //! The Still open list beside a connected model. Fictional lines only.
 use super::*;
-use crate::engine::STILL_OPEN;
+use crate::engine::{STILL_OPEN, STILL_OPEN_ENABLED};
 
+/// A model session with two focus lines, with Still open's gate open to
+/// test the logic behind it.
 fn focused() -> Harness {
     let mut h = Harness::new();
+    h.engine.still_open_gate_open = true;
     h.engine
         .set_focus(vec![
             "Agree the newsletter launch plan".into(),
@@ -64,5 +67,34 @@ fn paused_cues_raise_no_still_open_list_in_a_model_session() {
     let mut h = focused();
     h.engine.set_live_cues_paused(true).unwrap();
     h.line("Before we finish, anything else?");
+    assert!(h.engine.state.cue.is_none());
+}
+
+#[test]
+fn this_build_shows_no_still_open_list_in_a_model_session() {
+    // `STILL_OPEN_ENABLED` as built, with no test override. The fictional
+    // meeting covers a focus line in other words, then wraps up: the line
+    // reaches the model like any other, and no Still open card shows.
+    let mut h = Harness::new();
+    h.engine
+        .set_focus(vec!["Decide who owns the compost bins".into()])
+        .unwrap();
+    h.line("Priya will look after the bins by the shed from now on.");
+    h.request();
+    h.reply("quiet", None, &["transcript:line-1"]);
+    h.line("Before we finish, anything else?");
+    let shown = h
+        .engine
+        .state
+        .cue
+        .as_ref()
+        .is_some_and(|cue| cue.kind == STILL_OPEN);
+    assert_eq!(shown, STILL_OPEN_ENABLED);
+    if STILL_OPEN_ENABLED {
+        return;
+    }
+    let request = h.request();
+    assert_eq!(request.sources().last().unwrap().id, "transcript:line-2");
+    h.reply("quiet", None, &["transcript:line-2"]);
     assert!(h.engine.state.cue.is_none());
 }

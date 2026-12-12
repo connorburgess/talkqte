@@ -13,12 +13,15 @@ const FOCUS: [&str; 4] = [
 ];
 
 /// A live session that starts `late_min` minutes into a calendar meeting
-/// of `length_min` minutes, with `focus` lines. The time check's gate is
-/// open, to test the logic behind it; `the_gate_keeps_the_card_off` checks
-/// the gate itself.
+/// of `length_min` minutes, with `focus` lines. The time check's and Still
+/// open's gates are open, to test the logic behind them;
+/// `the_gate_decides_whether_the_card_fires_and_leaves_the_setting_on` and
+/// `this_build_shows_no_focus_coverage_card_across_a_resumed_meeting` check
+/// the gates themselves.
 fn meeting_joined(length_min: i64, late_min: u64, focus: &[&str]) -> Engine {
     let mut e = Engine::live();
     e.time_check_gate_open = true;
+    e.still_open_gate_open = true;
     e.set_focus(focus.iter().map(|line| line.to_string()).collect())
         .unwrap();
     e.set_meeting_window(MeetingWindow::from_epoch_s(T0_S, T0_S + length_min * 60));
@@ -306,6 +309,7 @@ fn a_resumed_meeting_keeps_its_end_and_its_one_card() {
         // calendar match of its own.
         let mut e = Engine::live();
         e.time_check_gate_open = true;
+        e.still_open_gate_open = true;
         e.set_focus(vec![FOCUS[0].into()]).unwrap();
         e.fake_epoch_ms = Some(T0_S as u64 * 1_000 + 30 * MIN);
         e.start().unwrap();
@@ -371,6 +375,7 @@ fn a_resumed_meeting_that_showed_still_open_gets_no_time_check() {
 
     let mut e = Engine::live();
     e.time_check_gate_open = true;
+    e.still_open_gate_open = true;
     e.set_focus(vec![FOCUS[0].into()]).unwrap();
     e.fake_epoch_ms = Some(T0_S as u64 * 1_000 + 30 * MIN);
     e.start().unwrap();
@@ -380,4 +385,55 @@ fn a_resumed_meeting_that_showed_still_open_gets_no_time_check() {
     until(&mut e, 25 * MIN);
     say(&mut e, "w2", "Before we finish, anything else?");
     assert!(e.state.cue.is_none(), "and Still open does not show again");
+}
+
+#[test]
+fn this_build_shows_no_focus_coverage_card_across_a_resumed_meeting() {
+    // Both gates as built, with no test override, on a fictional calendar
+    // meeting with a fake wall clock. The meeting discusses its focus in
+    // other words, which the word match cannot see, wraps up early, is
+    // stopped and resumed, and wraps up again near its end. Neither the
+    // time check nor Still open shows in either part.
+    let shows_card = |e: &Engine| {
+        e.state
+            .cue
+            .as_ref()
+            .is_some_and(|cue| cue.kind == STILL_OPEN || cue.kind == TIME_CHECK)
+    };
+    let mut first = Engine::live();
+    first
+        .set_focus(FOCUS.iter().map(|line| line.to_string()).collect())
+        .unwrap();
+    first.set_meeting_window(MeetingWindow::from_epoch_s(T0_S, T0_S + 3_600));
+    first.fake_epoch_ms = Some(T0_S as u64 * 1_000);
+    first.start().unwrap();
+    until(&mut first, 5 * MIN);
+    say(
+        &mut first,
+        "w1",
+        "The spending outlook for next quarter looks fine.",
+    );
+    until(&mut first, 20 * MIN);
+    say(&mut first, "w2", "Before we finish, anything else?");
+    assert!(!shows_card(&first));
+    let window = first.meeting_window();
+    let shown = first.focus_cards_shown();
+    assert_eq!(shown, FocusCardsShown::default());
+
+    let mut e = Engine::live();
+    e.set_focus(FOCUS.iter().map(|line| line.to_string()).collect())
+        .unwrap();
+    e.fake_epoch_ms = Some(T0_S as u64 * 1_000 + 30 * MIN);
+    e.start().unwrap();
+    e.continue_time_check(window, shown);
+    for minute in 1..=29 {
+        until(&mut e, minute * MIN);
+        assert!(!shows_card(&e), "no card at {minute} min");
+    }
+    say(&mut e, "w3", "To wrap up then, thanks everyone.");
+    assert_eq!(
+        shows_card(&e),
+        STILL_OPEN_ENABLED || TIME_CHECK_ENABLED,
+        "the gates decide"
+    );
 }
