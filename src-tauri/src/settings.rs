@@ -141,6 +141,9 @@ pub struct Settings {
     /// saved `true` could not be told from a choice. An earlier choice to
     /// turn it off stays off.
     pub mention_cues: bool,
+    /// The agenda time check near the end of a calendar meeting with Focus
+    /// lines not yet raised. On unless turned off; saved as `timeCheckOn`.
+    pub time_check: bool,
     /// Keep a local audio recording of each live session, on this Mac only.
     /// Off unless the person turns it on; read when a session starts.
     pub record_audio: bool,
@@ -205,6 +208,7 @@ impl Default for Settings {
             meet_speaker_names: false,
             speaker_sides_from_attendees: true,
             mention_cues: false,
+            time_check: true,
             record_audio: false,
             companion_dragged: None,
         }
@@ -353,6 +357,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
             defaults.speaker_sides_from_attendees,
         ),
         mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
+        time_check: field(&object, "timeCheckOn", defaults.time_check),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
         companion_dragged: companion_dragged(object.get("companionDragged")),
     }
@@ -377,6 +382,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
         "sensitivity": settings.sensitivity,
         "mentionCuesOn": settings.mention_cues,
+        "timeCheckOn": settings.time_check,
         "recordAudio": settings.record_audio,
         "floatingWindow": settings.overlay_enabled,
         "panels": settings.panels,
@@ -714,6 +720,7 @@ mod tests {
             meet_speaker_names: true,
             speaker_sides_from_attendees: false,
             mention_cues: true,
+            time_check: false,
             record_audio: true,
             companion_dragged: Some((1_180, 640)),
         }
@@ -813,6 +820,7 @@ mod tests {
                 "recordAudio",
                 "sensitivity",
                 "speakerSidesFromAttendees",
+                "timeCheckOn",
                 "transcriptionLanguage",
                 "transcriptionProvider",
                 "userName",
@@ -1354,6 +1362,19 @@ mod tests {
         // on: neither value is read as a choice to turn it on.
         assert!(!parse(br#"{"version": 1, "mentionCues": true}"#).mention_cues);
         assert!(!parse(br#"{"version": 1, "mentionCues": false}"#).mention_cues);
+    }
+
+    #[test]
+    fn the_time_check_defaults_on_and_an_earlier_file_reads_as_on() {
+        assert!(Settings::default().time_check);
+        // A settings file from before the time check has no key: on.
+        assert!(parse(br#"{"version": 1, "mentionCuesOn": true}"#).time_check);
+        let off = Settings {
+            time_check: false,
+            ..Default::default()
+        };
+        assert!(!parse(&render(&off)).time_check);
+        assert!(parse(br#"{"version": 1, "timeCheckOn": "no"}"#).time_check);
     }
 
     #[test]

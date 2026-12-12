@@ -218,6 +218,9 @@ struct Runtime {
     calendar_agenda: calendar_agenda::Agenda,
     /// Matched calendar event title passed to the next live session start.
     pending_calendar_title: Option<String>,
+    /// That event's start and end, when it was the only candidate: the
+    /// agenda time check's meeting. In memory only.
+    pending_calendar_window: Option<(i64, i64)>,
     /// The Home agenda meeting being prepared: while set, the notebook's
     /// notes, focus, and session type are that meeting's and are saved for it.
     prepared: Option<prepared_meetings::Selected>,
@@ -285,6 +288,7 @@ impl Default for Runtime {
             calendar: calendar::Watcher::default(),
             calendar_agenda: calendar_agenda::Agenda::default(),
             pending_calendar_title: None,
+            pending_calendar_window: None,
             prepared: None,
             prepared_attendees: None,
             free_copy: None,
@@ -647,6 +651,7 @@ fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     next.set_companion_position(state.companion_position);
     next.set_question_size(state.question_size);
     next.set_mention_cues(state.mention_cues);
+    next.set_time_check(state.time_check);
     next.set_record_audio(state.record_audio);
     next.state.notes = state.notes.clone();
     next.state.user_name = state.user_name.clone();
@@ -816,7 +821,7 @@ impl Runtime {
     fn apply_selected_prepared(
         &mut self,
         key: String,
-        end_epoch_s: i64,
+        (start_epoch_s, end_epoch_s): (i64, i64),
         title: String,
         saved: prepared_meetings::Entry,
         allow_interview: bool,
@@ -845,7 +850,11 @@ impl Runtime {
         let _ = self.engine.set_session_mode(mode);
         self.engine.set_meeting_title(Some(title));
         self.prepared_attendees = None;
-        self.prepared = Some(prepared_meetings::Selected { key, end_epoch_s });
+        self.prepared = Some(prepared_meetings::Selected {
+            key,
+            start_epoch_s,
+            end_epoch_s,
+        });
         Ok(working_copy(&self.engine))
     }
 
@@ -920,7 +929,7 @@ async fn select_prepared_meeting(
         runtime.sync();
         let copy = runtime.apply_selected_prepared(
             key.clone(),
-            end_epoch_s,
+            (start_epoch_s, end_epoch_s),
             title,
             saved,
             allow_interview,
@@ -1031,6 +1040,7 @@ impl Runtime {
         self.prepared = None;
         self.prepared_attendees = None;
         self.pending_calendar_title = None;
+        self.pending_calendar_window = None;
         self.engine = next;
         Ok(working_copy(&self.engine))
     }
@@ -1121,6 +1131,26 @@ fn set_mention_cues(
             Ok(())
         },
         |s, saved| saved.mention_cues = s.mention_cues,
+    )
+}
+
+/// The agenda time check on or off: near the end of a calendar meeting,
+/// one card with the time left and the Focus lines not raised. Saved in
+/// Settings; on unless turned off.
+#[tauri::command]
+fn set_time_check(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    change_setting(
+        &app,
+        &state,
+        |e| {
+            e.set_time_check(enabled);
+            Ok(())
+        },
+        |s, saved| saved.time_check = s.time_check,
     )
 }
 
@@ -3496,6 +3526,7 @@ fn run_application() {
             update_notes,
             set_sensitivity,
             set_mention_cues,
+            set_time_check,
             set_record_audio,
             set_user_name,
             set_focus,
@@ -5878,7 +5909,7 @@ mod prepared_meeting_lifecycle_tests {
         let copy_a = runtime
             .apply_selected_prepared(
                 key_a.clone(),
-                now + 3_600,
+                (now, now + 3_600),
                 "Meeting A".into(),
                 saved_a,
                 true,
@@ -5918,7 +5949,7 @@ mod prepared_meeting_lifecycle_tests {
         let copy_b = runtime
             .apply_selected_prepared(
                 key_b.clone(),
-                now + 7_200,
+                (now, now + 7_200),
                 "Meeting B".into(),
                 saved_b,
                 true,
@@ -5932,7 +5963,7 @@ mod prepared_meeting_lifecycle_tests {
         let copy_a_again = runtime
             .apply_selected_prepared(
                 key_a.clone(),
-                now + 3_600,
+                (now, now + 3_600),
                 "Meeting A".into(),
                 saved_a,
                 true,
@@ -5960,7 +5991,7 @@ mod prepared_meeting_lifecycle_tests {
         runtime
             .apply_selected_prepared(
                 key_a.clone(),
-                now + 3_600,
+                (now, now + 3_600),
                 "Meeting A".into(),
                 saved_a,
                 true,
@@ -6072,7 +6103,7 @@ mod prepared_meeting_lifecycle_tests {
         runtime
             .apply_selected_prepared(
                 key.clone(),
-                now + 3_600,
+                (now, now + 3_600),
                 "Fictional Design Review".into(),
                 prepared_meetings::Entry::default(),
                 true,
@@ -6144,7 +6175,7 @@ mod prepared_meeting_lifecycle_tests {
         let copy = runtime
             .apply_selected_prepared(
                 key,
-                now + 3_600,
+                (now, now + 3_600),
                 "Fictional Design Review".into(),
                 saved,
                 false,
