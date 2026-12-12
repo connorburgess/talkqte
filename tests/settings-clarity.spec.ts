@@ -185,3 +185,57 @@ test('a rejected key test names the recovery step instead of repeating the badge
     'Anthropic rejected the key. Paste a new key above and press Save key.',
   );
 });
+
+test('Capture & prompts names each setting once, keeps the menu bar beside call detection and ties help to its checkbox', async ({
+  page,
+}) => {
+  await standIn(page, '/?live');
+  await openSection(page, 'Capture & prompts');
+  const group = page.locator('#settings-capture');
+
+  // The device checks are one named group; a single setting carries its own
+  // heading with no label above repeating it.
+  await expect(
+    group.getByRole('group', { name: 'Local device checks' }),
+  ).toBeVisible();
+  for (const repeated of ['Audio recording', 'Call detection', 'Desktop app'])
+    await expect(
+      group.locator('.settings-subgroup-label', { hasText: repeated }),
+    ).toHaveCount(0);
+
+  // Keeping running in the menu bar exists so call detection keeps working,
+  // so it follows When a call starts and comes before the Calendars group.
+  const order = await group
+    .locator(
+      '#call-prompt-setting, #menu-bar-setting, #settings-calendars, #record-audio-title',
+    )
+    .evaluateAll((nodes) => nodes.map((node) => node.id));
+  expect(order).toEqual([
+    'record-audio-title',
+    'call-prompt-setting',
+    'menu-bar-setting',
+    'settings-calendars',
+  ]);
+
+  const menuBar = group.getByRole('region', { name: 'Menu bar and login' });
+  await expect(
+    menuBar.getByRole('checkbox', {
+      name: 'Keep running in the menu bar when the notebook is closed',
+    }),
+  ).toHaveAccessibleDescription(/so call detection keeps running/);
+  await expect(
+    menuBar.getByRole('checkbox', { name: 'Open at login' }),
+  ).toHaveAccessibleDescription('Off by default. macOS keeps this setting.');
+
+  // The first setting after the check cards sits a group's distance below
+  // them, not pressed against the camera card.
+  const cards = await group
+    .getByRole('group', { name: 'Local device checks' })
+    .boundingBox();
+  const recording = await group
+    .getByRole('heading', {
+      name: 'Keep a local audio recording of each session',
+    })
+    .boundingBox();
+  expect(recording!.y - (cards!.y + cards!.height)).toBeGreaterThanOrEqual(32);
+});
