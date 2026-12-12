@@ -183,6 +183,8 @@ function Harness() {
         </p>
       </header>
 
+      {/* The section heading these settings sit under in the app. */}
+      <h2>Integrations</h2>
       <ContextIntegrations
         providers={providers}
         backendActivated={backendActivated}

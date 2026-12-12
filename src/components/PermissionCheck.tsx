@@ -78,7 +78,9 @@ export function PermissionCheck() {
   return (
     <section className="setting" aria-labelledby="permission-check-heading">
       <div>
-        <h2 id="permission-check-heading">Permissions</h2>
+        <h3 className="setting-heading" id="permission-check-heading">
+          Permissions
+        </h3>
         <p>
           {macos
             ? 'macOS asks before TalkQTE can use your saved keys and your microphone, and may ask again after TalkQTE is updated. Check now, before a meeting, so it does not ask during one. If macOS asks for your Keychain password, choose Always Allow.'

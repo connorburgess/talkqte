@@ -86,9 +86,13 @@ export function UpdateSettings({
     return error ? (
       <section className="setting" aria-labelledby="settings-update-heading">
         <div className="update-settings">
-          <h2 id="settings-update-heading" tabIndex={-1}>
+          <h3
+            className="setting-heading"
+            id="settings-update-heading"
+            tabIndex={-1}
+          >
             Updates
-          </h2>
+          </h3>
           <p className="update-error" role="alert">
             {error}
           </p>
@@ -110,10 +114,14 @@ export function UpdateSettings({
   return (
     <section className="setting" aria-labelledby="settings-update-heading">
       <div className="update-settings">
-        <div className="update-header">
-          <h2 id="settings-update-heading" tabIndex={-1}>
+        <div className="setting-header">
+          <h3
+            className="setting-heading"
+            id="settings-update-heading"
+            tabIndex={-1}
+          >
             Updates
-          </h2>
+          </h3>
           <span className="update-version">v{status.currentVersion}</span>
         </div>
         <p>
@@ -207,7 +215,9 @@ export function UpdateSettings({
             aria-label={`Update available: v${status.available.version}`}
           >
             <div className="update-offer-head">
-              <h3>Update available: v{status.available.version}</h3>
+              <h4 className="update-offer-title">
+                Update available: v{status.available.version}
+              </h4>
             </div>
             {status.available.notes && (
               <p className="update-notes">{status.available.notes}</p>
@@ -282,7 +292,7 @@ export function UpdateSettings({
 
         {buildLoaded && (
           <div className="update-build-section">
-            <h3 className="update-build-heading">Build details</h3>
+            <h4 className="update-build-heading">Build details</h4>
             {buildInfo ? (
               <dl className="update-build-details" aria-label="Build details">
                 <dt>Source commit</dt>

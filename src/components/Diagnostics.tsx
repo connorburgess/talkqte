@@ -68,7 +68,9 @@ export function Diagnostics({
   return (
     <section className="setting" aria-labelledby="diagnostics-title">
       <div>
-        <h2 id="diagnostics-title">Diagnostics</h2>
+        <h3 className="setting-heading" id="diagnostics-title">
+          Diagnostics
+        </h3>
         <p>
           Version, settings, key status, and error codes only. Nothing is sent;
           review before copying.

@@ -301,7 +301,9 @@ export function CalendarSettings({
         {directSection}
         <section className="setting" aria-labelledby="calendar-prompts-setting">
           <div>
-            <h2 id="calendar-prompts-setting">Calendar &amp; call prompts</h2>
+            <h4 className="setting-heading" id="calendar-prompts-setting">
+              Calendar &amp; call prompts
+            </h4>
             <p>
               Not available on {osName} yet. On a Mac, TalkQTE can read upcoming
               meeting titles and links locally from Apple Calendar for pre-call
@@ -311,7 +313,9 @@ export function CalendarSettings({
         </section>
         <section className="setting" aria-labelledby="calendar-agenda-setting">
           <div>
-            <h2 id="calendar-agenda-setting">Notebook Calendar agenda</h2>
+            <h4 className="setting-heading" id="calendar-agenda-setting">
+              Notebook Calendar agenda
+            </h4>
             <p>
               Not available on {osName} yet. On a Mac, TalkQTE can show upcoming
               meetings from Apple Calendar on this Mac on Notebook Home.
@@ -339,7 +343,9 @@ export function CalendarSettings({
 
       <section className="setting" aria-labelledby="calendar-prompts-setting">
         <div>
-          <h2 id="calendar-prompts-setting">Calendar &amp; call prompts</h2>
+          <h4 className="setting-heading" id="calendar-prompts-setting">
+            Calendar &amp; call prompts
+          </h4>
           <p>
             Optional. Reads upcoming meeting titles and links locally from Apple
             Calendar (which syncs Google Calendar, iCloud, and Outlook) within a
@@ -389,9 +395,13 @@ export function CalendarSettings({
       <section className="setting" aria-labelledby="calendar-agenda-setting">
         <div className="calendar-setting-group">
           <div className="calendar-setting-block">
-            <h2 id="calendar-agenda-setting" tabIndex={-1}>
+            <h4
+              className="setting-heading"
+              id="calendar-agenda-setting"
+              tabIndex={-1}
+            >
               Notebook Calendar agenda
-            </h2>
+            </h4>
             <p>
               Shows upcoming meetings from Apple Calendar on Notebook Home.
               Never uploads your calendar or reads attendees.

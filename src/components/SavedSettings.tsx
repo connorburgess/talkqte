@@ -45,7 +45,9 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
   return (
     <section className="setting" aria-labelledby="saved-settings">
       <div>
-        <h2 id="saved-settings">Saved settings</h2>
+        <h3 className="setting-heading" id="saved-settings">
+          Saved settings
+        </h3>
         <p>
           Preferences on this page are saved between launches{' '}
           {platform?.os === 'windows'
