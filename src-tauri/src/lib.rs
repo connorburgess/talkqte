@@ -858,6 +858,14 @@ impl Runtime {
         Ok(working_copy(&self.engine))
     }
 
+    /// Drops every attendee read from a calendar: the prepared meeting's,
+    /// and the live session's with any open side offer they shaped. Calendar
+    /// disconnect and turning attendee sides off both call this.
+    fn clear_attendee_data(&mut self) {
+        self.prepared_attendees = None;
+        self.engine.set_speaker_attendees(None);
+    }
+
     fn apply_unselect_prepared(&mut self) -> Result<(WorkingCopy, bool), String> {
         let mut changed = false;
         self.prepared_attendees = None;
@@ -977,8 +985,7 @@ pub(crate) fn clear_attendee_data(app: &tauri::AppHandle) {
     let Ok(mut runtime) = state.0.lock() else {
         return;
     };
-    runtime.prepared_attendees = None;
-    runtime.engine.set_speaker_attendees(None);
+    runtime.clear_attendee_data();
     publish(app, &mut runtime);
 }
 
@@ -6009,6 +6016,66 @@ mod prepared_meeting_lifecycle_tests {
             runtime.engine.state.focus,
             vec!["Agree the launch plan for the newsletter"]
         );
+    }
+
+    #[test]
+    fn calendar_disconnect_clears_attendees_held_for_the_prepared_meeting_and_the_live_session() {
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        let roster = || {
+            Roster::classify(
+                Some("northwind.example"),
+                vec![
+                    Attendee {
+                        name: clean_name("Ada Park"),
+                        domain: email_domain("ada.park@northwind.example"),
+                        is_self: false,
+                    },
+                    Attendee {
+                        name: clean_name("Cleo Ruiz"),
+                        domain: email_domain("cleo.ruiz@contoso.example"),
+                        is_self: false,
+                    },
+                ],
+            )
+        };
+        let mut runtime = Runtime::default();
+        let now = 1_796_000_000;
+        let occ = r#"direct:["google","acct-fictional","primary","evt-privacy"]"#;
+        let key = prepared_meetings::key(occ, now);
+        runtime
+            .apply_selected_prepared(
+                key.clone(),
+                (now, now + 3_600),
+                "Fictional Design Review".into(),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+        runtime.prepared_attendees = Some((key, roster()));
+        runtime.engine.set_speaker_attendees(Some(roster()));
+        assert!(runtime.engine.holds_speaker_attendees());
+
+        // What `direct_calendar_disconnect` runs after the account goes.
+        runtime.clear_attendee_data();
+        assert!(runtime.prepared_attendees.is_none());
+        assert!(!runtime.engine.holds_speaker_attendees());
+        // The prepared meeting and its title are the person's notebook
+        // content, not calendar data, and stay as they were.
+        assert_eq!(
+            runtime.engine.meeting_title(),
+            Some("Fictional Design Review")
+        );
+        let state = serde_json::to_string(&runtime.engine.state).unwrap();
+        for absent in [
+            "Ada Park",
+            "Cleo Ruiz",
+            "northwind.example",
+            "contoso.example",
+        ] {
+            assert!(!state.contains(absent), "the snapshot holds `{absent}`");
+        }
     }
 
     #[test]

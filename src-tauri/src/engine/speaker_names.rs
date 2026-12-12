@@ -34,6 +34,12 @@ impl Engine {
         }
     }
 
+    /// Whether this session holds a prepared event's attendees.
+    #[cfg(test)]
+    pub(crate) fn holds_speaker_attendees(&self) -> bool {
+        self.speaker_suggestions.has_attendees()
+    }
+
     fn check_speaker_proposal_session(&self, session: &str) -> Result<(), String> {
         if session != self.state.session
             || !self.state.live
