@@ -1,6 +1,6 @@
 # Agenda time check (proposed)
 
-Status: design only, 11 December 2026. Nothing here is built. Proposed as roadmap item **U12**. The owner sees this design before any code is written.
+Status: design, 11 December 2026, roadmap item **U12**. On 12 December 2026, asked whether to build it, the owner said "you choose"; it is being built as designed in a separate change.
 
 One new deterministic cue for keeping a meeting on target. Near the end of a calendar meeting, if some of the person's Focus lines have not come up, one card says how much time is left and how many lines are still open:
 
@@ -20,7 +20,7 @@ It uses the existing cue card unchanged: lead, statement, time bar, source row, 
 
 - **Focus lines.** There are up to five, each at most 80 characters (`MAX_FOCUS_LINES`, `MAX_FOCUS_CHARS`, `set_focus` in `src-tauri/src/engine.rs`). A line is _touched_ once any transcript line uses at least two of its identifying words, or three for a long line (`focus_match`). This is checked for every line before the cue-pause, cues-paused and model checks, so the touched flags stay current in rule-only sessions, model sessions and paused sessions alike. A mention counts even when it was taken back or put to someone else. This is a word match, not a judgment that the topic was dealt with.
 - **Still open.** `maybe_still_open` shows the untouched lines once per session, as "Not covered: a · b" with the lead "From your focus" (`src/components/Question.tsx`). It fires only on a wrap-up phrase line (`wraps_up`: "anything else", "out of time", …), needs an empty cue slot, ignores the pause that follows another cue and stays 45 s. It is left out of a kept meeting's record, because it holds focus lines.
-- **Gap: Still open does not run when a cue model is connected.** In a session with an evaluator, the line handler takes the model branch and returns before it reaches `maybe_still_open` (`engine.rs`, the `if self.evaluation.is_some()` block). Own-key sessions are the normal case, so Still open is effectively rule-only. I found this by reading the code; no test has confirmed it. A test should confirm it before anything relies on it.
+- **Still open in model sessions.** Since PR #810, a session with a cue model raises Still open on a wrap-up line as a rule-only session does, ahead of the model, and sends no request while it holds the cue slot (`src-tauri/src/engine/evaluation/tests/still_open_tests.rs`). Before that change the model branch returned before reaching `maybe_still_open`, so own-key sessions never showed it.
 - **End times.** The engine has no meeting end time today. One is available at Start from two places: the prepared Home agenda meeting (`prepared_meetings::Selected.end_epoch_s`, held as `prepared` in `src-tauri/src/lib.rs`) and the calendar event in the call-prompt window (`CalendarEvent.end_epoch_s` in `src-tauri/src/calendar.rs`). Only that event's title reaches the engine today (`take_active_title` → `set_meeting_title` in `live_control.rs`).
 - **Model requests.** According to [own-key cues](own-key-cues.md), a request carries the cue on screen and up to four earlier cues, and never carries focus lines.
 
@@ -56,8 +56,6 @@ Alternatives considered: naming the lines in the statement (`10 min left · Not 
 **How it relates to Still open.** It comes first, and a meeting gets at most one focus-coverage card. If a time check has shown, Still open does not fire at wrap-up. If no time check showed (no end time, a short meeting, or an early wrap-up), Still open works as today.
 
 Alternatives considered: replacing Still open entirely (this loses ad-hoc and early-ending meetings), or showing both (two cards about the same list).
-
-A separate follow-up is to make Still open run in model sessions (see the gap above). The time check does not depend on that change.
 
 **Inputs and what is sent.** The inputs are the calendar event's start and end (already on this Mac), the Focus lines and their touched flags. There is **no model call and nothing leaves the device**. Implementation must keep two requirements, and test both:
 
