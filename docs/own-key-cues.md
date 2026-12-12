@@ -140,7 +140,9 @@ rules in the app pick them, the same rules the lab measured
   [usefulness policy](#usefulness-policy-and-limits)).
 - The app knows each line's time, so a cue (or a resolve or withdraw) still
   needs at least one cited line under 18 seconds old. A cue citing only
-  running-list lines is dropped as `stale`.
+  running-list lines is dropped as `stale`. A shown cue's 18 seconds run
+  from when the newest cited line reached the app, so an old running-list
+  line it also cites neither lengthens nor shortens them.
 - The session review adds: "Running list on: each request also sends up to 8
   earlier lines of this session that state a date, commitment, decision or
   number, picked in the app by fixed word rules." A launch setting cannot
@@ -601,6 +603,19 @@ The lab adapter's and broker's rules, without a broker:
   reply to a transcript that has only grown since is still applied, as in the
   lab.
 
+- **How long a cue stays**: since 12 December 2026 an unread model cue leaves
+  18 seconds after the newest line it cites **reached the app**, not 18
+  seconds after that line began. The app has no end time for a line, so
+  arrival (the line's end plus the transcription delay) is what it counts
+  from. With the call's sound captured too, a microphone line counts from
+  when the echo hold lets it through to the cue engine. A cue may still first appear only while that line is under 18 seconds
+  old from its start, so the most a cue can stay on screen after its line
+  began is 18 seconds plus the line's length and transcription delay. An
+  opened cue still does not expire. Phrase-rule cues and "Asked you" keep
+  their lifetimes from when the line began. In fictional timings
+  (`cue_budget_tests`) a prompt cue stays 16.1 seconds instead of 11.6, and an
+  answer has about 9.7 seconds instead of 5.2 to begin and still mark it
+  resolved.
 - **What starts a request**: a new transcript line, at least two seconds after
   the previous request, once none is in flight. Since 30 November 2026 a line
   of two words or fewer ("Exactly.", "Friday morning.") does not start one on

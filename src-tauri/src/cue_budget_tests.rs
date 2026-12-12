@@ -408,7 +408,9 @@ fn a_short_turn_still_asks_when_it_may_answer_a_cue_or_a_question() {
 }
 
 // ---------------------------------------------------------------------------
-// A cue's time on screen under the current lifetime rule (measured, unchanged)
+// A cue's time on screen: 18 s from when its newest cited line reached the
+// engine. Before 12 December 2026 it ran from when the line began; each test
+// gives the old figure beside the new one.
 // ---------------------------------------------------------------------------
 
 /// Shows a cue citing `cited` from a reply read at `reply_ms`, and returns
@@ -437,33 +439,36 @@ fn close_to(measured: u64, expected: u64) -> bool {
     measured <= expected && expected - measured < 50
 }
 
-#[test]
-fn measured_time_on_screen_under_the_18_second_rule() {
-    // A three-second line said at 10.0 s reaches the engine 1.5 s after it
-    // ends (14.5 s); its cue may live until 28.0 s, 18 s after it began.
-    const LINE: &str = "The night shift count moves to the second Thursday.";
+const LINE: &str = "The night shift count moves to the second Thursday.";
 
-    // Prompt: the model answers in 1.9 s; on screen 11.6 s.
+#[test]
+fn time_on_screen_runs_18_seconds_from_the_cited_lines_arrival() {
+    // A three-second line said at 10.0 s reaches the engine 1.5 s after it
+    // ends (14.5 s); its cue may live until 32.5 s (28.0 s before).
+
+    // Prompt: the model answers in 1.9 s; on screen 16.1 s (was 11.6 s).
     let mut live = production(true);
     let id = live.said(10_000, 14_500, LINE);
     let prompt = on_screen_ms(&mut live, 16_400, &[id.as_str()]);
-    assert!(close_to(prompt, 11_600), "{prompt}");
+    assert!(close_to(prompt, 16_100), "{prompt}");
 
-    // Slow: the model answers in 6.0 s, inside the 8 s deadline; 7.5 s.
+    // Slow: the model answers in 6.0 s, inside the 8 s deadline; 12.0 s
+    // (was 7.5 s).
     let mut live = production(true);
     let id = live.said(10_000, 14_500, LINE);
     let slow = on_screen_ms(&mut live, 20_500, &[id.as_str()]);
-    assert!(close_to(slow, 7_500), "{slow}");
+    assert!(close_to(slow, 12_000), "{slow}");
 
-    // A long line: eight seconds of speech, 1.9 s model; 6.6 s.
+    // A long line: eight seconds of speech, 1.9 s model; 16.1 s (was 6.6 s).
     let mut live = production(true);
     let id = live.said(10_000, 19_500, LINE);
     let long = on_screen_ms(&mut live, 21_400, &[id.as_str()]);
-    assert!(close_to(long, 6_600), "{long}");
+    assert!(close_to(long, 16_100), "{long}");
 
     // Late-cited: the first request for the moment came back quiet; the next
-    // line's request shows a cue citing only the earlier line; 7.1 s. Citing
-    // the newer line as well runs 18 s from 15.0 s instead; 12.1 s.
+    // line's request shows a cue citing only the earlier line; 11.6 s (was
+    // 7.1 s). Citing the newer line as well runs from its arrival at 19.0 s;
+    // 16.1 s (was 12.1 s).
     let late_cited = |with_newer: bool| {
         let mut live = production(true);
         let moment = live.said(10_000, 14_500, LINE);
@@ -483,23 +488,23 @@ fn measured_time_on_screen_under_the_18_second_rule() {
         on_screen_ms(&mut live, 20_900, &cited)
     };
     let late = late_cited(false);
-    assert!(close_to(late, 7_100), "{late}");
+    assert!(close_to(late, 11_600), "{late}");
     let both = late_cited(true);
-    assert!(close_to(both, 12_100), "{both}");
+    assert!(close_to(both, 16_100), "{both}");
 
     eprintln!(
-        "on screen under the 18 s rule (ms): prompt {prompt}, slow {slow}, long line {long}, \
+        "on screen, 18 s from arrival (ms): prompt {prompt}, slow {slow}, long line {long}, \
          late-cited {late}, late-cited with the newer line {both}"
     );
 }
 
 #[test]
-fn an_answer_must_begin_within_about_five_seconds_of_a_prompt_cue_to_resolve_it() {
-    // Prompt cue as above: shown at 16.4 s, gone at 28.0 s. A three-second
+fn an_answer_begun_within_about_ten_seconds_of_a_prompt_cue_can_resolve_it() {
+    // Prompt cue as above: shown at 16.4 s, gone at 32.5 s. A three-second
     // answer reaches the engine 4.5 s after it begins and its reply is read
-    // 1.9 s later, so only an answer begun by about 21.6 s can resolve it.
-    const LINE: &str = "The night shift count moves to the second Thursday.";
-    for (answer_said, resolves) in [(21_000, true), (23_000, false)] {
+    // 1.9 s later, so an answer begun by about 26.1 s can resolve it, 9.7 s
+    // after the cue appeared (5.2 s before, when the cue went at 28.0 s).
+    for (answer_said, resolves) in [(23_000, true), (25_500, true), (27_000, false)] {
         let mut live = production(true);
         let id = live.said(10_000, 14_500, LINE);
         live.request();
@@ -531,6 +536,77 @@ fn an_answer_must_begin_within_about_five_seconds_of_a_prompt_cue_to_resolve_it(
         );
         assert!(live.engine.state.cue.is_none());
     }
+}
+
+#[test]
+fn a_cue_still_cannot_first_appear_late_and_leaves_18_seconds_after_its_line_arrived() {
+    // An eight-second line said at 10.0 s, reaching the engine at 19.5 s.
+    // A reply read just before 28.0 s (18 s after the line began) still
+    // shows the cue, which then stays until 37.5 s: never longer than 18 s
+    // after the line reached the engine, 27.5 s after it began.
+    let mut live = production(true);
+    let id = live.said(10_000, 19_500, LINE);
+    let remaining = on_screen_ms(&mut live, 27_900, &[id.as_str()]);
+    assert!(close_to(remaining, 9_600), "{remaining}");
+    assert_eq!(live.engine.state.elapsed_ms, 37_500);
+
+    // A reply read at 28.0 s or later is refused, as before, however long
+    // the line took to arrive: the first-appearance limit runs from its start.
+    let mut live = production(true);
+    let id = live.said(10_000, 19_500, LINE);
+    live.request();
+    live.until(28_000);
+    live.answer(decision(
+        "show",
+        Some("Who tells the night shift?"),
+        &[id.as_str()],
+    ));
+    assert!(live.engine.state.cue.is_none());
+
+    // An opened cue still does not expire.
+    let mut live = production(true);
+    let id = live.said(10_000, 14_500, LINE);
+    live.request();
+    live.until(16_400);
+    live.answer(decision(
+        "show",
+        Some("Who tells the night shift?"),
+        &[id.as_str()],
+    ));
+    let cue = live.engine.state.cue.clone().unwrap();
+    live.engine.inspect_cue(&cue.id).unwrap();
+    live.until(60_000);
+    assert_eq!(live.engine.state.cue.as_ref().map(|c| &c.id), Some(&cue.id));
+}
+
+#[test]
+fn a_line_the_echo_guard_held_counts_from_when_the_cue_engine_saw_it() {
+    // With the call's sound captured too, a microphone line said at 10.0 s
+    // that reaches the app at 14.5 s waits out the echo hold before the cue
+    // engine sees it, at 20.5 s. A reply read at 22.4 s shows a cue that
+    // stays until 38.5 s, 18 s after the hold let the line through.
+    let mut live = production(true);
+    live.engine.set_sources(SessionSources::system_audio());
+    live.until(14_500);
+    let session = live.engine.session();
+    live.engine
+        .ingest_from(
+            session,
+            LineOrigin::Microphone,
+            Segment {
+                end_ms: None,
+                id: "line-1".into(),
+                at_ms: 10_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: LINE.into(),
+            },
+        )
+        .unwrap();
+    live.until(14_500 + crate::engine::ECHO_HOLD_MS);
+    let remaining = on_screen_ms(&mut live, 22_400, &["transcript:line-1"]);
+    assert!(close_to(remaining, 16_100), "{remaining}");
+    assert_eq!(live.engine.state.elapsed_ms, 38_500);
 }
 
 // ---------------------------------------------------------------------------

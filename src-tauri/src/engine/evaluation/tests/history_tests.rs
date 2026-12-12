@@ -323,7 +323,8 @@ fn send_time_history_equality_and_apply_time_freshness_are_separate() {
         h.engine.state.cue.is_some(),
         "history crossing90s during reply is not stale"
     );
-    assert_eq!(h.engine.cue_deadline, 108_000);
+    // 18 s from when the newest cited line reached the engine.
+    assert_eq!(h.engine.cue_deadline, 108_999);
 }
 
 #[test]

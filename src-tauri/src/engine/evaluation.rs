@@ -1351,8 +1351,19 @@ impl Engine {
                     self.drop_show(number, reason);
                     return false;
                 }
-                // Do not grant a fresh 18 seconds to a late response.
-                self.cue_deadline = at_ms.saturating_add(CUE_MS);
+                // Do not grant a fresh 18 seconds to a late response. The 18
+                // seconds run from when the cue engine saw the newest cited
+                // line (its end plus the transcription delay), not from when
+                // it began; whether a cue may appear at all still runs from
+                // the start (`expired_source` above).
+                let arrived_ms = cited
+                    .iter()
+                    .filter_map(|source| {
+                        source_time(source).map(|at| self.arrived_ms(source).unwrap_or(at).max(at))
+                    })
+                    .max()
+                    .unwrap_or(at_ms);
+                self.cue_deadline = arrived_ms.saturating_add(CUE_MS);
                 let id = format!(
                     "{}:evaluation-{}",
                     self.generation, self.evaluation_revision
@@ -1568,6 +1579,18 @@ pub(super) fn transcript_source(line: &Segment) -> Source {
             speaker: line.speaker.clone(),
         },
         text: line.text.clone(),
+    }
+}
+
+impl Engine {
+    /// When the cue engine saw a cited transcript line, if it is recent.
+    fn arrived_ms(&self, source: &Source) -> Option<u64> {
+        let id = source.id.strip_prefix("transcript:")?;
+        self.arrivals
+            .iter()
+            .rev()
+            .find(|(line, _)| line == id)
+            .map(|(_, at)| *at)
     }
 }
 
@@ -3563,9 +3586,11 @@ mod tests {
     }
 
     /// Lab run B12's timeline, in session milliseconds, with fictional
-    /// words: a cue from a line at 34.47 s expires at 52.47 s; the next
-    /// question was said at 50.82 s and reached the engine at 54.42 s; the
-    /// model's show for it came back at 57.34 s.
+    /// words: a cue from a line said at 34.47 s that reached the engine at
+    /// 36.00 s (it expired at 52.47 s then; since its lifetime runs from the
+    /// line's arrival it expires at 54.00 s); the next question was said at
+    /// 50.82 s and reached the engine at 54.42 s; the model's show for it
+    /// came back at 57.34 s.
     fn b12_until_the_question(h: &mut Harness, dismissed: bool) {
         h.said(34_470, 36_000, "Drop the prizes at the usual place.");
         h.request();
@@ -3579,7 +3604,9 @@ mod tests {
             h.until(52_000);
             h.engine.respond(&first, Response::Dismiss).unwrap();
         } else {
-            h.until(52_471);
+            h.until(53_999);
+            assert!(h.engine.state.cue.is_some(), "18 s from its arrival");
+            h.until(54_000);
             assert!(h.engine.state.cue.is_none(), "expired");
         }
         h.said(
@@ -3604,8 +3631,9 @@ mod tests {
         // 10 s cooldown ended; shown only at 71.75 s.
         let cue = h.engine.state.cue.as_ref().expect("shown at request 13");
         assert_eq!(cue.question, "Did you run the booth?");
-        // Its lifetime still runs from when the line was said.
-        assert_eq!(h.engine.cue_deadline, 50_820 + CUE_MS);
+        // Its lifetime runs from when the line reached the engine, not from
+        // when it was said.
+        assert_eq!(h.engine.cue_deadline, 54_420 + CUE_MS);
     }
 
     #[test]
