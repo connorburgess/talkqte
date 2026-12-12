@@ -95,6 +95,7 @@ fn main() {
             "update_notes",
             "set_sensitivity",
             "set_mention_cues",
+            "set_time_check",
             "set_record_audio",
             "set_user_name",
             "set_focus",

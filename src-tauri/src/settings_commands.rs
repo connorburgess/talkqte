@@ -37,6 +37,7 @@ pub(crate) fn apply(runtime: &mut crate::Runtime, settings: &Settings) {
     engine.set_companion_position(settings.companion_position);
     engine.set_sensitivity(settings.sensitivity);
     engine.set_mention_cues(settings.mention_cues);
+    engine.set_time_check(settings.time_check);
     engine.set_record_audio(settings.record_audio);
     // A previous session's Hide is not a launch preference, even when an
     // older settings file still contains floatingWindow=false.
@@ -58,6 +59,7 @@ pub(crate) fn apply(runtime: &mut crate::Runtime, settings: &Settings) {
     runtime.calendar.set_enabled(calendar_on);
     if !calendar_on {
         runtime.pending_calendar_title = None;
+        runtime.pending_calendar_window = None;
     }
 }
 

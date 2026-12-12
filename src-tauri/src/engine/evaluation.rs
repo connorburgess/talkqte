@@ -1739,6 +1739,7 @@ mod tests {
     mod outcomes_tests;
     mod running_list_tests;
     mod still_open_tests;
+    mod time_check_tests;
     mod usefulness_tests;
     mod utterances_tests;
     use super::*;

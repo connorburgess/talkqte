@@ -5739,6 +5739,33 @@ function Notebook() {
                   }
                 />
               </section>
+              <section className="setting" aria-labelledby="time-check-title">
+                <div>
+                  <h2 id="time-check-title">
+                    Time check near the end of calendar meetings
+                  </h2>
+                  <p id="time-check-help">
+                    Once per meeting, shows the time left when some focus lines
+                    have not been raised yet. Decided on this Mac; nothing is
+                    sent.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-labelledby="time-check-title"
+                  aria-describedby="time-check-help"
+                  checked={state.timeCheck !== false}
+                  disabled={busy}
+                  onChange={(e) =>
+                    void run(() =>
+                      bridge.command('set_time_check', {
+                        enabled: e.target.checked,
+                      }),
+                    )
+                  }
+                />
+              </section>
               <section className="setting">
                 <div>
                   <h2>Glance view</h2>

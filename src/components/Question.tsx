@@ -107,6 +107,8 @@ function lead(cue: Cue) {
       return 'Asked the group';
     case 'Still open':
       return 'From your focus';
+    case 'Time check':
+      return 'Time check';
     case 'Suggestion':
       return 'Suggested';
     default:
@@ -117,6 +119,10 @@ function lead(cue: Cue) {
 /** What assistive technology is told when a cue appears: its lead and its
  * words, as the card shows them. */
 export function cueAnnouncement(cue: Cue) {
+  // A time check's card cuts its focus lines to one line; the announcement
+  // carries them in full.
+  if (cue.kind === 'Time check')
+    return `${lead(cue)}: ${cue.question}. Still to raise: ${cue.evidence}`;
   return `${lead(cue)}: ${cue.question}`;
 }
 
@@ -440,6 +446,17 @@ export function Question({
                 )}
               </span>
               <blockquote className="cue-quote">“{cue.evidence}”</blockquote>
+            </>
+          ) : cue.kind === 'Time check' ? (
+            <>
+              {/* The focus lines no line has used yet, on one line; the
+                  full text is in the announcement and the tooltip. */}
+              <span className="cue-source-label">
+                Still to raise · from your focus
+              </span>{' '}
+              <p className="cue-quote cue-open-lines" title={cue.evidence}>
+                {cue.evidence}
+              </p>
             </>
           ) : (
             <>
