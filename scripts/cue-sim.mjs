@@ -103,7 +103,7 @@ export const LIMITATIONS = [
   "The labels (where a cue would help, until when, and what should stay quiet) are the lab lane's own and await the owner's review. Matching them is not usefulness, participation or comprehension.",
   'The clock is simulated. A model decision is placed on it using the measured time of one isolated request including CLI start-up; the app would add its own overhead and draw time.',
   'The transcription delay is one fixed number, not a measurement of this conversation.',
-  'Only the lifecycle below is simulated: one cue at a time, an 18-second life from its newest cited line, and decisions overtaken by newer speech dropped. Cooldown, focus, hold, dismissal and note reminders are not.',
+  'Only the lifecycle below is simulated: one cue at a time; a cue may first appear only within 18 seconds of its newest cited line being said; an unread model cue then stays 18 seconds from when that line reached the evaluator (a phrase-rule cue, from when it was said); decisions overtaken by newer speech are dropped. Cooldown, focus, hold, the echo hold, dismissal and note reminders are not.',
 ];
 
 export async function loadConversations() {
@@ -492,8 +492,10 @@ export async function simulate(
   let lastStart = -Infinity;
   let capped = false;
 
-  const show = (atMs, text, sourceIds, triggerLineId, origin) => {
-    const newest = Math.max(...sourceIds.map((id) => byId.get(id).arrivesAtMs));
+  // When each cited line reached the cue engine, or when it was said.
+  const newest = (sourceIds, key) =>
+    Math.max(...sourceIds.map((id) => byId.get(id)[key]));
+  const show = (atMs, text, sourceIds, triggerLineId, origin, from) => {
     cue = {
       cueId: `${conversation.id}:cue-${++cueCount}`,
       text,
@@ -501,8 +503,11 @@ export async function simulate(
       triggerLineId,
       origin,
       shownAtMs: atMs,
-      // An unread cue's life starts at its newest cited line.
-      expiresAtMs: newest + CUE_LIFETIME_MS,
+      // An unread model or fixture cue stays 18 seconds from when its newest
+      // cited line reached the cue engine, as in the app since 12 December
+      // 2026. A phrase-rule cue keeps the app's older rule: 18 seconds from
+      // when its newest cited line was said.
+      expiresAtMs: newest(sourceIds, from) + CUE_LIFETIME_MS,
     };
     emit('cue-shown', atMs, cue);
   };
@@ -591,10 +596,11 @@ export async function simulate(
     else if ((cue?.cueId ?? null) !== cueId && !(superseded && kept && !cue))
       outcome = 'cue-changed';
     else if (decision.action === 'show') {
-      const newest = Math.max(
-        ...sourceIds.map((id) => byId.get(id).arrivesAtMs),
-      );
-      if (atMs - newest > CUE_LIFETIME_MS) outcome = 'too-late';
+      // Whether a cue may first appear runs from when its newest cited line
+      // was said, however long that line took to arrive (the engine's
+      // `expired_source`).
+      if (atMs - newest(sourceIds, 'atMs') >= CUE_LIFETIME_MS)
+        outcome = 'too-late';
     } else if (decision.action !== 'quiet' && !cue) outcome = 'no-cue';
     emit('decision', atMs, {
       lineId,
@@ -614,7 +620,14 @@ export async function simulate(
     });
     if (outcome !== 'applied') return;
     if (decision.action === 'show')
-      show(atMs, decision.cue ?? RULES_CUE, sourceIds, lineId, 'evaluator');
+      show(
+        atMs,
+        decision.cue ?? RULES_CUE,
+        sourceIds,
+        lineId,
+        'evaluator',
+        evaluator.kind === 'rules' ? 'atMs' : 'arrivesAtMs',
+      );
     else if (decision.action !== 'quiet') clear(atMs, decision.action, lineId);
   };
 
@@ -638,7 +651,15 @@ export async function simulate(
       if (seed && !seeded && seed.sourceIds.at(-1) === line.id) {
         // The fixture's cue is given, not decided: no evaluation here.
         seeded = true;
-        if (!cue) show(atMs, seed.text, seed.sourceIds, line.id, 'fixture');
+        if (!cue)
+          show(
+            atMs,
+            seed.text,
+            seed.sourceIds,
+            line.id,
+            'fixture',
+            'arrivesAtMs',
+          );
       } else if (capped) {
         emit('evaluation-skipped', atMs, { lineId: line.id, why: 'call-cap' });
       } else if (
@@ -696,10 +717,11 @@ export function score(conversation, { lines, timeline }) {
       about: item.about ?? null,
       saidAtMs: item.atMs,
       // Past this the moment has gone: the line that answers it or moves on
-      // has been said, or the cue would be older than the app allows.
+      // has been said, or 18 seconds have passed since the line was said,
+      // after which the app refuses a cue citing only it.
       closesAtMs: item.until
         ? line(item.until).atMs
-        : item.arrivesAtMs + CUE_LIFETIME_MS,
+        : item.atMs + CUE_LIFETIME_MS,
       until: item.until ?? null,
       cueId: null,
       outcome: 'missed',
@@ -718,10 +740,10 @@ export function score(conversation, { lines, timeline }) {
         index.get(o.lineId) <= at &&
         // A moment with an ending line is open until that line is the
         // newest heard; whether the cue then came in time is judged below
-        // by the clock. One without is open while a cue could still live.
-        (o.until
-          ? at < index.get(o.until)
-          : trigger.arrivesAtMs < o.closesAtMs),
+        // by the clock. One without is open while its trigger was said
+        // within 18 seconds of it (on one fixed delay, the same as arriving
+        // within 18 seconds of its arrival).
+        (o.until ? at < index.get(o.until) : trigger.atMs < o.closesAtMs),
     );
     const repeat = texts.has(normal(event.text));
     texts.add(normal(event.text));
@@ -791,9 +813,7 @@ export function score(conversation, { lines, timeline }) {
       return opportunities.some(
         (o) =>
           index.get(o.lineId) < here &&
-          (o.until
-            ? here < index.get(o.until)
-            : item.arrivesAtMs < o.closesAtMs),
+          (o.until ? here < index.get(o.until) : item.atMs < o.closesAtMs),
       );
     const cueId = starts.get(item.id)?.existingCueId;
     const moment =

@@ -88,10 +88,10 @@ function scripted(script) {
     }),
     async decide(testCase) {
       seen.push(testCase);
-      const [action, elapsedMs = 1_000, cue = null] =
+      const [action, elapsedMs = 1_000, cue = null, sourceIds = null] =
         script[testCase.events.at(-1).id] ?? [];
       return {
-        decision: decide(action ?? 'quiet', cue),
+        decision: { ...decide(action ?? 'quiet', cue), sourceIds },
         elapsedMs,
         latency: 'simulated',
       };
@@ -287,6 +287,113 @@ test('an unread cue expires after 18 seconds, and a decision about an expired cu
   );
   assert.equal(late.timeline.at(-1).outcome, 'too-late');
   assert.ok(!late.timeline.some((e) => e.type === 'cue-shown'));
+});
+
+// The engine's own timings (src-tauri/src/cue_budget_tests.rs, "A cue's
+// time on screen"): a three-second line said at 10.0 s reaches the engine at
+// 14.5 s. The simulation has no line ends, so its one transcription delay
+// stands for the line's length and transcription together: 4.5 s here.
+const NIGHT_SHIFT = 'The night shift count moves to the second Thursday.';
+const onScreen = (replay) => {
+  const shown = replay.timeline.find((e) => e.type === 'cue-shown');
+  const gone = replay.timeline.find((e) => e.type === 'cue-cleared');
+  return shown && gone && gone.atMs - shown.atMs;
+};
+
+test("a model cue's 18 seconds run from when its line arrived, so transcription delay no longer uses them up", async () => {
+  const replay = (decisionMs) =>
+    simulate(
+      talk([line('l1', 10_000, NIGHT_SHIFT, { expect: 'show' })]),
+      scripted({ l1: ['show', decisionMs, 'Who tells the night shift?'] }),
+      { transcriptDelayMs: 4_500, minGapMs: 0, ...plain },
+    );
+  // Prompt: the model answers in 1.9 s; on screen 16.1 s, gone at 32.5 s
+  // (18 s from the line's start would have left 11.6 s).
+  const prompt = await replay(1_900);
+  assert.equal(onScreen(prompt), 16_100);
+  assert.equal(prompt.timeline.at(-1).atMs, 32_500);
+  // Slow: 6.0 s inside the 8 s deadline; 12.0 s (was 7.5 s).
+  assert.equal(onScreen(await replay(6_000)), 12_000);
+
+  // A phrase-rule cue keeps 18 seconds from when its line was said: the
+  // rules decide as the line arrives, so it stays 13.5 s, not 18 s.
+  const rules = finalOutcomeEvaluator({
+    id: 'rules',
+    label: 'Fictional rules',
+    kind: 'rules',
+    hosted: false,
+    async open() {
+      return { model: null };
+    },
+    request: (testCase) => ({ systemPrompt: null, input: '' }),
+    async decide() {
+      return { decision: decide('show'), elapsedMs: null, latency: 'none' };
+    },
+    async close() {},
+  });
+  const ruled = await simulate(
+    talk([line('l1', 10_000, NIGHT_SHIFT, { expect: 'show' })]),
+    rules,
+    { transcriptDelayMs: 4_500, minGapMs: 0, ...plain },
+  );
+  assert.equal(onScreen(ruled), 13_500);
+  assert.equal(ruled.timeline.at(-1).atMs, 28_000);
+});
+
+test('a cue citing several lines runs from the newest arrival among them', async () => {
+  // The first request for the moment comes back quiet; the next line's
+  // request shows a cue at 20.9 s.
+  const replay = (sourceIds) =>
+    simulate(
+      talk([
+        line('l1', 10_000, NIGHT_SHIFT, { expect: 'show' }),
+        line('l2', 14_500, 'Payroll needs the new count as well.'),
+      ]),
+      scripted({
+        l1: ['quiet', 1_900],
+        l2: ['show', 1_900, 'Who tells the night shift?', sourceIds],
+      }),
+      { transcriptDelayMs: 4_500, minGapMs: 0, ...plain },
+    );
+  // Citing only the earlier line: 18 s from its arrival at 14.5 s; 11.6 s.
+  const late = await replay(['l1']);
+  assert.equal(onScreen(late), 11_600);
+  assert.equal(late.timeline.at(-1).atMs, 32_500);
+  // Citing the newer line as well: 18 s from its arrival at 19.0 s; 16.1 s.
+  const both = await replay(['l1', 'l2']);
+  assert.equal(onScreen(both), 16_100);
+  assert.equal(both.timeline.at(-1).atMs, 37_000);
+});
+
+test('whether a cue may first appear still runs from when its newest cited line was said', async () => {
+  // An eight-second line said at 10.0 s reaches the engine at 19.5 s.
+  const conversation = talk([
+    line('l1', 10_000, NIGHT_SHIFT, { expect: 'show' }),
+  ]);
+  const options = { transcriptDelayMs: 9_500, minGapMs: 0, ...plain };
+  const replay = (decisionMs) =>
+    simulate(
+      conversation,
+      scripted({ l1: ['show', decisionMs, 'Who tells the night shift?'] }),
+      options,
+    );
+  // A reply read just before 28.0 s still shows the cue, which then stays
+  // until 37.5 s, 18 s after the line arrived.
+  const inTime = await replay(8_400);
+  assert.equal(onScreen(inTime), 9_600);
+  assert.equal(inTime.timeline.at(-1).atMs, 37_500);
+  // A reply read at 28.0 s is refused however long the line took to arrive,
+  // although it is only 8.5 s after the line arrived.
+  const late = await replay(8_500);
+  const decision = late.timeline.find((e) => e.type === 'decision');
+  assert.equal(decision.atMs, 28_000);
+  assert.equal(decision.outcome, 'too-late');
+  assert.ok(!late.timeline.some((e) => e.type === 'cue-shown'));
+  // Scored the same way: a moment with no ending line closes 18 s after it
+  // was said, so a cue the app would refuse is not counted as in time.
+  const [moment] = score(conversation, late).opportunities.detail;
+  assert.equal(moment.closesAtMs, 28_000);
+  assert.equal(moment.outcome, 'missed');
 });
 
 test('a request holds the newest six lines plus the cue, and only what the app would send', async () => {
