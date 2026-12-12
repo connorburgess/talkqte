@@ -171,6 +171,16 @@ This check looked at the existing Still open card on its own, with the time chec
 
 **Next acceptance check.** Still open cannot be shown to help with this trigger on this corpus. Any change to its trigger or its coverage signal is a separate design that is shown before it is built. That change then needs a blind replay under the same protocol on meetings not used to tune it: at least 10 natural firings, at least 60% helped and at most 10% distracting. Whether to gate the card off until then is a separate decision.
 
+## Still open release gate (12 December 2026)
+
+**Decision.** Still open is off in this build, as a temporary release gate. This is not a finding that the card fails to help: the replay above is inconclusive, and the card's benefit has not been measured either way.
+
+**Why.** Still open makes the same claim from the same word match as the time check: the Focus lines it lists as "Not covered" are the ones no transcript line matched. In the U12 replay, that claim was wrong on all 17 cards, because meetings covered their Focus lines in other words. The one Still open card above was judged distracting for the same reason. Until a coverage signal passes a blind check, a card that may call discussed topics "not covered" stays off.
+
+**What changed.** `STILL_OPEN_ENABLED` (false) in `src-tauri/src/engine.rs` stops `maybe_still_open` from firing, in rule-only sessions and in sessions with a cue model alike. A wrap-up line now goes on to the usual rules and, with a model, to the model. Focus lines, focus matching, Focused mode, the time check's own gate and every other cue are unchanged. There is no setting for it. Fictional Rust tests check the gate as built in a rule-only session, a model session and a resumed calendar meeting on a fake clock, and run the card's logic behind a test-only override.
+
+**Next acceptance check.** First, a coverage approach shown as a design. Then an independent blind replay on meetings not used to tune it, with at least 10 natural firings, at least 60% helped and at most 10% distracting. Only after that come native and real-meeting checks, each separately authorized.
+
 ## Risks
 
 - **False "not raised".** The word match misses a topic discussed in other words, so the card can point at something already dealt with. The "not raised yet" wording, a single card and the blind check address this.
