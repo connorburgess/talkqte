@@ -42,7 +42,7 @@ If condition 6 holds back the card, it waits. The window closes 3 minutes after 
 
 It is timer-driven, polled like the quiet live list's once-a-minute poll (`poll_live_list`). It does not depend on a transcript line. As a result it works the same with and without a cue model.
 
-**When the meeting runs over.** Nothing fires after the scheduled end, and there is no "over time" card. A meeting that wraps up before the trigger point gets the Still open card at wrap-up, as today.
+**When the meeting runs over.** Nothing fires after the scheduled end, and there is no "over time" card. A meeting that wraps up before the trigger point is left to the Still open card, which is also off in this build.
 
 **What it says.** The lead is **Time check**. The statement is one line on a standard card and wraps to two at most:
 
@@ -73,7 +73,7 @@ Alternative considered: off by default. Few people would find it, and it would n
 
 | Case                                                                         | Behaviour                                                                                                                                                                |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Calendar not connected, or ad-hoc meeting                                    | No end time, so there is no card and no prompt to connect a calendar. Still open still covers wrap-up.                                                                   |
+| Calendar not connected, or ad-hoc meeting                                    | No end time, so there is no card and no prompt to connect a calendar. Still open covers wrap-up only once its gate opens.                                                |
 | Focus empty                                                                  | No card. A bare "10 min left" repeats the clock the person already has.                                                                                                  |
 | Two candidate events (back-to-back or overlapping) and no prepared selection | No end time, so there is no card. The wrong meeting's end is worse than silence.                                                                                         |
 | Calendar event edited during the meeting                                     | The end captured at Start is used. Re-reading the calendar mid-meeting is out of scope.                                                                                  |
