@@ -10,6 +10,8 @@ const FOCUS = 'Agree the fictional potluck seating chart';
 const NAME = 'Marisol';
 const APPLICATION = 'Fictional Call';
 const DEVICE = 'Fictional Studio Microphone';
+// A meeting title as a Google Calendar event would set it.
+const CALENDAR_TITLE = 'Fictional Quarterly Orchard Review';
 
 test('diagnostics show codes and settings, never meeting content, and copy only after review', async ({
   page,
@@ -30,10 +32,11 @@ test('diagnostics show codes and settings, never meeting content, and copy only 
     [firstLine, firstCue],
   );
   await page.evaluate(
-    ({ application, focus, name, device }) =>
+    ({ application, focus, name, device, title }) =>
       window.liveTest.publish({
         focus: [focus],
         userName: name,
+        meetingTitle: title,
         sources: {
           microphone: true,
           application,
@@ -53,7 +56,13 @@ test('diagnostics show codes and settings, never meeting content, and copy only 
         // Not a field the report reads; checked in case one ever carries it.
         deviceName: device,
       } as never),
-    { application: APPLICATION, focus: FOCUS, name: NAME, device: DEVICE },
+    {
+      application: APPLICATION,
+      focus: FOCUS,
+      name: NAME,
+      device: DEVICE,
+      title: CALENDAR_TITLE,
+    },
   );
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -97,6 +106,8 @@ test('diagnostics show codes and settings, never meeting content, and copy only 
     NAME,
     APPLICATION,
     DEVICE,
+    CALENDAR_TITLE,
+    'Orchard Review',
     firstLine,
     'welcome guide',
     firstCue,
