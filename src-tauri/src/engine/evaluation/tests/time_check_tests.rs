@@ -9,6 +9,7 @@ const MIN: u64 = 60_000;
 /// calendar meeting, with two focus lines.
 fn meeting() -> Harness {
     let mut h = Harness::new();
+    h.engine.time_check_gate_open = true;
     h.engine
         .set_focus(vec![
             "Agree the newsletter launch plan".into(),

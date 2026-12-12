@@ -340,10 +340,12 @@ impl Runtime {
         engine.start()?;
         if let Some(resumed) = resumed {
             engine.continue_meeting(resumed);
-            // The same meeting continues: its end and its one time check
-            // carry over.
-            engine
-                .continue_time_check(self.engine.meeting_window(), self.engine.time_check_shown());
+            // The same meeting continues: its end and its one
+            // focus-coverage card carry over.
+            engine.continue_time_check(
+                self.engine.meeting_window(),
+                self.engine.focus_cards_shown(),
+            );
         }
         engine.set_sources(ticket.sources.clone());
         engine.state.auto_started = auto_started;

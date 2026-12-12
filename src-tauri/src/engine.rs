@@ -22,7 +22,7 @@ pub use evaluation::{
 pub use history::{EndPrompt, EndPromptAction, EndPromptState, Resumed};
 pub use live_list::{DockListState, ListPeek, LiveListView};
 pub use sources::{Declared, SessionSources, SourcesStatus, SYSTEM_AUDIO, THEM, YOU};
-pub use time_check::MeetingWindow;
+pub use time_check::{FocusCardsShown, MeetingWindow};
 
 const CUE_MS: u64 = 18_000;
 /// A question asked of the user stays long enough for them to answer.
@@ -550,6 +550,9 @@ pub struct Snapshot {
     /// Whether the agenda time check shows near the end of a calendar
     /// meeting: the person's choice in Settings, on unless they turn it off.
     pub time_check: bool,
+    /// Whether this build can show the time check at all
+    /// (`TIME_CHECK_ENABLED`); while it cannot, Settings hides its switch.
+    pub time_check_available: bool,
     /// The person's setting: keep a local audio recording of each live
     /// session, on this Mac only. Off unless they turn it on.
     pub record_audio: bool,
@@ -984,12 +987,16 @@ pub struct Engine {
     still_open_shown: bool,
     /// The calendar meeting this session started from, for the time check.
     meeting_window: Option<MeetingWindow>,
-    /// Whether this meeting's time check was shown; then Still open is not.
+    /// Whether this meeting's time check was shown; then Still open is not,
+    /// and the reverse.
     time_check_shown: bool,
     /// In tests, the wall clock the time check reads when the session clock
     /// is zero; it then moves with the session clock.
     #[cfg(test)]
     fake_epoch_ms: Option<u64>,
+    /// In tests, runs the time check as if `TIME_CHECK_ENABLED` were true.
+    #[cfg(test)]
+    time_check_gate_open: bool,
     /// Imported notes prepared for matching, and the keys already shown.
     notes: Vec<NoteTerms>,
     processing_context_digest: [u8; 32],
@@ -1099,6 +1106,7 @@ impl Engine {
                 question_size: QuestionSize::Standard,
                 mention_cues: false,
                 time_check: true,
+                time_check_available: time_check::TIME_CHECK_ENABLED,
                 record_audio: false,
                 recording: None,
                 live: script.segments.is_empty() && script.duration_ms == u64::MAX,
@@ -1161,6 +1169,8 @@ impl Engine {
             time_check_shown: false,
             #[cfg(test)]
             fake_epoch_ms: None,
+            #[cfg(test)]
+            time_check_gate_open: false,
             notes: vec![],
             processing_context_digest: evaluation::context_fingerprint(&[]),
             shown_notes: vec![],
