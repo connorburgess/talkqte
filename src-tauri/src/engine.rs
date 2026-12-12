@@ -59,6 +59,9 @@ const MAX_SEGMENT_ID_BYTES: usize = 64;
 /// `meeting_history::MAX_LINES`). Cue evaluation reads only a bounded recent
 /// sliding window from the tail.
 const MAX_TRANSCRIPT_SEGMENTS: usize = 50_000;
+/// How many recent lines keep the session time the cue engine saw them. A
+/// model cue cites only lines under `CUE_MS` old, far fewer than this.
+const ARRIVALS_KEPT: usize = 256;
 /// Lines of the whole meeting kept for a kept meeting's export and for
 /// meeting notes. Matches `MAX_TRANSCRIPT_SEGMENTS` so long multi-hour
 /// sessions never truncate; past it the oldest go, and both say so rather
@@ -949,6 +952,10 @@ pub struct Engine {
     echo: sources::EchoGuard,
     /// Segment IDs currently in `state.transcript`, for O(1) duplicate checks.
     seen_ids: std::collections::HashSet<String>,
+    /// When the cue engine saw each recent line, on the session clock, by
+    /// segment ID: a model cue's lifetime runs from it. A transcript line
+    /// carries only when it began.
+    arrivals: std::collections::VecDeque<(String, u64)>,
     /// Every line of this session, beyond the few the notebook shows, for
     /// the export of a kept meeting and for meeting notes. In memory only.
     meeting: Vec<Segment>,
@@ -1138,6 +1145,7 @@ impl Engine {
             line_floor: [0; 2],
             echo: sources::EchoGuard::default(),
             seen_ids: std::collections::HashSet::new(),
+            arrivals: std::collections::VecDeque::new(),
             meeting: Default::default(),
             meeting_cut: false,
             asked_lines: vec![],
@@ -1622,6 +1630,7 @@ impl Engine {
         self.line_floor = [0; 2];
         self.echo.clear();
         self.seen_ids.clear();
+        self.arrivals.clear();
         self.meeting.clear();
         self.meeting_cut = false;
         self.asked_lines.clear();
@@ -2419,6 +2428,10 @@ impl Engine {
 
     /// What a line does once the cue engine sees it: cues, answers, requests.
     fn react(&mut self, segment: Segment, now: u64) {
+        if self.arrivals.len() == ARRIVALS_KEPT {
+            self.arrivals.pop_front();
+        }
+        self.arrivals.push_back((segment.id.clone(), now));
         // The listener speaking after a card put to them by name was raised
         // has answered or taken it up: an unread "Asked you" or "Mentioned
         // you" card goes, with no pause after it.
