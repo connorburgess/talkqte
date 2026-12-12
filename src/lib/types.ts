@@ -252,6 +252,9 @@ export interface Snapshot extends CueSnapshot {
   /** Settings: the agenda time check near the end of a calendar meeting
    * (on unless turned off). */
   timeCheck?: boolean;
+  /** Whether this build can show the time check at all; while it cannot,
+   * Settings hides its switch and `timeCheck` keeps the stored choice. */
+  timeCheckAvailable?: boolean;
   /** Settings: keep a local audio recording of each session (off unless
    * turned on; macOS only). */
   recordAudio?: boolean;

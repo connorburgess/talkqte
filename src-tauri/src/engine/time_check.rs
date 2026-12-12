@@ -6,6 +6,14 @@
 //! lines, so it never goes into a model request or a kept meeting's record.
 use super::*;
 
+/// Off until the card has a coverage signal that passes a blind check. The
+/// word match said Focus lines were "not raised" when a meeting had covered
+/// them in other words, and a blind replay rated all 17 cards it raised as
+/// distracting (PR #815). While this is false the card never fires and
+/// Settings hides its switch; the stored `timeCheckOn` choice is left as it
+/// is, so a person who never turned it off still has it on once this opens.
+pub const TIME_CHECK_ENABLED: bool = false;
+
 /// No card for a meeting scheduled shorter than this.
 const MIN_MEETING_MS: u64 = 20 * 60_000;
 /// Meetings this long or longer get the card at `LONG_LEAD_MS` left.
@@ -67,6 +75,14 @@ impl MeetingWindow {
     }
 }
 
+/// The focus-coverage cards a session showed, carried into the session that
+/// resumes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FocusCardsShown {
+    pub time_check: bool,
+    pub still_open: bool,
+}
+
 /// The card's statement: the time left, rounded up to the minute, and how
 /// many Focus lines no line has used. "Raised", not "covered": the check is
 /// a word match, so it can tell a topic was not named, not that it was
@@ -93,18 +109,38 @@ impl Engine {
         self.meeting_window
     }
 
-    /// Whether this session already showed its time check. A resumed session
-    /// carries it over, so a meeting gets one card.
-    pub fn time_check_shown(&self) -> bool {
-        self.time_check_shown
+    /// Which focus-coverage cards this session already showed: the time
+    /// check and Still open. A resumed session carries both over, so a
+    /// meeting gets one such card.
+    pub fn focus_cards_shown(&self) -> FocusCardsShown {
+        FocusCardsShown {
+            time_check: self.time_check_shown,
+            still_open: self.still_open_shown,
+        }
     }
 
-    /// Continues a meeting's time check from the session it resumes.
-    pub(crate) fn continue_time_check(&mut self, window: Option<MeetingWindow>, shown: bool) {
+    /// Continues a meeting's end and its focus-coverage cards from the
+    /// session it resumes.
+    pub(crate) fn continue_time_check(
+        &mut self,
+        window: Option<MeetingWindow>,
+        shown: FocusCardsShown,
+    ) {
         if self.meeting_window.is_none() {
             self.meeting_window = window;
         }
-        self.time_check_shown |= shown;
+        self.time_check_shown |= shown.time_check;
+        self.still_open_shown |= shown.still_open;
+    }
+
+    /// Whether the time check may fire at all: `TIME_CHECK_ENABLED`, which
+    /// tests can override to run the logic behind it.
+    fn time_check_enabled(&self) -> bool {
+        #[cfg(test)]
+        if self.time_check_gate_open {
+            return true;
+        }
+        TIME_CHECK_ENABLED
     }
 
     /// Turns the time check on or off: the person's choice in Settings.
@@ -131,8 +167,12 @@ impl Engine {
     /// the person cannot take it in (another cue, the pause after one, a
     /// turn of their own) it waits; once the window closes it is skipped.
     fn maybe_time_check(&mut self, now_epoch_ms: u64) {
-        if !self.state.time_check
+        if !self.time_check_enabled()
+            || !self.state.time_check
             || self.time_check_shown
+            // One focus-coverage card per meeting: after an early wrap-up
+            // showed Still open, the time check does not follow it.
+            || self.still_open_shown
             || self.state.status != Status::Running
             || self.live_stopping
             || self.state.cues_paused

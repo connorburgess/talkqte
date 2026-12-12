@@ -1,8 +1,7 @@
 // The agenda time check card (docs/agenda-time-check.md) in the call dock
-// and the notebook, and its switch in Settings. Fictional stand-in only: the
+// and the notebook, and its hidden switch in Settings. Fictional stand-in only: the
 // engine decides when the card shows (tested in Rust); these check what it
 // looks like and says. No microphone, provider or network request.
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Cue } from '../src/lib/types';
 import { cue, standIn, startLive } from './fixtures/stand-in';
@@ -101,7 +100,10 @@ test('in the notebook the time check announces the open focus lines in full', as
   await expect(card).toHaveCount(0);
 });
 
-test('the time check is on by default in Settings and turns off and on', async ({
+// The engine keeps the time check off until it has a coverage signal that
+// passes a blind check (TIME_CHECK_ENABLED, docs/agenda-time-check.md), and
+// Settings hides its switch meanwhile. The stored choice is left as it is.
+test('Settings hides the time check switch while the time check is off', async ({
   page,
 }) => {
   await standIn(page);
@@ -110,24 +112,14 @@ test('the time check is on by default in Settings and turns off and on', async (
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Cues & companion', exact: true })
     .click();
-  const name = 'Time check near the end of calendar meetings';
-  const setting = page.getByRole('region', { name });
-  const toggle = setting.getByRole('switch', { name });
-  await expect(toggle).toBeChecked();
-  await expect(toggle).toHaveAccessibleDescription(
-    'Once per meeting, shows the time left when some focus lines have not been raised yet. Decided on this Mac; nothing is sent.',
-  );
-  const axe = await new AxeBuilder({ page })
-    .include('section[aria-labelledby="time-check-title"]')
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(axe.violations).toEqual([]);
-  await toggle.focus();
-  await page.keyboard.press('Space');
-  await expect(toggle).not.toBeChecked();
+  // The neighbouring cue setting shows, so the section has rendered.
+  await expect(
+    page.getByRole('switch', { name: 'Mentioned you' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Time check near the end of calendar meetings'),
+  ).toHaveCount(0);
   expect(await page.evaluate(() => window.liveTest.session().timeCheck)).toBe(
-    false,
+    true,
   );
-  await page.keyboard.press('Space');
-  await expect(toggle).toBeChecked();
 });

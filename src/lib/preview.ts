@@ -64,6 +64,7 @@ const state: Snapshot = {
   sensitivity: 'balanced',
   mentionCues: false,
   timeCheck: true,
+  timeCheckAvailable: false,
   userName: null,
   focus: [],
   sessionMode: 'meeting',
