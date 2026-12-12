@@ -70,6 +70,8 @@ struct File {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selected {
     pub key: String,
+    /// The meeting's scheduled start, for the agenda time check.
+    pub start_epoch_s: i64,
     pub end_epoch_s: i64,
 }
 
