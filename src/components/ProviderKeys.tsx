@@ -290,7 +290,9 @@ export function ProviderKeys({
   return (
     <section className="provider-keys" aria-labelledby="provider-keys-title">
       <div className="provider-keys-intro">
-        <h2 id="provider-keys-title">Your API keys</h2>
+        <h3 className="provider-keys-heading" id="provider-keys-title">
+          Your API keys
+        </h3>
         <p>
           Kept in {keyStoreName(status?.store?.kind)}, never shown again.
           Nothing is sent until you start a session or press Test key.
@@ -305,7 +307,7 @@ export function ProviderKeys({
 
       <div className="provider-active-grid">
         <div className="provider-active-card">
-          <h3 className="provider-active-heading">Transcription</h3>
+          <h4 className="provider-active-heading">Transcription</h4>
           <ProviderChoice
             onChanged={(next) => {
               setSelectedSttProvider(next);
@@ -315,7 +317,7 @@ export function ProviderKeys({
           <LanguageChoice provider={selectedSttProvider} />
         </div>
         <div className="provider-active-card">
-          <h3 className="provider-active-heading">Cues &amp; meeting notes</h3>
+          <h4 className="provider-active-heading">Cues &amp; meeting notes</h4>
           <CueProviderAndModelChoice
             prefs={prefs}
             onChange={applyPrefs}
@@ -808,12 +810,13 @@ function KeyRow({
   store: KeyStore | undefined;
   unavailable?: boolean;
   showWhereToGet?: boolean;
-  /** In setup, directly under the step's level-one heading. */
+  /** In setup, directly under the step's level-one heading; in Settings,
+   * under Your API keys. */
   embedded?: boolean;
   onStatus: (status: KeysStatus) => void;
 }) {
   const id = useId();
-  const Heading = embedded ? 'h2' : 'h3';
+  const Heading = embedded ? 'h2' : 'h4';
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceButtonRef = useRef<HTMLButtonElement>(null);
@@ -930,7 +933,9 @@ function KeyRow({
     >
       <div className="provider-key-head">
         <div className="provider-key-title-group">
-          <Heading id={`${id}-name`}>{provider.name}</Heading>
+          <Heading id={`${id}-name`} className="provider-key-name">
+            {provider.name}
+          </Heading>
           <span className="provider-key-role-tag">{provider.shortRole}</span>
           {selected && (
             <span className="provider-key-active-tag">Selected</span>

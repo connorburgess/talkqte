@@ -314,7 +314,8 @@ svg {
 .microphone-panel.is-settings .microphone-panel-body {
   padding-bottom: var(--space-24);
 }
-.microphone-panel.is-settings .microphone-heading h2 {
+.microphone-panel.is-settings .microphone-title {
+  margin: 0;
   font-family: var(--font);
   font-size: var(--text-h3);
   font-weight: 600;
@@ -2219,10 +2220,12 @@ svg {
   font-size: var(--text-body);
   font-weight: 600;
   letter-spacing: -0.01em;
+  line-height: 1.35;
   color: var(--ink);
 }
 .settings-subgroup > .settings-subgroup-label {
   margin: 0;
+  line-height: inherit;
 }
 .settings-device-stack {
   display: grid;
@@ -2261,12 +2264,29 @@ svg {
 .setting:first-of-type {
   margin-top: var(--space-16);
 }
-.setting h2 {
+/* Headings in Settings follow the visible nesting: the page is level 1, a
+ * section 2, a setting or a named group 3, a setting inside a group 4, and so
+ * on. Their look comes from classes, so a level can change without it. */
+.settings-page :is(h4, h5) {
+  text-wrap: balance;
+}
+.setting-heading {
+  margin: 0;
   font-family: var(--font);
   font-size: var(--text-md);
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
+}
+/* What belongs to the heading sits right beside it: a standalone switch, or
+ * the version in Updates. Selects and text fields use the right column. */
+.setting-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.setting .setting-header > input[role='switch'] {
+  margin-block: 0;
 }
 .setting p {
   color: var(--muted);
@@ -3141,7 +3161,6 @@ svg {
     flex-direction: column;
     align-items: stretch;
   }
-  .setting:has(> input[type='checkbox']),
   .setting:has(> svg) {
     flex-direction: row;
     align-items: flex-start;
@@ -3250,12 +3269,6 @@ svg {
 .update-settings > p {
   margin-top: 0;
 }
-.update-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  flex-wrap: wrap;
-}
 .update-version {
   display: inline-flex;
   align-items: center;
@@ -3292,7 +3305,8 @@ svg {
   border-radius: var(--radius-control);
   max-width: 60ch;
 }
-.update-offer h3 {
+.update-offer-title {
+  margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
   color: var(--ink);

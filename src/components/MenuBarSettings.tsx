@@ -52,7 +52,9 @@ export function MenuBarSettings() {
     return (
       <section className="setting" aria-labelledby="menu-bar-setting">
         <div>
-          <h2 id="menu-bar-setting">Menu bar and login</h2>
+          <h3 className="setting-heading" id="menu-bar-setting">
+            Menu bar and login
+          </h3>
           <p>
             Not available on {platformName(platform)} yet: TalkQTE has no{' '}
             {platform?.os === 'windows' ? 'notification-area' : 'tray'} icon
@@ -66,7 +68,9 @@ export function MenuBarSettings() {
   return (
     <section className="setting" aria-labelledby="menu-bar-setting">
       <div>
-        <h2 id="menu-bar-setting">Menu bar and login</h2>
+        <h3 className="setting-heading" id="menu-bar-setting">
+          Menu bar and login
+        </h3>
         <p>Shows session state; nothing starts from the menu bar by itself.</p>
         <label className="processing-option setting-option">
           <input

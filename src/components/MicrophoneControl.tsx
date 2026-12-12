@@ -375,7 +375,7 @@ export function MicrophoneControl({
         <div className="microphone-heading">
           <div>
             {inSettings ? (
-              <h2>Microphone check</h2>
+              <h4 className="microphone-title">Microphone check</h4>
             ) : (
               <strong>Microphone check</strong>
             )}

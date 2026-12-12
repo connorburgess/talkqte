@@ -68,7 +68,9 @@ export function CallPromptSetting({
     return (
       <section className="setting" aria-labelledby="call-prompt-setting">
         <div>
-          <h2 id="call-prompt-setting">When a call starts</h2>
+          <h3 className="setting-heading" id="call-prompt-setting">
+            When a call starts
+          </h3>
           <p>
             Not available on {platformName(platform)} yet. On a Mac, TalkQTE can
             offer or start a live session when another app starts using the
@@ -80,7 +82,9 @@ export function CallPromptSetting({
   return (
     <section className="setting" aria-labelledby="call-prompt-setting">
       <div>
-        <h2 id="call-prompt-setting">When a call starts</h2>
+        <h3 className="setting-heading" id="call-prompt-setting">
+          When a call starts
+        </h3>
         {settings && (
           <>
             <label className="processing-option setting-option">

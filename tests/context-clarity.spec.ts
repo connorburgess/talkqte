@@ -146,10 +146,10 @@ test('Providers active setup uses headings, not eyebrows, and a saved key is not
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const keys = page.getByRole('region', { name: 'Your API keys' });
   await expect(
-    keys.getByRole('heading', { name: 'Transcription', level: 3 }),
+    keys.getByRole('heading', { name: 'Transcription', level: 4 }),
   ).toBeVisible();
   await expect(
-    keys.getByRole('heading', { name: 'Cues & meeting notes', level: 3 }),
+    keys.getByRole('heading', { name: 'Cues & meeting notes', level: 4 }),
   ).toBeVisible();
   const saved = keys.locator('.provider-key-state.is-set').first();
   await expect(saved).toBeVisible();

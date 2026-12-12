@@ -73,7 +73,9 @@ export function MeetingHistorySettings({
   return (
     <section className="setting" aria-labelledby={`${id}-title`}>
       <div className="history-settings">
-        <h2 id={`${id}-title`}>Meetings</h2>
+        <h3 className="setting-heading" id={`${id}-title`}>
+          Meetings
+        </h3>
         {status.availability === 'labRun' && (
           <p className="history-help">Lab runs don’t read or save meetings.</p>
         )}

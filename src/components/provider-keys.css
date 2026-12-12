@@ -11,7 +11,7 @@
 .provider-keys-intro {
   min-width: 0;
 }
-.provider-keys h2 {
+.provider-keys-heading {
   font-size: var(--text-h2);
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -153,7 +153,8 @@
   gap: 6px;
   padding-top: 4px;
 }
-.provider-key :is(h2, h3) {
+.provider-key-name {
+  margin: 0;
   font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.3;
