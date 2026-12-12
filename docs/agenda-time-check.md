@@ -1,6 +1,6 @@
-# Agenda time check (proposed)
+# Agenda time check
 
-Status: design, 11 December 2026, roadmap item **U12**. On 12 December 2026, asked whether to build it, the owner said "you choose"; it is being built as designed in a separate change.
+Status: design, 11 December 2026, roadmap item **U12**. On 12 December 2026, asked whether to build it, the owner said "you choose"; it is built as designed, on by default, and not yet validated in meetings. The implementation is `src-tauri/src/engine/time_check.rs`; the sections below are the design it follows.
 
 One new deterministic cue for keeping a meeting on target. Near the end of a calendar meeting, if some of the person's Focus lines have not come up, one card says how much time is left and how many lines are still open:
 
@@ -10,11 +10,12 @@ One new deterministic cue for keeping a meeting on target. Near the end of a cal
 │ 10 min left · 2 of 4 focus lines not raised  │
 │ yet                                          │
 │ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬░░░░░░░░░░░░░░░ │
-│ Still to raise: Confirm contract sign-off w… │
+│ STILL TO RAISE · FROM YOUR FOCUS             │
+│ Confirm contract sign-off window · Agree pi… │
 └──────────────────────────────────────────────┘
 ```
 
-It uses the existing cue card unchanged: lead, statement, time bar, source row, one stable height, a full border and no one-sided accent. The brand specimen sheet shows it as **15b · Time check (Designed, not built)** under the companion cue states in [docs/brand/index.html](brand/index.html).
+It uses the existing cue card unchanged: lead, statement, time bar, source row, one stable height, a full border and no one-sided accent. The brand specimen sheet shows it as **15b–15d · Time check** (timed, held and every wording) under the companion cue states in [docs/brand/index.html](brand/index.html).
 
 ## What exists today (read from the code)
 
@@ -47,7 +48,7 @@ It is timer-driven, polled like the quiet live list's once-a-minute poll (`poll_
 - with one line open: `10 min left · 1 of 3 focus lines not raised yet`
 - with all lines open: `10 min left · none of your 3 focus lines raised yet`
 
-The minute count is the real time left when the card appears, rounded up. The source row is `Still to raise: <line> · <line>`, truncated to one line with an ellipsis. The card's text and screen-reader announcement (`cueAnnouncement`) carry the full lines. The wording says "raised", not "covered", because the check is a word match: it can tell that a topic has not been named, not that it has been settled.
+The minute count is the real time left when the card appears, rounded up. The source row is the label **Still to raise · from your focus** over `<line> · <line>`, truncated to one line with an ellipsis (the design's single `Still to raise: <line> · <line>` row became a label and a line so the label matches the card's other source labels). The card's text and screen-reader announcement (`cueAnnouncement`) carry the full lines. The wording says "raised", not "covered", because the check is a word match: it can tell that a topic has not been named, not that it has been settled.
 
 Alternatives considered: naming the lines in the statement (`10 min left · Not raised: Contract sign-off · Pilot owner`; long lines break the one-glance read), or putting time second (`2 focus lines still open · 10 min to go`; the time is what makes this card different from Still open).
 
