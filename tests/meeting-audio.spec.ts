@@ -299,6 +299,11 @@ test('clicking a turn time plays only that turn, highlights it, toggles pause, a
 // a nanosecond covers that rounding and nothing a listener could hear.
 const IN_STEP_S = 0.02 + 1e-9;
 
+// Louder than this counts as heard. The player waits 80 dB down (0.0001)
+// rather than at 0, so that Chromium keeps one output clock throughout; 0.001
+// (60 dB down) is still far below the fade's first audible step, 0.25.
+const HEARD_ABOVE = 0.001;
+
 // Deterministic software transport only: no codec/device/acoustic acceptance.
 // With `running`, a playing element's position advances with the page clock
 // at its playbackRate (unless `stalled`), and every position write by the
@@ -337,10 +342,36 @@ async function installControlledAudio(page: Page, running = false) {
       readyState = 4;
       seeking = false;
       error = null;
-      muted = false;
-      volume = 1;
+      mute = false;
+      level = 1;
       constructor() {
         instances.push(this);
+      }
+      get muted() {
+        return this.mute;
+      }
+      set muted(mute: boolean) {
+        this.loudness(mute, this.level);
+      }
+      get volume() {
+        return this.level;
+      }
+      set volume(level: number) {
+        this.loudness(this.mute, level);
+      }
+      // A test can make a playing element's clock fall behind when it goes
+      // from volume 0 or muted to audible, as Chromium's does when it moves
+      // the element from its stand-in output to the real one.
+      loudness(mute: boolean, level: number) {
+        const was = !this.mute && this.level > 0;
+        this.mute = mute;
+        this.level = level;
+        if (was || mute || level === 0 || this.paused) return;
+        const lag =
+          (window as unknown as { wakeLag?: number[] }).wakeLag?.[
+            instances.filter(({ src }) => src).indexOf(this)
+          ] ?? 0;
+        this.hold(-lag);
       }
       get currentTime() {
         return this.positionAt(clock());
@@ -903,7 +934,7 @@ test('a real stall in both tracks re-seeks the follower exactly once', async ({
 // play() calls run in one task, but each element's audio output starts on
 // its own, so on a loaded runner the clocks can begin tens of ms apart (CI
 // saw 30 ms growing to 80 ms). Heard together that is the echo of the first
-// click, so "Both" stays muted until the tracks are within 20 ms: from the
+// click, so "Both" stays unheard until the tracks are within 20 ms: from the
 // first audible moment they are within 20 ms with no follower seek, and
 // nothing is heard from both while they are further apart. This is the
 // element clock only, not the device output; WebKit is left to the
@@ -964,7 +995,7 @@ for (const lagMs of [0, 80]) {
       player.getByRole('button', { name: 'Pause', exact: true }),
     ).toBeVisible();
     const sample = () =>
-      page.evaluate(() => {
+      page.evaluate((heardAbove) => {
         const { made, seeks } = (
           window as unknown as {
             realAudio: {
@@ -978,7 +1009,7 @@ for (const lagMs of [0, 80]) {
         );
         if (!lead || !follower) return null;
         const heard = (element: HTMLAudioElement) =>
-          !element.muted && element.volume > 0;
+          !element.muted && element.volume > heardAbove;
         return {
           gap: Math.abs(follower.currentTime - lead.currentTime),
           seeks: seeks.get(follower)!,
@@ -986,7 +1017,7 @@ for (const lagMs of [0, 80]) {
           both: heard(lead) && heard(follower),
           heard: heard(lead) || heard(follower),
         };
-      });
+      }, HEARD_ABOVE);
     await expect.poll(sample).not.toBeNull();
     const first = (await sample())!;
     // Until both are heard: never both while apart, and no seek.
@@ -1026,78 +1057,90 @@ for (const lagMs of [0, 80]) {
   });
 }
 
-test('both tracks stay silent while the call track starts 80 ms behind, then are heard together', async ({
-  page,
-}) => {
-  await installControlledAudio(page, true);
-  await page.addInitScript(() => {
-    (window as unknown as { playLag: number[] }).playLag = [0, 0.08];
-  });
-  await open(page, true, timingMeeting, [
-    {
-      part: 0,
-      offsetMs: 0,
-      tracks: [
-        { track: 'microphone', durationMs: 60_000 },
-        { track: 'call', durationMs: 60_000 },
-      ],
-    },
-  ]);
-  const player = page.getByRole('region', { name: 'Audio' });
-  await player.getByRole('button', { name: 'Play', exact: true }).click();
-  const read = () =>
-    page.evaluate(() => {
-      const [lead, follower] = (
-        window as unknown as {
-          timingAudio: {
-            src: string;
-            paused: boolean;
-            currentTime: number;
-            muted: boolean;
-            volume: number;
-            seeks: number[];
-            playbackRate: number;
-          }[];
-        }
-      ).timingAudio.filter((audio) => audio.src && !audio.paused);
-      if (!lead || !follower) return null;
-      const heard = (element: { muted: boolean; volume: number }) =>
-        !element.muted && element.volume > 0;
-      return {
-        gap: Math.abs(follower.currentTime - lead.currentTime),
-        lead: heard(lead),
-        follower: heard(follower),
-        seeks: follower.seeks.length,
-        rate: follower.playbackRate,
-      };
-    });
-  await expect.poll(read).not.toBeNull();
-  const first = (await read())!;
-  // The lag is really there at the start, so the gate had work to do.
-  expect(first.gap).toBeGreaterThan(0.02);
-  const seen: NonNullable<Awaited<ReturnType<typeof read>>>[] = [];
-  await expect
-    .poll(
-      async () => {
-        const now = (await read())!;
-        seen.push(now);
-        return now.lead && now.follower;
+// The second case is CI run 48967670151: the gate held the tracks within 2 ms,
+// then the follower's clock fell 27 ms behind as it became audible, because
+// the gate had muted it. Waiting at a volume above 0 leaves the clock alone.
+for (const { name, wakeLag } of [
+  { name: '', wakeLag: [0, 0] },
+  {
+    name: ', in a webview whose clock steps when a muted track is heard',
+    wakeLag: [0, 0.027],
+  },
+])
+  test(`both tracks stay silent while the call track starts 80 ms behind, then are heard together${name}`, async ({
+    page,
+  }) => {
+    await installControlledAudio(page, true);
+    await page.addInitScript((wake) => {
+      const w = window as unknown as { playLag: number[]; wakeLag: number[] };
+      w.playLag = [0, 0.08];
+      w.wakeLag = wake;
+    }, wakeLag);
+    await open(page, true, timingMeeting, [
+      {
+        part: 0,
+        offsetMs: 0,
+        tracks: [
+          { track: 'microphone', durationMs: 60_000 },
+          { track: 'call', durationMs: 60_000 },
+        ],
       },
-      { intervals: [10] },
-    )
-    .toBe(true);
-  for (const now of seen) {
-    // Nothing is heard before both are, and both only when in step.
-    expect(now.lead).toBe(now.follower);
-    if (now.lead) expect(now.gap).toBeLessThanOrEqual(IN_STEP_S);
-    expect(now.seeks).toBe(first.seeks);
-  }
-  // Heard together, they stay in step at the ordinary gentle rate.
-  await page.waitForTimeout(500);
-  const steady = (await read())!;
-  expect(steady.lead && steady.follower).toBe(true);
-  expect(steady.gap).toBeLessThanOrEqual(IN_STEP_S);
-  expect(steady.seeks).toBe(first.seeks);
-  expect(steady.rate).toBeGreaterThanOrEqual(0.95);
-  expect(steady.rate).toBeLessThanOrEqual(1.05);
-});
+    ]);
+    const player = page.getByRole('region', { name: 'Audio' });
+    await player.getByRole('button', { name: 'Play', exact: true }).click();
+    const read = () =>
+      page.evaluate((heardAbove) => {
+        const [lead, follower] = (
+          window as unknown as {
+            timingAudio: {
+              src: string;
+              paused: boolean;
+              currentTime: number;
+              muted: boolean;
+              volume: number;
+              seeks: number[];
+              playbackRate: number;
+            }[];
+          }
+        ).timingAudio.filter((audio) => audio.src && !audio.paused);
+        if (!lead || !follower) return null;
+        const heard = (element: { muted: boolean; volume: number }) =>
+          !element.muted && element.volume > heardAbove;
+        return {
+          gap: Math.abs(follower.currentTime - lead.currentTime),
+          lead: heard(lead),
+          follower: heard(follower),
+          seeks: follower.seeks.length,
+          rate: follower.playbackRate,
+        };
+      }, HEARD_ABOVE);
+    await expect.poll(read).not.toBeNull();
+    const first = (await read())!;
+    // The lag is really there at the start, so the gate had work to do.
+    expect(first.gap).toBeGreaterThan(0.02);
+    const seen: NonNullable<Awaited<ReturnType<typeof read>>>[] = [];
+    await expect
+      .poll(
+        async () => {
+          const now = (await read())!;
+          seen.push(now);
+          return now.lead && now.follower;
+        },
+        { intervals: [10] },
+      )
+      .toBe(true);
+    for (const now of seen) {
+      // Nothing is heard before both are, and both only when in step.
+      expect(now.lead).toBe(now.follower);
+      if (now.lead) expect(now.gap).toBeLessThanOrEqual(IN_STEP_S);
+      expect(now.seeks).toBe(first.seeks);
+    }
+    // Heard together, they stay in step at the ordinary gentle rate.
+    await page.waitForTimeout(500);
+    const steady = (await read())!;
+    expect(steady.lead && steady.follower).toBe(true);
+    expect(steady.gap).toBeLessThanOrEqual(IN_STEP_S);
+    expect(steady.seeks).toBe(first.seeks);
+    expect(steady.rate).toBeGreaterThanOrEqual(0.95);
+    expect(steady.rate).toBeLessThanOrEqual(1.05);
+  });

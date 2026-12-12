@@ -56,7 +56,7 @@ const SYNC_SMOOTHING = 3;
 // "Both" is silent until it is in step. Both play() calls run in one task,
 // but each element's audio output starts on its own, so the two clocks can
 // begin tens of ms apart (CI saw 80 ms) and, heard together, that is the
-// echo and smear of the first click. Both start muted; every
+// echo and smear of the first click. Both start at SILENT_VOLUME; every
 // SYNC_GATE_TICK_MS the follower is pulled in, faster than the audible
 // nudge because nothing is heard yet (SYNC_GATE_GAIN, at most
 // SYNC_GATE_MAX_NUDGE). A rate change reaches a Chromium element's clock
@@ -77,6 +77,13 @@ const SYNC_GATE_GAIN = 10;
 const SYNC_GATE_MAX_NUDGE = 0.25;
 const SYNC_GATE_SETTLE_MS = 160;
 const SYNC_GATE_LEAD_ALONE_MS = 1_500;
+// How a track waits unheard: 80 dB down, which nobody hears, but not `muted`
+// or volume 0. Chromium plays an element at volume 0 on a stand-in output
+// with its own clock, and moves it to the real one when it becomes audible.
+// Its clock then steps by tens of ms. Two elements mostly step alike but not
+// always, so tracks the gate had held within 2 ms were 27 ms apart once
+// heard. Kept above 0, the gate measures the clocks that will be heard.
+const SILENT_VOLUME = 0.0001;
 // A short fade in, so becoming audible is not itself a click.
 const FADE_STEPS = 4;
 const FADE_STEP_MS = 15;
@@ -184,6 +191,8 @@ export function MeetingAudioPlayer({
   const gaps = useRef(new Map<HTMLAudioElement, number[]>());
   // The running start gate's timer, or null once both are heard in step.
   const gate = useRef<number | null>(null);
+  // The tracks waiting at SILENT_VOLUME to be heard.
+  const unheard = useRef(new Set<HTMLAudioElement>());
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -257,22 +266,20 @@ export function MeetingAudioPlayer({
     }
   };
 
-  // Nothing stays muted or faded into a new start, turn, part or Track.
+  // Nothing stays silent or faded into a new start, turn, part or Track.
   const resetAudible = () => {
     if (gate.current !== null) window.clearTimeout(gate.current);
     gate.current = null;
+    unheard.current.clear();
     for (const element of Object.values(elements.current)) {
-      if (!element) continue;
-      element.muted = false;
-      element.volume = 1;
+      if (element) element.volume = 1;
     }
   };
 
   const fadeIn = (element: HTMLAudioElement, gen: number) => {
-    element.volume = 0;
-    element.muted = false;
+    unheard.current.delete(element);
     const step = (index: number) => {
-      if (generation.current !== gen || element.muted) return;
+      if (generation.current !== gen) return;
       element.volume = Math.min(1, index / FADE_STEPS);
       if (index < FADE_STEPS)
         window.setTimeout(() => step(index + 1), FADE_STEP_MS);
@@ -424,8 +431,10 @@ export function MeetingAudioPlayer({
       resetAudible();
       const [lead, follower] = selected.map(({ element }) => element);
       if (lead && follower) {
-        lead.muted = true;
-        follower.muted = true;
+        for (const element of [lead, follower]) {
+          element.volume = SILENT_VOLUME;
+          unheard.current.add(element);
+        }
         follower.preservesPitch = false;
       }
       setPositionMs(part.offsetMs + at * 1000);
@@ -507,7 +516,7 @@ export function MeetingAudioPlayer({
         // A follower left out by a gate that let the lead alone be heard
         // joins once in step, never before.
         if (
-          other.muted &&
+          unheard.current.has(other) &&
           other.playbackRate === 1 &&
           Math.abs(other.currentTime - lead.currentTime) <= SYNC_NUDGE_FROM_S
         )

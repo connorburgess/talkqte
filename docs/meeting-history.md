@@ -59,23 +59,23 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 
 ## What a kept meeting holds
 
-| Kept                                                                    | Never kept                                         |
-| ----------------------------------------------------------------------- | -------------------------------------------------- |
-| Title (editable)                                                        | Audio, when local audio recording is off           |
-| Start date and time, and length                                         | Provider keys or tokens                            |
-| Sources used: microphone, application or both                           | The application's name, unless the person ticks it |
-| Transcript, times from the start                                        | The person's name setting                          |
-| You/Them labels, 0-based remote speaker IDs, and custom speaker names   | Imported notes and note reminders                  |
-| Likely-echo marks, for lines neither removed nor kept as their own      |                                                    |
-| The person's notes, and the meeting's focus lines (read-only)           | The Still open list                                |
-| Cues shown from the conversation, with the line each quoted             | Cue spend, request text or provider replies        |
-| Counts of the session's cue outcomes (including optional fixed-category quiet-reason counts; no free text or content) |                                                    |
-| The live list, if it was on, as it stood (each item's cited line times) |                                                    |
-| Which remote speakers were marked as the same person                    |                                                    |
-| Meeting notes, only if the person kept them, as edited                  | Anything from a lab run                            |
-| The transcription service's name (Deepgram)                             |                                                    |
+| Kept                                                                                                                                                                                                | Never kept                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Title (editable)                                                                                                                                                                                    | Audio, when local audio recording is off           |
+| Start date and time, and length                                                                                                                                                                     | Provider keys or tokens                            |
+| Sources used: microphone, application or both                                                                                                                                                       | The application's name, unless the person ticks it |
+| Transcript, times from the start                                                                                                                                                                    | The person's name setting                          |
+| You/Them labels, 0-based remote speaker IDs, and custom speaker names                                                                                                                               | Imported notes and note reminders                  |
+| Likely-echo marks, for lines neither removed nor kept as their own                                                                                                                                  |                                                    |
+| The person's notes, and the meeting's focus lines (read-only)                                                                                                                                       | The Still open list                                |
+| Cues shown from the conversation, with the line each quoted                                                                                                                                         | Cue spend, request text or provider replies        |
+| Counts of the session's cue outcomes (including optional fixed-category quiet-reason counts; no free text or content)                                                                               |                                                    |
+| The live list, if it was on, as it stood (each item's cited line times)                                                                                                                             |                                                    |
+| Which remote speakers were marked as the same person                                                                                                                                                |                                                    |
+| Meeting notes, only if the person kept them, as edited                                                                                                                                              | Anything from a lab run                            |
+| The transcription service's name (Deepgram)                                                                                                                                                         |                                                    |
 | Which microphone backend the capture opened with, including any fixed VoiceProcessingIO fallback stage and optional numeric CoreAudio OSStatus (no device or audio; excluded from Markdown exports) |                                                    |
-| Local audio recording (only when turned on in Settings; Mac only)       |                                                    |
+| Local audio recording (only when turned on in Settings; Mac only)                                                                                                                                   |                                                    |
 
 The engine builds this (`Engine::keepable_meeting`, `src-tauri/src/engine/history.rs`)
 with the same exclusions as an export that keeps the meeting.
@@ -182,9 +182,11 @@ no longer lets one track run ahead while the other loads. **Cancel playback**
 cancels that preparation; a newer seek or leaving the meeting also cancels it. A
 load or play failure pauses both tracks and leaves Play available to retry, and
 preparation gives up after 15 seconds with a retry message. In Both, the two
-tracks start muted, since each element's audio output starts on its own clock
-(PR #702): every 20 ms the second track (in `audio.json` order) is pulled toward the first by
-a rate change of up to ±25%. Once they are within 10 ms the second track goes
+tracks start unheard, since each element's audio output starts on its own clock
+(PR #702). Unheard means 80 dB down, not muted: Chromium runs a muted element on
+a stand-in clock and steps it by tens of ms when it becomes audible, which could
+put tracks that had been in step 27 ms apart. While they wait, every 20 ms the
+second track (in `audio.json` order) is pulled toward the first by a rate change of up to ±25%. Once they are within 10 ms the second track goes
 back to normal speed, and both fade in together over 60 ms only after they have
 stayed within 10 ms for 160 ms, since a rate change reaches Chromium's element
 clock about 100 ms late. If that has not happened within 1.5 s, the first track is
@@ -197,7 +199,7 @@ without pitch preservation, so a nudge briefly shifts its pitch by up to 5%:
 in Chromium, pitch-preserving time stretch set the element clock back 10–16 ms
 each time a nudge began or the track became audible, so after a late start the
 two element clocks were 20–40 ms apart once audible. The trade-off is at the
-start: both tracks play muted until they have held in step for 160 ms, so the
+start: both tracks play unheard until they have held in step for 160 ms, so the
 first 160 ms or more after each Play, seek, turn, Track change or next part
 of a resumed meeting in Both plays unheard (the position keeps moving), up to 1.5 s before the first track
 is heard alone (PR #803). Microphone and Call alone start without this wait.
