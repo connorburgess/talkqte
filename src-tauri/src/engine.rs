@@ -235,6 +235,16 @@ pub const MAX_FOCUS_LINES: usize = 5;
 pub const MAX_REMINDERS: usize = 3;
 /// The cue kind that lists the focus lines a conversation never touched.
 pub const STILL_OPEN: &str = "Still open";
+/// Off until Still open has a coverage signal that passes a blind check. It
+/// shares the time check's word match, which called Focus lines "not
+/// covered" when a meeting had discussed them in other words: the blind
+/// replay of the time check rated all 17 of its cards distracting (PR #815),
+/// and the one Still open card a replay raised was judged distracting for
+/// the same reason (PR #817, one firing, too few to measure). A temporary
+/// release gate, not a finding about the card's benefit. While this is
+/// false no session, with or without a cue model, shows the card; focus
+/// lines and their matching work as before.
+pub const STILL_OPEN_ENABLED: bool = false;
 /// The cue kind that, near the end of a calendar meeting, says how much time
 /// is left and how many focus lines have not been raised.
 pub const TIME_CHECK: &str = "Time check";
@@ -1004,6 +1014,9 @@ pub struct Engine {
     /// In tests, runs the time check as if `TIME_CHECK_ENABLED` were true.
     #[cfg(test)]
     time_check_gate_open: bool,
+    /// In tests, runs Still open as if `STILL_OPEN_ENABLED` were true.
+    #[cfg(test)]
+    still_open_gate_open: bool,
     /// Imported notes prepared for matching, and the keys already shown.
     notes: Vec<NoteTerms>,
     processing_context_digest: [u8; 32],
@@ -1179,6 +1192,8 @@ impl Engine {
             fake_epoch_ms: None,
             #[cfg(test)]
             time_check_gate_open: false,
+            #[cfg(test)]
+            still_open_gate_open: false,
             notes: vec![],
             processing_context_digest: evaluation::context_fingerprint(&[]),
             shown_notes: vec![],
@@ -2798,7 +2813,8 @@ impl Engine {
     /// clear companion and ignores the pause after another cue, in every
     /// timing setting; a later wrap-up line retries until it has shown.
     fn maybe_still_open(&mut self, id: &str, text: &str, at_ms: u64, now: u64) {
-        if self.state.cue.is_some()
+        if !self.still_open_enabled()
+            || self.state.cue.is_some()
             || self.still_open_shown
             || self.time_check_shown
             || now - at_ms >= CUE_MS
@@ -2834,6 +2850,16 @@ impl Engine {
             note: None,
             about_focus: true,
         });
+    }
+
+    /// Whether Still open may fire at all: `STILL_OPEN_ENABLED`, which tests
+    /// can override to run the logic behind it.
+    fn still_open_enabled(&self) -> bool {
+        #[cfg(test)]
+        if self.still_open_gate_open {
+            return true;
+        }
+        STILL_OPEN_ENABLED
     }
 
     /// Quotes a spoken date or commitment from this line, if it has one and
@@ -7139,6 +7165,7 @@ mod tests {
         lines.push((78_000, "Before we finish, anything else?"));
         lines.push((90_000, "To wrap up then, thanks everyone."));
         let mut e = play(&lines);
+        e.still_open_gate_open = true;
         e.set_focus(vec![
             "Agree the launch plan for the newsletter".into(),
             "Decide who owns the compost bins".into(),
@@ -7177,6 +7204,7 @@ mod tests {
             // The 45 s focus question has passed; the list waits for a clear companion.
             (60_000, "Last thing before we go: parking."),
         ]);
+        e.still_open_gate_open = true;
         e.set_focus(vec![
             "Agree the launch plan for the newsletter".into(),
             "Decide who owns the compost bins".into(),
@@ -7196,8 +7224,51 @@ mod tests {
 
         // Nothing to list means no nudge; and no focus means no nudge.
         let mut e = play(&[(1_000, "Before we finish, anything else?")]);
+        e.still_open_gate_open = true;
         e.advance(1_000);
         assert!(e.state.cue.is_none());
+    }
+
+    #[test]
+    fn this_build_shows_no_still_open_list_even_when_the_focus_was_discussed_in_other_words() {
+        // `STILL_OPEN_ENABLED` as built, with no test override. A fictional
+        // meeting covers both focus lines in its own words, which the word
+        // match cannot see, then wraps up. The card would have called both
+        // lines "not covered"; with the gate closed no card shows, and the
+        // focus still works as a relevance filter.
+        let mut e = play(&[
+            (
+                1_000,
+                "Can Priya look after the bins by the shed from now on?",
+            ),
+            (
+                20_000,
+                "Mailing date for the bulletin is the third, all agreed.",
+            ),
+            (40_000, "Before we finish, anything else?"),
+            (52_000, "Robin, anything else before we go?"),
+        ]);
+        e.set_user_name(Some("Robin".into())).unwrap();
+        e.set_focus(vec![
+            "Decide who owns the compost bins".into(),
+            "Agree the newsletter launch plan".into(),
+        ])
+        .unwrap();
+        assert!(!e.focus_touched.iter().any(|touched| *touched));
+        let mut kinds = vec![];
+        for _ in 0..60 {
+            e.advance(1_000);
+            if let Some(cue) = &e.state.cue {
+                kinds.push(cue.kind.clone());
+            }
+        }
+        assert_eq!(STILL_OPEN_ENABLED, kinds.iter().any(|k| k == STILL_OPEN));
+        if STILL_OPEN_ENABLED {
+            return;
+        }
+        assert!(!e.still_open_shown);
+        // The wrap-up put to the user is still a question for them.
+        assert_eq!(kinds.last().map(String::as_str), Some(ASKED));
     }
 
     #[test]
@@ -7206,6 +7277,7 @@ mod tests {
             (1_000, "Sam, can you settle the volunteer schedule?"),
             (20_000, "Robin, anything else before we finish?"),
         ]);
+        e.still_open_gate_open = true;
         e.set_user_name(Some("Robin".into())).unwrap();
         e.set_focus(vec![
             "Settle the volunteer schedule".into(),
@@ -8850,6 +8922,7 @@ mod tests {
             (78_000, "Before we finish, anything else?"),
             (90_000, "To wrap up then, thanks everyone."),
         ]);
+        e.still_open_gate_open = true;
         e.set_focus(vec!["Agree the launch plan for the newsletter".into()])
             .unwrap();
         e.set_sensitivity(Sensitivity::Focused);

@@ -22,7 +22,7 @@ It uses the existing cue card unchanged: lead, statement, time bar, source row, 
 ## What exists today (read from the code)
 
 - **Focus lines.** There are up to five, each at most 80 characters (`MAX_FOCUS_LINES`, `MAX_FOCUS_CHARS`, `set_focus` in `src-tauri/src/engine.rs`). A line is _touched_ once any transcript line uses at least two of its identifying words, or three for a long line (`focus_match`). This is checked for every line before the cue-pause, cues-paused and model checks, so the touched flags stay current in rule-only sessions, model sessions and paused sessions alike. A mention counts even when it was taken back or put to someone else. This is a word match, not a judgment that the topic was dealt with.
-- **Still open.** `maybe_still_open` shows the untouched lines once per session, as "Not covered: a · b" with the lead "From your focus" (`src/components/Question.tsx`). It fires only on a wrap-up phrase line (`wraps_up`: "anything else", "out of time", …), needs an empty cue slot, ignores the pause that follows another cue and stays 45 s. It is left out of a kept meeting's record, because it holds focus lines.
+- **Still open.** `maybe_still_open` shows the untouched lines once per session, as "Not covered: a · b" with the lead "From your focus" (`src/components/Question.tsx`). It fires only on a wrap-up phrase line (`wraps_up`: "anything else", "out of time", …), needs an empty cue slot, ignores the pause that follows another cue and stays 45 s. It is left out of a kept meeting's record, because it holds focus lines. **Off in this build** behind `STILL_OPEN_ENABLED` in `src-tauri/src/engine.rs`, for the same word-match reason as the time check ([gate](#still-open-release-gate-12-december-2026)).
 - **Still open in model sessions.** Since PR #810, a session with a cue model raises Still open on a wrap-up line as a rule-only session does, ahead of the model, and sends no request while it holds the cue slot (`src-tauri/src/engine/evaluation/tests/still_open_tests.rs`). Before that change the model branch returned before reaching `maybe_still_open`, so own-key sessions never showed it.
 - **End times.** The engine has no meeting end time today. One is available at Start from two places: the prepared Home agenda meeting (`prepared_meetings::Selected.end_epoch_s`, held as `prepared` in `src-tauri/src/lib.rs`) and the calendar event in the call-prompt window (`CalendarEvent.end_epoch_s` in `src-tauri/src/calendar.rs`). Only that event's title reaches the engine today (`take_active_title` → `set_meeting_title` in `live_control.rs`).
 - **Model requests.** According to [own-key cues](own-key-cues.md), a request carries the cue on screen and up to four earlier cues, and never carries focus lines.
@@ -56,7 +56,7 @@ Alternatives considered: naming the lines in the statement (`10 min left · Not 
 
 **Where it shows.** It uses the single existing cue slot and the existing card component, in the call dock and the notebook's cue area. It adds no new surface, no sound and no change of focus, and the arrival animation is the standard one. The height stays stable because it is the same card. It lasts the standard 18 s and can be held or dismissed. Like Said and Mentioned you, which ask for nothing, it leaves no pause behind it.
 
-**How it relates to Still open.** It comes first, and a meeting gets at most one focus-coverage card. If a time check has shown, Still open does not fire at wrap-up. If no time check showed (no end time, a short meeting, or an early wrap-up), Still open works as today. If Still open has already shown, at an early wrap-up phrase, the time check does not follow it; the blind replay found the build missing this order, and it is now tested.
+**How it relates to Still open.** It comes first, and a meeting gets at most one focus-coverage card. If a time check has shown, Still open does not fire at wrap-up. If no time check showed (no end time, a short meeting, or an early wrap-up), Still open works as today (both cards are off in the current build). If Still open has already shown, at an early wrap-up phrase, the time check does not follow it; the blind replay found the build missing this order, and it is now tested.
 
 Alternatives considered: replacing Still open entirely (this loses ad-hoc and early-ending meetings), or showing both (two cards about the same list).
 
@@ -141,6 +141,45 @@ In the two meetings where the card did not fire, the transcript ended before the
 3. Decide whether the card stays on. PR #816 turned it off behind `TIME_CHECK_ENABLED` until a better signal passes a new blind check.
 
 The bar itself is unchanged. With 0 of 17 rated helped, no reasonable threshold would pass the current wording.
+
+## Still open blind replay (12 December 2026): inconclusive, too few cards
+
+This check looked at the existing Still open card on its own, with the time check turned off. It changed no code, wording or threshold.
+
+**Method.**
+
+- **Build.** The merged engine at `0adc2243`, which includes PR #816. `TIME_CHECK_ENABLED` is false, so no time check fired.
+- **Meetings.** The same 19 meetings as the U12 check (12 real, 7 fictional), with the same Focus lines. Those lines had been written from titles only and sealed before any transcript was read, and none was edited. Because these meetings were reused, this is a diagnostic check, not a held-out validation.
+- **Replay.** The same private harness pattern as U12: every transcript line through the engine, a fake clock ticking once a second, default settings, no cue model. The harness was not committed. Nothing was added to any transcript, so every wrap-up line counted is one the meeting really had. For each wrap-up line, the harness recorded why Still open did or did not fire.
+- **Pre-registration.** The bar, the judge instructions, the item format, the randomization and the rule for too few firings were written and hashed before the replay ran. The bar was the U12 one: at least 10 meetings with a card, at least 60% helped, at most 10% distracting. If fewer than 10 meetings fired, the result would be "inconclusive: too few cards" whatever the ratings, and any cards would still be judged as a diagnostic.
+- **Judge.** The same blind judge, run the same way as for U12: Codex `gpt-6-astra` on the subscription runner, $0, a 60 s deadline and one stateless request per item. It saw the transcript up to the card, the next 5 minutes, and the card against a no-card control in random order. It was not shown the implementation or the U12 result. Its label was hashed before the key was joined.
+
+| Measure                                      |                    Result |         Bar |
+| -------------------------------------------- | ------------------------: | ----------: |
+| Meetings replayed                            | 19 (12 real, 7 fictional) |           — |
+| Meetings where Still open fired              |   1 (1 real, 0 fictional) | at least 10 |
+| Meetings with no sentence-opening wrap-up    |                  18 of 19 |           — |
+| Meetings with a wrap-up line, card not shown |                         0 |           — |
+| Card rated helped / neutral / distracting    |                 0 / 0 / 1 |           — |
+| No-card control rated neutral                |                    1 of 1 |           — |
+
+**Why it did not fire.** In all 18 meetings without a card, no line opened a sentence with a wrap-up phrase (`wraps_up`), so Still open was never considered. No wrap-up line was lost because every Focus line was already touched, or because another cue held the slot. One more count was not pre-registered: a wrap-up phrase appeared anywhere in a line in 7 of the 19 meetings, 8 lines in all, and only 3 of those came in the last fifth of a transcript. Meetings here rarely close with the listed phrases, and when they do, the phrase seldom opens a sentence. The one card fired about four-fifths of the way through its meeting and listed 2 of 3 Focus lines.
+
+**Result.** Inconclusive: too few cards (1 firing, bar 10). The bars were not lowered. The one card was rated distracting and its control neutral. One card cannot show a rate, but it points the same way as U12, not the other way.
+
+**Limitations.** The corpus was reused, it was small, and the Focus lines were written from titles. Only the path without a cue model was replayed. In a model session Still open is checked ahead of the model, but a model cue already on screen could still block it, which this check did not exercise. Some transcripts may stop before the closing remarks; this was not measured.
+
+**Next acceptance check.** Still open cannot be shown to help with this trigger on this corpus. Any change to its trigger or its coverage signal is a separate design that is shown before it is built. That change then needs a blind replay under the same protocol on meetings not used to tune it: at least 10 natural firings, at least 60% helped and at most 10% distracting. Until then the card is gated off; see the next section.
+
+## Still open release gate (12 December 2026)
+
+**Decision.** Still open is off in this build, as a temporary release gate. This is not a finding that the card fails to help: the replay above is inconclusive, and the card's benefit has not been measured either way.
+
+**Why.** Still open makes the same claim from the same word match as the time check: the Focus lines it lists as "Not covered" are the ones no transcript line matched. In the U12 replay, that claim was wrong on all 17 cards, because meetings covered their Focus lines in other words. The one Still open card above was judged distracting for the same reason. Until a coverage signal passes a blind check, a card that may call discussed topics "not covered" stays off.
+
+**What changed.** `STILL_OPEN_ENABLED` (false) in `src-tauri/src/engine.rs` stops `maybe_still_open` from firing, in rule-only sessions and in sessions with a cue model alike. A wrap-up line now goes on to the usual rules and, with a model, to the model. Focus lines, focus matching, Focused mode, the time check's own gate and every other cue are unchanged. There is no setting for it. Fictional Rust tests check the gate as built in a rule-only session, a model session and a resumed calendar meeting on a fake clock, and run the card's logic behind a test-only override.
+
+**Next acceptance check.** First, a coverage approach shown as a design. Then an independent blind replay on meetings not used to tune it, with at least 10 natural firings, at least 60% helped and at most 10% distracting. Only after that come native and real-meeting checks, each separately authorized.
 
 ## Risks
 
