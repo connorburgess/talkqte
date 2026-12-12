@@ -2013,6 +2013,7 @@ preview.connect((value) => {
     void publish({
       sensitivity: value.sensitivity,
       mentionCues: value.mentionCues,
+      timeCheck: value.timeCheck,
       overlayEnabled: value.overlayEnabled,
       companionPosition: value.companionPosition,
       questionSize: value.questionSize,

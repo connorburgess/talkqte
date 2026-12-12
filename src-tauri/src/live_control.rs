@@ -316,8 +316,22 @@ impl Runtime {
                 let _ = engine.set_session_mode(free.session_mode);
             }
         }
+        let pending_window = self.pending_calendar_window.take();
+        let active_window = self.calendar.active_window(None);
         let pending_title = self.pending_calendar_title.take();
         let active_title = self.calendar.take_active_title();
+        // The agenda time check's meeting: the prepared Home agenda meeting,
+        // else the one calendar event the prompt matched. The end captured
+        // here is the one used, even if the event changes later.
+        let calendar_window = match (&self.prepared, &pending_title) {
+            (Some(selected), _) => Some((selected.start_epoch_s, selected.end_epoch_s)),
+            (None, Some(_)) => pending_window,
+            (None, None) => active_title.as_ref().and(active_window),
+        };
+        engine.set_meeting_window(
+            calendar_window
+                .and_then(|(start, end)| engine::MeetingWindow::from_epoch_s(start, end)),
+        );
         let resolved_title = match &ticket.meeting_title {
             Some(explicit) => explicit.clone(),
             None => pending_title.or(active_title),
@@ -326,6 +340,10 @@ impl Runtime {
         engine.start()?;
         if let Some(resumed) = resumed {
             engine.continue_meeting(resumed);
+            // The same meeting continues: its end and its one time check
+            // carry over.
+            engine
+                .continue_time_check(self.engine.meeting_window(), self.engine.time_check_shown());
         }
         engine.set_sources(ticket.sources.clone());
         engine.state.auto_started = auto_started;

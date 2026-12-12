@@ -63,6 +63,7 @@ const state: Snapshot = {
   notes: '',
   sensitivity: 'balanced',
   mentionCues: false,
+  timeCheck: true,
   userName: null,
   focus: [],
   sessionMode: 'meeting',
@@ -282,6 +283,9 @@ export function command<K extends keyof Commands>(name: K, args?: Commands[K]) {
       break;
     case 'set_mention_cues':
       state.mentionCues = (args as Commands['set_mention_cues']).enabled;
+      break;
+    case 'set_time_check':
+      state.timeCheck = (args as Commands['set_time_check']).enabled;
       break;
     case 'set_overlay':
       state.overlayEnabled = (args as Commands['set_overlay']).enabled;
