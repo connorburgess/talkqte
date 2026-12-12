@@ -68,10 +68,11 @@ export function MenuBarSettings() {
       <div>
         <h2 id="menu-bar-setting">Menu bar and login</h2>
         <p>Shows session state; nothing starts from the menu bar by itself.</p>
-        <label className="processing-option">
+        <label className="processing-option setting-option">
           <input
             type="checkbox"
             checked={presence.keepRunning}
+            aria-describedby="keep-running-help"
             onChange={(event) =>
               void change('set_keep_running_in_menu_bar', {
                 enabled: event.target.checked,
@@ -80,16 +81,17 @@ export function MenuBarSettings() {
           />
           <span>Keep running in the menu bar when the notebook is closed</span>
         </label>
-        <p className="small muted">
+        <p id="keep-running-help" className="small muted">
           On by default: closing the notebook hides it so call detection keeps
           running. Quit from the menu bar. When off, closing the notebook quits
           TalkQTE.
         </p>
-        <label className="processing-option">
+        <label className="processing-option setting-option">
           <input
             type="checkbox"
             checked={login === 'on' || login === 'needsApproval'}
             disabled={login === 'unavailable'}
+            aria-describedby="open-at-login-help"
             onChange={(event) =>
               void change('set_open_at_login', {
                 enabled: event.target.checked,
@@ -98,7 +100,7 @@ export function MenuBarSettings() {
           />
           <span>Open at login</span>
         </label>
-        <p className="small muted" role="status">
+        <p id="open-at-login-help" className="small muted" role="status">
           {login === 'on' &&
             'TalkQTE opens when you log in to this Mac. You can also change this in System Settings → General → Login Items.'}
           {login === 'off' && 'Off by default. macOS keeps this setting.'}

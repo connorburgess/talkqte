@@ -83,7 +83,7 @@ export function CallPromptSetting({
         <h2 id="call-prompt-setting">When a call starts</h2>
         {settings && (
           <>
-            <label className="processing-option call-prompt-setting-option">
+            <label className="processing-option setting-option">
               <input
                 type="checkbox"
                 checked={settings.enabled}
@@ -100,7 +100,7 @@ export function CallPromptSetting({
               On by default. The offer shows a Start button; nothing is captured
               until you press it.
             </p>
-            <label className="processing-option call-prompt-setting-option">
+            <label className="processing-option setting-option">
               <input
                 type="checkbox"
                 checked={settings.autoStart}
