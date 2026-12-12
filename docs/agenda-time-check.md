@@ -169,7 +169,7 @@ This check looked at the existing Still open card on its own, with the time chec
 
 **Limitations.** The corpus was reused, it was small, and the Focus lines were written from titles. Only the path without a cue model was replayed. In a model session Still open is checked ahead of the model, but a model cue already on screen could still block it, which this check did not exercise. Some transcripts may stop before the closing remarks; this was not measured.
 
-**Next acceptance check.** Still open cannot be shown to help with this trigger on this corpus. Any change to its trigger or its coverage signal is a separate design that is shown before it is built. That change then needs a blind replay under the same protocol on meetings not used to tune it: at least 10 natural firings, at least 60% helped and at most 10% distracting. Whether to gate the card off until then is a separate decision.
+**Next acceptance check.** Still open cannot be shown to help with this trigger on this corpus. Any change to its trigger or its coverage signal is a separate design that is shown before it is built. That change then needs a blind replay under the same protocol on meetings not used to tune it: at least 10 natural firings, at least 60% helped and at most 10% distracting. Until then the card is gated off; see the next section.
 
 ## Still open release gate (12 December 2026)
 
