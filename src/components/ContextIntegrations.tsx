@@ -169,7 +169,9 @@ export function ContextIntegrations({
       <div className="ci-section">
         <div className="ci-section-head">
           <div className="ci-heading-row">
-            <h2 id={headingId}>Granola &amp; Fireflies Context Integrations</h2>
+            <h3 className="ci-section-heading" id={headingId}>
+              Granola &amp; Fireflies Context Integrations
+            </h3>
           </div>
           <p className="ci-copy">
             Sync keeps a dated copy of your Granola or Fireflies meetings on
@@ -267,7 +269,7 @@ export function ContextIntegrations({
               >
                 <div className="ci-provider-head">
                   <div className="ci-provider-title">
-                    <h3>{item.displayName}</h3>
+                    <h4 className="ci-part-heading">{item.displayName}</h4>
                     <span
                       className={
                         stateMeta.tone === 'amber'
@@ -449,11 +451,11 @@ export function ContextIntegrations({
                     }}
                   >
                     <div className="ci-provider-title">
-                      <h4>
+                      <h5 className="ci-item-heading">
                         {savedUnverifiedRestart
                           ? 'Reconnect Fireflies'
                           : 'Connect Fireflies'}
-                      </h4>
+                      </h5>
                       <span className="ci-chip ci-chip-band">
                         Starts paused
                       </span>
@@ -1135,7 +1137,9 @@ export function ContextIntegrations({
         <div className="ci-section">
           <div className="ci-section-head">
             <div className="ci-heading-row">
-              <h3>Outbound Cues &amp; Embedded Vendor Display</h3>
+              <h4 className="ci-part-heading">
+                Outbound Cues &amp; Embedded Vendor Display
+              </h4>
               <span className="ci-chip ci-chip-band">
                 Designed, not built · Unverified
               </span>
@@ -1150,7 +1154,9 @@ export function ContextIntegrations({
           <div className="ci-two-col">
             <article className="ci-provider">
               <div className="ci-provider-title">
-                <h4>Outbound selected cues to vendor knowledge base</h4>
+                <h5 className="ci-item-heading">
+                  Outbound selected cues to vendor knowledge base
+                </h5>
                 <span className="ci-chip ci-chip-band">
                   Designed, not built
                 </span>
@@ -1168,7 +1174,9 @@ export function ContextIntegrations({
 
             <article className="ci-provider">
               <div className="ci-provider-title">
-                <h4>Embedded live cues inside Granola &amp; Fireflies</h4>
+                <h5 className="ci-item-heading">
+                  Embedded live cues inside Granola &amp; Fireflies
+                </h5>
                 <span className="ci-chip ci-chip-band">Unverified surface</span>
               </div>
               <p className="ci-copy">

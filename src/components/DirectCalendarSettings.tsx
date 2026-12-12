@@ -167,9 +167,13 @@ export function DirectCalendarSettings({
       aria-labelledby="direct-calendars-heading"
     >
       <div className="dc-header">
-        <h2 id="direct-calendars-heading" tabIndex={-1}>
+        <h4
+          className="setting-heading"
+          id="direct-calendars-heading"
+          tabIndex={-1}
+        >
           Connected calendars
-        </h2>
+        </h4>
         {anyConfigured ? (
           <p className="dc-copy">
             Sign in to {connectableProvidersPhrase(providers)} in your browser
@@ -293,7 +297,7 @@ export function DirectCalendarSettings({
                   <div className="dc-provider-title-row">
                     <div className="dc-provider-brand">
                       <ProviderMark provider={provider} />
-                      <h3>{name}</h3>
+                      <h5 className="dc-provider-name">{name}</h5>
                     </div>
                     <span className={chip.cls}>{chip.label}</span>
                   </div>
@@ -363,7 +367,7 @@ export function DirectCalendarSettings({
           aria-label="Connected calendar accounts"
         >
           <div className="dc-accounts-head">
-            <h3>Connected accounts</h3>
+            <h5 className="dc-accounts-title">Connected accounts</h5>
           </div>
 
           <div className="dc-account-list">
@@ -400,7 +404,7 @@ export function DirectCalendarSettings({
                         <span className="dc-chip dc-chip-band">
                           {providerName}
                         </span>
-                        <h4 className="dc-account-label">{account.label}</h4>
+                        <h6 className="dc-account-label">{account.label}</h6>
                         <span className={chipClass}>{stateMeta.label}</span>
                       </div>
                       <p className="dc-account-sub">

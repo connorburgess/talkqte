@@ -147,6 +147,161 @@ for (const [size, width, height] of [
   });
 }
 
+/** The headings a screen reader lists in the open section, as `level name`. */
+function outline(page: Page) {
+  return page
+    .getByRole('main')
+    .getByRole('heading')
+    .evaluateAll((nodes) =>
+      nodes.map(
+        (node) =>
+          `${node.getAttribute('aria-level') ?? node.tagName.slice(1)} ${(node.textContent ?? '').replace(/\s+/g, ' ').trim()}`,
+      ),
+    );
+}
+
+test('each Settings section reads as one outline: section, then setting or group, then what is inside it', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  const expected: Record<string, string[]> = {
+    'Providers & keys': [
+      '3 Your API keys',
+      '4 Transcription',
+      '4 Cues & meeting notes',
+      '4 Deepgram',
+      '4 ElevenLabs',
+      '4 Anthropic',
+      '4 OpenAI',
+      '4 Gemini',
+      '3 Permissions',
+      '3 Live transcription',
+    ],
+    'Cues & companion': [
+      '3 Your name',
+      '3 Mentioned you',
+      '3 Glance view',
+      '3 Question timing',
+      '3 Floating question window',
+      '3 Companion position',
+    ],
+    'Capture & prompts': [
+      '3 Local device checks',
+      '4 Microphone check',
+      '4 Camera check',
+      '3 Keep a local audio recording of each session',
+      '3 When a call starts',
+      '3 Menu bar and login',
+      '3 Calendars',
+      '4 Connected calendars',
+      '4 Calendar & call prompts',
+      '4 Notebook Calendar agenda',
+    ],
+    'Meetings & storage': ['3 Meetings', '3 Panel sizes', '3 Saved settings'],
+    Integrations: [
+      '3 Granola & Fireflies Context Integrations',
+      '4 Granola',
+      '4 Fireflies',
+      '4 Outbound Cues & Embedded Vendor Display',
+      '5 Outbound selected cues to vendor knowledge base',
+      '5 Embedded live cues inside Granola & Fireflies',
+    ],
+    'Privacy & setup': [
+      '3 Your data',
+      '3 Setup walkthrough',
+      '3 Updates',
+      '4 Build details',
+      '3 Diagnostics',
+    ],
+  };
+  for (const [section, settings] of Object.entries(expected)) {
+    await openSection(page, section);
+    if (section === 'Integrations')
+      await page.getByText('Planned, not built: sharing cues').click();
+    await expect
+      .poll(() => outline(page), { message: section })
+      .toEqual(['1 Settings', `2 ${section}`, ...settings]);
+  }
+});
+
+test('connected calendar accounts sit under Connected calendars in the outline', async ({
+  page,
+}) => {
+  await openDirectCalendar(page);
+  await openSection(page, 'Capture & prompts');
+  const calendars = page.getByRole('region', { name: 'Connected calendars' });
+  for (const [name, level] of [
+    ['Connected calendars', 4],
+    ['Google Calendar', 5],
+    ['Microsoft Outlook', 5],
+    ['Connected accounts', 5],
+    ['alex@northwind.example', 6],
+  ] as const)
+    await expect(
+      calendars.getByRole('heading', { name, exact: true, level }),
+    ).toBeVisible();
+});
+
+for (const width of [390, 1320, 1800])
+  test(`a standalone switch sits beside the heading it controls at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await standIn(page, '/?live&keys=set');
+    // The time check row is hidden in this build; show it to place its switch.
+    await page.evaluate(() =>
+      window.liveTest.publish({ timeCheckAvailable: true } as never),
+    );
+    for (const [section, names] of [
+      [
+        'Cues & companion',
+        [
+          'Mentioned you',
+          'Time check near the end of calendar meetings',
+          'Floating question window',
+        ],
+      ],
+      ['Capture & prompts', ['Keep a local audio recording of each session']],
+    ] as const) {
+      await openSection(page, section);
+      for (const name of names) {
+        // The words themselves, not the box around them.
+        const words = await page
+          .getByRole('heading', { name, exact: true })
+          .evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const { right, top, bottom } = range.getBoundingClientRect();
+            return { right, top, bottom };
+          });
+        const box = (await page
+          .getByRole('switch', { name, exact: true })
+          .boundingBox())!;
+        const gap = box.x - words.right;
+        expect(gap, name).toBeGreaterThanOrEqual(8);
+        expect(gap, name).toBeLessThanOrEqual(24);
+        const middle = box.y + box.height / 2;
+        expect(middle, name).toBeGreaterThan(words.top);
+        expect(middle, name).toBeLessThan(words.bottom);
+      }
+    }
+    // Selects and the name field keep one shared column.
+    await openSection(page, 'Cues & companion');
+    const fields = [];
+    for (const field of [
+      page.getByLabel('Name', { exact: true }),
+      page.getByLabel('Question text', { exact: true }),
+      page.getByLabel('Question timing', { exact: true }),
+      page.getByLabel('Position', { exact: true }),
+    ]) {
+      const { x, width: wide } = (await field.boundingBox())!;
+      fields.push([Math.round(x), Math.round(wide)]);
+    }
+    for (const field of fields) expect(field).toEqual(fields[0]);
+    if (width > 760) expect(fields[0][1]).toBe(224);
+    await noHorizontalOverflow(page);
+  });
+
 test('Reset settings moves focus to Keep them and returns it when kept', async ({
   page,
 }) => {

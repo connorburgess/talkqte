@@ -822,7 +822,9 @@ export function CameraCheck({ visible }: { visible: boolean }) {
       <div className="camera-check-head">
         <div className="camera-check-title-block">
           <div className="camera-check-title-row">
-            <h3 id={`${id}-heading`}>Camera check</h3>
+            <h4 className="camera-check-title" id={`${id}-heading`}>
+              Camera check
+            </h4>
             <span className={chipClass} role="status">
               {statusText}
             </span>

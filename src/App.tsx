@@ -5620,9 +5620,13 @@ function Notebook() {
               <PermissionCheck key={`permissions-${settingsEpoch}`} />
               <section className="setting">
                 <div>
-                  <h2 id="live-transcription" tabIndex={-1}>
+                  <h3
+                    className="setting-heading"
+                    id="live-transcription"
+                    tabIndex={-1}
+                  >
                     Live transcription
-                  </h2>
+                  </h3>
                   <p className="small muted" role="status">
                     {liveTranscriptionStatusText(
                       bridge.desktop,
@@ -5663,7 +5667,7 @@ function Notebook() {
               </div>
               <section className="setting">
                 <div>
-                  <h2>Your name</h2>
+                  <h3 className="setting-heading">Your name</h3>
                   <p id="user-name-help">
                     Highlights questions asked of you by name as Asked you so
                     they stay while you answer. Saved on {thisDevice(platform)}.
@@ -5714,7 +5718,26 @@ function Notebook() {
               </section>
               <section className="setting" aria-labelledby="mention-cues-title">
                 <div>
-                  <h2 id="mention-cues-title">Mentioned you</h2>
+                  <div className="setting-header">
+                    <h3 className="setting-heading" id="mention-cues-title">
+                      Mentioned you
+                    </h3>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-labelledby="mention-cues-title"
+                      aria-describedby="mention-cues-help"
+                      checked={state.mentionCues === true}
+                      disabled={busy}
+                      onChange={(e) =>
+                        void run(() =>
+                          bridge.command('set_mention_cues', {
+                            enabled: e.target.checked,
+                          }),
+                        )
+                      }
+                    />
+                  </div>
                   <p id="mention-cues-help">
                     Experimental: shows a line said to you by name, at most
                     every 3 minutes.{' '}
@@ -5723,56 +5746,43 @@ function Notebook() {
                       : 'Add your name above to use it.'}
                   </p>
                 </div>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-labelledby="mention-cues-title"
-                  aria-describedby="mention-cues-help"
-                  checked={state.mentionCues === true}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(() =>
-                      bridge.command('set_mention_cues', {
-                        enabled: e.target.checked,
-                      }),
-                    )
-                  }
-                />
               </section>
               {/* Hidden while the engine has the time check off
                   (TIME_CHECK_ENABLED, docs/agenda-time-check.md). */}
               {state.timeCheckAvailable === true && (
                 <section className="setting" aria-labelledby="time-check-title">
                   <div>
-                    <h2 id="time-check-title">
-                      Time check near the end of calendar meetings
-                    </h2>
+                    <div className="setting-header">
+                      <h3 className="setting-heading" id="time-check-title">
+                        Time check near the end of calendar meetings
+                      </h3>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-labelledby="time-check-title"
+                        aria-describedby="time-check-help"
+                        checked={state.timeCheck !== false}
+                        disabled={busy}
+                        onChange={(e) =>
+                          void run(() =>
+                            bridge.command('set_time_check', {
+                              enabled: e.target.checked,
+                            }),
+                          )
+                        }
+                      />
+                    </div>
                     <p id="time-check-help">
                       Once per meeting, shows the time left when some focus
                       lines have not been raised yet. Decided on this Mac;
                       nothing is sent.
                     </p>
                   </div>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    aria-labelledby="time-check-title"
-                    aria-describedby="time-check-help"
-                    checked={state.timeCheck !== false}
-                    disabled={busy}
-                    onChange={(e) =>
-                      void run(() =>
-                        bridge.command('set_time_check', {
-                          enabled: e.target.checked,
-                        }),
-                      )
-                    }
-                  />
                 </section>
               )}
               <section className="setting">
                 <div>
-                  <h2>Glance view</h2>
+                  <h3 className="setting-heading">Glance view</h3>
                   <p
                     className={`appearance-example question-${state.questionSize}`}
                   >
@@ -5800,7 +5810,7 @@ function Notebook() {
               </section>
               <section className="setting">
                 <div>
-                  <h2>Question timing</h2>
+                  <h3 className="setting-heading">Question timing</h3>
                   <p>
                     Balanced waits 10s between cues; Quiet waits 30s. Focused
                     shows only cues matching your Focus lines, your name, or
@@ -5828,31 +5838,35 @@ function Notebook() {
               </section>
               <section className="setting">
                 <div>
-                  <h2>Floating question window</h2>
+                  <div className="setting-header">
+                    <h3 className="setting-heading">
+                      Floating question window
+                    </h3>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label="Floating question window"
+                      checked={state.overlayEnabled}
+                      disabled={!bridge.desktop || busy}
+                      onChange={(e) =>
+                        void run(() =>
+                          bridge.command('set_overlay', {
+                            enabled: e.target.checked,
+                          }),
+                        )
+                      }
+                    />
+                  </div>
                   <p>
                     {bridge.desktop
                       ? 'Hiding it doesn’t stop the mic. May appear when sharing your screen.'
                       : 'Available in the desktop app. The browser preview shows cues inside the notebook.'}
                   </p>
                 </div>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label="Floating question window"
-                  checked={state.overlayEnabled}
-                  disabled={!bridge.desktop || busy}
-                  onChange={(e) =>
-                    void run(() =>
-                      bridge.command('set_overlay', {
-                        enabled: e.target.checked,
-                      }),
-                    )
-                  }
-                />
               </section>
               <section className="setting">
                 <div>
-                  <h2>Companion position</h2>
+                  <h3 className="setting-heading">Companion position</h3>
                   <p>
                     Drag the companion by its bar to move it; TalkQTE remembers
                     where you put it.
@@ -5918,12 +5932,12 @@ function Notebook() {
                 role="group"
                 aria-labelledby="settings-device-checks"
               >
-                <p
+                <h3
                   id="settings-device-checks"
                   className="settings-subgroup-label"
                 >
                   Local device checks
-                </p>
+                </h3>
                 <div className="settings-device-stack">
                   {!liveCaptureBar && (
                     <MicrophoneControl
@@ -5944,9 +5958,26 @@ function Notebook() {
 
               <section className="setting" aria-labelledby="record-audio-title">
                 <div>
-                  <h2 id="record-audio-title">
-                    Keep a local audio recording of each session
-                  </h2>
+                  <div className="setting-header">
+                    <h3 className="setting-heading" id="record-audio-title">
+                      Keep a local audio recording of each session
+                    </h3>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-labelledby="record-audio-title"
+                      aria-describedby="record-audio-help"
+                      checked={state.recordAudio === true}
+                      disabled={busy || (!!platform && platform.os !== 'macos')}
+                      onChange={(e) =>
+                        void run(() =>
+                          bridge.command('set_record_audio', {
+                            enabled: e.target.checked,
+                          }),
+                        )
+                      }
+                    />
+                  </div>
                   <p id="record-audio-help">
                     Off unless you turn it on. Each session&apos;s microphone
                     and call audio is kept with its meeting, only on{' '}
@@ -5960,21 +5991,6 @@ function Notebook() {
                       ' Available in the macOS app only.'}
                   </p>
                 </div>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-labelledby="record-audio-title"
-                  aria-describedby="record-audio-help"
-                  checked={state.recordAudio === true}
-                  disabled={busy || (!!platform && platform.os !== 'macos')}
-                  onChange={(e) =>
-                    void run(() =>
-                      bridge.command('set_record_audio', {
-                        enabled: e.target.checked,
-                      }),
-                    )
-                  }
-                />
               </section>
 
               <CallPromptSetting
@@ -5985,13 +6001,13 @@ function Notebook() {
 
               <MenuBarSettings key={`menu-bar-${settingsEpoch}`} />
 
-              <h2
+              <h3
                 id="settings-calendars"
                 className="settings-subgroup-label"
                 tabIndex={-1}
               >
                 Calendars
-              </h2>
+              </h3>
               <CalendarSettings
                 key={`calendar-${settingsEpoch}`}
                 agendaSnapshot={calendarSnap}
@@ -6029,7 +6045,7 @@ function Notebook() {
               />
               <section className="setting">
                 <div>
-                  <h2>Panel sizes</h2>
+                  <h3 className="setting-heading">Panel sizes</h3>
                 </div>
                 <button
                   type="button"
@@ -6098,7 +6114,7 @@ function Notebook() {
               </div>
               <section className="setting">
                 <div>
-                  <h2>Your data</h2>
+                  <h3 className="setting-heading">Your data</h3>
                   <p>
                     During a live session, audio and recent lines go only to
                     your providers.
@@ -6123,7 +6139,7 @@ function Notebook() {
               {keysAvailable && (
                 <section className="setting">
                   <div>
-                    <h2>Setup walkthrough</h2>
+                    <h3 className="setting-heading">Setup walkthrough</h3>
                   </div>
                   <button
                     type="button"
