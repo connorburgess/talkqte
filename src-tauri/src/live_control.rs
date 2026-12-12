@@ -809,6 +809,47 @@ mod tests {
     }
 
     #[test]
+    fn a_calendar_meetings_start_and_end_reach_the_session_and_nothing_else_does() {
+        let (start, end) = (1_900_000_000, 1_900_003_600);
+        let window = engine::MeetingWindow::from_epoch_s(start, end);
+        // The event the calendar prompt matched.
+        let mut runtime = Runtime {
+            pending_calendar_title: Some("Fictional Planning".into()),
+            pending_calendar_window: Some((start, end)),
+            ..Runtime::default()
+        };
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert_eq!(runtime.engine.meeting_window(), window);
+        assert!(runtime.pending_calendar_window.is_none());
+        // The prepared Home agenda meeting.
+        let mut runtime = Runtime {
+            prepared: Some(crate::prepared_meetings::Selected {
+                key: "fictional-key".into(),
+                start_epoch_s: start,
+                end_epoch_s: end,
+            }),
+            ..Runtime::default()
+        };
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert_eq!(runtime.engine.meeting_window(), window);
+        let companion = serde_json::to_string(&runtime.engine.cue_snapshot()).unwrap();
+        assert!(!companion.contains(&start.to_string()));
+        // No calendar meeting: no end time.
+        let mut runtime = Runtime::default();
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime
+            .install_live_start_engine(&ticket, engine::Engine::live(), false)
+            .unwrap();
+        assert_eq!(runtime.engine.meeting_window(), None);
+    }
+
+    #[test]
     fn lab_evaluator_keeps_explicit_manual_review_on_live_start() {
         use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
         struct Dummy;

@@ -1295,6 +1295,48 @@ mod tests {
     }
 
     #[test]
+    fn the_time_check_gets_an_end_time_only_from_a_single_matched_event() {
+        let start = 1_700_000_000;
+        let mut watcher = Watcher::default();
+        watcher.set_enabled(true);
+        let one = [event(
+            "e1",
+            "Fictional Planning",
+            start,
+            start + 3_600,
+            true,
+        )];
+        assert!(watcher.observe(&one, false, start - 60));
+        let id = watcher.prompt().unwrap().id;
+        assert_eq!(watcher.active_window(Some(id + 1)), None);
+        assert_eq!(
+            watcher.active_window(Some(id)),
+            Some((start, start + 3_600))
+        );
+        // The event's end moved before Start: the new end is used.
+        let moved = [event(
+            "e1",
+            "Fictional Planning",
+            start,
+            start + 2_700,
+            true,
+        )];
+        watcher.observe(&moved, false, start - 30);
+        assert_eq!(watcher.active_window(None), Some((start, start + 2_700)));
+
+        // Two candidate events: the wrong meeting's end is worse than none.
+        let mut watcher = Watcher::default();
+        watcher.set_enabled(true);
+        let two = [
+            event("e1", "Fictional Planning", start, start + 3_600, true),
+            event("e2", "Fictional Review", start + 60, start + 1_800, true),
+        ];
+        assert!(watcher.observe(&two, false, start - 60));
+        assert!(watcher.prompt().is_some());
+        assert_eq!(watcher.active_window(None), None);
+    }
+
+    #[test]
     fn once_per_event_deduplication_and_recurring_occurrences() {
         let mut watcher = Watcher::default();
         watcher.set_enabled(true);
