@@ -6047,7 +6047,7 @@ mod prepared_meeting_lifecycle_tests {
         runtime
             .apply_selected_prepared(
                 key.clone(),
-                now + 3_600,
+                (now, now + 3_600),
                 "Fictional Design Review".into(),
                 prepared_meetings::Entry::default(),
                 true,
