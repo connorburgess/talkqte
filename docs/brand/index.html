@@ -8339,49 +8339,104 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               <div class="panel-card-tag mono-label">
                 <span>10 · Settings</span
                 ><span
-                  >Your API keys + Setup walkthrough at top · visible form
-                  labels</span
+                  >Six sections, one shown at a time · the 12 December
+                  pass</span
                 >
               </div>
-              <div class="panel-h2" style="font-size: 24px">
-                Make room for your conversation.
-              </div>
-              <p
-                class="panel-muted"
-                style="margin-top: 4px; margin-bottom: 12px"
+              <div class="panel-h2" style="font-size: 24px">Settings</div>
+              <div
+                role="presentation"
+                style="
+                  margin-top: 8px;
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 4px;
+                  padding: 4px;
+                  border: 1px solid var(--g-line);
+                  border-radius: 4px;
+                  background: var(--g-band, #f3f5f7);
+                  font-size: 13px;
+                "
               >
-                A few controls to keep questions on your terms.
+                <span style="padding: 4px 10px; color: var(--g-muted)"
+                  >Providers &amp; keys</span
+                >
+                <span style="padding: 4px 10px; color: var(--g-muted)"
+                  >Cues &amp; companion</span
+                >
+                <span
+                  style="
+                    padding: 4px 10px;
+                    border-radius: 2px;
+                    background: var(--g-ink);
+                    color: #ffffff;
+                    font-weight: 600;
+                  "
+                  >Capture &amp; prompts</span
+                >
+                <span style="padding: 4px 10px; color: var(--g-muted)"
+                  >Meetings &amp; storage</span
+                >
+                <span style="padding: 4px 10px; color: var(--g-muted)"
+                  >Integrations</span
+                >
+                <span style="padding: 4px 10px; color: var(--g-muted)"
+                  >Privacy &amp; setup</span
+                >
+              </div>
+              <p class="panel-muted" style="margin-top: 8px">
+                The section nav is one row when wide and a two-column grid at
+                390px; the selected section is carbon-filled with
+                <code>aria-current="page"</code>. Each section opens with its
+                heading over a full-width hairline. Group names (Local device
+                checks, Calendars) are 16px interface-font headings, never mono
+                eyebrows; a setting that stands alone carries its own heading
+                with no group name above it.
+              </p>
+              <p
+                class="mono-label"
+                style="margin-top: 20px; color: var(--g-muted)"
+              >
+                Providers &amp; keys
               </p>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
-                  <strong class="panel-h3">Your API keys</strong>
+                  <strong class="panel-h3"
+                    >Your API keys · Permissions · Live transcription</strong
+                  >
                   <p class="panel-muted" style="margin-top: 4px">
-                    Mounted first at the top of Settings (shown in full in Cards
-                    11–13 below): Deepgram &amp; Anthropic rows, This session
-                    usage, and Transcription language.
+                    Keys, cue options and the usage line are Cards 11–13. Then
+                    Check permissions, and the Live transcription status line
+                    (Ready, or what is missing) with a Details disclosure.
                   </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-amber-ink)"
                   >Cards 11–13</span
                 >
               </div>
-              <div class="panel-setting-row">
-                <div style="max-width: 56ch">
-                  <strong class="panel-h3">Setup walkthrough</strong>
-                  <p class="panel-muted" style="margin-top: 4px">
-                    Review keys, permissions, and how per-session approval
-                    works.
-                  </p>
-                </div>
-                <span class="nb-btn">Set up TalkQTE again</span>
-              </div>
+              <p
+                class="mono-label"
+                style="margin-top: 20px; color: var(--g-muted)"
+              >
+                Cues &amp; companion
+              </p>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
                   <strong class="panel-h3">Your name</strong>
                   <p class="panel-muted" style="margin-top: 4px">
-                    In a live session, when someone asks you something by name,
-                    such as "Sam, can you take the draft?", the question is
-                    shown as Asked you and stays while you answer.
+                    Highlights questions asked of you by name as Asked you so
+                    they stay while you answer. Saved on this Mac.
+                  </p>
+                  <p
+                    class="setting-error"
+                    style="
+                      margin-top: 4px;
+                      color: var(--g-error-ink, #9c3418);
+                      font-size: 13px;
+                    "
+                  >
+                    Error state: Name wasn’t changed. … Edit the name to try
+                    again.
                   </p>
                 </div>
                 <div>
@@ -8396,6 +8451,17 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                   >
                   <div class="panel-input sk-focused">Sam</div>
                 </div>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">Mentioned you</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Experimental: shows a line said to you by name, at most
+                    every 3 minutes. Add your name above to use it. (With a
+                    name: “Uses your name above.”)
+                  </p>
+                </div>
+                <span class="panel-box"></span>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
@@ -8421,10 +8487,6 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
                   <strong class="panel-h3">Glance view</strong>
-                  <p class="panel-muted" style="margin-top: 4px">
-                    One complete cue with where it came from. A line shows how
-                    long it stays; Hold keeps it until you dismiss it.
-                  </p>
                   <p
                     style="
                       font-size: 22px;
@@ -8451,12 +8513,32 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
+                  <strong class="panel-h3">Question timing</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Balanced waits 10s between cues; Quiet waits 30s. Focused
+                    shows only cues matching your Focus lines, your name, or
+                    prior notes.
+                  </p>
+                </div>
+                <div class="panel-input">Balanced ▾</div>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">Floating question window</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Hiding it doesn’t stop the mic. May appear when sharing your
+                    screen. (Browser preview: disabled, “Available in the
+                    desktop app.”)
+                  </p>
+                </div>
+                <span class="panel-box is-checked">✓</span>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
                   <strong class="panel-h3">Companion position</strong>
                   <p class="panel-muted" style="margin-top: 4px">
-                    Place the question near your camera if that feels
-                    comfortable, or drag the companion by its top bar to
-                    wherever suits you; it stays there until you choose a
-                    position here.
+                    Drag the companion by its bar to move it; TalkQTE remembers
+                    where you put it.
                   </p>
                 </div>
                 <div>
@@ -8475,43 +8557,164 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                   </div>
                 </div>
               </div>
+              <p
+                class="mono-label"
+                style="margin-top: 20px; color: var(--g-muted)"
+              >
+                Capture &amp; prompts
+              </p>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
-                  <strong class="panel-h3">Question timing</strong>
+                  <strong class="panel-h3">Local device checks</strong>
                   <p class="panel-muted" style="margin-top: 4px">
-                    Balanced leaves at least 10 seconds between questions. Quiet
-                    leaves 30 seconds after a question passes. Focused shows
-                    only questions about your focus lines, questions asked of
-                    you by name, and reminders of notes you chose.
+                    One named group of two cards: Microphone check (Panel 2) and
+                    Camera check. The setting after it sits 32px or more below
+                    the cards.
                   </p>
                 </div>
-                <div class="panel-input">Balanced ▾</div>
-              </div>
-              <div class="panel-setting-row">
-                <div style="max-width: 56ch">
-                  <strong class="panel-h3">Floating question window</strong>
-                  <p class="panel-muted" style="margin-top: 4px">
-                    Keep a small companion in your chosen position during a live
-                    session or microphone check. Stop microphone controls take
-                    priority while it is on.
-                  </p>
-                </div>
-                <span class="panel-box is-checked">✓</span>
+                <span class="mono-label" style="color: var(--g-muted)"
+                  >Panel 2</span
+                >
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
                   <strong class="panel-h3"
-                    >Live transcription · 🛡 Your data · What comes next</strong
+                    >Keep a local audio recording of each session</strong
                   >
                   <p class="panel-muted" style="margin-top: 4px">
-                    Plain factual disclosures for cloud transcription, in-memory
-                    notes, reviewed Markdown exports, and planned future
-                    capabilities, separated by 1px neutral hairlines.
+                    Off unless you turn it on. Consent text stays in full beside
+                    the switch. On Windows and Linux the switch is disabled:
+                    “Available in the macOS app only.”
+                  </p>
+                </div>
+                <span class="panel-box"></span>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">When a call starts</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Offer in the companion (on) and Start automatically (off),
+                    each with its help under its label; More about call
+                    detection. Shown in Card 15.
                   </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-muted)"
-                  >Disclosures</span
+                  >Card 15</span
                 >
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">Menu bar and login</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Follows When a call starts, because keeping it running is
+                    what keeps call detection working. Shows session state;
+                    nothing starts from the menu bar by itself.
+                  </p>
+                  <div
+                    style="
+                      margin-top: 8px;
+                      display: flex;
+                      align-items: center;
+                      gap: 12px;
+                    "
+                  >
+                    <span class="panel-box is-checked">✓</span>
+                    <span style="font-size: 13px"
+                      >Keep running in the menu bar when the notebook is
+                      closed</span
+                    >
+                  </div>
+                  <p
+                    class="panel-muted"
+                    style="margin-top: 4px; padding-left: 32px; font-size: 12px"
+                  >
+                    On by default: closing the notebook hides it so call
+                    detection keeps running. Quit from the menu bar. When off,
+                    closing the notebook quits TalkQTE.
+                  </p>
+                  <div
+                    style="
+                      margin-top: 8px;
+                      display: flex;
+                      align-items: center;
+                      gap: 12px;
+                    "
+                  >
+                    <span class="panel-box"></span>
+                    <span style="font-size: 13px">Open at login</span>
+                  </div>
+                  <p
+                    class="panel-muted"
+                    style="margin-top: 4px; padding-left: 32px; font-size: 12px"
+                  >
+                    Off: “Off by default. macOS keeps this setting.” · On:
+                    “TalkQTE opens when you log in to this Mac. …” · Needs
+                    approval (box checked): “macOS needs your approval …” plus
+                    an Open Login Items button · Unavailable (box disabled): “…
+                    move it there, open it from there and try again.” · A
+                    refused change shows its reason as an alert.
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
+                    Each help line is the description of its checkbox. Windows
+                    and Linux: see the platform card.
+                  </p>
+                </div>
+                <span class="mono-label" style="color: var(--g-muted)"
+                  >MenuBarSettings.tsx</span
+                >
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">Calendars</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Group heading over Connected calendars, Calendar &amp; call
+                    prompts and Notebook Calendar agenda. Shown in Card 15 and
+                    the Calendar sheet.
+                  </p>
+                </div>
+                <span class="mono-label" style="color: var(--g-muted)"
+                  >Card 15</span
+                >
+              </div>
+              <p
+                class="mono-label"
+                style="margin-top: 20px; color: var(--g-muted)"
+              >
+                Meetings &amp; storage · Integrations
+              </p>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3"
+                    >Meetings · Panel sizes · Saved settings</strong
+                  >
+                  <p class="panel-muted" style="margin-top: 4px">
+                    After a live session ends, auto-selected prior context, What
+                    is saved and where, Delete all meetings… (disabled with “No
+                    saved meetings.”). Reset panel sizes is disabled while sizes
+                    are the default. Reset settings… asks Keep them or Reset
+                    first. Integrations are the prior-context sheet’s.
+                  </p>
+                </div>
+                <span class="nb-btn is-disabled">Reset panel sizes</span>
+              </div>
+              <p
+                class="mono-label"
+                style="margin-top: 20px; color: var(--g-muted)"
+              >
+                Privacy &amp; setup
+              </p>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3"
+                    >Your data · Setup walkthrough</strong
+                  >
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Your data: one line and a Details disclosure. Setup
+                    walkthrough: Set up TalkQTE again, shown once keys are
+                    saved. Updates and Diagnostics follow.
+                  </p>
+                </div>
+                <span class="nb-btn">Set up TalkQTE again</span>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
