@@ -225,3 +225,117 @@ Google comes first and Microsoft is optional. Connected accounts sync
 automatically while TalkQTE is open. See [ongoing sync and limits](#ongoing-sync-and-quota-behavior)
 for scope, limits and outstanding real-account/native acceptance. Full guided
 onboarding remains planned.
+
+## Google Calendar privacy boundary checks
+
+12 December 2026, against `main` at `55131642`. The equivalent of the
+[Granola privacy boundary checks](granola-import-validation.md#privacy-boundary-checks)
+for the Google Calendar connection, which is configured and in daily use. Each
+point below says whether it is established by a fictional test, upheld by code
+without a test, or still open. All accounts, calendars, events, attendees and
+tokens in the tests are fictional, served by a scripted transport; no real
+sign-in, Google account or provider request was used.
+
+**Scopes.** The sign-in asks for exactly `openid`, `email`,
+`calendar.calendarlist.readonly` and `calendar.events.readonly`, and nothing
+else (test: `google_sign_in_asks_for_exactly_identity_and_two_read_only_calendar_scopes`;
+an older test checks that no scope can write). TalkQTE has no request that
+writes to Google: its API allowlist admits only reads and the revocation
+endpoint (`api_allowlist_rejects_arbitrary_next_links_before_bearer_send`).
+
+**Tokens.**
+- *Where they live.* The refresh token is kept only in the operating system's
+  credential store (on macOS the login Keychain, service
+  `app.talkqte.direct-calendar`, account named by a SHA-256 of the Google
+  account's subject, not its address); there is no file fallback. The access
+  token is held in memory only. Neither type derives `Debug`, so neither can be
+  formatted into a log by accident. Established by test: neither token appears
+  in the status the notebook receives or in `accounts.json`
+  (`disconnected_refresh_tokens_never_reach_status_or_disk_and_failed_delete_is_fail_closed`).
+  Upheld by code: no calendar module prints anything, Copy diagnostics has no
+  calendar account input at all, settings.json holds calendar on/off choices
+  but no Google account, token or event, and the webview keeps nothing in local or
+  session storage.
+- *Where they are sent.* The refresh token and client secret go only to
+  Google's token endpoint in a form body, and the refresh token to the
+  revocation endpoint on Disconnect; the access token travels only as a bearer
+  header to the allowlisted calendar and profile addresses (existing tests).
+- *Refresh failure and revocation.* When the person removes TalkQTE's access in
+  their Google account (or a Testing-mode grant expires after seven days), the
+  next refresh is refused with `invalid_grant`. Established by test
+  (`a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more`):
+  sync stops with the fixed "Sign in again to reconnect" message, the account
+  shows **Reconnect required**, automatic sync no longer picks it up, no
+  calendar, event or attendee read follows, and no token reaches the status.
+  The copy synced before the refusal stays visible in memory until reconnect,
+  Disconnect or quit, and the now-useless refresh token stays in the Keychain
+  until Disconnect removes it.
+
+**Disconnect.** Established by test
+(`google_disconnect_revokes_with_the_refresh_token_only_and_leaves_no_account_on_disk`
+and the older disconnect tests): access and cached events are dropped first,
+the Keychain item is deleted, the one request sent is the revocation carrying
+only the refresh token, and afterwards `accounts.json` holds neither the account
+label (the Google address), its calendar names and IDs, nor the account ID. A
+failed Keychain deletion is reported and leaves the account in
+**Disconnect failed** with no events, rather than claiming success. A failed
+remote revocation is reported separately after local removal succeeds.
+Attendees read for speaker sides are cleared too: the disconnect command calls
+the same clearing as turning **Suggest speaker sides from attendees** off, and a
+test (`calendar_disconnect_clears_attendees_held_for_the_prepared_meeting_and_the_live_session`)
+checks that clearing drops the prepared meeting's attendees and the live
+session's attendees and side offers. That the command calls it is upheld by code,
+not by a test of the command itself.
+
+What Disconnect does not touch, by design: a meeting prepared or saved from a
+calendar event is the person's own notebook content. A selected meeting keeps
+its title; its notes, focus and session type stay in `prepared-meetings.json`
+(which holds no title, time, link or calendar ID, keyed by a hash) until they
+are saved, 30 days after the meeting, **Delete all meetings** or **Reset
+settings**; and a kept meeting keeps the calendar title it was saved under until
+the person renames or deletes it.
+
+**Retention.**
+- Event copies (title, start, end, meeting link, calendar and event IDs) and
+  sync cursors: memory only, for the 31-day window, replaced on each complete
+  sync, gone on Disconnect or quit. Descriptions, attendees, organizers and
+  attachments are discarded while parsing.
+- `accounts.json` (`integrations/direct-calendars` in the app data folder, mode
+  600): account ID, provider, account label, calendar names, IDs and selection,
+  and provider retry deadlines, until Disconnect.
+- Attendee names and email domains for one prepared event: memory only, cleared
+  at Stop, on preparing another event, on Disconnect and when the setting is
+  turned off (existing tests in `speaker_name_suggestions` and `lib.rs`).
+- A calendar event's title becomes the default title of a session prepared
+  from it, and so the saved title of a kept meeting (auto-save included) and of
+  `recovery.json` while the session runs. It is kept like any meeting title.
+
+**What leaves the Mac.**
+- *Deepgram:* nothing from the calendar. Upheld by code: the streaming
+  request's query string is one of two fixed constants (English or
+  multilingual), and the socket carries audio and control messages only, so no
+  title or attendee can be passed as a key term.
+- *Anthropic (cues and the live list):* established by test
+  (`a_google_calendar_title_and_its_attendees_reach_neither_the_cue_nor_the_list_request`):
+  with a session prepared from a fictional event title and attendee roster,
+  neither the cue request nor the live list request contains the title, an
+  attendee's name or a domain. The cue request type has no title field.
+- *Anthropic (Generate notes and Ask):* upheld by code: the notes request is
+  built from transcript lines, optional notes and accepted speaker labels, and
+  Ask from transcript lines, the question and the earlier questions and answers
+  of that Ask conversation; neither builder takes a title or attendees. A
+  **Teammate** or **External** label the person accepts is a speaker name and
+  goes where speaker names go.
+- *Exports:* the Markdown export of a kept meeting starts with its title, so a
+  calendar title appears there; the person reviews the export and chooses where
+  to save it. No attendee data is exported.
+- *Companion and diagnostics:* the companion snapshot carries no meeting title
+  (existing test in `live_control`). Established by test (`tests/diagnostics.spec.ts`):
+  a calendar meeting title in the session snapshot does not appear in the
+  diagnostics report.
+
+**Still open.** A real Google account: which hosts a session contacts, what
+Google returns and retains, whether revocation removes the grant at Google, and
+the Testing-mode seven-day expiry in the app. A built app after a real sync and
+after quit: its data folder, Keychain item, webview storage and operating-system
+logs. Microsoft Outlook (hidden) was not part of this check.
