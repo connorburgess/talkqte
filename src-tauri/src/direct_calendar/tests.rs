@@ -16,6 +16,7 @@ struct Script {
     responses: Mutex<VecDeque<(u16, Value)>>,
     urls: Mutex<Vec<String>>,
     forms: Mutex<Vec<Vec<(String, String)>>>,
+    posts: Mutex<Vec<String>>,
 }
 impl Script {
     fn with(values: Vec<Value>) -> Arc<Self> {
@@ -53,6 +54,7 @@ impl Transport for Arc<Script> {
         self.get(p, url, key)
     }
     fn post(&self, _p: Provider, url: &str, pairs: &[(&str, &str)]) -> Result<Response, Error> {
+        self.posts.lock().unwrap().push(url.into());
         self.forms.lock().unwrap().push(
             pairs
                 .iter()
@@ -1653,4 +1655,162 @@ fn accounts_saved_before_rate_limits_were_kept_still_load() {
         vec![("Orchard", true), ("Holidays", false)]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Google Calendar privacy boundary checks (docs/direct-calendars.md#google-calendar-privacy-boundary-checks).
+// Fictional accounts, calendars, events and tokens only.
+
+#[test]
+fn google_sign_in_asks_for_exactly_identity_and_two_read_only_calendar_scopes() {
+    let flow = BrowserFlow::bind(registration(Provider::Google)).unwrap();
+    let url = tauri::Url::parse(&flow.authorize_url()).unwrap();
+    let scope = url
+        .query_pairs()
+        .find(|(k, _)| k == "scope")
+        .unwrap()
+        .1
+        .into_owned();
+    let mut scopes: Vec<&str> = scope.split(' ').collect();
+    scopes.sort_unstable();
+    assert_eq!(
+        scopes,
+        [
+            "email",
+            "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+            "https://www.googleapis.com/auth/calendar.events.readonly",
+            "openid",
+        ]
+    );
+}
+
+fn private_dir(tag: &str) -> std::path::PathBuf {
+    use std::sync::atomic::AtomicU64;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "talkqte-google-cal-{tag}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn google_disconnect_revokes_with_the_refresh_token_only_and_leaves_no_account_on_disk() {
+    use super::host::Files;
+    let dir = private_dir("disconnect");
+    let s = Script::with(vec![
+        google_calendars(),
+        json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"t"}),
+    ]);
+    let store = Arc::new(Memory::default());
+    let h = Host::new(
+        Box::new(store.clone()),
+        Box::new(Files(dir.clone())),
+        Box::new(s.clone()),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    h.sync(&id, PREPARE_AT).unwrap();
+    assert_eq!(h.status().unwrap().events.len(), 1);
+    assert!(store.values.lock().unwrap().contains_key(&id));
+
+    // While connected, the account file holds the account label and calendar
+    // choices, never an event, a description, an attendee or a token.
+    let saved = std::fs::read_to_string(dir.join("accounts.json")).unwrap();
+    assert!(saved.contains("fictional.person@northwind.example"));
+    assert!(saved.contains("Fictional planning"));
+    for absent in [
+        "Fictional orchard review",
+        "evt-1",
+        "never projected",
+        "fictional@example.invalid",
+        "fictional-refresh",
+        "fictional-access",
+    ] {
+        assert!(!saved.contains(absent), "accounts.json holds `{absent}`");
+    }
+
+    h.disconnect(&id).unwrap();
+    // The one request Disconnect sends is the revocation, carrying only the
+    // refresh token, in the form body.
+    assert_eq!(
+        s.posts.lock().unwrap().last().map(String::as_str),
+        Some("https://oauth2.googleapis.com/revoke")
+    );
+    assert_eq!(
+        s.forms.lock().unwrap().last().unwrap(),
+        &vec![("token".to_string(), "fictional-refresh".to_string())]
+    );
+    // Keychain item, events, account and its saved label and calendars are gone.
+    assert!(store.values.lock().unwrap().is_empty());
+    let st = h.status().unwrap();
+    assert!(st.accounts.is_empty() && st.events.is_empty());
+    let saved = std::fs::read_to_string(dir.join("accounts.json")).unwrap();
+    for absent in [
+        "fictional.person@northwind.example",
+        "northwind",
+        "Fictional planning",
+        "fictional-calendar",
+        &id,
+    ] {
+        assert!(
+            !saved.contains(absent),
+            "accounts.json still holds `{absent}`"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more() {
+    let s = scripted(vec![
+        (200, google_calendars()),
+        (
+            200,
+            json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"t"}),
+        ),
+        // The refresh after access expires: the person removed TalkQTE's
+        // access in their Google account.
+        (400, oauth::error_fields(r#"{"error":"invalid_grant"}"#)),
+    ]);
+    let (h, store, _) = fixture(s.clone());
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    h.sync(&id, PREPARE_AT).unwrap();
+    let reads = s.urls.lock().unwrap().len();
+
+    let later = PREPARE_AT + 2 * 3_600_000;
+    assert_eq!(h.sync(&id, later), Err(Error::Authentication));
+    // No calendar or event read follows the refused refresh.
+    assert_eq!(s.urls.lock().unwrap().len(), reads);
+    let st = h.status().unwrap();
+    let account = &st.accounts[0];
+    assert_eq!(
+        serde_json::to_value(account.state).unwrap(),
+        "reconnectRequired"
+    );
+    assert!(!account.auto_sync_enabled);
+    assert_eq!(
+        account.last_issue.as_deref(),
+        Some(Error::Authentication.message())
+    );
+    // Automatic sync no longer picks it up, and attendee reads are refused.
+    assert!(h.due(later + 3_600_000).unwrap().is_empty());
+    assert_eq!(
+        h.attendees(&id, "fictional-calendar", "evt-1", later).err(),
+        Some(Error::Authentication)
+    );
+    assert_eq!(s.urls.lock().unwrap().len(), reads);
+    // The copy synced before the refusal stays in memory until reconnect,
+    // disconnect or quit; no token reaches the status.
+    assert_eq!(st.events.len(), 1);
+    let json = serde_json::to_string(&st).unwrap();
+    assert!(!json.contains("fictional-refresh") && !json.contains("fictional-access"));
+
+    // Disconnect then removes the Keychain item and the remaining copy.
+    assert!(store.values.lock().unwrap().contains_key(&id));
+    h.disconnect(&id).unwrap();
+    assert!(store.values.lock().unwrap().is_empty());
+    assert!(h.status().unwrap().events.is_empty());
 }

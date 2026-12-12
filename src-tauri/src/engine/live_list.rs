@@ -1702,4 +1702,82 @@ mod tests {
             "Who owns the fictional checklist?"
         );
     }
+
+    /// A quiet cue model that hands the test each request's prompt input.
+    struct Recording(mpsc::Sender<String>);
+    impl Evaluator for Recording {
+        fn evaluate(&mut self, request: &Request, c: &Cancellation) -> Result<String, Failure> {
+            let _ = self.0.send(request.prompt_input()?);
+            Quiet.evaluate(request, c)
+        }
+    }
+
+    #[test]
+    fn a_google_calendar_title_and_its_attendees_reach_neither_the_cue_nor_the_list_request() {
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        let (cue_tx, cue_inputs) = mpsc::channel();
+        let (inputs_tx, inputs) = mpsc::channel();
+        let (replies, replies_rx) = mpsc::channel();
+        let worker = Worker::start(Recording(cue_tx), Duration::from_secs(5)).unwrap();
+        let list = ListWorker::start(
+            Scripted {
+                inputs: inputs_tx,
+                replies: replies_rx,
+            },
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let mut engine = Engine::live_with_evaluator(worker, processor()).with_live_list(list);
+        engine.set_user_name(Some("Mara".into())).unwrap();
+        // A session prepared from a fictional Google Calendar event.
+        engine.set_meeting_title(Some("Fictional Quarterly Orchard Review".into()));
+        engine.start().unwrap();
+        engine.set_speaker_attendees(Some(Roster::classify(
+            Some("northwind.example"),
+            vec![Attendee {
+                name: clean_name("Cleo Ruiz"),
+                domain: email_domain("cleo.ruiz@contoso.example"),
+                is_self: false,
+            }],
+        )));
+        engine.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        let review = engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        engine.approve_processing(review).unwrap();
+        let mut h = Harness {
+            engine,
+            inputs,
+            replies,
+            next: 0,
+        };
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Could we move the cider tasting to the second week?",
+        );
+        h.until(60_000);
+
+        let cue = cue_inputs
+            .recv_timeout(Duration::from_secs(2))
+            .expect("a cue request");
+        assert!(
+            cue.contains("cider tasting"),
+            "the cue request carries the line"
+        );
+        let list = h.sent().to_string();
+        for sent in [&cue, &list] {
+            for absent in [
+                "Quarterly Orchard Review",
+                "Cleo Ruiz",
+                "Cleo",
+                "contoso.example",
+                "northwind.example",
+            ] {
+                assert!(!sent.contains(absent), "`{absent}` left the Mac");
+            }
+        }
+    }
 }
