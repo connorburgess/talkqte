@@ -1,6 +1,8 @@
 # Agenda time check
 
-Status: design, 11 December 2026, roadmap item **U12**. On 12 December 2026, asked whether to build it, the owner said "you choose"; it is built as designed and on by default. The blind replay check on 12 December 2026 did not pass (0 of 17 cards rated helped; see [the result](#blind-replay-result-12-december-2026-does-not-pass)). The implementation is `src-tauri/src/engine/time_check.rs`; the sections below are the design it follows.
+Status: design, 11 December 2026, roadmap item **U12**. On 12 December 2026, asked whether to build it, the owner said "you choose"; it is built as designed and not yet validated in meetings. The implementation is `src-tauri/src/engine/time_check.rs`; the sections below are the design it follows.
+
+**Built, off (12 December 2026), pending a better coverage signal.** The blind replay check did not pass: 0 of 17 cards were rated helped and 17 of 17 distracting, because every card said Focus lines were "not raised" when the meeting had covered them in other words ([result](#blind-replay-result-12-december-2026-does-not-pass)). The word match is not a usable signal for this card. `TIME_CHECK_ENABLED` (false) in `time_check.rs` stops the card from firing and hides its Settings switch. The person's stored `timeCheckOn` choice is left as it is, on by default, so the card comes back on for them once the gate opens. The code and its tests stay; the tests run the logic with the gate overridden, and one checks that the gate blocks the card. Which signal replaces the word match is open.
 
 One new deterministic cue for keeping a meeting on target. Near the end of a calendar meeting, if some of the person's Focus lines have not come up, one card says how much time is left and how many lines are still open:
 
@@ -54,7 +56,7 @@ Alternatives considered: naming the lines in the statement (`10 min left · Not 
 
 **Where it shows.** It uses the single existing cue slot and the existing card component, in the call dock and the notebook's cue area. It adds no new surface, no sound and no change of focus, and the arrival animation is the standard one. The height stays stable because it is the same card. It lasts the standard 18 s and can be held or dismissed. Like Said and Mentioned you, which ask for nothing, it leaves no pause behind it.
 
-**How it relates to Still open.** It comes first, and a meeting gets at most one focus-coverage card. If a time check has shown, Still open does not fire at wrap-up. If no time check showed (no end time, a short meeting, or an early wrap-up), Still open works as today.
+**How it relates to Still open.** It comes first, and a meeting gets at most one focus-coverage card. If a time check has shown, Still open does not fire at wrap-up. If no time check showed (no end time, a short meeting, or an early wrap-up), Still open works as today. If Still open has already shown, at an early wrap-up phrase, the time check does not follow it; the blind replay found the build missing this order, and it is now tested.
 
 Alternatives considered: replacing Still open entirely (this loses ad-hoc and early-ending meetings), or showing both (two cards about the same list).
 
@@ -77,7 +79,7 @@ Alternative considered: off by default. Few people would find it, and it would n
 | Calendar event edited during the meeting                                     | The end captured at Start is used. Re-reading the calendar mid-meeting is out of scope.                                                                                  |
 | Clock change (time zone, NTP, wake from sleep)                               | Calendar end and now are both epoch time, so a time zone change does nothing. A jump that lands inside the window can still fire; a jump past the window skips the card. |
 | Focus lines edited mid-meeting                                               | Kept lines keep their touched flag (`set_focus` already does this). The count uses the lines as they are when the card appears.                                          |
-| Session stopped and continued (resume)                                       | Uses the same end if the session was started from the same meeting. The once-per-meeting flag carries over.                                                              |
+| Session stopped and continued (resume)                                       | Uses the same end if the session was started from the same meeting. Whether the time check or Still open has shown carries over, so the meeting still gets one card.     |
 | Interview session type                                                       | Same rules. Focus lines are just as useful there.                                                                                                                        |
 
 ## How it will be tested
@@ -94,7 +96,8 @@ Alternative considered: off by default. Few people would find it, and it would n
   - The copy for one line, some lines and all lines open.
   - A clock jump into the window and a jump past it.
   - It works with a fake evaluator connected.
-  - Still open is suppressed after a time check.
+  - Still open is suppressed after a time check, and the time check after Still open, also across a resumed session.
+  - With `TIME_CHECK_ENABLED` false, the card never fires and the stored setting still reads on.
   - The card is left out of model requests and kept records.
 - **Browser test.** The card renders with the lead, statement and truncated source row at the same height as other cues, and passes axe. The specimen passes `npm run test:borders`.
 
@@ -103,7 +106,7 @@ Alternative considered: off by default. Few people would find it, and it would n
 1. **Blind replay check.** The meetings are fictional scenarios plus replayed real transcripts from the private lab folder. For each one, Focus lines are written _before_ reading the transcript, and the replay marks where the card would fire. A judge who did not write the feature rates each firing as helped, neutral or distracting, against a no-card control. The proposed bar is at least 10 meetings, 60% helped and at most 10% distracting, reported as blind figures only. No paid model call is needed to fire the card. Judging cost stays within the cue lab budget.
 2. **Real-meeting trial.** The owner uses it in at least 3 real calendar meetings with Focus lines and notes whether it appeared, whether it was in time, and whether anything changed because of it.
 
-**Readiness.** The blind check (step 1) ran on 12 December 2026 and **did not pass** (see the result below). The next blocker is a change to what the card claims, followed by a new blind check. A real-meeting trial of the current card is not a useful next step. Acceptance check after that change: a new pre-registered blind replay meets the bar above. Then, in a real calendar meeting with an untouched Focus line, the card appears once between the trigger point and 3 minutes after it, causes no layout jump and sends nothing off the device.
+**Readiness.** The blind check above ran and did not pass, so the card is off (see the status at the top). The next blocker is a coverage signal that holds up under a new blind check; until then the gate stays closed. Acceptance check: in a real calendar meeting with an untouched Focus line, the card appears once between the trigger point and 3 minutes after it, causes no layout jump and sends nothing off the device.
 
 ## Blind replay result (12 December 2026): does not pass
 
@@ -112,7 +115,7 @@ Alternative considered: off by default. Few people would find it, and it would n
 - **Meetings.** There were 19: 12 real meetings replayed from the private lab folder and 7 fictional role-play design meetings from a public corpus.
 - **Focus lines.** These were written from each meeting's title or kind only, before any transcript was opened, and then hashed. Two lines that the app's Focus validator refused were reworded from the title, also before any transcript was opened.
 - **Calendar length.** A length named in the title was used. Otherwise it was the standard slot nearest the transcript's length (30, 45, 60 or 90 minutes).
-- **Replay.** Every transcript line was fed through the merged engine on a fake clock that ticked once a second, with default settings, by a private test harness that was not committed. No reimplementation was used.
+- **Replay.** Every transcript line was fed through the merged engine at `bc386412` (card on, before PR #816) on a fake clock that ticked once a second, with default settings, by a private test harness that was not committed. No reimplementation was used.
 - **Pre-registration.** The bar (at least 10 meetings, at least 60% helped, at most 10% distracting), the judge instructions and the item format were written and hashed before any item was built.
 - **Judge.** One blind judge rated each card, Codex `gpt-6-astra` on the subscription runner at $0. For each card it saw the transcript up to the card, the next 5 minutes, and the card against a no-card control in random order. Its labels were hashed before the key was joined. There were two recorded deviations, both written before any label existed: the runner allows at most a 60 s deadline per item, and the dispatch cap went up by the 3 refused dispatches. Real meeting text, titles and names stay in private storage.
 
@@ -129,13 +132,13 @@ In the two meetings where the card did not fire, the transcript ended before the
 
 **Which part fell short.** Both rating bars failed: helped (0%, bar 60%) and distracting (100%, bar 10%). Only the meeting-count bar was met. The judge gave the same reason for every card: the card said Focus lines were "not raised" when the conversation had already dealt with them in other words. The word match recorded few lines as touched, so 11 of the 17 cards said none of the lines had been raised. This is the "False not raised" risk below, and it happened on every card. In several meetings, the judge noted that at least one line really was still open. The firing time was not the problem. The claim about which lines are open was.
 
-**Also found.** In one meeting, Still open fired at an early wrap-up phrase 45 minutes in, and the time check then fired at 50 minutes. The design calls for at most one focus-coverage card per meeting, but the build only suppresses Still open after a time check, not the reverse. The fictional engine tests do not cover this order.
+**Also found.** In one meeting, Still open fired at an early wrap-up phrase 45 minutes in, and the time check then fired at 50 minutes. The design calls for at most one focus-coverage card per meeting, but the build tested here only suppressed Still open after a time check, not the reverse. PR #816 fixed this: a meeting now gets one focus card.
 
-**Proposed, not applied.** These are proposals for a separate decision and change. None of them is made here.
+**Proposals and what has happened to them.**
 
-1. Stop claiming coverage from the word match. Keep the time and list the Focus lines as a reminder, for example `10 min left · your focus` over `<line> · <line>`, with no "not raised" count. Alternatively, find a coverage check that holds up under a blind judge before any count is shown.
-2. Skip the time check when Still open has already shown, and add a fictional engine test for that order.
-3. Decide whether the card should stay on by default until (1) passes a new blind check. The current card failed every judged case. This decision belongs to the owner or coordinator.
+1. Stop claiming coverage from the word match. One option keeps the time and lists the Focus lines as a reminder, for example `10 min left · your focus` over `<line> · <line>`, with no "not raised" count. The other finds a coverage check that holds up under a blind judge before any count is shown. This is still open; it is the next blocker above.
+2. Skip the time check when Still open has already shown. Done in PR #816.
+3. Decide whether the card stays on. PR #816 turned it off behind `TIME_CHECK_ENABLED` until a better signal passes a new blind check.
 
 The bar itself is unchanged. With 0 of 17 rated helped, no reasonable threshold would pass the current wording.
 
