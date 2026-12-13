@@ -307,6 +307,105 @@ test('the diagnostics preview samples only a listening microphone with recognize
   await expect(report).toContainText(stage + '-');
 });
 
+test('the diagnostics preview names the default devices a listening microphone opened beside, without names', async ({
+  page,
+}) => {
+  await standIn(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Privacy & setup', exact: true })
+    .click();
+  const section = page.getByRole('region', { name: 'Diagnostics' });
+  const report = section.getByLabel('Diagnostics report');
+  await section.getByRole('button', { name: 'Show diagnostics' }).click();
+  const refresh = section.getByRole('button', { name: 'Refresh' });
+  const input = 'Default input device type: ';
+  const output = 'Default output device type: ';
+  const shared = 'Input and output on one device: ';
+  await expect(report).toContainText(input + '-');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'listening',
+      currentBackend: {
+        backend: 'cpal',
+        fallbackStage: 'initialize',
+        fallbackOsStatus: -10875,
+      },
+      currentRoute: {
+        input: { transport: 'builtIn', sampleRate: 48000 },
+        output: { transport: 'virtual', sampleRate: null },
+        sharedDevice: false,
+      },
+    }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(input + 'builtIn, 48000 Hz');
+  await expect(report).toContainText(output + 'virtual, rate unknown');
+  await expect(report).toContainText(shared + 'no');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      currentRoute: {
+        input: { transport: 'bluetooth', sampleRate: 16000 },
+        output: null,
+        sharedDevice: null,
+      },
+    }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(input + 'bluetooth, 16000 Hz');
+  await expect(report).toContainText(output + '-');
+  await expect(report).toContainText(shared + '-');
+  for (const invalid of [
+    {
+      input: { transport: 'FictionalMicrophone', sampleRate: 48000 },
+      output: null,
+      sharedDevice: true,
+    },
+    {
+      input: {
+        transport: 'usb',
+        sampleRate: 48000,
+        name: 'FictionalMicrophone',
+      },
+      output: null,
+      sharedDevice: true,
+    },
+    {
+      input: { transport: 'usb', sampleRate: 1.5 },
+      output: null,
+      sharedDevice: true,
+    },
+    {
+      input: null,
+      output: null,
+      sharedDevice: true,
+      deviceName: 'FictionalMicrophone',
+    },
+  ]) {
+    await page.evaluate(
+      (value) => window.microphoneTest.send({ currentRoute: value as never }),
+      invalid,
+    );
+    await refresh.click();
+    await expect(report).toContainText(input + '-');
+    await expect(report).not.toContainText('FictionalMicrophone');
+  }
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'stopping',
+      currentRoute: {
+        input: { transport: 'usb', sampleRate: 48000 },
+        output: { transport: 'usb', sampleRate: 48000 },
+        sharedDevice: true,
+      },
+    }),
+  );
+  await refresh.click();
+  await expect(report).toContainText(input + '-');
+  await expect(report).toContainText(shared + '-');
+});
+
 test('diagnostics format fixed-category quiet reasons when non-zero and reject unsafe keys', async ({
   page,
 }) => {
