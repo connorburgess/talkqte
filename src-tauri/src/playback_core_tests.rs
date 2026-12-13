@@ -548,3 +548,10 @@ fn last_representable_frame_can_be_consumed_without_wrapping() {
     );
     assert_eq!(out[0], [0.25, 0.25]);
 }
+
+#[test]
+fn new_transport_starts_with_both_tracks_empty() {
+    let transport = Transport::new().unwrap();
+    assert_eq!(transport.buffered_frames(Track::Microphone), 0);
+    assert_eq!(transport.buffered_frames(Track::Call), 0);
+}
