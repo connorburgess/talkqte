@@ -136,13 +136,13 @@ On macOS the same preview also shows **Default input device type**, **Default ou
 
 VoiceProcessingIO cancels echo in macOS itself, but it uses the system's default input and output devices as a pair, so whether it opens can depend on both. When it does not open, the microphone falls back to plain capture (CPAL) and the session carries on. Two real calls on 10 December 2026 fell back at `inputIo` on a build before PR #751, which changed how input is enabled; no later fallback has been recorded with its OSStatus or devices.
 
-This five-minute check finds which stage and devices cause it. It sends nothing and keeps nothing.
+Use this five-minute microphone check to compare the fallback stage and device types across two setups. Use the microphone check alone and leave live transcription off.
 
 1. Set up as in a real call: laptop speakers, the usual microphone, and the meeting app open (a fictional test call or none at all is fine).
 2. In TalkQTE, choose **Start microphone** and say a few words, so the status reads **On**.
 3. Open **Settings → Diagnostics**, choose **Show diagnostics**, and note these six lines: **Current microphone backend**, **VoiceProcessingIO fallback stage**, **VoiceProcessingIO fallback OSStatus**, **Default input device type**, **Default output device type** and **Input and output on one device**.
 4. Choose **Stop microphone**. Change one thing, such as the output to headphones, or the meeting app's speaker or microphone setting from its own virtual device to the Mac's, then repeat steps 2 and 3.
-5. If the backend reads VoiceProcessingIO in one setup and CPAL in another, the change between them is the condition. Paste only those lines into the issue or report.
+5. If one setup shows VoiceProcessingIO and the other shows CPAL, switch back and repeat to see whether the result follows the change. If you report the comparison, include only the six lines from each setup.
 
 What the stage means:
 
