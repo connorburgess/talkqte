@@ -200,8 +200,7 @@ pub async fn ask_question(
             .lock()
             .map_err(|_| "Notebook unavailable.")?
             .engine
-            .meeting_qa
-            .begin(&ticket, &question, &target)?
+            .begin_question(&ticket, &question, &target)?
     };
     let request = p.clone();
     let (outcome, credential_revision) =
