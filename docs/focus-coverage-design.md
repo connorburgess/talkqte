@@ -1,0 +1,263 @@
+# Focus coverage: closest thing said so far
+
+Status: design, 13 December 2026. Nothing here is built. Its blind replay ran on 13 December 2026, and neither arm passed ([result](#blind-replay-result-13-december-2026-neither-arm-passes)). It answers the open question in the [agenda time check](agenda-time-check.md) design: which signal replaces the word match that said Focus lines were "not raised". The owner approved this design lane on 13 December 2026 and set its direction: no new cue types, and quiet views rather than interruptions.
+
+## Why the old claim is withdrawn
+
+Two cards claim that a Focus line has not come up. Both are off on `main`:
+
+- The **time check** (**U12**, `TIME_CHECK_ENABLED`) failed its blind replay. Of 17 cards, 0 were rated helped and 17 were rated distracting ([result](agenda-time-check.md#blind-replay-result-12-december-2026-does-not-pass)).
+- **Still open** (`STILL_OPEN_ENABLED`) was inconclusive. It fired once, and that one card was rated distracting ([result](agenda-time-check.md#still-open-blind-replay-12-december-2026-inconclusive-too-few-cards)).
+
+The judge gave one reason every time: the meeting had covered the line in other words. `focus_match` in `src-tauri/src/engine.rs` counts a line as touched only when a transcript line repeats two or three of its identifying words. It cannot see paraphrase. A missing match is therefore weak evidence that a topic was missing. The cards still stated it as a fact.
+
+This design changes the claim, not only the matcher. A similarity method can rank what was said by how close it is to a Focus line. Sentence-embedding work such as Reimers and Gurevych, [Sentence-BERT](https://arxiv.org/abs/1908.10084) (EMNLP 2019), compares sentence embeddings by cosine similarity, which gives a ranking and no verdict. A model citing transcript lines gives the same kind of output. So the view shows the closest line said so far and lets the person decide whether it covers their point. It never says that something was not covered.
+
+## What the person sees
+
+The view is quiet. It adds no card, no sound, no cue-slot use, no change of focus and no spoken update. The live list follows the same rules ([live list](own-key-cues.md#live-list)).
+
+**Where.** It appears in two places:
+
+- **Notebook.** Under each Focus line in the **This meeting** section.
+- **Call dock's live list peek.** A **Your focus** group under the topics, one row per line.
+
+**Per Focus line, during a session.** Each line shows one of two entries:
+
+- **Closest so far.** The label is **Closest so far · 12:04**, followed by one transcript line quoted verbatim with its speaker label and cut to one line with an ellipsis. The time is when that line was said. Selecting it opens the transcript at that line, as live list citations do. The quoted text is always the person's own transcript, never text written by a model.
+- **Nothing found yet.** Muted text. It means nothing close enough has been found. It does not mean the topic was missed, and the wording says "found" for that reason.
+
+**Things it never shows.** Any of these would bring back the claim this design removes:
+
+- "covered", "not covered", "raised" or "not raised"
+- a count such as "2 of 4"
+- a percentage, score, strength bar, colour grade or checkmark
+- a progress bar
+
+**Updates.** The entry for a line changes only when a closer line is found. The change is silent: no motion and no live-region announcement. The view shows a single entry per line, the best found so far.
+
+**States, sketched in words.** Each state uses fictional Focus lines:
+
+| State                                      | What the view shows                                                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| No Focus lines                             | Nothing. The view is absent.                                                                                                                |
+| Before Start                               | The Focus lines as today, with no entries.                                                                                                  |
+| Session running, nothing close yet         | `Confirm the pilot owner` over muted `Nothing found yet`.                                                                                   |
+| Session running, a close line found        | `Agree the launch window` over `Closest so far · 12:04` and `Them: "we could ship the week after the trade fair, if legal is happy"`.       |
+| Focus line edited mid-meeting              | An unchanged line keeps its entry. A new or edited line starts again at `Nothing found yet`.                                                |
+| Cues paused, live list off, or cues off    | The entries stay as they were, unchanged. The existing status line says the list is paused or off. No separate message.                     |
+| Provider failure (option A only)           | The entries stay as they were. The existing live list status line carries the failure. Transcription and cues continue.                     |
+| Session without a cue provider (rule-only) | Entries only if option C below passes its own check. Otherwise the Focus lines appear as today, without entries.                            |
+| After Stop                                 | The entries stay in the notebook as they ended. They are not saved in a kept meeting, its recovery file, an export, Ask or a notes request. |
+
+A brand specimen marked **Designed, not built** is in [docs/brand/index.html](brand/index.html#focus-closest-said). It shows the line states above in fictional text using the shared tokens.
+
+## How closeness is computed
+
+The options below are compared on four points: what each sends and to whom, latency, cost per meeting hour and how much it changes. The figures are labelled as estimates where they are not measured. Rates come from [operating estimates](operating-estimates.md), rechecked there on 11 December 2026, and from provider pricing pages read on 13 December 2026.
+
+### A. A separate focus request beside the live list (recommended candidate)
+
+Once the live list's minute cadence comes due, a second small request goes to the **same provider, model and key** as cues and the list. It has its own system prompt. The request holds three things:
+
+- the same transcript window the list request uses (the lines since the last request plus up to 8 earlier ones, at most 48 lines and 16 KiB)
+- the Focus lines
+- the current closest line for each Focus line
+
+The reply says, for each Focus line, either one cited line id from this request that is closer than the current one, or nothing. Local checks match the list's own rules:
+
+- an id that is not in the request is dropped
+- an operation for a Focus line that does not exist is dropped
+- an extra field is dropped
+- nothing is repaired
+
+The app shows the cited line's own text, so the model never writes words the person sees.
+
+Why it is a separate request and not part of the topics request: the topics prompt is the one that passed its blind rounds ([live list evidence](own-key-cues.md#live-list)). Changing it would invalidate that evidence.
+
+- **What it sends, and to whom.** The cue provider already receives transcript lines. The new data is the **Focus lines**. Today the cue, list and notes requests promise never to carry them (`own-key-cues.md`, `agenda-time-check.md`). Building option A therefore needs an explicit owner decision on that boundary. The same change must update [own-key cues](own-key-cues.md) and [PRIVACY.md](../PRIVACY.md), and the session-start details must name the new request. It would run only in own-key sessions with the live list on, and it would stop with **Turn off live list**, **Pause cues** and **Turn off cues**.
+- **Latency.** An entry can appear from 0 to about 80 s after the line is spoken: the 60 s cadence plus the list's 20 s deadline. This is an estimate from the source constants and has not been measured. That is acceptable for a view the person glances at, and it is not acceptable for a card.
+- **Cost per meeting hour on Claude Haiku 5.5** ($0.10 per million input tokens and $0.50 per million output tokens). Both figures are estimates:
+  - **Typical case.** It sends about 61 requests an hour, the same as the list. If one costs about what a list request costs, the measured lab cost of the list ($0.03 per meeting hour) suggests about **$0.02–0.04**.
+  - **Bound from the source limits.** Each request carries about 8,000 input tokens. If replies are capped at 256 output tokens, a request costs at most about $0.0009, and an hour at most about **$0.06**.
+
+  Other models scale by their rates.
+
+- **Weakness.** It needs a cue provider. A model can also cite a line that only looks related. The blind check below measures that.
+
+### B. An embedding call
+
+Each transcript line and each Focus line is turned into a vector, and the closest line is picked by cosine similarity on this Mac. A floor, tuned on a development set, decides when the result is `Nothing found yet`.
+
+- **What it sends, and to whom.** It sends **every transcript line and the Focus lines** to an embedding endpoint. Anthropic, the default cue provider, does not offer an embedding model; [its documentation](https://platform.claude.com/docs/en/build-with-claude/embeddings) points to Voyage AI. An Anthropic-key user would therefore need a second provider and a second key. That adds a new destination, and it goes against the owner's rule that defaults should just work. An OpenAI-key user could use the same key.
+- **Latency.** Lines can be embedded in batches every few seconds. The network round trip has not been measured, so the latency is unknown.
+- **Cost per meeting hour.** An hour of conversation is about 9,000 words, roughly 12,000 tokens; this is an estimate. Two prices were read on 13 December 2026:
+  - **OpenAI `text-embedding-3-small`:** $0.02 per million tokens ([pricing](https://developers.openai.com/api/docs/pricing)).
+  - **Voyage `voyage-4-lite`:** $0.02 per million tokens, with the first 200 million tokens free per account ([pricing](https://docs.voyageai.com/docs/pricing)).
+
+  At those prices an hour costs about **$0.0003**. Gemini embedding prices were not checked.
+
+- **Weakness.** It adds a new provider path, a new key and a calibration floor. Cosine scores are not comparable across models, so the floor has to be retuned whenever the model changes.
+
+### C. Local lexical expansion (baseline)
+
+The score is computed on this Mac with no provider. It widens the word match in four ways:
+
+- word stems
+- a short table of common meeting synonyms and word forms
+- partial overlap scored per 30-second window, not per line
+- a ranking instead of a two- or three-word threshold
+
+**Sends** nothing. **Latency:** immediate. **Cost:** none. It works in rule-only sessions and in lab runs without keys.
+
+- **Weakness.** Paraphrase is the U12 failure mode, and a synonym table cannot bridge, for example, "sign-off window" and "when legal can approve it". Ranking does help, because the view never claims that something is absent. Even so, the closest line by words can be the wrong line.
+
+### Considered and left out
+
+- **An on-device embedding model.** It would send nothing, but it brings model delivery, size and per-platform work ([model delivery](model-delivery.md)). Revisit only if A and C both fail and the owner wants a local path.
+- **Reusing `focus_match`.** This is the signal the U12 replay found wrong.
+
+### Recommendation
+
+Build **A** as the candidate and **C** as the baseline. Judge both blind in the same replay. Ship whichever passes, and if both pass, ship A in own-key sessions and C where there is no provider. Hold **B** unless A fails on cost or latency, because B adds a provider and a key for most people. The first blocker is the owner's decision on sending Focus lines to the cue provider for option A. Option C has no such blocker.
+
+## How it will be judged before it is switched on
+
+This follows the protocol of the [U12 replay](agenda-time-check.md#blind-replay-result-12-december-2026-does-not-pass) and the repo's blind-judging rules. Only blind figures are reported, the bars are hashed before any item is built, and the key is kept apart until the labels are hashed. The run is reported in the next section.
+
+1. **Tuning and evaluation are kept apart.**
+   - **Tuning.** Prompts, synonym tables and any floor are tuned only on a development set: fictional scenarios, plus public-corpus meetings that are not among the 7 in the sealed corpus.
+   - **Primary evaluation.** The **19 sealed meetings** (12 real, 7 fictional) with their sealed, hashed Focus lines, unedited. No coverage signal was tuned on them. The lanes that ran U12 have seen why they failed, so the report must name this.
+   - **Fresh held-out set.** If the private lab folder has at least 10 meetings not used before, they are a second evaluation set. Their Focus lines are written from titles and sealed before any transcript is opened. Results for this set are reported separately.
+2. **Replay.** Every transcript line goes through the engine with the view on, on a fake clock, using default settings. The private harness pattern from U12 is used, and nothing is committed. Each Focus line's entry is snapshotted at three checkpoints:
+   - halfway through the transcript
+   - the U12 trigger point (10 min left, or 25% left in a short meeting)
+   - the end of the transcript
+
+   Option A makes real provider calls at the shipped cadence. Option C makes none.
+
+3. **Items.** An item is one Focus line at one checkpoint. The judge sees three things:
+   - the transcript up to the checkpoint
+   - the Focus line
+   - the view's entry (`Closest so far` with its line and time, or `Nothing found yet`), against a control that shows the Focus line with no entry, in random order
+
+   The arm (A or C) is hidden, and the ids are shuffled.
+
+4. **Questions to the judge.**
+   1. Helped, neutral or distracting, compared with the control.
+   2. For a `Closest so far` entry: is the quoted line about this Focus line? Yes, partly or no.
+   3. For a `Nothing found yet` entry: was this Focus line discussed before the checkpoint? Yes or no.
+5. **Judges.**
+   - **Judge 1.** A non-Claude judge, Codex `gpt-6-astra` on the subscription runner, as in U12. The owner chose it on 11 December 2026.
+   - **Judge 2.** A different judge that is not the model under test in option A.
+
+   A pass needs both judges. The report gives their agreement as Cohen's kappa.
+
+6. **Proposed bars.** They are final when hashed. Each applies per arm, on the primary set, to both judges:
+
+   | Measure                                                 | Bar          |
+   | ------------------------------------------------------- | ------------ |
+   | Meetings with at least one `Closest so far` entry       | at least 10  |
+   | `Closest so far` entries rated helped                   | at least 60% |
+   | Entries of either kind rated distracting                | at most 10%  |
+   | `Closest so far` lines judged on topic (yes)            | at least 80% |
+   | `Nothing found yet` shown for a line that was discussed | at most 25%  |
+
+   The helped and distracting bars are the U12 bars, unchanged. If fewer than 10 meetings get an entry, the result is "inconclusive: too few entries", whatever the ratings.
+
+7. **Cost of the run.** Option A on about 20 replayed hours at about $0.02–0.06 an hour comes to under $2 in provider calls, plus the judges, within the cue lab budget. This is an estimate. The run needs its own authorization under the cue iteration approval.
+8. **After a pass.** Next comes a real-meeting trial on an installed build, separately authorized. The owner uses it in at least 3 real meetings with Focus lines and notes whether the entries were right and whether they were looked at.
+
+## Blind replay result (13 December 2026): neither arm passes
+
+The check followed the section above. Nothing was built in the app and nothing was switched on.
+
+**Method.**
+
+- **Pre-registration.** The bars below (the design's bars, unchanged), the judge instructions, the item format and the analysis were written in the private run folder and hashed before any development run, item or label existed. The pre-registration's SHA-256 is `62959c37807adb12631c97fdb7d399c4950bd766dd29554f5451b8b53e4179a5`. Four deviations were recorded before any item was built: arm A's reply cap went from 256 to 2,048 tokens to match the app's own request, because Haiku 5.5 thinks by default and 80 of 147 development replies hit the lower cap with no answer; Judge 1's deadline went to the runner's maximum of 60 s; the item puts the transcript before the Focus line, so Judge 2 could cache it; and only the four public development meetings were used, because the fictional ones are under a minute long.
+- **Development set (tuning only).** Four public meetings outside the sealed set. The arm A prompt and the arm C synonym table, weights and floor were tuned only there, then frozen and hashed before any evaluation call.
+- **Primary set.** The 19 sealed meetings of the U12 check (12 real, 7 fictional role-play), with their sealed Focus lines and calendar slots, unedited. The lane had not opened these transcripts, but it knew why U12 and Still open failed (meetings covered Focus lines in other words). Real meeting text, titles and names stay in private storage.
+- **Fresh held-out set.** 10 fictional role-play meetings from the same public corpus, chosen by seed from meetings never converted or used in any earlier run. Their Focus lines were written from the meeting's phase only and sealed before any transcript was converted. There was no unused real meeting, so this set has no real meetings.
+- **Replay.** A private script, not committed, replayed each transcript on a fake clock. The view is not built, so it was simulated, not run through the engine. Arm A sent one request a minute at the list's cadence, with the list's window limits (lines since the last request plus 8 earlier, at most 48 lines and 16 KiB), to Claude Haiku 5.5 with the app's request shape, and applied the design's local checks. Arm C ran locally with no provider. Arm B stayed held. Entries were snapshotted at halfway, at the U12 trigger point (when it fell inside the transcript) and at the end.
+- **Items and judges.** One item per Focus line, checkpoint and arm; an item that both arms produced identically was judged once. There were 591 items with shuffled ids, and each showed the entry against a no-entry control in random order. No arm, model or design names appeared. Judge 1 was Codex `gpt-6-astra` on the subscription runner ($0). Judge 2 was Claude Sonnet 5.5, which is not the model under test. Each judge's labels were hashed before the key was joined. Both judges labelled every item.
+
+**Primary set (19 sealed meetings).** Each cell gives Judge 1 / Judge 2.
+
+| Measure                                               |       Arm A (focus request) | Arm C (lexical baseline) |          Bar |
+| ----------------------------------------------------- | --------------------------: | -----------------------: | -----------: |
+| Meetings with at least one `Closest so far` entry     |                    19 of 19 |                 15 of 19 |  at least 10 |
+| Items (`Closest so far` / `Nothing found yet`)        |                    154 / 44 |                 91 / 107 |            — |
+| `Closest so far` rated helped                         | **84.4%** / **63.6%** (met) |   57.1% / 40.7% (missed) | at least 60% |
+| Either kind rated distracting                         |      15.2% / 22.7% (missed) |   52.5% / 45.5% (missed) |  at most 10% |
+| `Closest so far` line judged on topic (yes)           |      62.3% / 53.2% (missed) |   41.8% / 35.2% (missed) | at least 80% |
+| `Nothing found yet` for a line that was discussed     |  **13.6%** / **2.3%** (met) |   61.7% / 37.4% (missed) |  at most 25% |
+| No-entry control rated neutral                        |            198 / 180 of 198 |         198 / 178 of 198 |            — |
+| Judges' agreement on the entry rating (Cohen's kappa) |                        0.36 |                     0.44 |            — |
+
+**Result.**
+
+- **Arm A: DOES NOT PASS.** It met the meeting-count, helped and nothing-found bars for both judges. It missed distracting (15.2% and 22.7%, bar 10%) and on topic (62.3% and 53.2%, bar 80%) for both judges.
+- **Arm C: DOES NOT PASS.** It missed every rating bar for both judges.
+
+The bars were not lowered. Agreement between the judges was fair for arm A (kappa 0.36) and moderate for arm C (0.44), and every miss above holds for both judges.
+
+**Held-out set (10 fresh fictional meetings), reported separately.**
+
+- **Arm A: DOES NOT PASS.** All 10 meetings got an entry. Helped was 95.5% and 76.8%. Distracting was 4.2% (met) and 15.8% (missed). On topic was 75.0% and 72.3%, both missed.
+- **Arm C: DOES NOT PASS.** It again missed every rating bar for both judges.
+
+Arm A did better here than on the primary set. That matches a split inside the primary set: arm A was weaker on the 12 real meetings than on the 7 fictional ones. For Judge 1, 24 of 114 real-meeting items were rated distracting against 6 of 84 fictional ones, and 38 of 80 real-meeting lines were judged on topic against 58 of 74 fictional ones. The fictional meetings follow a script with plainly named subjects, while the real ones drift. The fictional held-out set therefore cannot stand in for real meetings.
+
+**Failure kinds.** These were read from the judges' reasons after unblinding. The examples are rewritten as fictional.
+
+- **Arm A, a neighbouring subject.** The line shares a theme with the Focus line but is about something else. For example, under `Agree the event budget and dates` it showed `Them: "the venue finishes its refit next spring"`.
+- **Arm A, a better line that never replaced the entry.** Either the meeting dealt with the Focus line more directly later and the entry kept an earlier, weaker line, or a weaker line was picked while a stronger one had already been said. For example, under `Agree who sends the follow-up`, the entry kept `Me: "we should follow up on the survey numbers"` while the call later ended with `Them: "I'll send the summary to everyone on Friday"`.
+- **Arm A, no real match, but something shown.** Under a Focus line the meeting never took up, such as `Check the onboarding checklist is done`, it showed `Them: "let me share my screen and walk through the new dashboard"`.
+- **Arm C, word overlap.** It showed lines that share words but not the subject. When the meeting used other words, it showed `Nothing found yet`, which is the U12 failure in a quieter form.
+
+**Cost.** Lab API spend was $4.91: Claude Haiku 5.5 for arm A (450 development calls, 744 primary, 350 held-out; $0.61) and Claude Sonnet 5.5 for Judge 2 (591 calls; $4.30). Judge 1 cost $0. This is recorded in the lab ledger. Arm A cost about $0.02–0.03 per replayed meeting hour, which is inside the design's estimate. Its latency was a median 2.7 s and a 90th percentile of 3.9 s on the primary set. No calls failed, and 4 operations were dropped by the local checks.
+
+**What follows.**
+
+- Both cards stay off, and nothing is switched on. Under "If neither arm passes" above, a later cleanup PR may propose deleting U12 and Still open.
+- Arm A came closest: its entries were often rated helped, but too many showed a line on the wrong subject. A revised arm A would need a design change shown before it is built, such as letting the model replace an entry from the whole transcript so far, or showing `Nothing found yet` unless a line is clearly about the Focus line. It would then need a blind replay on meetings not used here, because the sealed set has now been used to read these failures.
+- Arm B stays held.
+- The owner's decision on sending Focus lines to the cue provider is still open. It matters only if a revised arm A is pursued.
+
+**Limitations.**
+
+- The view was simulated by a private script, not run through the engine.
+- The Focus lines were written from titles or meeting phase, not by the people in the meetings.
+- The held-out set has no real meetings.
+- Judge 2 is a Claude model judging a Claude model's output. Judge 1 is not, and on the primary set every bar missed by Judge 2 was also missed by Judge 1.
+
+## What it replaces and what stays out of scope
+
+**Until this passes.** U12 (`TIME_CHECK_ENABLED`) and Still open (`STILL_OPEN_ENABLED`) stay off. `focus_match` stays as it is for Focused timing, which lets through questions that use a Focus line's words. It does not feed this view.
+
+**If an arm passes:**
+
+- **Still open is retired** (removed, not only gated). A view that is always there covers wrap-up without a card, and a wrap-up trigger fired in only 1 of 19 meetings.
+- **The "not raised" and "Not covered" wording is retired everywhere.**
+- **U12 stays off.** It may come back only as a separate design and blind check, and only without a count: for example `10 min left · your focus` pointing at this view. This is proposal 1 in the [U12 result](agenda-time-check.md#blind-replay-result-12-december-2026-does-not-pass).
+
+**If neither arm passes.** Both cards stay off, and a later cleanup PR proposes deleting them.
+
+**Out of scope:**
+
+- **No new presentation.** No new cue type, card, sound or interruption, and no counts, scores or checkmarks.
+- **Not stored or shared.** Entries are not saved in kept meetings or recovery files, and they do not go to exports, Ask or notes requests.
+- **Live list sections.** The held decisions, actions and open questions sections stay as they are.
+- **Other paths.** No on-device embedding model, and no embedding provider unless B is revisited.
+- **Not in this design.** Suggesting Focus lines, and native or Windows checks.
+
+## Readiness
+
+Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blocker** is a revised design for arm A that addresses wrong-subject lines, shown before it is built. The owner's decision on whether option A may send Focus lines to the cue provider stays open, and it matters only if that revision is pursued.
+
+**Acceptance check.** Both judges must meet every bar above. A revised arm must meet them on meetings not used in the 13 December replay, including real meetings. After that, in a real own-key meeting on an installed build, each Focus line shows either a verbatim transcript line with its time or `Nothing found yet`, with these conditions:
+
+- no card or sound
+- no layout jump
+- no "covered" wording
+- cues and transcription unaffected

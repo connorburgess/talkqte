@@ -82,6 +82,25 @@ if (mode === 'prepare-failed') {
   });
 } else prepared();
 if (mode === 'duplicate') prepared();
+const audioCompleted = () =>
+  emit('audio_completed', {
+    framesPlayed: frames,
+    observedSampleTime: String(frames),
+    callbackType: 'dataPlayedBack',
+    engineRunning: false,
+  });
+const videoCompleted = () => {
+  emit('video_completed', {
+    videoTimeMs: durationMs,
+    assetDurationMs: durationMs,
+  });
+  emit('completed', {
+    audioCompleted: true,
+    videoCompleted: true,
+    engineRunning: false,
+  });
+};
+const completionTimers = [];
 let partial = '',
   inputBytes = 0,
   commandIndex = 0,
@@ -162,33 +181,31 @@ process.stdin.on('data', (chunk) => {
           sampleTimeValid: true,
         });
       }
-      setTimeout(
-        () =>
-          emit('audio_completed', {
-            framesPlayed: frames,
-            observedSampleTime: String(frames),
-            callbackType: 'dataPlayedBack',
-            engineRunning: false,
-          }),
-        5,
-      );
-      setTimeout(
-        () => {
-          if (mode === 'missing-video') return;
-          emit('video_completed', {
-            videoTimeMs: durationMs,
-            assetDurationMs: durationMs,
-          });
-          emit('completed', {
-            audioCompleted: true,
-            videoCompleted: true,
-            engineRunning: false,
-          });
-        },
-        mode === 'video-tail' ? 60 : 10,
-      );
+      // until-stop and complete-before-stop: the media is still playing
+      // when Stop arrives.
+      if (mode !== 'until-stop' && mode !== 'complete-before-stop') {
+        completionTimers.push(setTimeout(audioCompleted, 5));
+        completionTimers.push(
+          setTimeout(
+            () => {
+              if (mode === 'missing-video') return;
+              videoCompleted();
+            },
+            mode === 'video-tail' ? 60 : 10,
+          ),
+        );
+      }
     }
     if (f.type === 'stop') {
+      // As the real player does, Stop cancels playback; nothing that would
+      // have completed later is written after it.
+      for (const timer of completionTimers.splice(0)) clearTimeout(timer);
+      // The media ended just as Stop was sent: its completion frames were
+      // written before this Stop was read.
+      if (mode === 'complete-before-stop') {
+        audioCompleted();
+        videoCompleted();
+      }
       // A failure reported after the caller's cancellation, before Stop.
       if (mode === 'fail-after-cancel')
         emit('failed', {

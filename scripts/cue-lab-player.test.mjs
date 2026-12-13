@@ -678,6 +678,22 @@ test('a failure reported after the cancellation is retained and makes cleanup fa
     await player.close({ nativeReleased: true }).catch(() => {});
   }
 });
+test('media that ends just as it is cancelled still stops cleanly as a cancellation', async () => {
+  // The player wrote its completion frames before it read Stop, so they
+  // arrive after Stop was asked and before its acknowledgement.
+  const player = await cancelDuringPlayback('complete-before-stop');
+  try {
+    assert.deepEqual(await player.stop(), { stopped: true });
+    assert.deepEqual(await player.close({ nativeReleased: true }), {
+      closed: true,
+    });
+    assert.deepEqual(player.diagnostics.failure, { category: 'cancelled' });
+    assert.equal(player.diagnostics.laterFailure, null);
+    assert.equal(player.diagnostics.audioCompleted, false);
+  } finally {
+    await player.close({ nativeReleased: true }).catch(() => {});
+  }
+});
 test('a cancelled playback whose Stop is never acknowledged is failed cleanup', async () => {
   const player = await cancelDuringPlayback('stop-silent');
   try {

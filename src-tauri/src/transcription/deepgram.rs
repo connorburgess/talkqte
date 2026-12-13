@@ -341,10 +341,12 @@ fn run(
     let mut pending: Vec<i16> = Vec::with_capacity(FRAME * 2);
     let mut last_send = timing.now();
     // When anything was last heard from Deepgram, and whether audio has gone
-    // out since; a probe is sent once per quiet spell.
+    // out since; a probe is sent once per quiet spell, and the spell is
+    // declared a stall only once the probe has had its own time to be
+    // answered.
     let mut last_heard = timing.now();
     let mut sent_since_heard = false;
-    let mut probed = false;
+    let mut probed_at: Option<Instant> = None;
     let mut unfinalized: Option<Instant> = None;
     let mut closing: Option<Instant> = None;
     let mut cap_reached = false;
@@ -411,14 +413,25 @@ fn run(
                 sent_frames += 1;
             }
             // Audio is going out but nothing has come back: ask once, then
-            // give up, rather than let audio pile up unheard.
-            if sent_since_heard && timing.elapsed(last_heard) >= timing.stall_after {
+            // give up, rather than let audio pile up unheard. The stall is
+            // timed from the probe, not only from the last reply, so a slow
+            // turn of this loop (a busy machine, slow writes, a wake from
+            // sleep) can never skip the probe and end a live transcript
+            // without first asking Deepgram for a reply.
+            if sent_since_heard
+                && probed_at.is_some_and(|at| {
+                    timing.elapsed(at) >= timing.stall_after.saturating_sub(timing.quiet_probe)
+                })
+            {
                 let _ = events.send(SttEvent::Failed(SttFailure::Stalled));
                 socket.close();
                 return;
             }
-            if sent_since_heard && !probed && timing.elapsed(last_heard) >= timing.quiet_probe {
-                probed = true;
+            if sent_since_heard
+                && probed_at.is_none()
+                && timing.elapsed(last_heard) >= timing.quiet_probe
+            {
+                probed_at = Some(timing.now());
                 if socket.send_text(r#"{"type":"Finalize"}"#).is_err() {
                     let _ = events.send(SttEvent::Failed(SttFailure::Network));
                     return;
@@ -465,7 +478,7 @@ fn run(
         if matches!(reply, Ok(Some(_))) {
             last_heard = timing.now();
             sent_since_heard = false;
-            probed = false;
+            probed_at = None;
         }
         match reply {
             Ok(Some(text)) => match parse_message(&text) {
@@ -1934,12 +1947,22 @@ mod tests {
         answer: bool,
         initial_silence: bool,
     ) -> (Vec<SttEvent>, usize, usize, bool) {
+        scripted_reads(answer, initial_silence, Duration::from_millis(75))
+    }
+
+    // `per_read` is the logical time each pass of the socket loop takes.
+    fn scripted_reads(
+        answer: bool,
+        initial_silence: bool,
+        per_read: Duration,
+    ) -> (Vec<SttEvent>, usize, usize, bool) {
         struct Script {
             audio: SyncSender<Vec<f32>>,
             stop: Arc<AtomicBool>,
             state: Arc<Mutex<(usize, usize, bool)>>,
             answer: bool,
             initial_silence: bool,
+            per_read: Duration,
         }
         impl Connector for Script {
             fn connect(&self, _: &str, _: &str) -> Result<Box<dyn Socket>, SttFailure> {
@@ -1949,6 +1972,7 @@ mod tests {
                     state: self.state.clone(),
                     answer: self.answer,
                     initial_silence: self.initial_silence,
+                    per_read: self.per_read,
                 }))
             }
         }
@@ -1962,7 +1986,7 @@ mod tests {
                 Ok(())
             }
             fn recv(&mut self) -> Result<Option<String>, SttFailure> {
-                SCRIPT_TIME.with(|t| t.set(t.get() + Duration::from_millis(75)));
+                SCRIPT_TIME.with(|t| t.set(t.get() + self.per_read));
                 let mut state = self.state.lock().unwrap();
                 state.0 += 1;
                 if self.initial_silence && state.0 == 1 {
@@ -1995,6 +2019,7 @@ mod tests {
                 state: state.clone(),
                 answer,
                 initial_silence,
+                per_read,
             },
             ListenRequest::lab(),
             Token::from("t".repeat(24)),
@@ -2044,6 +2069,26 @@ mod tests {
             ]
         );
         assert_eq!((reads, probes, closed), (4, 1, true));
+    }
+
+    #[test]
+    fn a_slow_pass_longer_than_the_stall_window_still_probes_before_stopping() {
+        // A busy machine or a wake from sleep: each pass of the socket loop
+        // takes 400 ms, past both the 100 ms probe and the 250 ms stall.
+        // The stream must still ask for a reply and give it a pass to come
+        // back before it ends the transcript as stalled.
+        let (events, reads, probes, closed) =
+            scripted_reads(false, false, Duration::from_millis(400));
+        assert_eq!(
+            events,
+            vec![
+                SttEvent::Connected {
+                    query: QUERY.into()
+                },
+                SttEvent::Failed(SttFailure::Stalled)
+            ]
+        );
+        assert_eq!((reads, probes, closed), (2, 1, true));
     }
 
     #[test]
