@@ -1,0 +1,117 @@
+# Suggested answers
+
+Status: design, 13 December 2026, roadmap item **U13**. Nothing here is built. A blind replay check on recorded meetings was run before any build. It was **inconclusive for every reach level**, and what it did show points against the design as prompted, so no level may be offered yet ([result](#blind-replay-result-13-december-2026)). This page describes what would be built; it is not a claim about the app today.
+
+When a question is put to the person during a call, the companion shows a short suggested answer drawn from their prep notes, their kept meetings, the call so far and the model's general knowledge, with a line saying where it came from. When it does not know, it shows nothing. A **Reach** setting decides how widely it looks for things to suggest, from questions put to the person up to topics being discussed that were not put to them.
+
+```
+┌──────────────────────────────────────────────┐
+│ ● Suggested answer                         × │
+│ The pilot covers the two Leeds depots, start │
+│ date 3 March.                                │
+│ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬░░░░░░░░░░░░░░░ │
+│ FROM YOUR PREP NOTES · KEPT MEETING 2 DEC    │
+└──────────────────────────────────────────────┘
+```
+
+(Fictional example.) It would use the existing cue card: lead, statement, time bar, source row, one stable height, a full border and no one-sided accent. It would be added to the brand specimen sheets as "Designed, not built" before any build starts.
+
+## What exists today (read from the code)
+
+- **"Asked you" (U4).** When a line puts a question to the person by name, the engine raises an "Asked you" card that stays 45 s (`ASKED_MS`) with no countdown. The name comes from Settings. The rule is `asked_of` in `src-tauri/src/engine.rs`: the name opens the sentence ("Robin, can you take the draft?"), closes it ("What do you think, Robin?"), or opens a question without a comma ("Robin how many came?"). A line that only names the person raises "Mentioned you" instead, if that is switched on. The card shows the question; it never suggests an answer.
+- **Ask.** The person types a question; **Send** shares it with the whole available transcript and up to three earlier exchanges with their chosen provider and own key (`src-tauri/src/meeting_qa.rs`, `meeting_qa_commands.rs`). Answers must cite transcript line IDs, which Rust checks. Each question reserves at most $1.00, within 20 sends and $5 per session, with a 30-second deadline. Ask never looks at other meetings, notes or prior context ([details](live-questions.md)).
+- **Prior context.** Kept meetings can be selected as prior context, but only their notes go (never their transcripts), and they reach a cue provider only after the person ticks them in the processing review ([privacy](../PRIVACY.md#current-prototype)).
+- **No key press.** The companion cannot take focus, and the app registers no global keyboard shortcut today.
+
+## Triggers
+
+1. **Asked by name.** The existing `asked_of` rule, unchanged, on a final transcript line from another speaker. The suggested answer is a second line on the "Asked you" card, so the person sees one card, not two.
+2. **Key press.** A global shortcut the person chooses in Settings asks for a suggestion about the last question in the conversation (the last line, from anyone, that ends in a question or opens like one). This needs a global shortcut, which is new native work on each platform and is not designed in detail here.
+3. **Higher reach levels** (below) add triggers the person did not ask for.
+
+A request is never sent while the person is speaking (the existing `LISTENER_NEAR_MS` rule), while cues are paused or off, or while another suggestion is on its way.
+
+## Reach setting
+
+A setting with named levels, not a free slider, so each level can be tested and named in the processing review:
+
+| Level                     | What raises a suggestion                                                      | Abstain rule                                                                    |
+| ------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Questions to me**       | Asked by name, or the key press                                               | Nothing unless the material settles it                                          |
+| **Questions in the room** | Also any question one participant puts to another or to the room              | Only when the material states the answer outright, or it is an established fact |
+| **Topics in the room**    | Also a check every few minutes on what is being discussed, with nothing asked | Only a fact from the person's material that bears on it and nobody has said yet |
+
+Only a level that passes its own blind check may be offered. The [result below](#blind-replay-result-13-december-2026) says which.
+
+## What goes into a request
+
+- **The call so far:** the transcript from the start, up to about 24,000 characters, then the earliest lines are dropped with a note saying so. The question is the last line. Lines carry their speaker labels, so the model can tell the person's own lines from others'. Cue requests today send only `Speaker`, so this is a change the processing review would have to name. The replay check used the transcripts' speaker names.
+- **Prep notes:** the session's working notes and Focus lines, numbered.
+- **Kept meetings:** up to six short excerpts (a line and its neighbours) from the person's kept meetings, found on this computer by word overlap with the question; no model is used to find them. This would be the first feature to send words from other meetings' transcripts to a provider (prior context sends notes only), so it would need its own line in the processing review and its own off switch.
+- **General knowledge:** the model's own, labelled as such on the card.
+- **The person's name**, so the model knows who it is helping.
+- **Web search:** never by default. A separate setting, off until enabled, would let the provider search the web for questions the material does not settle; the card then says "From the web" and names the site. Web search is not part of the replay check and would need its own check.
+
+Nothing else: no audio, no imported notes the person has not ticked, no calendar content.
+
+## The card's source line
+
+The model must list what it relied on (`P` prep note, `K` kept-meeting excerpt, `C` a line of this call by time, `G` general knowledge). Rust checks each tag before anything is shown: a prep note or excerpt number that was not supplied, a call time that is not a line at or before the question, or an answer over 40 words withholds the card. The source row then reads, for example, "From your prep notes · Kept meeting 2 Dec" or "General knowledge, not from your notes". A checked tag shows that the source was supplied, not that the answer is true.
+
+## Abstaining
+
+"Show nothing when it doesn't know" is decided in two steps:
+
+1. The model is told to reply `NONE` when the answer depends on the person's own view, decision, plans or private facts that the material does not state, when the material does not settle it, or when it is not confident; and never to invent names, numbers, dates, commitments or positions. Higher reach levels default to `NONE`.
+2. Rust withholds any reply that fails the source check above, or that cannot be read.
+
+Either way the card shows nothing; an "Asked you" card still shows the question. There is no "I don't know" card.
+
+## Latency and cost
+
+- **Latency budget:** the card should be complete before the person would normally start answering. In the replay, a card was complete a median 1.35 s after the request left (90th percentile 2.0 s), and a `NONE` came back in about 0.8 s. That leaves out the transcription delay before a final line exists, so the live path would be slower. In the same meetings the person answering usually started as the question ended, so a card would arrive after they had begun.
+- **Cost:** with Sonnet 5.5 a request averaged 8,644 input tokens and 10 output tokens, about $0.017. "Questions to me" sends about one request per meeting hour by name, plus one per key press, so roughly $0.01 to $0.05 an hour. "Questions in the room" adds about 12 requests an hour (about $0.20), and "Topics in the room" 12 checks an hour (about $0.20). Requests would count in the session's usage line like cue and live-list requests.
+
+## What is sent where
+
+| What                                                           | Where                                     | When                                                |
+| -------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------- |
+| Call so far, prep notes, kept-meeting excerpts, name, question | The person's chosen cue provider, own key | Only with **Suggested answers** on, on each trigger |
+| The search query                                               | The cue provider's web search tool        | Only with **Web search for suggestions** also on    |
+| Audio                                                          | The transcription provider only, as today | Unchanged                                           |
+
+Both settings are off until the person turns them on, and the processing review names them before a session starts. Turning cues off or pausing them stops suggestions. A request already sent cannot be recalled. Suggestions are kept in memory only and are not saved with a kept meeting or exported.
+
+## How it relates to Ask and "Asked you"
+
+- **Asked you** stays as it is; a suggestion adds a line under the question. U4's rule against fabricated answers still holds: the card shows an answer only with a checked source, and labels general knowledge as such.
+- **Ask** stays the place for a question the person types. It sends the whole transcript of one meeting and cites line IDs; suggested answers send a shorter window plus notes and excerpts, cite by source kind, and run without the person pressing Send. Their budgets are separate.
+
+## Blind replay result, 13 December 2026
+
+**INCONCLUSIVE for every level: no level may be offered.** Too few cards were shown to test any level against its bars, because the model answered `NONE` on 94% of the items. What was shown points the wrong way: at "Questions to me", 4 of 9 cards were wrong or misleading, and about half the abstentions passed over a usable answer.
+
+**Method.** The check was run privately before any build and pre-registered (pass bars, prompts, rubric and analysis written and hashed before any answer existed; pre-registration sha256 `2451614228bec04321f42fb146b635a4766c9bb5801c4aa4462e0305ba0c8570`). It used 19 recorded meetings, 12.6 hours in total: 12 of the owner's real meetings (kept private) and 7 public AMI scenario meetings (CC BY 4.0). Prep notes were each meeting's Focus lines, written from its title alone before any transcript was opened. Kept meetings were the other meetings of the same kind, searched by word overlap. Web search was off. For each question, Sonnet 5.5 (effort low) saw only what existed up to that moment. A separate blind judge, Codex `gpt-6-astra` on its subscription, rated each card or abstention with the real reply that followed as a reference. It was not told the level, model or design, and items were shuffled with the key kept apart. Two changes were recorded before the data they affect existed: larger samples per meeting, and the judge script dropping one harness setting equal to its default. Generation cost $3.39 from the lab budget. Judging cost nothing.
+
+Pre-registered bars, per level: at least 60% of shown cards rated right and usable, at most 10% wrong or misleading, the median card faster than the median real answerer (not applied to "Topics in the room"), and at least 70% of abstentions rated correct. A level needs at least 20 shown cards and 5 abstentions to pass or fail; below that it is inconclusive, whatever its rates.
+
+| Level                                               | Items (real / AMI) | Cards shown | Right / partial / wrong | Abstentions rated correct | Verdict                     |
+| --------------------------------------------------- | ------------------ | ----------- | ----------------------- | ------------------------- | --------------------------- |
+| Questions to me (7 by name, 96 key-press stand-ins) | 103 (65 / 38)      | 9           | 2 / 3 / 4               | 49 of 94 (52%)            | Inconclusive (underpowered) |
+| Questions in the room                               | 35 (19 / 16)       | 0           | none shown              | 16 of 35 (46%)            | Inconclusive (underpowered) |
+| Topics in the room                                  | 56 (35 / 21)       | 3           | 3 / 0 / 0               | 20 of 53 (38%)            | Inconclusive (underpowered) |
+
+- **Name-addressed questions are rare.** Only 7 questions in 12.6 hours put a question to someone by name under the `asked_of` rule (about 0.6 an hour). The model abstained on all 7, and the judge agreed in 6. The level therefore rests on the key-press stand-ins: questions the next speaker answered.
+- **Latency.** Shown cards were complete a median 1.35 s after the request (90th percentile 2.0 s). The real answerer's line began a median 3.3 s after the question's line began, and by a rough estimate of when the question ended (2.5 words a second), they started speaking with no gap. The latency bar is not met for "Questions to me", even before transcription delay is added.
+- **Card rate.** Cards per meeting hour were about 0.05 for questions by name, 0 for questions in the room and 0.6 for topics in the room.
+- **Sources.** The 9 cards at "Questions to me" all cited the call itself (one also cited general knowledge, one a kept meeting). Prep notes were never cited. Here they were short goal lines, not facts, so this check says little about prep notes as a source.
+
+**Failure kinds** (examples invented for illustration):
+
+- _Speaking for the person._ Asked "Was the outage the new router?", the card said "I'll pull the router logs this afternoon", a commitment nothing in the material supported.
+- _Hardening a maybe._ A supplier had said delivery "could be in March if stock allows". The card answered "Delivery is in March", presenting a condition as settled.
+- _Filling in details._ The cited line said only that the lamp turns on when tapped; the card added when it turns itself off.
+- _Echo without answer._ The card repeated the person's earlier remarks but did not answer the number asked for.
+- _Missed answers._ Judged missed abstentions were mostly a settled technical or general fact that the question asked for, or a fact sitting in a kept-meeting excerpt that bore directly on the question. Many also proposed a clarifying question rather than an answer, which this design does not show, so part of the abstention shortfall reflects the rubric's breadth.
+
+**What this means.** The abstain instructions turned the feature almost off, and the few cards that got through were often wrong where they spoke for the person. Real meetings put few questions to someone by name, so "asked by name" alone would rarely fire. Before a rerun, the next changes to test are: never write in the first person about the person's own actions or plans; quote or closely paraphrase the cited line rather than extend it; allow general-knowledge answers to technical questions; and offer a short "from your notes" excerpt instead of a composed answer. A rerun needs a fresh pre-registration, held-out meetings and prep notes that contain facts. Until a level passes, nothing is built and the Settings switch is not offered.
