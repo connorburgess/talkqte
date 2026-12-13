@@ -259,6 +259,63 @@ test('a lab run neither offers nor lists kept meetings', async ({ page }) => {
   );
 });
 
+test('a kept meeting shows how many questions were asked in Ask, and an older one shows nothing', async ({
+  page,
+}) => {
+  await openNative(page);
+  await page.evaluate(() => {
+    const meeting = (title: string, day: number) => ({
+      title,
+      startedAtMs: Date.UTC(2026, 10, day, 9),
+      durationMs: 600_000,
+      sources: 'microphone' as const,
+      transcript: [{ atMs: 1_000, text: 'The fictional shed key is blue.' }],
+      notes: '',
+      cues: [],
+    });
+    window.historyTest.add(meeting('Shed handover', 3));
+    window.historyTest.add({
+      ...meeting('Gate sign check', 2),
+      questionsAsked: 3,
+    });
+    window.historyTest.add({
+      ...meeting('Rota catch-up', 1),
+      questionsAsked: 0,
+    });
+  });
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  const items = page
+    .getByRole('list', { name: 'Meetings' })
+    .locator('.history-item');
+  const meta = page.locator('p.history-meta');
+  const open = async (title: string) => {
+    await items.filter({ hasText: title }).click();
+    await expect(
+      page.getByRole('heading', { name: title, level: 1 }),
+    ).toBeVisible();
+  };
+  const back = () =>
+    page.getByRole('button', { name: 'Back to meetings' }).click();
+
+  await open('Gate sign check');
+  await expect(meta).toContainText('3 questions asked in Ask');
+  await back();
+
+  // Saved before the count existed: no item, never a zero.
+  await open('Shed handover');
+  await expect(meta).toContainText('Microphone');
+  await expect(meta).not.toContainText('asked in Ask');
+  await back();
+
+  await open('Rota catch-up');
+  await expect(meta).toContainText('No questions asked in Ask');
+  await back();
+
+  // Opening it again reads the same stored count.
+  await open('Gate sign check');
+  await expect(meta).toContainText('3 questions asked in Ask');
+});
+
 test('Meetings lists kept meetings newest first, searches by text, and opens read-only', async ({
   page,
 }) => {

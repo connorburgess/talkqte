@@ -41,6 +41,7 @@ import {
   setKeptMeetingFolder,
   setKeptMeetingArchived,
   sourceNames,
+  questionsAskedText,
   type AfterSessionKeep,
   type KeptListing,
   type KeptMeeting,
@@ -1073,6 +1074,9 @@ export function MeetingHistory({
             <span>{sourceDescription(selected)}</span>
             {selected.transcribedBy && (
               <span>Transcribed by {selected.transcribedBy}</span>
+            )}
+            {questionsAskedText(selected) && (
+              <span>{questionsAskedText(selected)}</span>
             )}
             {selected.archived && <span className="history-tag">Archived</span>}
           </p>

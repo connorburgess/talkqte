@@ -410,6 +410,7 @@ fn a_change_to_one_earlier_meeting_rewrites_only_it_and_keeps_its_content() {
                 microphone: None,
                 gaps: vec![],
                 live_list: None,
+                questions_asked: None,
             },
         )
         .unwrap();

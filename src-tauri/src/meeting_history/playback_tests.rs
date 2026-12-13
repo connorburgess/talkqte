@@ -56,6 +56,7 @@ fn content() -> Content {
         microphone: None,
         gaps: vec![],
         live_list: None,
+        questions_asked: None,
     }
 }
 fn keep(store: &Store) -> String {

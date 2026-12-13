@@ -242,6 +242,11 @@ pub(crate) fn merge(
                 .collect();
             (!items.is_empty()).then_some(items)
         },
+        // Both parts' questions; unknown if either part predates the count.
+        questions_asked: earlier
+            .questions_asked
+            .zip(later.questions_asked)
+            .map(|(a, b)| a.saturating_add(b)),
     }
 }
 
@@ -451,6 +456,7 @@ impl Engine {
             microphone: self.microphone_backend,
             gaps: Vec::new(),
             live_list: self.kept_live_list(),
+            questions_asked: Some(self.questions_asked()),
         }
     }
 
@@ -899,6 +905,25 @@ mod tests {
             Some(("0123456789abcdef0123456789abcdef", false))
         );
     }
+    #[test]
+    fn a_resumed_meeting_adds_both_parts_questions_unless_one_predates_the_count() {
+        let mut earlier = ended(None, &[("Speaker", "Before the drop.")])
+            .keepable_meeting(false)
+            .unwrap();
+        let mut later = ended(None, &[("Speaker", "After the drop.")])
+            .keepable_meeting(false)
+            .unwrap();
+        earlier.questions_asked = Some(2);
+        later.questions_asked = Some(1);
+        let at = earlier.started_at_ms + 100_000;
+        assert_eq!(
+            merge(&earlier, later.clone(), at, None).questions_asked,
+            Some(3)
+        );
+        earlier.questions_asked = None;
+        assert_eq!(merge(&earlier, later, at, None).questions_asked, None);
+    }
+
     #[test]
     fn resumed_history_keeps_three_distinct_sessions_at_their_offsets() {
         let a = ended(None, &[("Speaker", "Fictional orchard A.")]).own_part(false);
