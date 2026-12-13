@@ -1,6 +1,6 @@
 # Focus coverage: closest thing said so far
 
-Status: design, 13 December 2026. Nothing here is built. Its blind replay ran on 13 December 2026, and neither arm passed ([result](#blind-replay-result-13-december-2026-neither-arm-passes)). It answers the open question in the [agenda time check](agenda-time-check.md) design: which signal replaces the word match that said Focus lines were "not raised". The owner approved this design lane on 13 December 2026 and set its direction: no new cue types, and quiet views rather than interruptions.
+Status: [revised design for review](#revised-option-a-for-review), 14 December 2026. Nothing here is built. The original blind replay ran on 13 December 2026, and neither arm passed ([result](#blind-replay-result-13-december-2026-neither-arm-passes)). It answers the open question in the [agenda time check](agenda-time-check.md) design: which signal replaces the word match that said Focus lines were "not raised". The owner approved this design lane on 13 December 2026 and set its direction: no new cue types, and quiet views rather than interruptions.
 
 ## Why the old claim is withdrawn
 
@@ -64,7 +64,7 @@ Once the live list's minute cadence comes due, a second small request goes to th
 - the Focus lines
 - the current closest line for each Focus line
 
-The reply says, for each Focus line, either one cited line id from this request that is closer than the current one, or nothing. Local checks match the list's own rules:
+In the first replay, the reply specified, for each Focus line, either one cited line id from this request that is closer than the current one, or nothing. The original design used the following local checks.
 
 - an id that is not in the request is dropped
 - an operation for a Focus line that does not exist is dropped
@@ -75,7 +75,7 @@ The app shows the cited line's own text, so the model never writes words the per
 
 Why it is a separate request and not part of the topics request: the topics prompt is the one that passed its blind rounds ([live list evidence](own-key-cues.md#live-list)). Changing it would invalidate that evidence.
 
-- **What it sends, and to whom.** The cue provider already receives transcript lines. The new data is the **Focus lines**. Today the cue, list and notes requests promise never to carry them (`own-key-cues.md`, `agenda-time-check.md`). Building option A therefore needs an explicit owner decision on that boundary. The same change must update [own-key cues](own-key-cues.md) and [PRIVACY.md](../PRIVACY.md), and the session-start details must name the new request. It would run only in own-key sessions with the live list on, and it would stop with **Turn off live list**, **Pause cues** and **Turn off cues**.
+- **What it sends, and to whom.** The cue provider already receives transcript lines. The new data is the **Focus lines**. Today the cue, list and notes requests promise never to carry them (`own-key-cues.md`, `agenda-time-check.md`). On 14 December 2026 the owner approved sending Focus lines to the selected cue provider for this comparison only. This does not authorize a new destination or any other new data. Before shipping, the implementation must update [own-key cues](own-key-cues.md) and [PRIVACY.md](../PRIVACY.md), and the session-start details must name the new request. It would run only in own-key sessions with the live list on, and it would stop with **Turn off live list**, **Pause cues** and **Turn off cues**.
 - **Latency.** An entry can appear from 0 to about 80 s after the line is spoken: the 60 s cadence plus the list's 20 s deadline. This is an estimate from the source constants and has not been measured. That is acceptable for a view the person glances at, and it is not acceptable for a card.
 - **Cost per meeting hour on Claude Haiku 5.5** ($0.10 per million input tokens and $0.50 per million output tokens). Both figures are estimates:
   - **Typical case.** It sends about 61 requests an hour, the same as the list. If one costs about what a list request costs, the measured lab cost of the list ($0.03 per meeting hour) suggests about **$0.02–0.04**.
@@ -119,7 +119,7 @@ The score is computed on this Mac with no provider. It widens the word match in 
 
 ### Recommendation
 
-Build **A** as the candidate and **C** as the baseline. Judge both blind in the same replay. Ship whichever passes, and if both pass, ship A in own-key sessions and C where there is no provider. Hold **B** unless A fails on cost or latency, because B adds a provider and a key for most people. The first blocker is the owner's decision on sending Focus lines to the cue provider for option A. Option C has no such blocker.
+The first replay compared **A** with **C**, the local baseline. Neither passed. Review the [revision to A](#revised-option-a-for-review) before another replay. Keep **B** on hold because it would add a separate destination for most people.
 
 ## How it will be judged before it is switched on
 
@@ -222,7 +222,6 @@ Arm A did better here than on the primary set. That matches a split inside the p
 - Both cards stay off, and nothing is switched on. Under "If neither arm passes" above, a later cleanup PR may propose deleting U12 and Still open.
 - Arm A came closest: its entries were often rated helped, but too many showed a line on the wrong subject. A revised arm A would need a design change shown before it is built, such as letting the model replace an entry from the whole transcript so far, or showing `Nothing found yet` unless a line is clearly about the Focus line. It would then need a blind replay on meetings not used here, because the sealed set has now been used to read these failures.
 - Arm B stays held.
-- The owner's decision on sending Focus lines to the cue provider is still open. It matters only if a revised arm A is pursued.
 
 **Limitations.**
 
@@ -230,6 +229,31 @@ Arm A did better here than on the primary set. That matches a split inside the p
 - The Focus lines were written from titles or meeting phase, not by the people in the meetings.
 - The held-out set has no real meetings.
 - Judge 2 is a Claude model judging a Claude model's output. Judge 1 is not, and on the primary set every bar missed by Judge 2 was also missed by Judge 1.
+
+## Revised option A for review
+
+The first model often found a shared word on the wrong subject. The proposed comparison asks whether the **subject and the specific question or action** match. A line can be relevant without settling the question.
+
+Consider the fictional Focus line `Who will book the rehearsal room?`.
+
+| Transcript line                                | Result                                                    | Reason                                        |
+| ---------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- |
+| “The rehearsal room has a piano.”              | Nothing found yet                                         | Right room, different topic.                  |
+| “Mira will book the train.”                    | Nothing found yet                                         | Right action, different subject.              |
+| “Can Mira reserve the rehearsal room?”         | Show the exact question with its time                     | Both match. The question makes no commitment. |
+| “Mira booked the rehearsal room this morning.” | Replace the earlier question with this quote and its time | More direct evidence of the booking.          |
+
+**Selection.** Once a minute, compare each current entry with the same bounded window as option A. The response gives the Focus index, a line ID or an explicit `none`, and two flags indicating whether the subject and the action or question match.
+
+- Show a candidate only when both flags are true and its ID resolves to a transcript line in this request. Show the original text and time. The model supplies no display text.
+- Include the current quote among the candidates even after it leaves the window. Keep it on a tie if it still qualifies. Return `none` only when no candidate qualifies, including the current quote. This clears the entry.
+- Keep the previous entry on request failure, truncation, a missing index or an invalid operation. Reject duplicate operations for an index, unknown IDs and inconsistent flags. Check that a reply still belongs to the same session and unchanged Focus line before accepting it.
+
+Local checks verify the response format and citation. The blind judges assess whether the quoted line actually addresses the intended subject and action.
+
+**Scope and cost.** Keep the same request window, cadence and stop controls. No additional call beyond option A, full transcript search, embedding service or web search. Use a compact response for at most five Focus lines within the original 256-token output limit. Check the largest valid response against the chosen tokenizer before the replay. If it does not fit, revise the format and cost estimate before running. Measure actual token use and latency separately from the first replay.
+
+**Before release.** The current app still excludes Focus lines from cue and list requests. A future implementation must explain the separate comparison in session review, name the selected provider and the data sent, and respect the person's processing choice. Verify with a fictional capture of outbound requests that only the approved comparison carries Focus lines, that disabling the list or cues stops it, and that pausing cues prevents new requests. Reconcile [privacy guidance](../PRIVACY.md), [own-key cues](own-key-cues.md) and the session review against that evidence before shipping.
 
 ## What it replaces and what stays out of scope
 
@@ -253,7 +277,7 @@ Arm A did better here than on the primary set. That matches a split inside the p
 
 ## Readiness
 
-Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blocker** is a revised design for arm A that addresses wrong-subject lines, shown before it is built. The owner's decision on whether option A may send Focus lines to the cue provider stays open, and it matters only if that revision is pursued.
+Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blocker** is review of the revised matching rule. Before generating any matches, seal a fresh evaluation set and hash the prompts, selection rules, budget and original pass bars. Exclude all meetings used for development or evaluation in the first Focus replay. Report false misses alongside wrong-subject quotes so that returning nothing cannot hide a regression.
 
 **Acceptance check.** Both judges must meet every bar above. A revised arm must meet them on meetings not used in the 13 December replay, including real meetings. After that, in a real own-key meeting on an installed build, each Focus line shows either a verbatim transcript line with its time or `Nothing found yet`, with these conditions:
 
