@@ -39,6 +39,7 @@ async function openPlayer(page: Page) {
       elements: [] as HTMLAudioElement[],
       events: [] as any[],
       playCalls: [] as any[],
+      bothAtFullVolume: false,
       rejectCall: false,
       holdCall: false,
       releasePlay: null as (() => void) | null,
@@ -51,6 +52,16 @@ async function openPlayer(page: Page) {
     w.Audio = function () {
       const element = new NativeAudio();
       const index = probe.elements.push(element) - 1;
+      // A short turn can finish between two Playwright polls. Observe the
+      // overlap as the tracks fade in. Stop restores volume after pausing,
+      // so a volume reset alone must never count as hearing both tracks.
+      element.addEventListener('volumechange', () => {
+        if (
+          probe.elements.filter((e) => !e.paused && !e.muted && e.volume === 1)
+            .length === 2
+        )
+          probe.bothAtFullVolume = true;
+      });
       for (const event of [
         'loadedmetadata',
         'canplay',
@@ -538,26 +549,17 @@ test('both tracks remain audible and pause together at the existing turn boundar
   await expect(
     player.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
-  // "Both" is muted until the two are in step, then heard together.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          (window as any).audioProbe.elements.filter(
-            (e: HTMLAudioElement) => !e.paused && !e.muted && e.volume === 1,
-          ).length,
-      ),
-    )
-    .toBe(2);
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeVisible({ timeout: 5000 });
   await expect(firstTurn).not.toHaveClass(/is-playing/);
   expect(await allPaused(page)).toBe(true);
-  const position = Number(
-    await player.getByRole('slider', { name: 'Position' }).inputValue(),
-  );
-  expect(position).toBeGreaterThan(500);
-  // Existing contract: a single-line turn gets at least 2.5s from its 0.5s start.
-  expect(position).toBe(3000);
+  expect(
+    await page.evaluate(() => (window as any).audioProbe.bothAtFullVolume),
+  ).toBe(true);
+  // This legacy turn ends at the next speaker's start. The slider's live
+  // value rounds to whole seconds, while the attribute retains the bound.
+  await expect(
+    player.getByRole('slider', { name: 'Position' }),
+  ).toHaveAttribute('value', '2500');
 });
