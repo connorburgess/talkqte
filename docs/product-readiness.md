@@ -51,6 +51,20 @@ Added to the [6 December checkpoint](#current-capability-checkpoint--6-december-
 
 **Unclosed acceptance gates at `91162e5d`:** no roadmap checkbox or release gate closes here; the roadmap adds **U11** for the live list. Every gate open at `7def5045` stays open at `91162e5d`; **D1** was ticked later, in PR #695, on a signed-in launch in the Parallels Windows VM ([platforms](platforms.md)).
 
+## Capability note — 13 December 2026
+
+Reviewed [main at `41ccc372`](https://github.com/connorburgess/talkqte/commit/41ccc372428ffcf6f2796d6758452a635b139233) following the [12 December note](#capability-note--12-december-2026) and the [roadmap renewal](#roadmap-renewal--13-december-2026) in PR #823. The last confirmed installation, `aa9e1a17`, predates these changes.
+
+- **Ask (PR #824).** Kept meetings show the number of questions accepted during the live session. A failed answer still counts. Older meetings without a count show no figure. The count measures use. Whether the answers helped still needs real meetings.
+- **Transcription (PR #829).** When a socket loop runs late, Deepgram and ElevenLabs now get five seconds to answer a quiet-stream probe before TalkQTE declares a missing-reply stall. Scripted clocks check both providers. Recovery during a real call remains open under **T5**.
+- **Echo (PR #831).** While the microphone is on, Diagnostics reports the default device types and rates at open and whether input and output shared a device. The [five-minute comparison](troubleshooting.md#why-voice-processing-fell-back-macos) needs a build with this change on the affected Mac. **T6** stays open.
+- **Focus (PR #825 and PR #830).** Neither approach passed the [blind replay](focus-coverage-design.md#blind-replay-result-13-december-2026-neither-arm-passes). The closest-line view remains a design. The agenda time check and Still open stay off.
+- **Test evidence.** The lab player handles a cancellation that coincides with the end of the media (PR #826). The two-track replay test records simultaneous full volume during a short turn and checks the unrounded stop time (PR #832). Playback behavior is unchanged.
+
+**Privacy review.** Compared [the privacy guidance](../PRIVACY.md) with the live question counter in `engine.rs`, saved records in `engine/history.rs`, and the microphone snapshot and `diagnostics.ts` formatter. Kept meetings and recovery snapshots include the count without the question or answer text. Markdown exports omit the count. Diagnostics uses fixed transport labels and bounded rates, omits device names and clears route details when listening stops. The route is absent from kept meetings. These source checks leave real-device storage, clipboard handling and network inspection open under **P3**.
+
+**Next check.** Suggested answers (**U13**) still need blind evidence of accuracy and timing at each proposed reach level before implementation. For Focus, review a revised matching rule before testing it on unused meetings. No release or live-use gate closes here.
+
 ## Roadmap renewal — 13 December 2026
 
 A change of plan, not of capability. Reviewed `main` at [`aa9e1a17`](https://github.com/connorburgess/talkqte/commit/aa9e1a17cfb69309eb720bd4e0cca708efb6b50b); no pull request after the [12 December note](#capability-note--12-december-2026) is covered, and nothing here is newly merged, installed or validated.
