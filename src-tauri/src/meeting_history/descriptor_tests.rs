@@ -54,6 +54,7 @@ impl Seed {
             microphone: None,
             gaps: vec![],
             live_list: None,
+            questions_asked: None,
         };
         let id = store.keep("Fictional orchard", content).unwrap().id;
         Self { base, store, id }

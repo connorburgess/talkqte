@@ -12003,6 +12003,51 @@ Date: 2026-11-23 · Length: 06:42
                 confirmation, and the lab-run, unavailable and newer-version
                 states). Styles: <code>meeting-history.css</code>.
               </p>
+              <div
+                id="kept-meeting-questions-asked"
+                class="up-boundary"
+                aria-label="Kept meeting: questions asked in Ask"
+              >
+                <strong>Kept meeting → questions asked in Ask</strong>
+                (<code>MeetingHistory.tsx</code>, built): one more item in the
+                detail's existing <code>history-meta</code> line, no new style.
+                A number only, counted while the live session ran; a meeting
+                saved before the count shows no item, never a zero.
+                <div
+                  style="
+                    display: grid;
+                    gap: 8px;
+                    margin-top: 10px;
+                    font-family: var(--font-mono, ui-monospace, monospace);
+                    font-size: 12px;
+                    line-height: 1.4;
+                    color: var(--g-muted);
+                  "
+                >
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px 14px">
+                    <span>3 Nov 2026</span><span>10 min</span
+                    ><span>Microphone</span
+                    ><span>3 questions asked in Ask</span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px 14px">
+                    <span>2 Nov 2026</span><span>10 min</span
+                    ><span>Microphone</span><span>1 question asked in Ask</span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px 14px">
+                    <span>1 Nov 2026</span><span>10 min</span
+                    ><span>Microphone</span
+                    ><span>No questions asked in Ask</span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px 14px">
+                    <span>15 Jan 2026</span><span>10 min</span
+                    ><span>Microphone</span>
+                  </div>
+                  <div style="font-family: var(--font-sans, sans-serif)">
+                    Rows: three, one and zero questions; last, a meeting saved
+                    before the count (no item).
+                  </div>
+                </div>
+              </div>
               <p class="up-boundary" id="upcoming-prior-context-excerpt">
                 <strong>Prior context · shortened excerpt disclosure</strong>
                 (<code>ContextNotes.tsx</code> &amp;

@@ -378,6 +378,11 @@ pub struct Content {
     /// this field, with the list off, or when it stayed empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_list: Option<Vec<ListItem>>,
+    /// How many questions the person sent from Ask during the session. A
+    /// number only, never the questions. Absent in meetings saved before
+    /// this field, which show nothing rather than zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions_asked: Option<u32>,
 }
 
 /// One item of a kept meeting's live list, with the times of the transcript

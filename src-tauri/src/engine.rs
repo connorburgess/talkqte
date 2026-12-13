@@ -954,6 +954,9 @@ pub struct Engine {
     /// This session's model-written meeting notes, if the person asked.
     meeting_notes: crate::meeting_notes::Record,
     pub(crate) meeting_qa: crate::meeting_qa::Record,
+    /// Questions the person sent from Ask while this session ran. Kept
+    /// with the meeting only; never sent anywhere.
+    questions_asked: u32,
     next_segment: usize,
     cue_deadline: u64,
     cooldown_until: u64,
@@ -1160,6 +1163,7 @@ impl Engine {
             last_recorded_cue: None,
             meeting_notes: Default::default(),
             meeting_qa: Default::default(),
+            questions_asked: 0,
             next_segment: 0,
             cue_deadline: 0,
             cooldown_until: 0,
@@ -1228,6 +1232,28 @@ impl Engine {
             self.meeting_cut,
             crate::llm_provider::resolved_cue_model(),
         )
+    }
+
+    /// Starts an Ask question about this session. A question accepted while
+    /// the live session runs counts once toward the kept meeting's
+    /// "questions asked", whatever its answer turns out to be; follow-ups
+    /// after it ended do not.
+    pub(crate) fn begin_question(
+        &mut self,
+        ticket: &str,
+        question: &str,
+        target: &crate::llm_provider::ResolvedModel,
+    ) -> Result<crate::meeting_qa::Prepared, String> {
+        let prepared = self.meeting_qa.begin(ticket, question, target)?;
+        if self.state.live && self.state.status == Status::Running && !self.live_stopping {
+            self.questions_asked = self.questions_asked.saturating_add(1);
+        }
+        Ok(prepared)
+    }
+
+    /// Questions sent from Ask during this session so far.
+    pub fn questions_asked(&self) -> u32 {
+        self.questions_asked
     }
 
     /// True while a live running session (not stopping) has locally prepared
@@ -1623,6 +1649,7 @@ impl Engine {
         self.meeting_notes.cancel();
         self.meeting_notes = Default::default();
         self.meeting_qa = Default::default();
+        self.questions_asked = 0;
         self.state.meeting_notes = crate::meeting_notes::Phase::None;
         self.last_recorded_cue = None;
         self.generation += 1;

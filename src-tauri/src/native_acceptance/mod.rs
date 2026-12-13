@@ -420,6 +420,7 @@ fn known_content() -> meeting_history::Content {
         microphone: None,
         gaps: vec![],
         live_list: None,
+        questions_asked: None,
     }
 }
 fn generate_seed(app: &tauri::AppHandle, gate: &SeedGate, log: &mut SeedLog) -> Result<(), String> {

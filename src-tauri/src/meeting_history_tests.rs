@@ -68,6 +68,7 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         microphone: None,
         gaps: vec![],
         live_list: None,
+        questions_asked: None,
     }
 }
 
@@ -104,6 +105,38 @@ fn a_kept_meeting_is_listed_opened_renamed_and_deleted_for_good() {
     assert!(store.list(None).meetings.is_empty());
     assert!(!folder.root().join(&kept.id).exists(), "its folder is gone");
     assert_eq!(store.open_meeting(&kept.id), Err(Error::Missing));
+}
+
+#[test]
+fn the_ask_question_count_survives_reopening_and_older_meetings_have_none() {
+    let folder = Folder::new("questions-asked");
+    let mut asked = content(1_000, "The fictional shed key is under the mat.");
+    asked.questions_asked = Some(3);
+    let kept = folder.store().keep("Shed handover", asked).unwrap();
+    let older = folder
+        .store()
+        .keep("Gate sign", content(2_000, "The sign costs less."))
+        .unwrap();
+
+    // A fresh store over the same folder, as after a restart.
+    let reopened = folder.store();
+    assert_eq!(
+        reopened
+            .open_meeting(&kept.id)
+            .unwrap()
+            .content
+            .questions_asked,
+        Some(3)
+    );
+    let old = reopened.open_meeting(&older.id).unwrap();
+    assert_eq!(old.content.questions_asked, None, "unknown, not zero");
+
+    // A file written before the count existed has no such key and reads as
+    // unknown; writing it back adds none.
+    let json = serde_json::to_value(&old).unwrap();
+    assert!(json.get("questionsAsked").is_none());
+    let read: Meeting = serde_json::from_value(json).unwrap();
+    assert_eq!(read.content.questions_asked, None);
 }
 
 #[test]

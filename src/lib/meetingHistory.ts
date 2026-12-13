@@ -85,6 +85,20 @@ export interface KeptMeeting {
     personEdited: boolean;
   };
   archived?: boolean;
+  /** Questions sent from Ask during the session; absent in older meetings. */
+  questionsAsked?: number;
+}
+
+/** The kept meeting's Ask count as one quiet phrase, or null when unknown. */
+export function questionsAskedText(meeting: {
+  questionsAsked?: unknown;
+}): string | null {
+  const count = meeting.questionsAsked;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+    return null;
+  }
+  if (count === 0) return 'No questions asked in Ask';
+  return `${count} ${count === 1 ? 'question' : 'questions'} asked in Ask`;
 }
 
 /** A stretch of a resumed meeting that was not transcribed. */

@@ -758,6 +758,53 @@ mod tests {
         })
     }
     #[test]
+    fn a_kept_meeting_counts_each_question_sent_during_its_session() {
+        let mut engine = Engine::live();
+        engine.start().unwrap();
+        engine.advance(5_000);
+        for line in lines(3) {
+            engine.ingest(engine.session(), line).unwrap();
+        }
+        let ask = |engine: &mut Engine, question: &str| {
+            let scope = engine.question_scope().unwrap();
+            let target = engine.meeting_qa.plan.as_ref().unwrap().1.clone();
+            let sent = engine.begin_question(&scope.ticket, question, &target);
+            if let Ok(request) = &sent {
+                engine.meeting_qa.finish(
+                    request,
+                    question.into(),
+                    &Err("Fictional failure.".into()),
+                );
+            }
+            // Stand in for the wait between questions.
+            engine.meeting_qa.last = None;
+            sent.is_ok()
+        };
+        assert!(ask(&mut engine, "What was checked?"));
+        assert!(!ask(&mut engine, "   "), "a refused question is not sent");
+        // Counted when sent, whether or not an answer came back.
+        assert!(ask(&mut engine, "Who checks next?"));
+        assert!(ask(&mut engine, "When is the next check?"));
+        assert_eq!(engine.questions_asked(), 3);
+        engine.end();
+        // A follow-up after the call ended is not a question during it.
+        assert!(ask(&mut engine, "Anything else?"));
+        let kept = engine.keepable_meeting(false).unwrap();
+        assert_eq!(kept.questions_asked, Some(3));
+
+        // A new session starts from zero, and zero is kept as zero.
+        engine.start().unwrap();
+        engine.advance(5_000);
+        for line in lines(1) {
+            engine.ingest(engine.session(), line).unwrap();
+        }
+        engine.end();
+        assert_eq!(
+            engine.keepable_meeting(false).unwrap().questions_asked,
+            Some(0)
+        );
+    }
+    #[test]
     fn saved_ask_leaves_out_unkept_likely_echoes_and_keeps_raw_line_ids() {
         let mut meeting: crate::meeting_history::Meeting =
             serde_json::from_value(serde_json::json!({
