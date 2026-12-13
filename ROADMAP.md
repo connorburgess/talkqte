@@ -37,7 +37,7 @@ Before any of it is built, a blind replay check on the recorded meetings: take t
 ### Running meanwhile
 
 - **Ask usage count.** Merged in PR #824: a kept meeting shows how many questions were asked in Ask during its live session. The installed build `aa9e1a17` predates it.
-- **Focus coverage redesign, design only.** Replace the "not covered" verdict with a hedged view: each Focus line beside the closest line said so far, for the person to judge. The design states what it would send and cost, and is shown before any code. It is the stated blocker for **U12** and Still open, which stay off until a design passes their blind replay checks.
+- **Focus coverage redesign, design only.** Replace the "not covered" verdict with a hedged view: each Focus line beside the closest line said so far, for the person to judge. The design states what it would send and cost, and is shown before any code. It is the stated blocker for **U12** and Still open, which stay off until a design passes their blind replay checks. Its blind replay ran on 13 December 2026 and neither arm passed ([result](docs/focus-coverage-design.md#blind-replay-result-13-december-2026-neither-arm-passes)). The model arm was often rated helped, but it showed too many lines on the wrong subject. A revised design comes next.
 - **macOS voice-processing fallback.** Find out why macOS voice processing (VoiceProcessingIO) fell back to plain capture in saved meetings. **T6** names more cancellation before suppression as the next lever against echo; this needs a check on the owner's Mac.
 
 ### Three ordinary meetings, later
