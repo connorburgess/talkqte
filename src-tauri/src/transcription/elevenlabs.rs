@@ -344,7 +344,7 @@ fn run(
     let mut awaiting_commit = false;
     let mut last_heard = timing.now();
     let mut sent_since_heard = false;
-    let mut probed = false;
+    let mut probed_at: Option<Instant> = None;
     let mut unfinalized: Option<Instant> = None;
     // Audio sent when the uncommitted text now forming began.
     let mut forming_since: Option<u64> = None;
@@ -404,13 +404,22 @@ fn run(
                 sent_since_heard = true;
                 sent_frames += 1;
             }
-            if sent_since_heard && timing.elapsed(last_heard) >= timing.stall_after {
+            // The stall is timed from the commit probe, so a slow turn of this
+            // loop can never end a live transcript before asking for a reply.
+            if sent_since_heard
+                && probed_at.is_some_and(|at| {
+                    timing.elapsed(at) >= timing.stall_after.saturating_sub(timing.quiet_probe)
+                })
+            {
                 let _ = events.send(SttEvent::Failed(SttFailure::Stalled));
                 socket.close();
                 return;
             }
-            if sent_since_heard && !probed && timing.elapsed(last_heard) >= timing.quiet_probe {
-                probed = true;
+            if sent_since_heard
+                && probed_at.is_none()
+                && timing.elapsed(last_heard) >= timing.quiet_probe
+            {
+                probed_at = Some(timing.now());
                 let commit = audio_chunk_message(&[], true);
                 if socket.send_text(&commit).is_err() {
                     let _ = events.send(SttEvent::Failed(SttFailure::Network));
@@ -457,7 +466,7 @@ fn run(
         if matches!(reply, Ok(Some(_))) {
             last_heard = timing.now();
             sent_since_heard = false;
-            probed = false;
+            probed_at = None;
         }
         let fallback_ms = sent_samples * 1_000 / SAMPLE_RATE as u64;
         match reply {
@@ -1368,6 +1377,84 @@ mod tests {
         let wire = fake.0.lock().unwrap();
         assert!(wire.text.iter().any(|t| t.contains(r#""commit":true"#)));
         assert!(wire.closed);
+    }
+
+    thread_local! {
+        static SCRIPT_TIME: std::cell::Cell<Instant> = std::cell::Cell::new(Instant::now());
+    }
+
+    #[test]
+    fn a_slow_pass_longer_than_the_stall_window_still_probes_before_stopping() {
+        // A busy machine or a wake from sleep: each pass of the socket loop
+        // takes 400 ms of logical time, past both the 80 ms probe and the
+        // 200 ms stall, and the service never answers. The stream must still
+        // ask for a reply with a commit, and give it a pass to come back,
+        // before it ends the transcript as stalled.
+        struct Script {
+            audio: mpsc::SyncSender<Vec<f32>>,
+            stop: Arc<AtomicBool>,
+            state: Arc<Mutex<(usize, usize, bool)>>,
+        }
+        impl Connector for Script {
+            fn connect(&self, _: &str, _: &str) -> Result<Box<dyn Socket>, SttFailure> {
+                Ok(Box::new(Script {
+                    audio: self.audio.clone(),
+                    stop: self.stop.clone(),
+                    state: self.state.clone(),
+                }))
+            }
+        }
+        impl Socket for Script {
+            fn send_text(&mut self, text: &str) -> Result<(), SttFailure> {
+                if text.contains(r#""commit":true"#) {
+                    self.state.lock().unwrap().1 += 1;
+                }
+                Ok(())
+            }
+            fn recv(&mut self) -> Result<Option<String>, SttFailure> {
+                SCRIPT_TIME.with(|t| t.set(t.get() + Duration::from_millis(400)));
+                let mut state = self.state.lock().unwrap();
+                state.0 += 1;
+                if state.0 == 12 {
+                    self.stop.store(true, Ordering::Release);
+                }
+                self.audio.try_send(vec![0.1; FRAME]).unwrap();
+                Ok(None)
+            }
+            fn close(&mut self) {
+                self.state.lock().unwrap().2 = true;
+            }
+        }
+        SCRIPT_TIME.with(|t| t.set(Instant::now()));
+        let (audio, queue) = mpsc::sync_channel(QUEUE);
+        audio.send(vec![0.1; FRAME]).unwrap();
+        let (tx, events) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(Mutex::new((0, 0, false)));
+        run(
+            Script {
+                audio,
+                stop: stop.clone(),
+                state: state.clone(),
+            },
+            RealtimeRequest::for_language(Language::English),
+            KeySource::from(FICTIONAL_KEY.to_string()),
+            Duration::from_secs(60).into(),
+            Timing {
+                quiet_probe: Duration::from_millis(80),
+                stall_after: Duration::from_millis(200),
+                slow_write: Duration::from_millis(60),
+                now: || SCRIPT_TIME.with(|t| t.get()),
+                ..Timing::default()
+            },
+            queue,
+            tx,
+            stop,
+        );
+        let events: Vec<SttEvent> = events.try_iter().collect();
+        assert_eq!(events.last(), Some(&SttEvent::Failed(SttFailure::Stalled)));
+        let (reads, commits, closed) = *state.lock().unwrap();
+        assert_eq!((reads, commits, closed), (2, 1, true));
     }
 
     #[test]
