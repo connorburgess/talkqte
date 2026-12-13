@@ -94,11 +94,18 @@ jobs:
             echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --name-only "$base"...HEAD)"
-          if printf '%s\n' "$changed" | grep -qE '^(src-tauri/|package\.json$|package-lock\.json$|scripts/release|scripts/third-party-notices\.mjs$|scripts/lab-window-record\.mjs$|scripts/macos/|\.github/workflows/checks\.yml$)'; then
-            echo "native=true" >> "$GITHUB_OUTPUT"
-          else
+          # Check paths directly, including deletions and both sides of renames.
+          # Only diff's "different" status is evidence of a native change.
+          if git diff --quiet --no-renames "$base"...HEAD -- \
+            src-tauri/ rust-toolchain.toml package.json package-lock.json \
+            'scripts/release*' scripts/third-party-notices.mjs scripts/macos/ \
+            scripts/lab-window-record.mjs scripts/lab-window-capture.swift \
+            scripts/calendar-signin-env.mjs .github/workflows/checks.yml; then
             echo "native=false" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo "native=true" >> "$GITHUB_OUTPUT"
           fi
 
   frontend-projects:
@@ -179,10 +186,47 @@ jobs:
             exit 1
           fi
 
+  # Keep the two required check names on cheap, unconditional reporters.
+  # Only focused host and lab dispatches are outside the normal PR checks.
+  native-results:
+    name: ${{ matrix.check }}
+    needs: [changes, macos, windows]
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == '')) && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: macos
+            check: macOS Rust and desktop build
+          - build: windows
+            check: Windows Arm Rust and desktop build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify detection and the selected platform build
+        env:
+          DETECTION: ${{ needs.changes.result }}
+          NATIVE: ${{ needs.changes.outputs.native }}
+          BUILD: ${{ needs[matrix.build].result }}
+        run: |
+          echo "Detection=$DETECTION native=$NATIVE build=$BUILD"
+          if [ "$DETECTION" = success ]; then
+            if [ "$NATIVE" = false ] && [ "$BUILD" = skipped ]; then
+              echo "No native or packaging changes."
+              exit 0
+            fi
+            if [ "$NATIVE" = true ] && [ "$BUILD" = success ]; then
+              echo "Native build passed."
+              exit 0
+            fi
+          fi
+          echo "::error::Native change detection or the required build did not succeed."
+          exit 1
+
   macos:
     needs: changes
     if: (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') && needs.changes.outputs.native == 'true'
-    name: macOS Rust and desktop build
+    name: Build and test on macOS
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -713,7 +757,7 @@ jobs:
   windows:
     needs: changes
     if: (github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == '')) && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '') && needs.changes.outputs.native == 'true'
-    name: Windows Arm Rust and desktop build
+    name: Build and test on Windows Arm
     runs-on: windows-11-arm
     timeout-minutes: 45
     steps:

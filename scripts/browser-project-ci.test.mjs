@@ -570,3 +570,117 @@ exec(compile(sys.argv[1], "step", "exec"), {"__name__": "__main__"})
   assert.match(left.stdout, /"fixture_remaining_bytes": 2604,/);
   assert.match(left.stderr, /Fixture\/source cleanup refused/);
 });
+
+function lastShellStep(body) {
+  const script = body.split('        run: |\n').at(-1);
+  assert.ok(script.startsWith('          '));
+  return script
+    .split('\n')
+    .filter((line) => line.startsWith('          '))
+    .map((line) => line.slice(10))
+    .join('\n');
+}
+
+test('required platform checks report only proven skips or successful selected builds', () => {
+  const report = job('native-results');
+  assert.ok(
+    report.includes(`    if: \${{ always() && ${browserSelection} }}\n`),
+  );
+  assert.ok(report.includes('    needs: [changes, macos, windows]\n'));
+  assert.ok(report.includes('    name: ${{ matrix.check }}\n'));
+  assert.ok(report.includes('BUILD: ${{ needs[matrix.build].result }}'));
+  for (const [build, name] of [
+    ['macos', 'macOS'],
+    ['windows', 'Windows Arm'],
+  ]) {
+    assert.ok(
+      report.includes(
+        `- build: ${build}\n            check: ${name} Rust and desktop build\n`,
+      ),
+    );
+  }
+  const script = lastShellStep(report);
+  for (const [detection, native, build, ok] of [
+    ['success', 'false', 'skipped', true],
+    ['success', 'true', 'success', true],
+    ['failure', 'false', 'skipped', false],
+    ['cancelled', 'true', 'success', false],
+    ['skipped', '', 'skipped', false],
+    ['success', '', 'skipped', false],
+    ['success', 'unknown', 'success', false],
+    ['success', 'false', 'failure', false],
+    ['success', 'false', 'success', false],
+    ['success', 'true', 'failure', false],
+    ['success', 'true', 'cancelled', false],
+    ['success', 'true', 'skipped', false],
+    ['success', 'true', '', false],
+  ]) {
+    const child = spawnSync('/bin/bash', ['-eu', '-c', script], {
+      env: { DETECTION: detection, NATIVE: native, BUILD: build },
+    });
+    assert.equal(
+      child.status,
+      ok ? 0 : 1,
+      [detection, native, build].join('/'),
+    );
+  }
+});
+
+test('actual native detector handles docs, toolchain, renamed Rust files and missing bases', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'talkqte-native-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => {
+    const child = spawnSync('git', args, { cwd, encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stderr);
+    return child.stdout.trim();
+  };
+  git('init', '-q');
+  function commit() {
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'test: fixture',
+    );
+    return git('rev-parse', 'HEAD');
+  }
+  const output = join(cwd, '.git', 'output');
+  function detect(base, event = 'pull_request') {
+    writeFileSync(output, '');
+    const child = spawnSync(
+      '/bin/bash',
+      ['-c', lastShellStep(job('changes'))],
+      {
+        cwd,
+        env: {
+          PATH: process.env.PATH,
+          EVENT_NAME: event,
+          BASE_SHA: base,
+          BEFORE_SHA: base,
+          GITHUB_OUTPUT: output,
+        },
+      },
+    );
+    return [child.status === 0, readFileSync(output, 'utf8').trim()];
+  }
+  mkdirSync(join(cwd, 'src-tauri'));
+  writeFileSync(join(cwd, 'src-tauri', 'fixture.rs'), '// fictional');
+  const base = commit();
+  writeFileSync(join(cwd, 'README.md'), '# Example');
+  const docs = commit();
+  assert.deepEqual(detect(base), [true, 'native=false']);
+  assert.deepEqual(detect(base, 'workflow_dispatch'), [true, 'native=true']);
+  assert.deepEqual(detect('0'.repeat(40)), [false, '']);
+  git('mv', 'src-tauri/fixture.rs', 'example.md');
+  const moved = commit();
+  assert.deepEqual(detect(docs), [true, 'native=true']);
+  writeFileSync(join(cwd, 'rust-toolchain.toml'), '# fixture');
+  commit();
+  assert.deepEqual(detect(moved, 'push'), [true, 'native=true']);
+});
