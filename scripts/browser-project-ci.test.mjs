@@ -672,6 +672,8 @@ test('actual native detector handles docs, toolchain, renamed Rust files and mis
   mkdirSync(join(cwd, 'src-tauri'));
   writeFileSync(join(cwd, 'src-tauri', 'fixture.rs'), '// fictional');
   const base = commit();
+  mkdirSync(join(cwd, 'docs', 'guide'), { recursive: true });
+  writeFileSync(join(cwd, 'docs', 'guide', 'intro.md'), '# Guide');
   writeFileSync(join(cwd, 'README.md'), '# Example');
   const docs = commit();
   assert.deepEqual(detect(base), [true, 'native=false']);
@@ -683,4 +685,24 @@ test('actual native detector handles docs, toolchain, renamed Rust files and mis
   writeFileSync(join(cwd, 'rust-toolchain.toml'), '# fixture');
   commit();
   assert.deepEqual(detect(moved, 'push'), [true, 'native=true']);
+  for (const path of [
+    'src/main.tsx',
+    'scripts/is-main.mjs',
+    'LICENSES/font.md',
+    'public/new-asset.txt',
+    'src-tauri/prompt.md',
+    '.github/workflows/checks.yml',
+    'future-input',
+  ]) {
+    const before = git('rev-parse', 'HEAD');
+    mkdirSync(join(cwd, path, '..'), { recursive: true });
+    writeFileSync(join(cwd, path), 'fixture');
+    commit();
+    assert.deepEqual(detect(before), [true, 'native=true'], path);
+  }
+  const beforeMixed = git('rev-parse', 'HEAD');
+  writeFileSync(join(cwd, 'README.md'), '# Updated');
+  writeFileSync(join(cwd, 'scripts/is-main.mjs'), 'changed');
+  commit();
+  assert.deepEqual(detect(beforeMixed), [true, 'native=true']);
 });
