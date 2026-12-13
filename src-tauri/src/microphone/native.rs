@@ -143,6 +143,7 @@ pub(crate) fn build_stream_with_backend(
                         fallback_stage: None,
                         fallback_os_status: None,
                     },
+                    route: None,
                 },
                 chunker,
             )

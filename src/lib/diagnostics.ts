@@ -14,6 +14,7 @@ import {
 } from './cueOutcomes';
 import type { ProcessingSnapshot } from './processing';
 import {
+  deviceTransports,
   isValidOsStatus,
   voiceProcessingFallbackStages,
   type MicrophoneSnapshot,
@@ -99,6 +100,61 @@ function currentMicrophoneBackend(
   return ['-', '-', '-'];
 }
 
+function hasExactly(value: object, keys: string[]): boolean {
+  const own = Object.keys(value);
+  return own.length === keys.length && keys.every((key) => own.includes(key));
+}
+
+/** `transport, rate Hz` for one default device, or `-`: no name passes. */
+function routeDevice(value: unknown): string {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !hasExactly(value, ['transport', 'sampleRate'])
+  )
+    return '-';
+  const { transport, sampleRate } = value as {
+    transport: unknown;
+    sampleRate: unknown;
+  };
+  const label =
+    transport === null
+      ? 'unknown'
+      : deviceTransports.find((known) => known === transport);
+  const rate =
+    sampleRate === null
+      ? 'rate unknown'
+      : typeof sampleRate === 'number' &&
+          Number.isInteger(sampleRate) &&
+          sampleRate >= 8_000 &&
+          sampleRate <= 384_000
+        ? `${sampleRate} Hz`
+        : undefined;
+  return label && rate ? `${label}, ${rate}` : '-';
+}
+
+/** The default input and output devices the microphone was opened beside. */
+function currentMicrophoneRoute(
+  input: DiagnosticsInput,
+): [string, string, string] {
+  const mic = input.microphone;
+  const value = mic?.currentRoute;
+  if (
+    !input.desktop ||
+    mic?.status !== 'listening' ||
+    !value ||
+    typeof value !== 'object' ||
+    !hasExactly(value, ['input', 'output', 'sharedDevice'])
+  )
+    return ['-', '-', '-'];
+  const shared = value.sharedDevice;
+  return [
+    routeDevice(value.input),
+    routeDevice(value.output),
+    typeof shared === 'boolean' ? flag(shared) : '-',
+  ];
+}
+
 function count(value: unknown): string {
   return typeof value === 'number' && Number.isFinite(value)
     ? String(Math.round(value))
@@ -141,6 +197,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
       : 'unavailable (custom model)';
   const [backend, fallbackStage, fallbackOsStatus] =
     currentMicrophoneBackend(input);
+  const [routeInput, routeOutput, routeShared] = currentMicrophoneRoute(input);
   const lines: [string, string][] = [
     ['TalkQTE', APP_VERSION],
     ['Build', input.desktop ? 'desktop' : 'browser preview'],
@@ -220,6 +277,9 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     ['Current microphone backend', backend],
     ['VoiceProcessingIO fallback stage', fallbackStage],
     ['VoiceProcessingIO fallback OSStatus', fallbackOsStatus],
+    ['Default input device type', routeInput],
+    ['Default output device type', routeOutput],
+    ['Input and output on one device', routeShared],
     [
       'Cue requests',
       !usage

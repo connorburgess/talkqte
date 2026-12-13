@@ -8783,6 +8783,10 @@ Anthropic key: set
 Session: live
 Current microphone backend: CPAL
 VoiceProcessingIO fallback stage: initialize
+VoiceProcessingIO fallback OSStatus: -10875
+Default input device type: builtIn, 48000 Hz
+Default output device type: virtual, rate unknown
+Input and output on one device: no
 Transcription stopped: stalled
 Transcription reconnects: 2
 Cue processing stopped: -
@@ -8794,6 +8798,10 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     The current microphone can also show VoiceProcessingIO or
                     direct CPAL, each with a dash for fallback stage. Both
                     fields show a dash while backend information is unavailable.
+                    On macOS the three device lines give each default device's
+                    transport type and nominal rate, never its name, and show a
+                    dash when the microphone is not listening or a value is
+                    unavailable.
                     Refresh takes a new snapshot. Current-session decision
                     details can also read unavailable or unavailable (overflow);
                     custom identities are redacted and mixed identities do not

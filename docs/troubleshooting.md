@@ -129,3 +129,31 @@ There is no support service for this prototype. Open an issue on the [GitHub rep
 Do not include meeting content, transcripts, or recordings. The app writes no diagnostic file. **Settings → Diagnostics → Show diagnostics** shows the app version, your settings, whether each key is set and the fixed codes of what last went wrong, with nothing from a meeting; read it, choose **Copy diagnostics** and paste it into the issue.
 
 While the microphone is listening, choose **Show diagnostics** or **Refresh** to see the current microphone backend. VoiceProcessingIO and CPAL identify the stream delivering input. When macOS falls back to CPAL, the fallback stage (and, when CoreAudio returned an error code, its numeric OSStatus) identifies where opening VoiceProcessingIO ended. A dash means the field is unavailable or inapplicable. Each preview describes the microphone at refresh time. A kept meeting records which backend its capture opened with and shows it in **Meetings** under **Meeting diagnostics**; meetings kept by builds without PR #700 have none. Neither says how much echo was removed; assessing echo suppression requires a separate audio check.
+
+On macOS the same preview also shows **Default input device type**, **Default output device type** and **Input and output on one device**: the transport type (such as `builtIn`, `usb`, `bluetooth`, `aggregate` or `virtual`) and nominal sample rate of the default input and output devices, read just before VoiceProcessingIO was tried. No device name is shown. These are shown live only; a kept meeting records the backend, not the devices.
+
+### Why voice processing fell back (macOS)
+
+VoiceProcessingIO cancels echo in macOS itself, but it uses the system's default input and output devices as a pair, so whether it opens can depend on both. When it does not open, the microphone falls back to plain capture (CPAL) and the session carries on. Two real calls on 10 December 2026 fell back at `inputIo` on a build before PR #751, which changed how input is enabled; no later fallback has been recorded with its OSStatus or devices.
+
+This five-minute check finds which stage and devices cause it. It sends nothing and keeps nothing.
+
+1. Set up as in a real call: laptop speakers, the usual microphone, and the meeting app open (a fictional test call or none at all is fine).
+2. In TalkQTE, choose **Start microphone** and say a few words, so the status reads **On**.
+3. Open **Settings → Diagnostics**, choose **Show diagnostics**, and note these six lines: **Current microphone backend**, **VoiceProcessingIO fallback stage**, **VoiceProcessingIO fallback OSStatus**, **Default input device type**, **Default output device type** and **Input and output on one device**.
+4. Choose **Stop microphone**. Change one thing, such as the output to headphones, or the meeting app's speaker or microphone setting from its own virtual device to the Mac's, then repeat steps 2 and 3.
+5. If the backend reads VoiceProcessingIO in one setup and CPAL in another, the change between them is the condition. Paste only those lines into the issue or report.
+
+What the stage means:
+
+| Stage                     | Where opening VoiceProcessingIO ended                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `defaultInput`            | macOS reported no default input device, or could not be asked for one.                                                                           |
+| `component`               | The VoiceProcessingIO unit could not be created.                                                                                                 |
+| `inputIo`                 | With an OSStatus, enabling input on the unit was refused. With a dash, the unit opened but reported no input stream on the default input device. |
+| `voiceProcessingProperty` | Turning voice processing on (clearing its bypass) was refused.                                                                                   |
+| `inputCallback`           | The unit would not accept the input callback.                                                                                                    |
+| `initialize`              | The unit would not start with 16 kHz, the device's own rate, or its original format. The OSStatus is from the last attempt.                      |
+| `inputFormat`             | The unit started but delivered a sample format the app does not read.                                                                            |
+
+Common OSStatus values: `-10875` failed initialization, `-10868` format not supported, `-10879` invalid property, `-10865` property not writable, `-10851` invalid property value, `-10863` cannot do in the current context, `-50` invalid parameter, `560227702` (`!dev`) bad device, `1937010544` (`stop`) audio hardware not running, `2003329396` (`what`) unspecified hardware error. An unlisted number can be looked up in Apple's AudioToolbox and CoreAudio headers.
