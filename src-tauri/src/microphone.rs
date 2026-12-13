@@ -76,9 +76,57 @@ pub enum MicrophoneBackend {
     },
 }
 
+/// How a default device connects, from CoreAudio's fixed transport-type code.
+/// Never a name or identifier.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceTransport {
+    BuiltIn,
+    Usb,
+    Bluetooth,
+    BluetoothLe,
+    Aggregate,
+    Virtual,
+    Pci,
+    FireWire,
+    Thunderbolt,
+    Hdmi,
+    DisplayPort,
+    AirPlay,
+    Avb,
+    ContinuityCapture,
+    Unknown,
+    Other,
+}
+
+/// One default device's transport type and nominal sample rate, or `None` for
+/// a value CoreAudio would not report.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceFacts {
+    pub transport: Option<DeviceTransport>,
+    pub sample_rate: Option<u32>,
+}
+
+/// The default input and output devices as they stood when the preferred
+/// macOS stream was tried, so a VoiceProcessingIO fallback can be matched to
+/// the route it happened on. Transport types, nominal rates and whether input
+/// and output are one device: no names, identifiers or audio.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioRoute {
+    pub input: Option<DeviceFacts>,
+    pub output: Option<DeviceFacts>,
+    pub shared_device: Option<bool>,
+}
+
 pub(crate) struct OpenedStream {
     pub(crate) stream: Box<dyn CaptureStream>,
     pub(crate) backend: MicrophoneBackend,
+    pub(crate) route: Option<AudioRoute>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -91,6 +139,8 @@ pub struct Snapshot {
     pub message: Option<String>,
     pub device_name: Option<String>,
     pub(crate) current_backend: Option<MicrophoneBackend>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) current_route: Option<AudioRoute>,
 }
 
 impl Default for Snapshot {
@@ -103,6 +153,7 @@ impl Default for Snapshot {
             message: None,
             device_name: None,
             current_backend: None,
+            current_route: None,
         }
     }
 }
@@ -191,6 +242,7 @@ struct Capture {
     // Dropping the stream releases the input device. Never drop it in a callback.
     _stream: Box<dyn CaptureStream>,
     backend: MicrophoneBackend,
+    route: Option<AudioRoute>,
     meter: Arc<Meter>,
     last_blocks: u64,
     last_callback: Instant,
@@ -216,11 +268,12 @@ impl State {
     fn update(&mut self, status: Status, activity: Activity, message: Option<&str>) {
         self.snapshot.revision += 1;
         self.snapshot.status = status;
-        self.snapshot.current_backend = if status == Status::Listening {
-            self.capture.as_ref().map(|capture| capture.backend)
-        } else {
-            None
-        };
+        let listening = self
+            .capture
+            .as_ref()
+            .filter(|_| status == Status::Listening);
+        self.snapshot.current_backend = listening.map(|capture| capture.backend);
+        self.snapshot.current_route = listening.and_then(|capture| capture.route);
         self.snapshot.can_start =
             matches!(status, Status::Off | Status::Error) && !self.cleanup_pending;
         self.snapshot.activity = activity;
@@ -416,7 +469,11 @@ impl Controller {
             return None;
         }
         match stream {
-            Ok(OpenedStream { stream, backend }) => {
+            Ok(OpenedStream {
+                stream,
+                backend,
+                route,
+            }) => {
                 // Start is serialized with cancellation. This runs on a worker,
                 // and the audio callback never attempts to acquire this lock.
                 if let Err(failure) = stream.play() {
@@ -431,6 +488,7 @@ impl Controller {
                 state.capture = Some(Capture {
                     _stream: stream,
                     backend,
+                    route,
                     meter,
                     last_blocks: 0,
                     last_callback: now,
@@ -873,6 +931,17 @@ pub(crate) mod tests {
                     fallback_stage: Some(FallbackStage::Initialize),
                     fallback_os_status: None,
                 },
+                route: Some(AudioRoute {
+                    input: Some(DeviceFacts {
+                        transport: Some(DeviceTransport::Usb),
+                        sample_rate: Some(48_000),
+                    }),
+                    output: Some(DeviceFacts {
+                        transport: Some(DeviceTransport::Virtual),
+                        sample_rate: None,
+                    }),
+                    shared_device: Some(false),
+                }),
                 stream: Box::new(FakeStream {
                     starts: starts.clone(),
                     drops: drops.clone(),
@@ -1112,6 +1181,7 @@ pub(crate) mod tests {
                         fallback_stage: None,
                         fallback_os_status: None,
                     },
+                    route: None,
                     stream: Box::new(BlockedStart {
                         entered: entered_tx,
                         release: Mutex::new(release_rx),
@@ -1282,6 +1352,7 @@ pub(crate) mod tests {
                 "activity",
                 "canStart",
                 "currentBackend",
+                "currentRoute",
                 "deviceName",
                 "message",
                 "revision",
@@ -1289,7 +1360,8 @@ pub(crate) mod tests {
             ]
         );
         // A coarse state and a display name: no list of samples, no nested
-        // device description, and no number but the revision counter.
+        // device description, and no number but the revision counter and the
+        // route's fixed transport codes and nominal rates.
         assert_eq!(sent["status"], "listening");
         assert_eq!(sent["activity"], "active");
         assert_eq!(sent["deviceName"], "Garden USB microphone");
@@ -1298,6 +1370,17 @@ pub(crate) mod tests {
                 assert_eq!(
                     value,
                     &serde_json::json!({"backend": "cpal", "fallbackStage": "initialize"})
+                );
+                continue;
+            }
+            if name == "currentRoute" {
+                assert_eq!(
+                    value,
+                    &serde_json::json!({
+                        "input": {"transport": "usb", "sampleRate": 48000},
+                        "output": {"transport": "virtual", "sampleRate": null},
+                        "sharedDevice": false
+                    })
                 );
                 continue;
             }
@@ -1322,6 +1405,7 @@ pub(crate) mod tests {
             .is_some());
         let stopping = controller.request_stop().unwrap();
         assert!(stopping.snapshot.current_backend.is_none());
+        assert!(stopping.snapshot.current_route.is_none());
         assert_eq!(
             stopping.snapshot.device_name.as_deref(),
             Some("Garden USB microphone")
@@ -1547,6 +1631,7 @@ pub(crate) mod tests {
                         fallback_stage: None,
                         fallback_os_status: None,
                     },
+                    route: None,
                     stream: Box::new(SlowStream {
                         entered: entered_tx,
                         release: Mutex::new(release_rx),

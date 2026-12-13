@@ -21,6 +21,41 @@ export type MicrophoneBackend =
       fallbackOsStatus?: number;
     };
 
+/** CoreAudio transport types of the default devices, as fixed labels. */
+export const deviceTransports = [
+  'builtIn',
+  'usb',
+  'bluetooth',
+  'bluetoothLe',
+  'aggregate',
+  'virtual',
+  'pci',
+  'fireWire',
+  'thunderbolt',
+  'hdmi',
+  'displayPort',
+  'airPlay',
+  'avb',
+  'continuityCapture',
+  'unknown',
+  'other',
+] as const;
+
+export interface DeviceFacts {
+  transport: (typeof deviceTransports)[number] | null;
+  sampleRate: number | null;
+}
+
+/**
+ * The default input and output devices when the macOS microphone was opened:
+ * transport types, nominal rates and whether they are one device. No names.
+ */
+export interface AudioRoute {
+  input: DeviceFacts | null;
+  output: DeviceFacts | null;
+  sharedDevice: boolean | null;
+}
+
 export function isValidOsStatus(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -66,6 +101,7 @@ export interface MicrophoneSnapshot {
   message: string | null;
   deviceName: string | null;
   currentBackend?: MicrophoneBackend | null;
+  currentRoute?: AudioRoute | null;
 }
 
 export function microphoneLabel(state: MicrophoneSnapshot | null) {

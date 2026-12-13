@@ -12,7 +12,10 @@
 
 use crate::{
     audio_tap::{Chunker, TapInput},
-    microphone::{CaptureStream, Failure, FallbackStage, Meter, MicrophoneBackend, OpenedStream},
+    microphone::{
+        AudioRoute, CaptureStream, DeviceFacts, DeviceTransport, Failure, FallbackStage, Meter,
+        MicrophoneBackend, OpenedStream,
+    },
 };
 use objc2_core_audio_types::{
     kAudioFormatFlagIsBigEndian, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
@@ -116,6 +119,53 @@ where
             os_status: None,
         }),
         Ok(_) | Err(_) => Ok(()),
+    }
+}
+
+/// Maps CoreAudio's `kAudioDevicePropertyTransportType` four-character code to
+/// a fixed label. VoiceProcessingIO builds its own aggregate of the default
+/// input and output, so the transport of each (Bluetooth hands-free, virtual
+/// or aggregate devices in particular) is the first fact to check when it
+/// fails to open.
+pub(crate) fn device_transport(code: u32) -> DeviceTransport {
+    match &code.to_be_bytes() {
+        b"bltn" => DeviceTransport::BuiltIn,
+        b"usb " => DeviceTransport::Usb,
+        b"blue" => DeviceTransport::Bluetooth,
+        b"blea" => DeviceTransport::BluetoothLe,
+        b"grup" | b"fgrp" => DeviceTransport::Aggregate,
+        b"virt" => DeviceTransport::Virtual,
+        b"pci " => DeviceTransport::Pci,
+        b"1394" => DeviceTransport::FireWire,
+        b"thun" => DeviceTransport::Thunderbolt,
+        b"hdmi" => DeviceTransport::Hdmi,
+        b"dprt" => DeviceTransport::DisplayPort,
+        b"airp" => DeviceTransport::AirPlay,
+        b"eavb" => DeviceTransport::Avb,
+        b"ccwd" | b"ccwl" | b"ccap" => DeviceTransport::ContinuityCapture,
+        [0, 0, 0, 0] => DeviceTransport::Unknown,
+        _ => DeviceTransport::Other,
+    }
+}
+
+/// A device's nominal sample rate in whole hertz, or `None` when CoreAudio
+/// reports a value no capture path could use.
+pub(crate) fn nominal_rate(rate: f64) -> Option<u32> {
+    (rate.is_finite() && (MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&rate))
+        .then(|| rate.round() as u32)
+}
+
+/// Builds the route facts from the default input and output device ids
+/// (`None` when there is none) and a reader for each device's facts.
+pub(crate) fn audio_route(
+    input: Option<u32>,
+    output: Option<u32>,
+    mut facts: impl FnMut(u32) -> DeviceFacts,
+) -> AudioRoute {
+    AudioRoute {
+        input: input.map(&mut facts),
+        output: output.map(&mut facts),
+        shared_device: input.zip(output).map(|(input, output)| input == output),
     }
 }
 
@@ -496,6 +546,7 @@ impl<U: VoiceUnitOps> Drop for VoiceProcessingStream<U> {
 pub(crate) fn build_stream_with_fallback<A, C>(
     meter: Arc<Meter>,
     tap_chunk_ms: Option<u64>,
+    route: Option<AudioRoute>,
     open_aec: A,
     open_cpal: C,
 ) -> Result<(OpenedStream, Option<Chunker>), Failure>
@@ -514,6 +565,7 @@ where
             OpenedStream {
                 stream,
                 backend: MicrophoneBackend::VoiceProcessingIo,
+                route,
             },
             chunker,
         )),
@@ -525,6 +577,7 @@ where
                         fallback_stage: Some(failure.stage),
                         fallback_os_status: failure.os_status,
                     },
+                    route,
                 },
                 chunker,
             )
@@ -543,7 +596,10 @@ pub(crate) fn build_stream(
         Option<u64>,
     ) -> Result<(Box<dyn CaptureStream>, Option<Chunker>), Failure>,
 ) -> Result<(OpenedStream, Option<Chunker>), Failure> {
-    build_stream_with_fallback(meter, tap_chunk_ms, native::open, open_cpal)
+    // Read before the attempt, on the start worker: property reads only, no
+    // AudioUnit, no permission prompt, and never in an audio callback.
+    let route = native::default_route();
+    build_stream_with_fallback(meter, tap_chunk_ms, Some(route), native::open, open_cpal)
 }
 
 /// Reads the current macOS default input device's display name via CoreAudio
@@ -556,9 +612,10 @@ pub(crate) fn default_input_device_name() -> Option<String> {
 
 mod native {
     use super::{
-        alloc_scratch, configure_input_io, f32_asbd_for_rate, ingest_pcm_buffers, mono_f32_asbd,
-        validate_asbd, verify_has_input_io, CallbackContext, FallbackFailure, RawPcmBuffer,
-        SampleEncoding, ValidatedFormat, VoiceProcessingStream, VoiceUnitOps, DEFAULT_MAX_FRAMES,
+        alloc_scratch, audio_route, configure_input_io, device_transport, f32_asbd_for_rate,
+        ingest_pcm_buffers, mono_f32_asbd, nominal_rate, validate_asbd, verify_has_input_io,
+        AudioRoute, CallbackContext, DeviceFacts, FallbackFailure, RawPcmBuffer, SampleEncoding,
+        ValidatedFormat, VoiceProcessingStream, VoiceUnitOps, DEFAULT_MAX_FRAMES,
         FALLBACK_SAMPLE_RATE, MAX_CHANNELS, MAX_CONSECUTIVE_RENDER_ERRORS, MAX_SAMPLE_RATE,
         MIN_SAMPLE_RATE, MIN_SCRATCH_FRAMES, PREFERRED_SAMPLE_RATE,
     };
@@ -608,6 +665,9 @@ mod native {
     const K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL: u32 = u32::from_be_bytes(*b"glob");
     const K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN: u32 = 0;
     const K_AUDIO_HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE: u32 = u32::from_be_bytes(*b"dIn ");
+    const K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE: u32 = u32::from_be_bytes(*b"dOut");
+    const K_AUDIO_DEVICE_PROPERTY_TRANSPORT_TYPE: u32 = u32::from_be_bytes(*b"tran");
+    const K_AUDIO_DEVICE_PROPERTY_NOMINAL_SAMPLE_RATE: u32 = u32::from_be_bytes(*b"nsrt");
     const K_AUDIO_OBJECT_PROPERTY_NAME: u32 = u32::from_be_bytes(*b"lnam");
     const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
@@ -820,6 +880,52 @@ mod native {
             None
         };
         Ok((device_id, name))
+    }
+
+    /// Reads one fixed-size global property of a CoreAudio object, or `None`
+    /// when it fails or returns a different size.
+    fn global_property<T: Copy + Default>(object: u32, selector: u32) -> Option<T> {
+        let addr = AudioObjectPropertyAddress {
+            selector,
+            scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+            element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+        };
+        let mut value = T::default();
+        let mut size = std::mem::size_of::<T>() as u32;
+        // SAFETY: `value` is a plain `Copy` value of exactly `size` bytes.
+        let status = unsafe {
+            AudioObjectGetPropertyData(
+                object,
+                &addr,
+                0,
+                std::ptr::null(),
+                &mut size,
+                (&mut value as *mut T).cast(),
+            )
+        };
+        (status == 0 && size as usize == std::mem::size_of::<T>()).then_some(value)
+    }
+
+    /// The default input and output devices' transport types and nominal
+    /// rates, and whether they are one device. Property reads only: opens no
+    /// AudioUnit and asks for no permission.
+    pub(super) fn default_route() -> AudioRoute {
+        let default_device = |selector| {
+            global_property::<u32>(K_AUDIO_OBJECT_SYSTEM_OBJECT, selector).filter(|id| *id != 0)
+        };
+        audio_route(
+            default_device(K_AUDIO_HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE),
+            default_device(K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE),
+            |device| DeviceFacts {
+                transport: global_property::<u32>(device, K_AUDIO_DEVICE_PROPERTY_TRANSPORT_TYPE)
+                    .map(device_transport),
+                sample_rate: global_property::<f64>(
+                    device,
+                    K_AUDIO_DEVICE_PROPERTY_NOMINAL_SAMPLE_RATE,
+                )
+                .and_then(nominal_rate),
+            },
+        )
     }
 
     fn cfstring_to_string(cf_str: CFStringRef) -> Option<String> {
@@ -1720,12 +1826,26 @@ mod tests {
             }
         }
 
+        // A fictional route: built-in microphone, Bluetooth output.
+        let route = AudioRoute {
+            input: Some(DeviceFacts {
+                transport: Some(DeviceTransport::BuiltIn),
+                sample_rate: Some(48_000),
+            }),
+            output: Some(DeviceFacts {
+                transport: Some(DeviceTransport::Bluetooth),
+                sample_rate: Some(16_000),
+            }),
+            shared_device: Some(false),
+        };
+
         // VoiceProcessingIO succeeds -> cpal is never invoked.
         let cpal_called = Arc::new(AtomicBool::new(false));
         let flag = cpal_called.clone();
         let (stream, chunker) = build_stream_with_fallback(
             Arc::new(Meter::default()),
             Some(100),
+            Some(route),
             |_, chunk_ms| {
                 let (_input, chunker) = tap(16_000, 1, chunk_ms.unwrap());
                 Ok((Box::new(StubStream("VoiceProcessingIO")), Some(chunker)))
@@ -1739,12 +1859,15 @@ mod tests {
         assert_eq!(stream.stream.device_name(), Some("VoiceProcessingIO"));
         assert!(chunker.is_some());
         assert_eq!(stream.backend, MicrophoneBackend::VoiceProcessingIo);
+        assert_eq!(stream.route, Some(route));
         assert!(!cpal_called.load(Ordering::SeqCst));
 
-        // VoiceProcessingIO fails -> falls back to CPAL cleanly and preserves OSStatus.
+        // VoiceProcessingIO fails -> falls back to CPAL cleanly and preserves
+        // OSStatus and the route the attempt was made on.
         let (stream, chunker) = build_stream_with_fallback(
             Arc::new(Meter::default()),
             Some(100),
+            Some(route),
             |_, _| {
                 Err(FallbackFailure {
                     stage: FallbackStage::Initialize,
@@ -1767,10 +1890,12 @@ mod tests {
                 fallback_os_status: Some(-10851),
             }
         );
+        assert_eq!(stream.route, Some(route));
         // Both fail -> surfaces CPAL's error cleanly.
         let err = build_stream_with_fallback(
             Arc::new(Meter::default()),
             None,
+            Some(route),
             |_, _| {
                 Err(FallbackFailure {
                     stage: FallbackStage::InputFormat,
@@ -1781,6 +1906,70 @@ mod tests {
         )
         .err();
         assert!(matches!(err, Some(Failure::NoDevice)));
+    }
+
+    #[test]
+    fn route_facts_name_the_transport_and_rate_of_each_default_device() {
+        let code = |fourcc: &[u8; 4]| u32::from_be_bytes(*fourcc);
+        for (fourcc, transport) in [
+            (b"bltn", DeviceTransport::BuiltIn),
+            (b"usb ", DeviceTransport::Usb),
+            (b"blue", DeviceTransport::Bluetooth),
+            (b"blea", DeviceTransport::BluetoothLe),
+            (b"grup", DeviceTransport::Aggregate),
+            (b"fgrp", DeviceTransport::Aggregate),
+            (b"virt", DeviceTransport::Virtual),
+            (b"pci ", DeviceTransport::Pci),
+            (b"1394", DeviceTransport::FireWire),
+            (b"thun", DeviceTransport::Thunderbolt),
+            (b"hdmi", DeviceTransport::Hdmi),
+            (b"dprt", DeviceTransport::DisplayPort),
+            (b"airp", DeviceTransport::AirPlay),
+            (b"eavb", DeviceTransport::Avb),
+            (b"ccwd", DeviceTransport::ContinuityCapture),
+            (b"ccwl", DeviceTransport::ContinuityCapture),
+            (b"ccap", DeviceTransport::ContinuityCapture),
+            (b"zzzz", DeviceTransport::Other),
+        ] {
+            assert_eq!(device_transport(code(fourcc)), transport);
+        }
+        assert_eq!(device_transport(0), DeviceTransport::Unknown);
+
+        assert_eq!(nominal_rate(48_000.0), Some(48_000));
+        assert_eq!(nominal_rate(44_100.0), Some(44_100));
+        assert_eq!(nominal_rate(24_000.0), Some(24_000));
+        for unusable in [0.0, -1.0, f64::NAN, f64::INFINITY, 1_000_000.0] {
+            assert_eq!(nominal_rate(unusable), None);
+        }
+
+        let facts = |device: u32| DeviceFacts {
+            transport: Some(if device == 41 {
+                DeviceTransport::BuiltIn
+            } else {
+                DeviceTransport::Virtual
+            }),
+            sample_rate: Some(48_000),
+        };
+        // A built-in microphone with a virtual meeting-app output.
+        let route = audio_route(Some(41), Some(73), facts);
+        assert_eq!(
+            route.input.unwrap().transport,
+            Some(DeviceTransport::BuiltIn)
+        );
+        assert_eq!(
+            route.output.unwrap().transport,
+            Some(DeviceTransport::Virtual)
+        );
+        assert_eq!(route.shared_device, Some(false));
+        // One device for both, such as a headset.
+        assert_eq!(
+            audio_route(Some(41), Some(41), facts).shared_device,
+            Some(true)
+        );
+        // No default output: nothing to compare.
+        let route = audio_route(Some(41), None, facts);
+        assert!(route.output.is_none());
+        assert_eq!(route.shared_device, None);
     }
 
     #[test]
