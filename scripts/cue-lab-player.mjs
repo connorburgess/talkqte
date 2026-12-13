@@ -666,6 +666,17 @@ function playerController({
       stopped.resolve(frame);
       return;
     }
+    // The player may write a completion frame just before it reads Stop. The
+    // pipe keeps order, so that frame arrives after Stop was asked and before
+    // its acknowledgement: it crossed Stop, and is not a later failure. It no
+    // longer changes the outcome. The player writes nothing after `stopped`.
+    if (
+      stopRequested &&
+      started &&
+      !transport.stoppedAcknowledged &&
+      ['audio_completed', 'video_completed', 'completed'].includes(frame.type)
+    )
+      return;
     required(!failed && !stopRequested);
     if (frame.type === 'preparation_progress') {
       required(
@@ -1195,6 +1206,8 @@ export function createLabPlayerFixture({
       'duration-mismatch',
       'stop-silent',
       'fail-after-cancel',
+      'complete-before-stop',
+      'until-stop',
     ].includes(fixtureCase),
   );
   const expected = digest(FIXTURE);

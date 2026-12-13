@@ -8783,6 +8783,10 @@ Anthropic key: set
 Session: live
 Current microphone backend: CPAL
 VoiceProcessingIO fallback stage: initialize
+VoiceProcessingIO fallback OSStatus: -10875
+Default input device type: builtIn, 48000 Hz
+Default output device type: virtual, rate unknown
+Input and output on one device: no
 Transcription stopped: stalled
 Transcription reconnects: 2
 Cue processing stopped: -
@@ -8794,6 +8798,10 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     The current microphone can also show VoiceProcessingIO or
                     direct CPAL, each with a dash for fallback stage. Both
                     fields show a dash while backend information is unavailable.
+                    On macOS the three device lines give each default device's
+                    transport type and nominal rate, never its name, and show a
+                    dash when the microphone is not listening or a value is
+                    unavailable.
                     Refresh takes a new snapshot. Current-session decision
                     details can also read unavailable or unavailable (overflow);
                     custom identities are redacted and mixed identities do not
@@ -12065,6 +12073,67 @@ Date: 2026-11-23 · Length: 06:42
                 footer are designed here for integration with the batch file
                 import lane.
               </p>
+              <div
+                id="focus-closest-said"
+                class="up-boundary"
+                aria-label="Designed, not built: Focus, closest thing said so far"
+              >
+                <strong>Designed, not built · Focus · closest so far</strong>
+                (<a href="../focus-coverage-design.md">design</a>): a quiet entry
+                under each Focus line in the notebook's
+                <em>This meeting</em> section and a <em>Your focus</em> group in
+                the dock's live list peek. It quotes the closest transcript line
+                verbatim with its time, or says <em>Nothing found yet</em>.
+                Never a count, score, checkmark or "not covered"; no card, sound
+                or announcement. Fictional lines; shared tokens only.
+                <div
+                  style="
+                    display: grid;
+                    gap: 10px;
+                    margin-top: 10px;
+                    font-size: 13px;
+                    line-height: 1.4;
+                  "
+                >
+                  <div>
+                    <div>Agree the launch window</div>
+                    <div
+                      style="
+                        font-family: var(--font-mono, ui-monospace, monospace);
+                        font-size: 11px;
+                        color: var(--g-muted);
+                      "
+                    >
+                      Closest so far · 12:04
+                    </div>
+                    <div
+                      style="
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                      "
+                    >
+                      Them: “we could ship the week after the trade fair, if
+                      legal is happy”
+                    </div>
+                  </div>
+                  <div>
+                    <div>Confirm the pilot owner</div>
+                    <div style="color: var(--g-muted)">Nothing found yet</div>
+                  </div>
+                  <div>
+                    <div>Check the training budget</div>
+                    <div style="color: var(--g-muted)">
+                      Before Start: no entry
+                    </div>
+                  </div>
+                  <div style="font-family: var(--font-sans, sans-serif)">
+                    Rows: a close line found; nothing found yet; before Start.
+                    Entries freeze, unchanged, while cues or the list are
+                    paused, off or failing, and stay as they ended after Stop.
+                  </div>
+                </div>
+              </div>
               <h3 id="meeting-folder-states">Meeting folders · built states</h3>
               <p class="studio-line">
                 Fictional content. Shared app tokens and meeting-history styles

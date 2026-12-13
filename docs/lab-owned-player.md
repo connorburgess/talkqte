@@ -132,7 +132,10 @@ Cancellation before that boundary remains a failed (incomplete) playback with
 first failure `cancelled`. It is not by itself a cleanup failure: once the player
 acknowledges Stop, `stop()` resolves, and retirement still requires a clean exit
 of the owned process group. A failure after the cancellation is kept as
-`laterFailure` without replacing the first, and makes cleanup fail. Any other
+`laterFailure` without replacing the first, and makes cleanup fail. A completion
+frame the player wrote just before it read Stop arrives after Stop was asked and
+before its acknowledgement; it crossed Stop, so it is not a later failure and is
+not recorded as a completion. The player writes nothing after `stopped`. Any other
 first failure, and independent Stop or retirement failures, remain cleanup
 failures; completed playback does not prove cleanup.
 
