@@ -37,3 +37,5 @@ Name each finding, explain the change or reason for not changing it, and link th
 ## Privacy setup
 
 Enable GitHub private vulnerability reporting. Review the owner's Git commit identity before the first public push; use the account's GitHub noreply email where appropriate. Never copy local automation prompts, webhook settings, private logs, or desktop screenshots into this repository.
+
+This temporary paragraph exercises documentation-only checks.
