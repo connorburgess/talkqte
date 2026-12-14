@@ -246,7 +246,7 @@ Consider the fictional Focus line `Who will book the rehearsal room?`.
 **Selection.** Once a minute, compare each current entry with the same bounded window as option A. The response gives the Focus index, a line ID or an explicit `none`, and two flags indicating whether the subject and the action or question match.
 
 - Show a candidate only when both flags are true and its ID resolves to a transcript line in this request. Show the original text and time. The model supplies no display text.
-- Include the current quote among the candidates even after it leaves the window. Keep it on a tie if it still qualifies. Return `none` only when no candidate qualifies, including the current quote. This clears the entry.
+- Include the current quote among the candidates even after it leaves the window. Keep it on a tie if it still qualifies. An explicit correction of the current quote takes precedence over that quote, even when both match the same subject and action. Return `none` only when no candidate qualifies, including the current quote. This clears the entry.
 - Keep the previous entry on request failure, truncation, a missing index or an invalid operation. Reject duplicate operations for an index, unknown IDs and inconsistent flags. Check that a reply still belongs to the same session and unchanged Focus line before accepting it.
 
 Local checks verify the response format and citation. The blind judges assess whether the quoted line actually addresses the intended subject and action.
@@ -254,6 +254,22 @@ Local checks verify the response format and citation. The blind judges assess wh
 **Scope and cost.** Keep the same request window, cadence and stop controls. No additional call beyond option A, full transcript search, embedding service or web search. Use a compact response for at most five Focus lines within the original 256-token output limit. Check the largest valid response against the chosen tokenizer before the replay. If it does not fit, revise the format and cost estimate before running. Measure actual token use and latency separately from the first replay.
 
 **Before release.** The current app still excludes Focus lines from cue and list requests. A future implementation must explain the separate comparison in session review, name the selected provider and the data sent, and respect the person's processing choice. Verify with a fictional capture of outbound requests that only the approved comparison carries Focus lines, that disabling the list or cues stops it, and that pausing cues prevents new requests. Reconcile [privacy guidance](../PRIVACY.md), [own-key cues](own-key-cues.md) and the session review against that evidence before shipping.
+
+### When the plan changes
+
+Use these fictional cases to review the selection rule before the next blind replay. Start each case separately with the Focus line `Who will book the rehearsal room?` and the current quote at 09:10, “Mira will book the rehearsal room.” Assume a valid comparison that can see both lines.
+
+| Later line at 09:12                                  | Expected quote | Reason                                                      |
+| ---------------------------------------------------- | -------------- | ----------------------------------------------------------- |
+| “Jo will book the rehearsal room instead of Mira.”   | 09:12          | The booking changed hands.                                  |
+| “Mira is no longer booking the rehearsal room.”      | 09:12          | The retraction matters even though it names no replacement. |
+| “Jo will book the recording studio instead of Mira.” | 09:10          | The correction concerns another room.                       |
+| “Mira will bring the key to the rehearsal room.”     | 09:10          | A different task leaves the booking unchanged.              |
+| “Mira will book the rehearsal room.”                 | 09:10          | An exact repeat adds nothing.                               |
+
+Check the displayed line and time together. For the retraction, show the exact words at 09:12. Do not infer a new owner or say that nobody has booked the room. Repeat the case with the old quote outside the recent window but still supplied as the current entry. The expected result stays the same. If the correction itself is absent from the available lines, the comparison cannot establish the current plan.
+
+Keep these examples in development. In the blind replay, have judges flag an outdated quote separately when a visible correction supersedes it. Preserve the original relevance and false-miss checks.
 
 ## What it replaces and what stays out of scope
 
