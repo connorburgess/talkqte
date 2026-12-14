@@ -154,3 +154,33 @@ Keep negative reply times. A reply that begins during the question leaves no tim
 **Missing timestamps.** A stand-in tells us that someone replied, but gives no key-press time. For a stand-in, label an immediate request at the final line as the earliest possible start under this design. Report those estimates separately from observed triggers. If only line starts survive, label any estimated question end and show how the result changes with that assumption. Never insert a zero transcription delay as if it were measured.
 
 **Before scoring**, freeze the eligible pairs and missing-time rules. Within each question level, compare the two medians on the same paired sample. The card median must be strictly lower. Also report how many individual cards arrived early, tied or arrived late, and how many timings were unavailable or estimated. A favorable median can hide late answers. If only an optimistic estimate clears the bar, timing remains unverified. Topics in the room have no reply-time bar.
+
+## Second replay feasibility check, 14 December 2026
+
+**Stopped before generation.** The first replay remains inconclusive. No new answer, abstention, rating or latency measurement exists. All reach levels remain unavailable.
+
+After excluding previously used project series, the private split assigned 3 public role-play meetings to development, 10 to the separate Focus comparison and 45 to this evaluation. All 18 available real recordings had already been in the earlier retrieval pool. That left zero unseen real recordings for this round.
+
+| Candidate type in the 45 role-play meetings | Count |
+| ------------------------------------------- | ----: |
+| Questions to me, by name                    |     0 |
+| Questions to me, key-press stand-ins        |   258 |
+| Questions in the room                       |   122 |
+| Topics in the room                          |   134 |
+| Total                                       |   514 |
+
+These are eligible moments under the extraction rules. The 258 stand-ins provide no observed key presses. They fall short of the illustrative 293-item scenario at the earlier card rate. That scenario is not a pass requirement.
+
+At the previous topic rate of 3 cards in 56 items, the [independent-item calculation](#planning-the-next-blind-replay) gives 134 topics about a 0.0033% chance of reaching both minimum counts. Keep all 134 in the planned sample and report the observed card rate. If counts fall short, leave that level inconclusive. Use separate development meetings to estimate the revised rate before planning a larger, fresh sample. Do not add items to this round after seeing its answers.
+
+The conservative reservation for all 514 requests was $24.90, above the original $20 limit. It allowed one input token per byte plus framing and the full output allowance. This was neither a tokenizer measurement nor a bill.
+
+**Original preflight proposal.** One generation per item, no generation retries or web search, local citation checks and the existing blind subscription judge at $0 in API charges. A paid replacement would need a new cost bound and owner approval. The earlier average implies about $8.94 for 514 attempts, leaving about 11% above that estimate in the original $9.90 proposal. These figures describe public role-play alone. The next round uses public meetings only. Evidence about real meetings requires fresh eligible recordings and a separate cost check.
+
+Before generation, shuffle each level separately with a sealed seed. Take one item per nonempty level per round in a seeded rotation until the queues are empty. This spreads early attempts across levels without pooling their results. Stand-ins still cannot establish real key-press timing.
+
+### Running spend rule for both proposals
+
+The preflight proposals are historical estimates. The owner decides the amount, the judging route and the source of material. Use only the approved combination. Seal the revised plan and verify available credit before reserving each lab's limit separately. Send one paid request at a time. Before dispatch, require enough remaining funds for the verified input count including framing, the highest applicable cache charge and the full output cap. Reserve every retry separately. Stop before the next request if it cannot fit or usage is uncertain. Hold the full allowance for an unresolved request until reconciled.
+
+Record actual usage after each response and restore the recorded total on restart. Stop at the limit. If the limit interrupts the planned sample, mark each affected level or comparison **inconclusive**, with no pass or fail verdict. Report missing items separately. Keep every original scoring and coverage requirement.

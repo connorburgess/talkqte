@@ -301,3 +301,21 @@ Neither arm passed its blind replay on 13 December 2026, so nothing is built fro
 - no layout jump
 - no "covered" wording
 - cues and transcription unaffected
+
+## Revised comparison feasibility check, 14 December 2026
+
+**Stopped before generation.** The split excluded previously used public project series. The offline check counted one request per minute with new lines and one judging item per Focus line per checkpoint.
+
+| Source                                    | Candidate meetings | Request windows | Judging items |
+| ----------------------------------------- | -----------------: | --------------: | ------------: |
+| Public role-play                          |                 10 |             360 |           120 |
+| Real meetings outside the first Focus set |                  6 |              96 |            56 |
+| Total                                     |                 16 |             456 |           176 |
+
+For 176 items with one possible retry each, the paid judge could receive 352 requests. At 2,048 output tokens each and $10 per million output tokens, that allowance alone was $7.21, above the original $5 limit before inputs or generation. No requests were sent. No entries were created or judged.
+
+The 16 candidates do not establish the required 10 meetings with an entry. The next round uses only the public meetings. Both judges still need to assess the same blinded items under the original bars.
+
+**Original preflight proposal.** Run only the revised arm against the bare Focus line. Reuse the same blind packet for both judges. Keep the subscription judge and the paid judge, group identical transcript prefixes for caching and retry only failed items within the existing allowance. At earlier average rates, the original 456 windows and 176 judgments would cost about $1.46 before retries. The original $2 proposal left little margin. Fewer items per meeting could mean fewer cache hits and a higher average cost. Recalculate for the public-only sample. Verify that the compact reply fits the token limit before generation.
+
+[Apply the running spend rule](suggested-answers.md#running-spend-rule-for-both-proposals) separately to this comparison. The owner decides the amount, judging route and material. Count generation and paid judging toward one limit. A comparison cut short by that limit is inconclusive.
