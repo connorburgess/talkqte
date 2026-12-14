@@ -181,7 +181,7 @@ Before generation, shuffle each level separately with a sealed seed. Take one it
 
 ### Reply gaps in the revised public sample
 
-The 514-item replay will not proceed as designed. Moving whole project series to the Focus comparison left 33 meetings for suggested answers. Before setting aside a pilot, those meetings contain 188 key-press stand-ins, 84 questions in the room and 99 topics.
+The 514-item replay will not proceed as designed. Moving whole project series to the Focus comparison left 33 public role-play meetings for suggested answers. We counted only questions where the very next line came from another speaker, started within 15 seconds of the question’s start and contained at least six words. A seeded draw capped each meeting at six stand-ins and four room questions. The gaps describe this sample of immediate replies. Before setting aside a pilot, those meetings contain 188 key-press stand-ins, 84 questions in the room and 99 topics.
 
 The original conversion kept line starts. We recovered the word end times from the public annotations and checked all 380 original question pairs. For each pair, we subtracted the last word end of the question line from the start of the next speaker’s reply. We kept negative gaps when the speakers overlapped.
 
