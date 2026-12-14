@@ -334,6 +334,6 @@ The model had to select a line matching both the subject and the action, or retu
 | Windows left unattempted                        |       93 |
 | Planned blind comparisons rated by either judge | 0 of 260 |
 
-The 39 rejected updates contained 42 contradictory selections. In 41 the model reported only a subject match and in one only an action match. All 685 responses ended normally. The preset limit allowed 38 unusable windows across the full run. The 39th stopped generation before judging. Generation cost about $0.38.
+The 39 rejected updates contained 42 contradictory selections. In 41 the model reported only a subject match and in one only an action match. In 27 of the 42 cases, the model was reconsidering a quote already on display that it had previously marked as a full match. Keeping the previous state after rejection meant the same disagreement could recur. All 685 responses ended normally. The preset limit allowed 38 unusable windows across the full run. The 39th stopped generation before judging. Generation cost about $0.38.
 
 **What remains unknown.** Structural validity says nothing about whether the selected quotes helped, distracted or missed a better match. Neither judge scored the replay. Keep the same rejection limit and quality checks. Before another run, test a single choice between a full match and no selection on fictional examples where only the subject or only the action matches. Review the sample separately and keep all outputs from this attempt out of any new comparison.
