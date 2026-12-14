@@ -135,3 +135,22 @@ For a sample of size `n` and card probability `p`, sum the binomial probabilitie
 **Before generation**, count eligible items by level and meeting. Keep development and held-out meetings separate. Estimate a range of plausible rates from development material alone. Questions in one meeting can be related, and the revised prompts may change the rates, so treat the table as a sensitivity check. Record the planned sample per level, meeting mix, sampling seed, cost ceiling and handling of missing results before opening the held-out set. A provider failure is not a judged abstention.
 
 If the eligible pool or budget cannot support the plan, report the shortfall. Keep the original bars, including the timing check for both question levels. Never pool levels or add items after seeing the verdict to reach a minimum.
+
+### Would the answer arrive in time?
+
+For both question levels, use the end of the spoken question as time zero. Compare the time the **whole card is ready** with the start of the human reply on the same timeline. Include the wait for a final transcript, any wait for a trigger, request preparation, generation and validation. Count overlapping waits only once. Keep request duration as a separate diagnostic. If a replay ends at validation, it still omits the time to display and read the answer.
+
+These fictional examples use seconds from the end of the question. Assume the request starts as soon as the final line is available and takes 0.60 seconds through validation.
+
+| Case               | Final line | Card ready | Reply starts | Result for this question |
+| ------------------ | ---------: | ---------: | -----------: | ------------------------ |
+| Short wait         |       0.20 |       0.80 |         1.10 | 0.30 seconds early       |
+| Delayed transcript |       0.70 |       1.30 |         1.10 | 0.20 seconds late        |
+| Simultaneous       |       0.20 |       0.80 |         0.80 | Tie, no lead             |
+| Overlapping speech |       0.20 |       0.80 |        −0.10 | 0.90 seconds late        |
+
+Keep negative reply times. A reply that begins during the question leaves no time for a card triggered by the final line. If speech would suppress a request, count the suppression separately. The table illustrates the timing of a hypothetical card.
+
+**Missing timestamps.** A stand-in tells us that someone replied, but gives no key-press time. For a stand-in, label an immediate request at the final line as the earliest possible start under this design. Report those estimates separately from observed triggers. If only line starts survive, label any estimated question end and show how the result changes with that assumption. Never insert a zero transcription delay as if it were measured.
+
+**Before scoring**, freeze the eligible pairs and missing-time rules. Within each question level, compare the two medians on the same paired sample. The card median must be strictly lower. Also report how many individual cards arrived early, tied or arrived late, and how many timings were unavailable or estimated. A favorable median can hide late answers. If only an optimistic estimate clears the bar, timing remains unverified. Topics in the room have no reply-time bar.
