@@ -548,3 +548,5 @@ fn last_representable_frame_can_be_consumed_without_wrapping() {
     );
     assert_eq!(out[0], [0.25, 0.25]);
 }
+
+compile_error!("Deliberate native failure control");
