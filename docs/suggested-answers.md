@@ -171,7 +171,7 @@ After excluding previously used project series, the private split assigned 3 pub
 
 These are eligible moments under the extraction rules. The 258 stand-ins provide no observed key presses. They fall short of the illustrative 293-item scenario at the earlier card rate. That scenario is not a pass requirement.
 
-At the previous topic rate of 3 cards in 56 items, the [independent-item calculation](#planning-the-next-blind-replay) gives 134 topics about a 0.0033% chance of reaching both minimum counts. Keep all 134 in the planned sample and report the observed card rate. If counts fall short, leave that level inconclusive. Use separate development meetings to estimate the revised rate before planning a larger, fresh sample. Do not add items to this round after seeing its answers.
+At the previous topic rate of 3 cards in 56 items, the [independent-item calculation](#planning-the-next-blind-replay) gives 134 topics about a 0.0033% chance of reaching both minimum counts. The initial plan kept all 134 in the sample to measure the card rate. The revised split below supersedes that plan. If counts fall short, leave that level inconclusive. Use separate development meetings to estimate the revised rate before planning a larger, fresh sample. Do not add items to this round after seeing its answers.
 
 The conservative reservation for all 514 requests was $24.90, above the original $20 limit. It allowed one input token per byte plus framing and the full output allowance. This was neither a tokenizer measurement nor a bill.
 
@@ -179,8 +179,23 @@ The conservative reservation for all 514 requests was $24.90, above the original
 
 Before generation, shuffle each level separately with a sealed seed. Take one item per nonempty level per round in a seeded rotation until the queues are empty. This spreads early attempts across levels without pooling their results. Stand-ins still cannot establish real key-press timing.
 
+### Reply gaps in the revised public sample
+
+The 514-item replay will not proceed as designed. Moving whole project series to the Focus comparison left 33 meetings for suggested answers. Before setting aside a pilot, those meetings contain 188 key-press stand-ins, 84 questions in the room and 99 topics.
+
+The original conversion kept line starts. We recovered the word end times from the public annotations and checked all 380 original question pairs. For each pair, we subtracted the last word end of the question line from the start of the next speaker’s reply. We kept negative gaps when the speakers overlapped.
+
+| Remaining question level    | Pairs | Median gap | Replies starting before the question ended |
+| --------------------------- | ----: | ---------: | -----------------------------------------: |
+| Questions to me (stand-ins) |   188 |     170 ms |                                         79 |
+| Questions in the room       |    84 |     390 ms |                                         31 |
+
+The first replay’s median card took 1,350 ms after dispatch, even before transcription delay. That earlier measurement came from different meetings. These gaps show how little time a card may have. They cannot establish a timing verdict without paired card measurements, transcription delay and the applicable trigger times.
+
+Use separate whole series for a blind pilot. Exclude them from later scoring. Before committing to a larger replay, check each level’s card and abstention rates, quality and applicable timing requirements. Report skipped levels as untested.
+
 ### Running spend rule for both proposals
 
 The preflight proposals are historical estimates. The owner decides the amount, the judging route and the source of material. Use only the approved combination. Seal the revised plan and verify available credit before reserving each lab's limit separately. Send one paid request at a time. Before dispatch, require enough remaining funds for the verified input count including framing, the highest applicable cache charge and the full output cap. Reserve every retry separately. Stop before the next request if it cannot fit or usage is uncertain. Hold the full allowance for an unresolved request until reconciled.
 
-Record actual usage after each response and restore the recorded total on restart. Stop at the limit. If the limit interrupts the planned sample, mark each affected level or comparison **inconclusive**, with no pass or fail verdict. Report missing items separately. Keep every original scoring and coverage requirement.
+Record actual usage after each response and restore the recorded total on restart. Stop at the limit. If anything interrupts the planned sample, mark each affected level or comparison **inconclusive**, with no pass or fail verdict. Report missing items separately. Keep every original scoring and coverage requirement.
