@@ -154,3 +154,29 @@ Keep negative reply times. A reply that begins during the question leaves no tim
 **Missing timestamps.** A stand-in tells us that someone replied, but gives no key-press time. For a stand-in, label an immediate request at the final line as the earliest possible start under this design. Report those estimates separately from observed triggers. If only line starts survive, label any estimated question end and show how the result changes with that assumption. Never insert a zero transcription delay as if it were measured.
 
 **Before scoring**, freeze the eligible pairs and missing-time rules. Within each question level, compare the two medians on the same paired sample. The card median must be strictly lower. Also report how many individual cards arrived early, tied or arrived late, and how many timings were unavailable or estimated. A favorable median can hide late answers. If only an optimistic estimate clears the bar, timing remains unverified. Topics in the room have no reply-time bar.
+
+## Second replay feasibility check, 14 December 2026
+
+**Stopped before generation.** The first replay remains inconclusive. No new answer, abstention, rating or latency measurement exists. All reach levels remain unavailable.
+
+After excluding previously used project series, the private split assigned 3 public role-play meetings to development, 10 to the separate Focus comparison and 45 to this evaluation. All 18 available real recordings had already been in the earlier retrieval pool. That left zero unseen real recordings for this round.
+
+| Candidate type in the 45 role-play meetings | Count |
+| ------------------------------------------- | ----: |
+| Questions to me, by name                    |     0 |
+| Questions to me, key-press stand-ins        |   258 |
+| Questions in the room                       |   122 |
+| Topics in the room                          |   134 |
+| Total                                       |   514 |
+
+These are eligible moments under the extraction rules. The 258 stand-ins provide no observed key presses. They fall short of the illustrative 293-item scenario at the earlier card rate. That scenario is not a pass requirement.
+
+The conservative reservation for all 514 requests exceeded the run limit. The estimate allowed one input token per byte plus framing and the full output allowance. It was neither a tokenizer measurement nor a bill. Before a rerun, verify the input count and the private judging route, obtain fresh eligible recordings and register the sample and cost bound before generating. Keep the same scoring thresholds.
+
+**Lowest-cost proposal within this design, pending approval.** Use one generation per eligible item, no generation retries or web search, local citation checks and the existing blind subscription judge. Keep the three levels separate and freeze the order before generation so one level cannot consume the entire allowance first. At the earlier average cost per generation, 514 attempts would cost about $8.94. A proposed **$9.90 running limit** allows some variation. The estimate covers only these role-play items. Recalculate before including fresh recordings. No amount of role-play data establishes real key-press timing.
+
+### Running spend rule for both proposals
+
+These figures are proposals for a different reservation method. Existing limits remain in force. Before any run, obtain approval for the method and amount, seal the revised plan and check the unreserved balance. Reserve each lab's approved limit separately. Send one paid request at a time. Before dispatch, require enough remaining funds for the verified input count including framing, the highest applicable cache charge and the full output cap. Include every retry. Stop before the next request if it cannot fit or usage is uncertain. Hold the full allowance for an unresolved request until reconciled.
+
+Record actual usage after each response. Stop at the limit even if the sample is incomplete. Report missing items separately. An interrupted run cannot establish a pass. Keep every original scoring and coverage requirement.

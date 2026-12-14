@@ -301,3 +301,21 @@ Neither arm passed its blind replay on 13 December 2026, so nothing is built fro
 - no layout jump
 - no "covered" wording
 - cues and transcription unaffected
+
+## Revised comparison feasibility check, 14 December 2026
+
+**Stopped before generation.** The split excluded previously used public project series. The offline check counted one request per minute with new lines and one judging item per Focus line per checkpoint.
+
+| Source                                       | Candidate meetings | Request windows | Judging items |
+| -------------------------------------------- | -----------------: | --------------: | ------------: |
+| Public role-play                             |                 10 |             360 |           120 |
+| Local candidates outside the first Focus set |                  6 |              96 |            56 |
+| Total                                        |                 16 |             456 |           176 |
+
+Even one arm with 176 items and one possible retry per item requires an allowance for up to 352 paid judge requests. At 2,048 output tokens each, the judge output allowance alone exceeded the comparison limit before counting inputs or generation. No requests were sent. No matching entries were created or judged.
+
+The 16 candidates do not establish the required 10 meetings with an entry. Both judges still need to assess the same blinded items under the original bars. Confirm a private judging route and a feasible cost bound before running. The design and the two disabled cards remain unchanged.
+
+**Lowest-cost proposal within this design, pending approval.** Run only the revised arm against the bare Focus line. Reuse the same blind packet for both judges. Keep the subscription judge and the paid judge, group identical transcript prefixes for caching and retry only failed items within the existing retry allowance. Keep all meetings and checkpoints. The earlier average cost per generation and per paid judgment, scaled to 456 and 176 calls respectively, suggests about $1.46 before retries. A proposed **$2 running limit** leaves some room for variation. Check the compact reply against the tokenizer first. If the reply cannot fit or either judge lacks coverage, leave the comparison inconclusive.
+
+[Apply the running spend rule](suggested-answers.md#running-spend-rule-for-both-proposals) separately to this comparison. Count both generation and paid judging toward the same limit.
