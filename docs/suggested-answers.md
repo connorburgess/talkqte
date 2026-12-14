@@ -115,3 +115,23 @@ Pre-registered bars, per level: at least 60% of shown cards rated right and usab
 - _Missed answers._ Judged missed abstentions were mostly a settled technical or general fact that the question asked for, or a fact sitting in a kept-meeting excerpt that bore directly on the question. Many also proposed a clarifying question rather than an answer, which this design does not show, so part of the abstention shortfall reflects the rubric's breadth.
 
 **What this means.** The abstain instructions turned the feature almost off, and the few cards that got through were often wrong where they spoke for the person. Real meetings put few questions to someone by name, so "asked by name" alone would rarely fire. Before a rerun, the next changes to test are: never write in the first person about the person's own actions or plans; quote or closely paraphrase the cited line rather than extend it; allow general-knowledge answers to technical questions; and offer a short "from your notes" excerpt instead of a composed answer. A rerun needs a fresh pre-registration, held-out meetings and prep notes that contain facts. Until a level passes, nothing is built and the Settings switch is not offered.
+
+## Planning the next blind replay
+
+**A sample of 100 questions could easily leave the result inconclusive again.** At the first replay's “Questions to me” rate of 9 cards in 103 questions, another 100 would yield about 9 cards on average. Even at a 20% card rate, the chance of reaching both minimum counts with 100 items is only about 54%.
+
+The table asks how often a sample would contain at least 20 cards and at least 5 abstentions. Each row assumes a fixed chance of showing a card on each independent item, with every other item a judged abstention. The 90% column illustrates a planning choice. It says nothing about the chance of passing the accuracy or timing checks.
+
+| Assumed card rate                | Chance of both minimums in 100 items | Smallest sample with at least a 90% chance |
+| -------------------------------- | -----------------------------------: | -----------------------------------------: |
+| 3/56 (previous topics)           |                              <0.001% |                                        481 |
+| 9/103 (previous questions to me) |                               0.037% |                                        293 |
+| 20%                              |                                54.0% |                                        126 |
+| 25%                              |                                90.0% |                                        100 |
+| 95%                              |                                56.4% |                                        158 |
+
+For a sample of size `n` and card probability `p`, sum the binomial probabilities for 20 through `n − 5` cards, inclusive. Below 25 items the chance is zero. The last row shows why answering nearly every question can also leave too few abstentions. “Questions in the room” produced zero cards in 35 trials. Assuming a rate of zero would make any sample insufficient, but those 35 trials cannot establish that the rate will stay zero.
+
+**Before generation**, count eligible items by level and meeting. Keep development and held-out meetings separate. Estimate a range of plausible rates from development material alone. Questions in one meeting can be related, and the revised prompts may change the rates, so treat the table as a sensitivity check. Record the planned sample per level, meeting mix, sampling seed, cost ceiling and handling of missing results before opening the held-out set. A provider failure is not a judged abstention.
+
+If the eligible pool or budget cannot support the plan, report the shortfall. Keep the original bars, including the timing check for both question levels. Never pool levels or add items after seeing the verdict to reach a minimum.
