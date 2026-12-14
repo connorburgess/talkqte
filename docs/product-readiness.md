@@ -51,6 +51,14 @@ Added to the [6 December checkpoint](#current-capability-checkpoint--6-december-
 
 **Unclosed acceptance gates at `91162e5d`:** no roadmap checkbox or release gate closes here; the roadmap adds **U11** for the live list. Every gate open at `7def5045` stays open at `91162e5d`; **D1** was ticked later, in PR #695, on a signed-in launch in the Parallels Windows VM ([platforms](platforms.md)).
 
+## Capability note — 14 December 2026
+
+Reviewed [main at `33a1cd18`](https://github.com/connorburgess/talkqte/commit/33a1cd18) since the 13 December note. The changes cover replay design and required build checks. The app has no new meeting capability.
+
+- **Suggested answers (U13).** The [first replay](suggested-answers.md#blind-replay-result-13-december-2026) was inconclusive at all three levels. Before another run, [check sample sizes](suggested-answers.md#planning-the-next-blind-replay) and [separate measured timing from estimates](suggested-answers.md#would-the-answer-arrive-in-time). Each level still needs its own blind result.
+- **Focus (U12 and Still open).** Both cards remain disabled in `engine/time_check.rs` and `engine.rs`. The next design check is whether a [change of plan](focus-coverage-design.md#when-the-plan-changes) replaces stale evidence without displacing a valid quote about a different subject. A fresh blind replay must still check relevance and missed matches.
+- **Privacy.** Rechecked [privacy guidance](../PRIVACY.md) against local word matching in `engine.rs` and the request assembled in `live_list.rs`. The live list sends transcript events, the current list, update markers and an optional user name. It has no separate Focus field. The proposed comparison remains outside the app.
+
 ## Capability note — 13 December 2026
 
 Reviewed [main at `41ccc372`](https://github.com/connorburgess/talkqte/commit/41ccc372428ffcf6f2796d6758452a635b139233) following the [12 December note](#capability-note--12-december-2026) and the [roadmap renewal](#roadmap-renewal--13-december-2026) in PR #823. The last confirmed installation, `aa9e1a17`, predates these changes.

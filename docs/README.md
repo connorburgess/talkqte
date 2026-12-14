@@ -33,6 +33,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Meeting notes with your own key](meeting-notes.md)
 - [Saved meeting notes regeneration boundary](saved-notes-regeneration.md)
 - [Ask about a meeting](live-questions.md)
+- [Focus coverage and changes of plan (design)](focus-coverage-design.md#when-the-plan-changes)
 - [Suggested answers (design, not built)](suggested-answers.md)
 - [Investigating a session with no cues](cue-diagnostics.md)
 - [Session cue outcome diagnostics](cue-outcome-diagnostics.md)
