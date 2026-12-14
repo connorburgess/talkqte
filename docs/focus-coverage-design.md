@@ -293,7 +293,7 @@ Keep these examples in development. In the blind replay, have judges flag an out
 
 ## Readiness
 
-Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blocker** is review of the revised matching rule. Before generating any matches, seal a fresh evaluation set and hash the prompts, selection rules, budget and original pass bars. Exclude all meetings used for development or evaluation in the first Focus replay. Report false misses alongside wrong-subject quotes so that returning nothing cannot hide a regression.
+Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blocker** is a response format that rules out contradictory selections while preserving the requirement to match both subject and action. Before generating any matches, seal a fresh evaluation set and hash the prompts, selection rules, budget and original pass bars. Exclude all meetings used for development or evaluation in the first Focus replay. Report false misses alongside wrong-subject quotes so that returning nothing cannot hide a regression.
 
 **Acceptance check.** Both judges must meet every bar above. A revised arm must meet them on meetings not used in the 13 December replay, including real meetings. After that, in a real own-key meeting on an installed build, each Focus line shows either a verbatim transcript line with its time or `Nothing found yet`, with these conditions:
 
@@ -314,8 +314,26 @@ Neither arm passed its blind replay on 13 December 2026, so nothing is built fro
 
 For 176 items with one possible retry each, the paid judge could receive 352 requests. At 2,048 output tokens each and $10 per million output tokens, that allowance alone was $7.21, above the original $5 limit before inputs or generation. No requests were sent. No entries were created or judged.
 
-The original public subset had exactly 10 meetings. All 10 would have needed an entry to meet the minimum. Moving whole project series from the suggested-answer pool expanded the public comparison to 22 meetings, with 779 request windows and 260 judging items. The minimum remains 10 meetings with an entry. Even a successful public comparison cannot meet the acceptance check above without fresh real meetings. Both judges still need to assess the same blinded items under the original bars.
+The original public subset had exactly 10 meetings. All 10 would have needed an entry to meet the minimum. Moving whole project series from the suggested-answer pool expanded the public comparison to 22 meetings, with an initial estimate of 779 request windows and 260 judging items. The minimum remains 10 meetings with an entry. Even a successful public comparison cannot meet the acceptance check above without fresh real meetings. Both judges still need to assess the same blinded items under the original bars.
 
 **Original preflight proposal.** Run only the revised arm against the bare Focus line. Reuse the same blind packet for both judges. Keep the subscription judge and the paid judge, group identical transcript prefixes for caching and retry only failed items within the existing allowance. At earlier average rates, the original 456 windows and 176 judgments would cost about $1.46 before retries. The original $2 proposal left little margin. Fewer items per meeting could mean fewer cache hits and a higher average cost. Recalculate for the public-only sample. Verify that the compact reply fits the token limit before generation.
 
 [Apply the running spend rule](suggested-answers.md#running-spend-rule-for-both-proposals) separately to this comparison. The owner decides the amount, judging route and material. Count generation and paid judging toward one limit. A comparison cut short for any reason is inconclusive.
+
+## Inconclusive public replay, 14 December 2026
+
+Before generation we changed when a transcript line became available. A line had to finish by the minute boundary or judging checkpoint. Using the last word’s end instead of the line’s start moved 753 lines across a minute boundary. This left 778 nonempty windows across 22 public role-play meetings. It still assumes no transcription delay.
+
+The model had to select a line matching both the subject and the action, or return no selection. It also reported each match separately. In 39 windows it selected at least one line while reporting only a partial match. We rejected the entire update each time and kept the previous state.
+
+| Measure                                         |    Count |
+| ----------------------------------------------- | -------: |
+| Windows attempted                               |      685 |
+| Structurally valid updates                      |      646 |
+| Rejected updates                                |       39 |
+| Windows left unattempted                        |       93 |
+| Planned blind comparisons rated by either judge | 0 of 260 |
+
+The 39 rejected updates contained 42 contradictory selections. In 41 the model reported only a subject match and in one only an action match. All 685 responses ended normally. The preset limit allowed 38 unusable windows across the full run. The 39th stopped generation before judging. Generation cost about $0.38.
+
+**What remains unknown.** Structural validity says nothing about whether the selected quotes helped, distracted or missed a better match. Neither judge scored the replay. Keep the same rejection limit and quality checks. Before another run, test a single choice between a full match and no selection on fictional examples where only the subject or only the action matches. Review the sample separately and keep all outputs from this attempt out of any new comparison.
