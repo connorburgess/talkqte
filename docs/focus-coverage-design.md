@@ -306,16 +306,16 @@ Neither arm passed its blind replay on 13 December 2026, so nothing is built fro
 
 **Stopped before generation.** The split excluded previously used public project series. The offline check counted one request per minute with new lines and one judging item per Focus line per checkpoint.
 
-| Source                                       | Candidate meetings | Request windows | Judging items |
-| -------------------------------------------- | -----------------: | --------------: | ------------: |
-| Public role-play                             |                 10 |             360 |           120 |
-| Local candidates outside the first Focus set |                  6 |              96 |            56 |
-| Total                                        |                 16 |             456 |           176 |
+| Source                                    | Candidate meetings | Request windows | Judging items |
+| ----------------------------------------- | -----------------: | --------------: | ------------: |
+| Public role-play                          |                 10 |             360 |           120 |
+| Real meetings outside the first Focus set |                  6 |              96 |            56 |
+| Total                                     |                 16 |             456 |           176 |
 
-Even one arm with 176 items and one possible retry per item requires an allowance for up to 352 paid judge requests. At 2,048 output tokens each, the judge output allowance alone exceeded the comparison limit before counting inputs or generation. No requests were sent. No matching entries were created or judged.
+For 176 items with one possible retry each, the paid judge could receive 352 requests. At 2,048 output tokens each and $10 per million output tokens, that allowance alone was $7.21, above the original $5 limit before inputs or generation. No requests were sent. No entries were created or judged.
 
-The 16 candidates do not establish the required 10 meetings with an entry. Both judges still need to assess the same blinded items under the original bars. Confirm a private judging route and a feasible cost bound before running. The design and the two disabled cards remain unchanged.
+The 16 candidates do not establish the required 10 meetings with an entry. The next round uses only the public meetings. Both judges still need to assess the same blinded items under the original bars.
 
-**Lowest-cost proposal within this design, pending approval.** Run only the revised arm against the bare Focus line. Reuse the same blind packet for both judges. Keep the subscription judge and the paid judge, group identical transcript prefixes for caching and retry only failed items within the existing retry allowance. Keep all meetings and checkpoints. The earlier average cost per generation and per paid judgment, scaled to 456 and 176 calls respectively, suggests about $1.46 before retries. A proposed **$2 running limit** leaves some room for variation. Check the compact reply against the tokenizer first. If the reply cannot fit or either judge lacks coverage, leave the comparison inconclusive.
+**Original preflight proposal.** Run only the revised arm against the bare Focus line. Reuse the same blind packet for both judges. Keep the subscription judge and the paid judge, group identical transcript prefixes for caching and retry only failed items within the existing allowance. At earlier average rates, the original 456 windows and 176 judgments would cost about $1.46 before retries. The original $2 proposal left little margin. Fewer items per meeting could mean fewer cache hits and a higher average cost. Recalculate for the public-only sample. Verify that the compact reply fits the token limit before generation.
 
-[Apply the running spend rule](suggested-answers.md#running-spend-rule-for-both-proposals) separately to this comparison. Count both generation and paid judging toward the same limit.
+[Apply the running spend rule](suggested-answers.md#running-spend-rule-for-both-proposals) separately to this comparison. The owner decides the amount, judging route and material. Count generation and paid judging toward one limit. A comparison cut short by that limit is inconclusive.
