@@ -401,6 +401,46 @@ pub(crate) async fn set_auto_prior_context(
     Ok(())
 }
 
+// Generation, successful publication and deletion are serialized by the
+// runtime lock. Never await, read a key or contact a provider under it.
+// The engine generation exists before the first save. Reject an old worker
+// rather than binding its saved ID to a replacement session.
+#[allow(clippy::too_many_arguments)]
+fn publish_session(
+    runtime: &mut crate::Runtime,
+    keeping: &Keeping,
+    store: &Store,
+    notes: &crate::saved_meeting_notes::SavedNotes,
+    session: u64,
+    title: &str,
+    include_application: bool,
+    content: Content,
+    allowance: crate::notes_allowance::Allowance,
+) -> Result<Summary, Error> {
+    if runtime.engine.history_session() != session
+        || runtime.engine.state.status != crate::engine::Status::Ended
+        || runtime.engine.state.meeting_notes == crate::meeting_notes::Phase::Deleted
+    {
+        return Err(Error::Revision);
+    }
+    let mut current = keeping.0.lock().map_err(|_| Error::Unreadable)?;
+    if current.kept.as_ref().is_some_and(|k| k.session == session) {
+        return Err(Error::Revision);
+    }
+    let summary = store.keep_with_publication(title, content.clone(), |id| {
+        notes.publication(id, allowance)
+    })?;
+    runtime.engine.bind_notes_source(Some(summary.id.clone()));
+    current.kept = Some(Kept {
+        session,
+        id: summary.id.clone(),
+        title: summary.title.clone(),
+        include_application,
+        content,
+    });
+    Ok(summary)
+}
+
 /// Keeps the session that just ended, under `title`. The application's
 /// name only with `include_application`.
 #[tauri::command]
@@ -434,24 +474,24 @@ pub(crate) async fn keep_meeting_in_history(
             return Err("This meeting is already kept.".into());
         }
     }
-    let stored = content.clone();
-    let budget_app = app.clone();
+    let worker = app.clone();
     let summary = blocking(&app, move |store| {
-        let notes = budget_app.state::<crate::saved_meeting_notes::SavedNotes>();
-        store.keep_with_publication(&title, stored, |id| notes.publication(id, allowance))
+        let state = worker.state::<AppState>();
+        let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+        publish_session(
+            &mut runtime,
+            &worker.state::<Keeping>(),
+            store,
+            &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+            session,
+            &title,
+            include_application,
+            content,
+            allowance,
+        )
     })
     .await?
     .map_err(message)?;
-    let keeping = app.state::<Keeping>();
-    if let Ok(mut keeping) = keeping.0.lock() {
-        keeping.kept = Some(Kept {
-            session,
-            id: summary.id.clone(),
-            title: summary.title.clone(),
-            include_application,
-            content,
-        });
-    }
     crate::recording_lifecycle::attach(&app, session, &summary.id);
     // The saved meeting holds the session's notes now; only then does
     // a prepared calendar meeting drop them.
@@ -1201,9 +1241,6 @@ fn handle_live_session_ended(
     };
 
     let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
-    let result = store.keep_with_publication(&title, content.clone(), |id| {
-        notes.publication(id, allowance)
-    });
     let Ok(mut runtime) = state.0.lock() else {
         return StopOutcome::None;
     };
@@ -1212,18 +1249,19 @@ fn handle_live_session_ended(
     {
         return StopOutcome::None;
     }
-    match result {
+    match publish_session(
+        &mut runtime,
+        keeping_state,
+        store,
+        notes,
+        session,
+        &title,
+        false,
+        content,
+        allowance,
+    ) {
         Ok(summary) => {
             crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
-            if let Ok(mut keeping) = keeping_state.0.lock() {
-                keeping.kept = Some(Kept {
-                    session,
-                    id: summary.id,
-                    title: summary.title,
-                    include_application: false,
-                    content,
-                });
-            }
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1272,18 +1310,19 @@ fn update_resumed_meeting_in(
         let counts = runtime.engine.end_prompt_counts()?;
         (id.to_string(), include_application, content, counts)
     };
-    let result = store.update(&id, content.clone());
-    if matches!(result, Err(Error::Missing)) {
-        return None;
-    }
     let Ok(mut runtime) = state.0.lock() else {
         return Some(StopOutcome::None);
     };
     if runtime.engine.history_session() != session {
         return Some(StopOutcome::None);
     }
+    let result = store.update(&id, content.clone());
+    if matches!(result, Err(Error::Missing)) {
+        return None;
+    }
     match result {
         Ok(summary) => {
+            runtime.engine.bind_notes_source(Some(summary.id.clone()));
             crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
@@ -1590,24 +1629,25 @@ pub(crate) async fn respond_to_end_prompt(
                 return Ok(());
             }
             let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
-            let stored = content.clone();
-            let budget_app = app.clone();
+            let worker = app.clone();
             let result = blocking(&app, move |store| {
-                let notes = budget_app.state::<crate::saved_meeting_notes::SavedNotes>();
-                store.keep_with_publication(&title, stored, |id| notes.publication(id, allowance))
+                let state = worker.state::<AppState>();
+                let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+                publish_session(
+                    &mut runtime,
+                    &worker.state::<Keeping>(),
+                    store,
+                    &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+                    session,
+                    &title,
+                    false,
+                    content,
+                    allowance,
+                )
             })
             .await?;
             match result {
-                Ok(summary) => {
-                    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                        keeping.kept = Some(Kept {
-                            session,
-                            id: summary.id,
-                            title: summary.title,
-                            include_application: false,
-                            content,
-                        });
-                    }
+                Ok(_) => {
                     // The saved meeting holds the session's notes now; only then does
                     // a prepared calendar meeting drop them.
                     drop_prepared_after_keep(&app, session);
@@ -2093,6 +2133,134 @@ mod stop_path_privacy_tests {
             }
         }
         false
+    }
+
+    #[test]
+    fn save_during_generation_binds_only_successful_publication_before_delete() {
+        use crate::meeting_notes::{Draft, Phase};
+        for all in [false, true] {
+            let folder = TempFolder::new("generation-before-save");
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            engine.end();
+            let plan = engine.meeting_notes_plan(false).unwrap();
+            let _request = engine
+                .begin_meeting_notes(false, &plan.fingerprint)
+                .unwrap();
+            let generation = engine.meeting_notes().generation();
+            let other = store
+                .keep("Unrelated", engine.keepable_meeting(false).unwrap())
+                .unwrap();
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            let keeping = Keeping::default();
+            let notes = crate::saved_meeting_notes::SavedNotes::default();
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let save = || {
+                handle_live_session_ended(
+                    &store,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &keeping,
+                    &notes,
+                    &recordings,
+                    session,
+                    false,
+                )
+            };
+
+            store.fail_next_index_commit_for_test();
+            assert_eq!(save(), StopOutcome::Publish);
+            assert!(keeping.source_for_session(session).unwrap().is_none());
+            assert!(state
+                .0
+                .lock()
+                .unwrap()
+                .engine
+                .meeting_notes()
+                .source_meeting
+                .is_none());
+            assert_eq!(save(), StopOutcome::Kept);
+            let id = keeping.source_for_session(session).unwrap().unwrap();
+            delete_meeting_in(&store, &state, &other.id).unwrap();
+            assert!(state.0.lock().unwrap().engine.observe_meeting_notes_auth(
+                session,
+                generation,
+                || {}
+            ));
+            if all {
+                delete_all_in(&store, &state).unwrap();
+            } else {
+                delete_meeting_in(&store, &state, &id).unwrap();
+            }
+            let mut runtime = state.0.lock().unwrap();
+            let engine = &mut runtime.engine;
+            assert!(
+                !engine.observe_meeting_notes_auth(session, generation, || panic!(
+                    "deleted source authenticated"
+                ))
+            );
+            assert!(!engine.finish_meeting_notes_attempt(
+                session,
+                generation,
+                crate::llm_provider::CueProvider::Anthropic,
+                Ok(Draft {
+                    markdown: "Late result".into(),
+                    items: vec![],
+                    notice: None,
+                    spent_micro_usd: None
+                }),
+                None
+            ));
+            assert_eq!(engine.state.meeting_notes, Phase::Deleted);
+            assert!(engine.meeting_notes().draft().is_none());
+        }
+    }
+
+    #[test]
+    fn delete_all_contending_with_publication_observes_the_saved_source() {
+        let folder = TempFolder::new("save-delete-lock");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+        engine.end();
+        let plan = engine.meeting_notes_plan(false).unwrap();
+        let _request = engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap();
+        let (content, allowance) = engine.keepable_with_allowance(false).unwrap();
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let mut runtime = state.0.lock().unwrap();
+        let ready = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let deletion = scope.spawn(|| {
+                ready.wait();
+                delete_all_in(&store, &state).unwrap()
+            });
+            ready.wait();
+            publish_session(
+                &mut runtime,
+                &Keeping::default(),
+                &store,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                session,
+                "Orchard",
+                false,
+                content,
+                allowance,
+            )
+            .unwrap();
+            drop(runtime);
+            assert_eq!(deletion.join().unwrap(), 1);
+        });
+        assert_eq!(
+            state.0.lock().unwrap().engine.state.meeting_notes,
+            crate::meeting_notes::Phase::Deleted
+        );
     }
 
     #[test]
