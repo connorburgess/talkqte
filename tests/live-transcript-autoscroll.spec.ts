@@ -366,7 +366,6 @@ test('refining a match and moving between visible dates leave the page still', a
     await expect(panel.locator('#transcript-line-lt-' + id)).toBeInViewport({
       ratio: 0.99,
     });
-  await find.press('End');
   await find.press('y');
   await expect(find).toHaveValue('delivery');
   expect(await position()).toEqual(start);
