@@ -4886,13 +4886,15 @@ fn deferred_subject(text: &str, source: &str) -> bool {
 /// count, nor do questions, negations, or hedges. Putting the question's
 /// own subject off to a later occasion is handled by `deferred_subject`.
 fn topic_shift(text: &str) -> bool {
-    const OPENINGS: [&[&str]; 9] = [
+    const OPENINGS: [&[&str]; 11] = [
         &["moving", "on"],
         &["let's", "move", "on"],
         &["next", "item"],
         &["next", "topic"],
         &["on", "another", "note"],
         &["on", "a", "different", "note"],
+        &["let's", "switch", "topics"],
+        &["let's", "change", "topics"],
         &["switching", "topics"],
         &["changing", "topics"],
         &["new", "topic"],
@@ -10021,9 +10023,44 @@ mod tests {
     }
 
     #[test]
+    fn explicit_topic_changes_retire_only_unread_questions_without_saving() {
+        for (line, clears) in [
+            ("Okay, let’s switch topics to the garden map.", true),
+            ("Let's change topics.", true),
+            ("Should we change topics?", false),
+            ("Let's not switch topics.", false),
+            ("Maybe let's change topics.", false),
+            ("Let's switch to the next slide.", false),
+        ] {
+            for held in [false, true] {
+                let mut e = Engine::live();
+                e.start().unwrap();
+                e.advance(10_000);
+                e.ingest(
+                    e.session(),
+                    live("a", 9_000, "Someone should send the checklist."),
+                )
+                .unwrap();
+                let id = e.state.cue.as_ref().unwrap().id.clone();
+                if held {
+                    e.inspect_cue(&id).unwrap();
+                }
+                e.ingest(e.session(), live("b", 9_500, line)).unwrap();
+                if clears && !held {
+                    assert!(e.state.cue.is_none(), "{line}");
+                } else {
+                    assert_eq!(e.state.cue.as_ref().map(|cue| &cue.id), Some(&id), "{line}");
+                }
+                assert!(e.state.notes.is_empty(), "{line}");
+            }
+        }
+    }
+
+    #[test]
     fn u2_out_of_order_earlier_topic_shift_or_deferral_cannot_withdraw_newer_cue() {
         for phrase in [
             "Moving on to the garden map.",
+            "Let's change topics.",
             "Let's leave that for another meeting.",
         ] {
             for (spoken_at, withdraws) in [(8_000, false), (9_500, true)] {
