@@ -1,5 +1,6 @@
-import { useId, useRef, useState } from 'react';
-import type { CheckItem } from '../lib/meetingNotes';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { Snapshot } from '../lib/types';
+import type { CheckItem, CitedLine } from '../lib/meetingNotes';
 
 // Keep source references with the selection. Only the reviewed text is copied.
 function actionLine(item: CheckItem) {
@@ -14,44 +15,114 @@ function actionLine(item: CheckItem) {
     .join(' ');
 }
 
+// Owned by the notebook shell so changing views cannot drop a draft.
+const empty = {
+  open: false,
+  selected: [] as number[],
+  preview: null as string | null,
+  dirty: false,
+};
+export function useFollowUp(snapshot: Snapshot | null) {
+  const session = snapshot?.meetingNotes === 'draft' ? snapshot.session : null;
+  const [draft, setDraft] = useState({ ...empty, session });
+  if (session !== draft.session) setDraft({ ...empty, session });
+  return {
+    draft,
+    update: (patch: Partial<typeof empty>) =>
+      setDraft((old) => (old.session === session ? { ...old, ...patch } : old)),
+  };
+}
+export type FollowUp = ReturnType<typeof useFollowUp>;
+
+function resolveLine(source: CitedLine, transcript: Snapshot['transcript']) {
+  const time = /^transcript (\d+:)?(\d{2}):(\d{2})$/.exec(source.label);
+  if (!time) return;
+  const seconds =
+    Number(time[1]?.slice(0, -1) ?? 0) * 3600 +
+    Number(time[2]) * 60 +
+    Number(time[3]);
+  const matches = transcript.filter(
+    (line) =>
+      !line.partial &&
+      Math.floor(line.atMs / 1000) === seconds &&
+      line.text.trim().replace(/\s+/g, ' ') === source.text,
+  );
+  return matches.length === 1 ? matches[0].id : undefined;
+}
+
 export function ActionFollowUp({
   items,
   busy,
+  followUp,
+  transcript,
+  onCitation,
 }: {
   items: CheckItem[];
   busy: boolean;
+  followUp: FollowUp;
+  transcript: Snapshot['transcript'];
+  onCitation: (line: string, origin: HTMLButtonElement) => void;
 }) {
   const id = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
-  const [selected, setSelected] = useState<number[]>([]);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [copying, setCopying] = useState(false);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const {
+    draft: { selected, preview, open },
+    update,
+  } = followUp;
+  const attempt = useRef(0);
   const [status, setStatus] = useState('');
+  useEffect(
+    () => () => {
+      attempt.current++;
+    },
+    [],
+  );
   const actions = items.filter(
     (item) => item.section === 'actions' && item.sources.length,
   );
   if (!actions.length) return null;
 
   async function copy() {
-    if (!preview?.trim() || copying) return;
-    setCopying(true);
-    setStatus('');
+    if (!preview?.trim()) return;
+    const token = ++attempt.current;
+    const current = () =>
+      attempt.current === token && editor.current?.value === preview;
+    let offered = false;
+    function manual() {
+      if (!current() || offered) return;
+      offered = true;
+      editor.current?.focus();
+      editor.current?.select();
+      setStatus('Clipboard unavailable. Copy the selected text manually.');
+    }
+    setStatus('Copying…');
+    copyButton.current?.focus();
+    const timeout = window.setTimeout(manual, 2000);
     try {
       await navigator.clipboard.writeText(preview);
-      setStatus('Follow-up copied.');
-    } catch {
-      if (editor.current?.isConnected) {
-        editor.current.focus();
-        editor.current.select();
-        setStatus('Clipboard unavailable. Copy the selected text manually.');
+      if (current()) {
+        if (offered && document.activeElement === editor.current)
+          copyButton.current?.focus();
+        update({ dirty: false });
+        setStatus('Follow-up copied.');
       }
+    } catch {
+      manual();
     } finally {
-      setCopying(false);
+      window.clearTimeout(timeout);
     }
   }
 
   return (
-    <details className="meeting-notes-sources action-follow-up">
+    <details
+      open={open}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open)
+          update({ open: event.currentTarget.open });
+      }}
+      className="meeting-notes-sources action-follow-up"
+    >
       <summary>Prepare a follow-up</summary>
       <p>
         Check the original actions against their sources. Edits to the notes
@@ -68,22 +139,37 @@ export function ActionFollowUp({
                 checked={selected.includes(index)}
                 disabled={busy || preview !== null}
                 onChange={(event) =>
-                  setSelected(
-                    event.target.checked
+                  update({
+                    selected: event.target.checked
                       ? [...selected, index]
                       : selected.filter((n) => n !== index),
-                  )
+                  })
                 }
               />
               <label htmlFor={id + '-' + index}>{actionLine(action)}</label>
             </div>
             <ul>
-              {action.sources.map((source, i) => (
-                <li key={i}>
-                  <span className="meeting-notes-at">{source.label}</span> “
-                  {source.text}”
-                </li>
-              ))}
+              {action.sources.map((source, i) => {
+                const line = resolveLine(source, transcript);
+                return (
+                  <li key={i}>
+                    {line ? (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={(event) =>
+                          onCitation(line, event.currentTarget)
+                        }
+                      >
+                        {source.label}
+                      </button>
+                    ) : (
+                      <span className="meeting-notes-at">{source.label}</span>
+                    )}{' '}
+                    “{source.text}”
+                  </li>
+                );
+              })}
             </ul>
           </li>
         ))}
@@ -95,12 +181,13 @@ export function ActionFollowUp({
             className="secondary-button"
             disabled={busy || !selected.length}
             onClick={() =>
-              setPreview(
-                actions
+              update({
+                preview: actions
                   .filter((_, i) => selected.includes(i))
                   .map((item) => '- ' + actionLine(item))
                   .join('\n'),
-              )
+                dirty: false,
+              })
             }
           >
             Preview follow-up
@@ -114,12 +201,13 @@ export function ActionFollowUp({
             id={id}
             ref={editor}
             value={preview}
-            readOnly={copying}
             onChange={(event) => {
-              setPreview(event.target.value);
+              attempt.current++;
+              update({ preview: event.target.value, dirty: true });
               setStatus('');
             }}
           />
+          <p role="status">{status}</p>
           <p>
             Keeping or discarding notes clears this preview. It won’t clear a
             copy already on your clipboard.
@@ -128,24 +216,25 @@ export function ActionFollowUp({
             <button
               type="button"
               className="secondary-button"
-              disabled={busy || copying || !preview.trim()}
+              ref={copyButton}
+              disabled={busy || !preview.trim()}
               onClick={() => void copy()}
             >
-              {copying ? 'Copying…' : 'Copy follow-up'}
+              Copy follow-up
             </button>
             <button
               type="button"
               className="secondary-button"
-              disabled={busy || copying}
+              disabled={busy}
               onClick={() => {
-                setPreview(null);
+                attempt.current++;
+                update({ preview: null, dirty: false });
                 setStatus('');
               }}
             >
               Discard preview and reselect
             </button>
           </div>
-          {status && <p role="status">{status}</p>}
         </>
       )}
     </details>

@@ -95,6 +95,7 @@ import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
+import { useFollowUp } from './components/ActionFollowUp';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { BuildVersion } from './components/BuildVersion';
@@ -2166,6 +2167,11 @@ function Notebook() {
     panel: 'ask' | 'transcript';
     seq: number;
   } | null>(null);
+  const followUp = useFollowUp(state);
+  const followUpOrigin = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    followUpOrigin.current = null;
+  }, [view, followUp.draft.session]);
   const [citation, setCitation] = useState<string | null>(null);
   const [citedLine, setCitedLine] = useState<string | null>(null);
   useEffect(() => {
@@ -4510,6 +4516,15 @@ function Notebook() {
               <MeetingNotes
                 snapshot={state}
                 openPlanTrigger={notesPlanTrigger}
+                followUp={followUp}
+                onCitation={(line, origin) => {
+                  followUpOrigin.current = origin;
+                  setPanelFocus(null);
+                  setFindText('');
+                  setCitedLine(line);
+                  setTab('transcript');
+                  setCitation(line);
+                }}
               />
               <KeepInHistory
                 snapshot={state}
@@ -4609,6 +4624,7 @@ function Notebook() {
                     <MeetingAsk
                       snapshot={state}
                       onCitation={(id) => {
+                        followUpOrigin.current = null;
                         setCitedLine(id);
                         setTab('transcript');
                         setCitation(id);
@@ -4871,6 +4887,14 @@ function Notebook() {
                                 className="text-button"
                                 onClick={() => {
                                   setCitedLine(null);
+                                  if (followUpOrigin.current?.isConnected) {
+                                    followUpOrigin.current.focus();
+                                    followUpOrigin.current.scrollIntoView({
+                                      block: 'center',
+                                    });
+                                    followUpOrigin.current = null;
+                                    return;
+                                  }
                                   setTab('ask');
                                   setPanelFocus({
                                     panel: 'ask',
@@ -4879,7 +4903,9 @@ function Notebook() {
                                 }}
                               >
                                 <CornerUpLeft size={14} aria-hidden="true" />
-                                Back to Ask
+                                {followUpOrigin.current?.isConnected
+                                  ? 'Back to follow-up'
+                                  : 'Back to Ask'}
                               </button>
                             )}
                             {state.transcript.length > 0 && (
@@ -5400,6 +5426,7 @@ function Notebook() {
                     list={state.liveList}
                     elapsedMs={state.elapsedMs}
                     onCitation={(id) => {
+                      followUpOrigin.current = null;
                       setCitedLine(id);
                       setTab('transcript');
                       setCitation(id);
