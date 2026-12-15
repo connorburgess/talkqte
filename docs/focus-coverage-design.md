@@ -361,7 +361,7 @@ The fictional cases repeated themes and used clear statements. By first verb the
 
 The runner recorded a blocked request without a result or a settled charge. It did not preserve the failure stage, HTTP status, error type, stop reason or whether a response body arrived. Its general error handler also covers local checks. The record cannot distinguish a provider or connection problem from a local failure. The runner did not classify this as a timeout.
 
-We rebuilt request 27 offline and matched its recorded digest and reservation. A synthetic valid reply passed the original local checks and accounting in a scratch database. A different model identifier, missing usage fields or malformed content each reproduced the blocked state. The cause remains unknown and may have been local.
+We rebuilt request 27 offline and matched its recorded digest and reservation. A synthetic valid reply passed the original local checks and accounting in a scratch database. A different model identifier, missing usage fields or malformed content each reproduced the blocked state. The runner halted less than two seconds after reserving the request. The 26 completed replies took 2.7 to 7.9 seconds. The captured output contained no HTTP error line. A connection failure before a reply or a failed status check just after reservation looks more likely than those three reply shapes. The cause remains unknown and may have been local.
 
 The cumulative lab total through the stop was **$0.427414**. This includes $0.423925 in settled usage and two unresolved reservations of $0.001582 and $0.001907. The latter is the full upper bound for request 27. Both count against the budget until reconciled. Neither is a confirmed charge.
 
