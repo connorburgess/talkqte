@@ -293,7 +293,7 @@ Keep these examples in development. In the blind replay, have judges flag an out
 
 ## Readiness
 
-Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blocker** is a response format that rules out contradictory selections while preserving the requirement to match both subject and action. Before generating any matches, seal a fresh evaluation set and hash the prompts, selection rules, budget and original pass bars. Exclude all meetings used for development or evaluation in the first Focus replay. Report false misses alongside wrong-subject quotes so that returning nothing cannot hide a regression.
+Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blockers** are a fresh sample and a failure policy tested before generation. Freeze the evaluation set, prompts, selection rules, budget and original pass bars before sending requests. Exclude all meetings used for development or evaluation in the first Focus replay. Report false misses alongside wrong-subject quotes so that returning nothing cannot hide a regression.
 
 **Acceptance check.** Both judges must meet every bar above. A revised arm must meet them on meetings not used in the 13 December replay, including real meetings. After that, in a real own-key meeting on an installed build, each Focus line shows either a verbatim transcript line with its time or `Nothing found yet`, with these conditions:
 
@@ -336,4 +336,33 @@ The model had to select a line matching both the subject and the action, or retu
 
 The 39 rejected updates contained 42 contradictory selections. In 41 the model reported only a subject match and in one only an action match. In 27 of the 42 cases, the model was reconsidering a quote already on display that it had previously marked as a full match. Keeping the previous state after rejection meant the same disagreement could recur. All 685 responses ended normally. The preset limit allowed 38 unusable windows across the full run. The 39th stopped generation before judging. Generation cost about $0.38.
 
-**What remains unknown.** Structural validity says nothing about whether the selected quotes helped, distracted or missed a better match. Neither judge scored the replay. Keep the same rejection limit and quality checks. Before another run, test a single choice between a full match and no selection on fictional examples where only the subject or only the action matches. Review the sample separately and keep all outputs from this attempt out of any new comparison.
+**What remains unknown.** Structural validity says nothing about whether the selected quotes helped, distracted or missed a better match. Neither judge scored the replay. Keep the same rejection limit and quality checks.
+
+## Second attempt on the public sample, 14 December 2026
+
+**Inconclusive.** We reused all 22 role-play meetings once, starting with empty selections and excluding earlier outputs. The runner stopped at generation request 27 of 778. It recorded 26 completed requests and one blocked request. The remaining 751 were never attempted. Neither judge rated any of the 260 planned comparisons. We learned nothing about quote quality from this run. The sample is retired.
+
+### What the fictional checks established
+
+A first format missed two of four full matches on single-question examples and stopped after 16 requests. The replacement asks for the closest line and classifies it as a full match, partial match or neither. Only a full match displays a quote. The other choices clear the previous quote.
+
+Each of two checks used 24 fictional windows with four agenda items per window, including paraphrases and quotes already on display. All 48 replies were structurally valid.
+
+| Agenda items | Full matches missed | Partials shown | Unrelated items shown | Wrong lines shown |
+| ------------ | ------------------: | -------------: | --------------------: | ----------------: |
+| Decisions    |             0 of 24 |        0 of 48 |               0 of 24 |                 0 |
+| Discussion   |             3 of 24 |        0 of 48 |               0 of 24 |                 0 |
+
+The discussion check reached the limit of three misses. Two were Review items and one was a Present item. Showing fewer quotes can improve the share judged on topic while hiding discussions that mattered. Keep both checks in a future blind comparison.
+
+The fictional cases repeated themes and used clear statements. By first verb they covered the kinds of task in 75 of the 88 public agenda items. They leave 13 untested and say little about evidence spread across fragments of speech. The judging rubric also lacks a separate check for a later correction that makes a displayed quote stale.
+
+### Why the replay stopped
+
+The runner recorded a blocked request without a result or a settled charge. It did not preserve the failure stage, HTTP status, error type, stop reason or whether a response body arrived. Its general error handler also covers local checks. The record cannot distinguish a provider or connection problem from a local failure. The runner did not classify this as a timeout.
+
+We rebuilt request 27 offline and matched its recorded digest and reservation. A synthetic valid reply passed the original local checks and accounting in a scratch database. A different model identifier, missing usage fields or malformed content each reproduced the blocked state. The cause remains unknown and may have been local.
+
+The cumulative lab total through the stop was **$0.427414**. This includes $0.423925 in settled usage and two unresolved reservations of $0.001582 and $0.001907. The latter is the full upper bound for request 27. Both count against the budget until reconciled. Neither is a confirmed charge.
+
+Before using fresh meetings, test that failures leave a reason without storing response text in diagnostics. Fix the rules for counting unusable windows and pausing during outages before any request. The [remaining public sample](suggested-answers.md#reply-gaps-in-the-revised-public-sample) is shared with the suggested-answer pilot. Taking another 22 of its 33 meetings would leave at most 33 topic examples, short of 40 for that pilot alone. No further collection or replay is approved by this record.
