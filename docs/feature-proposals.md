@@ -116,7 +116,7 @@ Someone mentions the rehearsal room during a call. A quiet panel shows a dated l
 
 **First version** · 2 days for an offline test only. Match a distinctive topic phrase or unambiguous person label against a local index of selected past items. Show at most one item. Leave ties blank.
 
-**Proof and stop** · Before writing cases, publish the rules separately for review and checks. Freeze 60 fictional mentions across recurring meetings, 40 with one useful source and 20 with none, including similar names and superseded decisions. Set expected sources before replay. Measure from delivery of the completed transcript line to the first frame with a readable item and citation. This excludes speech recognition delay.
+**Proof and stop** · Before writing cases, publish the [offline test rules](meeting-memory-rules.md) separately for review and checks. Freeze 60 fictional mentions across recurring meetings, 40 with one useful source and 20 with none, including similar names and superseded decisions. Set expected sources before replay. Measure from delivery of the completed transcript line to the first frame with a readable item and citation. This excludes speech recognition delay.
 
 Require all three conditions. At most 5% of displayed items may be wrong, at most 10% may take over one second, and at most 8 of 40 useful opportunities may lack the correct item. Count a wrong selection as a miss on a useful opportunity. Stop if any limit is exceeded or nothing appears. Missing timing data leaves speed unresolved. A pass on these 60 cases means only “worth a next step”. Live delay and attention costs would remain unknown. A live panel needs a new decision.
 
