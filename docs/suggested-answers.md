@@ -192,7 +192,17 @@ The original conversion kept line starts. We recovered the word end times from t
 
 The first replay’s median card took 1,350 ms after dispatch, even before transcription delay. That earlier measurement came from different meetings. These gaps show how little time a card may have. They cannot establish a timing verdict without paired card measurements, transcription delay and the applicable trigger times.
 
-Use separate whole series for a blind pilot. Exclude them from later scoring. Before committing to a larger replay, check each level’s card and abstention rates, quality and applicable timing requirements. Report skipped levels as untested.
+### Can a suggestion arrive in time?
+
+Only 23 of 188 stand-in questions and 13 of 84 questions in the room left more than 1,350 ms before the reply started. At that fixed generation time a suggestion would miss most replies, even before transcription and rendering. This is evidence about feasibility from public timing data alone. The earlier median came from different meetings. We have no paired measurements for the questions that would actually show a card.
+
+Defer the blind pilot. It could measure whether revised prompts show more useful cards, abstain appropriately or favor longer gaps. At earlier card rates it would most likely rule out a larger study for questions in the room and topics. Even keeping all 33 meetings, removing whole series for a 40-item pilot per level leaves at best 44 room questions or 57 topics for scoring. The earlier rates were zero cards in 35 room questions and three in 56 topics. Each level needs 20 cards and five abstentions. Those rates could change with the prompt.
+
+For example, suppose the pilot needs to leave at least a 60% chance of reaching both minimums in the later study. With independent draws and the best remaining sample sizes above, the [binomial calculation](#planning-the-next-blind-replay) needs card rates of at least 46.26% for room questions and 35.91% for topics, rounded up. In 40 pilot draws at those rates, the chance of seeing at most 13 room cards or, separately, at most 10 topic cards is below 10% for each level. Such low counts would argue against proceeding. This illustration assumes a constant rate within each level. Questions from the same meeting can be related.
+
+First test whether a faster path can show a readable, sourced answer before a reply. On fictional inputs measure from the last speech sample to the first displayed frame containing the answer and source. Include transcription, retrieval, generation, validation and rendering. Report the setup and cold starts. Reconsider a level only if the median is below its public median gap (170 ms or 390 ms) and more than half of all latency and gap combinations arrive strictly early. This proposed screen cannot establish quality. The app has no suggested-answer path yet, so speed remains unverified.
+
+If a pilot becomes worthwhile, use separate whole series for it. Exclude them from later scoring. Before committing to a larger replay, check each level’s card and abstention rates, quality and applicable timing requirements. Report skipped levels as untested.
 
 ### Running spend rule for both proposals
 
