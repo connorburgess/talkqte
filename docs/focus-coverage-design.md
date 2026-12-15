@@ -1,6 +1,6 @@
 # Focus coverage: closest thing said so far
 
-Status: [revised design for review](#revised-option-a-for-review), 14 December 2026. Nothing here is built. The original blind replay ran on 13 December 2026, and neither arm passed ([result](#blind-replay-result-13-december-2026-neither-arm-passes)). It answers the open question in the [agenda time check](agenda-time-check.md) design: which signal replaces the word match that said Focus lines were "not raised". The owner approved this design lane on 13 December 2026 and set its direction: no new cue types, and quiet views rather than interruptions.
+**The revised design failed the [fresh public replay](#fresh-public-replay-15-december-2026) on 15 December 2026.** The closest-line view remains unbuilt. The [agenda time check](agenda-time-check.md) and Still open stay off. The owner set the direction on 13 December 2026 to avoid new cue types and favor quiet views.
 
 ## Why the old claim is withdrawn
 
@@ -293,7 +293,7 @@ Keep these examples in development. In the blind replay, have judges flag an out
 
 ## Readiness
 
-Neither arm passed its blind replay on 13 December 2026, so nothing is built from this design as it stands. The **next blockers** are a fresh sample and a failure policy tested before generation. Freeze the evaluation set, prompts, selection rules, budget and original pass bars before sending requests. Exclude all meetings used for development or evaluation in the first Focus replay. Report false misses alongside wrong-subject quotes so that returning nothing cannot hide a regression.
+Neither arm passed its blind replay on 13 December 2026. The next comparison kept the original thresholds and counted missed discussions alongside wrong-subject quotes. The [fresh replay](#fresh-public-replay-15-december-2026) shows why both matter.
 
 **Acceptance check.** Both judges must meet every bar above. A revised arm must meet them on meetings not used in the 13 December replay, including real meetings. After that, in a real own-key meeting on an installed build, each Focus line shows either a verbatim transcript line with its time or `Nothing found yet`, with these conditions:
 
@@ -366,3 +366,51 @@ We rebuilt request 27 offline and matched its recorded digest and reservation. A
 The cumulative lab total through the stop was **$0.427414**. This includes $0.423925 in settled usage and two unresolved reservations of $0.001582 and $0.001907. The latter is the full upper bound for request 27. Both count against the budget until reconciled. Neither is a confirmed charge.
 
 Before using fresh meetings, test that failures leave a reason without storing response text in diagnostics. Fix the rules for counting unusable windows and pausing during outages before any request. The [remaining public sample](suggested-answers.md#reply-gaps-in-the-revised-public-sample) is shared with the suggested-answer pilot. Taking another 22 of its 33 meetings would leave at most 33 topic examples, short of 40 for that pilot alone. No further collection or replay is approved by this record.
+
+## Fresh public replay, 15 December 2026
+
+**Failed under both judges.** When the view showed a quote, both judges usually found it helpful and on topic. The problem was what people would see in its absence. Of 114 entries saying “Nothing found yet”, the judges found 78 and 87 where the meeting had already discussed the item. Keep the agenda time check and Still open off. Do not build this version of the view.
+
+The [first public replay](#inconclusive-public-replay-14-december-2026) and the [one reuse of those 22 meetings](#second-attempt-on-the-public-sample-14-december-2026) both stopped before judging. Neither contributed results here.
+
+A seeded draw selected 17 public role-play meetings across six whole project series. It excluded development meetings and the retired sample. Four Focus lines per meeting produced 196 comparisons at checkpoints. The view showed a quote in 82 comparisons and a blank in 114. All 17 meetings had at least one quote, above the minimum of ten. Each judge independently compared the view with the Focus line alone in shuffled order. Neither missed a rating. These 17 meetings are now retired from evaluation.
+
+| Check                        | Required |     Paid judge | Subscription judge |
+| ---------------------------- | -------: | -------------: | -----------------: |
+| Quote helped                 |     ≥60% |  76/82 (92.7%) |      79/82 (96.3%) |
+| Quote on topic               |     ≥80% |  72/82 (87.8%) |      73/82 (89.0%) |
+| View distracting             |     ≤10% | 83/196 (42.3%) |     90/196 (45.9%) |
+| Already discussed when blank |     ≤25% | 78/114 (68.4%) |     87/114 (76.3%) |
+
+The judges rated the Focus line alone distracting in 5 and 0 of 196 comparisons. Blanks accounted for 81 of 83 distracting ratings from the paid judge and 87 of 90 from the subscription judge. Of those blanks, the judges also marked 76 and 87 as already discussed. The rubric treats “Nothing found yet” after a clear discussion as misleading. The two failed checks therefore overlap substantially.
+
+Across 2,332 individual choices during generation, the model marked 821 full, 718 partial and 793 neither. Only full matches displayed a quote. Clearing partial matches could explain some misses. These figures cannot tell us whether showing partial matches would help.
+
+The judges disagreed on the view rating in 26 of 196 comparisons (Cohen’s κ 0.757), on relevance in 9 of 82 quotes (κ 0.468) and on prior discussion in 13 of 114 blanks (κ 0.717). Most relevance ratings were positive, which affects κ. Both judges cleared the relevance threshold overall, but their weaker agreement on individual quotes makes either judge’s labels unreliable as a tuning target. For example, they called four and seven of the same eight Review quotes on topic.
+
+### Results by first verb
+
+Each pair gives the paid judge’s count first and the subscription judge’s second. Both rated every comparison. These groups have no separate pass thresholds. The small Review and Present samples offer hints only.
+
+| Group    | Comparisons | Quotes | Helpful | On topic | Blanks | Already discussed | Distracting overall |
+| -------- | ----------: | -----: | ------: | -------: | -----: | ----------------: | ------------------: |
+| Decision |         100 |     40 |  37, 40 |   35, 35 |     60 |            44, 46 |              43, 46 |
+| Review   |          14 |      8 |    6, 8 |     4, 7 |      6 |              0, 0 |                2, 0 |
+| Present  |          14 |      7 |    7, 7 |     7, 7 |      7 |              6, 7 |                7, 7 |
+| Other    |          68 |     27 |  26, 24 |   26, 24 |     41 |            28, 34 |              31, 37 |
+
+The decision group covers Agree, Assign, Choose, Decide and Pick. Eight of the 68 Focus lines began with verbs outside the fictional checks. The replay assumed zero transcription delay. It did not establish performance with a live microphone, fragmented speech or later corrections that invalidate a quote.
+
+### Run completeness and cost
+
+All 583 generation windows were usable (limit of 29 unusable). Both judges returned all 196 ratings (limit of 19 missing each). Including two development checks, all 977 requests finished with no transient failures, timeouts or resumptions. The limits were ten, four and two respectively.
+
+The paid development check cost $0.003534, generation $0.323167 and judging $4.769640. The run added $5.096341, bringing cumulative counted usage to $5.523755 of $20 including the two earlier unresolved reservations.
+
+### What a redesign would need to show
+
+This closes the test of the full-match-only view. Neither card meets its release criteria. The choice between dropping this approach and redesigning it remains open.
+
+One option would leave just the Focus line visible when evidence is uncertain. Another would show a qualified partial match, risking more wrong-subject quotes. Before spending again, test both ideas offline on fictional examples with paraphrases, interruptions, corrections and similar subjects. Count missed discussions even when the interface stays silent. Reject a change that hides misses or trades them for irrelevant quotes. A further blind comparison would need separate approval, a fresh sample, fixed thresholds and an independent review before generation.
+
+Source material came from the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/), University of Edinburgh and AMI Consortium, manual annotations v1.6.2 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We grouped words into timed lines, substituted speaker labels and report aggregate ratings only.
