@@ -73,3 +73,45 @@ At the end of a call you choose a destination page and preview the recap. Confir
 **Why drop it?** It saves a paste, but adds account access and the risk of sending to the wrong place. Try 5 first.
 
 **First version** · 5 days · One explicitly enabled integration, account access and hands-on approval for a test destination. **Proof** · Cancel sends nothing, the destination matches the preview and retrying after a lost reply creates no duplicate.
+
+## Round two · From one call to the next
+
+I'd try 9 first. If people come back to check earlier decisions, 10 lets them follow a promise across different calls. Keep 11 at the research stage. These are proposed checks on fictional material. None requires a provider call or new recording. The time estimates include deletion tests. Any study with people needs separate approval.
+
+### 9. Since last time
+
+Before a weekly planning call, choose **Link meetings** and select two or more kept records in order. Open one page of decisions, open questions and changes, and follow any line back to the words behind it.
+
+**Why open it?** See why the venue changed without rereading two transcripts. A person pairs related entries from cited notes and marks a change. Show both sources beside the change. Label an old question “Open at last meeting” until someone updates it.
+
+**First version** · 5 days · Local. A named series works without a calendar. With separate permission, a recurring event identifier could suggest the series before a call. A repeated title alone never links meetings.
+
+**Proof and stop** · Give someone two similar fictional series and five changes to find. Continue only if they find at least four faster than by opening the records separately and every cited line opens the correct source. Stop on any mix-up between series.
+
+**Delete** · Delete a meeting in Meetings to remove its membership, entries and cached excerpts. Remove comparisons that used it on either side. Rebuild the page from surviving sources.
+
+### 10. Commitments across meetings
+
+During wrap-up, review an action beside its quote, correct who promised what and choose **Confirm**. Before the next call, filter confirmed commitments by person, revisit the citation and close completed work.
+
+**Why open it?** A promise made on a supplier call can matter at the next planning call. Unconfirmed suggestions stay out of the list. Missing owners and dates stay blank.
+
+**First version** · 5 days · Local, starting with existing cited actions. Keep the person's corrections separate from the quoted words. Require fresh confirmation if the underlying action changes.
+
+**Proof and stop** · Across three fictional calls, confirm four of six actions, correct one and close one. Reopen to find exactly three open and one closed, each with the right source. Stop if an unconfirmed promise appears, two similar names get combined or a correction rewrites a quote.
+
+**Delete** · Delete the source meeting to remove its commitments, including edits, closed history and search entries. Recheck after restart. Keep independently confirmed items from other calls separate.
+
+### 11. Meeting memory · research only
+
+Someone mentions the rehearsal room during a call. A quiet panel shows a dated line from a meeting you chose, with a link to its source and no advice or claim about what went unsaid.
+
+**Why investigate?** A past decision may help while the topic is still active. Earlier [coverage](focus-coverage-design.md) and [reply timing](suggested-answers.md) results leave this question open. A wrong reference could still distract someone.
+
+**First version** · 2 days for an offline test only. Match a distinctive topic phrase or unambiguous person label against a local index of selected past items. Show at most one item. Leave ties blank.
+
+**Proof and stop** · Before writing cases, publish the rules separately for review and checks. Freeze 60 fictional mentions across recurring meetings, 40 with one useful source and 20 with none, including similar names and superseded decisions. Set expected sources before replay. Measure from delivery of the completed transcript line to the first frame with a readable item and citation. This excludes speech recognition delay.
+
+Require all three conditions. At most 5% of displayed items may be wrong, at most 10% may take over one second, and at most 8 of 40 useful opportunities may lack the correct item. Count a wrong selection as a miss on a useful opportunity. Stop if any limit is exceeded or nothing appears. Missing timing data leaves speed unresolved. Passing would still leave live delay and attention costs unknown.
+
+**Delete** · Delete a meeting to remove its indexed phrases, names, cached results and any visible reference. Discard pending results from that source. Repeat the mention after restart and stop if the deleted item returns.
