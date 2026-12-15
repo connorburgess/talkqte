@@ -609,3 +609,81 @@ fn reset_settings_removes_preferences_and_preparations_and_leaves_meetings_untou
     assert_eq!(files(&data.meetings()), meetings);
     assert_eq!(files(&data.0.join("integrations")), integrations);
 }
+
+#[test]
+fn deleted_source_rejects_late_notes_before_and_after_reopen() {
+    use crate::meeting_notes::{Draft, Phase};
+    for all in [false, true] {
+        let data = DataFolder::new("late-notes");
+        let store = Store::open(Some(data.meetings()), false);
+        let id = keep_meeting(&store, DELETED, false);
+        let sibling = keep_meeting(&store, SIBLING, false);
+        let mut runtime = Runtime {
+            engine: Engine::live(),
+            ..Runtime::default()
+        };
+        let engine = &mut runtime.engine;
+        engine.start().unwrap();
+        let session = engine.session();
+        engine.advance(5000);
+        engine
+            .ingest(
+                session,
+                Segment {
+                    id: "fictional".into(),
+                    at_ms: 5000,
+                    end_ms: None,
+                    speaker: "Kai".into(),
+                    speaker_id: None,
+                    text: DELETED.into(),
+                },
+            )
+            .unwrap();
+        engine.end();
+        let plan = engine.meeting_notes_plan(false).unwrap();
+        let _request = engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap();
+        engine.bind_notes_source(Some(id.clone()));
+        let generation = engine.meeting_notes().generation();
+        let state = state_with(runtime);
+        delete_meeting_in(&store, &state, &sibling).unwrap();
+        assert!(delete_meeting_in(&store, &state, &sibling).is_err());
+        assert_eq!(
+            state.0.lock().unwrap().engine.state.meeting_notes,
+            Phase::Writing
+        );
+        if all {
+            delete_all_in(&store, &state).unwrap();
+        } else {
+            delete_meeting_in(&store, &state, &id).unwrap();
+        }
+        {
+            let mut runtime = state.0.lock().unwrap();
+            let engine = &mut runtime.engine;
+            assert!(!engine.observe_meeting_notes_auth(session, generation, || panic!("late auth")));
+            assert!(!engine.finish_meeting_notes_attempt(
+                session,
+                generation,
+                crate::llm_provider::CueProvider::Anthropic,
+                Ok(Draft {
+                    markdown: "FictionalLateDraft".into(),
+                    items: vec![],
+                    notice: None,
+                    spent_micro_usd: None
+                }),
+                None
+            ));
+            assert_eq!(engine.state.meeting_notes, Phase::Deleted);
+            assert!(engine.meeting_notes().draft().is_none());
+            assert!(engine.keep_meeting_notes("FictionalLateDraft").is_err());
+            assert!(!engine.markdown().contains("FictionalLateDraft"));
+        }
+        drop(state);
+        drop(store);
+        let reopened = Store::open(Some(data.meetings()), false);
+        assert!(reopened.open_meeting(&id).is_err());
+        assert!(holding(&data.0, "FictionalLateDraft").is_empty());
+        assert!(holding(&data.0, DELETED).is_empty());
+    }
+}

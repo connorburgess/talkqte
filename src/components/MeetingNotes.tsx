@@ -50,7 +50,9 @@ export function MeetingNotes({
     () => setPending(null),
     [followUp.draft.preview, followUp.draft.dirty, snapshot.session],
   );
-  const phase = snapshot.meetingNotes ?? 'none';
+  const phase = followUp.draft.deleted
+    ? 'deleted'
+    : (snapshot.meetingNotes ?? 'none');
   const ended =
     snapshot.live &&
     snapshot.status === 'ended' &&
@@ -86,7 +88,10 @@ export function MeetingNotes({
 
   // A new session (phase back to none) clears whatever was on screen.
   useEffect(() => {
-    if (phase === 'none' && session.current !== 'none') {
+    if (
+      phase === 'deleted' ||
+      (phase === 'none' && session.current !== 'none')
+    ) {
       setResult(null);
       setText('');
       setError('');
@@ -634,13 +639,19 @@ export function MeetingNotes({
         </>
       )}
 
+      {phase === 'deleted' && (
+        <p role="status">
+          The source meeting was deleted. No generated notes or follow-up
+          remain.
+        </p>
+      )}
       {phase === 'discarded' && (
         <p className="meeting-notes-help" role="status">
           Notes discarded. A completed draft cannot be requested again.
         </p>
       )}
 
-      {error && (
+      {phase !== 'deleted' && error && (
         <div
           ref={failureMessage}
           tabIndex={-1}

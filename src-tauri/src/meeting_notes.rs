@@ -1593,12 +1593,15 @@ pub enum Phase {
     Failed,
     Kept,
     Discarded,
+    Deleted,
 }
 
 /// The engine's record of this session's notes. Memory only; a new session
 /// starts with an empty record.
 #[derive(Clone, Debug, Default)]
 pub struct Record {
+    // Session-local provenance. Never sent to the provider or persisted.
+    pub(crate) source_meeting: Option<String>,
     draft: Option<Draft>,
     failure: Option<String>,
     kept: Option<String>,

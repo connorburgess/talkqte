@@ -24,7 +24,11 @@ const empty = {
   dirty: false,
 };
 export function useFollowUp(snapshot: Snapshot | null) {
-  const session = snapshot?.meetingNotes === 'draft' ? snapshot.session : null;
+  const phase = snapshot?.meetingNotes;
+  const session =
+    snapshot && (phase === 'writing' || phase === 'draft' || phase === 'failed')
+      ? snapshot.session
+      : null;
   const [draft, setDraft] = useState({ ...empty, session });
   if (session !== draft.session) setDraft({ ...empty, session });
   return {

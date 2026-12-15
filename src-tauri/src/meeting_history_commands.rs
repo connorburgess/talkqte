@@ -46,6 +46,18 @@ pub(crate) fn invalidate_export(app: &tauri::AppHandle) {
     app.state::<Keeping>().invalidate_export();
 }
 impl Keeping {
+    pub(crate) fn source_for_session(&self, session: u64) -> Result<Option<String>, String> {
+        let keeping = self
+            .0
+            .lock()
+            .map_err(|_| "Kept meetings are unavailable.")?;
+        Ok(keeping
+            .kept
+            .as_ref()
+            .filter(|k| k.session == session)
+            .map(|k| k.id.clone()))
+    }
+
     pub(crate) fn set_export(&self, markdown: String) {
         if let Ok(mut keeping) = self.0.lock() {
             keeping.export = Some(markdown);
@@ -109,25 +121,28 @@ pub(crate) const DELETE_WHILE_LIVE: &str = "Delete meetings when no live session
 /// so a session cannot start while meetings are being deleted.
 fn unless_live<T>(
     state: &AppState,
+    deleted: Option<&str>,
     delete: impl FnOnce() -> Result<T, Error>,
 ) -> Result<T, String> {
-    let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
     if runtime.live_session_open() {
         return Err(DELETE_WHILE_LIVE.into());
     }
-    let result = delete().map_err(message);
-    drop(runtime);
-    result
+    let result = delete().map_err(message)?;
+    if runtime.engine.delete_notes_source(deleted) {
+        runtime.export = None;
+    }
+    Ok(result)
 }
 
 /// Deletes one kept meeting's files, refused during a live session.
 fn delete_meeting_in(store: &Store, state: &AppState, id: &str) -> Result<(), String> {
-    unless_live(state, || store.delete(id))
+    unless_live(state, Some(id), || store.delete(id))
 }
 
 /// Deletes every kept meeting's files, refused during a live session.
 fn delete_all_in(store: &Store, state: &AppState) -> Result<usize, String> {
-    unless_live(state, || store.delete_all())
+    unless_live(state, None, || store.delete_all())
 }
 
 fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_meetings::Store>) {
@@ -911,8 +926,8 @@ pub(crate) async fn delete_kept_meeting(
             .is_some_and(|prompt| prompt.session == session)
         {
             runtime.end_prompt = None;
-            crate::publish(&app, &mut runtime);
         }
+        crate::publish(&app, &mut runtime);
     }
     crate::companion::refresh(&app);
     Ok(())
@@ -942,8 +957,8 @@ pub(crate) async fn delete_all_kept_meetings(
         }
         if runtime.end_prompt.is_some() {
             runtime.end_prompt = None;
-            crate::publish(&app, &mut runtime);
         }
+        crate::publish(&app, &mut runtime);
     }
     crate::companion::refresh(&app);
     Ok(count)
@@ -1683,8 +1698,8 @@ pub(crate) async fn respond_to_end_prompt(
                             .is_some_and(|p| p.session == session)
                         {
                             runtime.end_prompt = None;
-                            crate::publish(&app, &mut runtime);
                         }
+                        crate::publish(&app, &mut runtime);
                     }
                     let _ = app.emit_to("main", "meeting-history:changed", ());
                     crate::companion::refresh(&app);

@@ -7,6 +7,7 @@ use crate::llm_provider;
 use crate::meeting_notes::{self, Draft, Failure, PlanView};
 use crate::provider_keys::{self, KeyState};
 use crate::AppState;
+use tauri::Manager;
 
 /// The confirmation's facts, with this session's cue spend so far.
 #[derive(serde::Serialize)]
@@ -94,6 +95,9 @@ pub async fn write_meeting_notes(
 ) -> Result<DraftReply, String> {
     let (prepared, session, generation, reservation) = {
         let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+        let source = app
+            .state::<crate::meeting_history_commands::Keeping>()
+            .source_for_session(runtime.engine.history_session())?;
         let active_provider = llm_provider::cue_provider();
         let prepared = if retry.unwrap_or(false) {
             runtime
@@ -105,6 +109,7 @@ pub async fn write_meeting_notes(
                 .begin_meeting_notes(include_notes, &fingerprint)
         }
         .map_err(|refusal| refusal.message_for(active_provider).to_string())?;
+        runtime.engine.bind_notes_source(source);
         let session = runtime.engine.session();
         crate::publish(&app, &mut runtime);
         (
@@ -141,6 +146,11 @@ pub async fn write_meeting_notes(
         reservation.settle(sent);
     }
     let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    if runtime.engine.session() == session
+        && runtime.engine.state.meeting_notes == meeting_notes::Phase::Deleted
+    {
+        return Err("The source meeting was deleted. No notes were kept.".into());
+    }
     let result = match outcome {
         // Nothing was sent: the key could not be used.
         Ok(Err(refusal)) => {

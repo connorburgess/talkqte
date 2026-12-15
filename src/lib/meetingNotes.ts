@@ -4,7 +4,7 @@ import type { CueProvider } from './providerKeys';
 
 /** Where this session's model-written notes stand (Rust's `Phase`). */
 export type MeetingNotesPhase =
-  'none' | 'writing' | 'draft' | 'failed' | 'kept' | 'discarded';
+  'none' | 'writing' | 'draft' | 'failed' | 'kept' | 'discarded' | 'deleted';
 
 /** What a notes request would send and cost; counts only, never content. */
 export interface MeetingNotesPlan {

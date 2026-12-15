@@ -829,9 +829,60 @@ test('only deleting the source meeting removes an edited follow-up', async ({
       .click();
     await expect(confirm).toHaveCount(0);
     await page.getByRole('button', { name: 'Notebook', exact: true }).click();
-    await expect(notes.getByText('Where each item came from')).toBeVisible();
+    if (source)
+      await expect(notes.getByText(/source meeting was deleted/)).toBeVisible();
     if (!source) await expect(editor).toHaveValue('Edited sunflower order');
   }
   await expect(editor).toHaveCount(0);
   await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
 });
+
+for (const all of [false, true]) {
+  test(`deleting ${all ? 'all meetings' : 'the source'} while writing rejects a late notes result`, async ({
+    page,
+  }) => {
+    await openNative(page);
+    await session(page, 'running');
+    await session(page, 'ended');
+    await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+    await page.evaluate(() => window.meetingNotesTest.hold());
+    await writeButton(page).click();
+    await expect(
+      notesSection(page).getByText(/Writing meeting notes/),
+    ).toBeVisible();
+    if (all) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page
+        .getByRole('link', { name: 'Meetings & storage', exact: true })
+        .click();
+      await page.getByRole('button', { name: 'Delete all meetings…' }).click();
+      await page
+        .getByRole('button', { name: 'Delete all meetings', exact: true })
+        .click();
+      await expect(page.getByText('All saved meetings deleted.')).toBeVisible();
+    } else {
+      await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+      await page.locator('.history-item').click();
+      await page
+        .getByRole('button', { name: 'Delete meeting…', exact: true })
+        .click();
+      await page
+        .getByRole('button', { name: 'Delete meeting', exact: true })
+        .click();
+      await expect(page.locator('.history-item')).toHaveCount(0);
+    }
+    // The stand-in deliberately delivers the stale response despite deletion.
+    await page.evaluate(() => window.meetingNotesTest.release());
+    await expect
+      .poll(() => page.evaluate(() => window.liveTest.session().meetingNotes))
+      .toBe('draft');
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    const notes = notesSection(page);
+    await expect(notes.getByText(/source meeting was deleted/)).toBeVisible();
+    await expect(notes.getByRole('textbox')).toHaveCount(0);
+    await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
+    expect(await page.evaluate(() => window.historyTest.meetings())).toEqual(
+      [],
+    );
+  });
+}
