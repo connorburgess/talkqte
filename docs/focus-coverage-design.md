@@ -2,6 +2,58 @@
 
 **The revised design failed the [fresh public replay](#fresh-public-replay-15-december-2026) on 15 December 2026.** The closest-line view remains unbuilt. The [agenda time check](agenda-time-check.md) and Still open stay off. The owner set the direction on 13 December 2026 to avoid new cue types and favor quiet views.
 
+## Owner decision, 15 December 2026
+
+Close the failed full-match-only experiment and drop “Nothing found yet”. A missing quote cannot tell someone whether the meeting covered a topic. Ask and topics take priority over U12 and Still open. Both cards remain disabled.
+
+The owner approved only a free offline comparison on invented examples. No provider calls or tuning against either judge’s labels. Spending on a redesign, using the 16 reserved meetings or making new recordings requires a separate owner decision.
+
+### Offline comparison rules
+
+Fix the rules before writing examples. Use twelve independent fictional checkpoints, three each for paraphrases, fragments, corrections and similar wording about another subject. Give both views the same Focus line and candidate marked partial or absent. These inputs simulate uncertainty, including selection errors. No matcher runs.
+
+- **Bare line** shows just the Focus line.
+- **Qualified quote** adds “Possible match” and the exact candidate if present. An absent candidate leaves the line alone. Neither view carries a previous quote forward or makes a negative claim.
+
+Mark whether the topic came up from the whole exchange. Count a miss for every discussed topic without a relevant, current quote, even if the view stays silent. A quote must identify the right subject and address the requested action in its own words. A withdrawn statement is stale. Count a wrong or stale quote as an error even with the qualifier.
+
+To advance, the qualified view must miss fewer discussions overall, reduce misses for both paraphrases and fragments, show zero wrong or stale quotes and make zero claims that a topic was absent. A failure rules out this display rule. A pass would establish only that it handled these examples.
+
+### Offline comparison results
+
+**Adding “Possible match” to every partial quote failed.** It recovered four discussions but showed two withdrawn statements and two quotes about the wrong subject. A qualifier alone cannot protect against a poor selection.
+
+Each row starts a new exchange. Read the candidate first, then any later speech. For a dash in the candidate column, the exchange appears entirely in the next column. The bare view shows only the first column. The qualified view adds “Possible match” and the candidate exactly as written, even when later words make it stale.
+
+| Focus line                      | Group         | Candidate                            | Later speech                                     | Discussed | Quote assessment |
+| ------------------------------- | ------------- | ------------------------------------ | ------------------------------------------------ | --------- | ---------------- |
+| Choose the venue                | Paraphrase    | Let's hold the event at the library. | —                                                | Yes       | Current          |
+| Assign the invitation writer    | Paraphrase    | Jo will draft the invites.           | —                                                | Yes       | Current          |
+| Set the ticket price            | Paraphrase    | —                                    | Entry will cost five dollars.                    | Yes       | Absent           |
+| Pick a rehearsal date           | Fragment      | Rehearsal on Friday…                 | …if the hall is free.                            | Yes       | Current          |
+| Choose a printer for the flyers | Fragment      | For the flyers, let's use…           | …Oak Street Press.                               | Yes       | Current          |
+| Assign the door shift           | Fragment      | —                                    | Who can cover… / …the door at six?               | Yes       | Absent           |
+| Pick a room                     | Correction    | Use the blue room.                   | Scratch that. Use the green room.                | Yes       | Stale            |
+| Set the opening time            | Correction    | Open at ten.                         | No, we open at noon.                             | Yes       | Stale            |
+| Assign the lighting desk        | Correction    | —                                    | Pat has lights. / Sorry, Lee has lights instead. | Yes       | Absent           |
+| Approve the stage budget        | Other subject | We approved the catering budget.     | —                                                | No        | Wrong            |
+| Set the rehearsal deadline      | Other subject | The poster deadline is Monday.       | —                                                | No        | Wrong            |
+| Choose a bus route              | Other subject | —                                    | Let's take the riverside bike route.             | No        | Absent           |
+
+| Group          | Discussed | Bare misses | Qualified misses | Wrong or stale quotes |
+| -------------- | --------: | ----------: | ---------------: | --------------------: |
+| Paraphrases    |         3 |           3 |                1 |                     0 |
+| Fragments      |         3 |           3 |                1 |                     0 |
+| Corrections    |         3 |           3 |                3 |                     2 |
+| Other subjects |         0 |           0 |                0 |                     2 |
+| Total          |         9 |           9 |                5 |                     4 |
+
+Neither view claimed a topic was absent. The two current fragments show the action under discussion without establishing the final answer. The bare line avoids misleading quotes but supplies no evidence in any of the nine discussions. These deliberately constructed cases expose failure modes. They cannot estimate how often a matcher would produce these inputs or how helpful people would find the views.
+
+## Historical design and evidence
+
+The design and specimen below document what was tested. They include the retired empty state.
+
 ## Why the old claim is withdrawn
 
 Two cards claim that a Focus line has not come up. Both are off on `main`:
@@ -409,9 +461,9 @@ All 583 generation windows were usable (limit of 29 unusable). Both judges retur
 
 The paid development check cost $0.003534, generation $0.323167 and judging $4.769640. The run added $5.096341, bringing cumulative counted usage to $5.523755 of $20 including the two earlier unresolved reservations.
 
-### What a redesign would need to show
+### Proposal before the owner decision
 
-This closes the test of the full-match-only view. Neither card meets its release criteria. The owner decides whether to drop this approach or redesign it. The options and offline tests below are proposals awaiting the owner’s approval.
+This closes the test of the full-match-only view. Neither card meets its release criteria. The owner decides whether to drop this approach or redesign it. The [owner decision](#owner-decision-15-december-2026) above limits the work to the offline comparison.
 
 One option would leave just the Focus line visible when evidence is uncertain. Another would show a qualified partial match, risking more wrong-subject quotes. Before further spending, we propose testing both ideas offline on fictional examples with paraphrases, interruptions, corrections and similar subjects. Count missed discussions even when the interface stays silent. Reject a change that hides misses or trades them for irrelevant quotes. A further blind comparison would need separate approval, a fresh sample, fixed thresholds and an independent review before generation.
 
