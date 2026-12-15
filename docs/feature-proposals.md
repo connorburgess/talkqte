@@ -4,6 +4,12 @@ Today, on a Mac with permissions and your own provider keys, TalkQTE can transcr
 
 **Build 1 first.** Finding the exact words while people are still talking solves a problem on the first call, even without a meeting history. It also gives 2 and 3 a place to take you. I'd build 1–3, keep 4–6 in reserve and drop 7–8. Pick by number. Estimates cover a first version with fictional tests. “Local” means no additional provider call beyond any processing already chosen for the meeting.
 
+## Decisions, 15 December 2026
+
+- **Accepted in build order** — 1 live search, 2 marks, 3 catch-up, 5 follow-up, then 4 loose ends. Follow-up comes before preparation because it gives people something to take away from the call.
+- **Deferred** — 6 selected-exchange Ask. Review the test request count and cost ceiling after the five builds.
+- **Declined** — 7 comparing records needs too much history to help early. Revisit 8 direct export only if people using 5 want to skip the paste and account access is approved.
+
 ## 1. Find a phrase while the call continues
 
 Someone asks which delivery date changed. Type “delivery” in the live transcript, step through matching lines with their neighbors and choose **Back to live** when you're ready.
