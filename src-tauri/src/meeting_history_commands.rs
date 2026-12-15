@@ -78,11 +78,9 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, state: &AppState,
             keeping.kept = None;
         }
         keeping.export = None;
-        if keeping
-            .recovery
-            .as_ref()
-            .is_some_and(|recovery| recovery.kept_id.as_deref() == Some(id))
-        {
+        if keeping.recovery.as_ref().is_some_and(|recovery| {
+            recovery.kept_id.as_deref() == Some(id) || !store.recovery_allowed(recovery)
+        }) {
             keeping.recovery.take()
         } else {
             None
@@ -108,6 +106,7 @@ pub(crate) const DELETE_WHILE_LIVE: &str = "Delete meetings when no live session
 /// finishing, as Reset settings does. The session lock is held throughout,
 /// so a session cannot start while meetings are being deleted.
 fn unless_live<T>(
+    store: &Store,
     state: &AppState,
     deleted: Option<&str>,
     delete: impl FnOnce() -> Result<T, Error>,
@@ -117,21 +116,35 @@ fn unless_live<T>(
         return Err(DELETE_WHILE_LIVE.into());
     }
     let result = delete().map_err(message)?;
-    runtime.engine.retire_continuation(deleted);
-    if runtime.engine.deleted_continuation() {
+    let continued = runtime
+        .engine
+        .resumed_kept()
+        .is_some_and(|(id, _)| deleted.is_none_or(|target| id == target));
+    let removed = store.deleted_recording(runtime.engine.recording_id());
+    if continued || removed {
+        runtime.export = None;
         runtime.end_prompt = None;
+        runtime.free_copy = None;
+        runtime.prepared = None;
+        runtime.pending_calendar_title = None;
+        if continued && !removed {
+            runtime.engine.retire_continuation(deleted);
+        } else {
+            runtime.reset_to_notebook_home()?;
+        }
+        runtime.engine.state.cleared_working_copy = Some(runtime.engine.state.revision);
     }
     Ok(result)
 }
 
 /// Deletes one kept meeting's files, refused during a live session.
 fn delete_meeting_in(store: &Store, state: &AppState, id: &str) -> Result<(), String> {
-    unless_live(state, Some(id), || store.delete(id))
+    unless_live(store, state, Some(id), || store.delete(id))
 }
 
 /// Deletes every kept meeting's files, refused during a live session.
 fn delete_all_in(store: &Store, state: &AppState) -> Result<usize, String> {
-    unless_live(state, None, || store.delete_all())
+    unless_live(store, state, None, || store.delete_all())
 }
 
 fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_meetings::Store>) {
@@ -215,6 +228,7 @@ pub(crate) struct RecoveryOffer {
     lines: usize,
     /// It continues a kept meeting, which recovery would update.
     continues_kept: bool,
+    uncertain_source: bool,
 }
 
 pub(crate) fn manage(app: &tauri::App) {
@@ -337,12 +351,17 @@ pub(crate) fn meeting_history_status(
                 .keepable_meeting(kept.include_application)
                 .is_some_and(|now| now != kept.content),
         });
-    let recovery = keeping.recovery.as_ref().map(|recovery| RecoveryOffer {
-        started_at_ms: recovery.content.started_at_ms,
-        duration_ms: recovery.content.duration_ms,
-        lines: recovery.content.transcript.len(),
-        continues_kept: recovery.kept_id.is_some(),
-    });
+    let recovery = keeping
+        .recovery
+        .as_ref()
+        .filter(|r| store.recovery_allowed(r))
+        .map(|recovery| RecoveryOffer {
+            started_at_ms: recovery.content.started_at_ms,
+            duration_ms: recovery.content.duration_ms,
+            lines: recovery.content.transcript.len(),
+            continues_kept: recovery.kept_id.is_some(),
+            uncertain_source: store.uncertain_recovery(recovery),
+        });
     let folder = store.folder().map(|folder| {
         let path = app.path();
         crate::platform::shown_folder(
@@ -407,7 +426,7 @@ pub(crate) async fn keep_meeting_in_history(
         let worker = app.clone();
         return blocking(&app, move |store| {
             let state = worker.state::<AppState>();
-            let runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+            let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
             let session = runtime.engine.history_session();
             if session.to_string() != expected {
                 return Err(Error::Revision);
@@ -428,6 +447,7 @@ pub(crate) async fn keep_meeting_in_history(
                 content.clone(),
                 |id| notes.publication(id, allowance),
             )?;
+            runtime.engine.mark_detached_saved();
             current.kept = Some(Kept {
                 session,
                 id: summary.id.clone(),
@@ -951,15 +971,7 @@ pub(crate) async fn delete_kept_meeting(
         if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
             crate::emit_context(&app, &mut runtime, cue_changed);
         }
-        let session = runtime.engine.history_session();
-        if runtime
-            .end_prompt
-            .as_ref()
-            .is_some_and(|prompt| prompt.session == session)
-        {
-            runtime.end_prompt = None;
-            crate::publish(&app, &mut runtime);
-        }
+        crate::publish(&app, &mut runtime);
     }
     crate::companion::refresh(&app);
     Ok(())
@@ -987,10 +999,7 @@ pub(crate) async fn delete_all_kept_meetings(
         if let Some(cue_changed) = runtime.forget_all_kept_meetings() {
             crate::emit_context(&app, &mut runtime, cue_changed);
         }
-        if runtime.end_prompt.is_some() {
-            runtime.end_prompt = None;
-            crate::publish(&app, &mut runtime);
-        }
+        crate::publish(&app, &mut runtime);
     }
     crate::companion::refresh(&app);
     Ok(count)
@@ -1448,6 +1457,9 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
 }
 
 fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
+    if !store.recovery_allowed(&recovery) {
+        return Err(Error::Missing);
+    }
     if let Some(id) = recovery.kept_id {
         return store.update(&id, recovery.content);
     }
@@ -1465,6 +1477,7 @@ pub(crate) async fn answer_recovery(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     keep: bool,
+    saw_source_warning: Option<bool>,
 ) -> Result<Option<Summary>, String> {
     main_only(&window)?;
     let recovery = {
@@ -1480,7 +1493,18 @@ pub(crate) async fn answer_recovery(
     };
     let summary = if keep {
         let kept = recovery.clone();
-        let saved = blocking(&app, move |store| save_recovery(store, kept)).await?;
+        let worker = app.clone();
+        let saved = blocking(&app, move |store| {
+            // Serialize the offer check and publication with both delete
+            // commands. An old offer can become uncertain while queued.
+            let state = worker.state::<AppState>();
+            let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+            if store.uncertain_recovery(&kept) && !saw_source_warning.unwrap_or(false) {
+                return Err(Error::Revision);
+            }
+            save_recovery(store, kept)
+        })
+        .await?;
         match saved {
             Ok(summary) => {
                 if let Some(audio) = &recovery.recording {
@@ -1489,7 +1513,7 @@ pub(crate) async fn answer_recovery(
                 }
                 Some(summary)
             }
-            Err(Error::Missing) if recovery.kept_id.is_some() => {
+            Err(Error::Missing) => {
                 discard_recovery_offer_in(
                     &app.state::<Store>(),
                     &app.state::<AppState>(),
@@ -1501,9 +1525,13 @@ pub(crate) async fn answer_recovery(
             }
             Err(error) => {
                 // Offered again: nothing is lost by a failed save.
+                let store = app.state::<Store>();
                 if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                    keeping.recovery = Some(recovery);
+                    if store.recovery_allowed(&recovery) {
+                        keeping.recovery = Some(recovery);
+                    }
                 }
+                let _ = app.emit_to("main", "meeting-history:changed", ());
                 return Err(message(error));
             }
         }
@@ -1729,14 +1757,7 @@ pub(crate) async fn respond_to_end_prompt(
                         if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
                             crate::emit_context(&app, &mut runtime, cue_changed);
                         }
-                        if runtime
-                            .end_prompt
-                            .as_ref()
-                            .is_some_and(|p| p.session == session)
-                        {
-                            runtime.end_prompt = None;
-                            crate::publish(&app, &mut runtime);
-                        }
+                        crate::publish(&app, &mut runtime);
                     }
                     let _ = app.emit_to("main", "meeting-history:changed", ());
                     crate::companion::refresh(&app);

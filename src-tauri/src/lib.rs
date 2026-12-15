@@ -646,6 +646,7 @@ fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     // would keep the old clock and the companion would open for a question
     // it never receives.
     next.state.revision = state.revision;
+    next.state.cleared_working_copy = state.cleared_working_copy;
     next.set_sensitivity(state.sensitivity);
     next.set_overlay(state.overlay_enabled);
     next.set_companion_position(state.companion_position);

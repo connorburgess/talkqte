@@ -419,14 +419,24 @@ prepared replacement before commit must also preserve them and remove its
 temporary file. A refused directory removal must discard the prepared index
 without replacing the committed list.
 
-These checks cover failures before destructive single-meeting removal, not a
-recoverable multi-file transaction. Single-meeting removal can partially
-succeed before failing; final index rename failure can leave an unreadable
-entry. An interrupted new keep can leave an unindexed meeting file, and an
-update/rename can write its meeting file before its index write fails. Delete
-all can also partially remove a history before returning an error. No recovery
-journal, orphan discovery or backup restoration is implemented. Backups and
-exports remain outside TalkQTE's control.
+Each capture starts with a random ID. The optional `recordingIds` list in
+version 1 content follows the recording from its first recovery write through
+save and resume. Older readers ignore this addition. They cannot enforce
+the deletion record and can strip the IDs when rewriting a meeting.
+
+Deletion writes a pending set of IDs and timestamps beside history. Moving
+the affected directory commits deletion. A restart before the move drops
+the pending change. After the move, the pending record blocks stale saves
+and recovery even before the replacement index and cleanup finish. Cleanup
+retries on launch or the next deletion. See [Privacy](../PRIVACY.md) for
+retention and limits. Deleting a saved session clears its working copy.
+If only the earlier part was saved, the new lines remain on screen.
+Starting another session asks whether to discard those lines. Stay keeps
+them available for **Keep new transcript only**.
+
+An interrupted new keep can still leave an unindexed meeting file, and an
+update or rename can write its meeting file before its index write fails.
+Backups and exports remain outside TalkQTE's control.
 
 The next P1/P3/U6 acceptance gap is a separately designed recovery protocol for
 those interrupted multi-file operations, tested at each destructive boundary

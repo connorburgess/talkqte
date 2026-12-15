@@ -187,6 +187,12 @@ pub(crate) fn merge(
         gap
     }));
     Content {
+        recording_ids: earlier
+            .recording_ids
+            .iter()
+            .cloned()
+            .chain(later.recording_ids)
+            .collect(),
         transcript_cut: Some(
             earlier.transcript_cut.unwrap_or(false) || later.transcript_cut.unwrap_or(false),
         ),
@@ -334,6 +340,18 @@ impl Engine {
         })
     }
 
+    pub(crate) fn recording_id(&self) -> &str {
+        &self.recording_id
+    }
+
+    pub(crate) fn unsaved_continuation(&self) -> bool {
+        self.deleted_continuation && !self.detached_saved && !self.state.transcript.is_empty()
+    }
+
+    pub(crate) fn mark_detached_saved(&mut self) {
+        self.detached_saved = true;
+    }
+
     pub(crate) fn deleted_continuation(&self) -> bool {
         self.deleted_continuation
     }
@@ -344,6 +362,13 @@ impl Engine {
             .is_some_and(|(source, _)| id.is_none_or(|id| id == source))
         {
             self.resumed = None;
+            self.state.notes.clear();
+            let _ = self.set_focus(Vec::new());
+            self.set_meeting_title(None);
+            self.meeting_notes.cancel();
+            self.meeting_notes = Default::default();
+            self.state.meeting_notes = crate::meeting_notes::Phase::None;
+            self.meeting_qa = Default::default();
             self.deleted_continuation = true;
             self.changed();
         }
@@ -459,6 +484,7 @@ impl Engine {
             })
             .collect();
         Content {
+            recording_ids: vec![self.recording_id.clone()],
             transcript_cut: Some(self.meeting_cut),
             cue_outcomes: Some(self.cue_outcomes()),
             cue_outcome_history: Some(self.cue_evidence_snapshot()),

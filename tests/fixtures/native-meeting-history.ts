@@ -441,6 +441,10 @@ export function resetAfterSessionKeep() {
   autoPriorContext = true;
 }
 
+export function currentSavedId(session: number) {
+  return sessionKept?.session === session ? sessionKept.id : null;
+}
+
 export function currentEndPrompt(session: number): EndPrompt | null {
   if (!endPrompt || endPrompt.session !== session) return null;
   return {

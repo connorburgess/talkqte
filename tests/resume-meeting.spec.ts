@@ -220,9 +220,40 @@ test('a deleted parent leaves only an explicit new transcript choice', async ({
   ).toBeVisible();
   await expect(resume(page)).toHaveCount(0);
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+  await page
+    .getByRole('button', { name: 'Start live session', exact: true })
+    .press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Stay', exact: true }),
+  ).toBeFocused();
+  expect(await page.evaluate(() => window.captureTest.liveStarts.length)).toBe(
+    0,
+  );
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Keep new transcript only' }).click();
   await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
   const [saved] = await page.evaluate(() => window.historyTest.meetings());
   expect(saved.transcript).toHaveLength(2);
   expect(saved.notes).toBe('');
+});
+
+test('deleting the saved session removes Resume and the working copy', async ({
+  page,
+}) => {
+  await openNative(page);
+  await endedSession(page, 2);
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await expect(resume(page)).toBeVisible();
+  await button('Meetings').press('Enter');
+  await page.locator('.history-item').press('Enter');
+  await button('Delete meeting…').press('Enter');
+  await button('Delete meeting').press('Enter');
+  await expect(page.getByText('No meetings yet.')).toBeVisible();
+  await button('Notebook').first().press('Enter');
+  await expect(resume(page)).toHaveCount(0);
+  await expect(
+    page.getByText('The fictional greenhouse rota needs two more names.'),
+  ).toHaveCount(0);
+  await expect(button('Start live session')).toBeVisible();
 });

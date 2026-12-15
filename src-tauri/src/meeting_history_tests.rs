@@ -34,6 +34,7 @@ impl Drop for Folder {
 
 fn content(started_at_ms: u64, line: &str) -> Content {
     Content {
+        recording_ids: Vec::new(),
         transcript_cut: None,
         cue_outcomes: None,
         cue_outcome_history: None,

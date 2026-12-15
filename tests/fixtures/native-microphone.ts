@@ -822,6 +822,7 @@ mockIPC(
         (session.status === 'running' || session.status === 'paused')
       )
         throw 'Delete meetings when no live session is running.';
+      const activeSaved = historyFixture.currentSavedId(historySession);
       const hadPrompt = !!session.endPrompt;
       const result = historyFixture.command(
         command,
@@ -835,7 +836,23 @@ mockIPC(
         command === 'delete_kept_meeting' ||
         command === 'delete_all_kept_meetings'
       ) {
-        if (hadPrompt) {
+        if (
+          activeSaved &&
+          !historyFixture.currentSavedId(historySession) &&
+          session.status === 'ended'
+        ) {
+          historySession += 1;
+          await publish({
+            status: 'ready',
+            live: false,
+            transcript: [],
+            notes: '',
+            focus: [],
+            meetingTitle: undefined,
+            clearedWorkingCopy: session.revision + 1,
+            endPrompt: undefined,
+          });
+        } else if (hadPrompt) {
           const updated = historyFixture.currentEndPrompt(historySession);
           await publish({ endPrompt: updated ?? undefined });
         }

@@ -300,8 +300,8 @@ fn deleting_a_kept_meeting_leaves_nothing_of_it_and_touches_nothing_else() {
     }
     assert_eq!(
         after.len(),
-        outside.len() + 1,
-        "only the index was rewritten"
+        outside.len() + 2,
+        "only the index and deletion record changed"
     );
     assert!(store.open_meeting(&deleted).is_err());
     let listed: Vec<_> = store
@@ -632,6 +632,10 @@ fn deleting_a_parent_never_recreates_it_from_resume_or_recovery() {
                         .resume_point(Some((id.clone(), copy)), false)
                         .unwrap(),
                 );
+                engine.update_notes(format!("{DELETED} notes")).unwrap();
+                engine
+                    .set_focus(vec![format!("Agree the {DELETED} orchard plan")])
+                    .unwrap();
                 let recovery = recovery_of(&engine).unwrap();
                 store.write_recovery(&recovery).unwrap();
                 let state = state_with(Runtime {
@@ -684,6 +688,20 @@ fn deleting_a_parent_never_recreates_it_from_resume_or_recovery() {
                 let runtime = state.0.lock().unwrap();
                 let engine = &runtime.engine;
                 assert!(engine.keepable_meeting(false).is_none());
+                if !delete_first {
+                    assert!(engine.new_transcript_only().is_none());
+                    drop(store);
+                    let reopened = Store::open(Some(data.meetings()), false);
+                    assert!(reopened.list(None).meetings.is_empty());
+                    assert!(reopened.read_recovery().is_none());
+                    assert!(holding(&data.0, DELETED).is_empty());
+                    continue;
+                }
+                assert!(engine.unsaved_continuation());
+                let mut next = crate::carry_over(engine, Engine::live());
+                next.start().unwrap();
+                assert!(next.state.notes.is_empty());
+                assert!(next.state.focus.is_empty());
                 let new = engine.new_transcript_only().unwrap();
                 assert_eq!(new.transcript.len(), 1);
                 assert!(new.transcript[0].text.contains(SIBLING));
@@ -703,4 +721,157 @@ fn deleting_a_parent_never_recreates_it_from_resume_or_recovery() {
             }
         }
     }
+}
+
+#[test]
+fn deletion_across_saved_recovery_and_working_copies() {
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        FailedMove,
+        Intent,
+        Moved,
+        Published,
+        FailedClear,
+        Complete,
+    }
+    for all in [false, true] {
+        for step in [
+            Step::FailedMove,
+            Step::Intent,
+            Step::Moved,
+            Step::Published,
+            Step::FailedClear,
+            Step::Complete,
+        ] {
+            let data = DataFolder::new("recording-order");
+            let root = data.meetings();
+            let store = Store::open(Some(root.clone()), false);
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let (mut engine, _) = ended_session(&store, &recordings, DELETED, false);
+            engine.update_notes(format!("{DELETED} notes")).unwrap();
+            engine
+                .set_focus(vec![format!("Agree the {DELETED} orchard plan")])
+                .unwrap();
+            let delayed = recovery_of(&engine).unwrap();
+            assert!(delayed.kept_id.is_none());
+            let recording = engine.recording_id().to_owned();
+            assert_eq!(
+                delayed.content.recording_ids,
+                std::slice::from_ref(&recording)
+            );
+            store.write_recovery(&delayed).unwrap();
+            let path = root.join("recovery.json");
+            let checkpoint = fs::read(&path).unwrap();
+            let id = save_recovery(&store, delayed.clone()).unwrap().id;
+            assert_eq!(
+                store.open_meeting(&id).unwrap().content.recording_ids,
+                std::slice::from_ref(&recording)
+            );
+            let state = state_with(Runtime {
+                engine,
+                ..Default::default()
+            });
+            let remove = || {
+                if all {
+                    delete_all_in(&store, &state).map(|_| ())
+                } else {
+                    delete_meeting_in(&store, &state, &id)
+                }
+            };
+            let journal = data.0.join("meetings.deletions");
+            let source = if all { root.clone() } else { root.join(&id) };
+            match step {
+                Step::FailedMove => {
+                    let mut permissions = fs::metadata(&source).unwrap().permissions();
+                    let old = permissions.clone();
+                    permissions.set_readonly(true);
+                    fs::set_permissions(&source, permissions).unwrap();
+                    let result = remove();
+                    fs::set_permissions(&source, old).unwrap();
+                    assert!(result.is_err());
+                    assert_eq!(fs::read(&path).unwrap(), checkpoint);
+                    assert!(state
+                        .0
+                        .lock()
+                        .unwrap()
+                        .engine
+                        .resume_point(None, false)
+                        .is_some());
+                }
+                Step::Intent | Step::Moved | Step::Published => {
+                    // Reconstruct the durable boundaries without running cleanup.
+                    fs::create_dir_all(&journal).unwrap();
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs();
+                    let record = serde_json::json!({"ids":{(id.clone()):now,(recording.clone()):now},"all_at":all.then_some(now)});
+                    fs::write(journal.join("pending.json"), record.to_string()).unwrap();
+                    if !matches!(step, Step::Intent) {
+                        fs::rename(&source, journal.join("removed")).unwrap();
+                    }
+                    if matches!(step, Step::Published) {
+                        fs::write(journal.join("ids.json"), record.to_string()).unwrap();
+                    }
+                }
+                Step::FailedClear | Step::Complete => {
+                    remove().unwrap();
+                    let runtime = state.0.lock().unwrap();
+                    assert!(runtime.engine.resume_point(None, false).is_none());
+                    assert!(runtime.engine.state.transcript.is_empty());
+                    assert!(runtime.engine.state.notes.is_empty());
+                    assert!(runtime.engine.state.focus.is_empty());
+                    assert!(runtime.engine.meeting_title().is_none());
+                    assert!(store.write_recovery(&delayed).is_err());
+                    if matches!(step, Step::FailedClear) {
+                        fs::create_dir_all(&root).unwrap();
+                        fs::write(&path, &checkpoint).unwrap();
+                    }
+                }
+            }
+            drop(store);
+            let disk = Store::open(Some(root), false);
+            let intact = matches!(step, Step::FailedMove | Step::Intent);
+            assert_eq!(disk.open_meeting(&id).is_ok(), intact, "{step:?} all={all}");
+            assert_eq!(disk.read_recovery().is_some(), intact, "{step:?} all={all}");
+            if !intact {
+                assert!(disk.write_recovery(&delayed).is_err());
+                assert!(save_recovery(&disk, delayed.clone()).is_err());
+                assert!(disk.keep("Late", delayed.content).is_err());
+                assert!(disk.list(None).meetings.is_empty());
+                assert!(!journal.join("removed").exists());
+                let record: serde_json::Value =
+                    serde_json::from_slice(&fs::read(journal.join("ids.json")).unwrap()).unwrap();
+                assert_eq!(record.as_object().unwrap().len(), 2);
+                assert!(record["ids"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .all(|(key, time)| (key == &id || key == &recording) && time.is_u64()));
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_recovery_without_identity_requires_a_warning_then_disappears_after_delete_all() {
+    let data = DataFolder::new("legacy-offer");
+    let store = Store::open(Some(data.meetings()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
+    let mut copy = recovery_of(&engine).unwrap();
+    copy.content.recording_ids.clear();
+    store.write_recovery(&copy).unwrap();
+    let path = data.meetings().join("recovery.json");
+    let original = fs::read(&path).unwrap();
+    let id = keep_meeting(&store, DELETED, false);
+    store.delete(&id).unwrap();
+    let offer = store.read_recovery().unwrap();
+    assert!(store.uncertain_recovery(&offer));
+    store.delete_all().unwrap();
+    fs::create_dir_all(data.meetings()).unwrap();
+    fs::write(&path, original).unwrap();
+    let reopened = Store::open(Some(data.meetings()), false);
+    assert!(reopened.read_recovery().is_none());
+    assert!(save_recovery(&reopened, copy).is_err());
 }

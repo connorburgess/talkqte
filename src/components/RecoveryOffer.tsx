@@ -50,7 +50,7 @@ export function RecoveryOffer({
   const answer = (keep: boolean) => {
     setBusy(true);
     setError('');
-    answerRecovery(keep)
+    answerRecovery(keep, offer.uncertainSource)
       .then(() => {
         setOffer(null);
         onAnswered?.();
@@ -76,6 +76,8 @@ export function RecoveryOffer({
         {defaultTitle(offer.startedAtMs).replace(/^Meeting, /, '')} ·{' '}
         {minutes(offer.durationMs)} · {lines}. TalkQTE closed before this
         meeting was saved.{' '}
+        {offer.uncertainSource &&
+          'This older copy may contain text from a deleted meeting. '}
         {offer.continuesKept
           ? 'Keeping it updates the saved meeting it continued.'
           : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}

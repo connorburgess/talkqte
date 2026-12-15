@@ -381,6 +381,7 @@ fn known_content() -> meeting_history::Content {
     use meeting_history::{Content, Label, Line, Sources};
     use std::collections::BTreeMap;
     Content {
+        recording_ids: Vec::new(),
         transcript_cut: None,
         cue_outcomes: None,
         cue_outcome_history: None,

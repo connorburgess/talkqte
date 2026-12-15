@@ -542,6 +542,8 @@ struct NoteTerms {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleared_working_copy: Option<u64>,
     pub revision: u64,
     /// Main-window session token for commands that edit meeting identity.
     pub session: String,
@@ -1066,6 +1068,8 @@ pub struct Engine {
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
+    recording_id: String,
+    detached_saved: bool,
     deleted_continuation: bool,
     /// The quiet live list, when this engine's connection keeps one.
     live_list: Option<live_list::Run>,
@@ -1114,6 +1118,7 @@ impl Engine {
             identity: std::sync::Arc::new(()),
             speaker_suggestions: Default::default(),
             state: Snapshot {
+                cleared_working_copy: None,
                 revision: 0,
                 session: "0".into(),
                 title: script.title.clone(),
@@ -1183,6 +1188,8 @@ impl Engine {
             microphone_backend: None,
             unconfirmed: std::collections::VecDeque::new(),
             resumed: None,
+            recording_id: String::new(),
+            detached_saved: false,
             deleted_continuation: false,
             #[cfg(test)]
             last_dropped: None,
@@ -1645,6 +1652,8 @@ impl Engine {
         self.shown_cues.clear();
         self.state.shown_cues.clear();
         self.started_at_ms = history::now_ms();
+        self.recording_id =
+            crate::meeting_history::new_id().map_err(|_| "Could not identify this session.")?;
         // Meeting notes belong to the session they were written for; a
         // request still in flight for the last one stops, and its result
         // is dropped.
@@ -1696,6 +1705,7 @@ impl Engine {
         self.microphone_backend = None;
         self.state.recording = None;
         self.resumed = None;
+        self.detached_saved = false;
         self.deleted_continuation = false;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();

@@ -298,6 +298,9 @@ impl Gap {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {
+    /// One random identity per capture, including earlier resumed parts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recording_ids: Vec<String>,
     /// Known capture truncation; absence in older files means unknown, never complete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript_cut: Option<bool>,
@@ -950,7 +953,7 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn new_id() -> Result<String, Error> {
+pub(crate) fn new_id() -> Result<String, Error> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| Error::Write)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -971,6 +974,11 @@ impl Content {
 
     /// Whether everything is within bounds and well formed.
     fn valid(&self) -> bool {
+        if self.recording_ids.len() > MAX_MEETINGS
+            || !self.recording_ids.iter().all(|id| valid_id(id))
+        {
+            return false;
+        }
         let line_ok =
             |line: &Line| chars(&line.text) <= MAX_LINE_CHARS && !has_controls(&line.text);
         let cue_ok = |cue: &Cue| {
@@ -1434,6 +1442,8 @@ struct RecoveryFileOut<'a> {
     recovery: &'a Recovery,
 }
 
+mod deletions;
+use deletions::Deleted;
 mod playback;
 
 /// Auxiliary outcome; primary failures are still returned as `Error`.
@@ -1478,6 +1488,9 @@ impl Store {
             (false, None) => (None, Availability::Unavailable),
             (false, Some(root)) => (Some(root), Availability::On),
         };
+        if let Some(path) = &root {
+            let _ = Deleted::launch(path);
+        }
         Self {
             root,
             availability: Mutex::new(availability),
@@ -1606,10 +1619,13 @@ impl Store {
         let index: IndexFile =
             serde_json::from_value(value).map_err(|_| Availability::Unavailable)?;
         let mut seen = std::collections::HashSet::new();
+        let deleted = Deleted::read(root).map_err(|_| Availability::Unavailable)?;
         let mut meetings: Vec<Summary> = index
             .meetings
             .into_iter()
-            .filter(|entry| valid_id(&entry.id) && seen.insert(entry.id.clone()))
+            .filter(|entry| {
+                valid_id(&entry.id) && !deleted.contains(&entry.id) && seen.insert(entry.id.clone())
+            })
             .filter(|entry| valid_title(&entry.title).as_deref() == Ok(entry.title.as_str()))
             .map(|mut entry| {
                 entry.folder = entry
@@ -1869,6 +1885,7 @@ impl Store {
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, mut entries, folders) = self.writable()?;
+        Deleted::read(&root)?.check(&content)?;
         if entries.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
@@ -2115,6 +2132,7 @@ impl Store {
     pub fn update(&self, id: &str, content: Content) -> Result<Summary, Error> {
         self.change(id, |meeting, _| {
             let mut content = content;
+            Deleted::read(self.root.as_deref().ok_or(Error::Off)?)?.check(&content)?;
             content.normalize_timing();
             let incoming = content.clone();
             if meeting
@@ -2491,18 +2509,24 @@ impl Store {
         };
         entries.remove(position);
         let prepared = Self::prepare_index(&root, &entries, &folders)?;
+        let mut ids = vec![id.to_owned()];
+        if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
+            ids.extend(meeting.content.recording_ids);
+        } else {
+            // Even if removal fails, a missing or damaged source invalidates its audio grant.
+            self.audio_metadata.revoke(Some(id));
+        }
+        let deleted = Deleted::remove(&root, Some(id), ids)?;
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
-        // A queued recovery writer must either precede this removal or
-        // observe the missing parent under this same store lock.
-        if Self::read_recovery_at(&root).is_some_and(|r| r.kept_id.as_deref() == Some(id)) {
-            fs::remove_file(root.join(RECOVERY)).map_err(|_| Error::Write)?;
+        if Self::read_recovery_at(&root).is_some_and(|r| !deleted.permits(&r)) {
+            // A failed unlink is safe: readers and writers consult the same record.
+            let _ = fs::remove_file(root.join(RECOVERY));
         }
-        let folder = root.join(id);
-        if folder.exists() {
-            fs::remove_dir_all(&folder).map_err(|_| Error::Write)?;
-        }
-        prepared.commit().map_err(|_| Error::Write)
+        // The move already committed the deletion. If the cache rename
+        // fails, read_index filters the retired ID until the next write.
+        let _ = prepared.commit();
+        Ok(())
     }
 
     /// Replaces the recovery file with the session so far. Never in a lab
@@ -2527,6 +2551,9 @@ impl Store {
         let root = self.root.clone().ok_or(Error::Off)?;
         if self.availability() != Availability::On {
             return Err(Error::Off);
+        }
+        if !self.recovery_allowed(recovery) {
+            return Err(Error::Missing);
         }
         if let Some(id) = &recovery.kept_id {
             self.open_meeting_locked(id)?;
@@ -2611,6 +2638,9 @@ impl Store {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
         let mut recovery = Self::read_recovery_at(&root)?;
+        if !self.recovery_allowed(&recovery) {
+            return None;
+        }
         if let Some(id) = &recovery.kept_id {
             self.open_meeting_locked(id).ok()?;
         }
@@ -2733,11 +2763,32 @@ impl Store {
         let count = self
             .read_index(&root)
             .map_or(0, |(entries, _)| entries.len());
+        let mut ids = Vec::new();
+        if root.try_exists().map_err(|_| Error::Write)? {
+            // Include orphans when the index is missing or damaged.
+            for entry in fs::read_dir(&root).map_err(|_| Error::Write)? {
+                let name = entry.map_err(|_| Error::Write)?.file_name();
+                let Some(id) = name.to_str().filter(|id| valid_id(id)) else {
+                    continue;
+                };
+                ids.push(id.to_owned());
+                if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
+                    ids.extend(meeting.content.recording_ids);
+                }
+            }
+        }
+        if let Some(copy) = Self::read_recovery_at(&root) {
+            // A linked checkpoint is already revoked by its parent ID.
+            // Its last, unsaved capture can still be kept separately.
+            if let Some(id) = copy.kept_id {
+                ids.push(id);
+            } else {
+                ids.extend(copy.content.recording_ids);
+            }
+        }
+        Deleted::remove(&root, None, ids)?;
         self.withdraw_question(None);
         self.audio_metadata.revoke(None);
-        if root.exists() {
-            fs::remove_dir_all(&root).map_err(|_| Error::Write)?;
-        }
         self.set_availability(Availability::On);
         Ok(count)
     }
