@@ -6,7 +6,7 @@ Today, on a Mac with permissions and your own provider keys, TalkQTE can transcr
 
 ## Decisions, 15 December 2026
 
-- **Accepted in build order** — 1 live search, 2 marks, 3 catch-up, 5 follow-up, then 4 loose ends. Follow-up comes before preparation because it gives people something to take away from the call.
+- **Accepted in build order** — 1 live search, 5 follow-up, 4 loose ends, 2 marks, then 3 catch-up. Follow-up and loose ends connect this week’s commitments to next week’s meeting.
 - **Deferred** — 6 selected-exchange Ask. Review the test request count and cost ceiling after the five builds.
 - **Declined** — 7 comparing records needs too much history to help early. Revisit 8 direct export only if people using 5 want to skip the paste and account access is approved.
 
