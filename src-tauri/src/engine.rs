@@ -2581,13 +2581,6 @@ impl Engine {
             }
             return;
         }
-        // record_line already retained the full transcript. Restrict only
-        // this local cue evaluation, including answers and reminders.
-        let mut segment = segment;
-        let switch = explicit_switch_end(&segment.text);
-        if let Some(end) = switch {
-            segment.text = segment.text[end..].trim_start().to_owned();
-        }
         // The conversation answered the open cue. Withdraw it before the
         // user spends attention on it, unless they are reading it; then
         // keep the text in place and say it was answered.
@@ -2639,7 +2632,8 @@ impl Engine {
                 .cue
                 .as_ref()
                 .is_some_and(|cue| deferred_subject(&segment.text, &cue.evidence));
-        if (!spoken_before_cue && (switch.is_some() || topic_shift(&segment.text) || deferred))
+        if (!spoken_before_cue
+            && (explicit_switch(&segment.text) || topic_shift(&segment.text) || deferred))
             && !self
                 .state
                 .cue
@@ -4886,46 +4880,26 @@ fn deferred_subject(text: &str, source: &str) -> bool {
         })
 }
 
-/// Only a complete, standalone English instruction retires the preceding
-/// part of a line. Keep the older topic openings on their existing rules.
-fn explicit_switch_end(text: &str) -> Option<usize> {
-    // A quotation can extend over several sentences. Decline the whole
-    // line if its boundaries are ambiguous. Allow apostrophes in words.
-    let mut previous_letter = false;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if matches!(c, '"' | '“' | '”' | '‘' | '«' | '»')
-            || (matches!(c, '\'' | '’')
-                && !(previous_letter && chars.peek().is_some_and(|next| next.is_alphabetic())))
-        {
-            return None;
-        }
-        previous_letter = c.is_alphabetic();
+/// Match the whole final line. Splitting at a period could turn quoted
+/// speech or an abbreviation into an instruction to drop a useful cue.
+fn explicit_switch(text: &str) -> bool {
+    let Some(body) = text.trim().strip_suffix(['.', '!']) else {
+        return false;
+    };
+    let normalized = body.to_ascii_lowercase().replace('’', "'");
+    if normalized.ends_with([',', ' ']) {
+        return false;
     }
-    let mut end = 0;
-    let mut last = None;
-    for sentence in text.split_inclusive(['.', '!', '?']) {
-        end += sentence.len();
-        let Some(body) = sentence.strip_suffix(['.', '!']) else {
-            continue;
-        };
-        if !text[end..].is_empty() && !text[end..].starts_with(char::is_whitespace) {
-            continue;
-        }
-        let normalized = body.to_ascii_lowercase().replace('’', "'");
-        let mut words = normalized
-            .split(|c: char| c.is_whitespace() || c == ',')
-            .filter(|word| !word.is_empty())
-            .skip_while(|word| matches!(*word, "okay" | "so" | "right" | "alright" | "now"));
-        if words.next() == Some("let's")
-            && matches!(words.next(), Some("switch" | "change"))
-            && words.next() == Some("topics")
-            && words.all(|word| matches!(word, "now" | "please"))
-        {
-            last = Some(end);
-        }
-    }
-    last
+    let mut words = normalized.split_whitespace().skip_while(|word| {
+        matches!(
+            word.strip_suffix(',').unwrap_or(word),
+            "okay" | "so" | "right" | "alright" | "now"
+        )
+    });
+    words.next() == Some("let's")
+        && matches!(words.next(), Some("switch" | "change"))
+        && matches!(words.next(), Some("topics" | "topics,"))
+        && words.all(|word| matches!(word, "now" | "please" | "now," | "please,"))
 }
 
 /// An explicit statement, at the start of a sentence, that the conversation
@@ -10079,6 +10053,9 @@ mod tests {
             ("“Let's change topics,” she said.", false),
             ("Let's change topics if the chair agrees.", false),
             ("Let's switch topics tomorrow.", false),
+            ("Do not say e.g. Let's change topics.", false),
+            ("Let's switch topics . . . if we need to.", false),
+            ("Let's switch topics!!", false),
             ("“First point. Let's switch topics. Next point.”", false),
             ("Let's switch topics to…", false),
             ("Let's switch topics", false),
@@ -10115,19 +10092,31 @@ mod tests {
     }
 
     #[test]
-    fn only_words_after_the_last_explicit_switch_can_raise_a_cue() {
-        for (line, expected) in [
-            ("Someone should send the checklist. Let's switch topics. We should send the invites soon.", Some("Timing")),
-            ("Let's change topics. Someone should send the checklist. Let's switch topics. We need the invitations soon.", Some("Timing")),
-            ("Someone should send the checklist. Let's switch topics.", None),
+    fn explicit_switch_in_a_longer_line_keeps_normal_cue_selection() {
+        for line in [
+            "Someone should send the checklist. Let's switch topics. We should send the invites soon.",
+            "Let's change topics. Someone should send the checklist. Let's switch topics. We need the invitations soon.",
+            "Someone should send the checklist. Let's switch topics.",
         ] {
             let mut e = Engine::live();
             e.start().unwrap();
             e.advance(10_000);
             e.ingest(e.session(), live("a", 9_000, line)).unwrap();
-            assert_eq!(e.state.cue.as_ref().map(|cue| cue.kind.as_str()), expected, "{line}");
+            assert_eq!(e.state.cue.as_ref().map(|cue| cue.kind.as_str()), Some("Owner"), "{line}");
             assert_eq!(e.state.transcript.last().unwrap().text, line);
         }
+    }
+
+    #[test]
+    fn explicit_switch_does_not_join_a_question_to_a_previous_name() {
+        let e = streamed(
+            "Maddie",
+            &[
+                (45_579, "Maddie,"),
+                (47_429, "Let's switch topics. How many came to the party?"),
+            ],
+        );
+        assert!(e.state.cue.as_ref().is_none_or(|cue| cue.kind != ASKED));
     }
 
     #[test]
