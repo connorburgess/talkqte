@@ -32,13 +32,23 @@ impl Deleted {
             .join("removed")
             .try_exists()
             .map_err(|_| Error::Unreadable)?
-            && pending.try_exists().map_err(|_| Error::Unreadable)?
         {
             pending
         } else {
             current
         };
         if !path.try_exists().map_err(|_| Error::Unreadable)? {
+            if dir
+                .join("recorded")
+                .try_exists()
+                .map_err(|_| Error::Unreadable)?
+                || dir
+                    .join("removed")
+                    .try_exists()
+                    .map_err(|_| Error::Unreadable)?
+            {
+                return Err(Error::Unreadable);
+            }
             return Ok(Self::default());
         }
         let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Error::Unreadable)?;
@@ -53,15 +63,47 @@ impl Deleted {
     // session or reads an offer. Never age out a live or crashed copy.
     pub(super) fn launch(root: &Path) -> Result<(), Error> {
         Self::finish(root)?;
-        if root
-            .join(RECOVERY)
+        let has_copies = root
+            .join(recovery_guard::PENDING)
             .try_exists()
             .map_err(|_| Error::Unreadable)?
-        {
-            return Ok(());
+            || root
+                .join(RECOVERY)
+                .try_exists()
+                .map_err(|_| Error::Unreadable)?;
+        let mut record = match Self::read(root) {
+            Ok(record) => record,
+            Err(_) if has_copies => return Ok(()),
+            Err(_) => {
+                // Launch is the only boundary with no old runtime or writers.
+                let dir = directory(root)?;
+                let path = dir.join("ids.json");
+                if path.try_exists().map_err(|_| Error::Unreadable)? {
+                    fs::rename(&path, dir.join(format!("damaged-{}.json", new_id()?)))
+                        .map_err(|_| Error::Write)?;
+                }
+                write_atomic(&path, br#"{"ids":{},"all_at":null}"#).map_err(|_| Error::Write)?;
+                return Ok(());
+            }
+        };
+        if !record.ids.is_empty() {
+            let path = root.join(INDEX);
+            if let Some(bytes) = read_bounded(&path, MAX_INDEX_BYTES) {
+                let mut index: IndexFile =
+                    serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?;
+                if index.version == VERSION
+                    && index
+                        .meetings
+                        .iter()
+                        .any(|entry| record.contains(&entry.id))
+                {
+                    index.meetings.retain(|entry| !record.contains(&entry.id));
+                    index.order.retain(|id| !record.contains(id));
+                    write_atomic(&path, &render(&index)).map_err(|_| Error::Write)?;
+                }
+            }
         }
-        let mut record = Self::read(root)?;
-        if record.ids.is_empty() {
+        if has_copies || record.ids.is_empty() {
             return Ok(());
         }
         let before = record.ids.len();
@@ -110,7 +152,26 @@ impl Deleted {
                 .kept_id
                 .as_deref()
                 .is_none_or(|id| !self.contains(id))
-            && !(self.all_at.is_some() && recovery.content.recording_ids.is_empty())
+            && !(recovery.content.recording_ids.is_empty()
+                && recovery.content.started_at_ms > 0
+                && self
+                    .all_at
+                    .is_some_and(|at| recovery.content.started_at_ms / 1000 < at))
+    }
+
+    pub(super) fn uncertain(&self, copy: &Recovery) -> bool {
+        if !copy.content.recording_ids.is_empty() {
+            return false;
+        }
+        if let Some(at) = self.all_at {
+            if copy.content.started_at_ms == 0 || copy.content.started_at_ms / 1000 == at {
+                return true;
+            }
+            if copy.content.started_at_ms / 1000 > at && self.ids.values().all(|time| *time <= at) {
+                return false;
+            }
+        }
+        copy.kept_id.is_none() && !self.ids.is_empty()
     }
 
     // Finish a committed move, or drop an intent whose move never happened.
@@ -125,6 +186,7 @@ impl Deleted {
             PreparedWrite::new(&dir.join("ids.json"), &bytes)
                 .and_then(PreparedWrite::commit)
                 .map_err(|_| Error::Write)?;
+            write_atomic(&dir.join("recorded"), b"").map_err(|_| Error::Write)?;
             fs::remove_dir_all(moved).map_err(|_| Error::Write)?;
             let _ = fs::remove_file(pending);
         } else if pending.try_exists().map_err(|_| Error::Write)? {
@@ -138,8 +200,8 @@ impl Deleted {
         single: Option<&str>,
         ids: Vec<String>,
     ) -> Result<Self, Error> {
+        let mut record = Self::read(root).map_err(|_| Error::PendingRecovery)?;
         Self::finish(root)?;
-        let mut record = Self::read(root)?;
         let dir = directory(root)?;
         let source = single.map_or_else(|| root.to_owned(), |id| root.join(id));
         let exists = source.try_exists().map_err(|_| Error::Write)?;
@@ -181,6 +243,7 @@ impl Deleted {
             // history. Retry on launch and before the next deletion.
             let _ = Self::finish(root);
         }
+        let _ = write_atomic(&dir.join("recorded"), b"");
         Ok(record)
     }
 }
@@ -190,20 +253,5 @@ impl Store {
         self.root
             .as_deref()
             .is_some_and(|root| Deleted::read(root).map_or(true, |d| d.contains(id)))
-    }
-
-    pub(crate) fn recovery_allowed(&self, copy: &Recovery) -> bool {
-        self.root
-            .as_deref()
-            .is_some_and(|root| Deleted::read(root).is_ok_and(|d| d.permits(copy)))
-    }
-
-    pub(crate) fn uncertain_recovery(&self, copy: &Recovery) -> bool {
-        copy.content.recording_ids.is_empty()
-            && copy.kept_id.is_none()
-            && self
-                .root
-                .as_deref()
-                .is_some_and(|root| Deleted::read(root).map_or(true, |d| !d.ids.is_empty()))
     }
 }

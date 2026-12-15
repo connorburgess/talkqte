@@ -1457,6 +1457,9 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
 }
 
 fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
+    if store.uncertain_recovery(&recovery) && store.recovery_allowed(&recovery) {
+        return Err(Error::PendingRecovery);
+    }
     if !store.recovery_allowed(&recovery) {
         return Err(Error::Missing);
     }
@@ -1491,6 +1494,31 @@ pub(crate) async fn answer_recovery(
     let Some(recovery) = recovery else {
         return Ok(None);
     };
+    let store = app.state::<Store>();
+    if store.uncertain_recovery(&recovery) {
+        let worker = app.clone();
+        let copy = recovery.clone();
+        let decision = blocking(&app, move |store| {
+            let state = worker.state::<AppState>();
+            let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+            if keep && !saw_source_warning.unwrap_or(false) {
+                return Err(Error::PendingRecovery);
+            }
+            store.decide_copy(&copy, keep)
+        })
+        .await?;
+        if let Ok(mut current) = app.state::<Keeping>().0.lock() {
+            current.recovery = if decision.is_err() {
+                Some(recovery)
+            } else {
+                store
+                    .read_recovery()
+                    .filter(|r| store.uncertain_recovery(r))
+            };
+        }
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+        return decision.map_err(message);
+    }
     let summary = if keep {
         let kept = recovery.clone();
         let worker = app.clone();

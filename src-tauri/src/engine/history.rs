@@ -340,6 +340,11 @@ impl Engine {
         })
     }
 
+    pub(crate) fn fresh_recording(&self) -> Option<String> {
+        (self.resumed.is_none() && !self.deleted_continuation && !self.recording_id.is_empty())
+            .then(|| self.recording_id.clone())
+    }
+
     pub(crate) fn recording_id(&self) -> &str {
         &self.recording_id
     }

@@ -479,6 +479,8 @@ pub struct Meeting {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recording_ids: Vec<String>,
     pub id: String,
     pub title: String,
     pub revision: u64,
@@ -502,6 +504,7 @@ pub struct Summary {
 impl Meeting {
     pub fn summary(&self) -> Summary {
         Summary {
+            recording_ids: self.content.recording_ids.clone(),
             id: self.id.clone(),
             title: self.title.clone(),
             revision: self.revision,
@@ -1091,6 +1094,7 @@ pub enum Placement {
 /// Why a change to the history was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    PendingRecovery,
     /// A lab run, or no Application Support directory.
     Off,
     /// The history was written by a newer TalkQTE and is read-only here.
@@ -1128,6 +1132,7 @@ impl Error {
             Error::Missing => "That meeting is no longer kept.",
             Error::Unreadable => "That meeting could not be read.",
             Error::Write => "The meeting could not be saved. Nothing was changed.",
+            Error::PendingRecovery => "Keep or discard the undecided recovery first, then restart TalkQTE before deleting meetings.",
             Error::Revision => "This meeting changed. Reopen it before saving your edit.",
             Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
@@ -1443,6 +1448,7 @@ struct RecoveryFileOut<'a> {
 }
 
 mod deletions;
+mod recovery_guard;
 use deletions::Deleted;
 mod playback;
 
@@ -1463,6 +1469,7 @@ impl WriteOutcome {
 pub struct Store {
     root: Option<PathBuf>,
     availability: Mutex<Availability>,
+    fresh: Mutex<Option<String>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1494,6 +1501,7 @@ impl Store {
         Self {
             root,
             availability: Mutex::new(availability),
+            fresh: Mutex::new(None),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -1619,7 +1627,7 @@ impl Store {
         let index: IndexFile =
             serde_json::from_value(value).map_err(|_| Availability::Unavailable)?;
         let mut seen = std::collections::HashSet::new();
-        let deleted = Deleted::read(root).map_err(|_| Availability::Unavailable)?;
+        let deleted = Deleted::read(root).unwrap_or_default();
         let mut meetings: Vec<Summary> = index
             .meetings
             .into_iter()
@@ -1875,7 +1883,17 @@ impl Store {
     pub(crate) fn keep_with_publication<P: KeepPublication>(
         &self,
         title: &str,
+        content: Content,
+        bind: impl FnOnce(&str) -> Result<P, Error>,
+    ) -> Result<Summary, Error> {
+        self.publish_copy(title, content, None, bind)
+    }
+
+    fn publish_copy<P: KeepPublication>(
+        &self,
+        title: &str,
         mut content: Content,
+        reviewed_id: Option<&str>,
         bind: impl FnOnce(&str) -> Result<P, Error>,
     ) -> Result<Summary, Error> {
         content.normalize_timing();
@@ -1885,12 +1903,21 @@ impl Store {
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, mut entries, folders) = self.writable()?;
-        Deleted::read(&root)?.check(&content)?;
+        if let Some(id) = reviewed_id {
+            if let Some(entry) = entries.iter().find(|entry| entry.id == id) {
+                return Ok(entry.clone());
+            }
+        } else {
+            self.check_capture(&root, &content)?;
+        }
         if entries.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
         let mut meeting = Meeting {
-            id: new_id()?,
+            id: match reviewed_id {
+                Some(id) => id.to_owned(),
+                None => new_id()?,
+            },
             title,
             revision: 1,
             folder: None,
@@ -2507,9 +2534,11 @@ impl Store {
         let Some(position) = entries.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
-        entries.remove(position);
+        Deleted::read(&root).map_err(|_| Error::PendingRecovery)?;
+        let mut ids = entries.remove(position).recording_ids;
+        ids.retain(|id| valid_id(id));
+        ids.push(id.to_owned());
         let prepared = Self::prepare_index(&root, &entries, &folders)?;
-        let mut ids = vec![id.to_owned()];
         if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
             ids.extend(meeting.content.recording_ids);
         } else {
@@ -2552,6 +2581,7 @@ impl Store {
         if self.availability() != Availability::On {
             return Err(Error::Off);
         }
+        self.check_capture(&root, &recovery.content)?;
         if !self.recovery_allowed(recovery) {
             return Err(Error::Missing);
         }
@@ -2613,13 +2643,18 @@ impl Store {
         if bytes.len() as u64 > MAX_RECOVERY_BYTES {
             return Err(Error::Invalid);
         }
+        self.shelve_uncertain(&root)?;
         write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)?;
         self.record_cue_history_outcome(outcome);
         Ok(outcome)
     }
 
     fn read_recovery_at(root: &Path) -> Option<Recovery> {
-        let bytes = read_bounded(&root.join(RECOVERY), MAX_RECOVERY_BYTES)?;
+        Self::read_copy(&root.join(RECOVERY))
+    }
+
+    fn read_copy(path: &Path) -> Option<Recovery> {
+        let bytes = read_bounded(path, MAX_RECOVERY_BYTES)?;
         let value: Value = serde_json::from_slice(&bytes).ok()?;
         if version_of(&value) != Some(VERSION) {
             return None;
@@ -2637,13 +2672,16 @@ impl Store {
     pub fn read_recovery(&self) -> Option<Recovery> {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
-        let mut recovery = Self::read_recovery_at(&root)?;
+        let mut recovery = self
+            .pending_copies()
+            .into_iter()
+            .next()
+            .map(|(_, r)| r)
+            .or_else(|| Self::read_recovery_at(&root))?;
         if !self.recovery_allowed(&recovery) {
             return None;
         }
-        if let Some(id) = &recovery.kept_id {
-            self.open_meeting_locked(id).ok()?;
-        }
+
         if let Some(history) = &mut recovery.content.cue_outcome_history {
             history.recover();
         }
@@ -2723,6 +2761,10 @@ impl Store {
         let Some(root) = self.root.clone() else {
             return;
         };
+        // No orphan cleanup while ownership of a checkpoint is uncertain.
+        if self.protected_recovery() {
+            return;
+        }
         let Ok(entries) = fs::read_dir(root.join(RECORDINGS)) else {
             return;
         };
@@ -2751,7 +2793,9 @@ impl Store {
             return;
         };
         let _guard = self.lock.lock();
-        let _ = fs::remove_file(root.join(RECOVERY));
+        if !self.protected_current(&root) {
+            let _ = fs::remove_file(root.join(RECOVERY));
+        }
     }
 
     /// Deletes every kept meeting, including any that could not be read or
@@ -2760,10 +2804,14 @@ impl Store {
     pub fn delete_all(&self) -> Result<usize, Error> {
         let _guard = self.lock.lock();
         let root = self.root.clone().ok_or(Error::Off)?;
-        let count = self
-            .read_index(&root)
-            .map_or(0, |(entries, _)| entries.len());
+        Deleted::read(&root).map_err(|_| Error::PendingRecovery)?;
+        let (entries, _) = self.read_index(&root).unwrap_or_default();
+        let count = entries.len();
         let mut ids = Vec::new();
+        for entry in entries {
+            ids.push(entry.id);
+            ids.extend(entry.recording_ids.into_iter().filter(|id| valid_id(id)));
+        }
         if root.try_exists().map_err(|_| Error::Write)? {
             // Include orphans when the index is missing or damaged.
             for entry in fs::read_dir(&root).map_err(|_| Error::Write)? {

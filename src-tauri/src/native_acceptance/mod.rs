@@ -910,6 +910,8 @@ pub(super) fn start(
             .with_meeting_title(Some(Some(TITLE.into())))
             .with_resume(resume);
         let session = runtime.install_acceptance_start(&ticket, engine()?)?;
+        app.state::<meeting_history::Store>()
+            .begin_capture(&runtime.engine);
         crate::publish(app, &mut runtime);
         session
     };

@@ -300,8 +300,14 @@ fn deleting_a_kept_meeting_leaves_nothing_of_it_and_touches_nothing_else() {
     }
     assert_eq!(
         after.len(),
-        outside.len() + 2,
-        "only the index and deletion record changed"
+        outside.len() + 3,
+        "only the index, deletion record and empty marker changed"
+    );
+    assert_eq!(
+        fs::metadata(data.0.join("meetings.deletions/recorded"))
+            .unwrap()
+            .len(),
+        0
     );
     assert!(store.open_meeting(&deleted).is_err());
     let listed: Vec<_> = store
@@ -839,6 +845,9 @@ fn deletion_across_saved_recovery_and_working_copies() {
                 assert!(save_recovery(&disk, delayed.clone()).is_err());
                 assert!(disk.keep("Late", delayed.content).is_err());
                 assert!(disk.list(None).meetings.is_empty());
+                assert!(!fs::read_to_string(data.meetings().join("index.json"))
+                    .unwrap_or_default()
+                    .contains(DELETED));
                 assert!(!journal.join("removed").exists());
                 let record: serde_json::Value =
                     serde_json::from_slice(&fs::read(journal.join("ids.json")).unwrap()).unwrap();
@@ -861,6 +870,7 @@ fn legacy_recovery_without_identity_requires_a_warning_then_disappears_after_del
     let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
     let mut copy = recovery_of(&engine).unwrap();
     copy.content.recording_ids.clear();
+    copy.content.started_at_ms = 1000;
     store.write_recovery(&copy).unwrap();
     let path = data.meetings().join("recovery.json");
     let original = fs::read(&path).unwrap();
@@ -874,4 +884,151 @@ fn legacy_recovery_without_identity_requires_a_warning_then_disappears_after_del
     let reopened = Store::open(Some(data.meetings()), false);
     assert!(reopened.read_recovery().is_none());
     assert!(save_recovery(&reopened, copy).is_err());
+}
+
+#[test]
+fn undecided_recovery_keeps_audio_while_new_capture_saves_and_deletion_waits() {
+    for missing in [false, true] {
+        for keep in [false, true] {
+            let data = DataFolder::new("damaged-record");
+            let root = data.meetings();
+            let journal = data.0.join("meetings.deletions");
+            let store = Store::open(Some(root.clone()), false);
+            let id = keep_meeting(&store, DELETED, false);
+            store.delete(&id).unwrap();
+            crashed_session(&store, RECOVERED, None);
+            drop(store);
+            let record = journal.join("ids.json");
+            if missing {
+                fs::remove_file(&record).unwrap();
+            } else {
+                fs::write(&record, b"{").unwrap();
+            }
+            let disk = Store::open(Some(root.clone()), false);
+            let pending = disk.read_recovery().unwrap();
+            assert!(disk.uncertain_recovery(&pending));
+            recording_lifecycle::clean_at_launch(&disk, None);
+            assert_eq!(live_recordings(&root).len(), 1);
+            assert!(disk.write_recovery(&pending).is_err());
+            assert!(save_recovery(&disk, pending.clone()).is_err());
+            assert_eq!(disk.delete_all(), Err(Error::PendingRecovery));
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let (engine, session) = ended_session(&disk, &recordings, SIBLING, true);
+            disk.begin_capture(&engine);
+            disk.write_recovery(&recovery_of(&engine).unwrap()).unwrap();
+            let state = state_with(Runtime {
+                engine,
+                ..Default::default()
+            });
+            assert_eq!(
+                handle_live_session_ended(
+                    &disk,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &Keeping::default(),
+                    &crate::saved_meeting_notes::SavedNotes::default(),
+                    &recordings,
+                    session,
+                    false
+                ),
+                StopOutcome::Kept
+            );
+            drop(disk);
+            let disk = Store::open(Some(root.clone()), false);
+            let saved = disk.list(None).meetings[0].id.clone();
+            assert_eq!(disk.audio_parts(&saved).len(), 1);
+            assert_eq!(disk.delete(&saved), Err(Error::PendingRecovery));
+            assert_eq!(disk.read_recovery().unwrap(), pending);
+            if keep {
+                disk.fail_next_index_commit_for_test();
+                assert!(disk.decide_copy(&pending, true).is_err());
+                assert_eq!(disk.read_recovery().unwrap(), pending);
+                assert_eq!(live_recordings(&root).len(), 1);
+            }
+            let decision = disk.decide_copy(&pending, keep).unwrap();
+            assert!(disk.decide_copy(&pending, keep).is_err());
+            assert!(disk.read_recovery().is_none());
+            assert_eq!(disk.list(None).meetings.len(), if keep { 2 } else { 1 });
+            if let Some(meeting) = decision {
+                assert_eq!(disk.audio_parts(&meeting.id).len(), 1);
+            }
+            assert!(disk.write_recovery(&pending).is_err());
+            drop(disk);
+            let reopened = Store::open(Some(root), false);
+            assert!(reopened.read_recovery().is_none());
+            assert!(record.is_file());
+            if !missing {
+                assert!(fs::read_dir(&journal)
+                    .unwrap()
+                    .flatten()
+                    .any(|e| e.file_name().to_string_lossy().starts_with("damaged-")));
+            }
+            reopened.delete(&saved).unwrap();
+        }
+    }
+}
+
+#[test]
+fn damaged_saved_body_does_not_reopen_resume() {
+    for all in [false, true] {
+        let data = DataFolder::new("damaged-body");
+        let store = Store::open(Some(data.meetings()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (engine, _) = ended_session(&store, &recordings, DELETED, false);
+        let copy = recovery_of(&engine).unwrap();
+        let id = save_recovery(&store, copy.clone()).unwrap().id;
+        let state = state_with(Runtime {
+            engine,
+            ..Default::default()
+        });
+        fs::write(data.meetings().join(&id).join("meeting.json"), b"{").unwrap();
+        if all {
+            delete_all_in(&store, &state).unwrap();
+        } else {
+            delete_meeting_in(&store, &state, &id).unwrap();
+        }
+        assert!(state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .resume_point(None, false)
+            .is_none());
+        let disk = Store::open(Some(data.meetings()), false);
+        assert!(disk.write_recovery(&copy).is_err());
+        assert!(disk.list(None).meetings.is_empty());
+    }
+}
+
+#[test]
+fn bulk_deletion_distinguishes_later_legacy_captures_from_unknown_age() {
+    let data = DataFolder::new("legacy-age");
+    let root = data.meetings();
+    let store = Store::open(Some(root.clone()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, SIBLING, false);
+    let mut copy = recovery_of(&engine).unwrap();
+    copy.content.recording_ids.clear();
+    store.delete_all().unwrap();
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(data.0.join("meetings.deletions/ids.json")).unwrap())
+            .unwrap();
+    let at = record["all_at"].as_u64().unwrap() * 1000;
+    fs::create_dir_all(&root).unwrap();
+    for (time, expected) in [
+        (at - 1000, None),
+        (0, Some(true)),
+        (at, Some(true)),
+        (at + 1000, Some(false)),
+    ] {
+        copy.content.started_at_ms = time;
+        let mut value = serde_json::to_value(&copy).unwrap();
+        value["version"] = serde_json::json!(1);
+        fs::write(root.join("recovery.json"), value.to_string()).unwrap();
+        let disk = Store::open(Some(root.clone()), false);
+        assert_eq!(
+            disk.read_recovery().map(|r| disk.uncertain_recovery(&r)),
+            expected
+        );
+    }
 }

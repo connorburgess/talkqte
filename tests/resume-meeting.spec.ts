@@ -241,6 +241,29 @@ test('deleting the saved session removes Resume and the working copy', async ({
   page,
 }) => {
   await openNative(page);
+  await page.evaluate(() =>
+    window.calendarTest.triggerStart('Fictional seed rota'),
+  );
+  const title = page.getByRole('textbox', { name: 'Meeting title' });
+  await expect(title).toHaveValue('Fictional seed rota');
+  const notes = page.locator('#meeting-notes');
+  const focus = page.getByLabel('Focus · optional', { exact: true });
+  const showEditors = async () => {
+    await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+    for (const selector of ['.context-disclosure', '.focus-disclosure']) {
+      const disclosure = page.locator(selector);
+      if ((await disclosure.getAttribute('open')) === null)
+        await disclosure.locator(':scope > summary').click();
+    }
+  };
+  await showEditors();
+  await notes.fill('Bring the fictional seed catalogue');
+  await focus.fill('Confirm the fictional garden delivery window');
+  await focus.press('Tab');
+  await expect
+    .poll(() => page.evaluate(() => window.focusTest.current()))
+    .toEqual(['Confirm the fictional garden delivery window']);
+  await expect(notes).toHaveValue('Bring the fictional seed catalogue');
   await endedSession(page, 2);
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
@@ -255,5 +278,9 @@ test('deleting the saved session removes Resume and the working copy', async ({
   await expect(
     page.getByText('The fictional greenhouse rota needs two more names.'),
   ).toHaveCount(0);
+  await showEditors();
+  await expect(notes).toHaveValue('');
+  await expect(focus).toHaveValue('');
+  await expect(title).toHaveCount(0);
   await expect(button('Start live session')).toBeVisible();
 });

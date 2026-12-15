@@ -420,7 +420,7 @@ temporary file. A refused directory removal must discard the prepared index
 without replacing the committed list.
 
 Each capture starts with a random ID. The optional `recordingIds` list in
-version 1 content follows the recording from its first recovery write through
+version 1 content and index entries follows the recording from its first recovery write through
 save and resume. Older readers ignore this addition. They cannot enforce
 the deletion record and can strip the IDs when rewriting a meeting.
 
@@ -433,6 +433,16 @@ retention and limits. Deleting a saved session clears its working copy.
 If only the earlier part was saved, the new lines remain on screen.
 Starting another session asks whether to discard those lines. Stay keeps
 them available for **Keep new transcript only**.
+
+The index preserves the capture IDs even if the meeting file is damaged.
+Launch repairs stale index entries after an interrupted move. An empty
+marker records that deletion happened even if the ID file disappears.
+When the app cannot verify a recovery, it warns before saving a fresh
+copy. Resolving the offer leaves other recordings alone. New sessions
+with a fresh ID can still save. Delete waits for the recovery decisions
+and a clean relaunch. A damaged deletion record is set aside on that
+launch. Older builds and manually restored files after pruning can bypass
+these protections.
 
 An interrupted new keep can still leave an unindexed meeting file, and an
 update or rename can write its meeting file before its index write fails.

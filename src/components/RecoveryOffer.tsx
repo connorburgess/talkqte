@@ -77,8 +77,8 @@ export function RecoveryOffer({
         {minutes(offer.durationMs)} · {lines}. TalkQTE closed before this
         meeting was saved.{' '}
         {offer.uncertainSource &&
-          'This older copy may contain text from a deleted meeting. '}
-        {offer.continuesKept
+          'This copy may contain text from a deleted meeting. '}
+        {offer.continuesKept && !offer.uncertainSource
           ? 'Keeping it updates the saved meeting it continued.'
           : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}
       </p>

@@ -2921,6 +2921,9 @@ async fn start_live_session_with(
             let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
             runtime.sync();
             let session = runtime.install_live_start_with(&start, auto_started)?;
+            if let Some(store) = app.try_state::<meeting_history::Store>() {
+                store.begin_capture(&runtime.engine);
+            }
             // A prepared meeting's session carries its notes, focus, and
             // session type; its preparation drops them once the session is
             // saved. Any other new session already received the free working
