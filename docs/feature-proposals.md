@@ -110,6 +110,8 @@ During wrap-up, review an action beside its quote, correct who promised what and
 
 ### 11. Meeting memory · research only
 
+**Not going ahead as designed.** The [offline result](meeting-memory-rules.md#result--stop) showed 11 wrong references in 25 displays and 26 missed opportunities out of 40.
+
 Someone mentions the rehearsal room during a call. A quiet panel shows a dated line from a meeting you chose, with a link to its source and no advice or claim about what went unsaid.
 
 **Why investigate?** A past decision may help while the topic is still active. Earlier [coverage](focus-coverage-design.md) and [reply timing](suggested-answers.md) results leave this question open. A wrong reference could still distract someone.
