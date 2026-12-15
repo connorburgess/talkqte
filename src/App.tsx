@@ -7,7 +7,12 @@ import {
   useState,
 } from 'react';
 import {
+  countTextMatches,
+  splitHighlightMatches,
+} from './lib/transcriptSearch';
+import {
   ArrowDown,
+  Search,
   ArrowDownToLine,
   ArrowUpRight,
   AudioLines,
@@ -2191,6 +2196,112 @@ function Notebook() {
   const liveTranscript = state?.transcript ?? [];
   const lastLiveTranscriptLine = liveTranscript[liveTranscript.length - 1];
   const liveTranscriptSignature = `${liveTranscript.length}:${lastLiveTranscriptLine?.id ?? ''}:${lastLiveTranscriptLine?.text.length ?? 0}:${lastLiveTranscriptLine?.partial ? 1 : 0}`;
+  const [findText, setFindText] = useState('');
+  const [selectedMatch, setSelectedMatch] = useState<string | null>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const canFind =
+    tab === 'transcript' && state?.live && state.status === 'running';
+  const query = canFind ? findText.trim() : '';
+  const matches =
+    query && state
+      ? transcriptLines(state)
+          .filter(
+            ({ segment, echo }) =>
+              (showEchoes || !echo || echo.kept) &&
+              countTextMatches(segment.text, query) > 0,
+          )
+          .map(({ segment }) => segment.id)
+      : [];
+  const matchIndex = Math.max(0, matches.indexOf(selectedMatch ?? ''));
+  const matchId = matches[matchIndex];
+  const moveMatch = (step: number) => {
+    if (matches.length) {
+      setSelectedMatch(
+        matches[(matchIndex + step + matches.length) % matches.length],
+      );
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (
+      !canFind ||
+      citation ||
+      state?.session !== lastTranscriptSessionRef.current
+    ) {
+      setFindText('');
+      setSelectedMatch(null);
+    }
+  }, [canFind, citation, state?.session]);
+
+  // Speech can arrive out of timestamp order. Preserve the reader's offset
+  // even when an earlier turn is inserted, removed or rewrapped.
+  const findAnchor = useRef<{
+    id: string;
+    offset: number;
+  } | null>(null);
+  const returningToLive = useRef(false);
+  useLayoutEffect(() => {
+    const panel = transcriptScrollRef.current;
+    if (!panel || !matchId) {
+      findAnchor.current = null;
+      if (panel && returningToLive.current) {
+        panel.scrollTop = panel.scrollHeight;
+        panel.scrollIntoView({ block: 'nearest' });
+      }
+      returningToLive.current = false;
+      return;
+    }
+    const target = document
+      .getElementById('transcript-line-' + matchId)
+      ?.querySelector('mark');
+    if (!target) return;
+    const offset = () =>
+      target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    const previous = findAnchor.current;
+    if (previous?.id === matchId) {
+      panel.scrollTop += offset() - previous.offset;
+    } else {
+      setSelectedMatch(matchId);
+      const bounds = panel.getBoundingClientRect();
+      const toolbar = panel.querySelector('.live-find');
+      const top = toolbar?.getBoundingClientRect().bottom ?? bounds.top;
+      const match = target.getBoundingClientRect();
+      if (match.top < top || match.bottom > bounds.bottom) {
+        panel.scrollTop += match.top - (top + bounds.bottom) / 2;
+      }
+      const visible = target.getBoundingClientRect();
+      if (visible.top < 0 || visible.bottom > window.innerHeight) {
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    findAnchor.current = { id: matchId, offset: offset() };
+  });
+
+  useLayoutEffect(() => {
+    const panel = transcriptScrollRef.current;
+    if (!panel || !matchId) return;
+    const observer = new ResizeObserver(() => {
+      const target = document
+        .getElementById('transcript-line-' + matchId)
+        ?.querySelector('mark');
+      const anchor = findAnchor.current;
+      if (target && anchor) {
+        panel.scrollTop +=
+          target.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top -
+          anchor.offset;
+      }
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [matchId]);
+
+  const renderLineText = (segment: Segment) =>
+    segment.id === matchId
+      ? splitHighlightMatches(segment.text, query).map((part, i) =>
+          part.match ? <mark key={i}>{part.text}</mark> : part.text,
+        )
+      : segment.text;
   const TRANSCRIPT_PIN_THRESHOLD_PX = 48;
 
   useLayoutEffect(() => {
@@ -2226,7 +2337,7 @@ function Notebook() {
       : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
     lastSeenTranscriptCountRef.current = liveTranscript.length;
 
-    if (citation) {
+    if (citation || query) {
       lastTranscriptScrollHeightRef.current = el.scrollHeight;
       return;
     }
@@ -2274,9 +2385,20 @@ function Notebook() {
     liveTranscriptSignature,
     liveTranscript.length,
     citation,
+    query,
   ]);
 
   const handleTranscriptScroll = () => {
+    if (query) {
+      const anchor = findAnchor.current;
+      const panel = transcriptScrollRef.current;
+      const target = panel?.querySelector('mark');
+      if (anchor && panel && target)
+        anchor.offset =
+          target.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top;
+      return;
+    }
     const el = transcriptScrollRef.current;
     if (!el) return;
     lastTranscriptScrollHeightRef.current = el.scrollHeight;
@@ -2296,6 +2418,9 @@ function Notebook() {
   };
 
   const jumpToLatestTranscript = () => {
+    returningToLive.current = !!query;
+    setFindText('');
+    setSelectedMatch(null);
     const el = transcriptScrollRef.current;
     transcriptPinnedRef.current = true;
     setTranscriptPaused(false);
@@ -4619,6 +4744,78 @@ function Notebook() {
                     className="transcript transcript-scroll"
                     onScroll={handleTranscriptScroll}
                   >
+                    {canFind && (
+                      <div className="live-find">
+                        <div className="transcript-search">
+                          <Search size={16} aria-hidden="true" />
+                          <input
+                            maxLength={250}
+                            ref={findInput}
+                            type="search"
+                            aria-label="Find in live transcript"
+                            placeholder="Find in transcript"
+                            value={findText}
+                            onChange={(event) => {
+                              const text = event.currentTarget.value;
+                              setSelectedMatch(null);
+                              if (!text) jumpToLatestTranscript();
+                              else setFindText(text);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.nativeEvent.isComposing) return;
+                              if (event.key === 'Escape' && findText) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                jumpToLatestTranscript();
+                              } else if (
+                                event.key === 'Enter' &&
+                                matches.length
+                              ) {
+                                event.preventDefault();
+                                moveMatch(event.shiftKey ? -1 : 1);
+                              }
+                            }}
+                          />
+                        </div>
+                        {query && (
+                          <>
+                            <span className="small muted" role="status">
+                              {matches.length
+                                ? `${matchIndex + 1} of ${matches.length}`
+                                : 'No matches'}
+                            </span>
+                            <button
+                              type="button"
+                              className="text-button"
+                              disabled={matches.length < 2}
+                              onClick={() => moveMatch(-1)}
+                            >
+                              Previous
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              disabled={matches.length < 2}
+                              onClick={() => moveMatch(1)}
+                            >
+                              Next
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => {
+                                jumpToLatestTranscript();
+                                findInput.current?.focus({
+                                  preventScroll: true,
+                                });
+                              }}
+                            >
+                              Back to live
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                     {speakerSuggestions.error && (
                       <p className="muted small" role="status">
                         {speakerSuggestions.error}{' '}
@@ -4833,7 +5030,7 @@ function Notebook() {
                                           cues
                                         </span>
                                       </div>
-                                      <p>{segment.text}</p>
+                                      <p>{renderLineText(segment)}</p>
                                       <div className="transcript-echo-actions">
                                         <button
                                           className="secondary-button"
@@ -4998,7 +5195,7 @@ function Notebook() {
                                                           )}
                                                         </time>
                                                       )}
-                                                      {segment.text}
+                                                      {renderLineText(segment)}
                                                     </span>
                                                   </Fragment>
                                                 );
@@ -5056,7 +5253,7 @@ function Notebook() {
                                   </article>
                                 );
                               })}
-                              {transcriptPaused && (
+                              {transcriptPaused && !query && (
                                 <div className="transcript-jump-latest-anchor">
                                   <button
                                     type="button"

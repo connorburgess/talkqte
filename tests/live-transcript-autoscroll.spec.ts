@@ -199,3 +199,177 @@ test('scrolling back to the bottom manually clears unread count and resumes auto
     .toBeLessThanOrEqual(48);
   await expect(jumpButton).toHaveCount(0);
 });
+
+test('a new match leaves the earlier date in place until Next, and Back to live follows new speech', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  const lines = Array.from({ length: 30 }, (_, i) => makeLine(i));
+  lines[6] = makeLine(6, 'Delivery is on Tuesday.');
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  const find = panel.getByRole('searchbox', {
+    name: 'Find in live transcript',
+  });
+  await find.fill('delivery');
+  const early = panel.locator('#transcript-line-lt-6');
+  await expect(early.locator('mark')).toHaveText('Delivery');
+  await expect(early).toBeInViewport();
+  const top = () => panel.evaluate((el) => el.scrollTop);
+  const position = await top();
+  lines.push(makeLine(30, 'Correction: delivery is on Friday.'));
+  await publishLines(page, lines);
+  await expect(panel.getByText('1 of 2')).toBeVisible();
+  expect(await top()).toBe(position);
+  await expect(early).toBeInViewport();
+  await panel.getByRole('button', { name: 'Next', exact: true }).click();
+  const correction = panel.locator('#transcript-line-lt-30');
+  await expect(correction.locator('mark')).toHaveText('delivery');
+  await expect(correction).toBeInViewport();
+  await panel.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(early).toBeInViewport();
+  await panel.getByRole('button', { name: 'Back to live' }).click();
+  await expect(find).toHaveValue('');
+  await expect(find).toBeFocused();
+  await publishLines(page, [
+    ...lines,
+    ...Array.from({ length: 10 }, (_, i) => makeLine(31 + i)),
+  ]);
+  await expect(panel.locator('#transcript-line-lt-40')).toBeInViewport();
+});
+
+test('live find treats punctuation literally and clears on Escape or leaving Transcript', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await publishLines(page, [
+    makeLine(0, 'The label says [A].'),
+    makeLine(1, 'Use [A] again.'),
+  ]);
+  const find = page.getByRole('searchbox', { name: 'Find in live transcript' });
+  await find.fill('.*');
+  await expect(page.getByText('No matches', { exact: true })).toBeVisible();
+  await find.fill('[a]');
+  await find.press('Enter');
+  await expect(page.getByText('2 of 2', { exact: true })).toBeVisible();
+  await find.press('Shift+Enter');
+  await expect(page.getByText('1 of 2', { exact: true })).toBeVisible();
+  expect(
+    await page
+      .locator('.live-find')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await find.press('Escape');
+  await expect(find).toHaveValue('');
+  await find.fill('label');
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('tab', { name: /Transcript/i }).click();
+  await expect(find).toHaveValue('');
+});
+
+test('delayed speech above a match keeps its window position at narrow width', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lines = Array.from({ length: 40 }, (_, i) => makeLine(i));
+  lines[12] = makeLine(12, 'Delivery is on Tuesday.');
+  await publishLines(page, lines);
+  await page
+    .getByRole('searchbox', { name: 'Find in live transcript' })
+    .fill('delivery');
+  const chosen = page.locator('#transcript-line-lt-12 mark');
+  await expect(chosen).toBeInViewport();
+  const y = () => chosen.evaluate((el) => el.getBoundingClientRect().top);
+  const start = await y();
+  for (const n of [1, 8, 0]) {
+    await publishLines(page, [
+      ...lines,
+      ...Array.from({ length: n }, (_, i) => ({
+        ...makeLine(100 + i),
+        atMs: lines[12].atMs - 10 + i,
+      })),
+    ]);
+    await expect(page.locator('#transcript-line-lt-100')).toHaveCount(
+      n ? 1 : 0,
+    );
+    if (n === 8)
+      await expect(page.locator('#transcript-line-lt-107')).toHaveCount(1);
+    await expect(chosen).toBeInViewport();
+    expect(Math.abs((await y()) - start)).toBeLessThan(3);
+  }
+});
+
+test('Next, Previous and Back to live expose the line inside the narrow window', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: /Transcript/i }).click();
+  const lines = Array.from({ length: 300 }, (_, i) => makeLine(i));
+  lines[8] = makeLine(8, 'Delivery is on Tuesday.');
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  await panel.getByRole('searchbox').fill('delivery');
+  await expect(panel.locator('#transcript-line-lt-8 mark')).toBeInViewport();
+  await publishLines(page, [
+    ...lines,
+    makeLine(300, 'Correction: delivery is on Friday.'),
+  ]);
+  await panel.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(panel.locator('#transcript-line-lt-300 mark')).toBeInViewport({
+    ratio: 0.99,
+  });
+  await panel.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(panel.locator('#transcript-line-lt-8 mark')).toBeInViewport({
+    ratio: 0.99,
+  });
+  // Leave the toolbar visible but clip the bottom of the panel again.
+  await panel.evaluate((el) =>
+    window.scrollBy(
+      0,
+      el.getBoundingClientRect().bottom - window.innerHeight - 140,
+    ),
+  );
+  expect(
+    await panel.evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeGreaterThan(844);
+  await panel.getByRole('button', { name: 'Back to live' }).click();
+  await expect(panel.locator('#transcript-line-lt-300')).toBeInViewport({
+    ratio: 0.99,
+  });
+});
+
+test('refining a match and moving between visible dates leave the page still', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lines = Array.from({ length: 40 }, (_, i) => makeLine(i));
+  lines[10] = makeLine(10, 'Delivery on Tuesday.');
+  lines[11] = makeLine(11, 'Delivery on Wednesday.');
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  const find = panel.getByRole('searchbox');
+  await find.fill('deliver');
+  await panel.evaluate((el) =>
+    window.scrollBy(
+      0,
+      el.getBoundingClientRect().bottom - window.innerHeight - 60,
+    ),
+  );
+  const position = () =>
+    panel.evaluate((el) => [el.getBoundingClientRect().top, el.scrollTop]);
+  const start = await position();
+  for (const id of [10, 11])
+    await expect(panel.locator('#transcript-line-lt-' + id)).toBeInViewport({
+      ratio: 0.99,
+    });
+  await find.press('y');
+  await expect(find).toHaveValue('delivery');
+  expect(await position()).toEqual(start);
+  await find.press('Enter');
+  await expect(panel.locator('#transcript-line-lt-11 mark')).toBeInViewport();
+  expect(await position()).toEqual(start);
+});

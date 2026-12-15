@@ -3480,3 +3480,31 @@ svg {
 .companion-status .status-dot.is-recording {
   background: #ff6b5e;
 }
+
+.live-find {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-8);
+  background: var(--surface);
+}
+.live-find [role='status'] {
+  min-width: 12ch;
+  font-variant-numeric: tabular-nums;
+}
+.live-find .transcript-search {
+  flex-basis: 12rem;
+  margin-inline: var(--space-4);
+}
+.live-find .text-button {
+  font-size: var(--text-sm);
+  min-height: var(--control-h-sm);
+}
+.transcript-scroll mark {
+  background: var(--selection);
+  color: var(--ink);
+}
