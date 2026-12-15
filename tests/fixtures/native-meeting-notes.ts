@@ -68,6 +68,7 @@ const baseFictionalDraft = {
       sources: [
         {
           label: 'transcript 00:05',
+          segmentId: 't1-0-0',
           text: 'The fictional greenhouse keys are in the blue tin.',
         },
       ],
@@ -78,6 +79,7 @@ const baseFictionalDraft = {
       sources: [
         {
           label: 'transcript 00:05',
+          segmentId: 't1-0-0',
           text: 'The fictional greenhouse keys are in the blue tin.',
         },
       ],
@@ -204,6 +206,7 @@ export async function command(
             sources: [
               {
                 label: 'transcript 00:10',
+                segmentId: 't1-0-1',
                 text: 'Kai will order seeds by Friday.',
               },
             ],
@@ -212,7 +215,11 @@ export async function command(
             section: 'actions',
             text: 'Water the herbs.',
             sources: [
-              { label: 'transcript 00:15', text: 'We should water the herbs.' },
+              {
+                label: 'transcript 00:15',
+                segmentId: 't1-0-2',
+                text: 'We should water the herbs.',
+              },
             ],
           },
         );

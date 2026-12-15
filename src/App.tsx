@@ -2168,6 +2168,11 @@ function Notebook() {
     seq: number;
   } | null>(null);
   const followUp = useFollowUp(state);
+  const sourceId =
+    sessionHistory && String(sessionHistory.session) === followUp.draft.session
+      ? sessionHistory.kept?.id
+      : undefined;
+  const removeFollowUp = followUp.remove;
   const followUpOrigin = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     followUpOrigin.current = null;
@@ -4536,7 +4541,16 @@ function Notebook() {
                 onJustKept={() => {
                   focusJustKept.current = true;
                 }}
-                onStatus={setSessionHistory}
+                onStatus={(next) => {
+                  if (
+                    next &&
+                    next.session === sessionHistory?.session &&
+                    sourceId &&
+                    !next.kept
+                  )
+                    removeFollowUp();
+                  setSessionHistory(next);
+                }}
               />
             </div>
 
@@ -5768,6 +5782,10 @@ function Notebook() {
             {meetingsTab === 'saved' ? (
               <MeetingHistory
                 refreshKey={historyRevision}
+                followUpWarningId={followUp.draft.dirty ? sourceId : undefined}
+                onDeleted={(id) => {
+                  if (id === sourceId) removeFollowUp();
+                }}
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
               />
@@ -6264,7 +6282,11 @@ function Notebook() {
               </div>
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
-                onDeleted={() => setHistoryRevision((r) => r + 1)}
+                warnFollowUp={!!sourceId && followUp.draft.dirty}
+                onDeleted={() => {
+                  if (sourceId) removeFollowUp();
+                  setHistoryRevision((r) => r + 1);
+                }}
                 deletionWaits={deletionWaits}
               />
               <section className="setting">

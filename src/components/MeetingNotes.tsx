@@ -405,14 +405,16 @@ export function MeetingNotes({
               ))}
             </ul>
           </details>
-          <ActionFollowUp
-            key={snapshot.session}
-            items={result.draft.items}
-            busy={busy}
-            followUp={followUp}
-            transcript={snapshot.transcript}
-            onCitation={onCitation}
-          />
+          {!followUp.draft.deleted && (
+            <ActionFollowUp
+              key={snapshot.session}
+              items={result.draft.items}
+              busy={busy}
+              followUp={followUp}
+              transcript={snapshot.transcript}
+              onCitation={onCitation}
+            />
+          )}
           {pending && (
             <p role="alert">
               Your edited follow-up may be lost. Copy it before you {pending}{' '}

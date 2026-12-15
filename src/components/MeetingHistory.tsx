@@ -109,10 +109,14 @@ function sourceDescription(meeting: KeptMeeting) {
  * and delete. */
 export function MeetingHistory({
   refreshKey,
+  followUpWarningId,
+  onDeleted,
   openRequest,
   deletionWaits = false,
 }: {
   refreshKey?: number;
+  followUpWarningId?: string;
+  onDeleted?: (id: string) => void;
   openRequest?: { id: string; seq: number } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;
@@ -624,6 +628,7 @@ export function MeetingHistory({
     pendingListFocus.current = '__search__';
     try {
       await deleteKeptMeeting(selected.id);
+      onDeleted?.(selected.id);
       if (generation !== openRequestRef.current) {
         // An event-driven refresh may already have closed the deleted meeting;
         // still announce the deletion and finish cleanup cleanly.
@@ -980,6 +985,8 @@ export function MeetingHistory({
             <p id={`${id}-delete-title`}>
               Delete “{selected.title}” from {thisDevice(platform)}? This cannot
               be undone.
+              {selected.id === followUpWarningId &&
+                ' This also clears your uncopied follow-up edits.'}
             </p>
             {deletionWaits && (
               <p className="history-help">{DELETE_WHILE_LIVE}</p>

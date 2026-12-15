@@ -12,11 +12,11 @@ Checked notes appear under **Check, edit, then keep or discard**. Inspect **Wher
 
 Before keeping or discarding a draft with cited actions, expand **Prepare a follow-up**. Check each action against its quoted lines and select the ones to share. **Preview follow-up** lists them in draft order without the quotes. Missing owners and dates stay out. Edits in the notes above do not change the original actions, so make any corrections in **Follow-up to copy** too.
 
-Choose a linked timestamp to inspect its transcript line and **Back to follow-up** to return. A missing or ambiguous match stays a plain quote. Your selection and preview survive switching views during this draft. Keeping or discarding prompts first if your edits have no confirmed copy.
+Choose a linked timestamp to inspect its transcript line and **Back to follow-up** to return. A link requires the original segment ID and matching words. If the line disappears or changes, the original quote stays without a link. Your selection and preview survive switching views during this draft. Keeping or discarding prompts first if your edits have no confirmed copy.
 
 **Copy follow-up** writes the preview to the system clipboard. If that fails or takes more than two seconds, copy the selected text manually. A delayed write can still finish after you edit. Other apps or clipboard history may retain it. Check the destination before pasting. Preparing the follow-up makes no additional provider request and sends no message.
 
-**Discard preview and reselect** drops your edits and unlocks the checkboxes. Keeping or discarding the notes or starting a new session clears the selection and preview. Neither is saved with the meeting or exported. Clearing the preview leaves the clipboard alone.
+**Discard preview and reselect** drops your edits and unlocks the checkboxes. Keeping or discarding the notes or starting a new session clears the selection and preview. Deleting the associated saved meeting clears its follow-up and removes the preparation controls for this draft. Other meetings are independent. Neither the selection nor the preview is saved with the meeting or exported. Clearing the preview leaves the clipboard alone.
 
 ## Checks keep what passes and say what was left out
 

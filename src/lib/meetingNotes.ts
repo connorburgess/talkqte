@@ -30,6 +30,8 @@ export interface MeetingNotesPlan {
 }
 
 export interface CitedLine {
+  /** Original transcript segment within the current session only. */
+  segmentId?: string;
   /** Position only within the exact frozen saved ID/revision. */
   sourceIndex?: number;
   /** "transcript 03:41" or "your notes line 3". */

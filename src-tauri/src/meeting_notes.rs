@@ -165,6 +165,9 @@ pub struct Line {
     /// Absent on current-session and own-note sources; never provider input.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_index: Option<usize>,
+    /// Original segment within this session only. Never included in provider input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub segment_id: Option<String>,
     /// Resolved custom speaker name when the person renamed a remote speaker.
     #[serde(skip)]
     owner_speaker: Option<String>,
@@ -568,6 +571,7 @@ fn prepare_inner(
             text,
             owner_speaker,
             source_index: None,
+            segment_id: Some(line.id.clone()),
         });
     }
     let transcript_lines = lines.len();
@@ -593,6 +597,7 @@ fn prepare_inner(
                     text: text.clone(),
                     owner_speaker: None,
                     source_index: None,
+                    segment_id: None,
                 });
             }
             Some(written.len())
@@ -626,6 +631,7 @@ impl Prepared {
             .zip(positions)
         {
             line.source_index = Some(index);
+            line.segment_id = None;
         }
     }
 

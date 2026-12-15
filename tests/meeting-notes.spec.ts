@@ -761,3 +761,77 @@ test('a slow copy offers manual selection and cannot mark a later edit copied', 
   await expect(editor).toHaveValue('Revised after copy');
   await expect(notes.getByText('Follow-up copied.')).toHaveCount(0);
 });
+
+test('corrected citations never redirect to a substitute within the same second', async ({
+  page,
+}) => {
+  const { notes } = await editedFollowUp(page);
+  const link = notes.getByRole('button', { name: 'transcript 00:10' });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    const transcript = window.liveTest.session().transcript;
+    const original = transcript[1];
+    return window.liveTest.publish({
+      transcript: [
+        transcript[0],
+        { ...original, text: 'Kai will order pots instead.' },
+        { ...original, id: 't1-0-3', atMs: 10500 },
+        transcript[2],
+      ],
+    });
+  });
+  await expect(link).toHaveCount(0);
+  await expect(
+    notes.getByText(/Kai will order seeds by Friday/).filter({ visible: true }),
+  ).toBeVisible();
+});
+
+test('only deleting the source meeting removes an edited follow-up', async ({
+  page,
+}) => {
+  await openNative(page, '/?actions=several');
+  await page.evaluate(() =>
+    window.historyTest.add({
+      title: 'Fictional other meeting',
+      startedAtMs: Date.UTC(2026, 10, 4, 10),
+      durationMs: 900000,
+      sources: 'microphone',
+      transcript: [{ atMs: 1500, text: 'Check the orchard.' }],
+      notes: '',
+      cues: [],
+    }),
+  );
+  await session(page, 'running');
+  await session(page, 'ended');
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await notes.getByText('Prepare a follow-up').click();
+  await notes.getByRole('checkbox', { name: /Order seeds/ }).check();
+  await notes.getByRole('button', { name: 'Preview follow-up' }).click();
+  const editor = notes.getByRole('textbox', { name: 'Follow-up to copy' });
+  await editor.fill('Edited sunflower order');
+  for (const source of [false, true]) {
+    await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+    await page
+      .locator('.history-item')
+      .filter({ hasText: source ? /Meeting, / : /Fictional other meeting/ })
+      .click();
+    await page
+      .getByRole('button', { name: 'Delete meeting…', exact: true })
+      .click();
+    const confirm = page.getByRole('group', { name: /Delete “/ });
+    await expect(confirm.getByText(/uncopied follow-up edits/)).toHaveCount(
+      source ? 1 : 0,
+    );
+    await confirm
+      .getByRole('button', { name: 'Delete meeting', exact: true })
+      .click();
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await expect(notes.getByText('Where each item came from')).toBeVisible();
+    if (!source) await expect(editor).toHaveValue('Edited sunflower order');
+  }
+  await expect(editor).toHaveCount(0);
+  await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
+});

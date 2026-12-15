@@ -17,6 +17,7 @@ function actionLine(item: CheckItem) {
 
 // Owned by the notebook shell so changing views cannot drop a draft.
 const empty = {
+  deleted: false,
   open: false,
   selected: [] as number[],
   preview: null as string | null,
@@ -28,26 +29,31 @@ export function useFollowUp(snapshot: Snapshot | null) {
   if (session !== draft.session) setDraft({ ...empty, session });
   return {
     draft,
+    remove: () =>
+      setDraft((old) =>
+        old.session === session && session !== null
+          ? { ...empty, session, deleted: true }
+          : old,
+      ),
     update: (patch: Partial<typeof empty>) =>
-      setDraft((old) => (old.session === session ? { ...old, ...patch } : old)),
+      setDraft((old) =>
+        old.session === session && !old.deleted ? { ...old, ...patch } : old,
+      ),
   };
 }
 export type FollowUp = ReturnType<typeof useFollowUp>;
 
 function resolveLine(source: CitedLine, transcript: Snapshot['transcript']) {
-  const time = /^transcript (\d+:)?(\d{2}):(\d{2})$/.exec(source.label);
-  if (!time) return;
-  const seconds =
-    Number(time[1]?.slice(0, -1) ?? 0) * 3600 +
-    Number(time[2]) * 60 +
-    Number(time[3]);
-  const matches = transcript.filter(
-    (line) =>
-      !line.partial &&
-      Math.floor(line.atMs / 1000) === seconds &&
-      line.text.trim().replace(/\s+/g, ' ') === source.text,
+  if (!source.segmentId) return;
+  const line = transcript.find(
+    (candidate) => candidate.id === source.segmentId,
   );
-  return matches.length === 1 ? matches[0].id : undefined;
+  if (
+    line &&
+    !line.partial &&
+    line.text.trim().replace(/\s+/g, ' ') === source.text
+  )
+    return line.id;
 }
 
 export function ActionFollowUp({
