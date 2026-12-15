@@ -12,6 +12,12 @@ impl Store {
         }
     }
 
+    pub(super) fn retire_fresh(&self, deleted: &Deleted) {
+        if let Ok(mut fresh) = self.fresh.lock() {
+            fresh.take_if(|id| deleted.contains(id));
+        }
+    }
+
     fn fresh_capture(&self, content: &Content) -> bool {
         matches!(content.recording_ids.as_slice(), [id] if self.fresh.lock().is_ok_and(|current| current.as_ref()==Some(id)))
     }
@@ -115,15 +121,9 @@ impl Store {
             let summary = self.publish_copy(
                 original.title.as_deref().unwrap_or("Recovered meeting"),
                 content,
-                Some(id),
+                Some((id, original.recording.as_ref())),
                 |_| Ok(()),
             )?;
-            if let Some(audio) = &original.recording {
-                let dir = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-                if dir.try_exists().map_err(|_| Error::Write)? {
-                    self.attach_audio(id, &dir, audio.offset_ms)?;
-                }
-            }
             Some(summary)
         } else {
             if let Some(audio) = &original.recording {

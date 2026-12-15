@@ -84,6 +84,7 @@ const preloaded = window as typeof window & {
 export const calls: { command: string; args: unknown }[] = [];
 let availability: HistoryAvailability = 'on';
 /** An unsaved fictional meeting offered for recovery, as found at launch. */
+let offerId = 0;
 let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
   preloaded.standInRecovery ?? null;
 let afterSessionKeep: AfterSessionKeep = 'auto';
@@ -712,6 +713,7 @@ export function command(
           changed: current().notes !== sessionKept!.notes,
         },
         recovery: recovery && {
+          offerId,
           startedAtMs: recovery.startedAtMs,
           durationMs: recovery.durationMs,
           lines: recovery.transcript.length,
@@ -735,7 +737,13 @@ export function command(
       const { keep } = args as { keep: boolean };
       const found = recovery;
       if (!found) return null;
-      recovery = null;
+      if ((args as { offerId: number }).offerId !== offerId)
+        throw new Error('Stale offer');
+      recovery =
+        location.search.includes('two-recoveries') && offerId === 0
+          ? { ...found, durationMs: 120000 }
+          : null;
+      offerId++;
       if (!keep) return null;
       const id = window.historyTest.add(found);
       return summary(meetings.find((meeting) => meeting.id === id)!);

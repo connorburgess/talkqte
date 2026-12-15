@@ -62,15 +62,35 @@ impl Deleted {
     // Only called when the app opens its one store, before it creates a
     // session or reads an offer. Never age out a live or crashed copy.
     pub(super) fn launch(root: &Path) -> Result<(), Error> {
-        Self::finish(root)?;
-        let has_copies = root
-            .join(recovery_guard::PENDING)
-            .try_exists()
-            .map_err(|_| Error::Unreadable)?
-            || root
-                .join(RECOVERY)
-                .try_exists()
-                .map_err(|_| Error::Unreadable)?;
+        let pending = root.join(recovery_guard::PENDING);
+        let has_copies = Store::read_recovery_at(root).is_some()
+            || (pending.try_exists().map_err(|_| Error::Unreadable)?
+                && fs::read_dir(pending)
+                    .map_err(|_| Error::Unreadable)?
+                    .any(|entry| {
+                        entry.is_ok_and(|e| {
+                            e.file_name().to_str().is_some_and(valid_id)
+                                && Store::read_copy(&e.path()).is_some()
+                        })
+                    }));
+        let dir = directory(root)?;
+        let moved = dir.join("removed");
+        if moved.try_exists().map_err(|_| Error::Unreadable)? && Self::read(root).is_err() {
+            if has_copies {
+                return Ok(());
+            }
+            // Preserve an unverified move and its damaged record together.
+            // Never let finish remove an unknown directory.
+            let archive = dir.join(format!("damaged-{}", new_id()?));
+            owner_only_dir(&archive).map_err(|_| Error::Write)?;
+            let transaction = dir.join("pending.json");
+            if transaction.try_exists().map_err(|_| Error::Unreadable)? {
+                fs::rename(transaction, archive.join("pending.json")).map_err(|_| Error::Write)?;
+            }
+            fs::rename(moved, archive.join("removed")).map_err(|_| Error::Write)?;
+        } else {
+            Self::finish(root)?;
+        }
         let mut record = match Self::read(root) {
             Ok(record) => record,
             Err(_) if has_copies => return Ok(()),

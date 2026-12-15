@@ -1893,7 +1893,7 @@ impl Store {
         &self,
         title: &str,
         mut content: Content,
-        reviewed_id: Option<&str>,
+        reviewed: Option<(&str, Option<&RecoveredAudio>)>,
         bind: impl FnOnce(&str) -> Result<P, Error>,
     ) -> Result<Summary, Error> {
         content.normalize_timing();
@@ -1903,6 +1903,7 @@ impl Store {
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, mut entries, folders) = self.writable()?;
+        let reviewed_id = reviewed.map(|(id, _)| id);
         if let Some(id) = reviewed_id {
             if let Some(entry) = entries.iter().find(|entry| entry.id == id) {
                 return Ok(entry.clone());
@@ -1949,9 +1950,31 @@ impl Store {
         // Once a canonical commit is attempted, retain the allowance on error
         // or panic rather than risk reallocation after ambiguous publication.
         content.commit().map_err(|_| Error::Write)?;
-        if let Err(error) = index.commit() {
+        // Attach before publication. Until the index commits, the audio
+        // belongs to the undecided copy and must survive a failed Keep.
+        let staged = reviewed
+            .and_then(|(_, audio)| audio)
+            .map(|audio| {
+                let dir = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
+                if !dir.try_exists().map_err(|_| Error::Write)? {
+                    return Ok(None);
+                }
+                let part = self.attach_audio_locked(&meeting.id, &dir, audio.offset_ms)?;
+                Ok(Some((part, dir)))
+            })
+            .transpose();
+        let path = Self::meeting_path(&root, &meeting.id);
+        let moved = staged
+            .inspect_err(|_| {
+                let _ = fs::remove_file(&path);
+            })?
+            .flatten();
+        if index.commit().is_err() {
+            let _ = fs::remove_file(path);
+            if let Some((part, dir)) = moved {
+                fs::rename(part, dir).map_err(|_| Error::Write)?;
+            }
             let _ = fs::remove_dir_all(root.join(&meeting.id));
-            let _ = error;
             return Err(Error::Write);
         }
         // Index rename is the exact publication point. No fallible work or
@@ -2546,6 +2569,7 @@ impl Store {
             self.audio_metadata.revoke(Some(id));
         }
         let deleted = Deleted::remove(&root, Some(id), ids)?;
+        self.retire_fresh(&deleted);
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
         if Self::read_recovery_at(&root).is_some_and(|r| !deleted.permits(&r)) {
@@ -2716,6 +2740,16 @@ impl Store {
             return Err(Error::Missing);
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        self.attach_audio_locked(id, recording, offset_ms)
+            .map(|_| ())
+    }
+
+    fn attach_audio_locked(
+        &self,
+        id: &str,
+        recording: &Path,
+        offset_ms: u64,
+    ) -> Result<PathBuf, Error> {
         let root = self.root.clone().ok_or(Error::Off)?;
         if !Self::meeting_path(&root, id).exists() {
             return Err(Error::Missing);
@@ -2731,7 +2765,8 @@ impl Store {
             .find(|path| !path.exists())
             .ok_or(Error::Full)?;
         self.audio_metadata.revoke(Some(id));
-        fs::rename(recording, part).map_err(|_| Error::Write)
+        fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        Ok(part)
     }
 
     /// The parts of kept meeting `id`'s local audio recording, in order, with
@@ -2834,7 +2869,8 @@ impl Store {
                 ids.extend(copy.content.recording_ids);
             }
         }
-        Deleted::remove(&root, None, ids)?;
+        let deleted = Deleted::remove(&root, None, ids)?;
+        self.retire_fresh(&deleted);
         self.withdraw_question(None);
         self.audio_metadata.revoke(None);
         self.set_availability(Availability::On);

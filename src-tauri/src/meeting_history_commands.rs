@@ -38,6 +38,20 @@ struct KeepingState {
     /// An unsaved transcript found at launch, offered once for recovery.
     /// Held here so a new session's recovery file cannot replace it.
     recovery: Option<Recovery>,
+    offer_id: u64,
+}
+
+impl KeepingState {
+    fn take_offer(&mut self, offer_id: u64) -> Result<Recovery, String> {
+        if self.offer_id != offer_id || self.recovery.is_none() {
+            return Err("This recovery offer has changed. Review the current meeting.".into());
+        }
+        self.offer_id += 1;
+        Ok(self
+            .recovery
+            .take()
+            .expect("checked under the keeping lock"))
+    }
 }
 
 /// Replacement and local editing both retire a previously reviewed export,
@@ -223,6 +237,7 @@ pub(crate) struct Status {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecoveryOffer {
+    offer_id: u64,
     started_at_ms: u64,
     duration_ms: u64,
     lines: usize,
@@ -356,6 +371,7 @@ pub(crate) fn meeting_history_status(
         .as_ref()
         .filter(|r| store.recovery_allowed(r))
         .map(|recovery| RecoveryOffer {
+            offer_id: keeping.offer_id,
             started_at_ms: recovery.content.started_at_ms,
             duration_ms: recovery.content.duration_ms,
             lines: recovery.content.transcript.len(),
@@ -1480,6 +1496,7 @@ pub(crate) async fn answer_recovery(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     keep: bool,
+    offer_id: u64,
     saw_source_warning: Option<bool>,
 ) -> Result<Option<Summary>, String> {
     main_only(&window)?;
@@ -1489,10 +1506,7 @@ pub(crate) async fn answer_recovery(
             .0
             .lock()
             .map_err(|_| "Kept meetings are unavailable.")?;
-        keeping.recovery.take()
-    };
-    let Some(recovery) = recovery else {
-        return Ok(None);
+        keeping.take_offer(offer_id)?
     };
     let store = app.state::<Store>();
     if store.uncertain_recovery(&recovery) {
@@ -2180,6 +2194,23 @@ mod stop_path_privacy_tests {
             }
         }
         false
+    }
+
+    #[test]
+    fn late_answer_cannot_take_the_next_offer() {
+        let folder = TempFolder::new("two-offers");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (engine, _) = live_fictional_session(false);
+        write_recovery(&store, &engine);
+        let mut keeping = KeepingState {
+            recovery: store.read_recovery(),
+            ..Default::default()
+        };
+        let mut second = keeping.take_offer(0).unwrap();
+        second.title = Some("Fictional second session".into());
+        keeping.recovery = Some(second.clone());
+        assert!(keeping.take_offer(0).is_err());
+        assert_eq!(keeping.take_offer(1).unwrap(), second);
     }
 
     #[test]

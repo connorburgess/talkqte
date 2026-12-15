@@ -97,16 +97,31 @@ const recovered = {
   cues: [],
 };
 
-async function withRecovery(page: Page) {
+async function withRecovery(page: Page, query?: string) {
   await page.addInitScript((meeting) => {
     (window as unknown as { standInRecovery: unknown }).standInRecovery =
       meeting;
   }, recovered);
-  await openNative(page);
+  await openNative(page, query);
 }
 
 const offer = (page: Page) =>
   page.getByRole('region', { name: 'Unsaved meeting found' });
+
+test('discarding one recovery starts a separate decision for the next', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&two-recoveries');
+  const region = offer(page);
+  const discard = region.getByRole('button', { name: 'Discard', exact: true });
+  await discard.click();
+  const confirm = region.getByRole('button', { name: 'Discard for good' });
+  await confirm.click();
+  await expect(region).toContainText('2 min');
+  await expect(discard).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await expect(region.getByRole('heading')).toBeFocused();
+});
 
 test('after a crash, the unsaved transcript is offered once and Keep adds it to Meetings', async ({
   page,
@@ -131,7 +146,7 @@ test('after a crash, the unsaved transcript is offered once and Keep adds it to 
     (await page.evaluate(() => window.historyTest.calls)).filter(
       (call) => call.command === 'answer_recovery',
     ),
-  ).toEqual([{ command: 'answer_recovery', args: { keep: true } }]);
+  ).toEqual([{ command: 'answer_recovery', args: { keep: true, offerId: 0 } }]);
 });
 
 test('Discard asks first, with the safe answer focused, and keeps nothing', async ({
@@ -241,6 +256,9 @@ test('deleting the saved session removes Resume and the working copy', async ({
   page,
 }) => {
   await openNative(page);
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toBeVisible();
   await page.evaluate(() =>
     window.calendarTest.triggerStart('Fictional seed rota'),
   );

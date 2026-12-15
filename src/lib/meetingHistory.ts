@@ -145,6 +145,7 @@ export interface HistoryStatus {
     startedAtMs: number;
     durationMs: number;
     lines: number;
+    offerId: number;
     continuesKept: boolean;
     uncertainSource?: boolean;
   };
@@ -212,9 +213,14 @@ export function keptMeetingAudio(
 }
 
 /** Keep the unsaved transcript found at launch, or discard it. */
-export function answerRecovery(keep: boolean, sawSourceWarning?: boolean) {
+export function answerRecovery(
+  keep: boolean,
+  offerId: number,
+  sawSourceWarning?: boolean,
+) {
   if (!desktop) return browserOnly();
   return invoke<KeptSummary | null>('answer_recovery', {
+    offerId,
     keep,
     ...(sawSourceWarning ? { sawSourceWarning } : {}),
   });
