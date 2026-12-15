@@ -2581,6 +2581,13 @@ impl Engine {
             }
             return;
         }
+        // record_line already retained the full transcript. Restrict only
+        // this local cue evaluation, including answers and reminders.
+        let mut segment = segment;
+        let switch = explicit_switch_end(&segment.text);
+        if let Some(end) = switch {
+            segment.text = segment.text[end..].trim_start().to_owned();
+        }
         // The conversation answered the open cue. Withdraw it before the
         // user spends attention on it, unless they are reading it; then
         // keep the text in place and say it was answered.
@@ -2632,7 +2639,7 @@ impl Engine {
                 .cue
                 .as_ref()
                 .is_some_and(|cue| deferred_subject(&segment.text, &cue.evidence));
-        if (!spoken_before_cue && (topic_shift(&segment.text) || deferred))
+        if (!spoken_before_cue && (switch.is_some() || topic_shift(&segment.text) || deferred))
             && !self
                 .state
                 .cue
@@ -4879,6 +4886,48 @@ fn deferred_subject(text: &str, source: &str) -> bool {
         })
 }
 
+/// Only a complete, standalone English instruction retires the preceding
+/// part of a line. Keep the older topic openings on their existing rules.
+fn explicit_switch_end(text: &str) -> Option<usize> {
+    // A quotation can extend over several sentences. Decline the whole
+    // line if its boundaries are ambiguous. Allow apostrophes in words.
+    let mut previous_letter = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if matches!(c, '"' | '“' | '”' | '‘' | '«' | '»')
+            || (matches!(c, '\'' | '’')
+                && !(previous_letter && chars.peek().is_some_and(|next| next.is_alphabetic())))
+        {
+            return None;
+        }
+        previous_letter = c.is_alphabetic();
+    }
+    let mut end = 0;
+    let mut last = None;
+    for sentence in text.split_inclusive(['.', '!', '?']) {
+        end += sentence.len();
+        let Some(body) = sentence.strip_suffix(['.', '!']) else {
+            continue;
+        };
+        if !text[end..].is_empty() && !text[end..].starts_with(char::is_whitespace) {
+            continue;
+        }
+        let normalized = body.to_ascii_lowercase().replace('’', "'");
+        let mut words = normalized
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|word| !word.is_empty())
+            .skip_while(|word| matches!(*word, "okay" | "so" | "right" | "alright" | "now"));
+        if words.next() == Some("let's")
+            && matches!(words.next(), Some("switch" | "change"))
+            && words.next() == Some("topics")
+            && words.all(|word| matches!(word, "now" | "please"))
+        {
+            last = Some(end);
+        }
+    }
+    last
+}
+
 /// An explicit statement, at the start of a sentence, that the conversation
 /// is moving to another topic: "Moving on, ...", "OK, next item.", "Let's
 /// move on to ...", "On another note, ...". Phrases inside a sentence
@@ -4886,15 +4935,13 @@ fn deferred_subject(text: &str, source: &str) -> bool {
 /// count, nor do questions, negations, or hedges. Putting the question's
 /// own subject off to a later occasion is handled by `deferred_subject`.
 fn topic_shift(text: &str) -> bool {
-    const OPENINGS: [&[&str]; 11] = [
+    const OPENINGS: [&[&str]; 9] = [
         &["moving", "on"],
         &["let's", "move", "on"],
         &["next", "item"],
         &["next", "topic"],
         &["on", "another", "note"],
         &["on", "a", "different", "note"],
-        &["let's", "switch", "topics"],
-        &["let's", "change", "topics"],
         &["switching", "topics"],
         &["changing", "topics"],
         &["new", "topic"],
@@ -10025,7 +10072,18 @@ mod tests {
     #[test]
     fn explicit_topic_changes_retire_only_unread_questions_without_saving() {
         for (line, clears) in [
-            ("Okay, let’s switch topics to the garden map.", true),
+            ("Okay, let’s switch topics to the garden map.", false),
+            ("Okay, so let’s switch topics, please!", true),
+            ("Right, let's change topics now.", true),
+            ("“Let's switch topics” is the title of the poster.", false),
+            ("“Let's change topics,” she said.", false),
+            ("Let's change topics if the chair agrees.", false),
+            ("Let's switch topics tomorrow.", false),
+            ("“First point. Let's switch topics. Next point.”", false),
+            ("Let's switch topics to…", false),
+            ("Let's switch topics", false),
+            ("Let's switch topics...", false),
+            ("Let's switch topics?", false),
             ("Let's change topics.", true),
             ("Should we change topics?", false),
             ("Let's not switch topics.", false),
@@ -10053,6 +10111,22 @@ mod tests {
                 }
                 assert!(e.state.notes.is_empty(), "{line}");
             }
+        }
+    }
+
+    #[test]
+    fn only_words_after_the_last_explicit_switch_can_raise_a_cue() {
+        for (line, expected) in [
+            ("Someone should send the checklist. Let's switch topics. We should send the invites soon.", Some("Timing")),
+            ("Let's change topics. Someone should send the checklist. Let's switch topics. We need the invitations soon.", Some("Timing")),
+            ("Someone should send the checklist. Let's switch topics.", None),
+        ] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(10_000);
+            e.ingest(e.session(), live("a", 9_000, line)).unwrap();
+            assert_eq!(e.state.cue.as_ref().map(|cue| cue.kind.as_str()), expected, "{line}");
+            assert_eq!(e.state.transcript.last().unwrap().text, line);
         }
     }
 
