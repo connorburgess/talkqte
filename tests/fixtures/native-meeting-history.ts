@@ -493,6 +493,7 @@ export function onSessionEnded(
   const transcriptLines = current.transcript.length;
   const hasNotes = current.notes.trim().length > 0;
   if (
+    location.search.includes('deleted-continuation') ||
     !current.live ||
     current.status !== 'ended' ||
     availability !== 'on' ||
@@ -697,6 +698,7 @@ export function command(
           : undefined;
       return {
         availability,
+        deletedContinuation: location.search.includes('deleted-continuation'),
         afterSessionKeep,
         autoPriorContext: availability === 'labRun' ? false : autoPriorContext,
         session: session(),
@@ -741,6 +743,20 @@ export function command(
       autoPriorContext = (args as { enabled: boolean }).enabled;
       return null;
     case 'keep_meeting_in_history': {
+      if (
+        (args as { newTranscriptSession?: string }).newTranscriptSession ===
+          current().session &&
+        location.search.includes('deleted-continuation')
+      ) {
+        return summary(
+          saveSessionMeeting(
+            { ...current(), notes: '', focus: [] },
+            session(),
+            'New transcript',
+            false,
+          ),
+        );
+      }
       const { title, includeApplication } = args as {
         title: string;
         includeApplication: boolean;

@@ -270,6 +270,9 @@ impl Engine {
         if !self.state.live || matches!(self.state.status, Status::Ready) {
             return None;
         }
+        if self.deleted_continuation {
+            return None;
+        }
         let part = self.own_part(include_application);
         match &self.resumed {
             Some(resumed) => Some(merge(
@@ -329,6 +332,41 @@ impl Engine {
         self.resumed.as_ref().map_or(0, |resumed| {
             part_offset(&resumed.earlier, self.started_at_ms)
         })
+    }
+
+    pub(crate) fn deleted_continuation(&self) -> bool {
+        self.deleted_continuation
+    }
+
+    pub(crate) fn retire_continuation(&mut self, id: Option<&str>) {
+        if self
+            .resumed_kept()
+            .is_some_and(|(source, _)| id.is_none_or(|id| id == source))
+        {
+            self.resumed = None;
+            self.deleted_continuation = true;
+            self.changed();
+        }
+    }
+
+    /// Available only by explicit choice. own_part uses the new capture's
+    /// local clock and lines. Notes, title and Focus can span both parts.
+    pub(crate) fn new_transcript_only(&self) -> Option<Content> {
+        if !self.deleted_continuation || self.state.status != Status::Ended {
+            return None;
+        }
+        let mut part = self.own_part(false);
+        part.notes.clear();
+        part.focus.clear();
+        part.cues.clear();
+        part.speaker_names.clear();
+        part.speaker_merges.clear();
+        part.meeting_notes = None;
+        part.live_list = None;
+        part.questions_asked = None;
+        part.cue_outcomes = None;
+        part.cue_outcome_history = None;
+        (!part.transcript.is_empty()).then_some(part)
     }
 
     /// The kept meeting this resumed session updates, and whether it keeps

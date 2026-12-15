@@ -208,3 +208,21 @@ test('a resumed saved meeting shows where it was not transcribed', async ({
     'transcript-line',
   ]);
 });
+
+test('a deleted parent leaves only an explicit new transcript choice', async ({
+  page,
+}) => {
+  await openNative(page, '/?live&keys=set&deleted-continuation');
+  await page.evaluate(() => window.historyTest.setAfterSessionKeep('ask'));
+  await endedSession(page, 2);
+  await expect(
+    page.getByRole('heading', { name: 'The earlier meeting was deleted' }),
+  ).toBeVisible();
+  await expect(resume(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+  await page.getByRole('button', { name: 'Keep new transcript only' }).click();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  const [saved] = await page.evaluate(() => window.historyTest.meetings());
+  expect(saved.transcript).toHaveLength(2);
+  expect(saved.notes).toBe('');
+});

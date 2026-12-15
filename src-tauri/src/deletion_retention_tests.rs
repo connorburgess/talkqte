@@ -609,3 +609,98 @@ fn reset_settings_removes_preferences_and_preparations_and_leaves_meetings_untou
     assert_eq!(files(&data.meetings()), meetings);
     assert_eq!(files(&data.0.join("integrations")), integrations);
 }
+
+#[test]
+fn deleting_a_parent_never_recreates_it_from_resume_or_recovery() {
+    for recover in [false, true] {
+        for all in [false, true] {
+            for (delete_first, missed_notification) in [(false, false), (true, false), (true, true)]
+            {
+                if recover && missed_notification {
+                    continue;
+                }
+                let data = DataFolder::new("deleted-continuation");
+                let store = Store::open(Some(data.meetings()), false);
+                let recordings = Mutex::new(recording_lifecycle::State::default());
+                let (earlier, _) = ended_session(&store, &recordings, DELETED, false);
+                let mut copy = earlier.keepable_meeting(false).unwrap();
+                copy.meeting_notes = Some(format!("Earlier summary {DELETED}"));
+                let id = store.keep("Earlier", copy.clone()).unwrap().id;
+                let (mut engine, session) = ended_session(&store, &recordings, SIBLING, false);
+                engine.continue_meeting(
+                    earlier
+                        .resume_point(Some((id.clone(), copy)), false)
+                        .unwrap(),
+                );
+                let recovery = recovery_of(&engine).unwrap();
+                store.write_recovery(&recovery).unwrap();
+                let state = state_with(Runtime {
+                    engine,
+                    ..Runtime::default()
+                });
+                let remove = || {
+                    if all {
+                        delete_all_in(&store, &state).unwrap();
+                    } else {
+                        delete_meeting_in(&store, &state, &id).unwrap();
+                    }
+                };
+                if missed_notification {
+                    // Force the queued update to discover the missing parent itself.
+                    if all {
+                        store.delete_all().unwrap();
+                    } else {
+                        store.delete(&id).unwrap();
+                    }
+                } else if delete_first {
+                    remove();
+                }
+                if recover {
+                    let result = save_recovery(&store, recovery.clone());
+                    if delete_first {
+                        assert!(matches!(result, Err(Error::Missing)));
+                    } else {
+                        assert_eq!(result.unwrap().id, id);
+                    }
+                } else {
+                    handle_live_session_ended(
+                        &store,
+                        AfterSessionKeep::Auto,
+                        &state,
+                        &Keeping::default(),
+                        &crate::saved_meeting_notes::SavedNotes::default(),
+                        &recordings,
+                        session,
+                        false,
+                    );
+                    if !delete_first {
+                        assert_eq!(store.open_meeting(&id).unwrap().content.transcript.len(), 2);
+                    }
+                }
+                if !delete_first {
+                    remove();
+                }
+                assert!(store.write_recovery(&recovery).is_err());
+                let runtime = state.0.lock().unwrap();
+                let engine = &runtime.engine;
+                assert!(engine.keepable_meeting(false).is_none());
+                let new = engine.new_transcript_only().unwrap();
+                assert_eq!(new.transcript.len(), 1);
+                assert!(new.transcript[0].text.contains(SIBLING));
+                assert!(!serde_json::to_string(&new).unwrap().contains(DELETED));
+                drop(store);
+                let reopened = Store::open(Some(data.meetings()), false);
+                assert!(reopened.list(None).meetings.is_empty());
+                assert!(reopened.read_recovery().is_none());
+                assert!(holding(&data.0, DELETED).is_empty());
+                let saved = reopened.keep("New session", new).unwrap();
+                drop(reopened);
+                let disk = Store::open(Some(data.meetings()), false);
+                let lines = disk.open_meeting(&saved.id).unwrap().content.transcript;
+                assert_eq!(lines.len(), 1);
+                assert!(lines[0].text.contains(SIBLING));
+                assert!(holding(&data.0, DELETED).is_empty());
+            }
+        }
+    }
+}

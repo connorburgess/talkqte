@@ -3201,7 +3201,12 @@ fn the_recovery_file_holds_the_kept_meeting_fields_title_and_recording_name_neve
     let name = recording.file_name().unwrap().to_str().unwrap().to_string();
     let recovery = Recovery {
         title: Some("Fictional trellis sync".into()),
-        kept_id: Some("0123456789abcdef0123456789abcdef".into()),
+        kept_id: Some(
+            store
+                .keep("Earlier fictional meeting", meeting_with_newest_fields())
+                .unwrap()
+                .id,
+        ),
         content: meeting_with_newest_fields(),
         recording: Some(RecoveredAudio {
             folder: name.clone(),

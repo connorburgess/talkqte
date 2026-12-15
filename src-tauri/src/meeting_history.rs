@@ -2493,6 +2493,11 @@ impl Store {
         let prepared = Self::prepare_index(&root, &entries, &folders)?;
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
+        // A queued recovery writer must either precede this removal or
+        // observe the missing parent under this same store lock.
+        if Self::read_recovery_at(&root).is_some_and(|r| r.kept_id.as_deref() == Some(id)) {
+            fs::remove_file(root.join(RECOVERY)).map_err(|_| Error::Write)?;
+        }
         let folder = root.join(id);
         if folder.exists() {
             fs::remove_dir_all(&folder).map_err(|_| Error::Write)?;
@@ -2522,6 +2527,9 @@ impl Store {
         let root = self.root.clone().ok_or(Error::Off)?;
         if self.availability() != Availability::On {
             return Err(Error::Off);
+        }
+        if let Some(id) = &recovery.kept_id {
+            self.open_meeting_locked(id)?;
         }
         let mut recovery = recovery.clone();
         if let Some(previous) = Self::read_recovery_at(&root) {
@@ -2603,6 +2611,9 @@ impl Store {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
         let mut recovery = Self::read_recovery_at(&root)?;
+        if let Some(id) = &recovery.kept_id {
+            self.open_meeting_locked(id).ok()?;
+        }
         if let Some(history) = &mut recovery.content.cue_outcome_history {
             history.recover();
         }

@@ -1066,6 +1066,7 @@ pub struct Engine {
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
+    deleted_continuation: bool,
     /// The quiet live list, when this engine's connection keeps one.
     live_list: Option<live_list::Run>,
     /// Native-owned dock Live list peek state, opened only by the person.
@@ -1182,6 +1183,7 @@ impl Engine {
             microphone_backend: None,
             unconfirmed: std::collections::VecDeque::new(),
             resumed: None,
+            deleted_continuation: false,
             #[cfg(test)]
             last_dropped: None,
             cues_after_ms: None,
@@ -1694,6 +1696,7 @@ impl Engine {
         self.microphone_backend = None;
         self.state.recording = None;
         self.resumed = None;
+        self.deleted_continuation = false;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.forming = [None, None];

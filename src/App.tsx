@@ -3292,6 +3292,7 @@ function Notebook() {
   // Resume continues the ended meeting, whether kept or still in memory.
   const canResume =
     isEnded &&
+    !sessionHistory?.deletedContinuation &&
     !!liveStatus?.available &&
     ((state?.transcript.length ?? 0) > 0 || !!state?.notes.trim());
   // The visible summary already says where Resume continues; this adds only

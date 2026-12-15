@@ -127,6 +127,7 @@ export interface KeptListing {
 }
 
 export interface HistoryStatus {
+  deletedContinuation?: boolean;
   availability: HistoryAvailability;
   afterSessionKeep: AfterSessionKeep;
   autoPriorContext: boolean;
@@ -172,11 +173,16 @@ export function setAutoPriorContext(enabled: boolean) {
   return invoke<void>('set_auto_prior_context', { enabled });
 }
 
-export function keepMeeting(title: string, includeApplication: boolean) {
+export function keepMeeting(
+  title: string,
+  includeApplication: boolean,
+  newTranscriptSession?: string,
+) {
   if (!desktop) return browserOnly();
   return invoke<KeptSummary>('keep_meeting_in_history', {
     title,
     includeApplication,
+    ...(newTranscriptSession ? { newTranscriptSession } : {}),
   });
 }
 
