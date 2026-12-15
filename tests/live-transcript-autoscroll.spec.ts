@@ -325,8 +325,52 @@ test('Next, Previous and Back to live expose the line inside the narrow window',
   await expect(panel.locator('#transcript-line-lt-8 mark')).toBeInViewport({
     ratio: 0.99,
   });
+  // Leave the toolbar visible but clip the bottom of the panel again.
+  await panel.evaluate((el) =>
+    window.scrollBy(
+      0,
+      el.getBoundingClientRect().bottom - window.innerHeight - 140,
+    ),
+  );
+  expect(
+    await panel.evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeGreaterThan(844);
   await panel.getByRole('button', { name: 'Back to live' }).click();
   await expect(panel.locator('#transcript-line-lt-300')).toBeInViewport({
     ratio: 0.99,
   });
+});
+
+test('refining a match and moving between visible dates leave the page still', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lines = Array.from({ length: 40 }, (_, i) => makeLine(i));
+  lines[10] = makeLine(10, 'Delivery on Tuesday.');
+  lines[11] = makeLine(11, 'Delivery on Wednesday.');
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  const find = panel.getByRole('searchbox');
+  await find.fill('deliver');
+  await panel.evaluate((el) =>
+    window.scrollBy(
+      0,
+      el.getBoundingClientRect().bottom - window.innerHeight - 60,
+    ),
+  );
+  const position = () =>
+    panel.evaluate((el) => [el.getBoundingClientRect().top, el.scrollTop]);
+  const start = await position();
+  for (const id of [10, 11])
+    await expect(panel.locator('#transcript-line-lt-' + id)).toBeInViewport({
+      ratio: 0.99,
+    });
+  await find.press('End');
+  await find.press('y');
+  await expect(find).toHaveValue('delivery');
+  expect(await position()).toEqual(start);
+  await find.press('Enter');
+  await expect(panel.locator('#transcript-line-lt-11 mark')).toBeInViewport();
+  expect(await position()).toEqual(start);
 });

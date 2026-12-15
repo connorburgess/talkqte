@@ -2237,7 +2237,6 @@ function Notebook() {
   // even when an earlier turn is inserted, removed or rewrapped.
   const findAnchor = useRef<{
     id: string;
-    query: string;
     offset: number;
   } | null>(null);
   const returningToLive = useRef(false);
@@ -2259,14 +2258,23 @@ function Notebook() {
     const offset = () =>
       target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     const previous = findAnchor.current;
-    const navigating = previous?.id !== matchId || previous.query !== query;
-    if (navigating) {
+    if (previous?.id === matchId) {
+      panel.scrollTop += offset() - previous.offset;
+    } else {
       setSelectedMatch(matchId);
-      panel.scrollIntoView({ block: 'nearest' });
+      const bounds = panel.getBoundingClientRect();
+      const toolbar = panel.querySelector('.live-find');
+      const top = toolbar?.getBoundingClientRect().bottom ?? bounds.top;
+      const match = target.getBoundingClientRect();
+      if (match.top < top || match.bottom > bounds.bottom) {
+        panel.scrollTop += match.top - (top + bounds.bottom) / 2;
+      }
+      const visible = target.getBoundingClientRect();
+      if (visible.top < 0 || visible.bottom > window.innerHeight) {
+        target.scrollIntoView({ block: 'nearest' });
+      }
     }
-    const desired = navigating ? panel.clientHeight / 2 : previous.offset;
-    panel.scrollTop += offset() - desired;
-    findAnchor.current = { id: matchId, query, offset: offset() };
+    findAnchor.current = { id: matchId, offset: offset() };
   });
 
   useLayoutEffect(() => {
