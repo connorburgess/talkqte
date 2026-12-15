@@ -14,6 +14,7 @@ import {
   type MeetingNotesResult,
 } from '../lib/meetingNotes';
 import type { Snapshot } from '../lib/types';
+import { ActionFollowUp } from './ActionFollowUp';
 import './meeting-notes.css';
 
 const sectionNames: Record<CheckItem['section'], string> = {
@@ -395,6 +396,11 @@ export function MeetingNotes({
               ))}
             </ul>
           </details>
+          <ActionFollowUp
+            key={snapshot.session}
+            items={result.draft.items}
+            busy={busy}
+          />
           <div className="meeting-notes-actions">
             <button
               className="primary-button"
