@@ -6,7 +6,7 @@ Today, on a Mac with permissions and your own provider keys, TalkQTE can transcr
 
 ## Decisions, 15 December 2026
 
-- **Accepted in build order** — 1 live search, 5 follow-up, 4 loose ends, 2 marks, then 3 catch-up. Follow-up and loose ends connect this week’s commitments to next week’s meeting.
+- **First-round order, revised below** — 1 live search, 5 follow-up, 4 loose ends, 2 marks, then 3 catch-up. Follow-up and loose ends connect this week’s commitments to next week’s meeting.
 - **Deferred** — 6 selected-exchange Ask. Review the test request count and cost ceiling after the five builds.
 - **Declined** — 7 comparing records needs too much history to help early. Revisit 8 direct export only if people using 5 want to skip the paste and account access is approved.
 
@@ -78,11 +78,17 @@ At the end of a call you choose a destination page and preview the recap. Confir
 
 I'd try 9 first. If people come back to check earlier decisions, 10 lets them follow a promise across different calls. Keep 11 at the research stage. These are proposed checks on fictional material. None requires a provider call or new recording. The time estimates include deletion tests. Any study with people needs separate approval.
 
+### Round two decisions, 15 December 2026
+
+Build 1, then 5, then 9 with 4 as its first step, then 10, 2 and 3. Design 5 so a confirmed action can later keep its source in 10. People link identities explicitly. Build deletion into each first version. Calendar access, research with people and use of private material require separate approval.
+
+Accept 11 only as a fictional offline test. Someone who has never seen the matcher must write the cases and expected sources. Freeze both before running anything.
+
 ### 9. Since last time
 
-Before a weekly planning call, choose **Link meetings** and select two or more kept records in order. Open one page of decisions, open questions and changes, and follow any line back to the words behind it.
+Before a weekly planning call, choose **Link meetings** and select two or more kept records in order. See cited decisions, open questions and actions immediately, newest meeting first, and follow any line back to the words behind it.
 
-**Why open it?** See why the venue changed without rereading two transcripts. A person pairs related entries from cited notes and marks a change. Show both sources beside the change. Label an old question “Open at last meeting” until someone updates it.
+**Why open it?** See why the venue changed without rereading two transcripts. No pairing is required. Optionally link two entries to mark a change and show both sources. Never infer a change or resolution. Label an old question “Open at last meeting” until someone updates it.
 
 **First version** · 5 days · Local. A named series works without a calendar. With separate permission, a recurring event identifier could suggest the series before a call. A repeated title alone never links meetings.
 
@@ -112,6 +118,6 @@ Someone mentions the rehearsal room during a call. A quiet panel shows a dated l
 
 **Proof and stop** · Before writing cases, publish the rules separately for review and checks. Freeze 60 fictional mentions across recurring meetings, 40 with one useful source and 20 with none, including similar names and superseded decisions. Set expected sources before replay. Measure from delivery of the completed transcript line to the first frame with a readable item and citation. This excludes speech recognition delay.
 
-Require all three conditions. At most 5% of displayed items may be wrong, at most 10% may take over one second, and at most 8 of 40 useful opportunities may lack the correct item. Count a wrong selection as a miss on a useful opportunity. Stop if any limit is exceeded or nothing appears. Missing timing data leaves speed unresolved. Passing would still leave live delay and attention costs unknown.
+Require all three conditions. At most 5% of displayed items may be wrong, at most 10% may take over one second, and at most 8 of 40 useful opportunities may lack the correct item. Count a wrong selection as a miss on a useful opportunity. Stop if any limit is exceeded or nothing appears. Missing timing data leaves speed unresolved. A pass on these 60 cases means only “worth a next step”. Live delay and attention costs would remain unknown. A live panel needs a new decision.
 
 **Delete** · Delete a meeting to remove its indexed phrases, names, cached results and any visible reference. Discard pending results from that source. Repeat the mention after restart and stop if the deleted item returns.
