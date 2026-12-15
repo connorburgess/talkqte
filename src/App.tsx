@@ -2233,21 +2233,60 @@ function Notebook() {
     }
   }, [canFind, citation, state?.session]);
 
-  // Follow the chosen line only on navigation, never on an unrelated append.
+  // Speech can arrive out of timestamp order. Preserve the reader's offset
+  // even when an earlier turn is inserted, removed or rewrapped.
+  const findAnchor = useRef<{
+    id: string;
+    query: string;
+    offset: number;
+  } | null>(null);
+  const returningToLive = useRef(false);
   useLayoutEffect(() => {
-    if (!matchId) return;
-    setSelectedMatch(matchId);
     const panel = transcriptScrollRef.current;
+    if (!panel || !matchId) {
+      findAnchor.current = null;
+      if (panel && returningToLive.current) {
+        panel.scrollTop = panel.scrollHeight;
+        panel.scrollIntoView({ block: 'nearest' });
+      }
+      returningToLive.current = false;
+      return;
+    }
     const target = document
       .getElementById('transcript-line-' + matchId)
       ?.querySelector('mark');
-    if (panel && target) {
-      panel.scrollTop +=
-        target.getBoundingClientRect().top -
-        panel.getBoundingClientRect().top -
-        panel.clientHeight / 2;
+    if (!target) return;
+    const offset = () =>
+      target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    const previous = findAnchor.current;
+    const navigating = previous?.id !== matchId || previous.query !== query;
+    if (navigating) {
+      setSelectedMatch(matchId);
+      panel.scrollIntoView({ block: 'nearest' });
     }
-  }, [matchId, query]);
+    const desired = navigating ? panel.clientHeight / 2 : previous.offset;
+    panel.scrollTop += offset() - desired;
+    findAnchor.current = { id: matchId, query, offset: offset() };
+  });
+
+  useLayoutEffect(() => {
+    const panel = transcriptScrollRef.current;
+    if (!panel || !matchId) return;
+    const observer = new ResizeObserver(() => {
+      const target = document
+        .getElementById('transcript-line-' + matchId)
+        ?.querySelector('mark');
+      const anchor = findAnchor.current;
+      if (target && anchor) {
+        panel.scrollTop +=
+          target.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top -
+          anchor.offset;
+      }
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [matchId]);
 
   const renderLineText = (segment: Segment) =>
     segment.id === matchId
@@ -2342,7 +2381,16 @@ function Notebook() {
   ]);
 
   const handleTranscriptScroll = () => {
-    if (query) return;
+    if (query) {
+      const anchor = findAnchor.current;
+      const panel = transcriptScrollRef.current;
+      const target = panel?.querySelector('mark');
+      if (anchor && panel && target)
+        anchor.offset =
+          target.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top;
+      return;
+    }
     const el = transcriptScrollRef.current;
     if (!el) return;
     lastTranscriptScrollHeightRef.current = el.scrollHeight;
@@ -2362,6 +2410,7 @@ function Notebook() {
   };
 
   const jumpToLatestTranscript = () => {
+    returningToLive.current = !!query;
     setFindText('');
     setSelectedMatch(null);
     const el = transcriptScrollRef.current;

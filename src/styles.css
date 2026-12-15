@@ -3489,8 +3489,12 @@ svg {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4) var(--space-12);
-  padding-block: var(--space-8);
+  padding: var(--space-8);
   background: var(--surface);
+}
+.live-find [role='status'] {
+  min-width: 12ch;
+  font-variant-numeric: tabular-nums;
 }
 .live-find .transcript-search {
   flex-basis: 12rem;

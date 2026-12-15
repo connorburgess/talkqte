@@ -267,3 +267,66 @@ test('live find treats punctuation literally and clears on Escape or leaving Tra
   await page.getByRole('tab', { name: /Transcript/i }).click();
   await expect(find).toHaveValue('');
 });
+
+test('delayed speech above a match keeps its window position at narrow width', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lines = Array.from({ length: 40 }, (_, i) => makeLine(i));
+  lines[12] = makeLine(12, 'Delivery is on Tuesday.');
+  await publishLines(page, lines);
+  await page
+    .getByRole('searchbox', { name: 'Find in live transcript' })
+    .fill('delivery');
+  const chosen = page.locator('#transcript-line-lt-12 mark');
+  await expect(chosen).toBeInViewport();
+  const y = () => chosen.evaluate((el) => el.getBoundingClientRect().top);
+  const start = await y();
+  for (const n of [1, 8, 0]) {
+    await publishLines(page, [
+      ...lines,
+      ...Array.from({ length: n }, (_, i) => ({
+        ...makeLine(100 + i),
+        atMs: lines[12].atMs - 10 + i,
+      })),
+    ]);
+    await expect(page.locator('#transcript-line-lt-100')).toHaveCount(
+      n ? 1 : 0,
+    );
+    if (n === 8)
+      await expect(page.locator('#transcript-line-lt-107')).toHaveCount(1);
+    await expect(chosen).toBeInViewport();
+    expect(Math.abs((await y()) - start)).toBeLessThan(3);
+  }
+});
+
+test('Next, Previous and Back to live expose the line inside the narrow window', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: /Transcript/i }).click();
+  const lines = Array.from({ length: 300 }, (_, i) => makeLine(i));
+  lines[8] = makeLine(8, 'Delivery is on Tuesday.');
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  await panel.getByRole('searchbox').fill('delivery');
+  await expect(panel.locator('#transcript-line-lt-8 mark')).toBeInViewport();
+  await publishLines(page, [
+    ...lines,
+    makeLine(300, 'Correction: delivery is on Friday.'),
+  ]);
+  await panel.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(panel.locator('#transcript-line-lt-300 mark')).toBeInViewport({
+    ratio: 0.99,
+  });
+  await panel.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(panel.locator('#transcript-line-lt-8 mark')).toBeInViewport({
+    ratio: 0.99,
+  });
+  await panel.getByRole('button', { name: 'Back to live' }).click();
+  await expect(panel.locator('#transcript-line-lt-300')).toBeInViewport({
+    ratio: 0.99,
+  });
+});
