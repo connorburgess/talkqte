@@ -37,7 +37,7 @@ The [first blind replay](docs/suggested-answers.md#blind-replay-result-13-decemb
 ### Running meanwhile
 
 - **Ask usage count.** Merged in PR #824: a kept meeting shows how many questions were asked in Ask during its live session. The installed build `aa9e1a17` predates it.
-- **Focus coverage redesign, design only.** Both judges [rejected the revised view](docs/focus-coverage-design.md#fresh-public-replay-15-december-2026). They rated most quotes helpful, but the view often stayed blank after a discussion. Keep **U12** and Still open off. Any redesign needs to reduce missed discussions and distraction while keeping quotes relevant.
+- **Focus coverage, experiment closed.** On 15 December 2026 the [owner retired “Nothing found yet”](docs/focus-coverage-design.md#owner-decision-15-december-2026) after the failed replay. [Qualifying every partial quote](docs/focus-coverage-design.md#offline-comparison-results) still showed stale and unrelated quotes in fictional cases. **U12** and Still open stay disabled behind Ask and topics.
 - **macOS voice-processing fallback.** PR #831 added default device types and sample rates to Diagnostics while listening. On a build containing that change, [compare two device setups](docs/troubleshooting.md#why-voice-processing-fell-back-macos) to see whether VoiceProcessingIO falls back to plain capture on either one. The cause and the effect on echo remain open under **T6**.
 
 ### Three ordinary meetings, later

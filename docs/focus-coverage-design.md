@@ -19,6 +19,37 @@ Mark whether the topic came up from the whole exchange. Count a miss for every d
 
 To advance, the qualified view must miss fewer discussions overall, reduce misses for both paraphrases and fragments, show zero wrong or stale quotes and make zero claims that a topic was absent. A failure rules out this display rule. A pass would establish only that it handled these examples.
 
+### Offline comparison results
+
+**Adding “Possible match” to every partial quote failed.** It recovered four discussions but showed two withdrawn statements and two quotes about the wrong subject. A qualifier alone cannot protect against a poor selection.
+
+Each row starts a new exchange. Read the candidate first, then any later speech. For a dash in the candidate column, the exchange appears entirely in the next column. The bare view shows only the first column. The qualified view adds “Possible match” and the candidate exactly as written, even when later words make it stale.
+
+| Focus line                      | Group         | Candidate                            | Later speech                                     | Discussed | Quote assessment |
+| ------------------------------- | ------------- | ------------------------------------ | ------------------------------------------------ | --------- | ---------------- |
+| Choose the venue                | Paraphrase    | Let's hold the event at the library. | —                                                | Yes       | Current          |
+| Assign the invitation writer    | Paraphrase    | Jo will draft the invites.           | —                                                | Yes       | Current          |
+| Set the ticket price            | Paraphrase    | —                                    | Entry will cost five dollars.                    | Yes       | Absent           |
+| Pick a rehearsal date           | Fragment      | Rehearsal on Friday…                 | …if the hall is free.                            | Yes       | Current          |
+| Choose a printer for the flyers | Fragment      | For the flyers, let's use…           | …Oak Street Press.                               | Yes       | Current          |
+| Assign the door shift           | Fragment      | —                                    | Who can cover… / …the door at six?               | Yes       | Absent           |
+| Pick a room                     | Correction    | Use the blue room.                   | Scratch that. Use the green room.                | Yes       | Stale            |
+| Set the opening time            | Correction    | Open at ten.                         | No, we open at noon.                             | Yes       | Stale            |
+| Assign the lighting desk        | Correction    | —                                    | Pat has lights. / Sorry, Lee has lights instead. | Yes       | Absent           |
+| Approve the stage budget        | Other subject | We approved the catering budget.     | —                                                | No        | Wrong            |
+| Set the rehearsal deadline      | Other subject | The poster deadline is Monday.       | —                                                | No        | Wrong            |
+| Choose a bus route              | Other subject | —                                    | Let's take the riverside bike route.             | No        | Absent           |
+
+| Group          | Discussed | Bare misses | Qualified misses | Wrong or stale quotes |
+| -------------- | --------: | ----------: | ---------------: | --------------------: |
+| Paraphrases    |         3 |           3 |                1 |                     0 |
+| Fragments      |         3 |           3 |                1 |                     0 |
+| Corrections    |         3 |           3 |                3 |                     2 |
+| Other subjects |         0 |           0 |                0 |                     2 |
+| Total          |         9 |           9 |                5 |                     4 |
+
+Neither view claimed a topic was absent. The two current fragments show the action under discussion without establishing the final answer. The bare line avoids misleading quotes but supplies no evidence in any of the nine discussions. These deliberately constructed cases expose failure modes. They cannot estimate how often a matcher would produce these inputs or how helpful people would find the views.
+
 ## Historical design and evidence
 
 The design and specimen below document what was tested. They include the retired empty state.
