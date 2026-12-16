@@ -9,6 +9,22 @@ export interface DecisionInputCounts {
   prior: number[];
   screen: number[];
 }
+const dropLabels = {
+  stale_request: 'Request became outdated',
+  stale: 'No fresh speech cited',
+  slot: 'Cue already on screen',
+  asked: 'Already raised Asked you',
+  expired_source: 'Source expired',
+  cooldown: 'Pause between cues',
+  focus: 'Outside focus',
+  repeat: 'Repeated cue',
+  spoken_question: 'Question already spoken',
+  echo_overlap: 'Echoed cited speech',
+  conflict_wording: 'Conflict wording',
+  repeat_sources: 'Reused earlier sources',
+} as const;
+type DropReasons = Partial<Record<keyof typeof dropLabels, number>>;
+
 export interface CueDecisionDiagnostics {
   version: 1;
   identity: { processor: string; model: string; effort: string };
@@ -22,6 +38,7 @@ export interface CueDecisionDiagnostics {
   quietTransitions: number[][];
   dispatchInput: DecisionInputCounts;
   quietInput: DecisionInputCounts;
+  dropReasons?: DropReasons;
 }
 const models: Record<string, readonly string[]> = {
   unregistered: ['unknown'],
@@ -100,6 +117,8 @@ export function validatedDecisionDiagnostics(
   value: unknown,
   outcomes: unknown,
 ): CueDecisionDiagnostics | null {
+  const hasDrops =
+    !!value && typeof value === 'object' && Object.hasOwn(value, 'dropReasons');
   if (
     !object(value, [
       'version',
@@ -114,6 +133,7 @@ export function validatedDecisionDiagnostics(
       'quietTransitions',
       'dispatchInput',
       'quietInput',
+      ...(hasDrops ? ['dropReasons'] : []),
     ]) ||
     value.version !== 1 ||
     typeof value.overflow !== 'boolean' ||
@@ -168,6 +188,25 @@ export function validatedDecisionDiagnostics(
     return null;
   const c = validatedCueOutcomes(outcomes);
   if (!c) return null;
+  const drops: DropReasons = {};
+  if (hasDrops) {
+    const reasons = value.dropReasons;
+    if (!reasons || typeof reasons !== 'object' || Array.isArray(reasons))
+      return null;
+    let gated = 0;
+    for (const [key, n] of Object.entries(reasons)) {
+      if (!Object.hasOwn(dropLabels, key) || !count(n) || !n) return null;
+      if (key === 'stale_request') {
+        if (n > c.stale) return null;
+      } else {
+        gated += n;
+        if (gated > c.suppressed) return null;
+      }
+      drops[key as keyof DropReasons] = n;
+    }
+  }
+  const transitions = value.quietTransitions;
+  const dispatchedScreen = value.dispatchInput.screen;
   if (
     !value.overflow &&
     (value.dispatched !== c.dispatched ||
@@ -177,7 +216,11 @@ export function validatedDecisionDiagnostics(
       sum(value.normalized) !== value.terminal ||
       !Number.isSafeInteger(sum(value.raw)) ||
       !Number.isSafeInteger(sum(value.normalized)) ||
-      sum(value.quietTransitions.flat()) !== c.quiet ||
+      value.quietInput.screen.some(
+        (n, index) =>
+          n > dispatchedScreen[index] ||
+          n !== sum(transitions.map((row) => row[index])),
+      ) ||
       !profileSum(value.dispatchInput, c.dispatched) ||
       !profileSum(value.quietInput, c.quiet))
   )
@@ -195,6 +238,7 @@ export function validatedDecisionDiagnostics(
     quietTransitions: value.quietTransitions.map((v) => [...v]),
     dispatchInput: copyProfile(value.dispatchInput),
     quietInput: copyProfile(value.quietInput),
+    ...(hasDrops ? { dropReasons: drops } : {}),
   };
 }
 
@@ -239,6 +283,21 @@ export function decisionDiagnosticLines(
     ],
     ['Unsupported terminal observations', String(d.unsupported)],
   );
+  const [empty, cue, asked] = d.quietInput.screen;
+  lines.push(
+    ['Quiet with no cue in the request', String(empty)],
+    ['Quiet with a cue kept on screen', String(cue + asked)],
+  );
+  if (d.dropReasons) {
+    lines.push([
+      'Dropped suggestions',
+      String(sum(Object.values(d.dropReasons))),
+    ]);
+    for (const [key, label] of Object.entries(dropLabels)) {
+      const n = d.dropReasons[key as keyof DropReasons];
+      if (n) lines.push(['Dropped suggestion — ' + label, String(n)]);
+    }
+  }
   for (const [n, row] of d.quietTransitions.entries())
     lines.push([
       `Accepted quiet raw ${['quiet', 'show', 'resolved', 'withdraw', 'unknown'][n]} (screen nothing/cue/asked)`,

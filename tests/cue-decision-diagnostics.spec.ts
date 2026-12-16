@@ -59,6 +59,7 @@ function report(
   value: unknown,
   current = 'fictional-session',
   incoming = current,
+  totals = outcomes,
 ) {
   const session = {
     live: true,
@@ -67,7 +68,7 @@ function report(
   } as Snapshot;
   const processing = {
     session: incoming,
-    outcomes,
+    outcomes: totals,
     decisionDiagnostics: value,
   } as ProcessingSnapshot;
   return decisionDiagnosticLines(session, processing)
@@ -127,6 +128,14 @@ test('unknown fields, free text identities and malformed histogram shapes are un
 test('missing or inconsistent accounting cannot present a complete zero', () => {
   for (const value of [
     { ...fixture(), terminal: 0 },
+    {
+      ...fixture(),
+      quietInput: { ...fixture().quietInput, screen: [1, 0, 0] },
+    },
+    {
+      ...fixture(),
+      dispatchInput: { ...fixture().dispatchInput, screen: [1, 0, 0] },
+    },
     { ...fixture(), unsupported: 2 },
     { ...fixture(), normalized: [0, 0, 0, 0, 0] },
     { ...fixture(), quietInput: { ...fixture().quietInput, prior: [0, 0] } },
@@ -164,4 +173,56 @@ test('redacted mixed and overflow states never claim a specific complete model',
   expect(report(overflow)).toBe(
     'Current-session decision details: unavailable (overflow)',
   );
+});
+
+test('accepted quiet splits the request context including Asked you and normalized quiet', () => {
+  for (const index of [0, 1, 2]) {
+    const d = fixture();
+    const screen = [0, 0, 0];
+    screen[index] = 1;
+    d.dispatchInput.screen =
+      d.quietInput.screen =
+      d.quietTransitions[1] =
+        screen;
+    const text = report(d);
+    expect(text).toContain(
+      'Quiet with no cue in the request: ' + Number(index === 0),
+    );
+    expect(text).toContain(
+      'Quiet with a cue kept on screen: ' + Number(index !== 0),
+    );
+    expect(text).not.toContain('Dropped suggestions');
+  }
+  expect(report({ ...fixture(), dropReasons: {} })).toContain(
+    'Dropped suggestions: 0',
+  );
+});
+
+test('only named display gates count and stale shows draw from a separate total', () => {
+  const d = fixture();
+  const totals = { ...outcomes, dispatched: 4, suppressed: 2, stale: 1 };
+  d.dispatched = d.terminal = 4;
+  d.raw = [0, 4, 0, 0, 0];
+  d.normalized = [1, 3, 0, 0, 0];
+  for (const bins of Object.values(d.dispatchInput) as number[][]) bins[0] += 3;
+  const show = (dropReasons: unknown) =>
+    report({ ...d, dropReasons }, 'session', 'session', totals);
+  const text = show({ slot: 1, spoken_question: 1, stale_request: 1 });
+  expect(text).toContain('Dropped suggestions: 3');
+  expect(text).toContain('Cue already on screen: 1');
+  expect(text).toContain('Question already spoken: 1');
+  expect(text).toContain('Request became outdated: 1');
+  for (const invalid of [
+    null,
+    [],
+    { slot: 0 },
+    { slot: 1.5 },
+    { slot: -1 },
+    { slot: '1' },
+    { slot: 2, focus: 1 },
+    { stale_request: 2 },
+    { fictionalSecret: 1 },
+    { constructor: 1 },
+  ])
+    expect(show(invalid)).toBe('Current-session decision details: unavailable');
 });
