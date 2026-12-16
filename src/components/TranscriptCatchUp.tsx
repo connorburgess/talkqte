@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { clockTime, type Segment, type Snapshot } from '../lib/types';
-import { transcriptLines } from '../lib/transcriptLines';
+import { transcriptLines, visibleTranscriptLine } from '../lib/transcriptLines';
 import { speakerLabel } from '../lib/speakerMerges';
 import { TranscriptMarks } from './TranscriptMarks';
 import './transcript-catch-up.css';
@@ -27,7 +27,7 @@ function captureExcerpt(snapshot: Snapshot) {
         item.text.trim(),
     );
   const lines = transcriptLines(snapshot)
-    .filter(({ echo }) => !echo)
+    .filter(visibleTranscriptLine)
     .map(({ segment }) => segment)
     .filter(
       (line) =>
@@ -46,7 +46,11 @@ function captureExcerpt(snapshot: Snapshot) {
     }));
   return {
     lines,
-    hadTranscript: transcript.length > 0,
+    hadTranscript:
+      transcript.length > 0 ||
+      !!snapshot.sources?.echoes?.some((echo) =>
+        visibleTranscriptLine({ echo }),
+      ),
     missed: missedAudio(snapshot),
     topic: topic
       ? { text: topic.text, sources: topic.citations.map((c) => c.id) }
@@ -96,29 +100,22 @@ export function TranscriptCatchUp({
     };
   }, [open]);
 
-  // Keep corrections still. The live buffer sheds its oldest lines as it
-  // fills. A missing interior line or a suppressed echo is a removal.
+  // Keep corrections still, but never infer why an ID disappeared.
   useLayoutEffect(() => {
     if (!excerpt) return;
-    const current = new Map<string, Segment>();
-    let oldest = Infinity;
-    for (const line of snapshot.transcript) {
-      current.set(line.id, line);
-      oldest = Math.min(oldest, line.atMs);
-    }
-    const suppressed = new Set(
-      snapshot.sources?.echoes?.map((line) => line.id),
+    const current = new Set(
+      snapshot.transcript
+        .filter((line) => !line.partial)
+        .map((line) => line.id),
     );
-    const lines = excerpt.lines.filter((line) => {
-      const present = current.get(line.id);
-      if (present) return !present.partial;
-      return (
-        oldest !== Infinity && line.atMs < oldest && !suppressed.has(line.id)
-      );
-    });
+    for (const echo of snapshot.sources?.echoes ?? []) {
+      if (visibleTranscriptLine({ echo })) current.add(echo.id);
+    }
+    const lines = excerpt.lines.filter((line) => current.has(line.id));
+    const hadTranscript = snapshot.transcript.length > 0 || current.size > 0;
     if (
       (excerpt.lines.length && !lines.length) ||
-      (!snapshot.transcript.length && excerpt.hadTranscript)
+      (!hadTranscript && excerpt.hadTranscript)
     ) {
       close();
       return;
@@ -128,7 +125,6 @@ export function TranscriptCatchUp({
       excerpt.topic?.sources.some((id) => !current.has(id))
         ? null
         : excerpt.topic;
-    const hadTranscript = snapshot.transcript.length > 0;
     const missed = excerpt.missed || missedAudio(snapshot);
     if (
       lines.length !== excerpt.lines.length ||

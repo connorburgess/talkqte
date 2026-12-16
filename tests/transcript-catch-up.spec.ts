@@ -87,42 +87,64 @@ for (const width of [390, 1440]) {
       await expect(dialog).toContainText(warning);
       await expect(dialog).not.toContainText('In progress');
     });
-    test('aging out keeps old words while explicit removals disappear', async ({
+    test('removing the oldest line drops its words even when a new line arrives', async ({
       page,
     }) => {
-      const { panel, trigger, dialog } = controls(page);
-      const first = line(1000, 'First row');
+      const { trigger, dialog } = controls(page);
       const second = line(2000, 'Second row');
-      const third = line(3000, 'Third row');
-      const fourth = line(4000, 'Fourth row');
       await publish(page, {
         elapsedMs: 4000,
-        transcript: [first, second, third],
+        transcript: [line(1000, 'First row'), second],
       });
       await pressMouse(page, trigger);
-      await publish(page, { transcript: [second, third, fourth] });
-      await expect(panel.locator('#transcript-line-plant-4000')).toBeAttached();
-      await expect(dialog.locator('bdi')).toHaveText([
-        'First row',
-        'Second row',
-        'Third row',
-      ]);
-      await publish(page, { transcript: [second, fourth] });
       await expect(dialog.locator('bdi')).toHaveText([
         'First row',
         'Second row',
       ]);
-      await publish(page, {
-        transcript: [fourth],
-        sources: {
-          microphone: true,
-          application: 'Greenhouse',
-          echoes: [second],
-        },
-      });
-      await expect(dialog.locator('bdi')).toHaveText(['First row']);
-      await publish(page, { transcript: [] });
+      await publish(page, { transcript: [second, line(3000, 'Third row')] });
+      await expect(dialog.locator('bdi')).toHaveText(['Second row']);
+    });
+    test('only kept echoes appear, alone and in time order with other lines', async ({
+      page,
+    }) => {
+      const { trigger, dialog, close } = controls(page);
+      const echo = line(2000, 'My words');
+      const sources = {
+        microphone: true,
+        application: 'Greenhouse',
+        applicationAttached: true,
+        echoes: [echo, line(3000, 'Unconfirmed')],
+      };
+      await publish(page, { elapsedMs: 5000, transcript: [], sources });
+      await pressMouse(page, trigger);
+      await expect(dialog).toContainText(silence);
+      await expect(dialog.locator('bdi')).toHaveCount(0);
+      await pressMouse(page, close);
+      const restored = {
+        ...sources,
+        echoes: [{ ...echo, kept: true }, sources.echoes[1]],
+      };
+      await publish(page, { sources: restored });
+      await pressMouse(page, trigger);
+      await expect(dialog.locator('bdi')).toHaveText(['My words']);
+      await publish(page, { sources });
       await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await publish(page, {
+        sources: restored,
+        transcript: [line(1000, 'First row'), line(4000, 'Fourth row')],
+      });
+      await pressMouse(page, trigger);
+      await expect(dialog.locator('bdi')).toHaveText([
+        'First row',
+        'My words',
+        'Fourth row',
+      ]);
+      await publish(page, { sources: { ...sources, echoes: [] } });
+      await expect(dialog.locator('bdi')).toHaveText([
+        'First row',
+        'Fourth row',
+      ]);
     });
     test('zoomed search keeps the match below the toolbar', async ({
       page,

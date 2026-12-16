@@ -98,7 +98,7 @@ import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
-import { transcriptLines } from './lib/transcriptLines';
+import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
 import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
@@ -2221,7 +2221,7 @@ function Notebook() {
       ? transcriptLines(state)
           .filter(
             ({ segment, echo }) =>
-              (showEchoes || !echo || echo.kept) &&
+              (showEchoes || visibleTranscriptLine({ echo })) &&
               countTextMatches(segment.text, query) > 0,
           )
           .map(({ segment }) => segment.id)
@@ -4981,7 +4981,7 @@ function Notebook() {
                       ).length;
                       const visibleLines = showEchoes
                         ? allLines
-                        : allLines.filter(({ echo }) => !echo || echo.kept);
+                        : allLines.filter(visibleTranscriptLine);
                       const heardSpeakers = allLines.flatMap(({ segment }) =>
                         segment.speakerId !== undefined
                           ? [segment.speakerId]
