@@ -370,13 +370,18 @@ impl SourcesStatus {
         }
     }
 
-    /// Keep a suppressed line for the person to review; the oldest go first.
+    /// Only unconfirmed echoes may give way to a new review candidate.
     pub(super) fn suppressed(&mut self, line: super::Segment) {
         self.echo_dropped = self.echo_dropped.saturating_add(1);
-        self.echoes.push(EchoLine { line, kept: false });
-        if self.echoes.len() > MAX_ECHO_LINES {
-            self.echoes.remove(0);
+        if self.echoes.len() >= MAX_ECHO_LINES {
+            let Some(oldest) = self.echoes.iter().position(|echo| !echo.kept) else {
+                // Every slot is an explicit choice. Keep the bound and
+                // discard only the incoming unconfirmed candidate.
+                return;
+            };
+            self.echoes.remove(oldest);
         }
+        self.echoes.push(EchoLine { line, kept: false });
     }
 }
 
@@ -858,6 +863,76 @@ pub(super) fn label(sources: Option<&SessionSources>, origin: LineOrigin) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn greenhouse_line(at_ms: u64) -> crate::engine::Segment {
+        crate::engine::Segment {
+            id: format!("row-{at_ms}"),
+            at_ms,
+            end_ms: None,
+            speaker: crate::engine::YOU.into(),
+            speaker_id: None,
+            text: format!("Water row {at_ms}."),
+        }
+    }
+
+    #[test]
+    fn restored_echo_survives_overflow_once_in_live_and_saved_time_order() {
+        let mut engine = crate::engine::Engine::live();
+        engine.start().unwrap();
+        engine.set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+        engine.state.transcript = vec![greenhouse_line(1), greenhouse_line(3)];
+        let sources = engine.state.sources.as_mut().unwrap();
+        sources.suppressed(greenhouse_line(2));
+        for i in 1..MAX_ECHO_LINES {
+            sources.suppressed(greenhouse_line(3 + i as u64));
+        }
+        // Claim the oldest line just as the review buffer fills.
+        engine.resolve_echo("row-2", true).unwrap();
+        let sources = engine.state.sources.as_mut().unwrap();
+        for i in MAX_ECHO_LINES..=2 * MAX_ECHO_LINES {
+            sources.suppressed(greenhouse_line(3 + i as u64));
+        }
+        let restored: Vec<_> = sources
+            .echoes
+            .iter()
+            .filter(|e| e.kept)
+            .map(|e| e.line.at_ms)
+            .collect();
+        assert_eq!(restored, [2]);
+        assert_eq!(sources.echoes.len(), MAX_ECHO_LINES);
+        assert_eq!(sources.echoes[1].line.at_ms, MAX_ECHO_LINES as u64 + 5);
+        engine.state.elapsed_ms = 10_000;
+        engine.end();
+        let saved = engine.keepable_meeting(false).unwrap();
+        let ordinary: Vec<_> = saved
+            .transcript
+            .iter()
+            .filter(|l| !l.echo)
+            .map(|l| l.at_ms)
+            .collect();
+        assert_eq!(ordinary, [1, 2, 3]);
+        assert_eq!(
+            saved
+                .transcript
+                .iter()
+                .filter(|l| l.text == "Water row 2.")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn full_buffer_of_restored_echoes_never_displaces_an_explicit_choice() {
+        let mut sources =
+            SourcesStatus::new(SessionSources::both(("Fictional Call", "fictional-call")));
+        for i in 0..MAX_ECHO_LINES {
+            sources.suppressed(greenhouse_line(i as u64));
+            sources.echoes.last_mut().unwrap().kept = true;
+        }
+        sources.suppressed(greenhouse_line(MAX_ECHO_LINES as u64));
+        assert_eq!(sources.echoes.len(), MAX_ECHO_LINES);
+        assert!(sources.echoes.iter().all(|e| e.kept));
+    }
 
     #[test]
     fn a_close_copy_of_one_nearby_application_line_is_a_likely_echo() {
