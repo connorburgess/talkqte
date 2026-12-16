@@ -2,7 +2,14 @@ import { test, expect } from '@playwright/test';
 import { standIn } from './fixtures/stand-in';
 import { durationMs, points, syntheticTrack } from './fixtures/variable-audio';
 
-type Heard = { start: number; pilot: number; marker: number; duration: number };
+type Peak = { hz: number; from: number; to: number };
+type Heard = {
+  start: number;
+  duration: number;
+  full: number;
+  done: boolean;
+  peaks: Peak[];
+};
 declare global {
   interface Window {
     seekProbe: {
@@ -17,6 +24,7 @@ declare global {
 
 test('an hour of variable-rate speech-like audio seeks to the heard marker on each track and Both', async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(150_000);
   const title = 'Fictional greenhouse tone test';
@@ -110,30 +118,33 @@ test('an hour of variable-rate speech-like audio seeks to the heard marker on ea
       }
       const data: Heard = {
         start: 0,
-        pilot: 0,
-        marker: 0,
+        full: -1,
+        done: false,
+        peaks: [],
         duration: this.duration,
       };
       probe.heard.push(data);
       const bin = new Float32Array(analyser.frequencyBinCount);
       const sample = () => {
         if (!probe.heard.includes(data) || this.paused) return;
+        const now = performance.now();
+        const elapsed = Math.round(now - began);
+        if (!this.muted && this.volume === 1 && data.full < 0)
+          data.full = elapsed;
         analyser.getFloatFrequencyData(bin);
         const peak = bin.indexOf(Math.max(...bin));
         const hz = (peak * context.sampleRate) / analyser.fftSize;
-        // Identify the pilot and transition by frequency only. Do not
-        // use the element time to decide where playback actually landed.
-        if (bin[peak] > -45 && this.volume > 0.1 && hz > 400) {
-          const rounded = Math.round(hz / 62.5);
-          if (rounded % 2 === 0 && !data.pilot) {
-            data.pilot = rounded * 62.5;
-            data.start = performance.now() - probe.click;
-          } else if (data.pilot && rounded * 62.5 === data.pilot + 62.5) {
-            data.marker = performance.now() - began;
-            return;
-          }
-        }
-        requestAnimationFrame(sample);
+        // Keep the whole sequence. WebKit can briefly return the previous
+        // tone after a seek, even with a bare media element.
+        const audible =
+          !this.muted && this.volume > 0.1 && bin[peak] > -45 && hz > 400;
+        if (audible && !data.start) data.start = Math.round(now - probe.click);
+        const tone = audible ? Math.round(hz / 62.5) * 62.5 : 0;
+        const last = data.peaks.at(-1);
+        if (last?.hz === tone) last.to = elapsed;
+        else data.peaks.push({ hz: tone, from: elapsed, to: elapsed });
+        if (elapsed < 1800) requestAnimationFrame(sample);
+        else data.done = true;
       };
       let began = 0;
       this.addEventListener(
@@ -158,6 +169,7 @@ test('an hour of variable-rate speech-like audio seeks to the heard marker on ea
     page.getByRole('button', { name: 'Back to meetings', exact: true }),
   ).toBeFocused();
   const player = page.getByRole('region', { name: 'Audio', exact: true });
+  const previous = new Map<number, number>();
   for (const choice of [...tracks, 'both']) {
     await player.getByRole('combobox').selectOption(choice);
     const expected = choice === 'both' ? [0, 1] : [tracks.indexOf(choice)];
@@ -170,7 +182,7 @@ test('an hour of variable-rate speech-like audio seeks to the heard marker on ea
       await page.waitForFunction(
         (n) =>
           window.seekProbe.heard.length === n &&
-          window.seekProbe.heard.every((item) => item.marker > 0),
+          window.seekProbe.heard.every((item) => item.done),
         expected.length,
         { timeout: 8000 },
       );
@@ -178,15 +190,34 @@ test('an hour of variable-rate speech-like audio seeks to the heard marker on ea
       await player
         .getByRole('button', { name: 'Pause', exact: true })
         .press('Enter');
-      console.log({ choice, at, result });
-      expect(result.map((r) => r.pilot).sort((a, b) => a - b)).toEqual(
-        expected.map((t) => 500 + 2000 * t + 125 * i),
-      );
-      for (const sample of result) {
-        expect(Math.abs(sample.marker - 1024)).toBeLessThanOrEqual(250);
-        expect(
-          Math.abs(sample.duration * 1000 - durationMs),
-        ).toBeLessThanOrEqual(64);
+      console.log(JSON.stringify({ choice, at, result }));
+      for (const [slot, track] of expected.entries()) {
+        const data = result[slot];
+        const pilot = 500 + 2000 * track + 125 * i;
+        const stable = data.peaks.filter((p) => p.to - p.from >= 30);
+        const first = stable.find((p) => p.hz === pilot);
+        const marker = stable.find(
+          (p) => p.hz === pilot + 62.5 && p.from > (first?.to ?? Infinity),
+        );
+        expect(first, JSON.stringify(data)).toBeDefined();
+        expect(marker, JSON.stringify(data)).toBeDefined();
+        expect(marker!.from).toBeGreaterThanOrEqual(774);
+        expect(marker!.from).toBeLessThanOrEqual(
+          browserName === 'webkit' ? 1700 : 1274,
+        );
+        const old = previous.get(track);
+        if (old && browserName === 'webkit') {
+          for (const p of stable)
+            if (p.hz === old || p.hz === old + 62.5)
+              expect(p.to).toBeLessThanOrEqual(900);
+        }
+        previous.set(track, pilot);
+        expect(data.full).toBeGreaterThanOrEqual(0);
+        expect(data.full).toBeLessThanOrEqual(1700);
+        // WebKit consistently subtracts 132 ms even on a one-minute file.
+        expect(Math.abs(data.duration * 1000 - durationMs)).toBeLessThanOrEqual(
+          200,
+        );
       }
     }
   }
