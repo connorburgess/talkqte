@@ -124,8 +124,20 @@ async function open(
       const data = new Uint8Array(value as ArrayBuffer);
       const n = ((data[3] & 3) << 11) | (data[4] << 3) | (data[5] >> 5);
       const extended = new Uint8Array(n * window.timingClock.frames);
-      for (let i = 0; i < extended.length; i += n)
+      // Stamp the absolute end sample in each synthetic payload. The
+      // controlled decoder can then identify seeks independently of the UI.
+      const rate = [
+        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000,
+        11025, 8000, 7350,
+      ][(data[2] >>> 2) & 15];
+      const view = new DataView(extended.buffer);
+      for (let i = 0; i < extended.length; i += n) {
         extended.set(data.subarray(0, n), i);
+        view.setUint32(
+          i + n - 4,
+          Math.round(((i / n + 1) * 1024 * 16000) / rate),
+        );
+      }
       return extended.buffer;
     };
   });
@@ -321,7 +333,12 @@ declare global {
   interface Window {
     timingClock: {
       time: number;
-      starts: { when: number; end: number; done: () => void }[];
+      starts: {
+        firstSample: number;
+        when: number;
+        end: number;
+        done: () => void;
+      }[];
       frames: number;
     };
   }
@@ -359,8 +376,13 @@ async function installControlledAudio(page: Page, frames = 1000) {
           sampleRate: rate,
         });
       }
-      async decodeAudioData() {
-        return this.createBuffer(1, 16000 * 10, 16000);
+      async decodeAudioData(bytes: ArrayBuffer) {
+        const pcm = this.createBuffer(1, 16000 * 10, 16000);
+        const end = new DataView(bytes).getUint32(bytes.byteLength - 4);
+        const samples = pcm.getChannelData(0);
+        for (let i = 0; i < samples.length; i++)
+          samples[i] = end - samples.length + i;
+        return pcm;
       }
       createBufferSource() {
         const source = {
@@ -369,6 +391,7 @@ async function installControlledAudio(page: Page, frames = 1000) {
           connect() {},
           disconnect() {},
           start(when: number) {
+            entry.firstSample = source.buffer!.getChannelData(0)[0];
             entry.when = when;
             entry.end = when + source.buffer!.duration;
             clock.starts.push(entry);
@@ -377,7 +400,12 @@ async function installControlledAudio(page: Page, frames = 1000) {
             clock.starts = clock.starts.filter((x) => x !== entry);
           },
         };
-        const entry = { when: 0, end: 0, done: () => source.onended?.() };
+        const entry = {
+          firstSample: 0,
+          when: 0,
+          end: 0,
+          done: () => source.onended?.(),
+        };
         return source;
       }
     } as unknown as typeof AudioContext;
@@ -742,4 +770,237 @@ test('a short recording advances to a resumed part and stops at its natural end'
     'aria-valuetext',
     '0:00 of 0:03',
   );
+});
+
+for (const width of [390, 1440]) {
+  for (const audio of [true, false]) {
+    test(
+      'Name speakers in a saved meeting at ' + width + ' audio ' + audio,
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        if (audio) await installControlledAudio(page);
+        const saved = {
+          ...meeting,
+          transcript: [
+            {
+              atMs: 1000,
+              endMs: 1900,
+              label: 'them',
+              speakerId: 0,
+              text: 'Hello.',
+            },
+            {
+              atMs: 2000,
+              endMs: 5000,
+              label: 'them',
+              speakerId: 0,
+              text: 'The greenhouse roof needs repairs.',
+            },
+            {
+              atMs: 5100,
+              endMs: 5500,
+              label: 'them',
+              speakerId: 0,
+              text: 'Yes.',
+            },
+          ],
+        };
+        await open(page, audio, saved);
+        const trigger = page.getByRole('button', { name: 'Name speakers (1)' });
+        await trigger.click();
+        const list = page.getByRole('region', { name: 'Name speakers' });
+        const play = list.getByRole('button', { name: /Play excerpt/ });
+        if (audio) {
+          await play.click();
+          await expect(
+            list.getByRole('button', { name: /Pause excerpt/ }),
+          ).toBeVisible();
+          await expect(list).toContainText(
+            'The greenhouse roof needs repairs.',
+          );
+          const player = page.getByRole('region', { name: 'Audio' });
+          const turn = page
+            .locator('.transcript-segment')
+            .filter({ hasText: 'greenhouse roof' });
+          await expect(turn).toHaveClass(/is-playing/);
+          await expect(player.getByRole('slider')).toHaveValue('2000');
+          await page.waitForFunction(
+            () => window.timingClock.starts.length === 2,
+          );
+          const spans = await page.evaluate(() =>
+            window.timingClock.starts.map((n) => ({
+              first: n.firstSample,
+              duration: n.end - n.when,
+            })),
+          );
+          expect(spans).toHaveLength(2);
+          for (const span of spans) {
+            expect(span.first).toBe(2 * 16000);
+            expect(span.duration).toBeCloseTo(3, 5);
+          }
+          await positionControlledAudio(page, 5.1);
+          await expect(play).toBeVisible();
+          await expect(player.getByRole('slider')).toHaveValue('5000');
+          await expect(turn).not.toHaveClass(/is-playing/);
+          await expect(player.getByRole('alert')).toHaveCount(0);
+        } else await expect(play).toHaveCount(0);
+        await list.getByRole('button', { name: 'Rename Speaker 1' }).click();
+        const input = list.getByRole('textbox');
+        const savedName = 'นิด'.repeat(20);
+        await input.fill(savedName);
+        await page.evaluate(() =>
+          window.historyTest.failNext('Fictional save failure.'),
+        );
+        await input.press('Enter');
+        await expect(list.getByRole('alert')).toContainText(
+          'Fictional save failure',
+        );
+        await expect(input).toHaveValue(savedName);
+        await expect(input).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(list).toContainText('All speakers named');
+        await list.getByRole('button', { name: /^Rename/ }).press('Escape');
+        const segment = page.locator('.transcript-segment').first();
+        await segment.getByRole('button', { name: /^Rename/ }).click();
+        const inline = segment.getByRole('textbox');
+        await inline.fill('Alex');
+        await page.evaluate(() =>
+          window.historyTest.failNext('Fictional inline failure.'),
+        );
+        await inline.press('Enter');
+        await expect(segment.getByRole('alert')).toContainText(
+          'Fictional inline failure',
+        );
+        await expect(inline).toHaveValue('Alex');
+        await expect(inline).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(
+          segment.getByRole('button', { name: 'Rename Alex' }),
+        ).toBeVisible();
+        await page
+          .getByRole('button', { name: 'Back to meetings', exact: true })
+          .click();
+        await page
+          .getByRole('list', { name: 'Meetings' })
+          .getByRole('button', { name: /^Fictional allotment sync/ })
+          .click();
+        await expect(
+          page.getByRole('button', { name: 'Rename Alex' }).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('button', { name: /Name speakers/ }),
+        ).toHaveCount(0);
+      },
+    );
+  }
+}
+
+test('Name speakers excludes saved echoes and microphone lines and bounds older excerpts', async ({
+  page,
+}) => {
+  const saved = {
+    ...meeting,
+    speakerMerges: { 2: 0 },
+    transcript: [
+      { atMs: 0, label: 'you', text: 'Microphone only.' },
+      {
+        atMs: 100,
+        label: 'them',
+        speakerId: 4,
+        echo: true,
+        text: 'A likely echo.',
+      },
+      { atMs: 200, label: 'them', speakerId: 0, text: 'Yes.' },
+      { atMs: 500, label: 'them', speakerId: 2, text: 'The merged excerpt.' },
+      { atMs: 900000, label: 'them', speakerId: 1, text: 'Last line.' },
+    ],
+  };
+  await open(page, true, saved);
+  await page.getByRole('button', { name: 'Name speakers (2)' }).click();
+  const list = page.getByRole('region', { name: 'Name speakers' });
+  await expect(list.getByRole('button', { name: /^Rename/ })).toHaveText([
+    'Speaker 1',
+    'Speaker 2',
+  ]);
+  await expect(list).toContainText('The merged excerpt.');
+  await expect(
+    list.getByRole('button', {
+      name: 'Play excerpt for Speaker 1 (approximate)',
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await expect(
+    list.getByRole('button', {
+      name: 'Play excerpt for Speaker 2 (unavailable)',
+      exact: true,
+    }),
+  ).toBeDisabled();
+  for (const id of [1, 2]) {
+    await list.getByRole('button', { name: 'Rename Speaker ' + id }).click();
+    const field = list.getByRole('textbox');
+    await field.fill('Amal');
+    await field.press('Enter');
+    await expect(
+      list.getByRole('button', {
+        name: 'Rename Amal (Speaker ' + id + ')',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      list.getByRole('button', {
+        name: 'Play excerpt for Amal (Speaker ' + id + ')',
+      }),
+    ).toBeVisible();
+  }
+});
+
+test('Name speakers leaves typing in Search alone after a delayed failure', async ({
+  page,
+}) => {
+  const saved = {
+    ...meeting,
+    transcript: [
+      { atMs: 1000, label: 'them', speakerId: 0, text: 'Greenhouse roof.' },
+    ],
+  };
+  await open(page, false, saved);
+  await page.evaluate(() => {
+    const ipc = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, ...args: unknown[]) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (cmd, ...args) =>
+      cmd === 'rename_kept_meeting_speaker'
+        ? new Promise((_, reject) => {
+            window.addEventListener(
+              'reject-rename',
+              () => reject('Fictional delayed failure.'),
+              { once: true },
+            );
+          })
+        : invoke(cmd, ...args);
+  });
+  await page.getByRole('button', { name: 'Name speakers (1)' }).click();
+  const list = page.getByRole('region', { name: 'Name speakers' });
+  await list.getByRole('button', { name: 'Rename Speaker 1' }).click();
+  const editor = list.getByRole('textbox');
+  await editor.fill('Amal');
+  await editor.press('Enter');
+  await expect(editor).toBeDisabled();
+  const search = page.getByRole('searchbox', { name: 'Find in transcript' });
+  await search.fill('Green');
+  await page.evaluate(() => window.dispatchEvent(new Event('reject-rename')));
+  await expect(list.getByRole('alert')).toContainText(
+    'Fictional delayed failure',
+  );
+  await expect(editor).toBeEnabled();
+  await expect(search).toBeFocused();
+  await page.keyboard.type('house');
+  await expect(search).toHaveValue('Greenhouse');
+  await expect(editor).toHaveValue('Amal');
+  await expect(list.getByRole('alert')).toBeVisible();
 });
