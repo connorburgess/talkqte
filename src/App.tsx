@@ -2286,7 +2286,9 @@ function Notebook() {
       const top = toolbar?.getBoundingClientRect().bottom ?? bounds.top;
       const match = target.getBoundingClientRect();
       if (match.top < top || match.bottom > bounds.bottom) {
-        panel.scrollTop += match.top - (top + bounds.bottom) / 2;
+        const longLine = markedId && match.height > bounds.bottom - top;
+        panel.scrollTop +=
+          match.top - (longLine ? top : (top + bounds.bottom) / 2);
       }
       const visible = target.getBoundingClientRect();
       if (visible.top < 0 || visible.bottom > window.innerHeight) {

@@ -76,15 +76,49 @@ export function TranscriptMarks({
   const id = useId();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const previousCount = useRef(marked.length);
-  useLayoutEffect(() => {
-    if (previousCount.current && !marked.length && open) {
-      setOpen(false);
-      trigger.current?.focus({ preventScroll: true });
-    }
-    previousCount.current = marked.length;
-  }, [marked.length, open]);
   const container = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const focusedRow = useRef<HTMLElement | null>(null);
+  const previous = useRef<string[]>([]);
+
+  // A disappearing row can leave focus on body without firing blur.
+  useLayoutEffect(() => {
+    const section = list.current;
+    const panel = section?.closest<HTMLElement>('[role="tabpanel"]');
+    const remember = (event: FocusEvent) => {
+      const target = event.target;
+      focusedRow.current =
+        target instanceof Element && section?.contains(target)
+          ? target.closest<HTMLElement>('[data-mark-id]')
+          : null;
+    };
+    document.addEventListener('focusin', remember);
+    return () => {
+      document.removeEventListener('focusin', remember);
+      if (section?.contains(document.activeElement))
+        panel?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const row = focusedRow.current;
+    const ids = marked.map((line) => line.id);
+    if (open && row && !row.isConnected) {
+      const index = previous.current.indexOf(row.dataset.markId!);
+      const neighbors = [
+        ...previous.current.slice(index + 1),
+        ...previous.current.slice(0, index).reverse(),
+      ];
+      const next = neighbors.find((key) => ids.includes(key));
+      const button = list.current
+        ?.querySelectorAll('.transcript-mark-row')
+        [ids.indexOf(next ?? '')]?.querySelector('button');
+      (button ?? trigger.current)?.focus();
+    }
+    if (previous.current.length && !ids.length) setOpen(false);
+    previous.current = ids;
+  }, [marked, open]);
+
   useLayoutEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
@@ -94,32 +128,31 @@ export function TranscriptMarks({
       )
         setOpen(false);
     };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    // WebKit mouse presses can focus the panel before the button receives
+    // its click. Closing on blur would discard that click.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented)
+        return;
+      const panel = container.current?.closest('[role="tabpanel"]');
+      if (
+        event.target !== document.body &&
+        !(event.target instanceof Node && panel?.contains(event.target))
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
   }, [open]);
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
-  };
   return (
-    <div
-      ref={container}
-      className="transcript-marks"
-      onBlur={(event) => {
-        if (
-          event.relatedTarget &&
-          !event.currentTarget.contains(event.relatedTarget)
-        )
-          setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (open && event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-        }
-      }}
-    >
+    <div ref={container} className="transcript-marks">
       <button
         type="button"
         className="text-button"
@@ -131,6 +164,7 @@ export function TranscriptMarks({
         <Bookmark size={14} aria-hidden="true" /> Marks ({marked.length})
       </button>
       <section
+        ref={list}
         hidden={!open}
         id={id}
         aria-label="Marked lines"
@@ -141,7 +175,11 @@ export function TranscriptMarks({
           <p className="small">Use the bookmark beside a line to mark it.</p>
         )}
         {marked.map((line) => (
-          <div className="transcript-mark-row" key={line.id}>
+          <div
+            className="transcript-mark-row"
+            data-mark-id={line.id}
+            key={line.id}
+          >
             <button
               type="button"
               className="text-button"
@@ -159,8 +197,6 @@ export function TranscriptMarks({
               aria-label={'Remove mark at ' + clockTime(line.atMs)}
               onClick={() => {
                 toggle(line.id);
-                trigger.current?.focus({ preventScroll: true });
-                if (marked.length === 1) setOpen(false);
               }}
             >
               <X size={16} aria-hidden="true" />
