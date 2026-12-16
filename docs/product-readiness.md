@@ -6,6 +6,14 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Looking back during a call — 16 December 2026
+
+At `a4d7539c`, **Mark** keeps line IDs for the current session. **Last two minutes** takes a local snapshot of visible confirmed lines and the current topic when available. Closing it clears the excerpt and returns to live speech. Neither control creates a separate saved copy or sends a request. The underlying transcript still follows the [meeting retention settings](meeting-history.md).
+
+Fictional browser coverage in `tests/transcript-marks.spec.ts` and `tests/transcript-catch-up.spec.ts` exercises navigation and changing speech. For **U14**, use the keyboard in an installed build to mark a restored line, open the excerpt while more speech arrives, return to live speech and check that a new session starts without marks. Check whether the listener can still follow the discussion.
+
+For **U6**, [saved playback](meeting-history.md) now uses a shared clock (PR #863). Earlier dated results about correcting the speed of a second player describe the previous implementation. Synthetic browser checks cannot establish audible alignment on a Mac or remove echo already in a recording.
+
 ## Explicit questions checkpoint — 27 November 2026
 
 The bounded current-session Ask slice has offline scope/lifecycle/provider and fictional browser acceptance; it does not establish live usefulness. [Live questions](live-questions.md) documents the separate Send authorization, exclusions, memory-only history and tests. Next blocker: verify grounded synthesis and insufficient evidence on separately approved fictional live inputs, then native companion-to-notebook focus, Stop and assistive access with cost/latency evidence. Whole available current/selected saved transcript Ask and bounded conversational follow-ups now have explicit byte/cost/source boundaries; oversized/truncated sources are refused. Saved allowances span the app process rather than navigation. The next acceptance remains measured grounded provider behavior and native accessibility/cancellation, not a claim of dependable overall assessment.
