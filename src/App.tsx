@@ -98,6 +98,7 @@ import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
+import { transcriptLines } from './lib/transcriptLines';
 import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
@@ -1171,15 +1172,6 @@ interface PreparedCalendarEvent {
   sourceLabel?: string;
   startEpochS: number;
   endEpochS: number;
-}
-
-function transcriptLines(state: Snapshot) {
-  const lines: { segment: Segment; echo?: EchoLine }[] = state.transcript.map(
-    (segment) => ({ segment }),
-  );
-  for (const echo of state.sources?.echoes ?? [])
-    lines.push({ segment: echo, echo });
-  return lines.sort((a, b) => a.segment.atMs - b.segment.atMs);
 }
 
 /** Concise one-line start/resume summary shown in the Ended session header. */
@@ -4812,6 +4804,7 @@ function Notebook() {
                         <TranscriptCatchUp
                           key={state.session}
                           snapshot={state}
+                          searching={!!findText}
                           backToLive={() => {
                             jumpToLatestTranscript();
                             transcriptScrollRef.current?.scrollIntoView({

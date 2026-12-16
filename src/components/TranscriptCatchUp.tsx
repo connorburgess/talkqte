@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { clockTime, type Segment, type Snapshot } from '../lib/types';
+import { transcriptLines } from '../lib/transcriptLines';
 import { speakerLabel } from '../lib/speakerMerges';
 import { TranscriptMarks } from './TranscriptMarks';
 import './transcript-catch-up.css';
@@ -25,7 +26,9 @@ function captureExcerpt(snapshot: Snapshot) {
         !item.sourceRemoved &&
         item.text.trim(),
     );
-  const lines = transcript
+  const lines = transcriptLines(snapshot)
+    .filter(({ echo }) => !echo)
+    .map(({ segment }) => segment)
     .filter(
       (line) =>
         !line.partial &&
@@ -55,10 +58,12 @@ type Excerpt = ReturnType<typeof captureExcerpt>;
 
 export function TranscriptCatchUp({
   snapshot,
+  searching,
   backToLive,
   ...marks
 }: {
   snapshot: Snapshot;
+  searching: boolean;
   backToLive: () => void;
   marked: Segment[];
   toggle: (id: string) => void;
@@ -91,16 +96,26 @@ export function TranscriptCatchUp({
     };
   }, [open]);
 
-  // Keep the opening words on correction, but permanently drop removed IDs
-  // before paint. A later reuse of the ID must never restore old words.
+  // Keep corrections still. The live buffer sheds its oldest lines as it
+  // fills. A missing interior line or a suppressed echo is a removal.
   useLayoutEffect(() => {
     if (!excerpt) return;
-    const current = new Set(
-      snapshot.transcript
-        .filter((line) => !line.partial)
-        .map((line) => line.id),
+    const current = new Map<string, Segment>();
+    let oldest = Infinity;
+    for (const line of snapshot.transcript) {
+      current.set(line.id, line);
+      oldest = Math.min(oldest, line.atMs);
+    }
+    const suppressed = new Set(
+      snapshot.sources?.echoes?.map((line) => line.id),
     );
-    const lines = excerpt.lines.filter((line) => current.has(line.id));
+    const lines = excerpt.lines.filter((line) => {
+      const present = current.get(line.id);
+      if (present) return !present.partial;
+      return (
+        oldest !== Infinity && line.atMs < oldest && !suppressed.has(line.id)
+      );
+    });
     if (
       (excerpt.lines.length && !lines.length) ||
       (!snapshot.transcript.length && excerpt.hadTranscript)
@@ -113,30 +128,34 @@ export function TranscriptCatchUp({
       excerpt.topic?.sources.some((id) => !current.has(id))
         ? null
         : excerpt.topic;
+    const hadTranscript = snapshot.transcript.length > 0;
     const missed = excerpt.missed || missedAudio(snapshot);
     if (
       lines.length !== excerpt.lines.length ||
+      hadTranscript !== excerpt.hadTranscript ||
       missed !== excerpt.missed ||
       topic !== excerpt.topic
     )
-      setExcerpt({ ...excerpt, lines, missed, topic });
+      setExcerpt({ hadTranscript, lines, missed, topic });
   }, [snapshot, excerpt]);
 
   return (
     <>
       <TranscriptMarks {...marks} open={marksOpen} setOpen={setMarksOpen} />
-      <button
-        type="button"
-        className="text-button"
-        aria-haspopup="dialog"
-        ref={trigger}
-        onClick={() => {
-          setMarksOpen(false);
-          setExcerpt(captureExcerpt(snapshot));
-        }}
-      >
-        Last two minutes
-      </button>
+      {!searching && (
+        <button
+          type="button"
+          className="text-button"
+          aria-haspopup="dialog"
+          ref={trigger}
+          onClick={() => {
+            setMarksOpen(false);
+            setExcerpt(captureExcerpt(snapshot));
+          }}
+        >
+          Last two minutes
+        </button>
+      )}
       {excerpt && (
         <dialog
           ref={dialog}
@@ -162,6 +181,9 @@ export function TranscriptCatchUp({
             role="region"
             aria-label="Recent transcript"
           >
+            <p className="small muted">
+              This view stays still while the conversation continues.
+            </p>
             {excerpt.topic && (
               <p>
                 <strong>Topic</strong> {excerpt.topic.text}
@@ -172,7 +194,7 @@ export function TranscriptCatchUp({
                 'Some audio was missed during this session. It may be missing here.'}
             </div>
             {!excerpt.lines.length && (
-              <p>Nothing was said in the last two minutes.</p>
+              <p>No finished transcript lines in the last two minutes.</p>
             )}
             {excerpt.lines.map((line) => (
               <p key={line.id}>

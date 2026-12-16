@@ -29,7 +29,7 @@ const topic: LiveList = {
 };
 const warning =
   'Some audio was missed during this session. It may be missing here.';
-const silence = 'Nothing was said in the last two minutes.';
+const silence = 'No finished transcript lines in the last two minutes.';
 function controls(page: Page) {
   const panel = page.locator('#transcript-panel');
   const trigger = panel.getByRole('button', { name: 'Last two minutes' });
@@ -41,6 +41,119 @@ function controls(page: Page) {
 for (const width of [390, 1440]) {
   test.describe('Last two minutes at ' + width, () => {
     test.beforeEach(async ({ page }) => openLiveTranscript(page, width));
+    test('separate sources read in time order even when the answer arrived first', async ({
+      page,
+    }) => {
+      const { trigger, dialog } = controls(page);
+      await publish(page, {
+        elapsedMs: 5000,
+        transcript: [
+          line(4000, 'On Tuesday.'),
+          {
+            ...line(2000, 'When do we plant?'),
+            speaker: 'Speaker 1',
+            speakerId: 0,
+          },
+        ],
+      });
+      await pressMouse(page, trigger);
+      await expect(dialog).toContainText(
+        'This view stays still while the conversation continues.',
+      );
+      await expect(dialog.locator('bdi')).toHaveText([
+        'When do we plant?',
+        'On Tuesday.',
+      ]);
+    });
+    test('no final lines does not imply silence, and clearing dismisses an empty view', async ({
+      page,
+    }) => {
+      const { trigger, dialog } = controls(page);
+      await publish(page, { elapsedMs: 2000, transcript: [] });
+      await pressMouse(page, trigger);
+      await expect(dialog).toContainText(silence);
+      const partial = { ...line(1000, 'In progress'), partial: true };
+      await publish(page, { transcript: [partial] });
+      await expect(page.locator('#transcript-line-plant-1000')).toBeAttached();
+      await publish(page, { transcript: [] });
+      await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await publish(page, {
+        transcript: [partial],
+        transcription: { provider: 'Deepgram', droppedAudio: true },
+      });
+      await pressMouse(page, trigger);
+      await expect(dialog).toContainText(silence);
+      await expect(dialog).toContainText(warning);
+      await expect(dialog).not.toContainText('In progress');
+    });
+    test('aging out keeps old words while explicit removals disappear', async ({
+      page,
+    }) => {
+      const { panel, trigger, dialog } = controls(page);
+      const first = line(1000, 'First row');
+      const second = line(2000, 'Second row');
+      const third = line(3000, 'Third row');
+      const fourth = line(4000, 'Fourth row');
+      await publish(page, {
+        elapsedMs: 4000,
+        transcript: [first, second, third],
+      });
+      await pressMouse(page, trigger);
+      await publish(page, { transcript: [second, third, fourth] });
+      await expect(panel.locator('#transcript-line-plant-4000')).toBeAttached();
+      await expect(dialog.locator('bdi')).toHaveText([
+        'First row',
+        'Second row',
+        'Third row',
+      ]);
+      await publish(page, { transcript: [second, fourth] });
+      await expect(dialog.locator('bdi')).toHaveText([
+        'First row',
+        'Second row',
+      ]);
+      await publish(page, {
+        transcript: [fourth],
+        sources: {
+          microphone: true,
+          application: 'Greenhouse',
+          echoes: [second],
+        },
+      });
+      await expect(dialog.locator('bdi')).toHaveText(['First row']);
+      await publish(page, { transcript: [] });
+      await expect(dialog).toHaveCount(0);
+    });
+    test('zoomed search keeps the match below the toolbar', async ({
+      page,
+    }) => {
+      const { panel, trigger } = controls(page);
+      await page.setViewportSize({ width: width / 2, height: 422 });
+      await publish(page, {
+        elapsedMs: 50000,
+        transcript: Array.from({ length: 40 }, (_, i) =>
+          line(i * 1000, i === 15 ? 'Seed' : 'Soil for row ' + i),
+        ),
+      });
+      const search = panel.getByRole('searchbox');
+      await search.fill('Seed');
+      await expect(trigger).toHaveCount(0);
+      const match = panel.locator('mark');
+      await expect(match).toBeInViewport();
+      expect(
+        await match.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          return (
+            document.elementFromPoint(
+              bounds.left + bounds.width / 2,
+              bounds.top + bounds.height / 2,
+            ) === el
+          );
+        }),
+      ).toBe(true);
+      await search.fill('');
+      await expect(trigger).toBeVisible();
+    });
     test('window uses line times, stays still through corrections, and follows live on close', async ({
       page,
     }) => {
@@ -177,6 +290,9 @@ for (const width of [390, 1440]) {
       });
       const search = panel.getByRole('searchbox');
       await search.fill('Seed');
+      await expect(trigger).toHaveCount(0);
+      await search.press('Escape');
+      await expect(trigger).toBeVisible();
       await pressMouse(page, panel.getByRole('button', { name: 'Marks (0)' }));
       await expect(
         panel.getByRole('region', { name: 'Marked lines' }),
