@@ -47,11 +47,15 @@ Start or replacing the Engine loses them. An old preview/report can be stale;
 Refresh reads only the currently retained session, never reconstructs an earlier
 one. Absence or malformed details mean unavailable, not zero.
 
-**Quiet with no cue in the request** and **Quiet with a cue kept on screen**
+**Quiet with no cue in the request** and **Quiet while a cue was on screen**
 split accepted quiet decisions after normalization. The second includes both
 suggestions and Asked you cues. The first can include a local Mentioned you
 cue, which the model never receives. These counts describe the request, so
 they cannot confirm what someone saw.
+
+Queued requests equal pending requests plus accepted decisions (quiet, shown,
+resolved or withdrawn), gated decisions, stale results, cancellations and
+errors, with dropped suggestions already included in gated or stale counts.
 
 **Dropped suggestions** counts the first display gate that stopped each
 proposed show. Only nonzero reasons appear. A request that became outdated

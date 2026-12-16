@@ -164,6 +164,10 @@ fn a_show_still_needs_a_fresh_cited_line() {
     );
     assert!(h.engine.state.cue.is_none());
     assert_eq!(h.engine.last_dropped, Some("stale"));
+    assert_eq!(
+        diagnostic_value(&h.engine)["dropReasons"],
+        serde_json::json!({"stale":1})
+    );
     h.said(
         241_000,
         241_000,

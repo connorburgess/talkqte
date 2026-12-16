@@ -31,6 +31,10 @@ fn copied_questions_are_suppressed_without_disabling_processing_or_creating_hist
         h.reply("show", Some(proposal), &["transcript:line-1"]);
         assert!(h.engine.state.cue.is_none());
         assert_eq!(h.engine.last_dropped, Some("spoken_question"));
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"spoken_question":1})
+        );
         assert!(h.engine.has_processing_permission());
         assert!(h.engine.shown_cues.is_empty());
         // Rejecting a redundant proposal neither disables the provider nor
@@ -286,6 +290,12 @@ fn a_show_citing_only_an_earlier_cues_lines_is_dropped_however_worded() {
         h.reply("show", Some("Saturday crew still needs a lead."), ids);
         assert!(h.engine.state.cue.is_none());
         assert_eq!(h.engine.last_dropped, Some("repeat_sources"));
+        if ids.len() == 2 {
+            assert_eq!(
+                diagnostic_value(&h.engine)["dropReasons"],
+                serde_json::json!({"repeat_sources":1})
+            );
+        }
         h.line("Right, yes, carry on then.");
         h.request();
     }
@@ -343,6 +353,10 @@ fn a_meeting_cue_worded_as_a_conflict_is_dropped_and_counted() {
     friday_or_thursday(&mut h);
     assert!(h.engine.state.cue.is_none());
     assert_eq!(h.engine.last_dropped, Some("conflict_wording"));
+    assert_eq!(
+        diagnostic_value(&h.engine)["dropReasons"],
+        serde_json::json!({"conflict_wording":1})
+    );
     let after = h.engine.cue_outcomes();
     assert_eq!(after.suppressed, before.suppressed + 1);
     assert_eq!(after.shown, before.shown);
@@ -377,6 +391,10 @@ fn the_conflict_wording_guard_also_applies_with_the_running_list() {
     friday_or_thursday(&mut h);
     assert!(h.engine.state.cue.is_none());
     assert_eq!(h.engine.last_dropped, Some("echo_overlap"));
+    assert_eq!(
+        diagnostic_value(&h.engine)["dropReasons"],
+        serde_json::json!({"echo_overlap":1})
+    );
     // Conflict wording with words of its own reaches the wording guard.
     h.line("So the fictional Pine report goes out a day early.");
     h.request();

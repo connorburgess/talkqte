@@ -11,16 +11,16 @@ export interface DecisionInputCounts {
 }
 const dropLabels = {
   stale_request: 'Request became outdated',
-  stale: 'No fresh speech cited',
+  stale: 'Cited only notes or old speech',
   slot: 'Cue already on screen',
-  asked: 'Already raised Asked you',
-  expired_source: 'Source expired',
+  asked: 'Line already raised Asked you',
+  expired_source: 'Cited speech too old to show',
   cooldown: 'Pause between cues',
   focus: 'Outside focus',
   repeat: 'Repeated cue',
   spoken_question: 'Question already spoken',
-  echo_overlap: 'Echoed cited speech',
-  conflict_wording: 'Conflict wording',
+  echo_overlap: 'Repeats the cited words',
+  conflict_wording: 'Worded as a conflict',
   repeat_sources: 'Reused earlier sources',
 } as const;
 type DropReasons = Partial<Record<keyof typeof dropLabels, number>>;
@@ -286,7 +286,7 @@ export function decisionDiagnosticLines(
   const [empty, cue, asked] = d.quietInput.screen;
   lines.push(
     ['Quiet with no cue in the request', String(empty)],
-    ['Quiet with a cue kept on screen', String(cue + asked)],
+    ['Quiet while a cue was on screen', String(cue + asked)],
   );
   if (d.dropReasons) {
     lines.push([

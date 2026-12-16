@@ -2415,6 +2415,10 @@ mod tests {
             h.engine.state.cue.is_none(),
             "note wording cannot satisfy the live focus filter"
         );
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"focus":1})
+        );
     }
 
     #[test]
@@ -3649,6 +3653,10 @@ mod tests {
         );
         assert!(h.engine.state.cue.is_none());
         assert_eq!(h.engine.last_dropped, Some("cooldown"));
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"cooldown":1})
+        );
         // A line said 50 ms before the pause ended, answered after it: shown.
         h.said(61_950, 64_000, "The caterer wants the menu Friday.");
         h.request();
@@ -4103,6 +4111,41 @@ mod tests {
         assert_eq!(second.sources().last().unwrap().text, "check?");
         h.reply("quiet", None, &[&second.sources().last().unwrap().id]);
     }
+    #[test]
+    fn display_gates_attribute_asked_and_repeat_separately() {
+        for reason in ["asked", "repeat"] {
+            let mut h = Harness::new();
+            h.line("A driver is needed for the greenhouse delivery.");
+            h.request();
+            let question = "Who owns the delivery?";
+            if reason == "asked" {
+                h.engine.asked_lines.push("line-1".into());
+            } else {
+                h.engine.last_shown.push((
+                    format!("Evaluated:{}", question.to_lowercase()),
+                    h.engine.state.elapsed_ms,
+                ));
+            }
+            h.reply("show", Some(question), &["transcript:line-1"]);
+            assert_eq!(
+                diagnostic_value(&h.engine)["dropReasons"],
+                serde_json::json!({(reason):1})
+            );
+        }
+    }
+
+    #[test]
+    fn expired_source_has_its_own_counter() {
+        // The earlier fresh-anchor check currently catches all expired
+        // sources. Exercise the defensive gate's accounting directly.
+        let mut h = Harness::new();
+        h.engine.drop_show(1, DropReason::ExpiredSource);
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"expired_source":1})
+        );
+    }
+
     fn diagnostic_value(engine: &Engine) -> serde_json::Value {
         serde_json::to_value(&engine.decision_diagnostics).unwrap()
     }
