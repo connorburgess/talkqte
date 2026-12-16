@@ -3484,7 +3484,8 @@ svg {
 .live-find {
   position: sticky;
   top: 0;
-  z-index: 2;
+  /* Keep the open Marks list above the sticky Jump to latest control. */
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

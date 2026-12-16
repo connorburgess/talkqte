@@ -1,0 +1,65 @@
+.transcript-line .transcript-mark {
+  vertical-align: middle;
+  color: var(--muted);
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+}
+.transcript-line .transcript-mark[aria-pressed='true'] {
+  color: var(--accent-ink);
+  background: var(--cue-asked-surface);
+}
+.transcript-marks-list {
+  position: absolute;
+  inset-inline-end: var(--space-8);
+  top: 100%;
+  width: min(24rem, calc(100% - var(--space-12)));
+  max-height: 35vh;
+  overflow: auto;
+  padding: var(--space-12);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.transcript-mark-row,
+.transcript-mark-row .text-button,
+.transcript-marks > .text-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.transcript-mark-row .text-button {
+  flex: 1;
+  text-align: start;
+}
+.transcript-mark-row time {
+  font-variant-numeric: tabular-nums;
+}
+.transcript-mark-row span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A wrapped search toolbar can leave almost no room inside the panel. */
+@media (max-width: 40rem), (max-height: 36rem) {
+  .transcript-marks-list {
+    position: fixed;
+    inset: auto var(--space-8) var(--space-8) auto;
+    width: min(24rem, calc(100vw - 2 * var(--space-8)));
+    max-height: 50vh;
+    overscroll-behavior: contain;
+  }
+}
+@media (min-width: 48rem) {
+  .transcript-mark-row .icon-button,
+  .transcript-line .transcript-mark {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+  .transcript-line .transcript-mark {
+    margin-block: calc((var(--control-h-sm) - 44px) / 2);
+  }
+}

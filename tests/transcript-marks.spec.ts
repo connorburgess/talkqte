@@ -1,0 +1,319 @@
+// Notebook marks during an active
+// session. Fictional greenhouse planning fixture only: no microphone, audio
+// capture, provider, or network request is involved.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import type {} from './fixtures/native-microphone';
+import type {} from './fixtures/native-meeting-qa';
+import type {} from './fixtures/native-meeting-history';
+import type { Segment } from '../src/lib/types';
+
+const both = {
+  microphone: true,
+  application: 'Fictional Call',
+  applicationAttached: true,
+};
+
+async function openLiveTranscript(page: Page, width: number) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width, height: 844 });
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace(
+        '/src/main.tsx',
+        '/tests/fixtures/native-microphone.ts',
+      ),
+    });
+  });
+  await page.goto('/?keys=set');
+  await page.waitForFunction(() => !!window.liveTest);
+  await page.evaluate(() => window.liveTest.start());
+  await page.getByRole('tab', { name: /Transcript/i }).click();
+}
+
+const makeLine = (index: number, text?: string): Segment => ({
+  id: `lt-${index}`,
+  atMs: (index + 1) * 12_000,
+  speaker: index % 2 === 0 ? 'Speaker 1' : 'You',
+  ...(index % 2 === 0 ? { speakerId: 0 } : {}),
+  text:
+    text ??
+    `Fictional greenhouse update line ${index}: checking the watering valve schedule for bed ${index + 1}.`,
+});
+
+async function publishLines(page: Page, transcript: Segment[]) {
+  await page.evaluate(
+    ({ sources, lines }) => {
+      return window.liveTest.publish({ sources, transcript: lines });
+    },
+    { sources: both, lines: transcript },
+  );
+}
+
+async function pressMouse(page: Page, button: Locator) {
+  await button.hover();
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+async function markThree(page: Page) {
+  const lines = ['Orchard', 'Pots', 'Valve'].map((word, i) =>
+    makeLine(i, word + ' delivery.'),
+  );
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  const buttons = panel.getByRole('button', { name: /^Mark line at/ });
+  await expect(buttons).toHaveCount(3);
+  for (const button of await buttons.all()) await pressMouse(page, button);
+  const trigger = panel.getByRole('button', { name: /^Marks / });
+  await expect(trigger).toContainText('Marks (3)');
+  const list = panel.getByRole('region', { name: 'Marked lines' });
+  return { panel, trigger, list, lines };
+}
+
+for (const width of [390, 1440]) {
+  test.describe('Transcript marks at ' + width, () => {
+    test.beforeEach(async ({ page }) => openLiveTranscript(page, width));
+    test('the middle of a mark wins a collision with Jump to latest', async ({
+      page,
+    }) => {
+      const { panel, trigger, list, lines } = await markThree(page);
+      await publishLines(page, [
+        ...lines,
+        ...Array.from({ length: 50 }, (_, i) => makeLine(i + 3)),
+      ]);
+      await expect(panel.locator('#transcript-line-lt-52')).toBeAttached();
+      await panel.evaluate((el) => {
+        el.scrollTop = 0;
+        el.scrollIntoView({ block: 'end' });
+      });
+      const latest = panel.locator('.transcript-jump-latest');
+      await expect(latest).toBeVisible();
+      await pressMouse(page, trigger);
+      const entry = list.getByRole('button', { name: /Pots/ });
+      await expect(entry).toBeVisible();
+      // Reproduce the overlap at either viewport without changing stacking
+      // order. Use raw coordinates so Playwright cannot retry around it.
+      const box = (await entry.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await latest.evaluate(
+        (el, { x, y }) => {
+          const rect = el.getBoundingClientRect();
+          el.style.transform =
+            'translate(' +
+            (x - rect.x - rect.width / 2) +
+            'px,' +
+            (y - rect.y - rect.height / 2) +
+            'px)';
+        },
+        { x, y },
+      );
+      await expect(latest).toBeInViewport();
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(panel.locator('#transcript-line-lt-1')).toBeFocused();
+    });
+
+    test('trimming a jump target recovers focus only from that line', async ({
+      page,
+    }) => {
+      const { panel, trigger, list, lines } = await markThree(page);
+      await pressMouse(page, trigger);
+      await pressMouse(page, list.getByRole('button', { name: /Pots/ }));
+      await expect(panel.locator('#transcript-line-lt-1')).toBeFocused();
+      await publishLines(page, [lines[0], lines[2]]);
+      await expect(panel).toBeFocused();
+      await pressMouse(page, trigger);
+      await pressMouse(page, list.getByRole('button', { name: /Valve/ }));
+      const search = panel.getByRole('searchbox');
+      await search.focus();
+      await publishLines(page, [lines[0]]);
+      await expect(panel.locator('#transcript-line-lt-2')).toHaveCount(0);
+      await expect(search).toBeFocused();
+    });
+
+    test('mouse removal leaves the next jump clickable', async ({ page }) => {
+      const { panel, trigger, list } = await markThree(page);
+      await pressMouse(page, trigger);
+      await pressMouse(
+        page,
+        list.getByRole('button', { name: 'Remove mark at 0:12' }),
+      );
+      await pressMouse(page, list.getByRole('button', { name: /Pots/ }));
+      await expect(panel.locator('#transcript-line-lt-1')).toBeFocused();
+      await expect(list).toBeHidden();
+    });
+
+    test('trim follows the focused row and session end returns to the panel', async ({
+      page,
+    }) => {
+      const { panel, trigger, list, lines } = await markThree(page);
+      await pressMouse(page, trigger);
+      await list.getByRole('button', { name: /Pots/ }).focus();
+      await publishLines(page, [lines[0], lines[2]]);
+      await expect(list.getByRole('button', { name: /Valve/ })).toBeFocused();
+      await publishLines(page, [lines[0]]);
+      await expect(list.getByRole('button', { name: /Orchard/ })).toBeFocused();
+      await publishLines(page, []);
+      await expect(trigger).toBeFocused();
+      await publishLines(page, lines);
+      await pressMouse(
+        page,
+        panel.getByRole('button', { name: 'Mark line at 0:12' }),
+      );
+      await pressMouse(page, trigger);
+      await list.getByRole('button', { name: /Orchard/ }).focus();
+      await page.evaluate(() => window.liveTest.publish({ status: 'ended' }));
+      await expect(panel).toBeFocused();
+    });
+
+    test('Escape after mouse open dismisses marks before search', async ({
+      page,
+    }) => {
+      const { panel, trigger, list, lines } = await markThree(page);
+      const search = panel.getByRole('searchbox');
+      await search.fill('delivery');
+      await pressMouse(page, trigger);
+      await expect(list).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(list).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await pressMouse(page, trigger);
+      await search.focus();
+      await publishLines(page, lines.slice(1));
+      await expect(search).toBeFocused();
+      await expect(list).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(search).toHaveValue('delivery');
+      await search.press('Escape');
+      await expect(search).toHaveValue('');
+    });
+
+    test('zoomed search leaves room to scroll and press the last mark', async ({
+      page,
+    }) => {
+      const { panel, trigger, list } = await markThree(page);
+      await panel.getByRole('searchbox').fill('delivery');
+      // Effective CSS viewport at 200% page zoom.
+      await page.setViewportSize({ width: width / 2, height: 422 });
+      await pressMouse(page, trigger);
+      await expect(list).toBeInViewport({ ratio: 0.98 });
+      const last = list.getByRole('button', { name: /Valve/ });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 0.98 });
+      await pressMouse(page, last);
+      await expect(panel.locator('#transcript-line-lt-2')).toBeFocused();
+    });
+    test('toggle during search, return to two lines a minute apart, remove and follow live', async ({
+      page,
+    }) => {
+      const lines = Array.from({ length: 32 }, (_, i) => makeLine(i));
+      lines[1] = makeLine(1, 'The orchard delivery is Tuesday.');
+      lines[6] = makeLine(6, 'The pots arrive next week.');
+      await publishLines(page, lines);
+      const panel = page.locator('#transcript-panel');
+      const search = panel.getByRole('searchbox');
+      const first = panel.locator('#transcript-line-lt-1');
+      const second = panel.locator('#transcript-line-lt-6');
+      const mark = first.getByRole('button', { name: 'Mark line at 0:24' });
+      const list = panel.getByRole('region', { name: 'Marked lines' });
+      const marks = (n: number) =>
+        panel.getByRole('button', { name: 'Marks (' + n + ')', exact: true });
+      await search.fill('orchard');
+      await expect(first.locator('mark')).toHaveText('orchard');
+      await mark.focus();
+      for (const pressed of [true, false, true]) {
+        await page.keyboard.press('Space');
+        await expect(mark).toBeFocused();
+        await expect(mark).toHaveAttribute('aria-pressed', String(pressed));
+        await expect(marks(Number(pressed))).toBeVisible();
+        await expect(search).toHaveValue('orchard');
+      }
+      await search.fill('pots');
+      await second.getByRole('button', { name: 'Mark line at 1:24' }).click();
+      await expect(marks(2)).toBeVisible();
+      await panel.getByRole('button', { name: 'Back to live' }).click();
+      await marks(2).click();
+      await expect(list).toContainText(
+        'Marks disappear when this session ends.',
+      );
+      await list.getByRole('button', { name: /orchard delivery/ }).click();
+      await expect(first).toBeFocused();
+      await expect(first).toBeInViewport();
+      await expect(list).toBeHidden();
+      await marks(2).click();
+      await list.getByRole('button', { name: /pots arrive/ }).click();
+      await expect(second).toBeFocused();
+      await expect(second).toBeInViewport();
+      await marks(2).click();
+      await list
+        .getByRole('button', { name: 'Remove mark at 0:24' })
+        .press('Enter');
+      await expect(
+        list.getByRole('button', { name: /pots arrive/ }),
+      ).toBeFocused();
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await expect(list).not.toContainText('orchard delivery');
+      await expect(list).toContainText('pots arrive');
+      await page.keyboard.press('Escape');
+      await panel.getByRole('button', { name: 'Back to live' }).click();
+      await publishLines(page, [...lines, makeLine(32)]);
+      await expect(panel.locator('#transcript-line-lt-32')).toBeInViewport();
+      expect(
+        await panel.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    });
+    test('visible jumps stay still, removed lines and restarted sessions lose marks', async ({
+      page,
+    }) => {
+      const lines = [
+        makeLine(0, 'Orchard plan.'),
+        { ...makeLine(1), partial: true },
+      ];
+      await publishLines(page, lines);
+      const panel = page.locator('#transcript-panel');
+      const mark = panel.getByRole('button', { name: 'Mark line at 0:12' });
+      await expect(panel.locator('#transcript-line-lt-1 button')).toHaveCount(
+        0,
+      );
+      await mark.click();
+      const trigger = panel.getByRole('button', {
+        name: 'Marks (1)',
+        exact: true,
+      });
+      await trigger.click();
+      const scroll = () =>
+        panel.evaluate((el) => [window.scrollY, el.scrollTop]);
+      const before = await scroll();
+      await panel.getByRole('button', { name: /Orchard plan/ }).click();
+      await expect(panel.locator('#transcript-line-lt-0')).toBeFocused();
+      expect(await scroll()).toEqual(before);
+      await trigger.click();
+      await publishLines(page, []);
+      await expect(
+        panel.getByRole('button', { name: 'Marks (0)', exact: true }),
+      ).toBeVisible();
+      await expect(
+        panel.getByRole('button', { name: /Orchard plan/ }),
+      ).toHaveCount(0);
+      await publishLines(page, lines);
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await page.keyboard.press('Escape');
+      await mark.click();
+      await expect(trigger).toBeVisible();
+      await page.evaluate(async () => {
+        await window.liveTest.publish({ status: 'ended' });
+        await window.liveTest.publish({ status: 'running' });
+      });
+      await page.getByRole('tab', { name: /Transcript/i }).click();
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await expect(
+        panel.getByRole('button', { name: 'Marks (0)', exact: true }),
+      ).toBeVisible();
+    });
+  });
+}
