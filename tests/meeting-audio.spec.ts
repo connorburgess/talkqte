@@ -124,8 +124,20 @@ async function open(
       const data = new Uint8Array(value as ArrayBuffer);
       const n = ((data[3] & 3) << 11) | (data[4] << 3) | (data[5] >> 5);
       const extended = new Uint8Array(n * window.timingClock.frames);
-      for (let i = 0; i < extended.length; i += n)
+      // Stamp the absolute end sample in each synthetic payload. The
+      // controlled decoder can then identify seeks independently of the UI.
+      const rate = [
+        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000,
+        11025, 8000, 7350,
+      ][(data[2] >>> 2) & 15];
+      const view = new DataView(extended.buffer);
+      for (let i = 0; i < extended.length; i += n) {
         extended.set(data.subarray(0, n), i);
+        view.setUint32(
+          i + n - 4,
+          Math.round(((i / n + 1) * 1024 * 16000) / rate),
+        );
+      }
       return extended.buffer;
     };
   });
@@ -321,7 +333,12 @@ declare global {
   interface Window {
     timingClock: {
       time: number;
-      starts: { when: number; end: number; done: () => void }[];
+      starts: {
+        firstSample: number;
+        when: number;
+        end: number;
+        done: () => void;
+      }[];
       frames: number;
     };
   }
@@ -359,8 +376,13 @@ async function installControlledAudio(page: Page, frames = 1000) {
           sampleRate: rate,
         });
       }
-      async decodeAudioData() {
-        return this.createBuffer(1, 16000 * 10, 16000);
+      async decodeAudioData(bytes: ArrayBuffer) {
+        const pcm = this.createBuffer(1, 16000 * 10, 16000);
+        const end = new DataView(bytes).getUint32(bytes.byteLength - 4);
+        const samples = pcm.getChannelData(0);
+        for (let i = 0; i < samples.length; i++)
+          samples[i] = end - samples.length + i;
+        return pcm;
       }
       createBufferSource() {
         const source = {
@@ -369,6 +391,7 @@ async function installControlledAudio(page: Page, frames = 1000) {
           connect() {},
           disconnect() {},
           start(when: number) {
+            entry.firstSample = source.buffer!.getChannelData(0)[0];
             entry.when = when;
             entry.end = when + source.buffer!.duration;
             clock.starts.push(entry);
@@ -377,7 +400,12 @@ async function installControlledAudio(page: Page, frames = 1000) {
             clock.starts = clock.starts.filter((x) => x !== entry);
           },
         };
-        const entry = { when: 0, end: 0, done: () => source.onended?.() };
+        const entry = {
+          firstSample: 0,
+          when: 0,
+          end: 0,
+          done: () => source.onended?.(),
+        };
         return source;
       }
     } as unknown as typeof AudioContext;
@@ -800,9 +828,16 @@ for (const width of [390, 1440]) {
             () => window.timingClock.starts.length === 2,
           );
           const spans = await page.evaluate(() =>
-            window.timingClock.starts.map((n) => n.end - n.when),
+            window.timingClock.starts.map((n) => ({
+              first: n.firstSample,
+              duration: n.end - n.when,
+            })),
           );
-          for (const span of spans) expect(span).toBeCloseTo(3, 5);
+          expect(spans).toHaveLength(2);
+          for (const span of spans) {
+            expect(span.first).toBe(2 * 16000);
+            expect(span.duration).toBeCloseTo(3, 5);
+          }
           await positionControlledAudio(page, 5.1);
           await expect(play).toBeVisible();
           await expect(player.getByRole('slider')).toHaveValue('5000');
@@ -917,4 +952,55 @@ test('Name speakers excludes saved echoes and microphone lines and bounds older 
       }),
     ).toBeVisible();
   }
+});
+
+test('Name speakers leaves typing in Search alone after a delayed failure', async ({
+  page,
+}) => {
+  const saved = {
+    ...meeting,
+    transcript: [
+      { atMs: 1000, label: 'them', speakerId: 0, text: 'Greenhouse roof.' },
+    ],
+  };
+  await open(page, false, saved);
+  await page.evaluate(() => {
+    const ipc = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, ...args: unknown[]) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (cmd, ...args) =>
+      cmd === 'rename_kept_meeting_speaker'
+        ? new Promise((_, reject) => {
+            window.addEventListener(
+              'reject-rename',
+              () => reject('Fictional delayed failure.'),
+              { once: true },
+            );
+          })
+        : invoke(cmd, ...args);
+  });
+  await page.getByRole('button', { name: 'Name speakers (1)' }).click();
+  const list = page.getByRole('region', { name: 'Name speakers' });
+  await list.getByRole('button', { name: 'Rename Speaker 1' }).click();
+  const editor = list.getByRole('textbox');
+  await editor.fill('Amal');
+  await editor.press('Enter');
+  await expect(editor).toBeDisabled();
+  const search = page.getByRole('searchbox', { name: 'Find in transcript' });
+  await search.fill('Green');
+  await page.evaluate(() => window.dispatchEvent(new Event('reject-rename')));
+  await expect(list.getByRole('alert')).toContainText(
+    'Fictional delayed failure',
+  );
+  await expect(editor).toBeEnabled();
+  await expect(search).toBeFocused();
+  await page.keyboard.type('house');
+  await expect(search).toHaveValue('Greenhouse');
+  await expect(editor).toHaveValue('Amal');
+  await expect(list.getByRole('alert')).toBeVisible();
 });

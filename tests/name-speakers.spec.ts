@@ -131,11 +131,15 @@ test('Name speakers removes a row merged into a named speaker while open', async
   await page.getByRole('button', { name: 'Name speakers (1)' }).click();
   const list = page.getByRole('region', { name: 'Name speakers' });
   await list.getByRole('button', { name: 'Rename Speaker 2' }).click();
+  await expect(list.getByRole('textbox')).toBeFocused();
   await page.evaluate(() =>
     window.liveTest.publish({ speakerMerges: { 1: 0 } }),
   );
   await expect(list).toContainText('All speakers named');
   await expect(list.getByRole('textbox')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Name speakers (0)' }).press('Escape');
+  await expect(
+    page.getByRole('button', { name: 'Name speakers (0)' }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#transcript-panel')).toBeFocused();
 });

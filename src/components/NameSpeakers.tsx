@@ -1,4 +1,11 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { SpeakerChip } from './SpeakerChip';
 import {
   mergedSpeaker,
@@ -62,6 +69,24 @@ export function NameSpeakers<T extends Line>({
     const unnamed = [...recent.keys()].filter((id) => !names?.[id]);
     return { recent, unnamed };
   }, [lines, merges, names]);
+  const focusedRow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const id = focusedRow.current;
+    if (id === null || recent.has(id)) return;
+    focusedRow.current = null;
+    if (!order || document.activeElement !== document.body) return;
+    const next = order
+      .slice(order.indexOf(id) + 1)
+      .find((candidate) => recent.has(candidate));
+    const button = trigger.current;
+    const nextChip =
+      next === undefined
+        ? null
+        : button?.parentElement?.querySelector<HTMLButtonElement>(
+            `[data-speaker-row="${next}"] .transcript-speaker-chip:enabled`,
+          );
+    (nextChip ?? button)?.focus();
+  }, [recent, order]);
   if (!order && !unnamed.length) return null;
   if (order) {
     const added = unnamed.filter((id) => !order.includes(id));
@@ -119,7 +144,17 @@ export function NameSpeakers<T extends Line>({
               ? label + ' (Speaker ' + (id + 1) + ')'
               : label;
             return (
-              <div key={id} className="speaker-list-row">
+              <div
+                key={id}
+                className="speaker-list-row"
+                data-speaker-row={id}
+                onFocusCapture={() => {
+                  focusedRow.current = id;
+                }}
+                onBlurCapture={(event) => {
+                  if (event.relatedTarget) focusedRow.current = null;
+                }}
+              >
                 <SpeakerChip
                   speakerId={id}
                   label={label}

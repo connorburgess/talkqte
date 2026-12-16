@@ -68,7 +68,17 @@ export function SpeakerChip({
   }, [isEditing, label, disabled]);
 
   useEffect(() => {
-    if (isEditing && error && !saving && !disabled) inputRef.current?.focus();
+    const input = inputRef.current;
+    if (
+      isEditing &&
+      error &&
+      !saving &&
+      !disabled &&
+      input &&
+      (document.activeElement === document.body ||
+        input.form?.contains(document.activeElement))
+    )
+      input.focus();
   }, [isEditing, error, saving, disabled]);
 
   const cancel = () => {
