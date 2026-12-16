@@ -125,6 +125,76 @@ for (const width of [390, 1440]) {
       ).toBeAttached();
       await expect(search).toBeFocused();
     });
+    for (const visible of [true, false]) {
+      test(
+        'restored Mark centre ' +
+          (visible ? 'inside' : 'outside') +
+          ' the bottom edge',
+        async ({ page }) => {
+          const panel = page.locator('#transcript-panel');
+          const lines = Array.from({ length: 40 }, (_, i) => makeLine(i * 2));
+          const echo = makeLine(39, 'Yes.');
+          const publish = (kept: boolean) =>
+            page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+              sources: {
+                ...both,
+                echoes: [
+                  { ...echo, kept },
+                  { ...makeLine(81), kept: false },
+                ],
+              },
+              transcript: lines,
+            });
+          // Measure the restored layout first. Leave a second echo so the toggle stays.
+          await publish(true);
+          const row = panel.locator('#transcript-line-lt-39');
+          const mark = row.locator('.transcript-mark');
+          const top = await mark.evaluate((el, visible) => {
+            const scroller = el.closest('#transcript-panel')!;
+            const box = el.getBoundingClientRect();
+            return (
+              scroller.scrollTop +
+              box.bottom -
+              scroller.getBoundingClientRect().bottom -
+              (visible ? 9 : box.height / 2 + 3)
+            );
+          }, visible);
+          await publish(false);
+          await panel
+            .getByRole('button', { name: 'Show 2 likely echo lines' })
+            .click();
+          const restore = row.getByRole('button', { name: 'It was me' });
+          await restore.scrollIntoViewIfNeeded();
+          await restore.press('Enter');
+          await expect
+            .poll(() => page.evaluate(() => window.captureTest.echoAnswers))
+            .toEqual([{ id: echo.id, keep: true }]);
+          await panel.evaluate((el, top) => {
+            el.scrollIntoView({ block: 'end' });
+            el.scrollTop = top;
+          }, top);
+          await publish(true);
+          const clipped = await mark.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              height: rect.height,
+              px:
+                rect.bottom -
+                el.closest('#transcript-panel')!.getBoundingClientRect().bottom,
+            };
+          });
+          if (visible) {
+            expect(Math.abs(clipped.px - 9)).toBeLessThanOrEqual(1);
+            await expect(mark).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(mark).toHaveAttribute('aria-pressed', 'true');
+          } else {
+            expect(clipped.px).toBeGreaterThan(clipped.height / 2);
+            await expect(panel).toBeFocused();
+          }
+        },
+      );
+    }
     for (const restoring of [false, true]) {
       test(
         'reading older lines during ' +

@@ -1293,17 +1293,15 @@ function keepTranscriptFocus(line: HTMLElement | null) {
       // The reader may have scrolled away while the update was in flight.
       const bounds = panel.getBoundingClientRect();
       const rect = target.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
       if (
-        rect.height &&
-        rect.top >= Math.max(bounds.top, 0) &&
-        rect.bottom <= Math.min(bounds.bottom, window.innerHeight) &&
+        x >= Math.max(bounds.left, 0) &&
+        x < Math.min(bounds.right, window.innerWidth) &&
+        y >= Math.max(bounds.top, 0) &&
+        y < Math.min(bounds.bottom, window.innerHeight) &&
         // Sticky search and jump controls can obscure an otherwise visible row.
-        target.contains(
-          document.elementFromPoint(
-            rect.left + rect.width / 2,
-            rect.top + rect.height / 2,
-          ),
-        )
+        target.contains(document.elementFromPoint(x, y))
       )
         target.focus({ preventScroll: true });
     });
