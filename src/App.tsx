@@ -1280,16 +1280,32 @@ function keepTranscriptFocus(line: HTMLElement | null) {
     queueMicrotask(() => {
       if (document.activeElement !== panel) return;
       const replacement = document.getElementById(id);
+      let target: HTMLElement | null = null;
       if (replacement && panel.contains(replacement)) {
-        const action = replacement.querySelector<HTMLButtonElement>(
-          '.transcript-mark, .transcript-echo-actions button',
-        );
-        (action ?? replacement).focus();
+        target =
+          replacement.querySelector<HTMLButtonElement>(
+            '.transcript-mark, .transcript-echo-actions button',
+          ) ?? replacement;
       } else if (fromMark) {
-        panel
-          .querySelector<HTMLButtonElement>('.transcript-echo-toggle')
-          ?.focus();
+        target = panel.querySelector('.transcript-echo-toggle');
       }
+      if (!target) return;
+      // The reader may have scrolled away while the update was in flight.
+      const bounds = panel.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      if (
+        rect.height &&
+        rect.top >= Math.max(bounds.top, 0) &&
+        rect.bottom <= Math.min(bounds.bottom, window.innerHeight) &&
+        // Sticky search and jump controls can obscure an otherwise visible row.
+        target.contains(
+          document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+          ),
+        )
+      )
+        target.focus({ preventScroll: true });
     });
   };
 }

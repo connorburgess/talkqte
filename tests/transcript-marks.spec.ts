@@ -125,6 +125,68 @@ for (const width of [390, 1440]) {
       ).toBeAttached();
       await expect(search).toBeFocused();
     });
+    for (const restoring of [false, true]) {
+      test(
+        'reading older lines during ' +
+          (restoring ? 'restoration' : 'suppression') +
+          ' keeps the scroll position',
+        async ({ page }) => {
+          const panel = page.locator('#transcript-panel');
+          const lines = Array.from({ length: 60 }, (_, i) => makeLine(i));
+          const latest = makeLine(61);
+          // Keep the toggle mounted so adding it cannot move the reading anchor.
+          const hidden = { ...makeLine(63), kept: false };
+          const publish = (
+            transcript: Segment[],
+            echoes: (Segment & { kept: boolean })[],
+          ) =>
+            page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+              sources: { ...both, echoes },
+              transcript,
+            });
+          if (restoring) {
+            await publish(lines, [{ ...latest, kept: false }, hidden]);
+            await panel
+              .getByRole('button', { name: 'Show 2 likely echo lines' })
+              .click();
+            const restore = panel
+              .locator('#transcript-line-lt-61')
+              .getByRole('button', { name: 'It was me' });
+            await restore.scrollIntoViewIfNeeded();
+            await restore.press('Enter');
+            await expect
+              .poll(() => page.evaluate(() => window.captureTest.echoAnswers))
+              .toEqual([{ id: latest.id, keep: true }]);
+          } else {
+            await publish([...lines, latest], [hidden]);
+            await panel.locator('#transcript-line-lt-61 button').focus();
+          }
+          await panel.evaluate((el) => {
+            el.scrollTop = Math.floor(el.scrollHeight / 2);
+          });
+          await expect(panel.locator('.transcript-jump-latest')).toBeVisible();
+          const position = () =>
+            panel.evaluate((el) => [el.scrollTop, window.scrollY]);
+          const before = await position();
+          if (restoring) {
+            await publish(
+              [...lines, makeLine(62)],
+              [{ ...latest, kept: true }, hidden],
+            );
+            await expect(
+              panel.locator('#transcript-line-lt-61 .transcript-mark'),
+            ).toBeAttached();
+          } else {
+            await publish(lines, [hidden, { ...latest, kept: false }]);
+            await expect(
+              panel.getByRole('button', { name: 'Show 2 likely echo lines' }),
+            ).toBeAttached();
+          }
+          await expect(panel).toBeFocused();
+          expect(await position()).toEqual(before);
+        },
+      );
+    }
     test('the middle of a mark wins a collision with Jump to latest', async ({
       page,
     }) => {
