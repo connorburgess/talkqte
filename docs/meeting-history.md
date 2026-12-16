@@ -187,12 +187,14 @@ tracks start unheard, since each element's audio output starts on its own clock
 (PR #702). Unheard means 80 dB down, not muted: Chromium runs a muted element on
 a stand-in clock and steps it by tens of ms when it becomes audible, which could
 put tracks that had been in step 27 ms apart. While they wait, every 20 ms the
-second track (in `audio.json` order) is pulled toward the first by a rate change of up to ±25%. Once they are within 10 ms the second track goes
-back to normal speed, and both fade in together over 60 ms only after they have
+second track (Call) is pulled toward the first by a rate change of up to ±25%. Once they are within 10 ms the second track goes
+back to normal speed, and both normally fade in together over 60 ms after they have
 stayed within 10 ms for 160 ms, since a rate change reaches Chromium's element
-clock about 100 ms late. If that has not happened within 1.5 s, the first track is
-heard alone and the second joins once in step, so misaligned tracks are
-never both audible. During playback the player then samples the gap every
+clock about 100 ms late. If the clocks still disagree after 850 ms,
+the player re-seeks Call for a gap over half a second and fades in both
+tracks anyway. This can briefly sound like an echo. A paused, stalled or
+failed Call during playback shows a warning while the microphone continues.
+During playback the player then samples the gap every
 150 ms (averaged over three samples) and, once it passes 10 ms, pulls the second
 track back to within 4 ms by a rate change of at most ±5% rather than by
 re-seeking, re-seeking once only past 0.5 s (PR #669). The second track plays
@@ -200,11 +202,10 @@ without pitch preservation, so a nudge briefly shifts its pitch by up to 5%:
 in Chromium, pitch-preserving time stretch set the element clock back 10–16 ms
 each time a nudge began or the track became audible, so after a late start the
 two element clocks were 20–40 ms apart once audible. The trade-off is at the
-start: both tracks play unheard until they have held in step for 160 ms, so the
+start: both tracks play unheard while waiting for the clocks to settle, so the
 first 160 ms or more after each Play, seek, turn, Track change or next part
-of a resumed meeting in Both plays unheard (the position keeps moving), up to 1.5 s before the first track
-is heard alone (PR #803). Microphone and Call alone start without this wait.
-This keeps two-track playback in step; it does not remove the call's sound
+of a resumed meeting in Both plays unheard (the position keeps moving), up to the start limit. Microphone and Call alone start without this wait.
+Clock correction cannot remove the call's sound
 recorded by the microphone, which is **T6**. The aim is to keep the two
 audible tracks within 20 ms of each other. This is not sample-accurate synchronization (`currentTime` is
 the element's clock, not when sound leaves the device; the native shared

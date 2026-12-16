@@ -131,7 +131,7 @@ async function openPlayer(page: Page) {
     let media = 0;
     const create = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (blob) =>
-      blob instanceof Blob && blob.type === 'audio/mp4'
+      blob instanceof Blob && ['audio/mp4', 'audio/aac'].includes(blob.type)
         ? `${location.origin}/synthetic-track-${media++}.aac`
         : create(blob);
   });
@@ -314,7 +314,80 @@ async function immediateMedia(page: Page) {
   await page.route('**/synthetic-track-*.aac', serveTone);
 }
 
-test('partial play rejection pauses the successful sibling and a normal retry keeps both sources', async ({
+test('Both becomes audible even when Call stays 30 ms behind', async ({
+  page,
+}) => {
+  await immediateMedia(page);
+  await openPlayer(page);
+  await page.evaluate(() => {
+    const probe = (window as any).audioProbe;
+    const [lead, call] = probe.elements.slice(-2) as HTMLAudioElement[];
+    const clock = Object.getOwnPropertyDescriptor(
+      HTMLMediaElement.prototype,
+      'currentTime',
+    )!;
+    Object.defineProperty(call, 'currentTime', {
+      get: () =>
+        call.paused ? clock.get!.call(call) : lead.currentTime - 0.03,
+      set: (value) => clock.set!.call(call, value),
+    });
+  });
+  await play(page);
+  const readings = await page.evaluate(async () => {
+    const probe = (window as any).audioProbe;
+    const pair = probe.elements.slice(-2) as HTMLAudioElement[];
+    const levels = () => pair.map((e) => (e.paused || e.muted ? 0 : e.volume));
+    while (probe.playCalls.length < 2) await new Promise(requestAnimationFrame);
+    const began = probe.playCalls[1].at;
+    while (performance.now() - began < 1450)
+      await new Promise(requestAnimationFrame);
+    const first = levels();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return { first, later: levels(), rate: pair[1].playbackRate };
+  });
+  expect(readings.first).toEqual([1, 1]);
+  expect(readings.later).toEqual([1, 1]);
+  expect(readings.rate).toBeGreaterThan(1);
+  expect(readings.rate).toBeLessThanOrEqual(1.05);
+});
+
+for (const fault of ['pause', 'stall', 'error']) {
+  test(
+    'Both reports a Call ' + fault + ' without stopping the microphone',
+    async ({ page }) => {
+      await immediateMedia(page);
+      const player = await openPlayer(page);
+      await play(page);
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as any).audioProbe.bothAtFullVolume),
+        )
+        .toBe(true);
+      await page.evaluate((fault) => {
+        const call: HTMLAudioElement = (window as any).audioProbe.elements.at(
+          -1,
+        );
+        if (fault === 'pause') call.pause();
+        if (fault === 'stall')
+          Object.defineProperty(call, 'currentTime', {
+            get: () => 0.1,
+            set: () => {},
+          });
+        if (fault === 'error')
+          Object.defineProperty(call, 'error', { get: () => ({ code: 3 }) });
+      }, fault);
+      await expect(player.getByRole('alert')).toContainText('Call audio');
+      expect(
+        await page.evaluate(() => {
+          const mic = (window as any).audioProbe.elements.at(-2);
+          return !mic.paused && mic.volume === 1;
+        }),
+      ).toBe(true);
+    },
+  );
+}
+
+test('call play rejection leaves the microphone playing and a normal retry keeps both sources', async ({
   page,
 }) => {
   await immediateMedia(page);
@@ -326,7 +399,21 @@ test('partial play rejection pauses the successful sibling and a normal retry ke
   await expect(player.getByRole('alert')).toContainText(
     'Synthetic call-track play refusal.',
   );
-  await expect.poll(() => allPaused(page)).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as any).audioProbe.elements
+          .filter((e: HTMLAudioElement) => e.src)
+          .map((e: HTMLAudioElement) => [e.paused, e.volume]),
+      ),
+    )
+    .toEqual([
+      [false, 1],
+      [true, 1],
+    ]);
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
   await expect(player.getByRole('combobox', { name: 'Track' })).toHaveValue(
     'both',
   );

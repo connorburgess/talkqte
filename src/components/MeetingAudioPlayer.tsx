@@ -69,14 +69,13 @@ const SYNC_SMOOTHING = 3;
 // nudge begins or it becomes audible, enough to undo a nudge and cross the
 // dead band, while plain resampling moves it smoothly. The cost is that a
 // nudge of a few percent slightly raises or lowers the pitch of one track
-// while it lasts. A gate that has not closed by SYNC_GATE_LEAD_ALONE_MS lets
-// the lead alone be heard (one track cannot echo); the follower joins once
-// in step.
+// while it lasts. If the clocks never settle, favor hearing both voices
+// over a perfect start. Leave time for the fade within the first second.
 const SYNC_GATE_TICK_MS = 20;
 const SYNC_GATE_GAIN = 10;
 const SYNC_GATE_MAX_NUDGE = 0.25;
 const SYNC_GATE_SETTLE_MS = 160;
-const SYNC_GATE_LEAD_ALONE_MS = 1_500;
+const SYNC_GATE_LIMIT_MS = 850;
 // How a track waits unheard: 80 dB down, which nobody hears, but not `muted`
 // or volume 0. Chromium plays an element at volume 0 on a stand-in output
 // with its own clock, and moves it to the real one when it becomes audible.
@@ -208,10 +207,8 @@ export function MeetingAudioPlayer({
   const generation = useRef(0);
   const preparation = useRef<AbortController | null>(null);
   const gaps = useRef(new Map<HTMLAudioElement, number[]>());
-  // The running start gate's timer, or null once both are heard in step.
+  // The running start gate's timer, or null once both fades have begun.
   const gate = useRef<number | null>(null);
-  // The tracks waiting at SILENT_VOLUME to be heard.
-  const unheard = useRef(new Set<HTMLAudioElement>());
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -295,14 +292,12 @@ export function MeetingAudioPlayer({
   const resetAudible = () => {
     if (gate.current !== null) window.clearTimeout(gate.current);
     gate.current = null;
-    unheard.current.clear();
     for (const element of Object.values(elements.current)) {
       if (element) element.volume = 1;
     }
   };
 
   const fadeIn = (element: HTMLAudioElement, gen: number) => {
-    unheard.current.delete(element);
     const step = (index: number) => {
       if (generation.current !== gen) return;
       element.volume = Math.min(1, index / FADE_STEPS);
@@ -321,23 +316,33 @@ export function MeetingAudioPlayer({
   ) => {
     const began = performance.now();
     let reseeked = false;
-    let leadHeard = false;
+    const release = () => {
+      gate.current = null;
+      gaps.current.delete(follower);
+      follower.playbackRate = 1;
+      fadeIn(lead, gen);
+      fadeIn(follower, gen);
+    };
     // When the follower last went back to rate 1 within the band.
     let settling: number | null = null;
     const tick = () => {
       if (generation.current !== gen) return;
-      if (!lead.paused && !follower.paused) {
+      if (performance.now() - began >= SYNC_GATE_LIMIT_MS) {
+        if (
+          !follower.paused &&
+          !follower.error &&
+          Math.abs(follower.currentTime - lead.currentTime) > SYNC_RESEEK_S
+        )
+          follower.currentTime = lead.currentTime;
+        return release();
+      }
+      if (!lead.paused && !follower.paused && !follower.error) {
         const gap = follower.currentTime - lead.currentTime;
         if (Math.abs(gap) <= SYNC_NUDGE_FROM_S) {
           follower.playbackRate = 1;
           settling ??= performance.now();
-          if (performance.now() - settling >= SYNC_GATE_SETTLE_MS) {
-            gaps.current.delete(follower);
-            gate.current = null;
-            if (!leadHeard) fadeIn(lead, gen);
-            fadeIn(follower, gen);
-            return;
-          }
+          if (performance.now() - settling >= SYNC_GATE_SETTLE_MS)
+            return release();
         } else if (Math.abs(gap) > SYNC_RESEEK_S && !reseeked) {
           settling = null;
           reseeked = true;
@@ -352,10 +357,6 @@ export function MeetingAudioPlayer({
               Math.min(SYNC_GATE_MAX_NUDGE, gap * SYNC_GATE_GAIN),
             );
         }
-      }
-      if (!leadHeard && performance.now() - began >= SYNC_GATE_LEAD_ALONE_MS) {
-        leadHeard = true;
-        fadeIn(lead, gen);
       }
       gate.current = window.setTimeout(tick, SYNC_GATE_TICK_MS);
     };
@@ -394,6 +395,7 @@ export function MeetingAudioPlayer({
       parts[0];
     if (!part) return;
     const tracks = tracksFor(part, which);
+    if (tracks.length === 2 && tracks[0] === 'call') tracks.reverse();
     if (tracks.length === 0) return;
     const gen = ++generation.current;
     preparation.current?.abort();
@@ -458,17 +460,24 @@ export function MeetingAudioPlayer({
       if (lead && follower) {
         for (const element of [lead, follower]) {
           element.volume = SILENT_VOLUME;
-          unheard.current.add(element);
         }
         follower.preservesPitch = false;
       }
       setPositionMs(part.offsetMs + at * 1000);
       // Both start in the same task. A webview can play a track yet never
       // settle its play() promise (WebKitGTK at HAVE_CURRENT_DATA), so the
-      // player counts as playing once both are asked; a later refusal still
-      // pauses both below while this operation is current.
+      // player counts as playing once both are asked. A refused Call
+      // must not stop a working microphone.
       const started = Promise.all(
-        selected.map(({ element }) => element.play()),
+        selected.map(async ({ element, track }) => {
+          try {
+            await element.play();
+          } catch (error) {
+            if (!follower || track !== 'call') throw error;
+            if (generation.current === gen)
+              setError(failure(error, 'Call audio could not be played.'));
+          }
+        }),
       );
       if (lead && follower) holdUntilInStep(lead, follower, gen);
       window.clearTimeout(timeout);
@@ -521,6 +530,8 @@ export function MeetingAudioPlayer({
   // part end during continuous playback.
   useEffect(() => {
     if (!playing) return;
+    let lastCallTime = -1;
+    let lastProgress = performance.now();
     const timer = window.setInterval(() => {
       const now = current.current;
       if (!now) return;
@@ -535,18 +546,27 @@ export function MeetingAudioPlayer({
         return;
       }
       setPositionMs(posMs);
-      // While the start gate runs it keeps the follower in step itself.
       for (const other of rest) {
-        if (gate.current !== null) break;
-        // A follower left out by a gate that let the lead alone be heard
-        // joins once in step, never before.
-        if (
-          unheard.current.has(other) &&
-          other.playbackRate === 1 &&
-          Math.abs(other.currentTime - lead.currentTime) <= SYNC_NUDGE_FROM_S
-        )
-          fadeIn(other, generation.current);
+        if (other === elements.current.call) {
+          if (other.currentTime !== lastCallTime) {
+            lastCallTime = other.currentTime;
+            lastProgress = performance.now();
+          }
+          if (
+            other.error ||
+            other.paused ||
+            performance.now() - lastProgress >= 1000
+          ) {
+            setError(
+              (message) => message || 'Call audio stopped. Try Play again.',
+            );
+            if (other.error || other.paused) continue;
+          }
+        }
+        if (gate.current !== null) continue;
         follow(other, lead);
+        // A corrective seek is not evidence that the decoder advanced.
+        lastCallTime = other.currentTime;
       }
       if (lead.ended) {
         const next = parts.find(
