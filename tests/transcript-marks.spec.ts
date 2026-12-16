@@ -66,7 +66,7 @@ for (const width of [390, 1440]) {
       await panel
         .getByRole('button', { name: 'Show 1 likely echo line' })
         .click();
-      await panel.getByRole('button', { name: 'It was me' }).click();
+      await panel.getByRole('button', { name: 'It was me' }).press('Enter');
       await expect
         .poll(() => page.evaluate(() => window.captureTest.echoAnswers))
         .toEqual([{ id: echo.id, keep: true }]);
@@ -74,7 +74,8 @@ for (const width of [390, 1440]) {
       await publish(true);
       const line = panel.locator('#transcript-line-lt-1');
       const mark = line.getByRole('button', { name: 'Mark line at 0:24' });
-      await mark.press('Space');
+      await expect(mark).toBeFocused();
+      await page.keyboard.press('Space');
       const trigger = panel.getByRole('button', {
         name: 'Marks (1)',
         exact: true,
@@ -92,6 +93,37 @@ for (const width of [390, 1440]) {
       await expect(
         panel.getByRole('button', { name: 'Marks (0)', exact: true }),
       ).toBeVisible();
+    });
+    test('suppressing the focused Mark moves focus to Show echoes', async ({
+      page,
+    }) => {
+      const panel = page.locator('#transcript-panel');
+      const echo = makeLine(1);
+      await publishLines(page, [makeLine(0), echo, makeLine(2)]);
+      await panel.getByRole('button', { name: 'Mark line at 0:24' }).focus();
+      await page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+        sources: { ...both, echoes: [{ ...echo, kept: false }] },
+        transcript: [makeLine(0), makeLine(2)],
+      });
+      await expect(
+        panel.getByRole('button', { name: 'Show 1 likely echo line' }),
+      ).toBeFocused();
+      await page.keyboard.press('Enter');
+      const restore = panel.getByRole('button', { name: 'It was me' });
+      await restore.press('Enter');
+      await expect
+        .poll(() => page.evaluate(() => window.captureTest.echoAnswers))
+        .toEqual([{ id: echo.id, keep: true }]);
+      const search = panel.getByRole('searchbox');
+      await search.focus();
+      await page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+        sources: { ...both, echoes: [{ ...echo, kept: true }] },
+        transcript: [makeLine(0), makeLine(2)],
+      });
+      await expect(
+        panel.getByRole('button', { name: 'Mark line at 0:24' }),
+      ).toBeAttached();
+      await expect(search).toBeFocused();
     });
     test('the middle of a mark wins a collision with Jump to latest', async ({
       page,

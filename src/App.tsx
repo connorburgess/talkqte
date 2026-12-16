@@ -1263,14 +1263,34 @@ function panelSizes(sidebarWidth: number | null, notesRatio: number) {
   };
 }
 
-// React detaches the ref before removing a trimmed line from the DOM.
-function keepTranscriptFocus(line: HTMLSpanElement | null) {
+// Park focus before React removes the line. Its replacement may be in a
+// different speaker group, so look it up after the commit finishes.
+function keepTranscriptFocus(line: HTMLElement | null) {
   if (!line) return;
+  const id = line.id;
   return () => {
-    if (document.activeElement === line)
-      line
-        .closest<HTMLElement>('[role="tabpanel"]')
-        ?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (!line.contains(active)) return;
+    const panel = line.closest<HTMLElement>('[role="tabpanel"]');
+    if (!panel) return;
+    const fromMark = active?.matches('.transcript-mark');
+    const wasEcho = line.matches('.is-echo');
+    panel.focus({ preventScroll: true });
+    if (!fromMark && !wasEcho) return;
+    queueMicrotask(() => {
+      if (document.activeElement !== panel) return;
+      const replacement = document.getElementById(id);
+      if (replacement && panel.contains(replacement)) {
+        const action = replacement.querySelector<HTMLButtonElement>(
+          '.transcript-mark, .transcript-echo-actions button',
+        );
+        (action ?? replacement).focus();
+      } else if (fromMark) {
+        panel
+          .querySelector<HTMLButtonElement>('.transcript-echo-toggle')
+          ?.focus();
+      }
+    });
   };
 }
 
@@ -5066,6 +5086,7 @@ function Notebook() {
                                   const { segment } = turn.lines[0];
                                   return (
                                     <article
+                                      ref={keepTranscriptFocus}
                                       className={`transcript-segment is-echo${citedLine === segment.id ? ' is-cited' : ''}`}
                                       key={segment.id}
                                       id={`transcript-line-${segment.id}`}
@@ -5084,7 +5105,17 @@ function Notebook() {
                                         <button
                                           className="secondary-button"
                                           disabled={busy}
-                                          onClick={() =>
+                                          onClick={(event) => {
+                                            // Keep keyboard focus on the row while busy disables the button.
+                                            if (
+                                              event.currentTarget ===
+                                              document.activeElement
+                                            )
+                                              event.currentTarget
+                                                .closest('article')
+                                                ?.focus({
+                                                  preventScroll: true,
+                                                });
                                             void run(() =>
                                               bridge.command(
                                                 'resolve_echo_line',
@@ -5093,8 +5124,8 @@ function Notebook() {
                                                   keep: true,
                                                 },
                                               ),
-                                            )
-                                          }
+                                            );
+                                          }}
                                         >
                                           It was me
                                         </button>
