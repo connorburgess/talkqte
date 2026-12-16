@@ -157,7 +157,7 @@ for (const action of ['Cancel', 'Track', 'Seek', 'Leave', 'Turn']) {
     }
   });
 }
-for (const event of ['suspend', 'sinkchange']) {
+for (const event of ['suspend', 'frozen clock']) {
   test(event + ' leaves Play available on a fresh clock', async ({ page }) => {
     const player = await delayed(page);
     await page.evaluate(() => window.transport.release());
@@ -165,7 +165,8 @@ for (const event of ['suspend', 'sinkchange']) {
     await page.evaluate(async (event) => {
       const ctx = window.transport.context!;
       if (event === 'suspend') await ctx.suspend();
-      else ctx.dispatchEvent(new Event('sinkchange'));
+      else
+        Object.defineProperty(ctx, 'currentTime', { value: ctx.currentTime });
     }, event);
     await expect(player.getByRole('alert')).toContainText('interrupted');
     await player
@@ -202,4 +203,183 @@ test('a refused decode leaves the other voice playing and retry restores both', 
     .press('Enter');
   await expect.poll(() => starts(page)).toHaveLength(3);
   await expect(player.getByRole('alert')).toHaveCount(0);
+});
+
+async function holdPreparation(page: Page, stage: 'read' | 'index') {
+  const player = await openPlayer(page);
+  await page.evaluate((stage) => {
+    const probe = window.transport;
+    probe.hold = false;
+    const wait = new Promise<void>((resolve) => {
+      probe.release = resolve;
+    });
+    document.body.dataset.waiting = '';
+    if (stage === 'read') {
+      const ipc = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (cmd: string, ...args: unknown[]) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const invoke = ipc.invoke.bind(ipc);
+      ipc.invoke = async (cmd, ...args) => {
+        if (cmd === 'kept_meeting_audio') {
+          document.body.dataset.waiting = stage;
+          await wait;
+        }
+        return invoke(cmd, ...args);
+      };
+    } else {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (data, options) {
+        const worker = this;
+        document.body.dataset.waiting = stage;
+        void wait.then(() => Reflect.apply(send, worker, [data, options]));
+      };
+    }
+  }, stage);
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-waiting', stage);
+  return player;
+}
+
+for (const stage of ['read', 'index'] as const) {
+  for (const action of ['Pause', 'Track', 'Jump']) {
+    test(
+      action + ' while waiting for ' + stage + ' cancels the previous start',
+      async ({ page }) => {
+        const player = await holdPreparation(page, stage);
+        if (action === 'Pause')
+          await player
+            .getByRole('button', { name: 'Cancel playback' })
+            .press('Enter');
+        if (action === 'Track')
+          await player.getByRole('combobox').selectOption('call');
+        if (action === 'Jump') await player.getByRole('slider').fill('2000');
+        await page.evaluate(() => window.transport.release());
+        if (action === 'Pause') {
+          await expect(
+            player.getByRole('button', { name: 'Play', exact: true }),
+          ).toBeVisible();
+          await page.waitForTimeout(250);
+          expect(await starts(page)).toEqual([]);
+          await player
+            .getByRole('button', { name: 'Play', exact: true })
+            .press('Enter');
+        }
+        await expect
+          .poll(() => starts(page))
+          .toHaveLength(action === 'Track' ? 1 : 2);
+        await expect(player.getByRole('slider')).toHaveAttribute(
+          'aria-valuetext',
+          action === 'Jump' ? /^0:02/ : /^0:00/,
+        );
+      },
+    );
+  }
+}
+test('a slow read times out with a load message and no late start', async ({
+  page,
+}) => {
+  const player = await holdPreparation(page, 'read');
+  await expect(player.getByRole('alert')).toContainText(
+    'took too long to load',
+    { timeout: 20000 },
+  );
+  await page.evaluate(() => window.transport.release());
+  await expect(
+    player.getByRole('button', { name: 'Play', exact: true }),
+  ).toBeVisible();
+  expect(await starts(page)).toEqual([]);
+});
+test('device list changes alone do not interrupt, Pause suspends without an alert', async ({
+  page,
+}) => {
+  const player = await delayed(page);
+  await page.evaluate(() => window.transport.release());
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await page.evaluate(() => {
+    navigator.mediaDevices?.dispatchEvent(new Event('devicechange'));
+    window.transport.context!.dispatchEvent(new Event('sinkchange'));
+  });
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => window.transport.context?.state))
+    .toBe('suspended');
+  await expect(player.getByRole('alert')).toHaveCount(0);
+});
+test('Play retries the chosen turn after interruption and suspends at its end', async ({
+  page,
+}) => {
+  const player = await openPlayer(page);
+  await page.evaluate(() => {
+    window.transport.hold = false;
+  });
+  await page
+    .getByRole('button', { name: /^Play 0:00/ })
+    .first()
+    .press('Enter');
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await page.evaluate(() => window.transport.context!.suspend());
+  await expect(player.getByRole('alert')).toContainText('interrupted');
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(page.locator('.transcript-segment.is-playing')).toHaveCount(1);
+  await expect(
+    player.getByRole('button', { name: 'Play', exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.transport.context?.state))
+    .toBe('suspended');
+});
+test('a broken Call stops at the break while the microphone continues', async ({
+  page,
+}) => {
+  const player = await openPlayer(page);
+  await page.evaluate(() => {
+    window.transport.hold = false;
+    const ipc = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (
+            cmd: string,
+            args: Record<string, string>,
+            ...rest: unknown[]
+          ) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = async (cmd, args, ...rest) => {
+      const value = await invoke(cmd, args, ...rest);
+      if (cmd === 'kept_meeting_audio' && args.track === 'call') {
+        const bytes = new Uint8Array(value as ArrayBuffer);
+        let offset = 0;
+        for (let i = 0; i < 20; i++)
+          offset +=
+            ((bytes[offset + 3] & 3) << 11) |
+            (bytes[offset + 4] << 3) |
+            (bytes[offset + 5] >> 5);
+        bytes[offset] = 0;
+      }
+      return value;
+    };
+  });
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await expect(player.getByRole('alert')).toContainText(
+    'Call audio cannot be played from 0:01',
+  );
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    /^0:0[23]/,
+  );
 });

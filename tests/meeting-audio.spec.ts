@@ -5,7 +5,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-history';
 
-// Keep Tauri's production CSP (specifically default-src and media-src) active
+// Keep Tauri's default source restriction active for the indexing worker
 // during browser checks while permitting Vite's dev-server script/HMR socket.
 const tauriCsp = (
   JSON.parse(
@@ -339,6 +339,7 @@ async function installControlledAudio(page: Page, frames = 1000) {
       get currentTime() {
         return clock.time;
       }
+      async suspend() {}
       async resume() {}
       async close() {}
       createGain() {
@@ -658,7 +659,10 @@ test('a short recording advances to a resumed part and stops at its natural end'
   const short = [0, 2500].map((offsetMs, part) => ({
     part,
     offsetMs,
-    tracks: [{ track: 'microphone', durationMs: 1400 }],
+    tracks: ['microphone', 'call'].map((track) => ({
+      track,
+      durationMs: 1400,
+    })),
   }));
   await open(page, true, meeting, short);
   const player = page.getByRole('region', { name: 'Audio', exact: true });
@@ -672,10 +676,23 @@ test('a short recording advances to a resumed part and stops at its natural end'
     .poll(async () =>
       (await audioCalls(page)).map((x) => (x as { part: number }).part),
     )
-    .toEqual([0, 1]);
-  await expect(player.getByRole('slider')).toHaveValue('3900');
+    .toEqual([0, 0, 1, 1]);
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    '0:03 of 0:03',
+  );
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeVisible();
   await expect(player.getByRole('alert')).toHaveCount(0);
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(
+    player.getByRole('button', { name: 'Pause', exact: true }),
+  ).toBeVisible();
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    '0:00 of 0:03',
+  );
 });

@@ -33,7 +33,7 @@ test('uses the input sample rate and channel count', () => {
     channels: 2,
   });
 });
-test('rejects empty input, broken framing, reserved rates, multiple blocks and format changes', () => {
+test('rejects an unreadable first frame or unsupported format', () => {
   const changedProfile = [...first];
   changedProfile[2] ^= 64;
   const blocks = [...first];
@@ -41,15 +41,13 @@ test('rejects empty input, broken framing, reserved rates, multiple blocks and f
   for (const bad of [
     [],
     first.slice(0, 8),
-    [...first, 0, ...second],
+
     frame([]),
     frame([1], false, 15),
     blocks,
     changedProfile,
-    [...first, ...frame([1], false, 4)],
-    [...first, ...frame([1], false, 8, 2)],
   ]) {
-    expect(() => wrap(bad)).toThrow(/damaged/);
+    expect(() => wrap(bad)).toThrow(/damaged|unsupported/);
   }
 });
 test('indexed sample count and duration agree with the fictional audio.json manifest', async () => {
@@ -61,4 +59,21 @@ test('indexed sample count and duration agree with the fictional audio.json mani
     expect([rate, channels]).toEqual([16000, 1]);
     expect(((offsets.length - 1) * 1024 * 1000) / rate).toBe(durationMs);
   }
+});
+
+test('damage preserves readable frames and distinguishes a bad tail from a broken middle', () => {
+  for (const tail of [
+    [0, 0, 0],
+    [17, 255, 0],
+    frame([1], false, 4),
+    frame([1], false, 8, 2),
+  ]) {
+    const prefix = wrap([...first, ...tail]);
+    expect([...prefix.offsets]).toEqual([0, first.length]);
+    expect(prefix.interrupted).toBe(false);
+    const middle = wrap([...first, ...tail, ...second]);
+    expect([...middle.offsets]).toEqual([0, first.length]);
+    expect(middle.interrupted).toBe(true);
+  }
+  expect(() => wrap(frame([1], false, 0))).toThrow(/unsupported/);
 });

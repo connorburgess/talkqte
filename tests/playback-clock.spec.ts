@@ -156,8 +156,7 @@ for (const damaged of [false, true])
           probe.received = pos + samples.length;
         };
         const arm = () => {
-          probe.cut =
-            Math.ceil((ctx.currentTime + 0.005) * ctx.sampleRate) + 128;
+          probe.cut = Infinity;
           probe.stale = 0;
           audio.fill(0, 0, Math.ceil(1.5 * ctx.sampleRate));
           probe.action = performance.now();
@@ -223,6 +222,9 @@ for (const damaged of [false, true])
           };
           node.addEventListener('ended', release);
           node.stop = (when) => {
+            // Measure after the scheduled fade and one queued Chromium block.
+            probe.cut =
+              Math.ceil((when ?? ctx.currentTime) * ctx.sampleRate) + 128;
             release();
             stop(when);
           };
@@ -327,7 +329,7 @@ for (const damaged of [false, true])
                 const pilot = 500 + 2000 * t + 125 * i;
                 let weakest = Infinity,
                   old = 0;
-                for (let ms = 0; ms < 800; ms += 16) {
+                for (let ms = 16; ms < 800; ms += 16) {
                   weakest = Math.min(weakest, bin(ms, pilot));
                   if (i)
                     old = Math.max(
@@ -348,12 +350,28 @@ for (const damaged of [false, true])
                     return 999;
                   });
                 const times = measure();
+                // Independently measured from these AAC frames with FFmpeg
+                // at 16 kHz. The transition spans the AAC overlap window.
+                const expected =
+                  t === 0
+                    ? [20, 21, 21, 21, 21, 22, 26, 26]
+                    : [29, 29, 29, 29, 30, 30, 30, 30];
+                const absolute = times.map(
+                  (value, k) =>
+                    value -
+                    (k === 0
+                      ? expected[i]
+                      : t === 0
+                        ? [0, 21, 20][k]
+                        : [0, 30, 29][k]),
+                );
                 if (long) {
                   samples = refs[t];
                   const reference = measure();
                   samples = audio;
                   return {
                     weakest,
+                    absolute,
                     old,
                     times: times.map((v, k) =>
                       v === 999 || reference[k] === 999
@@ -362,7 +380,7 @@ for (const damaged of [false, true])
                     ),
                   };
                 }
-                return { weakest, old, times };
+                return { weakest, old, times, absolute };
               });
               const joins = [];
               if (long) {
@@ -398,8 +416,8 @@ for (const damaged of [false, true])
           for (const track of result.tracks) {
             expect(track.weakest).toBeGreaterThan(0.15);
             expect(track.old).toBeLessThan(0.05);
-            for (const error of track.times)
-              expect(Math.abs(error)).toBeLessThanOrEqual(100);
+            for (const error of track.absolute)
+              expect(Math.abs(error)).toBeLessThanOrEqual(10);
           }
           if (long) {
             for (const [k, delta] of result.tracks[0].times.entries())

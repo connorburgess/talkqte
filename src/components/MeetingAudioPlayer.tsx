@@ -124,6 +124,11 @@ export function MeetingAudioPlayer({
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const idleTimer = useRef<number | undefined>(undefined);
+  const replay = useRef(false);
+  const interruptedTurn = useRef<{ atMs: number; range: PlaybackRange } | null>(
+    null,
+  );
   const ctxRef = useRef<AudioContext | null>(null);
   const cache = useRef(new Map<string, Promise<Index>>());
   const cancel = useRef<(() => void) | null>(null);
@@ -146,6 +151,7 @@ export function MeetingAudioPlayer({
   useEffect(
     () => () => {
       cancel.current?.();
+      window.clearTimeout(idleTimer.current);
       cache.current.clear();
       void ctxRef.current?.close();
       ctxRef.current = null;
@@ -165,6 +171,25 @@ export function MeetingAudioPlayer({
     if (clear) clearRange();
     setBusy(false);
     setPlaying(false);
+    const idle = ctxRef.current;
+    window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(
+      () => {
+        if (
+          idle &&
+          idle === ctxRef.current &&
+          !cancel.current &&
+          idle.state === 'running'
+        )
+          void idle.suspend().catch(() => {
+            if (idle === ctxRef.current && !cancel.current) {
+              ctxRef.current = null;
+              void idle.close();
+            }
+          });
+      },
+      Math.ceil(fade * 1000) + 10,
+    );
   };
   const playAt = async (
     atMs: number,
@@ -172,6 +197,9 @@ export function MeetingAudioPlayer({
     range = activeRange.current,
   ) => {
     stop(false);
+    window.clearTimeout(idleTimer.current);
+    interruptedTurn.current = null;
+    replay.current = false;
     activeRange.current = range;
     setActiveTurnId(range?.turnId ?? null);
     setError('');
@@ -181,15 +209,20 @@ export function MeetingAudioPlayer({
     let cancelled = false,
       timer = 0;
     let gain: GainNode | undefined;
-    const interrupt = () => {
+    const interrupt = (loading = false) => {
       if (cancelled) return;
       stop();
+      if (range) interruptedTurn.current = { atMs, range };
       const old = ctxRef.current;
       ctxRef.current = null;
       if (old && old.state !== 'closed') void old.close();
-      setError('Audio was interrupted. Try Play again.');
+      setError(
+        loading
+          ? 'Audio took too long to load. Try Play again.'
+          : 'Audio was interrupted. Try Play again.',
+      );
     };
-    const timeout = window.setTimeout(interrupt, 15000);
+    const timeout = window.setTimeout(() => interrupt(true), 15000);
     cancel.current = () => {
       cancelled = true;
       window.clearTimeout(timeout);
@@ -197,9 +230,7 @@ export function MeetingAudioPlayer({
       const ctx = ctxRef.current;
       if (ctx) {
         ctx.removeEventListener('statechange', checkState);
-        ctx.removeEventListener('sinkchange', interrupt);
       }
-      navigator.mediaDevices?.removeEventListener('devicechange', interrupt);
       const now = ctx?.currentTime ?? 0;
       if (gain) {
         gain.gain.cancelScheduledValues(now);
@@ -220,8 +251,6 @@ export function MeetingAudioPlayer({
       await ctx.resume();
       if (cancelled) return;
       ctx.addEventListener('statechange', checkState);
-      ctx.addEventListener('sinkchange', interrupt);
-      navigator.mediaDevices?.addEventListener('devicechange', interrupt);
       const part =
         [...parts].reverse().find((p) => p.offsetMs <= atMs) ?? parts[0];
       const next = parts.find((p) => p.offsetMs > part.offsetMs);
@@ -269,6 +298,24 @@ export function MeetingAudioPlayer({
       const end = Math.min(limit, Math.max(...available.map((t) => t.length)));
       let cursor = start,
         origin: number | undefined;
+      const warnAt = (position: number) => {
+        const broken = available.filter(
+          (t) => t.index.interrupted && position >= t.length,
+        );
+        if (!broken.length) return false;
+        setError(
+          broken
+            .map(
+              (t) =>
+                (t.track === 'call' ? 'Call' : 'Microphone') +
+                ' audio cannot be played from ' +
+                clockTime(Math.round((base + t.length) * 1000)) +
+                '.',
+            )
+            .join(' '),
+        );
+        return true;
+      };
       const finish = () => {
         if (next && next.offsetMs < (range?.endMs ?? Infinity)) {
           void playAt(next.offsetMs, which, range);
@@ -276,6 +323,9 @@ export function MeetingAudioPlayer({
         }
         stop();
         setPositionMs(Math.round((base + end) * 1000));
+        replay.current =
+          !next && end >= Math.max(...available.map((t) => t.length));
+        if (warnAt(end)) return;
         if (range?.endMs != null && end + 0.001 < limit)
           setError(
             'The selected audio ended before the replay boundary. Use Audio Play to check what is available.',
@@ -340,6 +390,7 @@ export function MeetingAudioPlayer({
                 if (performance.now() - lastProgress > 2500) return interrupt();
                 previous = ctx.currentTime;
                 const elapsed = Math.max(0, ctx.currentTime - origin!);
+                warnAt(start + elapsed);
                 setPositionMs(
                   Math.round((base + Math.min(end, start + elapsed)) * 1000),
                 );
@@ -421,7 +472,19 @@ export function MeetingAudioPlayer({
           className="secondary-button"
           aria-describedby={`${id}-help`}
           onClick={() =>
-            playing || busy ? stop(true) : void playAt(positionMs, choice, null)
+            playing || busy
+              ? stop(true)
+              : interruptedTurn.current
+                ? void playAt(
+                    interruptedTurn.current.atMs,
+                    choice,
+                    interruptedTurn.current.range,
+                  )
+                : void playAt(
+                    replay.current || positionMs >= totalMs ? 0 : positionMs,
+                    choice,
+                    null,
+                  )
           }
         >
           {playing || busy ? (
@@ -441,6 +504,8 @@ export function MeetingAudioPlayer({
           value={Math.min(positionMs, totalMs)}
           onChange={(event) => {
             const at = Number(event.target.value);
+            interruptedTurn.current = null;
+            replay.current = false;
             clearRange();
             setPositionMs(at);
             if (playing || busy) void playAt(at, choice, null);
@@ -453,7 +518,6 @@ export function MeetingAudioPlayer({
           Track
           <select
             value={choice}
-
             onChange={(event) => {
               const next = event.target.value as Choice;
               setChoice(next);

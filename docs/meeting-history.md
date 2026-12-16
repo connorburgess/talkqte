@@ -178,8 +178,7 @@ range and plays continuously through the recording. The notebook alone asks for
 a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
 the asset protocol). A worker indexes the compressed AAC frames in memory
 on first use. Later jumps use that index, including for existing recordings.
-Saved files stay unchanged. The player ignores an incomplete final frame
-after a crash and rejects broken framing or changes of audio format.
+Saved files stay unchanged. The player stops at a damaged or incomplete tail. If more frames follow a break, it plays the intact prefix and reports where that track stops. The other track can continue.
 
 **Both** schedules the microphone and call together on one Web Audio clock.
 The player decodes up to three pieces of about eight seconds per track
@@ -188,7 +187,7 @@ counts back from the end of the decoded samples and fills any missing
 leading samples with silence. Jumps and pauses use a brief fade. A track
 that cannot be decoded shows a warning while the other can still play.
 **Cancel playback**, another jump or leaving the meeting cancels preparation.
-If the audio clock stops or the output changes, press **Play** to retry.
+Pause and natural completion suspend the audio clock. Play after the end restarts the recording. If the clock stops unexpectedly, press **Play** to retry the selected turn or resume continuous playback.
 
 An earlier WebKit measurement used a constant synthetic signal. It could
 not establish exact seeking for variable-rate recordings. The browser tests
