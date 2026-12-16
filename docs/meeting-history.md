@@ -209,12 +209,17 @@ recorded by the microphone, which is **T6**. The aim is to keep the two
 audible tracks within 20 ms of each other. This is not sample-accurate synchronization (`currentTime` is
 the element's clock, not when sound leaves the device; the native shared
 playback clock is separate work), and it cannot remove acoustic echo already in
-a recording. Nothing is decoded whole. In
-WebKit, measured with a synthetic one-hour 16 kHz ADTS track (10.7 MB): metadata
-in 65 ms, its duration exact, and a seek to 58 minutes in 35 ms; decoding the
-same hour with `decodeAudioData` took about 1 s and held 691 MB of samples (48
-kHz float), 1.4 GB for two tracks. Lengths come from `audio.json`, since
-Chromium misreads an ADTS file's duration.
+a recording. Nothing is decoded whole.
+
+An earlier WebKit test used a constant synthetic signal. Its duration and
+seek measurements did not establish accuracy for variable-rate recordings.
+With raw ADTS, a jump can land at different moments on the two tracks.
+On first playback of each track, a worker reads its AAC frame headers and
+builds an in-memory MP4 sample table without re-encoding. Later jumps reuse
+that indexed track. This also works for previously saved recordings and
+leaves their files unchanged. The player drops an incomplete final frame
+after a crash and rejects broken framing or a change of audio format.
+The timeline still uses the recorded lengths from `audio.json`.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a

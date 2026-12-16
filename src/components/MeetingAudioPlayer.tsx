@@ -146,6 +146,25 @@ function mediaReady(
   });
 }
 
+function indexedTrack(bytes: ArrayBuffer): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      new URL('../lib/indexAac.worker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    worker.onmessage = ({ data }: MessageEvent<Blob | string>) => {
+      worker.terminate();
+      if (typeof data === 'string') reject(new Error(data));
+      else resolve(data);
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      reject(new Error('Could not prepare this audio track.'));
+    };
+    worker.postMessage(bytes, [bytes]);
+  });
+}
+
 /** Plays a kept meeting's local audio recording, kept only on this Mac.
  * Each track streams through its own media element, so an hour is never
  * decoded whole (an hour decodes to about 690 MB of samples per track);
@@ -179,7 +198,7 @@ export function MeetingAudioPlayer({
     microphone: null,
     call: null,
   });
-  const urls = useRef(new Map<string, string>());
+  const urls = useRef(new Map<string, Promise<string>>());
   const current = useRef<{ part: number; tracks: AudioTrackName[] } | null>(
     null,
   );
@@ -223,7 +242,11 @@ export function MeetingAudioPlayer({
         element.removeAttribute('src');
         element.load();
       }
-      for (const url of cache.values()) URL.revokeObjectURL(url);
+      for (const pending of cache.values())
+        void pending.then(
+          (url) => URL.revokeObjectURL(url),
+          () => {},
+        );
       cache.clear();
     };
   }, [meetingId]);
@@ -232,18 +255,20 @@ export function MeetingAudioPlayer({
     onPlaybackRef.current?.({ playing, positionMs, activeTurnId });
   }, [playing, positionMs, activeTurnId]);
 
-  const url = async (part: number, track: AudioTrackName, gen: number) => {
+  // Share in-flight work across rapid seeks. A failed read can be retried.
+  const url = (part: number, track: AudioTrackName) => {
     const key = `${part}:${track}`;
-    const cached = urls.current.get(key);
+    const cache = urls.current;
+    const cached = cache.get(key);
     if (cached) return cached;
-    const bytes = await keptMeetingAudio(meetingId, part, track);
-    const made = URL.createObjectURL(new Blob([bytes], { type: 'audio/aac' }));
-    if (generation.current !== gen) {
-      URL.revokeObjectURL(made);
-      return null;
-    }
-    urls.current.set(key, made);
-    return made;
+    const pending = keptMeetingAudio(meetingId, part, track)
+      .then(indexedTrack)
+      .then((blob) => URL.createObjectURL(blob));
+    cache.set(key, pending);
+    void pending.catch(() => {
+      if (cache.get(key) === pending) cache.delete(key);
+    });
+    return pending;
   };
 
   const tracksFor = (part: AudioPart, which: Choice): AudioTrackName[] =>
@@ -392,16 +417,16 @@ export function MeetingAudioPlayer({
         element: elements.current[track]!,
       }));
       const sources = await abortable(
-        Promise.all(selected.map(({ track }) => url(part.part, track, gen))),
+        Promise.all(selected.map(({ track }) => url(part.part, track))),
         operation.signal,
       );
-      if (generation.current !== gen || sources.some((src) => !src)) return;
+      if (generation.current !== gen) return;
       // Cold tracks must all load metadata before seeking. Assigning a time
       // before metadata can be ignored by a webview; Promise.all(play) alone
       // also lets a ready track run while its sibling is still loading.
       await Promise.all(
         selected.map(async ({ element }, index) => {
-          const src = sources[index]!;
+          const src = sources[index];
           element.preload = 'auto';
           if (element.src !== src) element.src = src;
           await mediaReady(

@@ -131,7 +131,7 @@ async function openPlayer(page: Page) {
     let media = 0;
     const create = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (blob) =>
-      blob instanceof Blob && blob.type === 'audio/aac'
+      blob instanceof Blob && blob.type === 'audio/mp4'
         ? `${location.origin}/synthetic-track-${media++}.aac`
         : create(blob);
   });
