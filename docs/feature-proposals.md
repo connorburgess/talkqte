@@ -2,7 +2,7 @@
 
 Today, on a Mac with permissions and your own provider keys, TalkQTE can transcribe a call, show a running topic list and surface an occasional cue. You can bring in earlier notes, ask questions about one transcript and request cited notes afterward. Non-empty meetings save locally by default. If someone changes a deadline while you're taking notes, you still have to hunt for the change or send a question and wait. The app can't reliably tell you what went unmentioned or suggest an answer before you speak.
 
-**Build 1 first.** Finding the exact words while people are still talking solves a problem on the first call, even without a meeting history. It also gives 2 and 3 a place to take you. I'd build 1–3, keep 4–6 in reserve and drop 7–8. Pick by number. Estimates cover a first version with fictional tests. “Local” means no additional provider call beyond any processing already chosen for the meeting.
+Live search, marks and catch-up are built. The [roadmap](../ROADMAP.md) tracks the remaining checks for following a call while looking back. The estimates below describe the original proposals. “Local” means no additional provider call beyond the processing already chosen for the meeting.
 
 ## Decisions, 15 December 2026
 
