@@ -1494,7 +1494,12 @@ export function MeetingHistory({
                 hasAudio &&
                 audioPlayback.playing &&
                 (audioPlayback.activeTurnId !== null
-                  ? audioPlayback.activeTurnId === turn.id
+                  ? audioPlayback.activeTurnId === turn.id ||
+                    turn.lines.some(
+                      ({ line }) =>
+                        audioPlayback.activeTurnId ===
+                        'excerpt-' + originalIndices.get(line),
+                    )
                   : audioPlayback.positionMs >= turn.startAtMs &&
                     audioPlayback.positionMs < continuousUpperMs);
               return (
@@ -1614,7 +1619,7 @@ export function MeetingHistory({
               id="saved-meeting-transcript"
             >
               <div className="history-section-head">
-                <h2 id={`${id}-transcript-heading`}>
+                <h2 tabIndex={-1} id={`${id}-transcript-heading`}>
                   Transcript ({spokenTranscript.length})
                 </h2>
                 {(cueCount > 0 || echoCount > 0) && (
@@ -1650,7 +1655,7 @@ export function MeetingHistory({
               </div>
               <NameSpeakers
                 key={selected.id}
-                lines={spokenTranscript}
+                lines={selected.transcript}
                 names={selected.speakerNames}
                 merges={selected.speakerMerges}
                 title={selected.title}

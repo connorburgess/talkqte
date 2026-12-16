@@ -1,4 +1,4 @@
-# Confirmed speaker-name suggestions
+# Naming speakers and confirming suggestions
 
 ## Name speakers
 

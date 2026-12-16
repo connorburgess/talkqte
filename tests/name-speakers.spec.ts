@@ -46,9 +46,20 @@ for (const width of [390, 1440]) {
       await edits.first().click();
       const input = list.getByRole('textbox');
       const name = '森'.repeat(60);
+      if (width === 390) {
+        await page.evaluate(() => (document.documentElement.style.zoom = '2'));
+        expect(
+          await list.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        await page.evaluate(() => (document.documentElement.style.zoom = '1'));
+      }
       await input.fill(name);
       await publish([...lines, line(15, 3, 'Water starts tomorrow.')]);
       await expect(trigger).toHaveText('Name speakers (3)');
+      await page.evaluate(() =>
+        window.liveTest.publish({ speakerNames: { 2: 'Rae' } }),
+      );
+      await expect(trigger).toHaveText('Name speakers (2)');
       await expect(input).toBeFocused();
       await expect(input).toHaveValue(name);
       await input.press('Enter');
@@ -91,6 +102,40 @@ for (const width of [390, 1440]) {
       ).toBeVisible();
       await trigger.press('Escape');
       await expect(trigger).toHaveCount(0);
+      await expect(page.locator('#transcript-panel')).toBeFocused();
     },
   );
 }
+
+test('Name speakers removes a row merged into a named speaker while open', async ({
+  page,
+}) => {
+  await openLiveTranscript(page, 390);
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      sources: {
+        microphone: true,
+        application: 'Garden',
+        applicationAttached: true,
+      },
+      transcript: [0, 1].map((id) => ({
+        id: 'fern-' + id,
+        speakerId: id,
+        speaker: 'Speaker ' + (id + 1),
+        atMs: 1000 * id,
+        text: 'More seedlings.',
+      })),
+      speakerNames: { 0: 'Amal' },
+    }),
+  );
+  await page.getByRole('button', { name: 'Name speakers (1)' }).click();
+  const list = page.getByRole('region', { name: 'Name speakers' });
+  await list.getByRole('button', { name: 'Rename Speaker 2' }).click();
+  await page.evaluate(() =>
+    window.liveTest.publish({ speakerMerges: { 1: 0 } }),
+  );
+  await expect(list).toContainText('All speakers named');
+  await expect(list.getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Name speakers (0)' }).press('Escape');
+  await expect(page.locator('#transcript-panel')).toBeFocused();
+});

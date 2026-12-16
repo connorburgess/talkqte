@@ -750,19 +750,27 @@ for (const width of [390, 1440]) {
       'Name speakers in a saved meeting at ' + width + ' audio ' + audio,
       async ({ page }) => {
         await page.setViewportSize({ width, height: 844 });
+        if (audio) await installControlledAudio(page);
         const saved = {
           ...meeting,
           transcript: [
             {
-              atMs: 300,
-              endMs: 3800,
+              atMs: 1000,
+              endMs: 1900,
+              label: 'them',
+              speakerId: 0,
+              text: 'Hello.',
+            },
+            {
+              atMs: 2000,
+              endMs: 5000,
               label: 'them',
               speakerId: 0,
               text: 'The greenhouse roof needs repairs.',
             },
             {
-              atMs: 3950,
-              endMs: 4300,
+              atMs: 5100,
+              endMs: 5500,
               label: 'them',
               speakerId: 0,
               text: 'Yes.',
@@ -782,14 +790,58 @@ for (const width of [390, 1440]) {
           await expect(list).toContainText(
             'The greenhouse roof needs repairs.',
           );
-          await expect(play).toBeVisible({ timeout: 8000 });
+          const player = page.getByRole('region', { name: 'Audio' });
+          const turn = page
+            .locator('.transcript-segment')
+            .filter({ hasText: 'greenhouse roof' });
+          await expect(turn).toHaveClass(/is-playing/);
+          await expect(player.getByRole('slider')).toHaveValue('2000');
+          await page.waitForFunction(
+            () => window.timingClock.starts.length === 2,
+          );
+          const spans = await page.evaluate(() =>
+            window.timingClock.starts.map((n) => n.end - n.when),
+          );
+          for (const span of spans) expect(span).toBeCloseTo(3, 5);
+          await positionControlledAudio(page, 5.1);
+          await expect(play).toBeVisible();
+          await expect(player.getByRole('slider')).toHaveValue('5000');
+          await expect(turn).not.toHaveClass(/is-playing/);
+          await expect(player.getByRole('alert')).toHaveCount(0);
         } else await expect(play).toHaveCount(0);
         await list.getByRole('button', { name: 'Rename Speaker 1' }).click();
         const input = list.getByRole('textbox');
         const savedName = 'นิด'.repeat(20);
         await input.fill(savedName);
+        await page.evaluate(() =>
+          window.historyTest.failNext('Fictional save failure.'),
+        );
         await input.press('Enter');
+        await expect(list.getByRole('alert')).toContainText(
+          'Fictional save failure',
+        );
+        await expect(input).toHaveValue(savedName);
+        await expect(input).toBeFocused();
+        await page.keyboard.press('Enter');
         await expect(list).toContainText('All speakers named');
+        await list.getByRole('button', { name: /^Rename/ }).press('Escape');
+        const segment = page.locator('.transcript-segment').first();
+        await segment.getByRole('button', { name: /^Rename/ }).click();
+        const inline = segment.getByRole('textbox');
+        await inline.fill('Alex');
+        await page.evaluate(() =>
+          window.historyTest.failNext('Fictional inline failure.'),
+        );
+        await inline.press('Enter');
+        await expect(segment.getByRole('alert')).toContainText(
+          'Fictional inline failure',
+        );
+        await expect(inline).toHaveValue('Alex');
+        await expect(inline).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(
+          segment.getByRole('button', { name: 'Rename Alex' }),
+        ).toBeVisible();
         await page
           .getByRole('button', { name: 'Back to meetings', exact: true })
           .click();
@@ -798,7 +850,7 @@ for (const width of [390, 1440]) {
           .getByRole('button', { name: /^Fictional allotment sync/ })
           .click();
         await expect(
-          page.getByRole('button', { name: 'Rename ' + savedName }).first(),
+          page.getByRole('button', { name: 'Rename Alex' }).first(),
         ).toBeVisible();
         await expect(
           page.getByRole('button', { name: /Name speakers/ }),
@@ -807,3 +859,62 @@ for (const width of [390, 1440]) {
     );
   }
 }
+
+test('Name speakers excludes saved echoes and microphone lines and bounds older excerpts', async ({
+  page,
+}) => {
+  const saved = {
+    ...meeting,
+    speakerMerges: { 2: 0 },
+    transcript: [
+      { atMs: 0, label: 'you', text: 'Microphone only.' },
+      {
+        atMs: 100,
+        label: 'them',
+        speakerId: 4,
+        echo: true,
+        text: 'A likely echo.',
+      },
+      { atMs: 200, label: 'them', speakerId: 0, text: 'Yes.' },
+      { atMs: 500, label: 'them', speakerId: 2, text: 'The merged excerpt.' },
+      { atMs: 900000, label: 'them', speakerId: 1, text: 'Last line.' },
+    ],
+  };
+  await open(page, true, saved);
+  await page.getByRole('button', { name: 'Name speakers (2)' }).click();
+  const list = page.getByRole('region', { name: 'Name speakers' });
+  await expect(list.getByRole('button', { name: /^Rename/ })).toHaveText([
+    'Speaker 1',
+    'Speaker 2',
+  ]);
+  await expect(list).toContainText('The merged excerpt.');
+  await expect(
+    list.getByRole('button', {
+      name: 'Play excerpt for Speaker 1 (approximate)',
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await expect(
+    list.getByRole('button', {
+      name: 'Play excerpt for Speaker 2 (unavailable)',
+      exact: true,
+    }),
+  ).toBeDisabled();
+  for (const id of [1, 2]) {
+    await list.getByRole('button', { name: 'Rename Speaker ' + id }).click();
+    const field = list.getByRole('textbox');
+    await field.fill('Amal');
+    await field.press('Enter');
+    await expect(
+      list.getByRole('button', {
+        name: 'Rename Amal (Speaker ' + id + ')',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      list.getByRole('button', {
+        name: 'Play excerpt for Amal (Speaker ' + id + ')',
+      }),
+    ).toBeVisible();
+  }
+});

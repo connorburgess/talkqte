@@ -10,6 +10,7 @@ import type { SpeakerOption } from '../lib/speakerMerges';
 export function SpeakerChip({
   speakerId,
   label,
+  accessibleLabel = label,
   quickLabels,
   mergeTargets,
   joinedSpeakers,
@@ -23,6 +24,7 @@ export function SpeakerChip({
 }: {
   speakerId: number;
   label: string;
+  accessibleLabel?: string;
   quickLabels?: string[];
   /** Other speakers this one can be marked as the same person as. */
   mergeTargets?: SpeakerOption[];
@@ -46,8 +48,11 @@ export function SpeakerChip({
   const restoreFocusRef = useRef(false);
   const committedRef = useRef(false);
 
+  const wasEditing = useRef(false);
   useEffect(() => {
-    if (isEditing) {
+    const starting = isEditing && !wasEditing.current;
+    wasEditing.current = isEditing;
+    if (starting) {
       setDraft(label);
       setError('');
       cancellingRef.current = false;
@@ -56,11 +61,15 @@ export function SpeakerChip({
         inputRef.current?.focus();
         inputRef.current?.select();
       });
-    } else if (restoreFocusRef.current && !disabled) {
+    } else if (!isEditing && restoreFocusRef.current && !disabled) {
       restoreFocusRef.current = false;
       chipRef.current?.focus();
     }
   }, [isEditing, label, disabled]);
+
+  useEffect(() => {
+    if (isEditing && error && !saving && !disabled) inputRef.current?.focus();
+  }, [isEditing, error, saving, disabled]);
 
   const cancel = () => {
     cancellingRef.current = true;
@@ -285,7 +294,7 @@ export function SpeakerChip({
       type="button"
       className="transcript-speaker-chip"
       disabled={disabled}
-      aria-label={`Rename ${label}`}
+      aria-label={`Rename ${accessibleLabel}`}
       title="Rename speaker"
       onClick={onStartEdit}
     >

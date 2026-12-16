@@ -3533,6 +3533,13 @@ svg {
   padding: var(--space-4);
 }
 
+.speaker-list-row .transcript-speaker-rename,
+.speaker-list-row .transcript-speaker-rename input,
+.speaker-list-row .transcript-speaker-options {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .speaker-list-row > .small {
   flex: 1 1 16rem;
   overflow: hidden;

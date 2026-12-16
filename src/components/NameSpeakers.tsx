@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SpeakerChip } from './SpeakerChip';
 import {
   mergedSpeaker,
@@ -37,44 +37,49 @@ export function NameSpeakers<T extends Line>({
   const [editing, setEditing] = useState<number | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const recent = new Map<number, T[]>();
-  // Live speech may arrive late. Never reorder the original snapshot.
-  const chronological = lines.some(
-    (line, i) => i > 0 && line.atMs < lines[i - 1].atMs,
-  )
-    ? [...lines].sort((a, b) => a.atMs - b.atMs)
-    : lines;
-  for (const line of chronological) {
-    if (
-      line.speakerId === undefined ||
-      line.echo ||
-      line.partial ||
-      !line.text.trim()
+  const { recent, unnamed } = useMemo(() => {
+    const recent = new Map<number, T[]>();
+    // Live speech may arrive late. Never reorder the original snapshot.
+    const chronological = lines.some(
+      (line, i) => i > 0 && line.atMs < lines[i - 1].atMs,
     )
-      continue;
-    const id = mergedSpeaker(line.speakerId, merges);
-    const group = recent.get(id) ?? [];
-    group.push(line);
-    if (group.length > 10) group.shift();
-    recent.set(id, group);
-  }
-  const unnamed = [...recent.keys()].filter((id) => !names?.[id]);
+      ? [...lines].sort((a, b) => a.atMs - b.atMs)
+      : lines;
+    for (const line of chronological) {
+      if (
+        line.speakerId === undefined ||
+        line.echo ||
+        line.partial ||
+        !line.text.trim()
+      )
+        continue;
+      const id = mergedSpeaker(line.speakerId, merges);
+      const group = recent.get(id) ?? [];
+      group.push(line);
+      if (group.length > 10) group.shift();
+      recent.set(id, group);
+    }
+    const unnamed = [...recent.keys()].filter((id) => !names?.[id]);
+    return { recent, unnamed };
+  }, [lines, merges, names]);
   if (!order && !unnamed.length) return null;
   if (order) {
     const added = unnamed.filter((id) => !order.includes(id));
     if (added.length) setOrder([...order, ...added]);
   }
+  if (editing !== null && !recent.has(editing)) setEditing(null);
   function close() {
     setOrder(null);
     setEditing(null);
     if (unnamed.length) trigger.current?.focus();
-    else
-      trigger.current
-        ?.closest('.speaker-list')
-        ?.parentElement?.querySelector<HTMLElement>(
+    else {
+      const parent = trigger.current?.closest('.speaker-list')?.parentElement;
+      const target =
+        parent?.querySelector<HTMLElement>(
           '[role="tabpanel"],input[type="search"]',
-        )
-        ?.focus({ preventScroll: true });
+        ) ?? parent?.querySelector<HTMLElement>('h2');
+      target?.focus({ preventScroll: true });
+    }
   }
   return (
     <div
@@ -110,11 +115,15 @@ export function NameSpeakers<T extends Line>({
               a.text.length > b.text.length ? a : b,
             );
             const label = speakerLabel(id, names, merges);
+            const accessibleLabel = names?.[id]
+              ? label + ' (Speaker ' + (id + 1) + ')'
+              : label;
             return (
               <div key={id} className="speaker-list-row">
                 <SpeakerChip
                   speakerId={id}
                   label={label}
+                  accessibleLabel={accessibleLabel}
                   quickLabels={speakerQuickLabels(title, label)}
                   disabled={busy}
                   isEditing={editing === id}
@@ -127,7 +136,7 @@ export function NameSpeakers<T extends Line>({
                     );
                   }}
                 />
-                {play?.(excerpt, label)}
+                {play?.(excerpt, accessibleLabel)}
                 <span className="small muted" title={excerpt.text}>
                   {excerpt.text}
                 </span>
