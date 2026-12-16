@@ -2208,7 +2208,11 @@ function Notebook() {
     tab === 'transcript' && state?.live && state.status === 'running';
   const marks = useTranscriptMarks(
     state?.live && state.status === 'running' ? state.session : undefined,
-    liveTranscript,
+    state?.sources?.echoes?.some((echo) => echo.kept)
+      ? transcriptLines(state)
+          .filter(visibleTranscriptLine)
+          .map(({ segment }) => segment)
+      : liveTranscript,
   );
   const [markJump, setMarkJump] = useState<{ id: string } | null>(null);
   const markedId =
