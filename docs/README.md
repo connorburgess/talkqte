@@ -23,7 +23,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Live startup cancellation](live-start-cancellation.md)
 - [Microphone input visibility](microphone-input.md)
 - [Interview mode](interview-mode.md)
-- [Confirmed speaker-name suggestions](speaker-name-suggestions.md)
+- [Naming speakers and confirming suggestions](speaker-name-suggestions.md)
 - [Session name save recovery](name-save-recovery.md)
 - [Focus save recovery](focus-save-recovery.md)
 
