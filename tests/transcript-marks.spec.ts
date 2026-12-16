@@ -52,6 +52,47 @@ async function markThree(page: Page) {
 for (const width of [390, 1440]) {
   test.describe('Transcript marks at ' + width, () => {
     test.beforeEach(async ({ page }) => openLiveTranscript(page, width));
+    test('a restored line can be marked, revisited and unmarked', async ({
+      page,
+    }) => {
+      const panel = page.locator('#transcript-panel');
+      const echo = makeLine(1, 'Water the orchard on Tuesday.');
+      const publish = (kept: boolean) =>
+        page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+          sources: { ...both, echoes: [{ ...echo, kept }] },
+          transcript: [makeLine(0), makeLine(2)],
+        });
+      await publish(false);
+      await panel
+        .getByRole('button', { name: 'Show 1 likely echo line' })
+        .click();
+      await panel.getByRole('button', { name: 'It was me' }).click();
+      await expect
+        .poll(() => page.evaluate(() => window.captureTest.echoAnswers))
+        .toEqual([{ id: echo.id, keep: true }]);
+      // The fixture records the command. Supply the next engine snapshot.
+      await publish(true);
+      const line = panel.locator('#transcript-line-lt-1');
+      const mark = line.getByRole('button', { name: 'Mark line at 0:24' });
+      await mark.press('Space');
+      const trigger = panel.getByRole('button', {
+        name: 'Marks (1)',
+        exact: true,
+      });
+      await trigger.click();
+      const list = panel.getByRole('region', { name: 'Marked lines' });
+      await list.getByRole('button', { name: /Water the orchard/ }).click();
+      await expect(line).toBeFocused();
+      await expect(line).toBeInViewport();
+      await trigger.click();
+      await list
+        .getByRole('button', { name: 'Remove mark at 0:24' })
+        .press('Enter');
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await expect(
+        panel.getByRole('button', { name: 'Marks (0)', exact: true }),
+      ).toBeVisible();
+    });
     test('the middle of a mark wins a collision with Jump to latest', async ({
       page,
     }) => {
