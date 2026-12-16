@@ -1274,6 +1274,17 @@ function panelSizes(sidebarWidth: number | null, notesRatio: number) {
   };
 }
 
+// React detaches the ref before removing a trimmed line from the DOM.
+function keepTranscriptFocus(line: HTMLSpanElement | null) {
+  if (!line) return;
+  return () => {
+    if (document.activeElement === line)
+      line
+        .closest<HTMLElement>('[role="tabpanel"]')
+        ?.focus({ preventScroll: true });
+  };
+}
+
 function Notebook() {
   const [measureShell, shellWidth] = useElementWidth();
   const [measureGrid, gridWidth] = useElementWidth();
@@ -2285,13 +2296,16 @@ function Notebook() {
       const toolbar = panel.querySelector('.live-find');
       const top = toolbar?.getBoundingClientRect().bottom ?? bounds.top;
       const match = target.getBoundingClientRect();
+      const longLine = markedId && match.height > bounds.bottom - top;
       if (match.top < top || match.bottom > bounds.bottom) {
-        const longLine = markedId && match.height > bounds.bottom - top;
         panel.scrollTop +=
           match.top - (longLine ? top : (top + bounds.bottom) / 2);
       }
       const visible = target.getBoundingClientRect();
-      if (visible.top < 0 || visible.bottom > window.innerHeight) {
+      if (longLine) {
+        if (visible.top < 0 || visible.top >= window.innerHeight)
+          panel.scrollIntoView({ block: 'start' });
+      } else if (visible.top < 0 || visible.bottom > window.innerHeight) {
         target.scrollIntoView({ block: 'nearest' });
       }
     }
@@ -5212,6 +5226,7 @@ function Notebook() {
                                                   <Fragment key={segment.id}>
                                                     {lIndex > 0 ? ' ' : null}
                                                     <span
+                                                      ref={keepTranscriptFocus}
                                                       id={`transcript-line-${segment.id}`}
                                                       className={`transcript-line${isCited ? ' is-cited' : ''}${segment.partial ? ' is-partial' : ''}`}
                                                       tabIndex={-1}

@@ -76,6 +76,65 @@ async function markThree(page: Page) {
 for (const width of [390, 1440]) {
   test.describe('Transcript marks at ' + width, () => {
     test.beforeEach(async ({ page }) => openLiveTranscript(page, width));
+    test('the middle of a mark wins a collision with Jump to latest', async ({
+      page,
+    }) => {
+      const { panel, trigger, list, lines } = await markThree(page);
+      await publishLines(page, [
+        ...lines,
+        ...Array.from({ length: 50 }, (_, i) => makeLine(i + 3)),
+      ]);
+      await expect(panel.locator('#transcript-line-lt-52')).toBeAttached();
+      await panel.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      const latest = panel.locator('.transcript-jump-latest');
+      await expect(latest).toBeVisible();
+      await pressMouse(page, trigger);
+      const entry = list.getByRole('button', { name: /Pots/ });
+      await expect(entry).toBeVisible();
+      // Reproduce the overlap at either viewport without changing stacking
+      // order. Use raw coordinates so Playwright cannot retry around it.
+      const box = (await entry.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await latest.evaluate(
+        (el, { x, y }) => {
+          const rect = el.getBoundingClientRect();
+          el.style.transform =
+            'translate(' +
+            (x - rect.x - rect.width / 2) +
+            'px,' +
+            (y - rect.y - rect.height / 2) +
+            'px)';
+        },
+        { x, y },
+      );
+      await expect(latest).toBeInViewport();
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(panel.locator('#transcript-line-lt-1')).toBeFocused();
+    });
+
+    test('trimming a jump target recovers focus only from that line', async ({
+      page,
+    }) => {
+      const { panel, trigger, list, lines } = await markThree(page);
+      await pressMouse(page, trigger);
+      await pressMouse(page, list.getByRole('button', { name: /Pots/ }));
+      await expect(panel.locator('#transcript-line-lt-1')).toBeFocused();
+      await publishLines(page, [lines[0], lines[2]]);
+      await expect(panel).toBeFocused();
+      await pressMouse(page, trigger);
+      await pressMouse(page, list.getByRole('button', { name: /Valve/ }));
+      const search = panel.getByRole('searchbox');
+      await search.focus();
+      await publishLines(page, [lines[0]]);
+      await expect(panel.locator('#transcript-line-lt-2')).toHaveCount(0);
+      await expect(search).toBeFocused();
+    });
+
     test('mouse removal leaves the next jump clickable', async ({ page }) => {
       const { panel, trigger, list } = await markThree(page);
       await pressMouse(page, trigger);
