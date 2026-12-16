@@ -176,51 +176,25 @@ it does not establish a truncated saved file. Pressing
 the top **Play** button or dragging the position slider clears any active turn
 range and plays continuously through the recording. The notebook alone asks for
 a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
-the asset protocol) and plays each through its own streaming `<audio>` element. Both
-starts the selected tracks together only once each has loaded its metadata,
-finished seeking and decoded the frame at the start position, so the first click
-no longer lets one track run ahead while the other loads. **Cancel playback**
-cancels that preparation; a newer seek or leaving the meeting also cancels it. A
-load or play failure pauses both tracks and leaves Play available to retry, and
-preparation gives up after 15 seconds with a retry message. In Both, the two
-tracks start unheard, since each element's audio output starts on its own clock
-(PR #702). Unheard means 80 dB down, not muted: Chromium runs a muted element on
-a stand-in clock and steps it by tens of ms when it becomes audible, which could
-put tracks that had been in step 27 ms apart. While they wait, every 20 ms the
-second track (Call) is pulled toward the first by a rate change of up to ±25%. Once they are within 10 ms the second track goes
-back to normal speed, and both normally fade in together over 60 ms after they have
-stayed within 10 ms for 160 ms, since a rate change reaches Chromium's element
-clock about 100 ms late. If the clocks still disagree after 850 ms,
-the player re-seeks Call for a gap over half a second and fades in both
-tracks anyway. This can briefly sound like an echo. A paused, stalled or
-failed Call during playback shows a warning while the microphone continues.
-During playback the player then samples the gap every
-150 ms (averaged over three samples) and, once it passes 10 ms, pulls the second
-track back to within 4 ms by a rate change of at most ±5% rather than by
-re-seeking, re-seeking once only past 0.5 s (PR #669). The second track plays
-without pitch preservation, so a nudge briefly shifts its pitch by up to 5%:
-in Chromium, pitch-preserving time stretch set the element clock back 10–16 ms
-each time a nudge began or the track became audible, so after a late start the
-two element clocks were 20–40 ms apart once audible. The trade-off is at the
-start: both tracks play unheard while waiting for the clocks to settle, so the
-first 160 ms or more after each Play, seek, turn, Track change or next part
-of a resumed meeting in Both plays unheard (the position keeps moving), up to the start limit. Microphone and Call alone start without this wait.
-Clock correction cannot remove the call's sound
-recorded by the microphone, which is **T6**. The aim is to keep the two
-audible tracks within 20 ms of each other. This is not sample-accurate synchronization (`currentTime` is
-the element's clock, not when sound leaves the device; the native shared
-playback clock is separate work), and it cannot remove acoustic echo already in
-a recording. Nothing is decoded whole.
+the asset protocol). A worker indexes the compressed AAC frames in memory
+on first use. Later jumps use that index, including for existing recordings.
+Saved files stay unchanged. The player ignores an incomplete final frame
+after a crash and rejects broken framing or changes of audio format.
 
-An earlier WebKit test used a constant synthetic signal. Its duration and
-seek measurements did not establish accuracy for variable-rate recordings.
-With raw ADTS, a jump can land at different moments on the two tracks.
-On first playback of each track, a worker reads its AAC frame headers and
-builds an in-memory MP4 sample table without re-encoding. Later jumps reuse
-that indexed track. This also works for previously saved recordings and
-leaves their files unchanged. The player drops an incomplete final frame
-after a crash and rejects broken framing or a change of audio format.
-The timeline still uses the recorded lengths from `audio.json`.
+**Both** schedules the microphone and call together on one Web Audio clock.
+The player decodes up to three pieces of about eight seconds per track
+at a time. Each piece includes extra frames for decoder startup. The player
+counts back from the end of the decoded samples and fills any missing
+leading samples with silence. Jumps and pauses use a brief fade. A track
+that cannot be decoded shows a warning while the other can still play.
+**Cancel playback**, another jump or leaving the meeting cancels preparation.
+If the audio clock stops or the output changes, press **Play** to retry.
+
+An earlier WebKit measurement used a constant synthetic signal. It could
+not establish exact seeking for variable-rate recordings. The browser tests
+compare synthetic output against uninterrupted decoding. No native run was
+done for this change. Device output timing and echo already recorded by
+the microphone (**T6**) remain separate checks.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a

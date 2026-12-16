@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { indexAac } from '../src/lib/indexAac';
+import { frameIndex } from '../src/lib/indexAac';
 import { syntheticTrack, durationMs } from './fixtures/variable-audio';
 
 function frame(payload: number[], crc = false, rate = 8, channels = 1) {
@@ -10,7 +10,7 @@ function frame(payload: number[], crc = false, rate = 8, channels = 1) {
     64 | (rate << 2),
     (channels << 6) | (n >> 11),
     n >> 3,
-    (n << 5) | 31,
+    ((n & 7) << 5) | 31,
     252,
     ...(crc ? [0, 0] : []),
     ...payload,
@@ -18,28 +18,20 @@ function frame(payload: number[], crc = false, rate = 8, channels = 1) {
 }
 const first = frame([1, 2, 3]);
 const second = frame([4, 5], true);
-const wrap = (input: number[]) => indexAac(Uint8Array.from(input).buffer);
-test('strips both headers, preserves compressed data, indexes each size and ignores an interrupted final frame', async () => {
+const wrap = (input: number[]) => frameIndex(Uint8Array.from(input).buffer);
+test('recognizes both headers, preserves compressed data, indexes each size and ignores an interrupted final frame', async () => {
   const complete = [...first, ...second];
   for (let count = 0; count < second.length; count++) {
-    const blob = wrap([...complete, ...second.slice(0, count)]);
-    expect(blob.type).toBe('audio/mp4');
-    const out = Buffer.from(await blob.arrayBuffer());
-    const data = out.indexOf('mdat') + 4;
-    expect([...out.subarray(data, data + 5)]).toEqual([1, 2, 3, 4, 5]);
-    expect(out.readUInt32BE(out.indexOf('stco') + 12)).toBe(data);
-    const sizes = out.indexOf('stsz');
-    expect([12, 16, 20].map((i) => out.readUInt32BE(sizes + i))).toEqual([
-      2, 3, 2,
-    ]);
+    const { buffer, offsets } = wrap([...complete, ...second.slice(0, count)]);
+    expect([...offsets]).toEqual([0, first.length, complete.length]);
+    expect([...new Uint8Array(buffer, 0, complete.length)]).toEqual(complete);
   }
 });
-test('uses the input sample rate and channel count', async () => {
-  const out = Buffer.from(await wrap(frame([1, 2], false, 3, 2)).arrayBuffer());
-  const entry = out.indexOf('mp4a');
-  expect(out.readUInt16BE(entry + 20)).toBe(2);
-  expect(out.readUInt16BE(entry + 28)).toBe(48000);
-  expect(out.readUInt32BE(out.indexOf('mdhd') + 16)).toBe(48000);
+test('uses the input sample rate and channel count', () => {
+  expect(wrap(frame([1, 2], false, 3, 2))).toMatchObject({
+    rate: 48000,
+    channels: 2,
+  });
 });
 test('rejects empty input, broken framing, reserved rates, multiple blocks and format changes', () => {
   const changedProfile = [...first];
@@ -63,13 +55,10 @@ test('rejects empty input, broken framing, reserved rates, multiple blocks and f
 test('indexed sample count and duration agree with the fictional audio.json manifest', async () => {
   for (const track of [0, 1]) {
     const input = syntheticTrack(track);
-    const out = Buffer.from(
-      await indexAac(Uint8Array.from(input).buffer).arrayBuffer(),
+    const { rate, offsets, channels } = frameIndex(
+      Uint8Array.from(input).buffer,
     );
-    const header = out.indexOf('mdhd');
-    const rate = out.readUInt32BE(header + 16);
-    const samples = out.readUInt32BE(header + 20);
-    expect((samples * 1000) / rate).toBe(durationMs);
-    expect(out.readUInt32BE(out.indexOf('stsz') + 12) * 1024).toBe(samples);
+    expect([rate, channels]).toEqual([16000, 1]);
+    expect(((offsets.length - 1) * 1024 * 1000) / rate).toBe(durationMs);
   }
 });

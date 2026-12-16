@@ -1,3 +1,4 @@
+import { frameIndex } from '../src/lib/indexAac';
 import { test, expect } from '@playwright/test';
 import { standIn } from './fixtures/stand-in';
 import { durationMs, points, syntheticTrack } from './fixtures/variable-audio';
@@ -41,6 +42,12 @@ for (const damaged of [false, true])
       for (const [i, name] of tracks.entries()) {
         const body =
           damaged && i === 1 ? Buffer.from([0, 0, 0]) : syntheticTrack(i);
+        if (!damaged) {
+          const { offsets } = frameIndex(Uint8Array.from(body).buffer);
+          await page.route('**/reference-' + i, (route) =>
+            route.fulfill({ body: body.subarray(offsets[990], offsets[1990]) }),
+          );
+        }
         await page.route('**/generated-' + name, (route) =>
           route.fulfill({ body, contentType: 'application/octet-stream' }),
         );
@@ -129,7 +136,7 @@ for (const damaged of [false, true])
         const tap = new AudioWorkletNode(ctx, 'pcm');
         tap.connect(ctx.destination); // processor emits silence
         tap.port.onmessage = ({ data: [frame, samples] }) => {
-          // Allow a single render quantum already in flight at cancellation.
+          // Allow the 5 ms fade and one extra Chromium quantum in flight.
           if (
             frame >= probe.cut &&
             (probe.origin < 0 || frame + samples.length <= probe.origin)
@@ -137,7 +144,10 @@ for (const damaged of [false, true])
             for (const v of samples)
               probe.stale = Math.max(probe.stale, Math.abs(v));
           if (probe.origin < 0) return;
-          const pos = frame - probe.origin;
+          // Chromium may repeat or skip currentFrame at a seam. Only use
+          // the frame number to align the first delivered block.
+          const pos =
+            probe.received < 0 ? frame - probe.origin : probe.received;
           if (pos + samples.length <= 0 || pos + samples.length > audio.length)
             return;
           if (!probe.latency && samples.some((v: number) => Math.abs(v) > 0.05))
@@ -146,7 +156,8 @@ for (const damaged of [false, true])
           probe.received = pos + samples.length;
         };
         const arm = () => {
-          probe.cut = Math.ceil(ctx.currentTime * ctx.sampleRate) + 128;
+          probe.cut =
+            Math.ceil((ctx.currentTime + 0.005) * ctx.sampleRate) + 128;
           probe.stale = 0;
           audio.fill(0, 0, Math.ceil(1.5 * ctx.sampleRate));
           probe.action = performance.now();
@@ -183,23 +194,28 @@ for (const damaged of [false, true])
           });
           if (!probe.decoded.length)
             console.log(
-              'First piece, decoded duration vs 137 frames',
+              'First piece, decoded duration vs 140 frames',
               pcm.duration,
-              137 * 0.064,
+              140 * 0.064,
             );
           probe.decoded.push(pcm.duration);
           return pcm;
+        };
+        const makeGain = ctx.createGain.bind(ctx);
+        ctx.createGain = () => {
+          const gain = makeGain();
+          const connect = gain.connect.bind(gain);
+          gain.connect = ((dest: AudioNode) =>
+            connect(
+              dest === ctx.destination ? tap : dest,
+            )) as typeof gain.connect;
+          return gain;
         };
         const create = ctx.createBufferSource.bind(ctx);
         ctx.createBufferSource = () => {
           const node = create();
           const start = node.start.bind(node),
             stop = node.stop.bind(node);
-          const connect = node.connect.bind(node);
-          node.connect = ((dest: AudioNode) =>
-            connect(
-              dest === ctx.destination ? tap : dest,
-            )) as typeof node.connect;
           let bytes = 0;
           const release = () => {
             probe.active -= bytes;
@@ -272,9 +288,27 @@ for (const damaged of [false, true])
           );
           await expect(player.getByRole('alert')).toHaveCount(0);
           const result = await page.evaluate(
-            ({ choice, i, long }) => {
+            async ({ choice, i, long }) => {
               const { audio, ctx, latency, peak, decoded } = window.clockTest;
               const rate = ctx.sampleRate;
+              // A test-only continuous decode of 64 s, independent of the
+              // player and its bounded queue. Each pilot has its own onset.
+              const refs = long
+                ? await Promise.all(
+                    [0, 1].map(async (t) => {
+                      const bytes = await (
+                        await fetch('/reference-' + t)
+                      ).arrayBuffer();
+                      const pcm = await Object.getPrototypeOf(
+                        ctx,
+                      ).decodeAudioData.call(ctx, bytes);
+                      return pcm
+                        .getChannelData(0)
+                        .subarray(pcm.length - Math.round(63.36 * rate));
+                    }),
+                  )
+                : [];
+              let samples = audio;
               const bin = (ms: number, hz: number) => {
                 const start = Math.round((ms * rate) / 1000),
                   n = Math.round(0.016 * rate);
@@ -282,8 +316,8 @@ for (const damaged of [false, true])
                   y = 0;
                 for (let j = 0; j < n; j++) {
                   const phase = (2 * Math.PI * j * hz) / rate;
-                  x += audio[start + j] * Math.cos(phase);
-                  y += audio[start + j] * Math.sin(phase);
+                  x += samples[start + j] * Math.cos(phase);
+                  y += samples[start + j] * Math.sin(phase);
                 }
                 return (2 * Math.hypot(x, y)) / n;
               };
@@ -302,8 +336,8 @@ for (const damaged of [false, true])
                       bin(ms, pilot - 62.5),
                     );
                 }
-                const times = (long ? [1024, 10048, 60032] : [1024]).map(
-                  (target, k) => {
+                const measure = () =>
+                  (long ? [1024, 10048, 60032] : [1024]).map((target, k) => {
                     const a = pilot + (k % 2) * 62.5,
                       b = pilot + ((k + 1) % 2) * 62.5;
                     for (let ms = target - 150; ms <= target + 150; ms++) {
@@ -312,13 +346,26 @@ for (const damaged of [false, true])
                         return ms - target;
                     }
                     return 999;
-                  },
-                );
+                  });
+                const times = measure();
+                if (long) {
+                  samples = refs[t];
+                  const reference = measure();
+                  samples = audio;
+                  return {
+                    weakest,
+                    old,
+                    times: times.map((v, k) =>
+                      v === 999 || reference[k] === 999
+                        ? 999
+                        : v - reference[k],
+                    ),
+                  };
+                }
                 return { weakest, old, times };
               });
               const joins = [];
               if (long) {
-                // At each join both tones repeat exactly after 25 AAC frames.
                 // Compare every sample across the boundary with uninterrupted PCM.
                 for (let k = 1; k <= 7; k++) {
                   const index = Math.round(k * 8.192 * rate);
@@ -326,7 +373,7 @@ for (const damaged of [false, true])
                   for (let j = index - 512; j < index + 512; j++)
                     max = Math.max(
                       max,
-                      Math.abs(audio[j] - audio[j - Math.round(1.6 * rate)]),
+                      Math.abs(audio[j] - (refs[0][j] + refs[1][j])),
                     );
                   joins.push(max);
                 }
@@ -363,9 +410,22 @@ for (const damaged of [false, true])
               expect(discontinuity).toBeLessThan(0.05);
           }
         }
-        await player
-          .getByRole('button', { name: 'Pause', exact: true })
-          .press('Enter');
+        if (choice === 'both') {
+          await player.getByRole('slider').fill('3597000');
+          await expect(
+            player.getByRole('button', { name: 'Play', exact: true }),
+          ).toBeVisible({ timeout: 8000 });
+          await expect(player.getByRole('alert')).toHaveCount(0);
+          await expect(player.getByRole('slider')).toHaveValue('3600000');
+          expect(
+            await page.evaluate(
+              () => window.clockTest.received / window.clockTest.ctx.sampleRate,
+            ),
+          ).toBeGreaterThan(2.95);
+        } else
+          await player
+            .getByRole('button', { name: 'Pause', exact: true })
+            .press('Enter');
       }
     },
   );

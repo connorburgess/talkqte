@@ -35,5 +35,12 @@ export function syntheticTrack(track: number) {
   sequence.fill(frames[base + 1], first + 16, first + 157);
   sequence.fill(frames[base], first + 157, first + 938);
   sequence.fill(frames[base + 1], first + 938, first + 970);
+  // A different pitch straddles each join. Repeating a frame or
+  // dropping one shifts a transition even if the pilot itself is periodic.
+  for (let k = 1; k <= 7; k++) {
+    const join = first + 128 * k;
+    sequence.fill(frames[base + 2 * k], join - 1, join + 1);
+  }
+  sequence.fill(frames[base], sequence.length - 60);
   return Buffer.concat(sequence);
 }

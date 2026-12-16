@@ -32,7 +32,10 @@ interface PlaybackRange {
 }
 
 type Index = ReturnType<typeof frameIndex>;
+// 128 AAC-LC frames at the recorder's 16 kHz. Three pieces keep
+// about 16 seconds queued beyond the one currently sounding.
 const piece = 8.192;
+const fade = 0.005;
 async function decode(
   ctx: AudioContext,
   index: Index,
@@ -46,14 +49,37 @@ async function decode(
     offsets.length - 1,
     Math.ceil((offset + duration) / frame) + 3,
   );
-  if (first >= end) throw new Error('No frames');
-  const pcm = await ctx.decodeAudioData(
-    buffer.slice(offsets[first], offsets[end]),
+  // Some decoders discard startup samples (132 ms in WebKit). Supply
+  // three sacrificial frames even at the beginning of a recording.
+  const head = new Uint8Array(
+    buffer,
+    offsets[first],
+    offsets[first + 1] - offsets[first],
   );
-  const skip = offset - first * frame;
-  if (pcm.duration + 1 / ctx.sampleRate < skip + duration)
-    throw new Error('Short decode');
-  return { pcm, skip };
+  const padded = new Uint8Array(
+    3 * head.length + offsets[end] - offsets[first],
+  );
+  for (let i = 0; i < 3; i++) padded.set(head, i * head.length);
+  padded.set(
+    new Uint8Array(buffer, offsets[first], offsets[end] - offsets[first]),
+    3 * head.length,
+  );
+  const full = await ctx.decodeAudioData(padded.buffer);
+  // Count backwards from the known end, leaving silence at the front
+  // if the decoder discarded more than the preroll.
+  const count = Math.round(duration * ctx.sampleRate);
+  const from =
+    full.length - Math.round((end * frame - offset) * ctx.sampleRate);
+  const pcm = ctx.createBuffer(full.numberOfChannels, count, ctx.sampleRate);
+  for (let c = 0; c < pcm.numberOfChannels; c++) {
+    if (from + count > 0)
+      pcm.copyToChannel(
+        full.getChannelData(c).subarray(Math.max(0, from), from + count),
+        c,
+        Math.max(0, -from),
+      );
+  }
+  return pcm;
 }
 function indexedTrack(bytes: ArrayBuffer): Promise<Index> {
   return new Promise((resolve, reject) => {
@@ -154,91 +180,141 @@ export function MeetingAudioPlayer({
     const nodes = new Set<AudioBufferSourceNode>();
     let cancelled = false,
       timer = 0;
+    let gain: GainNode | undefined;
+    const interrupt = () => {
+      if (cancelled) return;
+      stop();
+      const old = ctxRef.current;
+      ctxRef.current = null;
+      if (old && old.state !== 'closed') void old.close();
+      setError('Audio was interrupted. Try Play again.');
+    };
+    const timeout = window.setTimeout(interrupt, 15000);
     cancel.current = () => {
       cancelled = true;
+      window.clearTimeout(timeout);
       window.clearInterval(timer);
+      const ctx = ctxRef.current;
+      if (ctx) {
+        ctx.removeEventListener('statechange', checkState);
+        ctx.removeEventListener('sinkchange', interrupt);
+      }
+      navigator.mediaDevices?.removeEventListener('devicechange', interrupt);
+      const now = ctx?.currentTime ?? 0;
+      if (gain) {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0, now + fade);
+      }
       for (const node of nodes) {
         node.onended = null;
-        node.stop();
-        node.disconnect();
+        node.stop(now + fade);
       }
       nodes.clear();
     };
+    function checkState() {
+      if (ctxRef.current?.state !== 'running') interrupt();
+    }
     try {
       const ctx = (ctxRef.current ??= new AudioContext());
       await ctx.resume();
       if (cancelled) return;
-      const start = atMs / 1000,
-        end = Math.min(totalMs, range?.endMs ?? totalMs) / 1000;
+      ctx.addEventListener('statechange', checkState);
+      ctx.addEventListener('sinkchange', interrupt);
+      navigator.mediaDevices?.addEventListener('devicechange', interrupt);
+      const part =
+        [...parts].reverse().find((p) => p.offsetMs <= atMs) ?? parts[0];
+      const next = parts.find((p) => p.offsetMs > part.offsetMs);
+      const tracks = part.tracks.filter(
+        (t) => which === 'both' || which === t.track,
+      );
+      const loaded = await Promise.all(
+        tracks.map(async ({ track, durationMs }) => {
+          const key = part.part + ':' + track;
+          let pending = cache.current.get(key);
+          if (!pending) {
+            pending = keptMeetingAudio(meetingId, part.part, track).then(
+              indexedTrack,
+            );
+            cache.current.set(key, pending);
+          }
+          try {
+            const index = await pending;
+            const length = ((index.offsets.length - 1) * 1024) / index.rate;
+            return {
+              index,
+              track,
+              length: durationMs ? Math.min(durationMs / 1000, length) : length,
+              failed: false,
+            };
+          } catch {
+            if (cache.current.get(key) === pending) cache.current.delete(key);
+            if (!cancelled)
+              setError(
+                (track === 'call' ? 'Call' : 'Microphone') +
+                  ' audio could not be decoded.',
+              );
+          }
+        }),
+      );
+      if (cancelled) return;
+      const available = loaded.filter((t) => t !== undefined);
+      if (!available.length)
+        throw new Error('No playable audio for this track.');
+      const base = part.offsetMs / 1000;
+      const start = Math.max(0, atMs / 1000 - base);
+      const limit =
+        Math.min(range?.endMs ?? Infinity, next?.offsetMs ?? Infinity) / 1000 -
+        base;
+      const end = Math.min(limit, Math.max(...available.map((t) => t.length)));
       let cursor = start,
         origin: number | undefined;
-      const failed = new Set<string>();
-      const position = () =>
-        origin === undefined
-          ? start
-          : Math.min(end, start + Math.max(0, ctx.currentTime - origin));
-      // Queue three pieces, then refill on the audio graph's ended events.
-      // The UI timer never schedules audio.
-      let outstanding = 0;
-      let filling = false;
+      const finish = () => {
+        if (next && next.offsetMs < (range?.endMs ?? Infinity)) {
+          void playAt(next.offsetMs, which, range);
+          return;
+        }
+        stop();
+        setPositionMs(Math.round((base + end) * 1000));
+        if (range?.endMs != null && end + 0.001 < limit)
+          setError(
+            'The selected audio ended before the replay boundary. Use Audio Play to check what is available.',
+          );
+      };
+      if (start >= end) {
+        finish();
+        return;
+      }
+      const output = ctx.createGain();
+      gain = output;
+      output.connect(ctx.destination);
+      let outstanding = 0,
+        filling = false;
+      // Refill on ended events. Background UI timer throttling does not
+      // decide when the next pair is decoded or scheduled.
       const pump = async () => {
         if (filling || cancelled) return;
         filling = true;
         try {
-          while (cursor < end && outstanding < 3 && !cancelled) {
-            const part = [...parts]
-              .reverse()
-              .find((p) => p.offsetMs <= cursor * 1000 + 0.01);
-            if (!part) throw new Error('Audio part unavailable.');
-            const offset = Math.max(0, cursor - part.offsetMs / 1000);
-            const next = Math.min(
-              end,
-              cursor + piece,
-              ...parts
-                .filter((p) => p.offsetMs > cursor * 1000 + 0.01)
-                .map((p) => p.offsetMs / 1000),
-            );
+          while (
+            cursor + 0.5 / ctx.sampleRate < end &&
+            outstanding < 3 &&
+            !cancelled
+          ) {
+            const until = Math.min(end, cursor + piece);
             const decoded = await Promise.all(
-              part.tracks.map(async ({ track, durationMs }) => {
-                const key = part.part + ':' + track;
-                const duration = Math.min(
-                  next - cursor,
-                  durationMs / 1000 - offset,
-                );
-                if (
-                  (which !== 'both' && which !== track) ||
-                  duration <= 0 ||
-                  failed.has(key)
-                )
-                  return;
+              available.map(async (t) => {
+                const duration = Math.min(until, t.length) - cursor;
+                if (t.failed || duration < 0.5 / ctx.sampleRate) return;
                 try {
-                  let pending = cache.current.get(key);
-                  if (!pending) {
-                    pending = keptMeetingAudio(
-                      meetingId,
-                      part.part,
-                      track,
-                    ).then(indexedTrack);
-                    cache.current.set(key, pending);
-                  }
-                  const index = await pending;
-                  if (cancelled) return;
-                  return {
-                    ...(await decode(ctx, index, offset, duration)),
-                    duration,
-                  };
-                } catch (e) {
-                  if (cancelled) return;
-                  cache.current.delete(key);
-                  failed.add(key);
-                  const message =
-                    (track === 'call' ? 'Call' : 'Microphone') +
-                    ' audio could not be decoded.';
-                  setError(message);
-                  console.warn(
-                    message,
-                    e instanceof Error ? e.name : 'Unavailable',
-                  );
+                  return await decode(ctx, t.index, cursor, duration);
+                } catch {
+                  t.failed = true;
+                  if (!cancelled)
+                    setError(
+                      (t.track === 'call' ? 'Call' : 'Microphone') +
+                        ' audio could not be decoded.',
+                    );
                 }
               }),
             );
@@ -248,35 +324,52 @@ export function MeetingAudioPlayer({
               throw new Error('No playable audio for this track.');
             if (origin === undefined) {
               origin = ctx.currentTime + 0.05;
+              const ramp = Math.min(fade, (end - start) / 2);
+              output.gain.setValueAtTime(0, origin);
+              output.gain.linearRampToValueAtTime(1, origin + ramp);
+              output.gain.setValueAtTime(1, origin + end - start - ramp);
+              output.gain.linearRampToValueAtTime(0, origin + end - start);
+              window.clearTimeout(timeout);
               setPlaying(true);
               setBusy(false);
-              timer = window.setInterval(
-                () => setPositionMs(position() * 1000),
-                100,
-              );
+              let previous = ctx.currentTime,
+                lastProgress = performance.now();
+              timer = window.setInterval(() => {
+                if (previous !== ctx.currentTime)
+                  lastProgress = performance.now();
+                if (performance.now() - lastProgress > 2500) return interrupt();
+                previous = ctx.currentTime;
+                const elapsed = Math.max(0, ctx.currentTime - origin!);
+                setPositionMs(
+                  Math.round((base + Math.min(end, start + elapsed)) * 1000),
+                );
+              }, 100);
             }
             const when = origin + (cursor - start);
             if (when < ctx.currentTime)
-              throw new Error('Audio decoding fell behind.');
+              throw new Error('Audio decoding fell behind. Try Play again.');
             outstanding++;
             let remaining = ready.length;
-            cursor = next;
-            for (const { pcm, skip, duration } of ready) {
+            cursor = until;
+            for (const pcm of ready) {
               const node = ctx.createBufferSource();
               node.buffer = pcm;
-              node.connect(ctx.destination);
+              node.connect(output);
               nodes.add(node);
               node.onended = () => {
                 nodes.delete(node);
                 node.disconnect();
                 if (cancelled || --remaining) return;
                 outstanding--;
-                if (!outstanding && cursor >= end && !filling) {
-                  stop();
-                  setPositionMs(end * 1000);
-                } else void pump();
+                if (
+                  !outstanding &&
+                  cursor + 0.5 / ctx.sampleRate >= end &&
+                  !filling
+                )
+                  finish();
+                else void pump();
               };
-              node.start(when, skip, duration);
+              node.start(when);
             }
           }
         } catch (e) {
@@ -288,10 +381,6 @@ export function MeetingAudioPlayer({
           filling = false;
         }
       };
-      if (start >= end) {
-        stop();
-        return;
-      }
       await pump();
     } catch (e) {
       if (!cancelled) {
