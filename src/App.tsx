@@ -97,6 +97,11 @@ import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSe
 import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
+import {
+  MarkLine,
+  TranscriptMarks,
+  useTranscriptMarks,
+} from './components/TranscriptMarks';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
@@ -2201,6 +2206,15 @@ function Notebook() {
   const findInput = useRef<HTMLInputElement>(null);
   const canFind =
     tab === 'transcript' && state?.live && state.status === 'running';
+  const marks = useTranscriptMarks(
+    state?.live && state.status === 'running' ? state.session : undefined,
+    liveTranscript,
+  );
+  const [markJump, setMarkJump] = useState<{ id: string } | null>(null);
+  const markedId =
+    canFind && marks.marked.some((line) => line.id === markJump?.id)
+      ? markJump?.id
+      : null;
   const query = canFind ? findText.trim() : '';
   const matches =
     query && state
@@ -2213,7 +2227,12 @@ function Notebook() {
           .map(({ segment }) => segment.id)
       : [];
   const matchIndex = Math.max(0, matches.indexOf(selectedMatch ?? ''));
-  const matchId = matches[matchIndex];
+  const matchId = markedId ?? matches[matchIndex];
+  const reading = !!(query || markedId);
+  const matchTarget = () => {
+    const line = document.getElementById('transcript-line-' + matchId);
+    return markedId ? line : line?.querySelector('mark');
+  };
   const moveMatch = (step: number) => {
     if (matches.length) {
       setSelectedMatch(
@@ -2223,6 +2242,7 @@ function Notebook() {
   };
 
   useLayoutEffect(() => {
+    if (!markedId || citation) setMarkJump(null);
     if (
       !canFind ||
       citation ||
@@ -2231,7 +2251,7 @@ function Notebook() {
       setFindText('');
       setSelectedMatch(null);
     }
-  }, [canFind, citation, state?.session]);
+  }, [canFind, citation, state?.session, markedId]);
 
   // Speech can arrive out of timestamp order. Preserve the reader's offset
   // even when an earlier turn is inserted, removed or rewrapped.
@@ -2251,9 +2271,7 @@ function Notebook() {
       returningToLive.current = false;
       return;
     }
-    const target = document
-      .getElementById('transcript-line-' + matchId)
-      ?.querySelector('mark');
+    const target = matchTarget();
     if (!target) return;
     const offset = () =>
       target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
@@ -2261,7 +2279,8 @@ function Notebook() {
     if (previous?.id === matchId) {
       panel.scrollTop += offset() - previous.offset;
     } else {
-      setSelectedMatch(matchId);
+      if (markedId) target.focus({ preventScroll: true });
+      else setSelectedMatch(matchId);
       const bounds = panel.getBoundingClientRect();
       const toolbar = panel.querySelector('.live-find');
       const top = toolbar?.getBoundingClientRect().bottom ?? bounds.top;
@@ -2281,9 +2300,7 @@ function Notebook() {
     const panel = transcriptScrollRef.current;
     if (!panel || !matchId) return;
     const observer = new ResizeObserver(() => {
-      const target = document
-        .getElementById('transcript-line-' + matchId)
-        ?.querySelector('mark');
+      const target = matchTarget();
       const anchor = findAnchor.current;
       if (target && anchor) {
         panel.scrollTop +=
@@ -2294,10 +2311,10 @@ function Notebook() {
     });
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [matchId]);
+  }, [matchId, markedId]);
 
   const renderLineText = (segment: Segment) =>
-    segment.id === matchId
+    query && segment.id === matchId
       ? splitHighlightMatches(segment.text, query).map((part, i) =>
           part.match ? <mark key={i}>{part.text}</mark> : part.text,
         )
@@ -2337,7 +2354,7 @@ function Notebook() {
       : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
     lastSeenTranscriptCountRef.current = liveTranscript.length;
 
-    if (citation || query) {
+    if (citation || reading) {
       lastTranscriptScrollHeightRef.current = el.scrollHeight;
       return;
     }
@@ -2385,14 +2402,14 @@ function Notebook() {
     liveTranscriptSignature,
     liveTranscript.length,
     citation,
-    query,
+    reading,
   ]);
 
   const handleTranscriptScroll = () => {
-    if (query) {
+    if (reading) {
       const anchor = findAnchor.current;
       const panel = transcriptScrollRef.current;
-      const target = panel?.querySelector('mark');
+      const target = matchTarget();
       if (anchor && panel && target)
         anchor.offset =
           target.getBoundingClientRect().top -
@@ -2418,7 +2435,8 @@ function Notebook() {
   };
 
   const jumpToLatestTranscript = () => {
-    returningToLive.current = !!query;
+    returningToLive.current = reading;
+    setMarkJump(null);
     setFindText('');
     setSelectedMatch(null);
     const el = transcriptScrollRef.current;
@@ -4757,6 +4775,7 @@ function Notebook() {
                             value={findText}
                             onChange={(event) => {
                               const text = event.currentTarget.value;
+                              setMarkJump(null);
                               setSelectedMatch(null);
                               if (!text) jumpToLatestTranscript();
                               else setFindText(text);
@@ -4777,6 +4796,16 @@ function Notebook() {
                             }}
                           />
                         </div>
+                        <TranscriptMarks
+                          marked={marks.marked}
+                          toggle={marks.toggle}
+                          jump={(id) => {
+                            findAnchor.current = null;
+                            setFindText('');
+                            setSelectedMatch(null);
+                            setMarkJump({ id });
+                          }}
+                        />
                         {query && (
                           <>
                             <span className="small muted" role="status">
@@ -4800,19 +4829,21 @@ function Notebook() {
                             >
                               Next
                             </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() => {
-                                jumpToLatestTranscript();
-                                findInput.current?.focus({
-                                  preventScroll: true,
-                                });
-                              }}
-                            >
-                              Back to live
-                            </button>
                           </>
+                        )}
+                        {reading && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => {
+                              jumpToLatestTranscript();
+                              findInput.current?.focus({
+                                preventScroll: true,
+                              });
+                            }}
+                          >
+                            Back to live
+                          </button>
                         )}
                       </div>
                     )}
@@ -5196,6 +5227,18 @@ function Notebook() {
                                                         </time>
                                                       )}
                                                       {renderLineText(segment)}
+                                                      {canFind &&
+                                                        !segment.partial && (
+                                                          <MarkLine
+                                                            line={segment}
+                                                            pressed={marks.selected.has(
+                                                              segment.id,
+                                                            )}
+                                                            toggle={
+                                                              marks.toggle
+                                                            }
+                                                          />
+                                                        )}
                                                     </span>
                                                   </Fragment>
                                                 );
@@ -5253,7 +5296,7 @@ function Notebook() {
                                   </article>
                                 );
                               })}
-                              {transcriptPaused && !query && (
+                              {transcriptPaused && !reading && (
                                 <div className="transcript-jump-latest-anchor">
                                   <button
                                     type="button"

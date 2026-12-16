@@ -1,0 +1,173 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { Bookmark, X } from 'lucide-react';
+import { clockTime, type Segment } from '../lib/types';
+import './transcript-marks.css';
+
+// Keep IDs across tab changes. Never keep a copy of the words or carry
+// a mark into a later session, even if the same line ID is reused.
+export function useTranscriptMarks(
+  session: string | undefined,
+  lines: Segment[],
+) {
+  const [marks, setMarks] = useState<{ session?: string; ids: string[] }>({
+    ids: [],
+  });
+  const selected = new Set(
+    session && session === marks.session ? marks.ids : [],
+  );
+  const marked = lines.filter((line) => !line.partial && selected.has(line.id));
+  useLayoutEffect(() => {
+    if (session !== marks.session || marked.length !== marks.ids.length) {
+      setMarks({ session, ids: marked.map((line) => line.id) });
+    }
+  }, [session, marks, marked]);
+
+  function toggle(id: string) {
+    setMarks((previous) => {
+      const ids = previous.session === session ? previous.ids : [];
+      return {
+        session,
+        ids: ids.includes(id)
+          ? ids.filter((value) => value !== id)
+          : [...ids, id],
+      };
+    });
+  }
+  return { marked, toggle, selected };
+}
+
+export function MarkLine({
+  line,
+  pressed,
+  toggle,
+}: {
+  line: Segment;
+  pressed: boolean;
+  toggle: (id: string) => void;
+}) {
+  const label = 'Mark line at ' + clockTime(line.atMs);
+  return (
+    <button
+      type="button"
+      className="icon-button transcript-mark"
+      aria-label={label}
+      aria-pressed={pressed}
+      title={pressed ? 'Remove mark' : label}
+      onClick={() => toggle(line.id)}
+    >
+      <Bookmark
+        aria-hidden="true"
+        size={15}
+        fill={pressed ? 'currentColor' : 'none'}
+      />
+    </button>
+  );
+}
+
+export function TranscriptMarks({
+  marked,
+  toggle,
+  jump,
+}: {
+  marked: Segment[];
+  toggle: (id: string) => void;
+  jump: (id: string) => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const previousCount = useRef(marked.length);
+  useLayoutEffect(() => {
+    if (previousCount.current && !marked.length && open) {
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    }
+    previousCount.current = marked.length;
+  }, [marked.length, open]);
+  const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !container.current?.contains(event.target)
+      )
+        setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div
+      ref={container}
+      className="transcript-marks"
+      onBlur={(event) => {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="text-button"
+        ref={trigger}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        <Bookmark size={14} aria-hidden="true" /> Marks ({marked.length})
+      </button>
+      <section
+        hidden={!open}
+        id={id}
+        aria-label="Marked lines"
+        className="transcript-marks-list"
+      >
+        <p className="small muted">Marks disappear when this session ends.</p>
+        {!marked.length && (
+          <p className="small">Use the bookmark beside a line to mark it.</p>
+        )}
+        {marked.map((line) => (
+          <div className="transcript-mark-row" key={line.id}>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                setOpen(false);
+                jump(line.id);
+              }}
+            >
+              <time>{clockTime(line.atMs)}</time>
+              <span>{line.text}</span>
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={'Remove mark at ' + clockTime(line.atMs)}
+              onClick={() => {
+                toggle(line.id);
+                trigger.current?.focus({ preventScroll: true });
+                if (marked.length === 1) setOpen(false);
+              }}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
