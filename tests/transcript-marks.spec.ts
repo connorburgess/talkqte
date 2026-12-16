@@ -87,6 +87,7 @@ for (const width of [390, 1440]) {
       await expect(panel.locator('#transcript-line-lt-52')).toBeAttached();
       await panel.evaluate((el) => {
         el.scrollTop = 0;
+        el.scrollIntoView({ block: 'end' });
       });
       const latest = panel.locator('.transcript-jump-latest');
       await expect(latest).toBeVisible();
