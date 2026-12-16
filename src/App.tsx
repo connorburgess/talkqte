@@ -97,11 +97,8 @@ import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSe
 import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
-import {
-  MarkLine,
-  TranscriptMarks,
-  useTranscriptMarks,
-} from './components/TranscriptMarks';
+import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
+import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
@@ -4812,7 +4809,15 @@ function Notebook() {
                             }}
                           />
                         </div>
-                        <TranscriptMarks
+                        <TranscriptCatchUp
+                          key={state.session}
+                          snapshot={state}
+                          backToLive={() => {
+                            jumpToLatestTranscript();
+                            transcriptScrollRef.current?.scrollIntoView({
+                              block: 'nearest',
+                            });
+                          }}
                           marked={marks.marked}
                           toggle={marks.toggle}
                           jump={(id) => {
