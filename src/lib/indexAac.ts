@@ -116,13 +116,11 @@ function damaged(): never {
   );
 }
 
-// Runs in the playback worker. Compact in place in the transferred buffer.
 // The recorder writes AAC-LC with one 1024-sample block per ADTS frame.
-export function indexAac(buffer: ArrayBuffer): Blob {
+export function frameIndex(buffer: ArrayBuffer) {
   const input = new Uint8Array(buffer);
-  const sizes: number[] = [];
+  const offsets = [0];
   let pos = 0,
-    written = 0,
     rateIndex = -1,
     channels = 0,
     profile = 0;
@@ -154,13 +152,33 @@ export function indexAac(buffer: ArrayBuffer): Blob {
     rateIndex = rate;
     channels = layout;
     profile = kind;
-    if (sizes.length >= 0x3fffff) damaged(); // version-zero duration overflow
-    sizes.push(size - header);
-    input.copyWithin(written, pos + header, pos + size);
-    written += size - header;
+    if (offsets.length > 0x3fffff) damaged();
     pos += size;
+    offsets.push(pos);
   }
-  if (!sizes.length) damaged();
+  if (offsets.length === 1) damaged();
+  return {
+    buffer,
+    offsets: Uint32Array.from(offsets),
+    rate: rates[rateIndex],
+    rateIndex,
+    channels,
+    profile,
+  };
+}
+
+export function indexAac(buffer: ArrayBuffer): Blob {
+  const { offsets, rateIndex, channels, profile } = frameIndex(buffer);
+  const input = new Uint8Array(buffer);
+  const sizes: number[] = [];
+  let written = 0;
+  for (let i = 1; i < offsets.length; i++) {
+    const pos = offsets[i - 1];
+    const start = pos + (input[pos + 1] & 1 ? 7 : 9);
+    sizes.push(offsets[i] - start);
+    input.copyWithin(written, start, offsets[i]);
+    written += offsets[i] - start;
+  }
   const table = new DataView(new ArrayBuffer(sizes.length * 4));
   sizes.forEach((size, i) => table.setUint32(i * 4, size));
   const file = box('ftyp', text('M4A '), uint(0), text('isommp42'));

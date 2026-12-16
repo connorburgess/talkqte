@@ -28,5 +28,12 @@ export function syntheticTrack(track: number) {
     sequence.fill(frames[pitch], start - 8, start + 16);
     sequence.fill(frames[pitch + 1], start + 16, start + 40);
   });
+  // A sustained, periodic pilot spanning seven scheduled joins. The two
+  // tracks change pitch together at 1.024, 10.048 and 60.032 seconds.
+  const first = (points[0] * 1000) / 64;
+  const base = 2 + track * 16;
+  sequence.fill(frames[base + 1], first + 16, first + 157);
+  sequence.fill(frames[base], first + 157, first + 938);
+  sequence.fill(frames[base + 1], first + 938, first + 970);
   return Buffer.concat(sequence);
 }

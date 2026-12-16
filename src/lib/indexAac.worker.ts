@@ -1,8 +1,9 @@
-import { indexAac } from './indexAac';
+import { frameIndex } from './indexAac';
 
 self.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
   try {
-    self.postMessage(indexAac(data));
+    const index = frameIndex(data);
+    self.postMessage(index, { transfer: [data, index.offsets.buffer] });
   } catch (error) {
     self.postMessage(
       error instanceof Error

@@ -1,0 +1,371 @@
+import { test, expect } from '@playwright/test';
+import { standIn } from './fixtures/stand-in';
+import { durationMs, points, syntheticTrack } from './fixtures/variable-audio';
+
+type ClockProbe = {
+  ctx: AudioContext;
+  audio: Float32Array;
+  origin: number;
+  received: number;
+  action: number;
+  latency: number;
+  active: number;
+  peak: number;
+  decoded: number[];
+  armed: boolean;
+  cut: number;
+  stale: number;
+};
+declare global {
+  interface Window {
+    clockTest: ClockProbe;
+  }
+}
+for (const damaged of [false, true])
+  test(
+    damaged
+      ? 'a damaged Call still plays Microphone'
+      : 'one clock plays an hour of synthetic AAC in bounded pieces',
+    async ({ page }) => {
+      page.on('console', (msg) => {
+        if (
+          msg.type() === 'warning' ||
+          msg.type() === 'error' ||
+          msg.text().startsWith('First piece')
+        )
+          console.log(msg.text());
+      });
+      test.setTimeout(210_000);
+      const title = 'Fictional greenhouse tone test';
+      const tracks = ['microphone', 'call'];
+      for (const [i, name] of tracks.entries()) {
+        const body =
+          damaged && i === 1 ? Buffer.from([0, 0, 0]) : syntheticTrack(i);
+        await page.route('**/generated-' + name, (route) =>
+          route.fulfill({ body, contentType: 'application/octet-stream' }),
+        );
+      }
+      await page.addInitScript(
+        ({ title, tracks, durationMs }) => {
+          Object.assign(window, {
+            standInMeetings: [
+              {
+                title,
+                startedAtMs: 1,
+                durationMs,
+                sources: 'both',
+                transcript: [
+                  { atMs: 0, text: 'Test tones only.', label: 'you' },
+                ],
+                notes: '',
+                cues: [],
+              },
+            ],
+            standInAudio: {
+              [title]: [
+                {
+                  part: 0,
+                  offsetMs: 0,
+                  tracks: tracks.map((track) => ({ track, durationMs })),
+                },
+              ],
+            },
+          });
+        },
+        { title, tracks, durationMs },
+      );
+      await standIn(page);
+      await page.evaluate(async () => {
+        const ipc = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (
+                cmd: string,
+                args: Record<string, string>,
+                ...rest: unknown[]
+              ) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = ipc.invoke.bind(ipc);
+        ipc.invoke = async (cmd, args, ...rest) => {
+          if (cmd !== 'kept_meeting_audio') return invoke(cmd, args, ...rest);
+          return (await fetch('/generated-' + args.track)).arrayBuffer();
+        };
+        const ctx = new AudioContext();
+        const audio = new Float32Array(ctx.sampleRate * 65);
+        const probe = (window.clockTest = {
+          ctx,
+          audio,
+          origin: -1,
+          received: -1,
+          action: 0,
+          latency: 0,
+          active: 0,
+          peak: 0,
+          decoded: [] as number[],
+          armed: false,
+          cut: Infinity,
+          stale: 0,
+        } as ClockProbe);
+        const tapURL = URL.createObjectURL(
+          new Blob(
+            [
+              `
+      class PCM extends AudioWorkletProcessor {
+        process(inputs){
+          const block=inputs[0][0];
+          if(block)this.port.postMessage([currentFrame,block]);
+          return true;
+        }
+      }
+      registerProcessor('pcm',PCM);
+    `,
+            ],
+            { type: 'text/javascript' },
+          ),
+        );
+        await ctx.audioWorklet.addModule(tapURL);
+        const tap = new AudioWorkletNode(ctx, 'pcm');
+        tap.connect(ctx.destination); // processor emits silence
+        tap.port.onmessage = ({ data: [frame, samples] }) => {
+          // Allow a single render quantum already in flight at cancellation.
+          if (
+            frame >= probe.cut &&
+            (probe.origin < 0 || frame + samples.length <= probe.origin)
+          )
+            for (const v of samples)
+              probe.stale = Math.max(probe.stale, Math.abs(v));
+          if (probe.origin < 0) return;
+          const pos = frame - probe.origin;
+          if (pos + samples.length <= 0 || pos + samples.length > audio.length)
+            return;
+          if (!probe.latency && samples.some((v: number) => Math.abs(v) > 0.05))
+            probe.latency = performance.now() - probe.action;
+          audio.set(samples.subarray(Math.max(0, -pos)), Math.max(0, pos));
+          probe.received = pos + samples.length;
+        };
+        const arm = () => {
+          probe.cut = Math.ceil(ctx.currentTime * ctx.sampleRate) + 128;
+          probe.stale = 0;
+          audio.fill(0, 0, Math.ceil(1.5 * ctx.sampleRate));
+          probe.action = performance.now();
+          probe.armed = true;
+          probe.latency = 0;
+          probe.origin = -1;
+          probe.received = -1;
+        };
+        document.addEventListener(
+          'input',
+          (e) => {
+            if ((e.target as HTMLInputElement).type === 'range') arm();
+          },
+          true,
+        );
+        document.addEventListener(
+          'click',
+          (e) => {
+            if (
+              (e.target as HTMLElement)
+                .closest('button')
+                ?.textContent?.trim() === 'Play'
+            )
+              arm();
+          },
+          true,
+        );
+        const decode = ctx.decodeAudioData.bind(ctx);
+        ctx.decodeAudioData = async (data) => {
+          const inputBytes = data.byteLength;
+          const pcm = await decode(data).catch((e) => {
+            console.error('ADTS decode failed', inputBytes, e.name, e.message);
+            throw e;
+          });
+          if (!probe.decoded.length)
+            console.log(
+              'First piece, decoded duration vs 137 frames',
+              pcm.duration,
+              137 * 0.064,
+            );
+          probe.decoded.push(pcm.duration);
+          return pcm;
+        };
+        const create = ctx.createBufferSource.bind(ctx);
+        ctx.createBufferSource = () => {
+          const node = create();
+          const start = node.start.bind(node),
+            stop = node.stop.bind(node);
+          const connect = node.connect.bind(node);
+          node.connect = ((dest: AudioNode) =>
+            connect(
+              dest === ctx.destination ? tap : dest,
+            )) as typeof node.connect;
+          let bytes = 0;
+          const release = () => {
+            probe.active -= bytes;
+            bytes = 0;
+          };
+          node.addEventListener('ended', release);
+          node.stop = (when) => {
+            release();
+            stop(when);
+          };
+          node.start = (when = 0, offset, duration) => {
+            if (probe.armed) {
+              probe.origin = Math.round(when * ctx.sampleRate);
+              probe.armed = false;
+            }
+            bytes = node.buffer!.length * node.buffer!.numberOfChannels * 4;
+            probe.active += bytes;
+            probe.peak = Math.max(probe.peak, probe.active);
+            start(when, offset, duration);
+          };
+          return node;
+        };
+        window.AudioContext = class {
+          constructor() {
+            return ctx;
+          }
+        } as unknown as typeof AudioContext;
+      });
+      await page
+        .getByRole('button', { name: 'Meetings', exact: true })
+        .press('Enter');
+      await page
+        .getByRole('list', { name: 'Meetings' })
+        .getByRole('button', { name: new RegExp('^' + title) })
+        .press('Enter');
+      await expect(
+        page.getByRole('button', { name: 'Back to meetings', exact: true }),
+      ).toBeFocused();
+      const player = page.getByRole('region', { name: 'Audio', exact: true });
+      if (damaged) {
+        await player.getByRole('slider').fill('64000');
+        await player
+          .getByRole('button', { name: 'Play', exact: true })
+          .press('Enter');
+        await expect(player.getByRole('alert')).toContainText(
+          'Call audio could not be decoded',
+        );
+        await page.waitForFunction(() => window.clockTest.latency > 0);
+        return;
+      }
+      for (const choice of [...tracks, 'both']) {
+        await player.getByRole('combobox').selectOption(choice);
+        for (const [i, at] of points.entries()) {
+          await player.getByRole('slider').fill(String(at * 1000));
+          if (!i)
+            await player
+              .getByRole('button', { name: 'Play', exact: true })
+              .press('Enter');
+          const long = choice === 'both' && !i;
+          await page.waitForFunction(
+            (seconds) => {
+              const p = window.clockTest;
+              return (
+                p.received > seconds * p.ctx.sampleRate ||
+                !!document.querySelector('.meeting-audio [role=alert]')
+              );
+            },
+            long ? 60.5 : 1.3,
+            { timeout: long ? 76000 : 12000 },
+          );
+          await expect(player.getByRole('alert')).toHaveCount(0);
+          const result = await page.evaluate(
+            ({ choice, i, long }) => {
+              const { audio, ctx, latency, peak, decoded } = window.clockTest;
+              const rate = ctx.sampleRate;
+              const bin = (ms: number, hz: number) => {
+                const start = Math.round((ms * rate) / 1000),
+                  n = Math.round(0.016 * rate);
+                let x = 0,
+                  y = 0;
+                for (let j = 0; j < n; j++) {
+                  const phase = (2 * Math.PI * j * hz) / rate;
+                  x += audio[start + j] * Math.cos(phase);
+                  y += audio[start + j] * Math.sin(phase);
+                }
+                return (2 * Math.hypot(x, y)) / n;
+              };
+              const tracks = (
+                choice === 'both' ? [0, 1] : [Number(choice === 'call')]
+              ).map((t) => {
+                const pilot = 500 + 2000 * t + 125 * i;
+                let weakest = Infinity,
+                  old = 0;
+                for (let ms = 0; ms < 800; ms += 16) {
+                  weakest = Math.min(weakest, bin(ms, pilot));
+                  if (i)
+                    old = Math.max(
+                      old,
+                      bin(ms, pilot - 125),
+                      bin(ms, pilot - 62.5),
+                    );
+                }
+                const times = (long ? [1024, 10048, 60032] : [1024]).map(
+                  (target, k) => {
+                    const a = pilot + (k % 2) * 62.5,
+                      b = pilot + ((k + 1) % 2) * 62.5;
+                    for (let ms = target - 150; ms <= target + 150; ms++) {
+                      const next = bin(ms - 8, b);
+                      if (next > 0.15 && next > bin(ms - 8, a))
+                        return ms - target;
+                    }
+                    return 999;
+                  },
+                );
+                return { weakest, old, times };
+              });
+              const joins = [];
+              if (long) {
+                // At each join both tones repeat exactly after 25 AAC frames.
+                // Compare every sample across the boundary with uninterrupted PCM.
+                for (let k = 1; k <= 7; k++) {
+                  const index = Math.round(k * 8.192 * rate);
+                  let max = 0;
+                  for (let j = index - 512; j < index + 512; j++)
+                    max = Math.max(
+                      max,
+                      Math.abs(audio[j] - audio[j - Math.round(1.6 * rate)]),
+                    );
+                  joins.push(max);
+                }
+              }
+              return {
+                rate,
+                latency,
+                stale: window.clockTest.stale,
+                peak,
+                tracks,
+                joins,
+                lengths: [...new Set(decoded)],
+              };
+            },
+            { choice, i, long },
+          );
+          console.log(JSON.stringify({ choice, at, result }));
+          expect(result.stale).toBeLessThan(0.05);
+          expect(result.latency).toBeGreaterThan(0);
+          expect(result.peak).toBeLessThan(16 * 1024 * 1024);
+          expect(Math.max(...result.lengths)).toBeLessThan(10);
+          for (const track of result.tracks) {
+            expect(track.weakest).toBeGreaterThan(0.15);
+            expect(track.old).toBeLessThan(0.05);
+            for (const error of track.times)
+              expect(Math.abs(error)).toBeLessThanOrEqual(100);
+          }
+          if (long) {
+            for (const [k, delta] of result.tracks[0].times.entries())
+              expect(
+                Math.abs(delta - result.tracks[1].times[k]),
+              ).toBeLessThanOrEqual(5);
+            for (const discontinuity of result.joins)
+              expect(discontinuity).toBeLessThan(0.05);
+          }
+        }
+        await player
+          .getByRole('button', { name: 'Pause', exact: true })
+          .press('Enter');
+      }
+    },
+  );
