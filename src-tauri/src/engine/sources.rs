@@ -900,7 +900,12 @@ mod tests {
             .collect();
         assert_eq!(restored, [2]);
         assert_eq!(sources.echoes.len(), MAX_ECHO_LINES);
-        assert_eq!(sources.echoes[1].line.at_ms, MAX_ECHO_LINES as u64 + 5);
+        let limit = MAX_ECHO_LINES as u64;
+        let order: Vec<_> = sources.echoes.iter().map(|e| e.line.at_ms).collect();
+        let expected: Vec<_> = std::iter::once(2)
+            .chain(limit + 5..=2 * limit + 3)
+            .collect();
+        assert_eq!(order, expected);
         engine.state.elapsed_ms = 10_000;
         engine.end();
         let saved = engine.keepable_meeting(false).unwrap();
