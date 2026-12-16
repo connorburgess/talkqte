@@ -41,7 +41,6 @@ test('rejects an unreadable first frame or unsupported format', () => {
   for (const bad of [
     [],
     first.slice(0, 8),
-
     frame([]),
     frame([1], false, 15),
     blocks,

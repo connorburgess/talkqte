@@ -178,7 +178,7 @@ range and plays continuously through the recording. The notebook alone asks for
 a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
 the asset protocol). A worker indexes the compressed AAC frames in memory
 on first use. Later jumps use that index, including for existing recordings.
-Saved files stay unchanged. The player stops at a damaged or incomplete tail. If more frames follow a break, it plays the intact prefix and reports where that track stops. The other track can continue.
+Saved files stay unchanged. The player stops at a damaged or incomplete tail. If more frames follow a break, it plays the intact prefix and reports where that track stops. The other track can continue. Corruption inside a frame with a valid header can go undetected and shift playback within that piece (up to about eight seconds).
 
 **Both** schedules the microphone and call together on one Web Audio clock.
 The player decodes up to three pieces of about eight seconds per track

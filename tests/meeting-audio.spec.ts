@@ -665,6 +665,35 @@ test('a short recording advances to a resumed part and stops at its natural end'
     })),
   }));
   await open(page, true, meeting, short);
+  await page.evaluate(() => {
+    const scheduled: { when: number; duration: number; ended: boolean }[] = [];
+    Object.assign(window, { scheduled });
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (
+      when = 0,
+      offset = 0,
+      duration,
+    ) {
+      const item = {
+        when,
+        duration: duration ?? this.buffer!.duration - offset,
+        ended: false,
+      };
+      scheduled.push(item);
+      // The ended event can arrive inside the final render quantum.
+      // Check the scheduled end and detect any earlier explicit stop.
+      let stopAt = Infinity;
+      const stop = this.stop.bind(this);
+      this.stop = (at = 0) => {
+        stopAt = at;
+        stop(at);
+      };
+      this.addEventListener('ended', () => {
+        item.ended = stopAt >= when + item.duration;
+      });
+      start.call(this, when, offset, duration);
+    };
+  });
   const player = page.getByRole('region', { name: 'Audio', exact: true });
   await player
     .getByRole('button', { name: 'Play', exact: true })
@@ -684,6 +713,24 @@ test('a short recording advances to a resumed part and stops at its natural end'
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeVisible();
+  const scheduled = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          scheduled: { when: number; duration: number; ended: boolean }[];
+        }
+      ).scheduled,
+  );
+  expect(scheduled).toHaveLength(4);
+  for (const [index, node] of scheduled.entries()) {
+    const part = short[Math.floor(index / 2)];
+    expect(node.when).toBe(scheduled[index - (index % 2)].when);
+    expect(node.ended).toBe(true);
+    expect(part.offsetMs + node.duration * 1000).toBeCloseTo(
+      index < 2 ? 1400 : 3900,
+      5,
+    );
+  }
   await expect(player.getByRole('alert')).toHaveCount(0);
   await player
     .getByRole('button', { name: 'Play', exact: true })

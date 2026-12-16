@@ -350,6 +350,7 @@ for (const damaged of [false, true])
                     return 999;
                   });
                 const times = measure();
+                // ffmpeg -f aac -i pipe:0 -f f32le pipe:1, then measure() with 6 preroll frames removed.
                 // Independently measured from these AAC frames with FFmpeg
                 // at 16 kHz. The transition spans the AAC overlap window.
                 const expected =

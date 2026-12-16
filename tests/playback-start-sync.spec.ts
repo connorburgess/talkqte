@@ -318,6 +318,35 @@ test('Play retries the chosen turn after interruption and suspends at its end', 
 }) => {
   const player = await openPlayer(page);
   await page.evaluate(() => {
+    const attempts: {
+      samples: Float32Array;
+      duration: number;
+      ended: boolean;
+    }[] = [];
+    Object.assign(window, { attempts });
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (
+      when = 0,
+      offset = 0,
+      duration,
+    ) {
+      const item = {
+        samples: this.buffer!.getChannelData(0).slice(),
+        duration: duration ?? this.buffer!.duration - offset,
+        ended: false,
+      };
+      attempts.push(item);
+      const stop = this.stop.bind(this);
+      let stopAt = Infinity;
+      this.stop = (at = 0) => {
+        stopAt = at;
+        stop(at);
+      };
+      this.addEventListener('ended', () => {
+        item.ended = stopAt >= when + item.duration;
+      });
+      start.call(this, when, offset, duration);
+    };
     window.transport.hold = false;
   });
   await page
@@ -325,6 +354,12 @@ test('Play retries the chosen turn after interruption and suspends at its end', 
     .first()
     .press('Enter');
   await expect.poll(() => starts(page)).toHaveLength(2);
+  // Interrupt well inside the 500–2500 ms turn so continuing from the
+  // displayed position cannot masquerade as replaying the whole turn.
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    /^0:01/,
+  );
   await page.evaluate(() => window.transport.context!.suspend());
   await expect(player.getByRole('alert')).toContainText('interrupted');
   await player
@@ -337,6 +372,26 @@ test('Play retries the chosen turn after interruption and suspends at its end', 
   await expect
     .poll(() => page.evaluate(() => window.transport.context?.state))
     .toBe('suspended');
+  const replay = await page.evaluate(() => {
+    const { attempts } = window as unknown as {
+      attempts: { samples: Float32Array; duration: number; ended: boolean }[];
+    };
+    return attempts.slice(2).map(({ samples, duration, ended }, i) => {
+      const original = attempts[i].samples;
+      return {
+        sameStart:
+          samples.length === original.length &&
+          samples
+            .subarray(0, 2048)
+            .every((v, j) => Math.abs(v - original[j]) < 0.0001),
+        endMs: 500 + duration * 1000,
+        ended,
+      };
+    });
+  });
+  expect(replay).toEqual(
+    Array(2).fill({ sameStart: true, endMs: 2500, ended: true }),
+  );
 });
 test('a broken Call stops at the break while the microphone continues', async ({
   page,
@@ -382,4 +437,43 @@ test('a broken Call stops at the break while the microphone continues', async ({
     'aria-valuetext',
     /^0:0[23]/,
   );
+});
+
+test('Play survives a Pause that finishes suspending the clock late', async ({
+  page,
+}) => {
+  const player = await delayed(page);
+  await page.evaluate(() => window.transport.release());
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await page.evaluate(() => {
+    const ctx = window.transport.context!;
+    const suspend = ctx.suspend.bind(ctx);
+    const resume = ctx.resume.bind(ctx);
+    const wait = new Promise<void>((resolve) => {
+      window.transport.release = resolve;
+    });
+    ctx.suspend = async () => {
+      document.body.dataset.suspending = 'yes';
+      await wait;
+      await suspend();
+    };
+    ctx.resume = () => {
+      document.body.dataset.resuming = 'yes';
+      return resume();
+    };
+  });
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-suspending', 'yes');
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-resuming', 'yes');
+  await page.evaluate(() => window.transport.release());
+  await expect.poll(() => starts(page)).toHaveLength(4);
+  await expect
+    .poll(() => page.evaluate(() => window.transport.context?.state))
+    .toBe('running');
+  await expect(player.getByRole('alert')).toHaveCount(0);
 });

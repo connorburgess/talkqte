@@ -124,6 +124,9 @@ export function MeetingAudioPlayer({
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const suspending = useRef<{ ctx: AudioContext; done: Promise<void> } | null>(
+    null,
+  );
   const idleTimer = useRef<number | undefined>(undefined);
   const replay = useRef(false);
   const interruptedTurn = useRef<{ atMs: number; range: PlaybackRange } | null>(
@@ -180,13 +183,18 @@ export function MeetingAudioPlayer({
           idle === ctxRef.current &&
           !cancel.current &&
           idle.state === 'running'
-        )
-          void idle.suspend().catch(() => {
+        ) {
+          const done = idle.suspend().catch(() => {
             if (idle === ctxRef.current && !cancel.current) {
               ctxRef.current = null;
               void idle.close();
             }
           });
+          suspending.current = { ctx: idle, done };
+          void done.then(() => {
+            if (suspending.current?.done === done) suspending.current = null;
+          });
+        }
       },
       Math.ceil(fade * 1000) + 10,
     );
@@ -248,7 +256,14 @@ export function MeetingAudioPlayer({
     }
     try {
       const ctx = (ctxRef.current ??= new AudioContext());
+      // Resume in the gesture even if an earlier Pause has not landed.
+      const pending = suspending.current;
       await ctx.resume();
+      if (pending?.ctx === ctx) {
+        await pending.done;
+        if (cancelled) return;
+        if (ctx.state !== 'running') await ctx.resume();
+      }
       if (cancelled) return;
       ctx.addEventListener('statechange', checkState);
       const part =
