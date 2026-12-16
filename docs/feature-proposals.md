@@ -26,13 +26,17 @@ A supplier mentions a fee just as the conversation moves on. Press **Mark** once
 
 **First version** · 2 days · Local, current session only. **Proof** · Two marks a minute apart return to the right lines, removing one leaves the other intact and the next session starts empty.
 
+**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. Native use has not been tried.
+
 ## 3. Catch up after stepping away
 
 You're called to the door during a planning call. On return, choose **Last two minutes** and read a still view of the recent exchange beside the current topic.
 
 **Why open it?** Rejoin without asking for a recap or guessing a search term.
 
-**First version** · 2 days · Local. **Proof** · New speech leaves the excerpt still, a capture gap is visible when known and closing the view returns to the latest line.
+**First version** · 2 days · Local. **Proof** · New speech leaves the excerpt still, the excerpt says so when audio is known to have been missed in this session without claiming when, and closing returns to the latest line.
+
+The live session reports audio loss without timestamps, so a warning applies to the session as a whole.
 
 ## 4. Bring last week's loose ends to this call
 

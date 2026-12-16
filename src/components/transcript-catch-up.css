@@ -1,0 +1,25 @@
+.export-dialog.catch-up {
+  padding: var(--space-12);
+  overflow-wrap: anywhere;
+}
+.catch-up .dialog-heading {
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+.catch-up-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+  line-height: 1.5;
+}
+.catch-up-content p {
+  margin: 0 0 var(--space-12);
+  white-space: pre-wrap;
+}
+.catch-up-content [role='status']:not(:empty) {
+  margin-bottom: var(--space-12);
+}
+.catch-up-content:focus-visible {
+  outline: 2px solid var(--focus);
+}

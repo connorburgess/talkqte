@@ -1,37 +1,19 @@
 // Notebook marks during an active
 // session. Fictional greenhouse planning fixture only: no microphone, audio
 // capture, provider, or network request is involved.
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-qa';
 import type {} from './fixtures/native-meeting-history';
 import type { Segment } from '../src/lib/types';
+
+import { openLiveTranscript, pressMouse } from './fixtures/live-transcript';
 
 const both = {
   microphone: true,
   application: 'Fictional Call',
   applicationAttached: true,
 };
-
-async function openLiveTranscript(page: Page, width: number) {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width, height: 844 });
-  await page.route('**/*', async (route) => {
-    if (route.request().resourceType() !== 'document') return route.continue();
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      body: (await response.text()).replace(
-        '/src/main.tsx',
-        '/tests/fixtures/native-microphone.ts',
-      ),
-    });
-  });
-  await page.goto('/?keys=set');
-  await page.waitForFunction(() => !!window.liveTest);
-  await page.evaluate(() => window.liveTest.start());
-  await page.getByRole('tab', { name: /Transcript/i }).click();
-}
 
 const makeLine = (index: number, text?: string): Segment => ({
   id: `lt-${index}`,
@@ -50,12 +32,6 @@ async function publishLines(page: Page, transcript: Segment[]) {
     },
     { sources: both, lines: transcript },
   );
-}
-
-async function pressMouse(page: Page, button: Locator) {
-  await button.hover();
-  await page.mouse.down();
-  await page.mouse.up();
 }
 
 async function markThree(page: Page) {

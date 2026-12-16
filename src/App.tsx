@@ -97,11 +97,9 @@ import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSe
 import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
-import {
-  MarkLine,
-  TranscriptMarks,
-  useTranscriptMarks,
-} from './components/TranscriptMarks';
+import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
+import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
+import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
@@ -1176,15 +1174,6 @@ interface PreparedCalendarEvent {
   endEpochS: number;
 }
 
-function transcriptLines(state: Snapshot) {
-  const lines: { segment: Segment; echo?: EchoLine }[] = state.transcript.map(
-    (segment) => ({ segment }),
-  );
-  for (const echo of state.sources?.echoes ?? [])
-    lines.push({ segment: echo, echo });
-  return lines.sort((a, b) => a.segment.atMs - b.segment.atMs);
-}
-
 /** Concise one-line start/resume summary shown in the Ended session header. */
 function endedStartSummary(
   liveStatus: LiveStatus | null,
@@ -2232,7 +2221,7 @@ function Notebook() {
       ? transcriptLines(state)
           .filter(
             ({ segment, echo }) =>
-              (showEchoes || !echo || echo.kept) &&
+              (showEchoes || visibleTranscriptLine({ echo })) &&
               countTextMatches(segment.text, query) > 0,
           )
           .map(({ segment }) => segment.id)
@@ -4812,7 +4801,16 @@ function Notebook() {
                             }}
                           />
                         </div>
-                        <TranscriptMarks
+                        <TranscriptCatchUp
+                          key={state.session}
+                          snapshot={state}
+                          searching={!!findText}
+                          backToLive={() => {
+                            jumpToLatestTranscript();
+                            transcriptScrollRef.current?.scrollIntoView({
+                              block: 'nearest',
+                            });
+                          }}
                           marked={marks.marked}
                           toggle={marks.toggle}
                           jump={(id) => {
@@ -4983,7 +4981,7 @@ function Notebook() {
                       ).length;
                       const visibleLines = showEchoes
                         ? allLines
-                        : allLines.filter(({ echo }) => !echo || echo.kept);
+                        : allLines.filter(visibleTranscriptLine);
                       const heardSpeakers = allLines.flatMap(({ segment }) =>
                         segment.speakerId !== undefined
                           ? [segment.speakerId]

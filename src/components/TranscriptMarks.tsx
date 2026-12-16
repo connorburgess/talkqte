@@ -65,16 +65,19 @@ export function MarkLine({
 }
 
 export function TranscriptMarks({
+  open,
+  setOpen,
   marked,
   toggle,
   jump,
 }: {
+  open: boolean;
+  setOpen: (open: boolean) => void;
   marked: Segment[];
   toggle: (id: string) => void;
   jump: (id: string) => void;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLElement>(null);
