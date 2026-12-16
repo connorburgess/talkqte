@@ -1,5 +1,15 @@
 # Confirmed speaker-name suggestions
 
+## Name speakers
+
+Open **Name speakers** above the transcript to see unnamed remote speakers in the order first heard. Each row shows the longest of that speaker’s last ten confirmed lines. New speakers join the end while you edit. Select the speaker label to type a name or use a quick label. Press Enter to save or Escape to cancel the edit. Escape outside the editor closes the list.
+
+In a saved meeting with audio, **Play** uses the meeting player to replay the excerpt. Older transcripts can have approximate boundaries. Without a usable end time, playback of that excerpt is unavailable. Live meetings and meetings without saved audio have no excerpt player.
+
+Named rows stay until you close the list. When everyone is named the closed list disappears. Giving two speakers the same name keeps their identities separate. Use **Same person as** on a transcript line to join speakers. Names apply only to this meeting. The list uses existing transcript data and adds no lookup or recording.
+
+## Individual suggestions
+
 This change proposes a local suggestion beside the original live transcript line:
 **Use River for Speaker 1?** The quote and timestamp remain inspectable. **Use name**
 applies the name only after confirmation; **Dismiss name suggestion** hides further

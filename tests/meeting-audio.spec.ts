@@ -743,3 +743,67 @@ test('a short recording advances to a resumed part and stops at its natural end'
     '0:00 of 0:03',
   );
 });
+
+for (const width of [390, 1440]) {
+  for (const audio of [true, false]) {
+    test(
+      'Name speakers in a saved meeting at ' + width + ' audio ' + audio,
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        const saved = {
+          ...meeting,
+          transcript: [
+            {
+              atMs: 300,
+              endMs: 3800,
+              label: 'them',
+              speakerId: 0,
+              text: 'The greenhouse roof needs repairs.',
+            },
+            {
+              atMs: 3950,
+              endMs: 4300,
+              label: 'them',
+              speakerId: 0,
+              text: 'Yes.',
+            },
+          ],
+        };
+        await open(page, audio, saved);
+        const trigger = page.getByRole('button', { name: 'Name speakers (1)' });
+        await trigger.click();
+        const list = page.getByRole('region', { name: 'Name speakers' });
+        const play = list.getByRole('button', { name: /Play excerpt/ });
+        if (audio) {
+          await play.click();
+          await expect(
+            list.getByRole('button', { name: /Pause excerpt/ }),
+          ).toBeVisible();
+          await expect(list).toContainText(
+            'The greenhouse roof needs repairs.',
+          );
+          await expect(play).toBeVisible({ timeout: 8000 });
+        } else await expect(play).toHaveCount(0);
+        await list.getByRole('button', { name: 'Rename Speaker 1' }).click();
+        const input = list.getByRole('textbox');
+        const savedName = 'นิด'.repeat(20);
+        await input.fill(savedName);
+        await input.press('Enter');
+        await expect(list).toContainText('All speakers named');
+        await page
+          .getByRole('button', { name: 'Back to meetings', exact: true })
+          .click();
+        await page
+          .getByRole('list', { name: 'Meetings' })
+          .getByRole('button', { name: /^Fictional allotment sync/ })
+          .click();
+        await expect(
+          page.getByRole('button', { name: 'Rename ' + savedName }).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('button', { name: /Name speakers/ }),
+        ).toHaveCount(0);
+      },
+    );
+  }
+}

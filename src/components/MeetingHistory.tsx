@@ -65,6 +65,7 @@ import {
   type ExportPickerState,
 } from './ExportItemPicker';
 import { SessionCueOutcomes } from './SessionCueOutcomes';
+import { NameSpeakers } from './NameSpeakers';
 import { SpeakerChip } from './SpeakerChip';
 import { speakerQuickLabels } from '../lib/speakerQuickLabels';
 import {
@@ -1647,6 +1648,68 @@ export function MeetingHistory({
                   </div>
                 )}
               </div>
+              <NameSpeakers
+                key={selected.id}
+                lines={spokenTranscript}
+                names={selected.speakerNames}
+                merges={selected.speakerMerges}
+                title={selected.title}
+                busy={busy}
+                rename={submitSpeakerRename}
+                play={
+                  audioParts.length
+                    ? (line, label) => {
+                        const index = spokenTranscript.indexOf(line);
+                        const next = spokenTranscript[index + 1]?.atMs;
+                        const gap = gaps.find((g) => g.atMs > line.atMs)?.atMs;
+                        const limit = availableAudioEndMs(audioParts);
+                        const bound = Math.min(
+                          next ?? Infinity,
+                          gap ?? Infinity,
+                          limit ?? Infinity,
+                        );
+                        const replay = turnReplay(
+                          {
+                            startAtMs: line.atMs,
+                            endAtMs: line.atMs,
+                            spokenEndMs: line.endMs ?? null,
+                          },
+                          Number.isFinite(bound) ? bound : null,
+                          limit,
+                        );
+                        const end = replay.endMs;
+                        const key = 'excerpt-' + originalIndices.get(line);
+                        const playing =
+                          audioPlayback.playing &&
+                          audioPlayback.activeTurnId === key;
+                        const action = playing ? 'Pause' : 'Play';
+                        return (
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={end === null}
+                            aria-label={
+                              action +
+                              ' excerpt for ' +
+                              label +
+                              (end === null
+                                ? ' (unavailable)'
+                                : replay.approximate
+                                  ? ' (approximate)'
+                                  : '')
+                            }
+                            onClick={() => {
+                              if (end !== null)
+                                toggleTurnAudio(key, line.atMs, end, playing);
+                            }}
+                          >
+                            {action}
+                          </button>
+                        );
+                      }
+                    : undefined
+                }
+              />
               {visibleTranscript.length > 0 && (
                 <div className="transcript-filter-bar">
                   <div className="transcript-search-row">
