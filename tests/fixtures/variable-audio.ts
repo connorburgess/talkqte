@@ -14,7 +14,7 @@ for (let i = 0; i < bank.length;) {
   i += n;
 }
 
-export const points = [64, 432, 904, 1352, 1816, 2280, 3040, 3552];
+export const points = [64, 433, 904, 1351, 1816, 2280, 3040, 3552];
 export const durationMs = 3_600_000;
 export function syntheticTrack(track: number) {
   const sequence = Array.from({ length: durationMs / 64 }, (_, i) => {
@@ -23,7 +23,7 @@ export function syntheticTrack(track: number) {
     return frames[Number(dense)];
   });
   points.forEach((seconds, index) => {
-    const start = (seconds * 1000) / 64;
+    const start = Math.round((seconds * 1000) / 64);
     const pitch = 2 + track * 16 + 2 * index;
     sequence.fill(frames[pitch], start - 8, start + 16);
     sequence.fill(frames[pitch + 1], start + 16, start + 40);
@@ -38,7 +38,7 @@ export function syntheticTrack(track: number) {
   // A different pitch straddles each join. Repeating a frame or
   // dropping one shifts a transition even if the pilot itself is periodic.
   for (let k = 1; k <= 7; k++) {
-    const join = first + 128 * k;
+    const join = first + 130 * k;
     sequence.fill(frames[base + 2 * k], join - 1, join + 1);
   }
   sequence.fill(frames[base], sequence.length - 60);

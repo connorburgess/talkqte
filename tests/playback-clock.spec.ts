@@ -22,12 +22,15 @@ declare global {
     clockTest: ClockProbe;
   }
 }
-for (const damaged of [false, true])
+for (const rate of [44100, 48000, 24000, 16000, 0])
   test(
-    damaged
+    rate === 0
       ? 'a damaged Call still plays Microphone'
-      : 'one clock plays an hour of synthetic AAC in bounded pieces',
+      : 'one clock plays an hour of synthetic AAC in bounded pieces at ' +
+          rate +
+          ' Hz',
     async ({ page }) => {
+      const damaged = rate === 0;
       page.on('console', (msg) => {
         if (
           msg.type() === 'warning' ||
@@ -82,7 +85,7 @@ for (const damaged of [false, true])
         { title, tracks, durationMs },
       );
       await standIn(page);
-      await page.evaluate(async () => {
+      await page.evaluate(async (rate) => {
         const ipc = (
           window as unknown as {
             __TAURI_INTERNALS__: {
@@ -99,7 +102,9 @@ for (const damaged of [false, true])
           if (cmd !== 'kept_meeting_audio') return invoke(cmd, args, ...rest);
           return (await fetch('/generated-' + args.track)).arrayBuffer();
         };
-        const ctx = new AudioContext();
+        const ctx = new AudioContext({ sampleRate: rate || 48000 });
+        if (rate && ctx.sampleRate !== rate)
+          throw new Error('Requested sample rate unavailable');
         const audio = new Float32Array(ctx.sampleRate * 65);
         const probe = (window.clockTest = {
           ctx,
@@ -193,9 +198,9 @@ for (const damaged of [false, true])
           });
           if (!probe.decoded.length)
             console.log(
-              'First piece, decoded duration vs 140 frames',
+              'First piece, decoded duration vs 145 frames',
               pcm.duration,
-              140 * 0.064,
+              145 * 0.064,
             );
           probe.decoded.push(pcm.duration);
           return pcm;
@@ -245,7 +250,7 @@ for (const damaged of [false, true])
             return ctx;
           }
         } as unknown as typeof AudioContext;
-      });
+      }, rate);
       await page
         .getByRole('button', { name: 'Meetings', exact: true })
         .press('Enter');
@@ -268,9 +273,10 @@ for (const damaged of [false, true])
         await page.waitForFunction(() => window.clockTest.latency > 0);
         return;
       }
-      for (const choice of [...tracks, 'both']) {
+      for (const choice of rate < 44100 ? ['both'] : [...tracks, 'both']) {
         await player.getByRole('combobox').selectOption(choice);
         for (const [i, at] of points.entries()) {
+          if (rate < 44100 && i > 0) break;
           await player.getByRole('slider').fill(String(at * 1000));
           if (!i)
             await player
@@ -290,7 +296,7 @@ for (const damaged of [false, true])
           );
           await expect(player.getByRole('alert')).toHaveCount(0);
           const result = await page.evaluate(
-            async ({ choice, i, long }) => {
+            async ({ choice, i, long, at }) => {
               const { audio, ctx, latency, peak, decoded } = window.clockTest;
               const rate = ctx.sampleRate;
               // A test-only continuous decode of 64 s, independent of the
@@ -360,6 +366,7 @@ for (const damaged of [false, true])
                 const absolute = times.map(
                   (value, k) =>
                     value -
+                    (Math.round((at * 1000) / 64) * 64 - at * 1000) -
                     (k === 0
                       ? expected[i]
                       : t === 0
@@ -387,7 +394,7 @@ for (const damaged of [false, true])
               if (long) {
                 // Compare every sample across the boundary with uninterrupted PCM.
                 for (let k = 1; k <= 7; k++) {
-                  const index = Math.round(k * 8.192 * rate);
+                  const index = Math.round(k * 8.32 * rate);
                   let max = 0;
                   for (let j = index - 512; j < index + 512; j++)
                     max = Math.max(
@@ -407,7 +414,7 @@ for (const damaged of [false, true])
                 lengths: [...new Set(decoded)],
               };
             },
-            { choice, i, long },
+            { choice, i, long, at },
           );
           console.log(JSON.stringify({ choice, at, result }));
           expect(result.stale).toBeLessThan(0.05);

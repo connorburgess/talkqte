@@ -32,9 +32,19 @@ interface PlaybackRange {
 }
 
 type Index = ReturnType<typeof frameIndex>;
-// 128 AAC-LC frames at the recorder's 16 kHz. Three pieces keep
-// about 16 seconds queued beyond the one currently sounding.
-const piece = 8.192;
+// At the recorder's 16 kHz, five AAC frames span 320 ms, an integer
+// number of output samples even at 44.1 kHz. Decode and schedule on
+// that grid so resampling starts at the same phase across joins.
+const gridFrames = 5;
+const gridSeconds = (gridFrames * 1024) / 16000;
+const gridsPerPiece = 26;
+function nextBoundary(seconds: number) {
+  // Round down before advancing 130 frames. Even after an arbitrary
+  // seek the first piece is at least eight seconds unless it ends playback.
+  return (
+    (Math.floor(seconds / gridSeconds + 1e-9) + gridsPerPiece) * gridSeconds
+  );
+}
 const fade = 0.005;
 async function decode(
   ctx: AudioContext,
@@ -44,32 +54,37 @@ async function decode(
 ) {
   const { rate, offsets, buffer } = index;
   const frame = 1024 / rate;
-  const first = Math.max(0, Math.floor(offset / frame) - 6);
+  const grid = gridFrames * frame;
+  const first = Math.max(
+    0,
+    (Math.floor(offset / grid + 1e-9) - 1) * gridFrames,
+  );
   const end = Math.min(
     offsets.length - 1,
-    Math.ceil((offset + duration) / frame) + 3,
+    (Math.ceil((offset + duration) / grid - 1e-9) + 1) * gridFrames,
   );
   // Some decoders discard startup samples (132 ms in WebKit). Supply
-  // three sacrificial frames even at the beginning of a recording.
+  // five sacrificial frames even at the beginning of a recording.
   const head = new Uint8Array(
     buffer,
     offsets[first],
     offsets[first + 1] - offsets[first],
   );
   const padded = new Uint8Array(
-    3 * head.length + offsets[end] - offsets[first],
+    gridFrames * head.length + offsets[end] - offsets[first],
   );
-  for (let i = 0; i < 3; i++) padded.set(head, i * head.length);
+  for (let i = 0; i < gridFrames; i++) padded.set(head, i * head.length);
   padded.set(
     new Uint8Array(buffer, offsets[first], offsets[end] - offsets[first]),
-    3 * head.length,
+    gridFrames * head.length,
   );
   const full = await ctx.decodeAudioData(padded.buffer);
   // Count backwards from the known end, leaving silence at the front
   // if the decoder discarded more than the preroll.
-  const count = Math.round(duration * ctx.sampleRate);
+  const startSample = Math.round(offset * ctx.sampleRate);
+  const count = Math.round((offset + duration) * ctx.sampleRate) - startSample;
   const from =
-    full.length - Math.round((end * frame - offset) * ctx.sampleRate);
+    full.length - Math.round(end * frame * ctx.sampleRate) + startSample;
   const pcm = ctx.createBuffer(full.numberOfChannels, count, ctx.sampleRate);
   for (let c = 0; c < pcm.numberOfChannels; c++) {
     if (from + count > 0)
@@ -366,7 +381,7 @@ export function MeetingAudioPlayer({
             outstanding < 3 &&
             !cancelled
           ) {
-            const until = Math.min(end, cursor + piece);
+            const until = Math.min(end, nextBoundary(cursor));
             const decoded = await Promise.all(
               available.map(async (t) => {
                 const duration = Math.min(until, t.length) - cursor;
@@ -388,7 +403,9 @@ export function MeetingAudioPlayer({
             if (!ready.length)
               throw new Error('No playable audio for this track.');
             if (origin === undefined) {
-              origin = ctx.currentTime + 0.05;
+              origin =
+                Math.round((ctx.currentTime + 0.05) * ctx.sampleRate) /
+                ctx.sampleRate;
               const ramp = Math.min(fade, (end - start) / 2);
               output.gain.setValueAtTime(0, origin);
               output.gain.linearRampToValueAtTime(1, origin + ramp);
@@ -411,7 +428,12 @@ export function MeetingAudioPlayer({
                 );
               }, 100);
             }
-            const when = origin + (cursor - start);
+            const elapsedSamples =
+              Math.round(cursor * ctx.sampleRate) -
+              Math.round(start * ctx.sampleRate);
+            const when =
+              (Math.round(origin * ctx.sampleRate) + elapsedSamples) /
+              ctx.sampleRate;
             if (when < ctx.currentTime)
               throw new Error('Audio decoding fell behind. Try Play again.');
             outstanding++;
