@@ -3,6 +3,21 @@ import { test, expect } from '@playwright/test';
 import { standIn } from './fixtures/stand-in';
 import { durationMs, points, syntheticTrack } from './fixtures/variable-audio';
 
+type StopTiming = {
+  requestedSeconds: number | null;
+  scheduledAtFrame: number;
+  cut: number;
+};
+type OffendingBlock = {
+  serial: number;
+  frame: number;
+  serialDelta: number | null;
+  frameDelta: number | null;
+  peak: number;
+  stop?: StopTiming;
+  originAtDelivery: number;
+};
+
 type ClockProbe = {
   ctx: AudioContext;
   audio: Float32Array;
@@ -16,6 +31,14 @@ type ClockProbe = {
   armed: boolean;
   cut: number;
   stale: number;
+  stop?: StopTiming;
+  replacementScheduledAt?: number;
+  offenders?: {
+    count: number;
+    first: OffendingBlock;
+    peak: OffendingBlock;
+    last: OffendingBlock;
+  };
 };
 declare global {
   interface Window {
@@ -125,9 +148,11 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             [
               `
       class PCM extends AudioWorkletProcessor {
+        serial=0;
         process(inputs){
+          this.serial++;
           const block=inputs[0][0];
-          if(block)this.port.postMessage([currentFrame,block]);
+          if(block)this.port.postMessage([currentFrame,block,this.serial]);
           return true;
         }
       }
@@ -140,14 +165,47 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
         await ctx.audioWorklet.addModule(tapURL);
         const tap = new AudioWorkletNode(ctx, 'pcm');
         tap.connect(ctx.destination); // processor emits silence
-        tap.port.onmessage = ({ data: [frame, samples] }) => {
+        let previousSerial: number | undefined,
+          previousFrame: number | undefined;
+        tap.port.onmessage = ({ data: [frame, samples, serial] }) => {
           // Allow the 5 ms fade and one extra Chromium quantum in flight.
           if (
             frame >= probe.cut &&
             (probe.origin < 0 || frame + samples.length <= probe.origin)
-          )
-            for (const v of samples)
-              probe.stale = Math.max(probe.stale, Math.abs(v));
+          ) {
+            let peak = 0;
+            for (const v of samples) peak = Math.max(peak, Math.abs(v));
+            probe.stale = Math.max(probe.stale, peak);
+            if (peak >= 0.05) {
+              // Deltas refer to the preceding delivered block, even if silent.
+              const block = {
+                serial,
+                frame,
+                peak,
+                serialDelta:
+                  previousSerial === undefined ? null : serial - previousSerial,
+                frameDelta:
+                  previousFrame === undefined ? null : frame - previousFrame,
+                stop: probe.stop,
+                originAtDelivery: probe.origin,
+              };
+              const summary = probe.offenders;
+              if (!summary)
+                probe.offenders = {
+                  count: 1,
+                  first: block,
+                  peak: block,
+                  last: block,
+                };
+              else {
+                summary.count++;
+                summary.last = block;
+                if (peak > summary.peak.peak) summary.peak = block;
+              }
+            }
+          }
+          previousSerial = serial;
+          previousFrame = frame;
           if (probe.origin < 0) return;
           // Chromium may repeat or skip currentFrame at a seam. Only use
           // the frame number to align the first delivered block.
@@ -163,6 +221,9 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
         const arm = () => {
           probe.cut = Infinity;
           probe.stale = 0;
+          probe.offenders = undefined;
+          probe.stop = undefined;
+          probe.replacementScheduledAt = undefined;
           audio.fill(0, 0, Math.ceil(1.5 * ctx.sampleRate));
           probe.action = performance.now();
           probe.armed = true;
@@ -230,12 +291,20 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             // Measure after the scheduled fade and one queued Chromium block.
             probe.cut =
               Math.ceil((when ?? ctx.currentTime) * ctx.sampleRate) + 128;
+            probe.stop = {
+              requestedSeconds: when ?? null,
+              scheduledAtFrame: Math.round(ctx.currentTime * ctx.sampleRate),
+              cut: probe.cut,
+            };
             release();
             stop(when);
           };
           node.start = (when = 0, offset, duration) => {
             if (probe.armed) {
               probe.origin = Math.round(when * ctx.sampleRate);
+              probe.replacementScheduledAt = Math.round(
+                ctx.currentTime * ctx.sampleRate,
+              );
               probe.armed = false;
             }
             bytes = node.buffer!.length * node.buffer!.numberOfChannels * 4;
@@ -296,7 +365,7 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
           );
           await expect(player.getByRole('alert')).toHaveCount(0);
           const result = await page.evaluate(
-            async ({ choice, i, long, at }) => {
+            async ({ choice, i, long, at, previousTargetSeconds }) => {
               const { audio, ctx, latency, peak, decoded } = window.clockTest;
               const rate = ctx.sampleRate;
               // A test-only continuous decode of 64 s, independent of the
@@ -408,13 +477,30 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
                 rate,
                 latency,
                 stale: window.clockTest.stale,
+                ...(window.clockTest.offenders && {
+                  seekFailure: {
+                    rate,
+                    previousTargetSeconds,
+                    toSeconds: at,
+                    replacementScheduledAt:
+                      window.clockTest.replacementScheduledAt,
+                    replacementOrigin: window.clockTest.origin,
+                    ...window.clockTest.offenders,
+                  },
+                }),
                 peak,
                 tracks,
                 joins,
                 lengths: [...new Set(decoded)],
               };
             },
-            { choice, i, long, at },
+            {
+              choice,
+              i,
+              long,
+              at,
+              previousTargetSeconds: points[i - 1] ?? null,
+            },
           );
           console.log(JSON.stringify({ choice, at, result }));
           expect(result.stale).toBeLessThan(0.05);
