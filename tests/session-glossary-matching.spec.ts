@@ -37,3 +37,24 @@ test('keeps looking after a partial match, even when phrases overlap', () => {
   expect(glossaryMatch('Skip FOH2, use FOH.', 'FOH')).toBe(true);
   expect(glossaryMatch('Check rack XA-A-A.', 'A-A')).toBe(true);
 });
+
+test('matches ordinary and final sigma in either direction', () => {
+  expect(glossaryMatch('ΟΣ', 'οσ')).toBe(true);
+  expect(glossaryMatch('οσ', 'ΟΣ')).toBe(true);
+  expect(glossaryMatch('ΑΣ', 'ας')).toBe(true);
+  expect(glossaryMatch('ας', 'ΑΣ')).toBe(true);
+  expect(glossaryMatch('Check (ος).', 'οσ')).toBe(true);
+  expect(glossaryMatch('Check ΟΣ2 and ΝΟΣ.', 'οσ')).toBe(false);
+  expect(glossaryMatch('Check ασήμι.', 'ΑΣ')).toBe(false);
+});
+
+test('folds case without expanding letters or interpreting pattern syntax', () => {
+  expect(glossaryMatch('Set the delay to 5 µs.', 'μS')).toBe(true);
+  expect(glossaryMatch('Check ß.', 'SS')).toBe(false);
+  expect(glossaryMatch('Check [ΟΣ]+.', '[οσ]+')).toBe(true);
+  expect(glossaryMatch('Check ΟΣ.', '[οσ]+')).toBe(false);
+  expect(glossaryMatch('Check A|B.', 'A|B')).toBe(true);
+  expect(glossaryMatch('Check A.', 'A|B')).toBe(false);
+  expect(glossaryMatch('Check \\d+.', '\\d+')).toBe(true);
+  expect(glossaryMatch('Check 42.', '\\d+')).toBe(false);
+});
