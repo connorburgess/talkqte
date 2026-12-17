@@ -2,6 +2,22 @@
 use super::*;
 use crate::cue_evaluator::ReplyObservation;
 
+/// Only engine gates may supply a key to diagnostics and the timing log.
+pub(super) enum DropReason {
+    StaleRequest,
+    Stale,
+    Slot,
+    Asked,
+    ExpiredSource,
+    Cooldown,
+    Focus,
+    Repeat,
+    SpokenQuestion,
+    EchoOverlap,
+    ConflictWording,
+    RepeatSources,
+}
+
 const SAFE: u64 = (1 << 53) - 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -140,6 +156,7 @@ pub struct DecisionDiagnostics {
     quiet_transitions: [[u64; 3]; 5],
     dispatch_input: InputCounts,
     quiet_input: InputCounts,
+    drop_reasons: std::collections::BTreeMap<&'static str, u64>,
 }
 impl Default for DecisionDiagnostics {
     fn default() -> Self {
@@ -156,6 +173,7 @@ impl Default for DecisionDiagnostics {
             quiet_transitions: [[0; 3]; 5],
             dispatch_input: InputCounts::default(),
             quiet_input: InputCounts::default(),
+            drop_reasons: Default::default(),
         }
     }
 }
@@ -193,6 +211,27 @@ impl DecisionDiagnostics {
         if observation.support == crate::cue_evaluator::ObservationSupport::Unsupported {
             increment(&mut self.unsupported, &mut self.overflow);
         }
+    }
+    pub(super) fn dropped(&mut self, drop: DropReason) -> &'static str {
+        let reason = match drop {
+            DropReason::StaleRequest => "stale_request",
+            DropReason::Stale => "stale",
+            DropReason::Slot => "slot",
+            DropReason::Asked => "asked",
+            DropReason::ExpiredSource => "expired_source",
+            DropReason::Cooldown => "cooldown",
+            DropReason::Focus => "focus",
+            DropReason::Repeat => "repeat",
+            DropReason::SpokenQuestion => "spoken_question",
+            DropReason::EchoOverlap => "echo_overlap",
+            DropReason::ConflictWording => "conflict_wording",
+            DropReason::RepeatSources => "repeat_sources",
+        };
+        increment(
+            self.drop_reasons.entry(reason).or_default(),
+            &mut self.overflow,
+        );
+        reason
     }
     pub(super) fn quiet(&mut self, input: InputProfile, observation: ReplyObservation) {
         increment(

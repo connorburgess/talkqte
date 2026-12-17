@@ -5,7 +5,7 @@ use crate::cue_evaluator::{Action, Decision, Failure, Provenance, Request, Sourc
 
 mod decision_diagnostics;
 pub use decision_diagnostics::DecisionDiagnostics;
-use decision_diagnostics::{Identity as DiagnosticIdentity, InputProfile};
+use decision_diagnostics::{DropReason, Identity as DiagnosticIdentity, InputProfile};
 mod outcomes;
 pub use outcomes::CueOutcomes;
 mod conflict_wording;
@@ -1115,7 +1115,7 @@ impl Engine {
                 .as_ref()
                 .is_ok_and(|decision| decision.action == Action::Show)
         {
-            self.drop_show(submitted.number, "stale_request");
+            self.drop_show(submitted.number, DropReason::StaleRequest);
         }
         if current.is_some() && applies {
             // Cited sources resolve against the input the reply was made from;
@@ -1272,7 +1272,7 @@ impl Engine {
             // current conversation answered/corrected it. Require a fresh
             // cited speech anchor, not just fresh speech elsewhere in input.
             if decision.action == Action::Show {
-                self.drop_show(number, "stale");
+                self.drop_show(number, DropReason::Stale);
             }
             return false;
         }
@@ -1319,31 +1319,31 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|cue| cue.kind != super::MENTIONED || cue.held)
                 {
-                    Some("slot")
+                    Some(DropReason::Slot)
                 } else if from_asked_line {
-                    Some("asked")
+                    Some(DropReason::Asked)
                 } else if now.saturating_sub(at_ms) >= CUE_MS {
-                    Some("expired_source")
+                    Some(DropReason::ExpiredSource)
                 } else if now < self.model_pause_until && !asked_of_user {
-                    Some("cooldown")
+                    Some(DropReason::Cooldown)
                 } else if matches!(self.state.sensitivity, Sensitivity::Focused) && !about_focus {
-                    Some("focus")
+                    Some(DropReason::Focus)
                 } else if self.last_shown.iter().any(|(key, shown)| {
                     *key == repeat_key && now.saturating_sub(*shown) < REPEAT_MS
                 }) {
-                    Some("repeat")
+                    Some(DropReason::Repeat)
                 } else if question_repeat::without_new_evidence(request, &cited, &question) {
-                    Some("spoken_question")
+                    Some(DropReason::SpokenQuestion)
                 } else if meeting && request.running_list() && echoes_cited(&cited, &question) {
                     // With the running list on only, pending the owner's
                     // decision on every meeting session.
-                    Some("echo_overlap")
+                    Some(DropReason::EchoOverlap)
                 } else if meeting && conflict_wording::conflict_wording(&question) {
                     // Meeting mode only: the blind judgements behind this had
                     // no interview sessions, so interview cues are unchanged.
-                    Some("conflict_wording")
+                    Some(DropReason::ConflictWording)
                 } else if cites_only_an_earlier_cues_lines(request, &cited) {
-                    Some("repeat_sources")
+                    Some(DropReason::RepeatSources)
                 } else {
                     None
                 };
@@ -1486,7 +1486,8 @@ impl Engine {
     /// cited line was fresh speech, or `stale_request` when the context
     /// changed while the model answered (new speech, the cue on screen,
     /// notes, name or focus).
-    fn drop_show(&mut self, request: u64, reason: &'static str) {
+    fn drop_show(&mut self, request: u64, drop: DropReason) {
+        let reason = self.decision_diagnostics.dropped(drop);
         #[cfg(test)]
         {
             self.last_dropped = Some(reason);
@@ -2413,6 +2414,10 @@ mod tests {
         assert!(
             h.engine.state.cue.is_none(),
             "note wording cannot satisfy the live focus filter"
+        );
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"focus":1})
         );
     }
 
@@ -3648,6 +3653,10 @@ mod tests {
         );
         assert!(h.engine.state.cue.is_none());
         assert_eq!(h.engine.last_dropped, Some("cooldown"));
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"cooldown":1})
+        );
         // A line said 50 ms before the pause ended, answered after it: shown.
         h.said(61_950, 64_000, "The caterer wants the menu Friday.");
         h.request();
@@ -4102,6 +4111,41 @@ mod tests {
         assert_eq!(second.sources().last().unwrap().text, "check?");
         h.reply("quiet", None, &[&second.sources().last().unwrap().id]);
     }
+    #[test]
+    fn display_gates_attribute_asked_and_repeat_separately() {
+        for reason in ["asked", "repeat"] {
+            let mut h = Harness::new();
+            h.line("A driver is needed for the greenhouse delivery.");
+            h.request();
+            let question = "Who owns the delivery?";
+            if reason == "asked" {
+                h.engine.asked_lines.push("line-1".into());
+            } else {
+                h.engine.last_shown.push((
+                    format!("Evaluated:{}", question.to_lowercase()),
+                    h.engine.state.elapsed_ms,
+                ));
+            }
+            h.reply("show", Some(question), &["transcript:line-1"]);
+            assert_eq!(
+                diagnostic_value(&h.engine)["dropReasons"],
+                serde_json::json!({(reason):1})
+            );
+        }
+    }
+
+    #[test]
+    fn expired_source_has_its_own_counter() {
+        // The earlier fresh-anchor check currently catches all expired
+        // sources. Exercise the defensive gate's accounting directly.
+        let mut h = Harness::new();
+        h.engine.drop_show(1, DropReason::ExpiredSource);
+        assert_eq!(
+            diagnostic_value(&h.engine)["dropReasons"],
+            serde_json::json!({"expired_source":1})
+        );
+    }
+
     fn diagnostic_value(engine: &Engine) -> serde_json::Value {
         serde_json::to_value(&engine.decision_diagnostics).unwrap()
     }
