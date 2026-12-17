@@ -51,6 +51,17 @@ pub(crate) struct FallbackFailure {
     pub os_status: Option<i32>,
 }
 
+/// This optional setting can be unsupported. Report numeric failures at
+/// setup only, without changing the capture backend or requiring stderr.
+fn report_ducking_status(status: i32, mut output: impl std::io::Write) {
+    if status != 0 {
+        let _ = writeln!(
+            output,
+            "TalkQTE VoiceProcessingIO: could not set minimum ducking (OSStatus {status})."
+        );
+    }
+}
+
 /// Ensures input I/O (bus 1, input scope) is enabled on a `VoiceProcessingIO`
 /// AudioUnit.
 ///
@@ -1324,7 +1335,7 @@ mod native {
                 enable_advanced_ducking: 0,
                 ducking_level: K_AU_VOICE_IO_OTHER_AUDIO_DUCKING_LEVEL_MIN,
             };
-            let _ = AudioUnitSetProperty(
+            let ducking_status = AudioUnitSetProperty(
                 unit,
                 K_AU_VOICE_IO_PROPERTY_OTHER_AUDIO_DUCKING_CONFIGURATION,
                 K_AUDIO_UNIT_SCOPE_GLOBAL,
@@ -1332,6 +1343,8 @@ mod native {
                 (&ducking as *const AUVoiceIOOtherAudioDuckingConfiguration).cast(),
                 std::mem::size_of::<AUVoiceIOOtherAudioDuckingConfiguration>() as u32,
             );
+
+            super::report_ducking_status(ducking_status, std::io::stderr());
 
             let orig_in_asbd = get_asbd(unit, K_AUDIO_UNIT_SCOPE_OUTPUT, K_INPUT_BUS);
             let orig_out_asbd = get_asbd(unit, K_AUDIO_UNIT_SCOPE_INPUT, K_OUTPUT_BUS);
@@ -1475,6 +1488,20 @@ mod tests {
     use super::*;
     use crate::{audio_tap::tap, transcription::SAMPLE_RATE};
     use std::{f32::consts::PI, sync::Mutex};
+
+    #[test]
+    fn minimum_ducking_reports_only_failure_and_keeps_setup_nonfatal() {
+        let mut report = Vec::new();
+        report_ducking_status(0, &mut report);
+        assert!(report.is_empty());
+        report_ducking_status(K_AUDIO_UNIT_ERR_INVALID_PROPERTY, &mut report);
+        assert_eq!(
+            report,
+            b"TalkQTE VoiceProcessingIO: could not set minimum ducking (OSStatus -10879).\n"
+        );
+        // An unavailable output stream must not abort microphone setup.
+        report_ducking_status(-1, &mut [][..]);
+    }
 
     struct FakeUnitState {
         calls: Mutex<Vec<&'static str>>,
