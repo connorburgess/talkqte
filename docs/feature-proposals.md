@@ -2,7 +2,7 @@
 
 Today, on a Mac with permissions and your own provider keys, TalkQTE can transcribe a call, show a running topic list and surface an occasional cue. You can bring in earlier notes, ask questions about one transcript and request cited notes afterward. Non-empty meetings save locally by default. If someone changes a deadline while you're taking notes, you still have to hunt for the change or send a question and wait. The app can't reliably tell you what went unmentioned or suggest an answer before you speak.
 
-**Build 1 first.** Finding the exact words while people are still talking solves a problem on the first call, even without a meeting history. It also gives 2 and 3 a place to take you. I'd build 1–3, keep 4–6 in reserve and drop 7–8. Pick by number. Estimates cover a first version with fictional tests. “Local” means no additional provider call beyond any processing already chosen for the meeting.
+Live search, marks and catch-up are built. The [roadmap](../ROADMAP.md) tracks the remaining checks for following a call while looking back. The estimates below describe the original proposals. “Local” means no additional provider call beyond the processing already chosen for the meeting.
 
 ## Decisions, 15 December 2026
 
@@ -26,7 +26,7 @@ A supplier mentions a fee just as the conversation moves on. Press **Mark** once
 
 **First version** · 2 days · Local, current session only. **Proof** · Two marks a minute apart return to the right lines, removing one leaves the other intact and the next session starts empty.
 
-**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. Native use has not been tried.
+**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. PRs #861, #862 and #864 cover restored echo lines, their marks and keyboard focus as the visible lines change. Native use has not been tried.
 
 ## 3. Catch up after stepping away
 
@@ -36,7 +36,7 @@ You're called to the door during a planning call. On return, choose **Last two m
 
 **First version** · 2 days · Local. **Proof** · New speech leaves the excerpt still, the excerpt says so when audio is known to have been missed in this session without claiming when, and closing returns to the latest line.
 
-The live session reports audio loss without timestamps, so a warning applies to the session as a whole.
+**Built in #860.** The live session reports audio loss without timestamps, so a warning applies to the session as a whole. The excerpt keeps its original wording while open. Lines can disappear when their sources are removed.
 
 ## 4. Bring last week's loose ends to this call
 
