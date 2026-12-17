@@ -1,7 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import type {} from './native-microphone';
 
-export async function openLiveTranscript(page: Page, width: number) {
+export async function openLiveTranscript(
+  page: Page,
+  width: number,
+  path = '/?keys=set',
+) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width, height: 844 });
   await page.route('**/*', async (route) => {
@@ -15,7 +19,7 @@ export async function openLiveTranscript(page: Page, width: number) {
       ),
     });
   });
-  await page.goto('/?keys=set');
+  await page.goto(path);
   await page.waitForFunction(() => !!window.liveTest);
   await page.evaluate(() => window.liveTest.start());
   await page.getByRole('tab', { name: /Transcript/i }).click();

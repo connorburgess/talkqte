@@ -3509,3 +3509,40 @@ svg {
   background: var(--selection);
   color: var(--ink);
 }
+
+.speaker-list,
+.speaker-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.speaker-list [role='region'] {
+  width: 100%;
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--space-8);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.speaker-list-row {
+  padding: var(--space-4);
+}
+
+.speaker-list-row .transcript-speaker-rename,
+.speaker-list-row .transcript-speaker-rename input,
+.speaker-list-row .transcript-speaker-options {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.speaker-list-row > .small {
+  flex: 1 1 16rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

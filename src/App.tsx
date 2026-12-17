@@ -74,6 +74,7 @@ import { copyMarkdownToClipboard } from './lib/copyMarkdown';
 import { KeepInHistory } from './components/KeepInHistory';
 import { RecoveryOffer } from './components/RecoveryOffer';
 import { MeetingHistory } from './components/MeetingHistory';
+import { NameSpeakers } from './components/NameSpeakers';
 import { SpeakerChip } from './components/SpeakerChip';
 import { speakerQuickLabels } from './lib/speakerQuickLabels';
 import {
@@ -4665,6 +4666,23 @@ function Notebook() {
                     </button>
                   </div>
                 </div>
+                {tab === 'transcript' && (
+                  <NameSpeakers
+                    key={state.session}
+                    lines={liveTranscript}
+                    names={state.speakerNames}
+                    merges={state.speakerMerges}
+                    title={state.meetingTitle ?? meetingTitle}
+                    busy={busy}
+                    rename={async (speakerId, name) => {
+                      await bridge.command('rename_speaker', {
+                        session: state.session,
+                        speakerId,
+                        name,
+                      });
+                    }}
+                  />
+                )}
                 {tab === 'ask' ? (
                   <div id="ask-panel" role="tabpanel" aria-labelledby="ask-tab">
                     <MeetingAsk

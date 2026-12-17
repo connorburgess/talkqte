@@ -72,8 +72,8 @@ export function Diagnostics({
           Diagnostics
         </h3>
         <p>
-          Version, settings, key status, and error codes only. Nothing is sent;
-          review before copying.
+          Version, settings, key status, cue counts and error codes. Nothing is
+          sent; review before copying.
         </p>
         {report === null ? (
           <button className="secondary-button" onClick={() => void show()}>
