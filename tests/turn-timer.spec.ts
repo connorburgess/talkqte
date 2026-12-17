@@ -13,7 +13,7 @@ for (const width of [320, 390, 1440]) {
   test(
     'A chair can time consecutive turns without changing the meeting at ' +
       width,
-    async ({ page }) => {
+    async ({ page, browserName }) => {
       await page.setViewportSize({ width, height: 844 });
       await standIn(page, '/?live');
       const session = page.getByRole('region', {
@@ -73,7 +73,11 @@ for (const width of [320, 390, 1440]) {
       await advance(page, 835_000);
       await expect(timer).toHaveText('Turn 0:05');
       await restart.focus();
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(
+        browserName === 'webkit' && process.platform === 'darwin'
+          ? 'Alt+Tab'
+          : 'Tab',
+      );
       await expect(dismiss).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(start).toBeFocused();
