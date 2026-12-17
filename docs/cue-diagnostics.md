@@ -47,6 +47,24 @@ Start or replacing the Engine loses them. An old preview/report can be stale;
 Refresh reads only the currently retained session, never reconstructs an earlier
 one. Absence or malformed details mean unavailable, not zero.
 
+**Quiet with no cue in the request** and **Quiet while a cue was on screen**
+split accepted quiet decisions after normalization. The second includes both
+suggestions and Asked you cues. The first can include a local Mentioned you
+cue, which the model never receives. These counts describe the request, so
+they cannot confirm what someone saw.
+
+Queued requests equal pending requests plus accepted decisions (quiet, shown,
+resolved or withdrawn), gated decisions, stale results, cancellations and
+errors, with dropped suggestions already included in gated or stale counts.
+
+**Dropped suggestions** counts the first display gate that stopped each
+proposed show. Only nonzero reasons appear. A request that became outdated
+counts toward stale results. All other reasons, including a lack of fresh
+cited speech, count toward gated decisions. Other actions can also be gated
+or stale, so these totals can differ. Older reports omit the breakdown.
+The counters use fixed labels and numbers only. Copy diagnostics puts the
+displayed report on the system clipboard, where it can outlive the session.
+
 The safe identity names a catalog model and fixed effort, or says customRedacted /
 unknown. A redacted custom identity cannot establish that the same custom model
 was used throughout; different observed safe identities latch mixed and suppress
