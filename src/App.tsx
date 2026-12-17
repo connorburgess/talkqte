@@ -119,6 +119,7 @@ import {
   type DictationTarget,
 } from './lib/dictation';
 import { useCaptureControl } from './lib/useCaptureControl';
+import { useTurnTimer } from './components/TurnTimer';
 import { EndSessionControl } from './components/EndSessionControl';
 import {
   keysStatus,
@@ -3021,6 +3022,12 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  const turnTimer = useTurnTimer(
+    live && !preparing && !finishing && !state.transcription?.stopped
+      ? state.session
+      : undefined,
+    state?.elapsedMs ?? 0,
+  );
   const emptyEndedLive =
     !!state?.live &&
     state.status === 'ended' &&
@@ -3771,6 +3778,7 @@ function Notebook() {
                             Meeting: {state.meetingTitle}
                           </p>
                         )}
+                        {turnTimer}
                       </div>
                     </div>
                     {!preparing && !finishing && live && (
