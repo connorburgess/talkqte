@@ -340,9 +340,17 @@ impl Engine {
         })
     }
 
-    pub(crate) fn fresh_recording(&self) -> Option<String> {
-        (self.resumed.is_none() && !self.deleted_continuation && !self.recording_id.is_empty())
-            .then(|| self.recording_id.clone())
+    pub(crate) fn capture_ids(&self) -> Option<Vec<String>> {
+        if self.deleted_continuation || self.recording_id.is_empty() {
+            return None;
+        }
+        let mut ids = self
+            .resumed
+            .as_ref()
+            .map(|r| r.earlier.recording_ids.clone())
+            .unwrap_or_default();
+        ids.push(self.recording_id.clone());
+        Some(ids)
     }
 
     pub(crate) fn recording_id(&self) -> &str {

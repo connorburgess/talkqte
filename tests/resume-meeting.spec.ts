@@ -113,11 +113,13 @@ test('discarding one recovery starts a separate decision for the next', async ({
 }) => {
   await withRecovery(page, '/?live&keys=set&two-recoveries');
   const region = offer(page);
+  await expect(region).toContainText('deleted meeting');
   const discard = region.getByRole('button', { name: 'Discard', exact: true });
   await discard.click();
   const confirm = region.getByRole('button', { name: 'Discard for good' });
   await confirm.click();
   await expect(region).toContainText('2 min');
+  await expect(region).not.toContainText('deleted meeting');
   await expect(discard).toBeVisible();
   await expect(confirm).toHaveCount(0);
   await expect(region.getByRole('heading')).toBeFocused();
@@ -301,4 +303,39 @@ test('deleting the saved session removes Resume and the working copy', async ({
   await expect(focus).toHaveValue('');
   await expect(title).toHaveCount(0);
   await expect(button('Start live session')).toBeVisible();
+});
+
+test('Keep advances to a second recovery without carrying over the warning', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&two-recoveries');
+  const region = offer(page);
+  await expect(region).toContainText('deleted meeting');
+  const keep = region.getByRole('button', {
+    name: 'Keep in Meetings',
+    exact: true,
+  });
+  await keep.click();
+  await expect(region).toContainText('2 min');
+  await expect(region).not.toContainText('deleted meeting');
+  await keep.click();
+  await expect(region).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
+});
+
+test('refused Resume explains the deletion record and leaves a fresh start available', async ({
+  page,
+}) => {
+  await openNative(page, '/?live&keys=set&damaged-deletions');
+  await endedSession(page, 2);
+  await resume(page).click();
+  await expect(
+    page.getByRole('main').getByText(/cannot verify the deletion record/),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.captureTest.resumes)).toEqual([]);
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toBeEnabled();
 });

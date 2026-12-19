@@ -333,6 +333,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
             render(&MeetingFileOut {
                 version: VERSION,
                 meeting: &Meeting {
+                    recovery_receipts: Vec::new(),
                     id: bad.id.clone(),
                     title: "Bad".into(),
                     revision: 1,
@@ -351,6 +352,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
         render(&MeetingFileOut {
             version: VERSION,
             meeting: &Meeting {
+                recovery_receipts: Vec::new(),
                 id: bad.id.clone(),
                 title: "Bad\u{7}".into(),
                 revision: 1,
@@ -2604,6 +2606,7 @@ fn oversized_cue_auxiliary_is_omitted_without_changing_primary_limits_or_content
         2_050
     ];
     let mut meeting = Meeting {
+        recovery_receipts: Vec::new(),
         id: "00000000000000000000000000000001".into(),
         title: "Fictional archive".into(),
         revision: 1,

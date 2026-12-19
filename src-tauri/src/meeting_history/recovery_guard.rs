@@ -5,27 +5,318 @@ use super::*;
 
 pub(super) const PENDING: &str = "undecided";
 
+#[cfg(test)]
+thread_local! {
+    static INTERRUPT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    static FAIL_UNLINK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn interrupt(point: &str) {
+    if INTERRUPT.get() == Some(point) {
+        INTERRUPT.set(None);
+        panic!("interrupted at {point}");
+    }
+}
+
 impl Store {
+    #[cfg(test)]
+    pub(crate) fn interrupt_linked_for_test(&self, point: &'static str) {
+        INTERRUPT.set(Some(point));
+    }
+
+    // The same pending file, canonical body and pre-publication index
+    // must all survive unchanged before completing an interrupted Keep.
+    fn intent_digest(root: &Path, id: &str, body: &[u8]) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        let index = read_bounded(&root.join(INDEX), MAX_INDEX_BYTES)?;
+        let pending = read_bounded(&root.join(PENDING).join(id), MAX_RECOVERY_BYTES)?;
+        let mut hash = Sha256::new();
+        for bytes in [id.as_bytes(), &index, &pending, body] {
+            hash.update(Sha256::digest(bytes));
+        }
+        Some(hash.finalize().into())
+    }
+
+    pub(super) fn record_intent(root: &Path, id: &str, body: &[u8]) -> Result<(), Error> {
+        // No prior index means a future missing index cannot be distinguished
+        // from damage. Never use that absence to authorize a replay.
+        if let Some(digest) = Self::intent_digest(root, id, body) {
+            write_atomic(&root.join(id).join(".keep-intent"), &digest).map_err(|_| Error::Write)?;
+        }
+        Ok(())
+    }
+
+    // The body may have disappeared independently of the intent or a
+    // moved recording. Use the same evidence for decisions and listing.
+    fn partial_standalone(root: &Path, id: &str) -> bool {
+        let dir = root.join(id);
+        if [dir.join(MEETING), dir.join(".keep-intent")]
+            .iter()
+            .any(|p| p.try_exists().unwrap_or(true))
+        {
+            return true;
+        }
+        let audio = dir.join(AUDIO);
+        match fs::symlink_metadata(&audio) {
+            Ok(meta) if meta.is_file() => false, // a blocked destination, no part moved
+            Ok(meta) if meta.is_dir() => {
+                fs::read_dir(audio).map_or(true, |mut entries| entries.next().is_some())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            _ => true,
+        }
+    }
+
+    pub(super) fn unresolved_count(root: &Path, entries: &[Summary]) -> usize {
+        fs::read_dir(root.join(PENDING))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|id| {
+                valid_id(id)
+                    && !entries.iter().any(|e| &e.id == id)
+                    && Self::partial_standalone(root, id)
+            })
+            .count()
+    }
+
+    fn finish_standalone(
+        &self,
+        root: &Path,
+        id: &str,
+        copy: &Recovery,
+        entries: &mut Vec<Summary>,
+        folders: &[String],
+    ) -> Result<(), Error> {
+        if entries.len() >= MAX_MEETINGS {
+            return Err(Error::Full);
+        }
+        let record = Deleted::read(root)?;
+        if record.contains(id) || !record.permits(copy) {
+            return Err(Error::Missing);
+        }
+        let path = Self::meeting_path(root, id);
+        let bytes = read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable)?;
+        let digest = Self::intent_digest(root, id, &bytes).ok_or(Error::Unreadable)?;
+        if read_bounded(&root.join(id).join(".keep-intent"), 32).as_deref()
+            != Some(digest.as_slice())
+        {
+            return Err(Error::Revision);
+        }
+        let Found::Meeting(meeting) = read_meeting(&path, id) else {
+            return Err(Error::Unreadable);
+        };
+        record.check(&meeting.content)?;
+        if let Some(audio) = &copy.recording {
+            let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
+            let part = root.join(id).join(AUDIO).join("0");
+            match (source.try_exists(), part.try_exists()) {
+                (Ok(true), Ok(false)) => {
+                    self.attach_audio_locked(id, &source, audio.offset_ms)?;
+                }
+                (Ok(false), Ok(true))
+                    if crate::audio_recording::Manifest::read(&part)
+                        .is_some_and(|m| m.offset_ms == audio.offset_ms) => {}
+                _ => return Err(Error::Unreadable),
+            }
+        }
+        entries.insert(0, meeting.summary());
+        if let Err(error) = Self::write_index(root, entries, folders) {
+            entries.remove(0);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    // Playback enumerates only numeric parts. Stage by operation ID so
+    // unpublished audio is never playable, even without a marker file.
+    fn publish_linked(
+        &self,
+        parent: &str,
+        operation: &str,
+        content: Content,
+        audio: Option<&RecoveredAudio>,
+    ) -> Result<(Summary, bool), Error> {
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        let (root, mut entries, folders) = self.writable()?;
+        let entry = entries
+            .iter_mut()
+            .find(|e| e.id == parent)
+            .ok_or(Error::Missing)?;
+        let mut meeting = self.open_meeting_locked(parent)?;
+        if meeting.recovery_receipts.iter().any(|id| id == operation) {
+            return Ok((meeting.summary(), false));
+        }
+        self.apply_update(&mut meeting, content)?;
+        if !meeting.content.valid() {
+            return Err(Error::Invalid);
+        }
+        meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
+        if meeting.recovery_receipts.len() >= MAX_MEETINGS {
+            return Err(Error::Full);
+        }
+        meeting.recovery_receipts.push(operation.to_owned());
+        let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
+        *entry = meeting.summary();
+        let file = PreparedWrite::new(&Self::meeting_path(&root, parent), &bytes)
+            .map_err(|_| Error::Write)?;
+        let index = Self::prepare_index(&root, &entries, &folders)?;
+        #[cfg(test)]
+        interrupt("before attachment");
+        let moved = if let Some(audio) = audio {
+            let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
+            if !source.is_dir() {
+                return Err(Error::Write);
+            }
+            let mut manifest =
+                crate::audio_recording::Manifest::read(&source).ok_or(Error::Unreadable)?;
+            manifest.offset_ms = audio.offset_ms;
+            manifest.write(&source).map_err(|_| Error::Write)?;
+            let dir = root.join(parent).join(AUDIO);
+            owner_only_dir(&dir).map_err(|_| Error::Write)?;
+            Self::available_part(&dir)?;
+            let part = dir.join(operation);
+            if part.try_exists().map_err(|_| Error::Write)? {
+                return Err(Error::Write);
+            }
+            fs::rename(&source, &part).map_err(|_| Error::Write)?;
+            Some((part, source))
+        } else {
+            None
+        };
+        #[cfg(test)]
+        interrupt("after attachment");
+        self.withdraw_question(Some(parent));
+        if file.commit().is_err() {
+            if let Some((part, source)) = moved {
+                let _ = fs::rename(part, source);
+            }
+            return Err(Error::Write);
+        }
+        #[cfg(test)]
+        interrupt("after publication");
+        // The canonical body now owns the recording and receipt. An index
+        // error must not turn this into a second decision.
+        let attached = self.reconcile_part(parent, operation, audio, true).is_ok();
+        #[cfg(test)]
+        interrupt("after promotion");
+        let indexed = index.commit().is_ok() && attached;
+        self.record_cue_history_outcome(outcome);
+        Ok((meeting.summary(), indexed))
+    }
+
+    fn available_part(dir: &Path) -> Result<PathBuf, Error> {
+        for n in 0..MAX_AUDIO_PARTS {
+            let part = dir.join(n.to_string());
+            if !part.try_exists().map_err(|_| Error::Write)? {
+                return Ok(part);
+            }
+        }
+        Err(Error::Full)
+    }
+
+    fn reconcile_part(
+        &self,
+        parent: &str,
+        operation: &str,
+        audio: Option<&RecoveredAudio>,
+        committed: bool,
+    ) -> Result<(), Error> {
+        let Some(audio) = audio else {
+            return Ok(());
+        };
+        let dir = self
+            .root
+            .as_ref()
+            .ok_or(Error::Off)?
+            .join(parent)
+            .join(AUDIO);
+        let stage = dir.join(operation);
+        let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
+        let has_source = source.try_exists().map_err(|_| Error::Write)?;
+        if has_source && !committed {
+            return Ok(());
+        }
+        if !stage.try_exists().map_err(|_| Error::Write)? {
+            return if committed && !has_source {
+                Ok(())
+            } else {
+                Err(Error::Write)
+            };
+        }
+        if has_source
+            || !fs::symlink_metadata(&stage).is_ok_and(|m| m.is_dir())
+            || crate::audio_recording::Manifest::read(&stage).is_none()
+        {
+            return Err(Error::Write);
+        }
+        let target = if committed {
+            Self::available_part(&dir)?
+        } else {
+            source
+        };
+        self.audio_metadata.revoke(Some(parent));
+        fs::rename(stage, target).map_err(|_| Error::Write)
+    }
+
+    fn finish_discard(&self, path: &Path) {
+        if let Some(copy) = Self::read_copy(path) {
+            if let Some(audio) = copy.recording {
+                let Some(dir) = self.recording_dir(&audio.folder) else {
+                    return;
+                };
+                self.discard_recording(&dir);
+                if dir.try_exists().unwrap_or(true) {
+                    return;
+                }
+            }
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interrupt_cleanup_for_test(&self, crash: bool) {
+        FAIL_UNLINK.set(Some(crash));
+    }
+
+    pub(crate) fn check_resume(&self) -> Result<(), &'static str> {
+        if self
+            .root
+            .as_deref()
+            .is_some_and(|root| Deleted::read(root).is_err())
+        {
+            return Err("TalkQTE cannot verify the deletion record, so it cannot safely resume this meeting. Start a new meeting instead.");
+        }
+        Ok(())
+    }
+
+    // A damaged journal cannot establish trust in a previous run. Only
+    // the exact chain admitted for this capture may continue writing.
+    // Deletion of any constituent recording revokes that exception.
     pub(crate) fn begin_capture(&self, engine: &crate::engine::Engine) {
-        if let Ok(mut fresh) = self.fresh.lock() {
-            *fresh = engine.fresh_recording();
+        if let Ok(mut capture) = self.capture.lock() {
+            *capture = engine.capture_ids();
         }
     }
 
-    pub(super) fn retire_fresh(&self, deleted: &Deleted) {
-        if let Ok(mut fresh) = self.fresh.lock() {
-            fresh.take_if(|id| deleted.contains(id));
+    pub(super) fn retire_capture(&self, deleted: &Deleted) {
+        if let Ok(mut capture) = self.capture.lock() {
+            capture.take_if(|ids| ids.iter().any(|id| deleted.contains(id)));
         }
     }
 
-    fn fresh_capture(&self, content: &Content) -> bool {
-        matches!(content.recording_ids.as_slice(), [id] if self.fresh.lock().is_ok_and(|current| current.as_ref()==Some(id)))
+    pub(crate) fn current_capture(&self, content: &Content) -> bool {
+        self.capture
+            .lock()
+            .is_ok_and(|current| current.as_ref() == Some(&content.recording_ids))
     }
 
     pub(super) fn check_capture(&self, root: &Path, content: &Content) -> Result<(), Error> {
         match Deleted::read(root) {
             Ok(record) => record.check(content),
-            Err(_) if self.fresh_capture(content) => Ok(()),
+            Err(_) if self.current_capture(content) => Ok(()),
             Err(_) => Err(Error::PendingRecovery),
         }
     }
@@ -41,7 +332,7 @@ impl Store {
             return true;
         };
         let Ok(record) = Deleted::read(root) else {
-            return !self.fresh_capture(&copy.content);
+            return !self.current_capture(&copy.content);
         };
         if let Some(id) = &copy.kept_id {
             if self.open_meeting_locked(id).is_err() {
@@ -60,11 +351,89 @@ impl Store {
             .flatten()
             .flatten()
             .filter(|e| {
+                if e.file_type().is_ok_and(|t| t.is_file())
+                    && e.file_name()
+                        .to_str()
+                        .and_then(|n| n.strip_prefix("discard-"))
+                        .is_some_and(valid_id)
+                {
+                    self.finish_discard(&e.path());
+                    return false;
+                }
                 e.file_type().is_ok_and(|kind| kind.is_file())
                     && e.file_name().to_str().is_some_and(valid_id)
             })
             .filter_map(|e| Self::read_copy(&e.path()).map(|r| (e.path(), r)))
             .collect();
+        // A committed index entry owns the copy even after a crash or
+        // failed unlink. Never offer its transcript for Discard again.
+        if !copies.is_empty() {
+            let Ok((mut entries, folders)) = self.read_index(root) else {
+                return vec![];
+            };
+            let deleted = Deleted::read(root).ok();
+            copies.retain(|(path, copy)| {
+                let Some(operation) = path.file_name().and_then(|name| name.to_str()) else {
+                    return false;
+                };
+                // A warned save has its own destination even if the
+                // original copy referred to a parent. Resolve it first.
+                if entries.iter().any(|e| e.id == operation)
+                    || deleted
+                        .as_ref()
+                        .is_some_and(|d| d.contains(operation) || !d.permits(copy))
+                {
+                    let _ = fs::remove_file(path);
+                    return false;
+                }
+                // Never turn a partially published Keep into a second decision.
+                if Self::partial_standalone(root, operation) {
+                    if self
+                        .finish_standalone(root, operation, copy, &mut entries, &folders)
+                        .is_ok()
+                    {
+                        let _ = fs::remove_file(root.join(operation).join(".keep-intent"));
+                        let _ = fs::remove_file(path);
+                    }
+                    return false;
+                }
+                let Some(parent) = &copy.kept_id else {
+                    return true;
+                };
+                // Missing index membership is not evidence of an uncommitted
+                // update. Inspect the canonical receipt independently. Never
+                // insert a parent absent from the index.
+                let Found::Meeting(mut meeting) =
+                    read_meeting(&Self::meeting_path(root, parent), parent)
+                else {
+                    return false;
+                };
+                let linked = meeting.recovery_receipts.iter().any(|id| id == operation);
+                let Some(entry) = entries.iter_mut().find(|e| &e.id == parent) else {
+                    return false;
+                };
+                if linked && entry.revision < meeting.revision {
+                    meeting.folder = entry.folder.clone();
+                    *entry = meeting.summary();
+                    if Self::write_index(root, &entries, &folders).is_err() {
+                        return false;
+                    }
+                }
+                if self
+                    .reconcile_part(parent, operation, copy.recording.as_ref(), linked)
+                    .is_err()
+                {
+                    return false;
+                }
+                if linked {
+                    let _ = fs::remove_file(path);
+                }
+                !linked
+            });
+        }
+        // Nonrecursive removal succeeds only after the last entry is gone.
+        // Unreadable or pending entries continue to protect their audio.
+        let _ = fs::remove_dir(root.join(PENDING));
         copies.sort_by_key(|(_, r)| r.content.started_at_ms);
         copies
     }
@@ -73,7 +442,13 @@ impl Store {
         if !root.join(RECOVERY).try_exists().unwrap_or(true) {
             return false;
         }
-        Self::read_recovery_at(root).is_none_or(|r| self.uncertain_recovery(&r))
+        // A second crash waits behind the older offer. Shelve it before
+        // replacing the checkpoint or deciding the older copy, even when
+        // it needs no deletion warning. Never queue this capture's writer.
+        Self::read_recovery_at(root).is_none_or(|r| {
+            self.uncertain_recovery(&r)
+                || (!self.current_capture(&r.content) && root.join(PENDING).is_dir())
+        })
     }
 
     pub(super) fn protected_recovery(&self) -> bool {
@@ -91,6 +466,18 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn queued(&self, copy: &Recovery) -> bool {
+        let Ok(_guard) = self.lock.lock() else {
+            return false;
+        };
+        self.pending_copies().into_iter().any(|(_, mut r)| {
+            if let Some(history) = &mut r.content.cue_outcome_history {
+                history.recover();
+            }
+            &r == copy
+        })
+    }
+
     pub(crate) fn decide_copy(
         &self,
         copy: &Recovery,
@@ -99,7 +486,20 @@ impl Store {
         let root = self.root.as_deref().ok_or(Error::Off)?;
         let (path, original) = {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
-            self.shelve_uncertain(root)?;
+            if copy.kept_id.is_some()
+                && Self::read_recovery_at(root).is_some_and(|mut r| {
+                    if let Some(history) = &mut r.content.cue_outcome_history {
+                        history.recover();
+                    }
+                    &r == copy
+                })
+            {
+                let dir = root.join(PENDING);
+                owner_only_dir(&dir).map_err(|_| Error::Write)?;
+                fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
+            } else {
+                self.shelve_uncertain(root)?;
+            }
             self.pending_copies()
                 .into_iter()
                 .find(|(_, r)| {
@@ -116,22 +516,56 @@ impl Store {
             .and_then(|name| name.to_str())
             .ok_or(Error::Invalid)?;
         let result = if keep {
-            let mut content = original.content;
-            content.recording_ids = vec![id.to_owned()];
-            let summary = self.publish_copy(
-                original.title.as_deref().unwrap_or("Recovered meeting"),
-                content,
-                Some((id, original.recording.as_ref())),
-                |_| Ok(()),
-            )?;
-            Some(summary)
-        } else {
-            if let Some(audio) = &original.recording {
-                crate::recording_lifecycle::discard_recovered(self, audio);
+            if !self.recovery_allowed(&original) {
+                return Err(Error::Missing);
             }
+            let uncertain = self.uncertain_recovery(&original);
+            let mut content = original.content;
+            if let Some(parent) = original.kept_id.as_deref().filter(|_| !uncertain) {
+                let (summary, indexed) =
+                    self.publish_linked(parent, id, content, original.recording.as_ref())?;
+                if !indexed {
+                    return Ok(Some(summary));
+                }
+                Some(summary)
+            } else {
+                if uncertain {
+                    content.recording_ids = vec![id.to_owned()];
+                }
+                let summary = self.publish_copy(
+                    original.title.as_deref().unwrap_or("Recovered meeting"),
+                    content,
+                    Some((id, original.recording.as_ref())),
+                    |_| Ok(()),
+                )?;
+                Some(summary)
+            }
+        } else {
             None
         };
-        fs::remove_file(path).map_err(|_| Error::Write)?;
+        let unlink = || {
+            #[cfg(test)]
+            match FAIL_UNLINK.take() {
+                Some(true) => panic!("simulated interruption after index publication"),
+                Some(false) => return Err(Error::Write),
+                None => {}
+            }
+            if keep {
+                return fs::remove_file(&path).map_err(|_| Error::Write);
+            }
+            // Rename commits Discard before deleting any recording.
+            let retired = path.with_file_name(format!("discard-{id}"));
+            fs::rename(&path, &retired).map_err(|_| Error::Write)?;
+            #[cfg(test)]
+            interrupt("after discard");
+            self.finish_discard(&retired);
+            Ok(())
+        };
+        if let Err(error) = unlink() {
+            if !keep {
+                return Err(error);
+            }
+        }
         let _ = fs::remove_dir(root.join(PENDING));
         Ok(result)
     }

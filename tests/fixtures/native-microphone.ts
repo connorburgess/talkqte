@@ -1717,6 +1717,10 @@ mockIPC(
         await beginStart((args as { title?: string } | undefined)?.title);
         return;
       case 'resume_live_session':
+        if (location.search.includes('damaged-deletions'))
+          throw new Error(
+            'TalkQTE cannot verify the deletion record, so it cannot safely resume this meeting. Start a new meeting instead.',
+          );
         // Starts as Start does; the native side continues the meeting.
         resumes.push(session.meetingTitle ?? null);
         await beginStart(session.meetingTitle ?? undefined);

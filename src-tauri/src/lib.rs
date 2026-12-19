@@ -2791,6 +2791,7 @@ async fn resume_live_session(
         }
         runtime.engine.history_session()
     };
+    app.state::<meeting_history::Store>().check_resume()?;
     let kept = meeting_history_commands::kept_for_session(&app, session);
     let include_application = kept.as_ref().is_some_and(|(_, include)| *include);
     let kept = match kept {

@@ -718,6 +718,8 @@ export function command(
           durationMs: recovery.durationMs,
           lines: recovery.transcript.length,
           continuesKept: false,
+          uncertainSource:
+            location.search.includes('two-recoveries') && offerId === 0,
         },
       };
     }

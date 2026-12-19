@@ -1472,6 +1472,12 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
         });
 }
 
+fn next_offer(store: &Store) -> Option<Recovery> {
+    store
+        .read_recovery()
+        .filter(|r| !store.current_capture(&r.content))
+}
+
 fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
     if store.uncertain_recovery(&recovery) && store.recovery_allowed(&recovery) {
         return Err(Error::PendingRecovery);
@@ -1509,13 +1515,14 @@ pub(crate) async fn answer_recovery(
         keeping.take_offer(offer_id)?
     };
     let store = app.state::<Store>();
-    if store.uncertain_recovery(&recovery) {
+    if recovery.kept_id.is_some() || store.uncertain_recovery(&recovery) || store.queued(&recovery)
+    {
         let worker = app.clone();
         let copy = recovery.clone();
         let decision = blocking(&app, move |store| {
             let state = worker.state::<AppState>();
             let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
-            if keep && !saw_source_warning.unwrap_or(false) {
+            if keep && store.uncertain_recovery(&copy) && !saw_source_warning.unwrap_or(false) {
                 return Err(Error::PendingRecovery);
             }
             store.decide_copy(&copy, keep)
@@ -1525,9 +1532,7 @@ pub(crate) async fn answer_recovery(
             current.recovery = if decision.is_err() {
                 Some(recovery)
             } else {
-                store
-                    .read_recovery()
-                    .filter(|r| store.uncertain_recovery(r))
+                next_offer(&store)
             };
         }
         let _ = app.emit_to("main", "meeting-history:changed", ());
