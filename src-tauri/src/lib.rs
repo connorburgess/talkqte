@@ -4847,7 +4847,9 @@ mod live_readiness_diagnostics_tests {
     #[test]
     fn cli_cue_readiness_does_not_query_personal_key_metadata() {
         assert_eq!(
-            cue_connection(&|| panic!("personal metadata queried")),
+            cue_connection_for(llm_provider::cue_provider(), &|| panic!(
+                "personal metadata queried"
+            )),
             Ok(())
         );
     }
