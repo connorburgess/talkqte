@@ -65,6 +65,9 @@ impl LiveSession {
             .spawn(move || {
                 while !flag.load(Ordering::Acquire) {
                     for chunk in chunker.drain(session_start_ms) {
+                        if flag.load(Ordering::Acquire) {
+                            feed.disable_reconnect();
+                        }
                         crate::timing_log::record_audio(
                             "microphone",
                             session,
@@ -73,10 +76,16 @@ impl LiveSession {
                         );
                         push(&mut feed, chunk);
                     }
+                    if flag.load(Ordering::Acquire) {
+                        feed.disable_reconnect();
+                    }
                     // A failed stream refuses further audio; nothing falls
                     // back to another recognizer. The failure is reported
                     // through the feed.
                     let _ = feed.poll();
+                    if flag.load(Ordering::Acquire) {
+                        break;
+                    }
                     // Returns early to send microphone audio the call's
                     // audio has just covered.
                     feed.wait(DRAIN_EVERY);
@@ -437,13 +446,20 @@ mod tests {
         struct FailOnce {
             events: Arc<Mutex<Vec<SttEvent>>>,
             aborted: Arc<AtomicBool>,
+            on_poll: Option<mpsc::Sender<()>>,
         }
         impl StreamingTranscriber for FailOnce {
             fn push(&mut self, _: &[f32]) -> Result<(), Full> {
                 Ok(())
             }
             fn poll(&mut self) -> Vec<SttEvent> {
-                std::mem::take(&mut *self.events.lock().unwrap())
+                let events = std::mem::take(&mut *self.events.lock().unwrap());
+                if !events.is_empty() {
+                    if let Some(tx) = self.on_poll.take() {
+                        let _ = tx.send(());
+                    }
+                }
+                events
             }
             fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
                 Vec::new()
@@ -466,6 +482,7 @@ mod tests {
         let opened_count = opened.clone();
         let failures = Arc::new(Mutex::new(Vec::new()));
         let failure_log = failures.clone();
+        let (backoff_tx, backoff_rx) = mpsc::channel();
         let first_stream = first.clone();
         let feed = CloudFeed::new(
             session,
@@ -477,32 +494,37 @@ mod tests {
         .reconnect_with(Box::new(move || {
             let mut n = opened_count.lock().unwrap();
             *n += 1;
-            let replacement = FailOnce::default();
+            let mut replacement = FailOnce::default();
             // First replacement immediately fails so feed enters 1 s backoff.
             replacement
                 .events
                 .lock()
                 .unwrap()
                 .push(SttEvent::Failed(SttFailure::Network));
+            if *n == 1 {
+                replacement.on_poll = Some(backoff_tx.clone());
+            }
             Ok(Box::new(replacement) as Box<dyn StreamingTranscriber>)
         }))
         .on_failure(move |f| failure_log.lock().unwrap().push(f));
 
-        let (mut input, chunker) = tap(16_000, 1, 100);
+        // Use 300 ms chunks so we can advance audio time up to 1,200 ms
+        // (still below the 1,300 ms retry_at) and leave a 200 ms partial chunk
+        // that chunker.drain() cannot emit before live.stop(); only
+        // chunker.finish() emits it, which crosses retry_at (1,400 >= 1,300)
+        // if Stop fails to disable reconnects first.
+        let (mut input, chunker) = tap(16_000, 1, 300);
         let live = LiveSession::start_cloud(chunker, session, 0, feed);
-        // Trigger initial stream open, first failure, immediate replacement, and
-        // second failure into 1 s backoff.
-        input.push_interleaved(std::iter::repeat_n(0.2, SAMPLE_RATE / 5));
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while *opened.lock().unwrap() < 1 {
-            assert!(Instant::now() < deadline, "never entered reconnect");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        // Let the replacement's failure be polled into backoff.
-        std::thread::sleep(DRAIN_EVERY * 2);
-        // Queue >1 s of audio so chunker.finish() would cross retry_at if Stop
-        // did not disable reconnects first.
-        input.push_interleaved(std::iter::repeat_n(0.3, SAMPLE_RATE * 2));
+        // Trigger initial stream open (0..300 ms), first failure, immediate
+        // replacement, and second failure into 1 s backoff (retry_at = 1,300 ms).
+        input.push_interleaved(std::iter::repeat_n(0.2, SAMPLE_RATE * 3 / 10));
+        backoff_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("replacement stream never polled its failure into backoff");
+        // Queue 900 ms (3 full chunks -> 1,200 ms, still < 1,300 ms even if
+        // drained before Stop) plus 200 ms (partial chunk -> 1,400 ms on
+        // chunker.finish(), crossing retry_at = 1,300 ms).
+        input.push_interleaved(std::iter::repeat_n(0.3, SAMPLE_RATE * 11 / 10));
         let started_stop = Instant::now();
         let report = live.stop();
         assert!(
