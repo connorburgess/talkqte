@@ -62,12 +62,19 @@ for (const width of [1320, 390]) {
     await noOverflow('Step 1');
     await page.getByRole('button', { name: 'Next: Your keys' }).click();
 
-    // Step 2 says which keys a session needs before asking for any.
+    // Step 2 says which keys a session needs before asking for any, names both
+    // missing keys at once, and mentions the macOS Keychain prompt.
     await expect(
       page.getByRole('heading', { name: 'Connect your service keys' }),
     ).toBeFocused();
     await expect(page.locator('.ob-lead')).toHaveText(
-      'A live session needs one transcription key and one cue key, the two marked Selected; other services can be chosen later in Settings. Nothing is sent until you press Test key.',
+      'A live session needs your Deepgram (transcription) and Anthropic (cues) keys, marked Selected below; other services can be chosen in Settings. Nothing is sent until you press Test key.',
+    );
+    await expect(page.locator('.ob-missing-keys')).toHaveText(
+      'Still needed: Deepgram (transcription) and Anthropic (cues).',
+    );
+    await expect(page.locator('.ob-key-note')).toHaveText(
+      'macOS may show a Keychain permission prompt when saving or reading a key so TalkQTE can access the entry it stores.',
     );
     const deepgram = providerRow(page, 'Deepgram');
     const anthropic = providerRow(page, 'Anthropic');
@@ -87,10 +94,13 @@ for (const width of [1320, 390]) {
       'That does not look like an Anthropic API key. It starts with sk-ant-api.',
     );
 
-    // Skipping ahead without keys: Step 4 does not claim to be ready, says
-    // why, and leads back to the keys.
+    // Skipping ahead without keys: Step 3 covers Keychain access too, and Step 4
+    // does not claim to be ready, names both missing keys, and leads back to Step 2.
     await page.getByRole('button', { name: 'Next: Permissions' }).click();
     await expect(page.getByText('Nothing requested here')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Keychain access', level: 2 }),
+    ).toBeVisible();
     await noOverflow('Step 3');
     await page.getByRole('button', { name: 'Next: First session' }).click();
     const start = page.getByRole('button', {
@@ -105,7 +115,10 @@ for (const width of [1320, 390]) {
       blocked.getByRole('heading', { name: 'Not ready to start' }),
     ).toBeVisible();
     await expect(blocked.getByRole('status')).toHaveText(
-      'Add your Anthropic API key to start a live session.',
+      'Add your Deepgram (transcription) and Anthropic (cues) API keys to start a live session.',
+    );
+    await expect(page.locator('.ob-lead')).toHaveText(
+      'Start sends audio to Deepgram and recent lines to Anthropic, until you stop.',
     );
     await noOverflow('Step 4, not ready');
     await blocked.getByRole('button', { name: 'Add keys in Step 2' }).click();
@@ -117,9 +130,13 @@ for (const width of [1320, 390]) {
     await deepgram.getByLabel('Deepgram API key').fill(FICTIONAL_DEEPGRAM_KEY);
     await deepgram.getByRole('button', { name: 'Save key' }).click();
     await expect(deepgram).toContainText('Saved · not checked yet');
+    await expect(page.locator('.ob-missing-keys')).toHaveText(
+      'Still needed: Anthropic (cues).',
+    );
     await anthropicInput.fill(FICTIONAL_ANTHROPIC_KEY);
     await anthropic.getByRole('button', { name: 'Save key' }).click();
     await expect(anthropic).toContainText('Saved · not checked yet');
+    await expect(page.locator('.ob-missing-keys')).toHaveCount(0);
     const calls = await page.evaluate(() => window.providerKeysTest.calls);
     expect(calls.filter((c) => c.command === 'test_provider_key')).toHaveLength(
       0,
