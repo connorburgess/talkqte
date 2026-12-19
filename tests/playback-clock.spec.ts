@@ -11,6 +11,7 @@ type StopTiming = {
 type OffendingBlock = {
   serial: number;
   frame: number;
+  rawFrame: number;
   serialDelta: number | null;
   frameDelta: number | null;
   peak: number;
@@ -166,12 +167,28 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
         const tap = new AudioWorkletNode(ctx, 'pcm');
         tap.connect(ctx.destination); // processor emits silence
         let previousSerial: number | undefined,
-          previousFrame: number | undefined;
+          previousRawFrame: number | undefined,
+          previousEffectiveFrame: number | undefined;
         tap.port.onmessage = ({ data: [frame, samples, serial] }) => {
+          const serialDelta =
+            previousSerial === undefined ? null : serial - previousSerial;
+          // Chromium's AudioWorkletGlobalScope.currentFrame can repeat a
+          // callback burst's starting frame across consecutive 128-frame
+          // render quanta. Reconstruct the monotonic quantum frame so new
+          // replacement audio starting at probe.origin is not misclassified as
+          // stale audio from before the seek.
+          const effectiveFrame =
+            previousEffectiveFrame === undefined || serialDelta === null
+              ? frame
+              : Math.max(
+                  frame,
+                  previousEffectiveFrame + serialDelta * samples.length,
+                );
           // Allow the 5 ms fade and one extra Chromium quantum in flight.
           if (
-            frame >= probe.cut &&
-            (probe.origin < 0 || frame + samples.length <= probe.origin)
+            effectiveFrame >= probe.cut &&
+            (probe.origin < 0 ||
+              effectiveFrame + samples.length <= probe.origin)
           ) {
             let peak = 0;
             for (const v of samples) peak = Math.max(peak, Math.abs(v));
@@ -180,12 +197,14 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
               // Deltas refer to the preceding delivered block, even if silent.
               const block = {
                 serial,
-                frame,
+                frame: effectiveFrame,
+                rawFrame: frame,
                 peak,
-                serialDelta:
-                  previousSerial === undefined ? null : serial - previousSerial,
+                serialDelta,
                 frameDelta:
-                  previousFrame === undefined ? null : frame - previousFrame,
+                  previousRawFrame === undefined
+                    ? null
+                    : frame - previousRawFrame,
                 stop: probe.stop,
                 originAtDelivery: probe.origin,
               };
@@ -205,12 +224,13 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             }
           }
           previousSerial = serial;
-          previousFrame = frame;
+          previousRawFrame = frame;
+          previousEffectiveFrame = effectiveFrame;
           if (probe.origin < 0) return;
-          // Chromium may repeat or skip currentFrame at a seam. Only use
-          // the frame number to align the first delivered block.
+          // Chromium may repeat or skip currentFrame at a seam. Use the
+          // reconstructed quantum frame to align the first delivered block.
           const pos =
-            probe.received < 0 ? frame - probe.origin : probe.received;
+            probe.received < 0 ? effectiveFrame - probe.origin : probe.received;
           if (pos + samples.length <= 0 || pos + samples.length > audio.length)
             return;
           if (!probe.latency && samples.some((v: number) => Math.abs(v) > 0.05))
