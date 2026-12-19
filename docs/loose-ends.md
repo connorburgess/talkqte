@@ -4,7 +4,7 @@
 
 This is a design for local kept meetings. Pairing changes, confirming commitments across meetings and calendar suggestions are outside this slice.
 
-**Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands landed first (PR #885, covered by offline fictional Rust tests). The follow-up UI slice wires the **Meetings** picker and **Since last time** series view, saved note-line jump, temporary session-only **Loose ends** checklist beside the live notebook, deletion invalidation, and fictional Chromium/WebKit browser specs. Native desktop acceptance, real-meeting use, and any four-of-five lookup comparison with people remain open gates.
+**Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands landed in PR #885 (covered by offline fictional Rust tests). The follow-up UI slice landed in PR #887, wiring the **Meetings** picker and **Since last time** series view, saved note-line jump, temporary session-only **Loose ends** checklist beside the live notebook, deletion invalidation, and fictional Chromium/WebKit browser specs (`tests/since-last-time.spec.ts`). Native desktop acceptance, VoiceOver, real-meeting use, and any four-of-five lookup comparison with people remain open gates.
 
 ## Link records explicitly
 
@@ -23,6 +23,8 @@ Open the page immediately after saving. Group by meeting, newest start first, us
 - Proposal 5 needs no new storage for copying. Keep the checked action and its source references together until preview. Selecting, editing or copying does not confirm anything. Selection positions expire with the draft.
 
 ## Future confirmed actions
+
+*Proposal 10 now has a first Rust and Notebook UI slice merged on `main` (PR #886, PR #889; fictional Rust and browser coverage only; native relaunch/deletion, VoiceOver, and real-meeting checks remain open — see [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui)). The design rules below govern that implementation.*
 
 For proposal 10, identify a confirmation by saved meeting ID, notes revision and a stable action ID assigned by Rust. Never persist an array position or derive identity from a name or the action wording. Keep the verified source lines and original quote immutable. Store the person's correction separately, leaving missing owners and dates blank. Only an explicit link can associate people across meetings. Require fresh confirmation when the underlying action changes.
 

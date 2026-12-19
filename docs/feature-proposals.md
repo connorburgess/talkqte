@@ -46,7 +46,7 @@ At the next planning meeting you open last week's kept notes and tick two open q
 
 **First version** · 3 days · Local, session only. **Proof** · Only checked questions appear, speech never marks one done and the checklist stays out of provider requests and exports.
 
-**First slice built** (fictional Rust and browser coverage; native desktop, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md).
+**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md).
 
 ## 5. Make a follow-up from selected commitments
 
@@ -55,6 +55,8 @@ At wrap-up, you select two actions from reviewed meeting notes and inspect their
 **Why open it?** Turn a long record into something a colleague can act on without sharing the transcript.
 
 **First version** · 2 days · Local with existing notes. **Proof** · Preview and clipboard agree exactly, a missing owner stays blank and nothing is sent automatically.
+
+**Built in #854** (accessibility polish in PR #884; fictional Rust and browser coverage; native clipboard, relaunch deletion, and post-call usefulness remain open). See **U15** in the [roadmap](../ROADMAP.md#first-usable-version).
 
 ## 6. Ask about just the exchange you select
 
@@ -102,7 +104,7 @@ Before a weekly planning call, choose **Link meetings** and select two or more k
 
 **Delete** · Delete a meeting in Meetings to remove its membership, entries and cached excerpts. Remove comparisons that used it on either side. Rebuild the page from surviving sources.
 
-**First slice built** (explicit linking, newest-first kept-note extraction with saved note-line citations, unlink/dissolution, and fail-closed deletion invalidation; covered by fictional Rust and browser tests). Entry pairing, native desktop checks, real meetings, and the four-of-five lookup comparison with people remain open. See [Since last time · first slice design](loose-ends.md).
+**First slice built** (PR #885, PR #887; explicit linking, newest-first kept-note extraction with saved note-line citations, unlink/dissolution, and fail-closed deletion invalidation; covered by fictional Rust and browser tests). Entry pairing, native desktop checks, VoiceOver, real meetings, and the four-of-five lookup comparison with people remain open. See [Since last time · first slice design](loose-ends.md).
 
 ### 10. Commitments across meetings
 
@@ -116,7 +118,7 @@ During wrap-up, review an action beside its quote, correct who promised what and
 
 **Delete** · Delete the source meeting to remove its commitments, including edits, closed history and search entries. Recheck after restart. Keep independently confirmed items from other calls separate.
 
-**First version built** (Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
+**First version built** (PR #886, PR #889; Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
 
 ### 11. Meeting memory · research only
 

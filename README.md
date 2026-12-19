@@ -25,6 +25,8 @@ The goal is simple: help you follow the conversation and respond well while it i
 - **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar or, in builds set up for it, a Google Calendar sign-in, and prepare a session before the call starts. [Calendar agenda](docs/calendar-agenda.md) · [Direct calendars](docs/direct-calendars.md)
 - **Speaker names:** use **Name speakers** above a live or saved transcript to label unnamed remote speakers, or confirm a name suggested when someone introduces themselves. [Speaker names](docs/speaker-name-suggestions.md)
 - **Your meetings, kept on your computer** to search, organize, export or delete, with optional local audio recording on macOS for playback. If the earlier meeting is deleted before a resumed session saves, you can keep the new transcript separately. [Kept meetings](docs/meeting-history.md)
+- **Since last time and session-only loose ends:** explicitly link kept meetings into a named series to review decisions, open questions, and actions newest-first with exact saved note-line links, and pick open questions into a private, in-memory **Loose ends** checklist beside your live notebook that only you can tick off and that clears when you stop. [Since last time](docs/loose-ends.md)
+- **Commitments across meetings:** confirm cited action items from a kept meeting's notes with separate optional corrections while keeping the original quote intact, then filter confirmed commitments by **Open**, **Closed**, or **All** and exact person label in **Meetings → Commitments**. Commitments stay inside their source meeting and are deleted with it. [Confirmed commitments](docs/meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui)
 
 ## Key details
 

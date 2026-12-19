@@ -74,6 +74,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | The live list, if it was on, as it stood (each item's cited line times)                                                                                                                             |                                                    |
 | Which remote speakers were marked as the same person                                                                                                                                                |                                                    |
 | Meeting notes, only if the person kept them, as edited                                                                                                                                              | Anything from a lab run                            |
+| Confirmed commitments, only if the person confirmed cited actions from kept meeting notes (excluded from exports, Prior context, Ask, providers, and companion)                                     | Unconfirmed action suggestions                     |
 | The transcription service's name (Deepgram)                                                                                                                                                         |                                                    |
 | Which microphone backend the capture opened with, including any fixed VoiceProcessingIO fallback stage and optional numeric CoreAudio OSStatus (no device or audio; excluded from Markdown exports) |                                                    |
 | Local audio recording (only when turned on in Settings; Mac only)                                                                                                                                   |                                                    |
@@ -93,12 +94,14 @@ permissions:
 
 ```text
 meetings/                 mode 700
-  index.json              mode 600: version, optional folder list, and per
-                          meeting its id, title, revision, start, length,
-                          sources, whether it has meeting notes, and optional
-                          folder
+  index.json              mode 600: version, optional folder list, optional
+                          explicit meeting series list (`seriesVersion: 1`;
+                          IDs and names only, never excerpts), and per meeting
+                          its id, title, revision, start, length, sources,
+                          whether it has meeting notes, and optional folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
-                          optional folder)
+                          optional folder, `notesRevision`, and optional
+                          confirmed commitments)
   <id>/audio/<part>/      mode 700, only with the local audio recording on:
     microphone.aac        mode 600, AAC-LC mono 16 kHz in ADTS
     call.aac              mode 600, the same, for system or application audio
@@ -288,6 +291,16 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `rename_meeting_folder`          | Renames a folder and updates every meeting assigned to it                                                                                  |
 | `delete_meeting_folder`          | Removes a folder and moves its meetings back to unfiled (never deletes meetings)                                                           |
 | `set_kept_meeting_folder`        | Assigns a kept meeting to a folder or `null` to unfile                                                                                     |
+| `list_meeting_series`            | Lists explicit **Since last time** meeting series and the current deletion counter                                                         |
+| `create_meeting_series`          | Creates a named explicit series from two or more verified kept meetings                                                                    |
+| `add_meetings_to_series`         | Appends verified kept meetings to an existing explicit series                                                                              |
+| `unlink_meeting_from_series`     | Removes one meeting from a series (dissolving the series below two members without changing the meeting)                                   |
+| `read_meeting_series_loose_ends` | Extracts newest-first Decisions, Open at this meeting, and Action items from surviving linked meetings' effective kept notes               |
+| `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                        |
+| `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                        |
+| `update_meeting_commitment`      | Updates a confirmed commitment's separate correction or open/closed status (refusing stale `notesRevision`)                                |
+| `remove_meeting_commitment`      | Removes one confirmed commitment from its source `meeting.json`                                                                            |
+| `list_meeting_commitments`       | Lists surviving confirmed commitments newest-first across kept meetings with exact-match person filter options                             |
 
 ## Evidence
 
