@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -107,7 +108,22 @@ import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
 import type { HistoryStatus } from './lib/meetingHistory';
-import { failure, updateKeptSessionMeeting } from './lib/meetingHistory';
+import {
+  failure,
+  SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
+  updateKeptSessionMeeting,
+  verifyMeetingSeriesSources,
+} from './lib/meetingHistory';
+import { SessionLooseEndsChecklist } from './components/SessionLooseEndsChecklist';
+import {
+  removeChecklistForSeries,
+  removeChecklistItem,
+  toggleChecklistChecked,
+  toggleChecklistSelection,
+  uniqueChecklistProvenances,
+  type SessionLooseEndInput,
+  type SessionLooseEndItem,
+} from './lib/sessionLooseEnds';
 import {
   PanelDivider,
   boundWidth,
@@ -2329,6 +2345,96 @@ function Notebook() {
       ? state.session
       : undefined,
   );
+  // Session-only private Loose ends checklist (Proposal 4). Strictly in-memory
+  // in React: never persisted, never sent to Rust, providers, exports, or companion.
+  const [looseEnds, setLooseEnds] = useState<SessionLooseEndItem[]>([]);
+  const [looseEndsBoundSession, setLooseEndsBoundSession] = useState<
+    string | null
+  >(null);
+  const [looseEndsInvalidationNotice, setLooseEndsInvalidationNotice] =
+    useState('');
+  const looseEndsRef = useRef(looseEnds);
+  looseEndsRef.current = looseEnds;
+  const looseEndsVerifyGenRef = useRef(0);
+  const looseEndsTargetLabel =
+    state?.live && (state.status === 'running' || state.status === 'paused')
+      ? 'this live session'
+      : 'your next live session';
+  const looseEndsKeys = useMemo(
+    () => new Set(looseEnds.map((item) => item.key)),
+    [looseEnds],
+  );
+
+  useEffect(() => {
+    const isLiveRunning =
+      Boolean(state?.live) &&
+      (state?.status === 'running' || state?.status === 'paused');
+    if (isLiveRunning && state) {
+      if (looseEndsBoundSession === null && looseEndsRef.current.length > 0) {
+        setLooseEndsBoundSession(state.session);
+      } else if (
+        looseEndsBoundSession !== null &&
+        looseEndsBoundSession !== state.session
+      ) {
+        setLooseEnds([]);
+        setLooseEndsBoundSession(null);
+      }
+      return;
+    }
+    if (
+      state?.status === 'ended' ||
+      (looseEndsBoundSession !== null &&
+        (!state?.live || state.status === 'ready'))
+    ) {
+      if (looseEndsRef.current.length > 0 || looseEndsBoundSession !== null) {
+        setLooseEnds([]);
+        setLooseEndsBoundSession(null);
+      }
+    }
+  }, [state?.live, state?.status, state?.session, looseEndsBoundSession]);
+
+  useEffect(() => {
+    const current = looseEndsRef.current;
+    if (current.length === 0) return;
+    const provenances = uniqueChecklistProvenances(current);
+    const gen = ++looseEndsVerifyGenRef.current;
+    void (async () => {
+      for (const provenance of provenances) {
+        try {
+          await verifyMeetingSeriesSources(provenance);
+        } catch (problem) {
+          if (gen !== looseEndsVerifyGenRef.current) return;
+          const message = failure(
+            problem,
+            SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
+          );
+          setLooseEnds([]);
+          setLooseEndsBoundSession(null);
+          if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
+            setLooseEndsInvalidationNotice(message);
+          }
+          return;
+        }
+      }
+    })();
+  }, [historyRevision]);
+
+  const handleToggleLooseEndSelection = (input: SessionLooseEndInput) => {
+    setLooseEndsInvalidationNotice('');
+    setLooseEnds((prev) => {
+      const next = toggleChecklistSelection(prev, input);
+      if (
+        next.length > 0 &&
+        state?.live &&
+        (state.status === 'running' || state.status === 'paused')
+      ) {
+        setLooseEndsBoundSession(state.session);
+      } else if (next.length === 0) {
+        setLooseEndsBoundSession(null);
+      }
+      return next;
+    });
+  };
   const marks = useTranscriptMarks(
     state?.live && state.status === 'running' ? state.session : undefined,
     state?.sources?.echoes?.some((echo) => echo.kept)
@@ -5695,6 +5801,26 @@ function Notebook() {
                     onCitation={showCitation}
                   />
                 )}
+                <SessionLooseEndsChecklist
+                  items={looseEnds}
+                  targetLabel={looseEndsTargetLabel}
+                  invalidationNotice={looseEndsInvalidationNotice}
+                  onToggleChecked={(key) =>
+                    setLooseEnds((prev) => toggleChecklistChecked(prev, key))
+                  }
+                  onRemoveItem={(key) =>
+                    setLooseEnds((prev) => {
+                      const next = removeChecklistItem(prev, key);
+                      if (next.length === 0) setLooseEndsBoundSession(null);
+                      return next;
+                    })
+                  }
+                  onClearAll={() => {
+                    setLooseEnds([]);
+                    setLooseEndsBoundSession(null);
+                  }}
+                  onDismissNotice={() => setLooseEndsInvalidationNotice('')}
+                />
               </aside>
               <div className="meeting-prep-group">
                 <section
@@ -6033,9 +6159,39 @@ function Notebook() {
                 followUpWarningId={followUp.draft.dirty ? sourceId : undefined}
                 onDeleted={(id) => {
                   if (id === sourceId) removeFollowUp();
+                  if (
+                    looseEndsRef.current.some(
+                      (item) =>
+                        item.citation.meetingId === id ||
+                        item.provenance.sources.some((s) => s.id === id),
+                    )
+                  ) {
+                    setLooseEnds([]);
+                    setLooseEndsBoundSession(null);
+                    setLooseEndsInvalidationNotice(
+                      SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
+                    );
+                  }
                 }}
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
+                checklistKeys={looseEndsKeys}
+                onToggleChecklistItem={handleToggleLooseEndSelection}
+                onSeriesDissolved={(seriesId) => {
+                  setLooseEnds((prev) => {
+                    const next = removeChecklistForSeries(prev, seriesId);
+                    if (next.length === 0) setLooseEndsBoundSession(null);
+                    return next;
+                  });
+                }}
+                onSeriesInvalidated={(_seriesId, message) => {
+                  setLooseEnds([]);
+                  setLooseEndsBoundSession(null);
+                  setLooseEndsInvalidationNotice(message);
+                }}
+                checklistTargetLabel={looseEndsTargetLabel}
+                checklistCount={looseEnds.length}
+                onGoToNotebook={() => setView('notebook')}
               />
             ) : (
               <ImportedContextView

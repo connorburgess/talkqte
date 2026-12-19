@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   ChevronRight,
   Copy,
+  Link2,
   Pencil,
   Plus,
   Search,
@@ -29,6 +30,7 @@ import {
   historyStatus,
   keptMeetingExportPreview,
   keptMeetings,
+  listMeetingSeries,
   meetingDate,
   minutes,
   openKeptMeeting,
@@ -46,7 +48,11 @@ import {
   type KeptListing,
   type KeptMeeting,
   type KeptSummary,
+  type MeetingSeries,
 } from '../lib/meetingHistory';
+import { MeetingSeriesPicker } from './MeetingSeriesPicker';
+import { MeetingSeriesView, type NoteJumpTarget } from './MeetingSeriesView';
+import type { SessionLooseEndInput } from '../lib/sessionLooseEnds';
 import { clockTime } from '../lib/types';
 import { keptMicrophoneLabel } from '../lib/microphone';
 import {
@@ -114,6 +120,13 @@ export function MeetingHistory({
   onDeleted,
   openRequest,
   deletionWaits = false,
+  checklistKeys,
+  onToggleChecklistItem,
+  onSeriesDissolved,
+  onSeriesInvalidated,
+  checklistTargetLabel = 'this session',
+  checklistCount = 0,
+  onGoToNotebook,
 }: {
   refreshKey?: number;
   followUpWarningId?: string;
@@ -121,6 +134,13 @@ export function MeetingHistory({
   openRequest?: { id: string; seq: number } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;
+  checklistKeys?: Set<string>;
+  onToggleChecklistItem?: (input: SessionLooseEndInput) => void;
+  onSeriesDissolved?: (seriesId: string) => void;
+  onSeriesInvalidated?: (seriesId: string, message: string) => void;
+  checklistTargetLabel?: string;
+  checklistCount?: number;
+  onGoToNotebook?: () => void;
 }) {
   const id = useId();
   const platform = usePlatform();
@@ -147,6 +167,19 @@ export function MeetingHistory({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragHandles = useRef(new Map<string, HTMLButtonElement>());
   const [listing, setListing] = useState<KeptListing | null>(null);
+  const [seriesList, setSeriesList] = useState<MeetingSeries[]>([]);
+  const [activeSeriesId, setActiveSeriesId] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [noteReturnSeriesId, setNoteReturnSeriesId] = useState<string | null>(
+    null,
+  );
+  const [highlightedNoteLine, setHighlightedNoteLine] = useState<{
+    meetingId: string;
+    revision: number;
+    lineNumber: number;
+    seq: number;
+  } | null>(null);
+  const linkButton = useRef<HTMLButtonElement>(null);
   const [afterKeep, setAfterKeep] = useState<AfterSessionKeep>('auto');
   const [selected, setSelected] = useState<KeptMeeting | null>(null);
   const [loading, setLoading] = useState(false);
@@ -294,15 +327,23 @@ export function MeetingHistory({
     setLoading(true);
     setError('');
     try {
-      const [next, status] = await Promise.all([
+      const [next, status, seriesListing] = await Promise.all([
         keptMeetings(search.trim() || undefined),
         historyStatus().catch(() => null),
+        listMeetingSeries().catch(() => null),
       ]);
       if (request !== listRequest.current) return;
       setListing(next);
+      if (seriesListing && seriesListing.availability === 'on') {
+        setSeriesList(seriesListing.series);
+      } else {
+        setSeriesList([]);
+      }
       if (status) setAfterKeep(status.afterSessionKeep);
       if (next.availability !== 'on') {
         clearSelected();
+        setActiveSeriesId(null);
+        setPickerOpen(false);
       }
     } catch (problem) {
       if (request !== listRequest.current) return;
@@ -381,7 +422,14 @@ export function MeetingHistory({
     }
   }, [selected, listing]);
 
-  const openMeeting = async (meetingId: string) => {
+  const openMeeting = async (
+    meetingId: string,
+    noteTarget?: {
+      revision: number;
+      lineNumber?: number;
+      fromSeriesId?: string;
+    },
+  ) => {
     const request = ++openRequestRef.current;
     setBusy(true);
     setError('');
@@ -390,12 +438,63 @@ export function MeetingHistory({
     setEditingSpeaker(null);
     setConfirmDelete(false);
     setDeleteFailed(false);
+    setPickerOpen(false);
+    setActiveSeriesId(null);
+    setNoteReturnSeriesId(noteTarget?.fromSeriesId ?? null);
+    setHighlightedNoteLine(null);
     try {
       const meeting = await openKeptMeeting(meetingId);
       if (request !== openRequestRef.current) return;
       setSelected(meeting);
       setDraftTitle(meeting.title);
-      requestAnimationFrame(() => backButton.current?.focus());
+      if (
+        noteTarget?.lineNumber !== undefined &&
+        meeting.revision === noteTarget.revision
+      ) {
+        const lineNumber = noteTarget.lineNumber;
+        setHighlightedNoteLine({
+          meetingId: meeting.id,
+          revision: meeting.revision,
+          lineNumber,
+          seq: Date.now(),
+        });
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (request !== openRequestRef.current) return;
+            const target = document.querySelector<HTMLElement>(
+              `.saved-meeting-notes:not(.saved-notes-regeneration) [data-note-line="${lineNumber}"]`,
+            );
+            if (target) {
+              target.scrollIntoView({ block: 'center' });
+              target.focus({ preventScroll: true });
+            } else {
+              backButton.current?.focus();
+            }
+          }),
+        );
+      } else if (noteTarget) {
+        if (
+          noteTarget.lineNumber !== undefined &&
+          meeting.revision !== noteTarget.revision
+        ) {
+          setNotice(
+            'These meeting notes changed since the series was read. Review the latest notes below.',
+          );
+        }
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (request !== openRequestRef.current) return;
+            const heading =
+              document.querySelector<HTMLElement>(
+                '.saved-meeting-notes:not(.saved-notes-regeneration) h2',
+              ) ?? backButton.current;
+            heading?.scrollIntoView({ block: 'start' });
+            heading?.focus({ preventScroll: true });
+          }),
+        );
+      } else {
+        requestAnimationFrame(() => backButton.current?.focus());
+      }
     } catch (problem) {
       if (request !== openRequestRef.current) return;
       setError(failure(problem, 'That meeting could not be opened.'));
@@ -838,6 +937,43 @@ export function MeetingHistory({
 
   const folders = listing?.folders ?? [];
 
+  if (activeSeriesId) {
+    return (
+      <MeetingSeriesView
+        seriesId={activeSeriesId}
+        refreshKey={refreshKey}
+        onBack={() => {
+          setActiveSeriesId(null);
+          pendingListFocus.current = '__search__';
+          void loadList(query);
+        }}
+        onOpenMeetingNotes={(target: NoteJumpTarget) => {
+          void openMeeting(target.meetingId, {
+            revision: target.revision,
+            lineNumber: target.lineNumber,
+            fromSeriesId: activeSeriesId,
+          });
+        }}
+        onSeriesDissolved={(dissolvedId, msg) => {
+          setActiveSeriesId(null);
+          setNotice(msg);
+          onSeriesDissolved?.(dissolvedId);
+          pendingListFocus.current = '__search__';
+          void loadList(query);
+        }}
+        onSeriesInvalidated={(invalidId, msg) => {
+          onSeriesInvalidated?.(invalidId, msg);
+          void loadList(query);
+        }}
+        checklistKeys={checklistKeys ?? new Set()}
+        onToggleChecklistItem={(input) => onToggleChecklistItem?.(input)}
+        checklistTargetLabel={checklistTargetLabel}
+        checklistCount={checklistCount}
+        onGoToNotebook={() => onGoToNotebook?.()}
+      />
+    );
+  }
+
   if (selected) {
     const both = selected.sources === 'both';
     const focusTranscriptLine = (index: number) => {
@@ -867,28 +1003,70 @@ export function MeetingHistory({
         }),
       );
     };
+    const memberSeries = seriesList.filter((s) =>
+      s.meetingIds.includes(selected.id),
+    );
+    const returnSeries = noteReturnSeriesId
+      ? (seriesList.find((s) => s.id === noteReturnSeriesId) ?? null)
+      : null;
     return (
       <div className="history">
         <div className="history-detail-bar">
-          <button
-            ref={backButton}
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => {
-              pendingListFocus.current = selected.id;
-              clearSelected();
-              setRenaming(false);
-              setEditingSpeaker(null);
-              setConfirmDelete(false);
-              setDeleteFailed(false);
-              setError('');
-            }}
-          >
-            <ArrowLeft size={16} />
-            Back to meetings
-          </button>
           <div className="history-actions">
+            <button
+              ref={backButton}
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => {
+                pendingListFocus.current = selected.id;
+                clearSelected();
+                setNoteReturnSeriesId(null);
+                setHighlightedNoteLine(null);
+                setRenaming(false);
+                setEditingSpeaker(null);
+                setConfirmDelete(false);
+                setDeleteFailed(false);
+                setError('');
+              }}
+            >
+              <ArrowLeft size={16} />
+              Back to meetings
+            </button>
+            {returnSeries && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => {
+                  const targetSeries = returnSeries.id;
+                  clearSelected();
+                  setNoteReturnSeriesId(null);
+                  setHighlightedNoteLine(null);
+                  setActiveSeriesId(targetSeries);
+                }}
+              >
+                <ArrowLeft size={16} />
+                Back to {returnSeries.name}
+              </button>
+            )}
+          </div>
+          <div className="history-actions">
+            <button
+              ref={linkButton}
+              type="button"
+              className="secondary-button"
+              disabled={busy || listing?.availability !== 'on'}
+              onClick={() => {
+                setRenaming(false);
+                setConfirmDelete(false);
+                setError('');
+                setPickerOpen(true);
+              }}
+            >
+              <Link2 size={15} aria-hidden="true" />
+              Link meetings
+            </button>
             {!renaming && (
               <button
                 ref={renameButton}
@@ -1119,7 +1297,49 @@ export function MeetingHistory({
               </label>
             </div>
           )}
+          {memberSeries.length > 0 && (
+            <div className="series-detail-links" aria-label="Linked series">
+              {memberSeries.map((series) => (
+                <button
+                  key={series.id}
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => {
+                    clearSelected();
+                    setNoteReturnSeriesId(null);
+                    setHighlightedNoteLine(null);
+                    setActiveSeriesId(series.id);
+                  }}
+                >
+                  <Link2 size={14} aria-hidden="true" />
+                  Since last time: {series.name}
+                </button>
+              ))}
+            </div>
+          )}
         </header>
+
+        {pickerOpen && (
+          <MeetingSeriesPicker
+            anchor={selected}
+            meetings={listing?.meetings ?? []}
+            existingSeries={seriesList}
+            onRefresh={() => loadList(query)}
+            onSaved={(saved) => {
+              setPickerOpen(false);
+              clearSelected();
+              setNoteReturnSeriesId(null);
+              setHighlightedNoteLine(null);
+              setActiveSeriesId(saved.id);
+              void loadList(query);
+            }}
+            onClose={() => {
+              setPickerOpen(false);
+              requestAnimationFrame(() => linkButton.current?.focus());
+            }}
+          />
+        )}
 
         <section
           className="history-section"
@@ -1150,6 +1370,13 @@ export function MeetingHistory({
         <SavedMeetingNotes
           key={selected.id}
           meeting={selected}
+          highlightedLine={
+            highlightedNoteLine &&
+            highlightedNoteLine.meetingId === selected.id &&
+            highlightedNoteLine.revision === selected.revision
+              ? highlightedNoteLine.lineNumber
+              : null
+          }
           canCite={(time) =>
             selected.transcript.some((line) => clockTime(line.atMs) === time)
           }
@@ -2273,6 +2500,41 @@ export function MeetingHistory({
                 Clear filters
               </button>
             </div>
+          )}
+
+          {seriesList.length > 0 && (
+            <section
+              className="series-list-section"
+              aria-labelledby={`${id}-series-heading`}
+            >
+              <div className="series-list-head">
+                <h2 id={`${id}-series-heading`}>Since last time</h2>
+                <span className="history-help">
+                  Linked meeting series ({seriesList.length})
+                </span>
+              </div>
+              <ul className="series-list">
+                {seriesList.map((series) => (
+                  <li key={series.id}>
+                    <button
+                      type="button"
+                      className="series-list-item"
+                      disabled={busy}
+                      onClick={() => {
+                        setError('');
+                        setNotice('');
+                        setActiveSeriesId(series.id);
+                      }}
+                    >
+                      <span className="series-list-name">{series.name}</span>
+                      <span className="series-list-count">
+                        {series.meetingIds.length} meetings
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {creatingFolder && (

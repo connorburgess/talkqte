@@ -50,6 +50,7 @@ export function NotesMarkdown({
   canCite = () => false,
   onCite,
   sectionTitle,
+  highlightedLine = null,
 }: {
   markdown: string;
   /** The heading of the section showing these notes; a first heading
@@ -58,26 +59,42 @@ export function NotesMarkdown({
   className?: string;
   canCite?: (time: string) => boolean;
   onCite?: (time: string) => void;
+  /** Optional 1-based line number in `markdown` highlighted from a saved note citation. */
+  highlightedLine?: number | null;
 }) {
   const blocks: ReactNode[] = [];
-  let list: string[] = [];
+  let list: { text: string; lineNumber: number }[] = [];
   const flush = () => {
     if (!list.length) return;
     const items = list;
     list = [];
     blocks.push(
       <ul key={`ul-${blocks.length}`}>
-        {items.map((item, index) => (
-          <li key={index}>{withCitations(item, canCite, onCite)}</li>
+        {items.map((item) => (
+          <li
+            key={item.lineNumber}
+            data-note-line={item.lineNumber}
+            tabIndex={-1}
+            className={
+              highlightedLine === item.lineNumber
+                ? 'is-cited-note-line'
+                : undefined
+            }
+          >
+            {withCitations(item.text, canCite, onCite)}
+          </li>
         ))}
       </ul>,
     );
   };
-  for (const raw of markdown.split('\n')) {
-    const line = raw.trimEnd();
-    const bullet = /^\s*[-*] (.*)$/.exec(line);
+  const lines = markdown.split('\n');
+  for (let idx = 0; idx < lines.length; idx++) {
+    const lineNumber = idx + 1;
+    const line = lines[idx].trimEnd();
+    const bullet =
+      /^\s*[-*+] (.*)$/.exec(line) ?? /^\s*\d+[.)] (.*)$/.exec(line);
     if (bullet) {
-      list.push(bullet[1]);
+      list.push({ text: bullet[1], lineNumber });
       continue;
     }
     flush();
@@ -91,17 +108,42 @@ export function NotesMarkdown({
         text.trim().toLowerCase() === sectionTitle.toLowerCase()
       )
         continue;
+      const headingClass =
+        highlightedLine === lineNumber ? 'is-cited-note-line' : undefined;
       blocks.push(
         heading[1].length <= 2 ? (
-          <h3 key={`h-${blocks.length}`}>{text}</h3>
+          <h3
+            key={`h-${blocks.length}`}
+            data-note-line={lineNumber}
+            tabIndex={-1}
+            className={headingClass}
+          >
+            {text}
+          </h3>
         ) : (
-          <h4 key={`h-${blocks.length}`}>{text}</h4>
+          <h4
+            key={`h-${blocks.length}`}
+            data-note-line={lineNumber}
+            tabIndex={-1}
+            className={headingClass}
+          >
+            {text}
+          </h4>
         ),
       );
       continue;
     }
     blocks.push(
-      <p key={`p-${blocks.length}`}>{withCitations(line, canCite, onCite)}</p>,
+      <p
+        key={`p-${blocks.length}`}
+        data-note-line={lineNumber}
+        tabIndex={-1}
+        className={
+          highlightedLine === lineNumber ? 'is-cited-note-line' : undefined
+        }
+      >
+        {withCitations(line, canCite, onCite)}
+      </p>,
     );
   }
   flush();

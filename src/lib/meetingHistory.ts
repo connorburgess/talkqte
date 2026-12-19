@@ -406,3 +406,131 @@ export function positionKeptMeeting(
     placement,
   });
 }
+
+/** Exact fail-closed message from Rust when a deletion occurred during a
+ * series read or pending operation and any source cannot be verified. Never
+ * includes meeting titles or excerpts. */
+export const SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE =
+  'A source could not be verified after deletion. Open the series again.';
+
+export interface MeetingSeries {
+  id: string;
+  name: string;
+  /** Ordered unique meeting IDs in the person's explicit selection order. */
+  meetingIds: string[];
+}
+
+export interface MeetingRef {
+  id: string;
+  revision: number;
+}
+
+export interface SeriesListing {
+  availability: HistoryAvailability;
+  series: MeetingSeries[];
+  deletionCounter: number;
+}
+
+export type LooseEndSection = 'decisions' | 'openQuestions' | 'actionItems';
+
+export type LooseEndSourceKind = 'note';
+
+export interface LooseEndCitation {
+  meetingId: string;
+  revision: number;
+  sourceKind: LooseEndSourceKind;
+  section: LooseEndSection;
+  sectionHeading: string;
+  /** 1-based line number in the meeting's effective kept notes at `revision`. */
+  lineNumber: number;
+  /** Exact verbatim line from the effective kept notes. */
+  lineText: string;
+}
+
+export interface LooseEndItem {
+  section: LooseEndSection;
+  sectionLabel: string;
+  text: string;
+  citation: LooseEndCitation;
+}
+
+export interface SeriesMeetingEntry {
+  meetingId: string;
+  title: string;
+  revision: number;
+  startedAtMs: number;
+  archived: boolean;
+  hasEffectiveNotes: boolean;
+  notesEdited: boolean;
+  items: LooseEndItem[];
+  openNotesFallback: boolean;
+  missingReason?: string;
+}
+
+export interface SeriesReadProvenance {
+  seriesId: string;
+  deletionCounter: number;
+  sources: MeetingRef[];
+}
+
+export interface SeriesLooseEnds {
+  series: MeetingSeries;
+  provenance: SeriesReadProvenance;
+  meetings: SeriesMeetingEntry[];
+}
+
+export function listMeetingSeries(): Promise<SeriesListing> {
+  if (!desktop)
+    return Promise.resolve({
+      availability: 'unavailable',
+      series: [],
+      deletionCounter: 0,
+    });
+  return invoke<SeriesListing>('list_meeting_series');
+}
+
+export function createMeetingSeries(
+  name: string,
+  members: MeetingRef[],
+): Promise<MeetingSeries> {
+  if (!desktop) return browserOnly();
+  return invoke<MeetingSeries>('create_meeting_series', { name, members });
+}
+
+export function addMeetingsToSeries(
+  seriesId: string,
+  members: MeetingRef[],
+): Promise<MeetingSeries> {
+  if (!desktop) return browserOnly();
+  return invoke<MeetingSeries>('add_meetings_to_series', {
+    seriesId,
+    members,
+  });
+}
+
+export function unlinkMeetingFromSeries(
+  seriesId: string,
+  meetingId: string,
+): Promise<MeetingSeries | null> {
+  if (!desktop) return browserOnly();
+  return invoke<MeetingSeries | null>('unlink_meeting_from_series', {
+    seriesId,
+    meetingId,
+  });
+}
+
+export function readMeetingSeriesLooseEnds(
+  seriesId: string,
+): Promise<SeriesLooseEnds> {
+  if (!desktop) return browserOnly();
+  return invoke<SeriesLooseEnds>('read_meeting_series_loose_ends', {
+    seriesId,
+  });
+}
+
+export function verifyMeetingSeriesSources(
+  provenance: SeriesReadProvenance,
+): Promise<void> {
+  if (!desktop) return browserOnly();
+  return invoke<void>('verify_meeting_series_sources', { provenance });
+}

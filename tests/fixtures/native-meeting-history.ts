@@ -23,7 +23,19 @@ import type {
   HistoryAvailability,
   KeptMeeting,
   KeptSummary,
+  LooseEndItem,
+  LooseEndSection,
+  MeetingRef,
+  MeetingSeries,
+  SeriesLooseEnds,
+  SeriesMeetingEntry,
+  SeriesReadProvenance,
 } from '../../src/lib/meetingHistory';
+
+// Keep as a local literal so this fixture never value-imports src/lib/bridge.ts
+// before mockIPC installs window.__TAURI_INTERNALS__.
+const SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE =
+  'A source could not be verified after deletion. Open the series again.';
 
 function defaultTitle(startedAtMs: number): string {
   const when = new Date(startedAtMs);
@@ -70,6 +82,12 @@ export const commands = [
   'position_kept_meeting',
   'kept_meeting_export_preview',
   'export_kept_meeting',
+  'list_meeting_series',
+  'create_meeting_series',
+  'add_meetings_to_series',
+  'unlink_meeting_from_series',
+  'read_meeting_series_loose_ends',
+  'verify_meeting_series_sources',
 ];
 
 const preloaded = window as typeof window & {
@@ -91,7 +109,10 @@ let afterSessionKeep: AfterSessionKeep = 'auto';
 let autoPriorContext: boolean = preloaded.standInAutoPriorContext ?? true;
 let meetings: KeptMeeting[] = [];
 let folders: string[] = [];
+let seriesList: MeetingSeries[] = [];
+let deletionCounter = 0;
 let next = 0;
+let nextSeries = 0;
 let autoContextItems: ContextItem[] = [];
 const manualContextItems = new Map<string, ContextItem>();
 const dismissedAutoIds = new Set<string>();
@@ -1102,6 +1123,13 @@ export function command(
       if (!meetings.some((item) => item.id === id))
         throw 'That meeting is no longer kept.';
       meetings = meetings.filter((item) => item.id !== id);
+      deletionCounter += 1;
+      seriesList = seriesList
+        .map((s) => ({
+          ...s,
+          meetingIds: s.meetingIds.filter((mid) => mid !== id),
+        }))
+        .filter((s) => s.meetingIds.length >= 2);
       autoContextItems = autoContextItems.filter(
         (item) => item.sourceId !== id,
       );
@@ -1117,6 +1145,8 @@ export function command(
       preparedFixture.clear();
       meetings = [];
       folders = [];
+      seriesList = [];
+      deletionCounter += 1;
       autoContextItems = [];
       manualContextItems.clear();
       dismissedAutoIds.clear();
@@ -1383,8 +1413,285 @@ export function command(
       pendingExport = null;
       return true;
     }
+    case 'list_meeting_series': {
+      return {
+        availability,
+        series: availability === 'on' ? structuredClone(seriesList) : [],
+        deletionCounter,
+      };
+    }
+    case 'create_meeting_series': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { name: rawName, members } = args as {
+        name: string;
+        members: MeetingRef[];
+      };
+      const cleanName = rawName.trim().replace(/\s+/g, ' ');
+      if (!cleanName || cleanName.length > 120)
+        throw 'Give the series a short name.';
+      if (!Array.isArray(members) || members.length < 2)
+        throw 'Choose at least two different kept meetings to link.';
+      const seen = new Set<string>();
+      for (const m of members) {
+        if (seen.has(m.id))
+          throw 'Choose at least two different kept meetings to link.';
+        seen.add(m.id);
+        const found = meetings.find((item) => item.id === m.id);
+        if (!found) throw 'That meeting is no longer kept.';
+        if (found.revision !== m.revision)
+          throw 'That meeting changed while you were choosing. Review the updated list and try again.';
+      }
+      const created: MeetingSeries = {
+        id: `s${(++nextSeries).toString(16).padStart(31, '0')}`,
+        name: cleanName,
+        meetingIds: members.map((m) => m.id),
+      };
+      seriesList.push(created);
+      return structuredClone(created);
+    }
+    case 'add_meetings_to_series': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { seriesId, members } = args as {
+        seriesId: string;
+        members: MeetingRef[];
+      };
+      const target = seriesList.find((s) => s.id === seriesId);
+      if (!target) throw 'That series no longer exists.';
+      if (!Array.isArray(members) || members.length === 0)
+        throw 'Choose at least one kept meeting to add.';
+      const seen = new Set<string>();
+      for (const m of members) {
+        if (seen.has(m.id) || target.meetingIds.includes(m.id))
+          throw 'Choose different kept meetings that are not already in this series.';
+        seen.add(m.id);
+        const found = meetings.find((item) => item.id === m.id);
+        if (!found) throw 'That meeting is no longer kept.';
+        if (found.revision !== m.revision)
+          throw 'That meeting changed while you were choosing. Review the updated list and try again.';
+      }
+      target.meetingIds.push(...members.map((m) => m.id));
+      return structuredClone(target);
+    }
+    case 'unlink_meeting_from_series': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { seriesId, meetingId } = args as {
+        seriesId: string;
+        meetingId: string;
+      };
+      const idx = seriesList.findIndex((s) => s.id === seriesId);
+      if (idx === -1) throw 'That series no longer exists.';
+      const memberIdx = seriesList[idx].meetingIds.indexOf(meetingId);
+      if (memberIdx === -1) throw 'That meeting is no longer in this series.';
+      seriesList[idx].meetingIds.splice(memberIdx, 1);
+      if (seriesList[idx].meetingIds.length < 2) {
+        seriesList.splice(idx, 1);
+        return null;
+      }
+      return structuredClone(seriesList[idx]);
+    }
+    case 'read_meeting_series_loose_ends': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { seriesId } = args as { seriesId: string };
+      const target = seriesList.find((s) => s.id === seriesId);
+      if (!target) throw 'That series no longer exists.';
+      const entries: { order: number; entry: SeriesMeetingEntry }[] = [];
+      const sources: MeetingRef[] = [];
+      for (let i = 0; i < target.meetingIds.length; i++) {
+        const mid = target.meetingIds[i];
+        const meeting = meetings.find((item) => item.id === mid);
+        if (!meeting) throw 'That meeting is no longer kept.';
+        sources.push({ id: meeting.id, revision: meeting.revision });
+        entries.push({ order: i, entry: extractMeetingLooseEnds(meeting) });
+      }
+      entries.sort((a, b) => {
+        if (b.entry.startedAtMs !== a.entry.startedAtMs) {
+          return b.entry.startedAtMs - a.entry.startedAtMs;
+        }
+        return a.order - b.order;
+      });
+      const result: SeriesLooseEnds = {
+        series: structuredClone(target),
+        provenance: {
+          seriesId: target.id,
+          deletionCounter,
+          sources,
+        },
+        meetings: entries.map((e) => e.entry),
+      };
+      return result;
+    }
+    case 'verify_meeting_series_sources': {
+      const { provenance } = args as { provenance: SeriesReadProvenance };
+      const counterChanged = deletionCounter !== provenance.deletionCounter;
+      const fail = (fallback: string) => {
+        throw counterChanged
+          ? SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE
+          : fallback;
+      };
+      if (availability !== 'on')
+        fail('Kept meetings are not available in this launch.');
+      const target = seriesList.find((s) => s.id === provenance.seriesId);
+      if (!target) fail('That series no longer exists.');
+      const expectedIds = provenance.sources.map((s) => s.id);
+      if (
+        expectedIds.length !== target!.meetingIds.length ||
+        expectedIds.some((id, i) => target!.meetingIds[i] !== id)
+      ) {
+        fail('That series changed. Open the series again.');
+      }
+      for (const source of provenance.sources) {
+        const meeting = meetings.find((item) => item.id === source.id);
+        if (!meeting) fail('That meeting is no longer kept.');
+        if (meeting!.revision !== source.revision)
+          fail('That meeting changed. Open the series again.');
+      }
+      return null;
+    }
   }
   throw new Error(`unknown history command ${name}`);
+}
+
+const SECTION_LABELS: Record<LooseEndSection, string> = {
+  decisions: 'Decisions',
+  openQuestions: 'Open at this meeting',
+  actionItems: 'Action items',
+};
+
+function recognizeSectionHeading(
+  line: string,
+): { section: LooseEndSection | null; heading: string } | null {
+  const match = /^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*$/.exec(line);
+  if (!match) return null;
+  const heading = match[2].trim();
+  if (!heading) return null;
+  const normalized = heading
+    .replace(/:+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+  const section: LooseEndSection | null =
+    normalized === 'decisions' || normalized === 'decision'
+      ? 'decisions'
+      : normalized === 'open questions' ||
+          normalized === 'open question' ||
+          normalized === 'questions'
+        ? 'openQuestions'
+        : normalized === 'action items' ||
+            normalized === 'action item' ||
+            normalized === 'actions'
+          ? 'actionItems'
+          : null;
+  return { section, heading };
+}
+
+function extractMeetingLooseEnds(meeting: KeptMeeting): SeriesMeetingEntry {
+  const effective = meeting.meetingNotesEdit ?? meeting.meetingNotes;
+  const notesEdited = meeting.meetingNotesEdit !== undefined;
+  if (!effective || !effective.trim()) {
+    return {
+      meetingId: meeting.id,
+      title: meeting.title,
+      revision: meeting.revision,
+      startedAtMs: meeting.startedAtMs,
+      archived: Boolean(meeting.archived),
+      hasEffectiveNotes: false,
+      notesEdited,
+      items: [],
+      openNotesFallback: true,
+      missingReason:
+        'No kept meeting notes were saved for this meeting. Open notes to review it.',
+    };
+  }
+
+  let current: { section: LooseEndSection; heading: string } | null = null;
+  let sawHeading = false;
+  let ambiguous = false;
+  let inFence: string | null = null;
+  const items: LooseEndItem[] = [];
+  const rawLines = effective.split('\n');
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const lineNumber = i + 1;
+    const line = rawLines[i].replace(/\r$/, '');
+    const trimmed = line.trim();
+
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (inFence) {
+      if (fence && fence[1][0] === inFence) inFence = null;
+      continue;
+    }
+    if (fence) {
+      if (current) ambiguous = true;
+      inFence = fence[1][0];
+      continue;
+    }
+
+    const heading = recognizeSectionHeading(line);
+    if (heading) {
+      if (heading.section) {
+        sawHeading = true;
+        current = { section: heading.section, heading: heading.heading };
+      } else {
+        current = null;
+      }
+      continue;
+    }
+
+    if (!current) continue;
+    const lowerTrimmed = trimmed.replace(/\.+$/, '').toLowerCase();
+    if (!trimmed || lowerTrimmed === 'none stated' || lowerTrimmed === 'none') {
+      continue;
+    }
+
+    const bullet = /^ {0,3}(?:[-*+] |\d+[.)] )(.*)$/.exec(line);
+    if (bullet) {
+      const text = bullet[1].trimEnd();
+      if (!text.trim()) {
+        ambiguous = true;
+        continue;
+      }
+      items.push({
+        section: current.section,
+        sectionLabel: SECTION_LABELS[current.section],
+        text,
+        citation: {
+          meetingId: meeting.id,
+          revision: meeting.revision,
+          sourceKind: 'note',
+          section: current.section,
+          sectionHeading: current.heading,
+          lineNumber,
+          lineText: line,
+        },
+      });
+    } else {
+      ambiguous = true;
+    }
+  }
+
+  const missingReason =
+    items.length === 0
+      ? !sawHeading
+        ? 'No recognized Decisions, Open questions, or Action items sections were found in the kept notes. Open notes to review it.'
+        : 'No extractable items were found under Decisions, Open questions, or Action items. Open notes to review it.'
+      : undefined;
+
+  return {
+    meetingId: meeting.id,
+    title: meeting.title,
+    revision: meeting.revision,
+    startedAtMs: meeting.startedAtMs,
+    archived: Boolean(meeting.archived),
+    hasEffectiveNotes: true,
+    notesEdited,
+    items,
+    openNotesFallback: items.length === 0 || ambiguous,
+    ...(missingReason ? { missingReason } : {}),
+  };
 }
 
 declare global {
@@ -1411,6 +1718,8 @@ declare global {
       holdNextEditResponse: () => void;
       releaseEdit: () => void;
       cancelNextExport: () => void;
+      series: () => MeetingSeries[];
+      deleteExternal: (id: string) => Promise<void>;
     };
   }
 }
@@ -1470,5 +1779,17 @@ window.historyTest = {
   },
   cancelNextExport: () => {
     cancelNextExport = true;
+  },
+  series: () => structuredClone(seriesList),
+  deleteExternal: async (id: string) => {
+    meetings = meetings.filter((item) => item.id !== id);
+    deletionCounter += 1;
+    seriesList = seriesList
+      .map((s) => ({
+        ...s,
+        meetingIds: s.meetingIds.filter((mid) => mid !== id),
+      }))
+      .filter((s) => s.meetingIds.length >= 2);
+    await emit('meeting-history:changed');
   },
 };
