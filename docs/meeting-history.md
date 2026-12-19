@@ -414,6 +414,12 @@ Starting another session asks whether to discard those lines. Stay keeps
 them available for **Keep new transcript only**.
 
 The index preserves the capture IDs even if the meeting file is damaged.
+When deleting a meeting, TalkQTE reads capture IDs from the canonical meeting
+body when readable and, when falling back to a damaged meeting's index entry,
+never tombstones a remaining sibling's meeting ID or canonical capture IDs
+(PR #880). Replacing a damaged deletion record on a clean launch also stamps a
+fresh random `epoch` in `ids.json` so stale pre-replacement writers are
+refused.
 Launch repairs stale index entries after an interrupted move. An empty
 marker records that deletion happened even if the ID file disappears.
 When the app cannot verify a recovery, it warns before saving a fresh
