@@ -79,9 +79,12 @@ export function LiveList({
 }: {
   list: LiveListState;
   elapsedMs: number;
-  onCitation: (id: string) => void;
+  onCitation: (id: string, source: HTMLButtonElement) => void;
 }) {
   const ended = list.phase === 'ended';
+  // Restart can restore 'updated' without a new reply. Emphasize the
+  // selection in that snapshot, never claim it describes speech right now.
+  const emphasize = list.phase === 'updated';
   const status = listStatusLine(list.phase, list.updatedAtMs, list.stopReason);
   const replaced = new Map<string, ListItem>();
   for (const item of list.items) {
@@ -147,14 +150,14 @@ export function LiveList({
                     .map((item, index) => (
                       <span
                         key={item.id}
-                        className={`live-list-topic${item.current && !ended ? ' is-current' : ''}`}
+                        className={`live-list-topic${item.current && emphasize ? ' is-current' : ''}`}
                       >
                         {index > 0 && (
                           <span className="live-list-dot" aria-hidden="true">
                             {' · '}
                           </span>
                         )}
-                        {item.current && !ended && (
+                        {item.current && emphasize && (
                           <span
                             className="live-list-current"
                             aria-hidden="true"
@@ -163,11 +166,9 @@ export function LiveList({
                           </span>
                         )}
                         {item.text}
-                        {item.current && !ended && (
-                          <span className="visually-hidden">
-                            {' '}
-                            (talked about now)
-                          </span>
+                        {item.current && !ended && ' (last topic)'}
+                        {!ended && (
+                          <TopicSource item={item} onCitation={onCitation} />
                         )}
                       </span>
                     ))}
@@ -194,6 +195,33 @@ export function LiveList({
   );
 }
 
+function TopicSource({
+  item,
+  onCitation,
+}: {
+  item: ListItem;
+  onCitation: (id: string, source: HTMLButtonElement) => void;
+}) {
+  // The engine filters removed lines and supplies the preferred order.
+  const source = item.citations[0];
+  if (!source) return null;
+  const time = clockTime(source.atMs);
+  return (
+    <>
+      {' '}
+      <button
+        type="button"
+        className="live-list-citation"
+        aria-label={`Show source for ${item.text} at ${time}`}
+        key={source.id}
+        onClick={(event) => onCitation(source.id, event.currentTarget)}
+      >
+        {time}
+      </button>
+    </>
+  );
+}
+
 function Item({
   item,
   old,
@@ -205,7 +233,7 @@ function Item({
   old?: ListItem;
   elapsedMs: number;
   ended: boolean;
-  onCitation: (id: string) => void;
+  onCitation: (id: string, source: HTMLButtonElement) => void;
 }) {
   const retired = item.state !== 'open';
   const isNew =
@@ -250,7 +278,7 @@ function Item({
               className="live-list-citation"
               title={citation.text}
               aria-label={`Show the line at ${clockTime(citation.atMs)} in the transcript`}
-              onClick={() => onCitation(citation.id)}
+              onClick={(event) => onCitation(citation.id, event.currentTarget)}
             >
               {clockTime(citation.atMs)}
             </button>

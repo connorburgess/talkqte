@@ -76,6 +76,11 @@
       .dock-frame .dock-notes-peek-text {
         white-space: normal;
       }
+      /* Reproduce the app's :focus-visible ring without taking page focus. */
+      .companion-list-peek .companion-list-disclosure.specimen-focus {
+        outline: 3px solid var(--focus);
+        outline-offset: -3px;
+      }
     </style>
   </head>
   <body>
@@ -100,18 +105,27 @@
       separate.
     </p>
     <p class="specimen-note">
-      The live list (cards 11–14, <code>CompanionListPeek</code>; on by default
+      The live list (cards 11–18, <code>CompanionListPeek</code>; on by default
       in own-key sessions, opt-out in Settings) adds a <code>ListChecks</code> control
       while a session keeps a list. Its pill counts items added or changed since
       the peek was last open (capped at <code>9+</code>); with prepared notes
       too, the bar has six controls and <code>has-six-controls</code> narrows
       each to 40 px. The peek uses the transcript peek's sizes (232 / 276 / 392
       px). As shipped the list keeps topics only: earlier topics one line each,
-      newest first, with the topic being talked about now pinned below them as
-      <code>NOW</code>; the accent square marks an item new in the last two
+      newest first, with the last recorded topic pinned below them as
+      <code>LAST TOPIC</code>. The accent square marks an item new in the last two
       minutes. Actions, decisions and open questions are not shipped (they
       failed the lab's rule). The list is read-only here and never opens by
       itself.
+    </p>
+    <p class="specimen-note" id="topic-disclosure">
+      <strong>Last topic.</strong> These are static examples.
+      In the dock, a short topic stays plain (12–15). Tab to a clipped pin
+      (Option+Tab on macOS when needed). Enter or Space opens or closes the
+      full text. Use Up and Down to read it, Home for the start and End for
+      the last line. A replacement topic starts collapsed. If the pin fits
+      after a resize, focus moves from the disappearing button to the list.
+      Escape closes the peek. Show the current cue returns to the held cue.
     </p>
     <main class="specimen-grid">
       <article class="specimen-card">
@@ -2336,7 +2350,7 @@
       </article>
       <article class="specimen-card">
         <h2>
-          12 · Live list peek · topics only, as shipped · standard text (320 ×
+          12 · Live list peek · topics only · standard text (320 ×
           232)
         </h2>
         <div class="dock-frame standard">
@@ -2517,7 +2531,6 @@
                   type="button"
                   class="companion-list-icon"
                   aria-label="Expand live list"
-                  aria-pressed="false"
                 >
                   <svg
                     width="14"
@@ -2560,6 +2573,7 @@
               <p class="companion-list-updated">Updated 14:06</p>
               <div
                 class="companion-list-scroll"
+                role="group"
                 tabindex="0"
                 aria-label="Live list items"
               >
@@ -2594,7 +2608,8 @@
                 </div>
               </div>
               <p class="companion-list-now">
-                <span class="companion-list-now-label">Now</span>
+                <span class="companion-list-now-label">Last topic</span>
+                <span class="visually-hidden">: </span>
                 <span class="companion-list-now-text">Bench bookings</span>
               </p>
             </section>
@@ -2781,7 +2796,6 @@
                   type="button"
                   class="companion-list-icon"
                   aria-label="Compact live list"
-                  aria-pressed="true"
                 >
                   <svg
                     width="14"
@@ -2824,6 +2838,7 @@
               <p class="companion-list-updated">Updated 14:06</p>
               <div
                 class="companion-list-scroll"
+                role="group"
                 tabindex="0"
                 aria-label="Live list items"
               >
@@ -2898,7 +2913,8 @@
                 </div>
               </div>
               <p class="companion-list-now">
-                <span class="companion-list-now-label">Now</span>
+                <span class="companion-list-now-label">Last topic</span>
+                <span class="visually-hidden">: </span>
                 <span class="companion-list-now-text">Volunteer rota</span>
               </p>
             </section>
@@ -3088,7 +3104,6 @@
                   type="button"
                   class="companion-list-icon"
                   aria-label="Expand live list"
-                  aria-pressed="false"
                 >
                   <svg
                     width="14"
@@ -3131,6 +3146,7 @@
               <p class="companion-list-updated">Updated 14:06</p>
               <div
                 class="companion-list-scroll"
+                role="group"
                 tabindex="0"
                 aria-label="Live list items"
               >
@@ -3165,12 +3181,178 @@
                 </div>
               </div>
               <p class="companion-list-now">
-                <span class="companion-list-now-label">Now</span>
+                <span class="companion-list-now-label">Last topic</span>
+                <span class="visually-hidden">: </span>
                 <span class="companion-list-now-text">Bench bookings</span>
               </p>
             </section>
           </div>
         </div>
+      </article>
+      <article class="specimen-card">
+        <h2>15 · Live list detail · one retained topic while paused</h2>
+        <div class="dock-frame standard">
+          <div class="companion-shell">
+            <section class="companion-list-peek" aria-label="Live list">
+              <div class="companion-list-head"><h2 class="companion-list-title">Live list</h2></div>
+              <p class="companion-list-updated">Updated 12:00</p>
+              <div class="companion-list-scroll" tabindex="0" role="group" aria-label="Live list items"></div>
+              <p class="companion-list-now">
+                <span class="companion-list-now-label">Last topic</span>
+                <span class="visually-hidden">: </span>
+                <span class="companion-list-now-text">Delivery</span>
+              </p>
+              <p class="companion-list-status">List paused while cues are off</p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article class="specimen-card" id="topic-16">
+        <h2>16 · Clipped · compact (320 × 232)</h2>
+        <div class="dock-frame standard">
+          <div class="companion-shell">
+            <header class="companion-bar has-peek-dense has-six-controls">
+              <div class="companion-status"><span class="companion-capture is-on"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg><span class="status-dot active"></span></span></div>
+              <button aria-label="Pause cues" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="16"><rect height="16" rx="1" width="4" x="14" y="4"></rect><rect height="16" rx="1" width="4" x="6" y="4"></rect></svg></button>
+              <button aria-expanded="false" aria-label="Prepared notes" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg></button>
+              <button aria-controls="list-16" aria-expanded="true" aria-label="Live list, stopped" class="companion-control companion-transcript-toggle companion-list-toggle is-active is-quiet" data-list-state="stopped" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path><path d="M13 6h8"></path><path d="M13 12h8"></path><path d="M13 18h8"></path></svg><span aria-hidden="true" class="companion-list-state"><svg fill="none" height="9" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewBox="0 0 24 24" width="9"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4m0 4h.01"></path></svg></span></button>
+              <button aria-expanded="false" aria-label="Live transcript, 24 lines" class="companion-control companion-transcript-toggle has-lines" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"></path><path d="M7 11h10"></path><path d="M7 15h6"></path><path d="M7 7h8"></path></svg><span aria-hidden="true" class="companion-transcript-count">24</span></button>
+              <button aria-label="Transcript and Ask" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M12 5v16"></path><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"></path></svg></button>
+              <button aria-label="Hide companion" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg></button>
+            </header>
+            <section class="companion-list-peek" id="list-16" aria-label="Live list">
+              <div class="companion-list-head">
+                <h2 class="companion-list-title">Live list</h2>
+                <button class="companion-list-open" type="button">
+                  Open in notebook
+                </button>
+                <button aria-label="Expand live list" class="companion-list-icon" type="button"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="M15 3h6v6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path><path d="M9 21H3v-6"></path></svg></button>
+                <button aria-label="Close live list" class="companion-list-icon companion-list-close" type="button"><svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+              </div>
+              <p class="companion-list-updated">Updated 12:00</p>
+              <button type="button" class="companion-list-cue-return">
+                Show the current cue
+              </button>
+              <div class="companion-list-scroll" tabindex="0" role="group" aria-label="Live list items">
+              </div>
+              <p class="companion-list-now">
+                <span class="companion-list-now-label" aria-hidden="true">Last topic</span>
+                <span class="companion-list-now-text" aria-hidden="true" title="Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern">Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern</span>
+                <button
+                  type="button"
+                  class="companion-list-disclosure"
+                  aria-label="Last topic: Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern"
+                  aria-expanded="false"
+                  title="Show full topic"
+                ></button>
+              </p>
+              <p class="companion-list-status">List stopped: the provider did not answer.</p>
+            </section>
+          </div>
+        </div>
+        <p class="specimen-note">The held cue stays available. An underline marks the clipped pin as a button. Its name includes the full topic, ending in “northern”.</p>
+      </article>
+      <article class="specimen-card" id="topic-17">
+        <h2>17 · Expanded · keyboard focus (320 × 232)</h2>
+        <div class="dock-frame standard">
+          <div class="companion-shell">
+            <header class="companion-bar has-peek-dense has-six-controls">
+              <div class="companion-status"><span class="companion-capture is-on"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg><span class="status-dot active"></span></span></div>
+              <button aria-label="Pause cues" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="16"><rect height="16" rx="1" width="4" x="14" y="4"></rect><rect height="16" rx="1" width="4" x="6" y="4"></rect></svg></button>
+              <button aria-expanded="false" aria-label="Prepared notes" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg></button>
+              <button aria-controls="list-17" aria-expanded="true" aria-label="Live list, stopped" class="companion-control companion-transcript-toggle companion-list-toggle is-active is-quiet" data-list-state="stopped" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path><path d="M13 6h8"></path><path d="M13 12h8"></path><path d="M13 18h8"></path></svg><span aria-hidden="true" class="companion-list-state"><svg fill="none" height="9" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewBox="0 0 24 24" width="9"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4m0 4h.01"></path></svg></span></button>
+              <button aria-expanded="false" aria-label="Live transcript, 24 lines" class="companion-control companion-transcript-toggle has-lines" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"></path><path d="M7 11h10"></path><path d="M7 15h6"></path><path d="M7 7h8"></path></svg><span aria-hidden="true" class="companion-transcript-count">24</span></button>
+              <button aria-label="Transcript and Ask" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M12 5v16"></path><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"></path></svg></button>
+              <button aria-label="Hide companion" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg></button>
+            </header>
+            <section class="companion-list-peek" id="list-17" aria-label="Live list">
+              <div class="companion-list-head">
+                <h2 class="companion-list-title">Live list</h2>
+                <button class="companion-list-open" type="button">
+                  Open in notebook
+                </button>
+                <button aria-label="Expand live list" class="companion-list-icon" type="button"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="M15 3h6v6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path><path d="M9 21H3v-6"></path></svg></button>
+                <button aria-label="Close live list" class="companion-list-icon companion-list-close" type="button"><svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+              </div>
+              <p class="companion-list-updated">Updated 12:00</p>
+              <button type="button" class="companion-list-cue-return">
+                Show the current cue
+              </button>
+              <div class="companion-list-scroll" tabindex="0" role="group" aria-label="Live list items">
+                <p class="companion-list-detail" aria-hidden="true">Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern</p>
+              </div>
+              <p class="companion-list-now">
+                <span class="companion-list-now-label" aria-hidden="true">Last topic</span>
+                <span class="companion-list-now-text" aria-hidden="true" title="Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern">Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern</span>
+                <button
+                  type="button"
+                  class="companion-list-disclosure specimen-focus"
+                  aria-label="Last topic: Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: northern"
+                  aria-expanded="true"
+                  title="Collapse topic. Use arrow keys to scroll."
+                ></button>
+              </p>
+              <p class="companion-list-status">List stopped: the provider did not answer.</p>
+            </section>
+          </div>
+        </div>
+        <p class="specimen-note">The first line appears above the pin. Focus stays on the button while the arrows scroll the text. End reveals “northern” without moving the stopped status.</p>
+      </article>
+      <article class="specimen-card" id="topic-18">
+        <h2>18 · Expanded · earlier topic (320 × 392)</h2>
+        <div class="dock-frame tall">
+          <div class="companion-shell">
+            <header class="companion-bar has-peek-dense has-six-controls">
+              <div class="companion-status"><span class="companion-capture is-on"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg><span class="status-dot active"></span></span></div>
+              <button aria-label="Pause cues" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="16"><rect height="16" rx="1" width="4" x="14" y="4"></rect><rect height="16" rx="1" width="4" x="6" y="4"></rect></svg></button>
+              <button aria-expanded="false" aria-label="Prepared notes" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg></button>
+              <button aria-controls="list-18" aria-expanded="true" aria-label="Live list, stopped" class="companion-control companion-transcript-toggle companion-list-toggle is-active is-quiet" data-list-state="stopped" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path><path d="M13 6h8"></path><path d="M13 12h8"></path><path d="M13 18h8"></path></svg><span aria-hidden="true" class="companion-list-state"><svg fill="none" height="9" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewBox="0 0 24 24" width="9"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4m0 4h.01"></path></svg></span></button>
+              <button aria-expanded="false" aria-label="Live transcript, 24 lines" class="companion-control companion-transcript-toggle has-lines" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"></path><path d="M7 11h10"></path><path d="M7 15h6"></path><path d="M7 7h8"></path></svg><span aria-hidden="true" class="companion-transcript-count">24</span></button>
+              <button aria-label="Transcript and Ask" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M12 5v16"></path><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"></path></svg></button>
+              <button aria-label="Hide companion" class="companion-control" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg></button>
+            </header>
+            <section class="companion-list-peek" id="list-18" aria-label="Live list">
+              <div class="companion-list-head">
+                <h2 class="companion-list-title">Live list</h2>
+                <button class="companion-list-open" type="button">
+                  Open in notebook
+                </button>
+                <button aria-label="Compact live list" class="companion-list-icon" type="button"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="m14 10 7-7"></path><path d="M20 10h-6V4"></path><path d="m3 21 7-7"></path><path d="M4 14h6v6"></path></svg></button>
+                <button aria-label="Close live list" class="companion-list-icon companion-list-close" type="button"><svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+              </div>
+              <p class="companion-list-updated">Updated 12:00</p>
+              <button type="button" class="companion-list-cue-return">
+                Show the current cue
+              </button>
+              <div class="companion-list-scroll" tabindex="0" role="group" aria-label="Live list items">
+                <div class="companion-list-group">
+                  <h3 class="companion-list-section">Topics</h3>
+                  <ul>
+                    <li class="companion-list-item">
+                      <button type="button" class="companion-list-row" title="Driver check-in">
+                        <span class="companion-list-text">Driver check-in</span>
+                      </button>
+                    </li>
+                  </ul>
+                </div>
+                <p class="companion-list-detail" aria-hidden="true">Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: southern</p>
+              </div>
+              <p class="companion-list-now">
+                <span class="companion-list-now-label" aria-hidden="true">Last topic</span>
+                <span class="companion-list-now-text" aria-hidden="true" title="Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: southern">Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: southern</span>
+                <button
+                  type="button"
+                  class="companion-list-disclosure"
+                  aria-label="Last topic: Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: southern"
+                  aria-expanded="true"
+                  title="Collapse topic. Use arrow keys to scroll."
+                ></button>
+              </p>
+              <p class="companion-list-status" role="status">List stopped: the provider did not answer.</p>
+            </section>
+          </div>
+        </div>
+        <p class="specimen-note">The tall list shows the earlier topic and the wrapped text together. This delivery uses the southern entrance. The button still names the whole topic.</p>
       </article>
     </main>
   </body>

@@ -204,6 +204,7 @@
 }
 
 .companion-list-now {
+  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: baseline;
@@ -238,6 +239,49 @@
   text-overflow: ellipsis;
 }
 
+.companion-list-disclosure {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.companion-list-now:has(.companion-list-disclosure) .companion-list-now-label {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Leave room for a complete line above the pin even when the cue
+   return and stopped status share the compact dock. End scrolls to
+   the bottom of the padding box, so keep its trailing gap small. */
+.companion-list-scroll:has(.companion-list-detail) {
+  padding-bottom: 2px;
+}
+
+.companion-list-scroll:has(.companion-list-detail) + .companion-list-now {
+  margin-bottom: 2px;
+}
+
+.companion-list-scroll:has(.companion-list-detail) ~ .companion-list-status {
+  padding-block: 2px 4px;
+}
+
+.companion-list-detail {
+  margin: 0 4px;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.companion-list-peek.is-large .companion-list-detail {
+  font-size: var(--text-md);
+}
+
 .companion-list-status {
   flex-shrink: 0;
   margin: 0;
@@ -246,6 +290,7 @@
   color: var(--danger);
 }
 
+.companion-list-peek .companion-list-disclosure:focus-visible,
 .companion-list-peek .companion-list-open:focus-visible,
 .companion-list-peek .companion-list-icon:focus-visible,
 .companion-list-peek .companion-list-cue-return:focus-visible,

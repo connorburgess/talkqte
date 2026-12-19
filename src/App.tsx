@@ -1264,6 +1264,29 @@ function panelSizes(sidebarWidth: number | null, notesRatio: number) {
   };
 }
 
+// Native Tab scrolling can leave a focused button behind the sticky search
+// controls. Measure after focus scrolling, since the controls wrap on narrow screens.
+function revealCitationReturn(button: HTMLButtonElement) {
+  requestAnimationFrame(() => {
+    if (!button.isConnected || document.activeElement !== button) return;
+    const panel = button.closest<HTMLElement>('.transcript-scroll');
+    if (!panel) return;
+    const find = panel.querySelector('.live-find');
+    const top =
+      find?.getBoundingClientRect().bottom ?? panel.getBoundingClientRect().top;
+    const style = getComputedStyle(button);
+    const ring =
+      parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const overlap = top + ring - button.getBoundingClientRect().top;
+    if (overlap > 0) panel.scrollTop -= Math.ceil(overlap);
+
+    // Revealing the button inside the panel can move it below the window.
+    const visible = button.getBoundingClientRect();
+    if (visible.top < 0 || visible.bottom > window.innerHeight)
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+}
+
 // Park focus before React removes the line. Its replacement may be in a
 // different speaker group, so look it up after the commit finishes.
 function keepTranscriptFocus(line: HTMLElement | null) {
@@ -2179,6 +2202,7 @@ function Notebook() {
     sub<string>('meeting:open-panel', (panel) => {
       if (panel !== 'ask' && panel !== 'transcript') return;
       setView('notebook');
+      setJump(null);
       setTab(panel);
       setPanelFocus({ panel, seq: Date.now() });
     });
@@ -2221,9 +2245,38 @@ function Notebook() {
     panel: 'ask' | 'transcript';
     seq: number;
   } | null>(null);
-  const [citation, setCitation] = useState<string | null>(null);
-  const [citedLine, setCitedLine] = useState<string | null>(null);
-  useEffect(() => {
+  const [tab, setTab] = useState<'notes' | 'transcript' | 'ask'>('notes');
+  const [jump, setJump] = useState<{
+    pending: boolean;
+    line: string;
+    session: string;
+    from: typeof tab;
+    source?: HTMLButtonElement;
+  } | null>(null);
+  const activeJump =
+    tab === 'transcript' &&
+    view === 'notebook' &&
+    jump?.session === state?.session
+      ? jump
+      : null;
+  const citedLine = activeJump?.line;
+  const citation = activeJump?.pending ? activeJump.line : null;
+  const backToNotes = activeJump?.from === 'notes';
+  const canReturn = backToNotes || activeJump?.from === 'ask';
+
+  function showCitation(line: string, source?: HTMLButtonElement) {
+    if (!state) return;
+    setPanelFocus(null);
+    setJump({ line, session: state.session, from: tab, source, pending: true });
+    setTab('transcript');
+  }
+
+  useLayoutEffect(() => {
+    if (jump && !activeJump) setJump(null);
+  }, [jump, activeJump]);
+
+  // Cancel pending focus before another panel or session can reuse a line ID.
+  useLayoutEffect(() => {
     if (!panelFocus && !citation) return;
     const timer = setTimeout(() => {
       const target = document.getElementById(
@@ -2235,11 +2288,11 @@ function Notebook() {
       );
       target?.focus();
       target?.scrollIntoView({ block: 'nearest' });
-      setCitation(null);
+      if (activeJump) setJump({ ...activeJump, pending: false });
+      setPanelFocus(null);
     }, 0);
     return () => clearTimeout(timer);
-  }, [panelFocus, citation]);
-  const [tab, setTab] = useState<'notes' | 'transcript' | 'ask'>('notes');
+  }, [panelFocus, citation, activeJump]);
   const transcriptScrollRef = useRef<HTMLDivElement>(null);
   const transcriptPinnedRef = useRef(true);
   const lastTranscriptScrollHeightRef = useRef(0);
@@ -2733,7 +2786,6 @@ function Notebook() {
     if (focusError || suggestionError) setFocusExpanded(true);
   }, [focusError, suggestionError]);
   useEffect(() => {
-    setCitedLine(null);
     setShowInlineCues(true);
   }, [state?.session]);
   useEffect(() => {
@@ -3485,7 +3537,7 @@ function Notebook() {
       if (copy) applyWorkingCopy(copy);
       setConfirmReturnHome(false);
       setShowEchoes(false);
-      setCitedLine(null);
+      setJump(null);
       setTab('notes');
       setHistoryRevision((r) => r + 1);
       if (confirmNewSession) {
@@ -4703,7 +4755,7 @@ function Notebook() {
                       aria-selected={tab === 'ask'}
                       tabIndex={tab === 'ask' ? 0 : -1}
                       onClick={() => {
-                        setCitedLine(null);
+                        setJump(null);
                         setTab('ask');
                       }}
                     >
@@ -4733,11 +4785,7 @@ function Notebook() {
                   <div id="ask-panel" role="tabpanel" aria-labelledby="ask-tab">
                     <MeetingAsk
                       snapshot={state}
-                      onCitation={(id) => {
-                        setCitedLine(id);
-                        setTab('transcript');
-                        setCitation(id);
-                      }}
+                      onCitation={(id) => showCitation(id)}
                       onViewTranscript={() => {
                         setTab('transcript');
                         setPanelFocus({ panel: 'transcript', seq: Date.now() });
@@ -4975,7 +5023,8 @@ function Notebook() {
                         </button>
                       </p>
                     )}
-                    {(state.transcript.length > 0 ||
+                    {(canReturn ||
+                      state.transcript.length > 0 ||
                       sessionLive ||
                       simulated ||
                       (state.shownCues?.length ?? 0) > 0) && (
@@ -4997,7 +5046,8 @@ function Notebook() {
                               : 'Fictional replay · not from microphone audio'}
                           </p>
                         )}
-                        {(state.transcript.length > 0 ||
+                        {(canReturn ||
+                          state.transcript.length > 0 ||
                           (state.shownCues?.length ?? 0) > 0) && (
                           <div className="transcript-toolbar-actions">
                             {(state.shownCues?.length ?? 0) > 0 && (
@@ -5012,12 +5062,26 @@ function Notebook() {
                                 Show cues ({state.shownCues!.length})
                               </button>
                             )}
-                            {state.transcript.length > 0 && citedLine && (
+                            {canReturn && (
                               <button
                                 type="button"
-                                className="text-button"
+                                className="text-button transcript-return"
+                                onFocus={(event) =>
+                                  revealCitationReturn(event.currentTarget)
+                                }
                                 onClick={() => {
-                                  setCitedLine(null);
+                                  setJump(null);
+                                  if (backToNotes) {
+                                    setTab('notes');
+                                    // The live list stays mounted beside the tabs.
+                                    // A replacement citation has a new keyed button.
+                                    const source = activeJump.source;
+                                    const target = source?.isConnected
+                                      ? source
+                                      : document.getElementById('notes-tab');
+                                    target?.focus();
+                                    return;
+                                  }
                                   setTab('ask');
                                   setPanelFocus({
                                     panel: 'ask',
@@ -5026,7 +5090,7 @@ function Notebook() {
                                 }}
                               >
                                 <CornerUpLeft size={14} aria-hidden="true" />
-                                Back to Ask
+                                {backToNotes ? 'Back to Notes' : 'Back to Ask'}
                               </button>
                             )}
                             {state.transcript.length > 0 && (
@@ -5057,7 +5121,7 @@ function Notebook() {
                                 type="button"
                                 className="text-button"
                                 onClick={() => {
-                                  setCitedLine(null);
+                                  setJump(null);
                                   setTab('ask');
                                   setPanelFocus({
                                     panel: 'ask',
@@ -5570,11 +5634,7 @@ function Notebook() {
                   <LiveList
                     list={state.liveList}
                     elapsedMs={state.elapsedMs}
-                    onCitation={(id) => {
-                      setCitedLine(id);
-                      setTab('transcript');
-                      setCitation(id);
-                    }}
+                    onCitation={showCitation}
                   />
                 )}
               </aside>

@@ -3,8 +3,9 @@
 // reads. Rust keeps the list (src-tauri/src/live_list.rs, tested there);
 // these tests publish fictional lists through the stand-in fixture. No
 // microphone, provider or network request is involved.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
+import { cue } from './fixtures/stand-in';
 import type { ListItem, LiveList, Segment } from '../src/lib/types';
 
 function serveFixture(page: Page) {
@@ -151,11 +152,11 @@ test('with actions switched on in Rust, the notebook shows status, owners, new m
   await expect(actions.nth(1)).not.toContainText('New:');
   await expect(actions.nth(2)).toContainText('Order compost');
   await expect(actions.nth(2)).toContainText('Done');
-  // Topics read inline in the order raised; the one talked about now is
+  // Topics read inline in the order raised; the last recorded topic is
   // marked, in words for screen readers.
   await expect(list.locator('.live-list-topic')).toHaveText([
     'Seed swap venue',
-    / · ● Bench bookings \(talked about now\)$/,
+    / · ● Bench bookings \(last topic\) 1:01$/,
   ]);
   // The list never takes focus when it changes.
   await expect(list.locator(':focus')).toHaveCount(0);
@@ -205,7 +206,7 @@ test('a stopped list says why, keeps its items, and cues and transcription carry
   await expect(section(page).getByRole('status')).toHaveText('');
 });
 
-test('the dock shows a count of new items, and its peek lists open actions with the topic now pinned in view', async ({
+test('the dock shows a count of new items, and its peek lists open actions with the last topic pinned in view', async ({
   page,
 }) => {
   await openCompanion(page);
@@ -230,7 +231,7 @@ test('the dock shows a count of new items, and its peek lists open actions with 
   await expect(rows.nth(0)).toContainText('Book the potting benches');
   await expect(rows.nth(1)).toContainText('Send the seed swap flyer');
   await expect(rows.nth(2)).toContainText('Seed swap venue');
-  // The topic talked about now stays in view below the items.
+  // The last recorded topic stays in view below the items.
   const now = peek.locator('.companion-list-now');
   await expect(now).toContainText('Bench bookings');
   await expect(now).toBeInViewport();
@@ -380,7 +381,7 @@ test('as shipped, the list keeps topics only: the notebook and the dock say so',
   await expect(section(page).locator('.live-list-topic')).toHaveCount(2);
 });
 
-test('as shipped, the dock peek lists earlier topics and pins the one talked about now', async ({
+test('as shipped, the dock peek lists earlier topics and pins the last recorded topic', async ({
   page,
 }) => {
   await openCompanion(page, 232);
@@ -538,3 +539,802 @@ test('with forced colours the new mark stays visible in the notebook and the doc
   const inPeek = await markAgainstCanvas(peekMark);
   expect(inPeek.own).not.toBe(inPeek.behind);
 });
+
+const retainedStates = [
+  ['paused', 'List paused while cues are off'],
+  ['off', 'List off for this session · cues carry on'],
+  ['stopped', 'List stopped: the provider did not answer.'],
+  ['skipped', 'Last update 12:00 · the last minute was skipped'],
+] as const;
+
+function retained(
+  phase: LiveList['phase'],
+  mixed = false,
+  fresh = false,
+): LiveList {
+  const base = midMeeting(740_000);
+  const topic = item({
+    id: 'Delivery',
+    section: 'topic',
+    current: true,
+    text: fresh ? 'Staffing' : 'Delivery',
+  });
+  return {
+    ...base,
+    phase,
+    updatedAtMs: fresh ? 780_000 : 720_000,
+    sections: mixed ? base.sections : ['topic'],
+    items: mixed ? [...base.items.filter((i) => !i.current), topic] : [topic],
+  };
+}
+
+const publishList = (page: Page, value: LiveList) =>
+  page.evaluate(
+    (liveList) =>
+      window.liveTest.publish({
+        liveList,
+        elapsedMs: liveList.updatedAtMs === 780_000 ? 780_000 : 755_000,
+        cuesPaused: liveList.phase === 'paused',
+      }),
+    value,
+  );
+
+test('retained notebook topics describe the snapshot through resume and session end', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  await page.evaluate(() => window.liveTest.say('Delivery will be on Friday.'));
+  const list = section(page);
+  for (const [phase, status] of retainedStates) {
+    await publishList(page, retained(phase));
+    await expect(list.locator('.live-list-status')).toHaveText(status);
+    await expect(list.locator('.live-list-topic')).toHaveText(
+      'Delivery (last topic)',
+    );
+    await expect(list.locator('.live-list-current, .is-current')).toHaveCount(
+      0,
+    );
+    await expect(list.getByRole('status')).toHaveText(
+      phase === 'stopped' ? status : '',
+    );
+    await expect(list.locator(':focus')).toHaveCount(0);
+  }
+  await publishList(page, retained('paused'));
+  await expect(list).toContainText('List paused');
+  await publishList(page, retained('updated'));
+  await expect(list).toContainText('Updated 12:00');
+  await expect(list).toContainText('Delivery (last topic)');
+  await publishList(page, retained('updated', false, true));
+  await expect(list).toContainText('Updated 13:00');
+  await expect(list.locator('.is-current')).toContainText(
+    'Staffing (last topic)',
+  );
+  await expect(list.locator('.live-list-current')).toHaveAttribute(
+    'aria-hidden',
+    'true',
+  );
+  await page.evaluate(
+    (liveList) =>
+      window.liveTest.publish({
+        status: 'ended',
+        endPrompt: undefined,
+        liveList,
+      }),
+    retained('ended', false, true),
+  );
+  await expect(list).toContainText('Last update 13:00');
+  await expect(list.locator('.live-list-topic')).toHaveText('Staffing');
+  await expect(list.locator('.live-list-current, .is-current')).toHaveCount(0);
+});
+
+for (const mixed of [false, true]) {
+  test(`retained topic and status in the narrow dock with ${mixed ? 'mixed items' : 'one topic'}`, async ({
+    page,
+  }) => {
+    await openCompanion(page, 232);
+    const toggle = page.locator('header.companion-bar .companion-list-toggle');
+    const peek = page.getByRole('region', { name: 'Live list' });
+    const pin = peek.locator('.companion-list-now');
+    const close = peek.getByRole('button', { name: 'Close live list' });
+    await publishList(page, retained('updated', mixed));
+    await toggle.press('Enter');
+    await close.focus();
+    for (const [phase, status] of retainedStates) {
+      await publishList(page, retained(phase, mixed));
+      const reason = peek.locator('.companion-list-status');
+      await expect(reason).toHaveText(status);
+      await expect(reason).toBeInViewport({ ratio: 1 });
+      await expect(pin).toBeInViewport({ ratio: 1 });
+      await expect(pin).toContainText('Last topic');
+      await expect(pin).toContainText('Delivery');
+      await expect(pin).not.toContainText(/\bnow\b/i);
+      await expect(peek.getByRole('status')).toHaveCount(
+        mixed && phase !== 'skipped' ? 1 : 0,
+      );
+      await expect(peek.locator('.companion-list-empty')).toHaveCount(0);
+      await expect(close).toBeFocused();
+    }
+    await publishList(page, retained('paused', mixed));
+    await expect(peek).toContainText('List paused');
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    await publishList(page, retained('updated', mixed));
+    await toggle.press('Enter');
+    await expect(peek).toContainText('Updated 12:00');
+    await expect(pin).toContainText('Delivery');
+    await expect(pin).not.toContainText(/\bnow\b/i);
+    await publishList(page, retained('updated', mixed, true));
+    await expect(peek).toContainText('Updated 13:00');
+    await expect(pin).toContainText('Staffing');
+    await expect(peek.getByRole('status')).toHaveCount(0);
+    await publishList(page, { ...retained('paused'), items: [] });
+    await expect(peek.locator('.companion-list-empty')).toHaveText(
+      'List paused while cues are off',
+    );
+    await expect(peek.locator('.companion-list-status')).toHaveCount(0);
+    await page.evaluate(() =>
+      window.liveTest.publish({ status: 'ended', endPrompt: undefined }),
+    );
+    await expect(peek).toHaveCount(0);
+  });
+}
+
+for (const mixed of [false, true]) {
+  test(`keyboard disclosure of the last topic with ${mixed ? 'mixed rows' : 'a lone pin'}`, async ({
+    page,
+    browserName,
+  }) => {
+    await openCompanion(page, 232);
+    const toggle = page.locator('header.companion-bar .companion-list-toggle');
+    const peek = page.getByRole('region', { name: 'Live list' });
+    const scroll = peek.getByRole('group', { name: 'Live list items' });
+    const pin = peek.getByRole('button', { name: /Last topic/i });
+    const question = 'Who will receive the crates?';
+    await page.evaluate(
+      (next) => window.liveTest.setCue(next),
+      cue({ kind: 'Owner', question, held: true }),
+    );
+    const replace = async (text: string) => {
+      const list = retained('stopped', mixed);
+      list.items.find((row) => row.current)!.text = text;
+      await publishList(page, list);
+    };
+    await replace('Delivery');
+    await toggle.press('Enter');
+    await expect(peek).toContainText('Delivery');
+    await expect(pin).toHaveCount(0);
+    const prefix =
+      'Friday delivery schedule for refrigerated containers at the distribution warehouse — entrance: ';
+    await replace(prefix + 'northern');
+    await expect(pin).toHaveAccessibleName(
+      'Last topic: ' + prefix + 'northern',
+    );
+    await scroll.focus();
+    // macOS WebKit uses Option+Tab to include buttons in keyboard travel.
+    const tab =
+      browserName === 'webkit' && process.platform === 'darwin'
+        ? 'Alt+Tab'
+        : 'Tab';
+    for (let i = 0; i < (mixed ? 4 : 1); i++) await page.keyboard.press(tab);
+    await expect(pin).toBeFocused();
+    const detail = scroll.locator('.companion-list-detail');
+    const visibleLines = () =>
+      detail.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const box = node.parentElement!.getBoundingClientRect();
+        return Array.from(
+          range.getClientRects(),
+          (line) =>
+            line.bottom <= box.bottom + 1 &&
+            line.top >= box.top - 1 &&
+            line.left >= box.left - 1 &&
+            line.right <= box.right + 1,
+        );
+      });
+    const readingEnd = async () => (await visibleLines()).at(-1);
+    const readWithArrows = async () => {
+      await page.keyboard.press('Home');
+      const seen = await visibleLines();
+      expect(seen[0]).toBe(true);
+      // Bounded keyboard travel. Each wrapped line must be completely
+      // readable at some step, including the final distinguishing word.
+      for (let step = 0; step < 40 && !seen.at(-1); step++) {
+        await page.keyboard.press('ArrowDown');
+        const visible = await visibleLines();
+        visible.forEach((value, index) => {
+          seen[index] ||= value;
+        });
+      }
+      expect(seen).toEqual(Array(seen.length).fill(true));
+      expect(await readingEnd()).toBe(true);
+      await expect(pin).toBeFocused();
+    };
+    for (const tall of [false, true]) {
+      if (tall) {
+        await peek
+          .getByRole('button', { name: 'Expand live list' })
+          .press('Enter');
+        await page.setViewportSize({ width: 320, height: 392 });
+        await pin.focus();
+      }
+      await page.keyboard.press('Enter');
+      await expect(pin).toHaveAttribute('aria-expanded', 'true');
+      await expect(detail).toHaveAttribute('aria-hidden', 'true');
+      await expect(detail).toHaveText(prefix + 'northern');
+      if (!tall) expect(await readingEnd()).toBe(false);
+      await page.keyboard.press('End');
+      await expect.poll(readingEnd).toBe(true);
+      await expect(pin).toBeFocused();
+      await expect(peek.locator('.companion-list-status')).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(
+        peek.getByRole('button', { name: 'Show the current cue' }),
+      ).toBeInViewport({ ratio: 1 });
+      await readWithArrows();
+      if (!tall) {
+        const lastPosition = await scroll.evaluate((node) => node.scrollTop);
+        await page.keyboard.press('ArrowUp');
+        expect(await scroll.evaluate((node) => node.scrollTop)).toBeLessThan(
+          lastPosition,
+        );
+        await page.keyboard.press('Home');
+        await expect.poll(readingEnd).toBe(false);
+      }
+      await page.keyboard.press('Space');
+      await expect(detail).toHaveCount(0);
+      await page.keyboard.press('Space');
+      await expect(pin).toHaveAttribute('aria-expanded', 'true');
+      await replace(prefix + 'southern');
+      await expect(pin).toHaveAccessibleName(
+        'Last topic: ' + prefix + 'southern',
+      );
+      await expect(pin).toBeFocused();
+      await expect(pin).toHaveAttribute('aria-expanded', 'false');
+      await page.keyboard.press('Enter');
+      await expect(detail).toHaveText(prefix + 'southern');
+      await readWithArrows();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('End');
+      await expect.poll(readingEnd).toBe(true);
+      await page.keyboard.press('Enter');
+      await replace(prefix + 'northern');
+      await expect(pin).toHaveAccessibleName(
+        'Last topic: ' + prefix + 'northern',
+      );
+    }
+    await replace('Delivery');
+    await expect(scroll).toBeFocused();
+    await expect(pin).toHaveCount(0);
+    await replace('Friday delivery schedule for the northern warehouse');
+    await expect(pin).toHaveAccessibleName(/northern warehouse/);
+    await pin.press('Space');
+    await page.setViewportSize({ width: 900, height: 392 });
+    await expect(pin).toHaveCount(0);
+    await expect(scroll).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 392 });
+    await expect(pin).toHaveAttribute('aria-expanded', 'false');
+    await pin.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    await toggle.press('Enter');
+    await expect(pin).toHaveAttribute('aria-expanded', 'false');
+    await pin.press('Enter');
+    await peek
+      .getByRole('button', { name: 'Show the current cue' })
+      .press('Enter');
+    await expect(peek).toHaveCount(0);
+    await expect(
+      page.getByRole('region', { name: 'Suggested question' }),
+    ).toContainText(question);
+    expect(
+      await page.evaluate(() =>
+        window.qaTest.calls.filter(
+          (call) => call.command === 'open_meeting_panel',
+        ),
+      ),
+    ).toEqual([]);
+  });
+}
+
+// Rust sends surviving sources in priority order, independent of clock order.
+const topicSnapshot = (sources: Segment[]): LiveList => ({
+  phase: 'updated',
+  updatedAtMs: 120_000,
+  sections: ['topic'],
+  items: [
+    item({
+      id: 'venue',
+      section: 'topic',
+      text: 'Seed swap venue',
+      current: true,
+      citations: sources.map(({ id, atMs, text }) => ({ id, atMs, text })),
+      sourceRemoved: sources.length === 0,
+    }),
+  ],
+});
+
+async function watchTopicRequests(page: Page) {
+  const origin = new URL(page.url()).origin;
+  let external = 0;
+  await page.route(
+    (url) => url.origin !== origin,
+    (route) => {
+      external++;
+      return route.abort();
+    },
+  );
+  // Opening the notebook can finish before the startup reads resolve.
+  // Wait for their replies, then verify the entire history at both boundaries.
+  const startup = [
+    'provider_keys_status',
+    'transcription_provider',
+    'transcription_provider',
+  ];
+  await page.waitForFunction(
+    (expected) => window.providerKeysTest.replies.length >= expected,
+    startup.length,
+  );
+  const checkRequests = async () => {
+    const requests = await page.evaluate(() => ({
+      askOrPanel: window.qaTest.calls.filter(
+        ({ command }) =>
+          command === 'ask_question' || command === 'open_meeting_panel',
+      ).length,
+      providerKeys: window.providerKeysTest.calls.map(({ command }) => command),
+      replies: window.providerKeysTest.replies.length,
+    }));
+    expect(requests).toEqual({
+      askOrPanel: 0,
+      providerKeys: startup,
+      replies: startup.length,
+    });
+    expect(external).toBe(0);
+  };
+  await checkRequests();
+  return checkRequests;
+}
+
+test('notebook topic source follows keyboard activation and stays on the cited line during updates', async ({
+  page,
+  browserName,
+}) => {
+  await openNotebook(page);
+  const checkRequests = await watchTopicRequests(page);
+  const notes = page.locator('#notes-tab');
+  await notes.focus();
+  const liveList = topicSnapshot([lines[0]]);
+  await page.evaluate((value) => window.liveTest.publish(value), {
+    liveList,
+    transcript: lines,
+    elapsedMs: 150_000,
+  });
+  const list = section(page);
+  const source = list.getByRole('button', {
+    name: 'Show source for Seed swap venue at 1:01',
+    exact: true,
+  });
+  await expect(source).toHaveText('1:01');
+  await expect(list).toContainText('Seed swap venue (last topic)');
+  await expect(notes).toBeFocused();
+  await expect(notes).toHaveAttribute('aria-selected', 'true');
+  const tab =
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Tab'
+      : 'Tab';
+  for (
+    let i = 0;
+    i < 20 &&
+    !(await source.evaluate((node) => node === document.activeElement));
+    i++
+  )
+    await page.keyboard.press(tab);
+  await expect(source).toBeFocused();
+  await page.keyboard.press('Enter');
+  const target = page.locator('#transcript-line-g1');
+  await expect(target).toBeFocused();
+  await expect(target).toHaveClass(/is-cited/);
+  const next = {
+    ...lines[1],
+    id: 'g3',
+    atMs: 151_000,
+    text: 'The benches arrive tomorrow.',
+  };
+  await page.evaluate((value) => window.liveTest.publish(value), {
+    liveList,
+    transcript: [...lines, next],
+    elapsedMs: 152_000,
+  });
+  await expect(page.locator('#transcript-line-g3')).toContainText(next.text);
+  await expect(target).toBeFocused();
+  await expect(target).toHaveClass(/is-cited/);
+  await expect(list.getByRole('status')).toBeEmpty();
+  await checkRequests();
+});
+
+test('notebook topic source uses supplied order and drops removed targets', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  const checkRequests = await watchTopicRequests(page);
+  const list = section(page);
+  const buttons = list.getByRole('button');
+  const update = async (sources: Segment[]) =>
+    page.evaluate((value) => window.liveTest.publish(value), {
+      liveList: topicSnapshot(sources),
+      transcript: [...sources].sort((a, b) => a.atMs - b.atMs),
+      elapsedMs: 150_000,
+    });
+  const backup = { ...lines[1], text: 'The north greenhouse has room.' };
+  const earlier = {
+    ...lines[0],
+    id: 'g0',
+    atMs: 30_000,
+    text: 'Where should we hold the seed swap?',
+  };
+  await update([lines[0], backup, earlier]);
+  await expect(buttons).toHaveCount(1);
+  await expect(buttons).toHaveAccessibleName(
+    'Show source for Seed swap venue at 1:01',
+  );
+  await update([backup, earlier]);
+  await expect(buttons).toHaveAccessibleName(
+    'Show source for Seed swap venue at 1:15',
+  );
+  await buttons.press('Enter');
+  await expect(page.locator('#transcript-line-g2')).toBeFocused();
+  await expect(page.locator('#transcript-line-g2')).toHaveClass(/is-cited/);
+  await update([]);
+  await expect(buttons).toHaveCount(0);
+  await expect(list).toContainText('Seed swap venue (last topic)');
+  await expect(page.locator('#transcript-line-g2')).toHaveCount(0);
+  await checkRequests();
+});
+
+for (const kind of ['topic', 'action'] as const) {
+  test(`Notes citation returns to the original ${kind} control after a refresh without opening Ask`, async ({
+    page,
+  }) => {
+    await openNotebook(page);
+    const checkRequests = await watchTopicRequests(page);
+    const liveList =
+      kind === 'topic' ? topicSnapshot([lines[0]]) : midMeeting(150_000);
+    await page.evaluate((value) => window.liveTest.publish(value), {
+      liveList,
+      transcript: lines,
+      elapsedMs: 150_000,
+    });
+    const source = section(page).getByRole('button', {
+      name:
+        kind === 'topic'
+          ? 'Show source for Seed swap venue at 1:01'
+          : 'Show the line at 1:15 in the transcript',
+    });
+    const notes = page.locator('#notes-tab');
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
+    const calls = () =>
+      page.evaluate(() => window.qaTest.calls.map((c) => c.command));
+    const before = await calls();
+    await source.press('Enter');
+    const line = page.locator(
+      kind === 'topic' ? '#transcript-line-g1' : '#transcript-line-g2',
+    );
+    await expect(line).toBeFocused();
+    await expect(line).toHaveClass(/is-cited/);
+    const back = page.getByRole('button', { name: 'Back to Notes' });
+    await expect(page.getByRole('button', { name: 'Back to Ask' })).toHaveCount(
+      0,
+    );
+    await page.evaluate((value) => window.liveTest.publish(value), {
+      liveList: { ...liveList, updatedAtMs: 160_000 },
+      elapsedMs: 165_000,
+    });
+    await expect(section(page)).toContainText('Updated 2:40');
+    await expect(line).toBeFocused();
+    await back.press('Enter');
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
+    await expect(source).toBeFocused();
+    await page.locator('#transcript-tab').press('Enter');
+    await expect(line).not.toHaveClass(/is-cited/);
+    await expect(back).toHaveCount(0);
+    expect(await calls()).toEqual(before);
+    await checkRequests();
+  });
+}
+
+test('Notes citation falls back to Notes when the source disappears or changes', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  const checkRequests = await watchTopicRequests(page);
+  const notes = page.locator('#notes-tab');
+  const update = (sources: Segment[]) =>
+    page.evaluate((value) => window.liveTest.publish(value), {
+      liveList: topicSnapshot(sources),
+      transcript: sources,
+      elapsedMs: 150_000,
+    });
+  const before = await page.evaluate(() => window.qaTest.calls.length);
+  for (const survivors of [[lines[1]], []]) {
+    await update(lines);
+    await section(page)
+      .getByRole('button', { name: /Seed swap venue at 1:01/ })
+      .press('Enter');
+    await expect(page.locator('#transcript-line-g1')).toBeFocused();
+    await update(survivors);
+    await expect(page.locator('#transcript-line-g1')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to Notes' }).press('Enter');
+    await expect(notes).toBeFocused();
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
+  }
+  expect(await page.evaluate(() => window.qaTest.calls.length)).toBe(before);
+  await checkRequests();
+});
+
+test('a live list citation respects the active tab and the separate Ask action', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  await page.evaluate((value) => window.liveTest.publish(value), {
+    liveList: topicSnapshot(lines),
+    transcript: lines,
+    elapsedMs: 150_000,
+  });
+  const source = section(page).getByRole('button', {
+    name: /Seed swap venue at 1:01/,
+  });
+  const target = page.locator('#transcript-line-g1');
+  await page.locator('#transcript-tab').press('Enter');
+  await source.press('Enter');
+  await expect(target).toBeFocused();
+  await expect(
+    page.getByRole('button', { name: /^Back to (Ask|Notes)$/ }),
+  ).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Ask about transcript' })
+    .press('Enter');
+  await expect(page.locator('#ask-question')).toBeFocused();
+  await source.press('Enter');
+  await expect(target).toBeFocused();
+  await page.getByRole('button', { name: 'Back to Ask' }).press('Enter');
+  await expect(page.locator('#ask-question')).toBeFocused();
+});
+
+test('a Notes citation cannot carry over to a new session with the same line ID', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  const show = () =>
+    page.evaluate((value) => window.liveTest.publish(value), {
+      liveList: topicSnapshot(lines),
+      transcript: lines,
+      elapsedMs: 150_000,
+    });
+  await show();
+  const session = await page.evaluate(() => window.liveTest.session().session);
+  await section(page)
+    .getByRole('button', { name: /Seed swap venue at 1:01/ })
+    .press('Enter');
+  const line = page.locator('#transcript-line-g1');
+  await expect(line).toBeFocused();
+  await page.evaluate(() =>
+    window.liveTest.publish({ status: 'ended', endPrompt: undefined }),
+  );
+  await page.evaluate(() => window.liveTest.start());
+  await show();
+  expect(await page.evaluate(() => window.liveTest.session().session)).not.toBe(
+    session,
+  );
+  await expect(section(page)).toContainText('Seed swap venue');
+  await expect(
+    page.getByRole('button', { name: /^Back to (Ask|Notes)$/ }),
+  ).toHaveCount(0);
+  await expect(page.locator('.transcript-line.is-cited')).toHaveCount(0);
+  await expect(line).not.toBeFocused();
+});
+
+// Locator.press would focus its target even if keyboard traversal missed it.
+async function tabTo(page: Page, target: Locator, key: string) {
+  await expect(target).toBeVisible();
+  for (let i = 0; i < 70; i++) {
+    if (await target.evaluate((el) => document.activeElement === el)) return;
+    await page.keyboard.press(key);
+  }
+  await expect(target).toBeFocused();
+}
+
+async function expectReturnVisible(button: Locator) {
+  await expect(button).toBeFocused();
+  const result = await button.evaluate(async (el) => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    const panel = el.closest('.transcript-scroll')!;
+    const bounds = panel.getBoundingClientRect();
+    const toolbar = panel.querySelector('.live-find')!.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const width = parseFloat(style.outlineWidth);
+    const extent = width + parseFloat(style.outlineOffset);
+    // Hit testing ignores outlines. Intersect each clipping axis separately
+    // using the client area, excluding borders and classic scrollbars.
+    let left = 0;
+    let right = innerWidth;
+    let top = Math.max(0, toolbar.bottom);
+    let bottom = innerHeight;
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(parent);
+      const box = parent.getBoundingClientRect();
+      if (overflowX !== 'visible') {
+        const x = box.left + parent.clientLeft;
+        left = Math.max(left, x);
+        right = Math.min(right, x + parent.clientWidth);
+      }
+      if (overflowY !== 'visible') {
+        const y = box.top + parent.clientTop;
+        top = Math.max(top, y);
+        bottom = Math.min(bottom, y + parent.clientHeight);
+      }
+    }
+    const root = document.documentElement;
+    const hit = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    return {
+      outlined:
+        el.matches(':focus-visible') &&
+        style.outlineStyle !== 'none' &&
+        width > 0 &&
+        extent >= width,
+      clippedBy: {
+        left: Math.max(0, left - (rect.left - extent)),
+        right: Math.max(0, rect.right + extent - right),
+        top: Math.max(0, top - (rect.top - extent)),
+        bottom: Math.max(0, rect.bottom + extent - bottom),
+      },
+      noHorizontalScroll:
+        panel.scrollWidth <= panel.clientWidth &&
+        root.scrollWidth <= root.clientWidth,
+      focused: document.activeElement === el,
+      topVisible: rect.top >= Math.max(0, bounds.top, toolbar.bottom),
+      bottomVisible: rect.bottom <= Math.min(innerHeight, bounds.bottom),
+      sidesVisible:
+        rect.left >= Math.max(0, bounds.left) &&
+        rect.right <= Math.min(innerWidth, bounds.right),
+      centerReachable: el.contains(hit),
+    };
+  });
+  expect(result).toEqual({
+    outlined: true,
+    clippedBy: { left: 0, right: 0, top: 0, bottom: 0 },
+    noHorizontalScroll: true,
+    focused: true,
+    topVisible: true,
+    bottomVisible: true,
+    sidesVisible: true,
+    centerReachable: true,
+  });
+}
+
+for (const [width, height] of [
+  [320, 660],
+  [390, 660],
+  [390, 844],
+  [800, 660],
+]) {
+  for (const path of ['refresh', 'replacement', 'Ask']) {
+    test(`keyboard citation return stays visible after ${path} at ${width}×${height}`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width, height });
+      const tab =
+        browserName === 'webkit' && process.platform === 'darwin'
+          ? 'Alt+Tab'
+          : 'Tab';
+      const notes = page.locator('#notes-tab');
+      const question = page.getByRole('textbox', { name: 'Your question' });
+      const source = section(page).getByRole('button', {
+        name: /Seed swap venue at 1:01/,
+      });
+      const ask = path === 'Ask';
+      let checkRequests: (() => Promise<void>) | undefined;
+      if (ask) {
+        await serveFixture(page);
+        await page.goto('/');
+        await page.evaluate(() =>
+          window.liveTest.publish({
+            live: true,
+            status: 'running',
+            transcript: [
+              {
+                id: 'qa-0',
+                atMs: 0,
+                speaker: 'Speaker',
+                text: 'Fictional greenhouse discussion 0.',
+              },
+              {
+                id: 'qa-1',
+                atMs: 1000,
+                speaker: 'Speaker',
+                text: 'We chose a Saturday greenhouse check.',
+              },
+            ],
+          }),
+        );
+        await tabTo(page, notes, tab);
+        await page.keyboard.press('End');
+        await tabTo(page, question, tab);
+        await page.keyboard.type('What did we choose?');
+        const send = page.getByRole('button', { name: 'Send', exact: true });
+        await expect(send).toBeEnabled();
+        await tabTo(page, send, tab);
+        await page.keyboard.press('Enter');
+        await tabTo(
+          page,
+          page.getByRole('button', { name: 'Transcript 0:01', exact: true }),
+          tab,
+        );
+      } else {
+        await openNotebook(page);
+        checkRequests = await watchTopicRequests(page);
+        await page.evaluate((value) => window.liveTest.publish(value), {
+          liveList: topicSnapshot([lines[0]]),
+          transcript: lines,
+          elapsedMs: 150_000,
+        });
+        await tabTo(page, source, tab);
+      }
+      const calls = () =>
+        page.evaluate(() => window.qaTest.calls.map((c) => c.command));
+      const before = await calls();
+      if (ask)
+        expect(
+          before.filter((command) => command === 'ask_question'),
+        ).toHaveLength(1);
+      await page.keyboard.press('Enter');
+      await expect(
+        page.locator(ask ? '#transcript-line-qa-1' : '#transcript-line-g1'),
+      ).toBeFocused();
+      if (!ask) {
+        await page.evaluate((value) => window.liveTest.publish(value), {
+          liveList: {
+            ...topicSnapshot([lines[path === 'replacement' ? 1 : 0]]),
+            updatedAtMs: 160_000,
+          },
+          transcript: lines,
+          elapsedMs: 160_000,
+        });
+        await expect(section(page)).toContainText('Updated 2:40');
+        if (path === 'replacement') await expect(source).toHaveCount(0);
+      }
+      const back = page.getByRole('button', {
+        name: ask ? 'Back to Ask' : 'Back to Notes',
+      });
+      await tabTo(page, back, 'Shift+' + tab);
+      await expectReturnVisible(back);
+      await page.keyboard.press('Shift+' + tab);
+      await expect(back).not.toBeFocused();
+      await page.keyboard.press(tab);
+      await expectReturnVisible(back);
+      await page.keyboard.press('Enter');
+      await expect(
+        ask ? question : path === 'replacement' ? notes : source,
+      ).toBeFocused();
+      if (ask) {
+        // Remounting Ask reads its history and prepares a fresh scope.
+        const actions = (commands: string[]) =>
+          commands.filter(
+            (command) =>
+              command === 'ask_question' || command === 'open_meeting_panel',
+          );
+        expect(actions(await calls())).toEqual(actions(before));
+      } else {
+        expect(await calls()).toEqual(before);
+      }
+      await checkRequests?.();
+    });
+  }
+}
