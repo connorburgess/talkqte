@@ -74,6 +74,7 @@ import { copyMarkdownToClipboard } from './lib/copyMarkdown';
 import { KeepInHistory } from './components/KeepInHistory';
 import { RecoveryOffer } from './components/RecoveryOffer';
 import { MeetingHistory } from './components/MeetingHistory';
+import { NameSpeakers } from './components/NameSpeakers';
 import { SpeakerChip } from './components/SpeakerChip';
 import { speakerQuickLabels } from './lib/speakerQuickLabels';
 import {
@@ -97,6 +98,9 @@ import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSe
 import { ImportedContextView } from './components/ImportedContextView';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
+import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
+import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
+import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
@@ -1171,15 +1175,6 @@ interface PreparedCalendarEvent {
   endEpochS: number;
 }
 
-function transcriptLines(state: Snapshot) {
-  const lines: { segment: Segment; echo?: EchoLine }[] = state.transcript.map(
-    (segment) => ({ segment }),
-  );
-  for (const echo of state.sources?.echoes ?? [])
-    lines.push({ segment: echo, echo });
-  return lines.sort((a, b) => a.segment.atMs - b.segment.atMs);
-}
-
 /** Concise one-line start/resume summary shown in the Ended session header. */
 function endedStartSummary(
   liveStatus: LiveStatus | null,
@@ -1266,6 +1261,51 @@ function panelSizes(sidebarWidth: number | null, notesRatio: number) {
   return {
     sidebarWidth: sidebarWidth === null ? null : Math.round(sidebarWidth),
     notesRatio: notesRatio === defaultNotesRatio ? null : notesRatio,
+  };
+}
+
+// Park focus before React removes the line. Its replacement may be in a
+// different speaker group, so look it up after the commit finishes.
+function keepTranscriptFocus(line: HTMLElement | null) {
+  if (!line) return;
+  const id = line.id;
+  return () => {
+    const active = document.activeElement;
+    if (!line.contains(active)) return;
+    const panel = line.closest<HTMLElement>('[role="tabpanel"]');
+    if (!panel) return;
+    const fromMark = active?.matches('.transcript-mark');
+    const wasEcho = line.matches('.is-echo');
+    panel.focus({ preventScroll: true });
+    if (!fromMark && !wasEcho) return;
+    queueMicrotask(() => {
+      if (document.activeElement !== panel) return;
+      const replacement = document.getElementById(id);
+      let target: HTMLElement | null = null;
+      if (replacement && panel.contains(replacement)) {
+        target =
+          replacement.querySelector<HTMLButtonElement>(
+            '.transcript-mark, .transcript-echo-actions button',
+          ) ?? replacement;
+      } else if (fromMark) {
+        target = panel.querySelector('.transcript-echo-toggle');
+      }
+      if (!target) return;
+      // The reader may have scrolled away while the update was in flight.
+      const bounds = panel.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      if (
+        x >= Math.max(bounds.left, 0) &&
+        x < Math.min(bounds.right, window.innerWidth) &&
+        y >= Math.max(bounds.top, 0) &&
+        y < Math.min(bounds.bottom, window.innerHeight) &&
+        // Sticky search and jump controls can obscure an otherwise visible row.
+        target.contains(document.elementFromPoint(x, y))
+      )
+        target.focus({ preventScroll: true });
+    });
   };
 }
 
@@ -2216,19 +2256,37 @@ function Notebook() {
   const findInput = useRef<HTMLInputElement>(null);
   const canFind =
     tab === 'transcript' && state?.live && state.status === 'running';
+  const marks = useTranscriptMarks(
+    state?.live && state.status === 'running' ? state.session : undefined,
+    state?.sources?.echoes?.some((echo) => echo.kept)
+      ? transcriptLines(state)
+          .filter(visibleTranscriptLine)
+          .map(({ segment }) => segment)
+      : liveTranscript,
+  );
+  const [markJump, setMarkJump] = useState<{ id: string } | null>(null);
+  const markedId =
+    canFind && marks.marked.some((line) => line.id === markJump?.id)
+      ? markJump?.id
+      : null;
   const query = canFind ? findText.trim() : '';
   const matches =
     query && state
       ? transcriptLines(state)
           .filter(
             ({ segment, echo }) =>
-              (showEchoes || !echo || echo.kept) &&
+              (showEchoes || visibleTranscriptLine({ echo })) &&
               countTextMatches(segment.text, query) > 0,
           )
           .map(({ segment }) => segment.id)
       : [];
   const matchIndex = Math.max(0, matches.indexOf(selectedMatch ?? ''));
-  const matchId = matches[matchIndex];
+  const matchId = markedId ?? matches[matchIndex];
+  const reading = !!(query || markedId);
+  const matchTarget = () => {
+    const line = document.getElementById('transcript-line-' + matchId);
+    return markedId ? line : line?.querySelector('mark');
+  };
   const moveMatch = (step: number) => {
     if (matches.length) {
       setSelectedMatch(
@@ -2238,6 +2296,7 @@ function Notebook() {
   };
 
   useLayoutEffect(() => {
+    if (!markedId || citation) setMarkJump(null);
     if (
       !canFind ||
       citation ||
@@ -2246,7 +2305,7 @@ function Notebook() {
       setFindText('');
       setSelectedMatch(null);
     }
-  }, [canFind, citation, state?.session]);
+  }, [canFind, citation, state?.session, markedId]);
 
   // Speech can arrive out of timestamp order. Preserve the reader's offset
   // even when an earlier turn is inserted, removed or rewrapped.
@@ -2266,9 +2325,7 @@ function Notebook() {
       returningToLive.current = false;
       return;
     }
-    const target = document
-      .getElementById('transcript-line-' + matchId)
-      ?.querySelector('mark');
+    const target = matchTarget();
     if (!target) return;
     const offset = () =>
       target.getBoundingClientRect().top - panel.getBoundingClientRect().top;
@@ -2276,16 +2333,22 @@ function Notebook() {
     if (previous?.id === matchId) {
       panel.scrollTop += offset() - previous.offset;
     } else {
-      setSelectedMatch(matchId);
+      if (markedId) target.focus({ preventScroll: true });
+      else setSelectedMatch(matchId);
       const bounds = panel.getBoundingClientRect();
       const toolbar = panel.querySelector('.live-find');
       const top = toolbar?.getBoundingClientRect().bottom ?? bounds.top;
       const match = target.getBoundingClientRect();
+      const longLine = markedId && match.height > bounds.bottom - top;
       if (match.top < top || match.bottom > bounds.bottom) {
-        panel.scrollTop += match.top - (top + bounds.bottom) / 2;
+        panel.scrollTop +=
+          match.top - (longLine ? top : (top + bounds.bottom) / 2);
       }
       const visible = target.getBoundingClientRect();
-      if (visible.top < 0 || visible.bottom > window.innerHeight) {
+      if (longLine) {
+        if (visible.top < 0 || visible.top >= window.innerHeight)
+          panel.scrollIntoView({ block: 'start' });
+      } else if (visible.top < 0 || visible.bottom > window.innerHeight) {
         target.scrollIntoView({ block: 'nearest' });
       }
     }
@@ -2296,9 +2359,7 @@ function Notebook() {
     const panel = transcriptScrollRef.current;
     if (!panel || !matchId) return;
     const observer = new ResizeObserver(() => {
-      const target = document
-        .getElementById('transcript-line-' + matchId)
-        ?.querySelector('mark');
+      const target = matchTarget();
       const anchor = findAnchor.current;
       if (target && anchor) {
         panel.scrollTop +=
@@ -2309,10 +2370,10 @@ function Notebook() {
     });
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [matchId]);
+  }, [matchId, markedId]);
 
   const renderLineText = (segment: Segment) =>
-    segment.id === matchId
+    query && segment.id === matchId
       ? splitHighlightMatches(segment.text, query).map((part, i) =>
           part.match ? <mark key={i}>{part.text}</mark> : part.text,
         )
@@ -2352,7 +2413,7 @@ function Notebook() {
       : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
     lastSeenTranscriptCountRef.current = liveTranscript.length;
 
-    if (citation || query) {
+    if (citation || reading) {
       lastTranscriptScrollHeightRef.current = el.scrollHeight;
       return;
     }
@@ -2400,14 +2461,14 @@ function Notebook() {
     liveTranscriptSignature,
     liveTranscript.length,
     citation,
-    query,
+    reading,
   ]);
 
   const handleTranscriptScroll = () => {
-    if (query) {
+    if (reading) {
       const anchor = findAnchor.current;
       const panel = transcriptScrollRef.current;
-      const target = panel?.querySelector('mark');
+      const target = matchTarget();
       if (anchor && panel && target)
         anchor.offset =
           target.getBoundingClientRect().top -
@@ -2433,7 +2494,8 @@ function Notebook() {
   };
 
   const jumpToLatestTranscript = () => {
-    returningToLive.current = !!query;
+    returningToLive.current = reading;
+    setMarkJump(null);
     setFindText('');
     setSelectedMatch(null);
     const el = transcriptScrollRef.current;
@@ -4650,6 +4712,23 @@ function Notebook() {
                     </button>
                   </div>
                 </div>
+                {tab === 'transcript' && (
+                  <NameSpeakers
+                    key={state.session}
+                    lines={liveTranscript}
+                    names={state.speakerNames}
+                    merges={state.speakerMerges}
+                    title={state.meetingTitle ?? meetingTitle}
+                    busy={busy}
+                    rename={async (speakerId, name) => {
+                      await bridge.command('rename_speaker', {
+                        session: state.session,
+                        speakerId,
+                        name,
+                      });
+                    }}
+                  />
+                )}
                 {tab === 'ask' ? (
                   <div id="ask-panel" role="tabpanel" aria-labelledby="ask-tab">
                     <MeetingAsk
@@ -4803,6 +4882,7 @@ function Notebook() {
                             value={findText}
                             onChange={(event) => {
                               const text = event.currentTarget.value;
+                              setMarkJump(null);
                               setSelectedMatch(null);
                               if (!text) jumpToLatestTranscript();
                               else setFindText(text);
@@ -4823,6 +4903,25 @@ function Notebook() {
                             }}
                           />
                         </div>
+                        <TranscriptCatchUp
+                          key={state.session}
+                          snapshot={state}
+                          searching={!!findText}
+                          backToLive={() => {
+                            jumpToLatestTranscript();
+                            transcriptScrollRef.current?.scrollIntoView({
+                              block: 'nearest',
+                            });
+                          }}
+                          marked={marks.marked}
+                          toggle={marks.toggle}
+                          jump={(id) => {
+                            findAnchor.current = null;
+                            setFindText('');
+                            setSelectedMatch(null);
+                            setMarkJump({ id });
+                          }}
+                        />
                         {query && (
                           <>
                             <span className="small muted" role="status">
@@ -4846,19 +4945,21 @@ function Notebook() {
                             >
                               Next
                             </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() => {
-                                jumpToLatestTranscript();
-                                findInput.current?.focus({
-                                  preventScroll: true,
-                                });
-                              }}
-                            >
-                              Back to live
-                            </button>
                           </>
+                        )}
+                        {reading && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => {
+                              jumpToLatestTranscript();
+                              findInput.current?.focus({
+                                preventScroll: true,
+                              });
+                            }}
+                          >
+                            Back to live
+                          </button>
                         )}
                       </div>
                     )}
@@ -4982,7 +5083,7 @@ function Notebook() {
                       ).length;
                       const visibleLines = showEchoes
                         ? allLines
-                        : allLines.filter(({ echo }) => !echo || echo.kept);
+                        : allLines.filter(visibleTranscriptLine);
                       const heardSpeakers = allLines.flatMap(({ segment }) =>
                         segment.speakerId !== undefined
                           ? [segment.speakerId]
@@ -5063,6 +5164,7 @@ function Notebook() {
                                   const { segment } = turn.lines[0];
                                   return (
                                     <article
+                                      ref={keepTranscriptFocus}
                                       className={`transcript-segment is-echo${citedLine === segment.id ? ' is-cited' : ''}`}
                                       key={segment.id}
                                       id={`transcript-line-${segment.id}`}
@@ -5081,7 +5183,17 @@ function Notebook() {
                                         <button
                                           className="secondary-button"
                                           disabled={busy}
-                                          onClick={() =>
+                                          onClick={(event) => {
+                                            // Keep keyboard focus on the row while busy disables the button.
+                                            if (
+                                              event.currentTarget ===
+                                              document.activeElement
+                                            )
+                                              event.currentTarget
+                                                .closest('article')
+                                                ?.focus({
+                                                  preventScroll: true,
+                                                });
                                             void run(() =>
                                               bridge.command(
                                                 'resolve_echo_line',
@@ -5090,8 +5202,8 @@ function Notebook() {
                                                   keep: true,
                                                 },
                                               ),
-                                            )
-                                          }
+                                            );
+                                          }}
                                         >
                                           It was me
                                         </button>
@@ -5225,6 +5337,7 @@ function Notebook() {
                                                   <Fragment key={segment.id}>
                                                     {lIndex > 0 ? ' ' : null}
                                                     <span
+                                                      ref={keepTranscriptFocus}
                                                       id={`transcript-line-${segment.id}`}
                                                       className={`transcript-line${isCited ? ' is-cited' : ''}${segment.partial ? ' is-partial' : ''}`}
                                                       tabIndex={-1}
@@ -5242,6 +5355,18 @@ function Notebook() {
                                                         </time>
                                                       )}
                                                       {renderLineText(segment)}
+                                                      {canFind &&
+                                                        !segment.partial && (
+                                                          <MarkLine
+                                                            line={segment}
+                                                            pressed={marks.selected.has(
+                                                              segment.id,
+                                                            )}
+                                                            toggle={
+                                                              marks.toggle
+                                                            }
+                                                          />
+                                                        )}
                                                     </span>
                                                   </Fragment>
                                                 );
@@ -5299,7 +5424,7 @@ function Notebook() {
                                   </article>
                                 );
                               })}
-                              {transcriptPaused && !query && (
+                              {transcriptPaused && !reading && (
                                 <div className="transcript-jump-latest-anchor">
                                   <button
                                     type="button"

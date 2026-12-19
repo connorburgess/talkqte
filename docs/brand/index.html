@@ -8762,9 +8762,17 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                   </p>
                   <p class="panel-muted" style="margin-top: 4px">
                     For a problem report: the app version, your settings,
-                    whether each key is set, and the fixed codes of what last
-                    went wrong. It contains nothing from a meeting. Nothing is
-                    sent; you read it, then copy it.
+                    key status, cue counts and error codes. Review before copying.
+                    The report contains no meeting text.
+                  </p>
+                  <pre class="panel-muted">Quiet with no cue in the request: 4
+Quiet while a cue was on screen: 2
+Dropped suggestions: 3
+Dropped suggestion — Cue already on screen: 1
+Dropped suggestion — Repeats the cited words: 2</pre>
+                  <p class="panel-muted">
+                    At zero drops, only the total appears. Older snapshots
+                    omit drop counts. Unavailable details show no counts.
                   </p>
                   <p class="panel-muted" style="margin-top: 8px">
                     State 1: <strong>Show diagnostics</strong> (secondary).
@@ -11482,6 +11490,61 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       >3 lines · Deepgram</span
                     >
                   </div>
+                  <p>Live marks · empty</p>
+                  <button class="sk-btn" aria-expanded="false">Marks (0)</button>
+                  <p>Use the bookmark beside a line to mark it.</p>
+                  <div class="panel-transcript-row">
+                    Check the booking.
+                    <button class="sk-btn" aria-label="Mark line at 1:11" aria-pressed="false">
+                      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-5-7 5z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    </button>
+                    <p>Review takes two days.
+                      <button class="sk-btn" aria-label="Mark line at 2:11" aria-pressed="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-5-7 5z" fill="currentColor"/></svg>
+                      </button>
+                    </p>
+                    <p>Still forming…</p>
+                  </div>
+                  <p>When a focused line is hidden as an echo</p>
+                  <button class="sk-btn" aria-expanded="false">Show 1 likely echo line</button>
+                  <p>After “It was me”, focus returns to the restored line’s bookmark.</p>
+                  <p>Two marked lines · open list</p>
+                  <button class="sk-btn" aria-expanded="true">Marks (2)</button>
+                  <div class="panel-transcript-row">
+                    <p>Marks disappear when this session ends.</p>
+                    <button class="sk-btn">1:11 Check the booking.</button>
+                    <button class="sk-btn">Remove</button>
+                    <button class="sk-btn">2:11 Review takes two days.</button>
+                    <button class="sk-btn">Remove</button>
+                  </div>
+                  <p>After jumping to a mark</p>
+                  <button class="sk-btn">Marks (2)</button>
+                  <button class="sk-btn">Back to live</button>
+                  <p>Live transcript · catch up</p>
+                  <button class="sk-btn" aria-haspopup="dialog">Last two minutes</button>
+                  <div class="panel-transcript-row">
+                    <strong>Last two minutes</strong>
+                    <p>This view stays still while the conversation continues.</p>
+                    <button class="sk-btn">Back to live</button>
+                    <p><strong>Topic</strong> Spring planting</p>
+                    <p>1:30 <strong>You</strong> The seeds arrive tomorrow.</p>
+                    <p>1:42 <strong>Speaker 1</strong> مرحبا</p>
+                  </div>
+                  <p>Short session · no current topic</p>
+                  <div class="panel-transcript-row">
+                    <strong>Last two minutes</strong>
+                    <p>This view stays still while the conversation continues.</p>
+                    <button class="sk-btn">Back to live</button>
+                    <p>0:06 <strong>You</strong> Shall we start?</p>
+                  </div>
+                  <p>Quiet interval · audio loss reported during the session</p>
+                  <div class="panel-transcript-row">
+                    <strong>Last two minutes</strong>
+                    <p>This view stays still while the conversation continues.</p>
+                    <button class="sk-btn">Back to live</button>
+                    <p>Some audio was missed during this session. It may be missing here.</p>
+                    <p>No finished transcript lines in the last two minutes.</p>
+                  </div>
                   <p>Live search · alternative states</p>
                   <div class="panel-input">Find in transcript</div>
                   <div class="panel-input">deadline · No matches</div>
@@ -11836,6 +11899,25 @@ Date: 2026-11-23 · Length: 06:42
             Fictional content; speaker numbers are provider guesses and names
             apply to this meeting only.
           </p>
+          <div class="km-split">
+            <div class="km-pane">
+              <h3>Live or saved without audio</h3>
+              <button class="sk-btn" aria-expanded="false">Name speakers (2)</button>
+              <p>Open while editing · new speakers appear below</p>
+              <label>Speaker 1 name <input class="speaker-spec-input" value="Priya" /></label>
+              <button class="sk-btn">Save</button>
+              <button class="sk-btn">Cancel</button>
+              <p><button class="sk-btn speaker-spec-chip">Speaker 2 ✎</button> Check the garden gate.</p>
+            </div>
+            <div class="km-pane">
+              <h3>Saved with audio</h3>
+              <button class="sk-btn" aria-expanded="true">Name speakers (1)</button>
+              <p><button class="sk-btn speaker-spec-chip">Speaker 1 ✎</button> <button class="sk-btn">Play</button> Check the garden gate.</p>
+              <p><button class="sk-btn speaker-spec-chip">Priya ✎</button> <button class="sk-btn">Pause</button> I'll bring the key.</p>
+              <p><button class="sk-btn" disabled>Play</button> No replay boundary</p>
+              <p>After the last edit · All speakers named. Closing hides the control.</p>
+            </div>
+          </div>
           <div class="km-split">
             <div class="km-pane">
               <h3>Default, hover, focus and renamed</h3>

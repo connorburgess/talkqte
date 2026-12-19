@@ -1,3 +1,4 @@
+import type { frameIndex } from '../lib/indexAac';
 import { Pause, Play } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -30,127 +31,90 @@ interface PlaybackRange {
   turnId: string | null;
 }
 
-const POLL_MS = 150;
-const PREPARE_TIMEOUT_MS = 15_000;
-// Readiness can rise without any media event (loadeddata fires once per
-// load and canplay only at HAVE_FUTURE_DATA), so it is also re-checked.
-const READY_CHECK_MS = 50;
-// "Both" keeps the follower track in step by nudging its playback rate,
-// not by re-seeking it: a re-seek lands late in WebKit, so the gap kept
-// swinging and every correction was an audible jump. The two heard tracks
-// are kept within SYNC_DEAD_BAND_S, so the nudge starts at half of it
-// (SYNC_NUDGE_FROM_S) and runs until the follower is back within
-// SYNC_NUDGE_UNTIL_S, then plays at 1: a track that starts or drifts near
-// the edge is pulled to the middle instead of sitting on the edge. Up to
-// the re-seek limit its rate moves by SYNC_GAIN per second of gap, at most
-// SYNC_MAX_NUDGE either way; past the limit (a real stall) it re-seeks once
-// and goes back to nudging.
-const SYNC_DEAD_BAND_S = 0.02;
-const SYNC_NUDGE_FROM_S = SYNC_DEAD_BAND_S / 2;
-const SYNC_NUDGE_UNTIL_S = 0.004;
-const SYNC_RESEEK_S = 0.5;
-const SYNC_MAX_NUDGE = 0.05;
-const SYNC_GAIN = 2;
-// The gap is averaged over this many polls so the nudge does not hunt.
-const SYNC_SMOOTHING = 3;
-// "Both" is silent until it is in step. Both play() calls run in one task,
-// but each element's audio output starts on its own, so the two clocks can
-// begin tens of ms apart (CI saw 80 ms) and, heard together, that is the
-// echo and smear of the first click. Both start at SILENT_VOLUME; every
-// SYNC_GATE_TICK_MS the follower is pulled in, faster than the audible
-// nudge because nothing is heard yet (SYNC_GATE_GAIN, at most
-// SYNC_GATE_MAX_NUDGE). A rate change reaches a Chromium element's clock
-// about 100 ms late, and its clock can jump when it does, so one reading in
-// the band while the follower is still sped up or slowed down is not in
-// step: once within SYNC_NUDGE_FROM_S the follower goes back to rate 1, and
-// both fade in together only after it has stayed there for
-// SYNC_GATE_SETTLE_MS. The follower does not preserve pitch: Chromium's
-// pitch-preserving time stretch sets its clock back 10 to 16 ms whenever a
-// nudge begins or it becomes audible, enough to undo a nudge and cross the
-// dead band, while plain resampling moves it smoothly. The cost is that a
-// nudge of a few percent slightly raises or lowers the pitch of one track
-// while it lasts. A gate that has not closed by SYNC_GATE_LEAD_ALONE_MS lets
-// the lead alone be heard (one track cannot echo); the follower joins once
-// in step.
-const SYNC_GATE_TICK_MS = 20;
-const SYNC_GATE_GAIN = 10;
-const SYNC_GATE_MAX_NUDGE = 0.25;
-const SYNC_GATE_SETTLE_MS = 160;
-const SYNC_GATE_LEAD_ALONE_MS = 1_500;
-// How a track waits unheard: 80 dB down, which nobody hears, but not `muted`
-// or volume 0. Chromium plays an element at volume 0 on a stand-in output
-// with its own clock, and moves it to the real one when it becomes audible.
-// Its clock then steps by tens of ms. Two elements mostly step alike but not
-// always, so tracks the gate had held within 2 ms were 27 ms apart once
-// heard. Kept above 0, the gate measures the clocks that will be heard.
-const SILENT_VOLUME = 0.0001;
-// A short fade in, so becoming audible is not itself a click.
-const FADE_STEPS = 4;
-const FADE_STEP_MS = 15;
-
-function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const cancelled = () => reject(signal.reason);
-    if (signal.aborted) cancelled();
-    else signal.addEventListener('abort', cancelled, { once: true });
-    work.then(
-      (value) => {
-        signal.removeEventListener('abort', cancelled);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener('abort', cancelled);
-        reject(error);
-      },
-    );
-  });
+type Index = ReturnType<typeof frameIndex>;
+// At the recorder's 16 kHz, five AAC frames span 320 ms, an integer
+// number of output samples even at 44.1 kHz. Decode and schedule on
+// that grid so resampling starts at the same phase across joins.
+const gridFrames = 5;
+const gridSeconds = (gridFrames * 1024) / 16000;
+const gridsPerPiece = 26;
+function nextBoundary(seconds: number) {
+  // Round down before advancing 130 frames. Even after an arbitrary
+  // seek the first piece is at least eight seconds unless it ends playback.
+  return (
+    (Math.floor(seconds / gridSeconds + 1e-9) + gridsPerPiece) * gridSeconds
+  );
 }
-
-function mediaReady(
-  element: HTMLAudioElement,
-  ready: () => boolean,
-  signal: AbortSignal,
+const fade = 0.005;
+async function decode(
+  ctx: AudioContext,
+  index: Index,
+  offset: number,
+  duration: number,
 ) {
-  return new Promise<void>((resolve, reject) => {
-    const events = [
-      'loadedmetadata',
-      'loadeddata',
-      'canplay',
-      'seeked',
-      'error',
-    ];
-    let timer = 0;
-    const clean = () => {
-      window.clearInterval(timer);
-      for (const event of events) element.removeEventListener(event, check);
-      signal.removeEventListener('abort', cancelled);
+  const { rate, offsets, buffer } = index;
+  const frame = 1024 / rate;
+  const grid = gridFrames * frame;
+  const first = Math.max(
+    0,
+    (Math.floor(offset / grid + 1e-9) - 1) * gridFrames,
+  );
+  const end = Math.min(
+    offsets.length - 1,
+    (Math.ceil((offset + duration) / grid - 1e-9) + 1) * gridFrames,
+  );
+  // Some decoders discard startup samples (132 ms in WebKit). Supply
+  // five sacrificial frames even at the beginning of a recording.
+  const head = new Uint8Array(
+    buffer,
+    offsets[first],
+    offsets[first + 1] - offsets[first],
+  );
+  const padded = new Uint8Array(
+    gridFrames * head.length + offsets[end] - offsets[first],
+  );
+  for (let i = 0; i < gridFrames; i++) padded.set(head, i * head.length);
+  padded.set(
+    new Uint8Array(buffer, offsets[first], offsets[end] - offsets[first]),
+    gridFrames * head.length,
+  );
+  const full = await ctx.decodeAudioData(padded.buffer);
+  // Count backwards from the known end, leaving silence at the front
+  // if the decoder discarded more than the preroll.
+  const startSample = Math.round(offset * ctx.sampleRate);
+  const count = Math.round((offset + duration) * ctx.sampleRate) - startSample;
+  const from =
+    full.length - Math.round(end * frame * ctx.sampleRate) + startSample;
+  const pcm = ctx.createBuffer(full.numberOfChannels, count, ctx.sampleRate);
+  for (let c = 0; c < pcm.numberOfChannels; c++) {
+    if (from + count > 0)
+      pcm.copyToChannel(
+        full.getChannelData(c).subarray(Math.max(0, from), from + count),
+        c,
+        Math.max(0, -from),
+      );
+  }
+  return pcm;
+}
+function indexedTrack(bytes: ArrayBuffer): Promise<Index> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      new URL('../lib/indexAac.worker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    worker.onmessage = ({ data }: MessageEvent<Index | string>) => {
+      worker.terminate();
+      if (typeof data === 'string') reject(new Error(data));
+      else resolve(data);
     };
-    const cancelled = () => {
-      clean();
-      reject(signal.reason);
+    worker.onerror = () => {
+      worker.terminate();
+      reject(new Error('Could not prepare this audio track.'));
     };
-    const check = () => {
-      if (element.error) {
-        clean();
-        reject(new Error('This audio could not be loaded.'));
-      } else if (ready()) {
-        clean();
-        resolve();
-      }
-    };
-    if (signal.aborted) return cancelled();
-    for (const event of events) element.addEventListener(event, check);
-    signal.addEventListener('abort', cancelled, { once: true });
-    timer = window.setInterval(check, READY_CHECK_MS);
-    check();
+    worker.postMessage(bytes, [bytes]);
   });
 }
 
-/** Plays a kept meeting's local audio recording, kept only on this Mac.
- * Each track streams through its own media element, so an hour is never
- * decoded whole (an hour decodes to about 690 MB of samples per track);
- * "Both" plays the two together, kept in step. `seek` asks it to play a
- * bounded turn range or toggle pause on that turn. */
 export function MeetingAudioPlayer({
   meetingId,
   parts,
@@ -175,24 +139,20 @@ export function MeetingAudioPlayer({
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const elements = useRef<Record<AudioTrackName, HTMLAudioElement | null>>({
-    microphone: null,
-    call: null,
-  });
-  const urls = useRef(new Map<string, string>());
-  const current = useRef<{ part: number; tracks: AudioTrackName[] } | null>(
+  const suspending = useRef<{ ctx: AudioContext; done: Promise<void> } | null>(
     null,
   );
+  const idleTimer = useRef<number | undefined>(undefined);
+  const replay = useRef(false);
+  const interruptedTurn = useRef<{ atMs: number; range: PlaybackRange } | null>(
+    null,
+  );
+  const ctxRef = useRef<AudioContext | null>(null);
+  const cache = useRef(new Map<string, Promise<Index>>());
+  const cancel = useRef<(() => void) | null>(null);
   const activeRange = useRef<PlaybackRange | null>(null);
   const onPlaybackRef = useRef(onPlaybackChange);
   onPlaybackRef.current = onPlaybackChange;
-  const generation = useRef(0);
-  const preparation = useRef<AbortController | null>(null);
-  const gaps = useRef(new Map<HTMLAudioElement, number[]>());
-  // The running start gate's timer, or null once both are heard in step.
-  const gate = useRef<number | null>(null);
-  // The tracks waiting at SILENT_VOLUME to be heard.
-  const unheard = useRef(new Set<HTMLAudioElement>());
   const totalMs = useMemo(
     () =>
       Math.max(
@@ -206,347 +166,317 @@ export function MeetingAudioPlayer({
     [parts],
   );
 
-  // One element per track, made once, released with the player.
-  useEffect(() => {
-    const made = {
-      microphone: new Audio(),
-      call: new Audio(),
-    };
-    elements.current = made;
-    const cache = urls.current;
-    return () => {
-      generation.current += 1;
-      preparation.current?.abort();
-      activeRange.current = null;
-      for (const element of Object.values(made)) {
-        element.pause();
-        element.removeAttribute('src');
-        element.load();
-      }
-      for (const url of cache.values()) URL.revokeObjectURL(url);
-      cache.clear();
-    };
-  }, [meetingId]);
-
+  useEffect(
+    () => () => {
+      cancel.current?.();
+      window.clearTimeout(idleTimer.current);
+      cache.current.clear();
+      void ctxRef.current?.close();
+      ctxRef.current = null;
+    },
+    [meetingId],
+  );
   useEffect(() => {
     onPlaybackRef.current?.({ playing, positionMs, activeTurnId });
   }, [playing, positionMs, activeTurnId]);
-
-  const url = async (part: number, track: AudioTrackName, gen: number) => {
-    const key = `${part}:${track}`;
-    const cached = urls.current.get(key);
-    if (cached) return cached;
-    const bytes = await keptMeetingAudio(meetingId, part, track);
-    const made = URL.createObjectURL(new Blob([bytes], { type: 'audio/aac' }));
-    if (generation.current !== gen) {
-      URL.revokeObjectURL(made);
-      return null;
-    }
-    urls.current.set(key, made);
-    return made;
-  };
-
-  const tracksFor = (part: AudioPart, which: Choice): AudioTrackName[] =>
-    part.tracks
-      .map((track) => track.track)
-      .filter((track) => which === 'both' || track === which);
-
   const clearRange = () => {
     activeRange.current = null;
     setActiveTurnId(null);
   };
-
-  // A nudge never carries over into a new start, turn, part or Track.
-  const resetRates = () => {
-    gaps.current.clear();
-    for (const element of Object.values(elements.current)) {
-      if (!element) continue;
-      element.playbackRate = 1;
-      element.preservesPitch = true;
-    }
-  };
-
-  // Nothing stays silent or faded into a new start, turn, part or Track.
-  const resetAudible = () => {
-    if (gate.current !== null) window.clearTimeout(gate.current);
-    gate.current = null;
-    unheard.current.clear();
-    for (const element of Object.values(elements.current)) {
-      if (element) element.volume = 1;
-    }
-  };
-
-  const fadeIn = (element: HTMLAudioElement, gen: number) => {
-    unheard.current.delete(element);
-    const step = (index: number) => {
-      if (generation.current !== gen) return;
-      element.volume = Math.min(1, index / FADE_STEPS);
-      if (index < FADE_STEPS)
-        window.setTimeout(() => step(index + 1), FADE_STEP_MS);
-    };
-    step(1);
-  };
-
-  // The start gate for "Both": see SYNC_GATE_TICK_MS. A gap past the
-  // re-seek limit (a track that did not start) is re-seeked once, unheard.
-  const holdUntilInStep = (
-    lead: HTMLAudioElement,
-    follower: HTMLAudioElement,
-    gen: number,
-  ) => {
-    const began = performance.now();
-    let reseeked = false;
-    let leadHeard = false;
-    // When the follower last went back to rate 1 within the band.
-    let settling: number | null = null;
-    const tick = () => {
-      if (generation.current !== gen) return;
-      if (!lead.paused && !follower.paused) {
-        const gap = follower.currentTime - lead.currentTime;
-        if (Math.abs(gap) <= SYNC_NUDGE_FROM_S) {
-          follower.playbackRate = 1;
-          settling ??= performance.now();
-          if (performance.now() - settling >= SYNC_GATE_SETTLE_MS) {
-            gaps.current.delete(follower);
-            gate.current = null;
-            if (!leadHeard) fadeIn(lead, gen);
-            fadeIn(follower, gen);
-            return;
-          }
-        } else if (Math.abs(gap) > SYNC_RESEEK_S && !reseeked) {
-          settling = null;
-          reseeked = true;
-          follower.playbackRate = 1;
-          follower.currentTime = lead.currentTime;
-        } else {
-          settling = null;
-          follower.playbackRate =
-            1 -
-            Math.max(
-              -SYNC_GATE_MAX_NUDGE,
-              Math.min(SYNC_GATE_MAX_NUDGE, gap * SYNC_GATE_GAIN),
-            );
-        }
-      }
-      if (!leadHeard && performance.now() - began >= SYNC_GATE_LEAD_ALONE_MS) {
-        leadHeard = true;
-        fadeIn(lead, gen);
-      }
-      gate.current = window.setTimeout(tick, SYNC_GATE_TICK_MS);
-    };
-    gate.current = window.setTimeout(tick, 0);
-  };
-
-  useEffect(
-    () => () => {
-      if (gate.current !== null) window.clearTimeout(gate.current);
-    },
-    [],
-  );
-
   const stop = (clear = true) => {
-    generation.current += 1;
-    preparation.current?.abort();
-    setBusy(false);
-    for (const element of Object.values(elements.current)) element?.pause();
-    resetRates();
-    resetAudible();
+    cancel.current?.();
+    cancel.current = null;
     if (clear) clearRange();
+    setBusy(false);
     setPlaying(false);
+    const idle = ctxRef.current;
+    window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(
+      () => {
+        if (
+          idle &&
+          idle === ctxRef.current &&
+          !cancel.current &&
+          idle.state === 'running'
+        ) {
+          const done = idle.suspend().catch(() => {
+            if (idle === ctxRef.current && !cancel.current) {
+              ctxRef.current = null;
+              void idle.close();
+            }
+          });
+          suspending.current = { ctx: idle, done };
+          void done.then(() => {
+            if (suspending.current?.done === done) suspending.current = null;
+          });
+        }
+      },
+      Math.ceil(fade * 1000) + 10,
+    );
   };
-
   const playAt = async (
     atMs: number,
     which: Choice = choice,
-    range?: PlaybackRange | null,
+    range = activeRange.current,
   ) => {
-    if (range !== undefined) {
-      activeRange.current = range;
-      setActiveTurnId(range?.turnId ?? null);
-    }
-    const part =
-      [...parts].reverse().find((candidate) => candidate.offsetMs <= atMs) ??
-      parts[0];
-    if (!part) return;
-    const tracks = tracksFor(part, which);
-    if (tracks.length === 0) return;
-    const gen = ++generation.current;
-    preparation.current?.abort();
-    const operation = new AbortController();
-    preparation.current = operation;
-    const timeout = window.setTimeout(
-      () =>
-        operation.abort(
-          new Error('Audio did not become ready. Try Play again.'),
-        ),
-      PREPARE_TIMEOUT_MS,
-    );
-    setPlaying(false);
-    setBusy(true);
+    stop(false);
+    window.clearTimeout(idleTimer.current);
+    interruptedTurn.current = null;
+    replay.current = false;
+    activeRange.current = range;
+    setActiveTurnId(range?.turnId ?? null);
     setError('');
+    setBusy(true);
+    setPositionMs(atMs);
+    const nodes = new Set<AudioBufferSourceNode>();
+    let cancelled = false,
+      timer = 0;
+    let gain: GainNode | undefined;
+    const interrupt = (loading = false) => {
+      if (cancelled) return;
+      stop();
+      if (range) interruptedTurn.current = { atMs, range };
+      const old = ctxRef.current;
+      ctxRef.current = null;
+      if (old && old.state !== 'closed') void old.close();
+      setError(
+        loading
+          ? 'Audio took too long to load. Try Play again.'
+          : 'Audio was interrupted. Try Play again.',
+      );
+    };
+    const timeout = window.setTimeout(() => interrupt(true), 15000);
+    cancel.current = () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      window.clearInterval(timer);
+      const ctx = ctxRef.current;
+      if (ctx) {
+        ctx.removeEventListener('statechange', checkState);
+      }
+      const now = ctx?.currentTime ?? 0;
+      if (gain) {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0, now + fade);
+      }
+      for (const node of nodes) {
+        node.onended = null;
+        node.stop(now + fade);
+      }
+      nodes.clear();
+    };
+    function checkState() {
+      if (ctxRef.current?.state !== 'running') interrupt();
+    }
     try {
-      for (const element of Object.values(elements.current)) element?.pause();
-      const at = Math.max(0, atMs - part.offsetMs) / 1000;
-      const selected = tracks.map((track) => ({
-        track,
-        element: elements.current[track]!,
-      }));
-      const sources = await abortable(
-        Promise.all(selected.map(({ track }) => url(part.part, track, gen))),
-        operation.signal,
+      const ctx = (ctxRef.current ??= new AudioContext());
+      // Resume in the gesture even if an earlier Pause has not landed.
+      const pending = suspending.current;
+      await ctx.resume();
+      if (pending?.ctx === ctx) {
+        await pending.done;
+        if (cancelled) return;
+        if (ctx.state !== 'running') await ctx.resume();
+      }
+      if (cancelled) return;
+      ctx.addEventListener('statechange', checkState);
+      const part =
+        [...parts].reverse().find((p) => p.offsetMs <= atMs) ?? parts[0];
+      const next = parts.find((p) => p.offsetMs > part.offsetMs);
+      const tracks = part.tracks.filter(
+        (t) => which === 'both' || which === t.track,
       );
-      if (generation.current !== gen || sources.some((src) => !src)) return;
-      // Cold tracks must all load metadata before seeking. Assigning a time
-      // before metadata can be ignored by a webview; Promise.all(play) alone
-      // also lets a ready track run while its sibling is still loading.
-      await Promise.all(
-        selected.map(async ({ element }, index) => {
-          const src = sources[index]!;
-          element.preload = 'auto';
-          if (element.src !== src) element.src = src;
-          await mediaReady(
-            element,
-            () => element.readyState >= 1,
-            operation.signal,
-          );
+      const loaded = await Promise.all(
+        tracks.map(async ({ track, durationMs }) => {
+          const key = part.part + ':' + track;
+          let pending = cache.current.get(key);
+          if (!pending) {
+            pending = keptMeetingAudio(meetingId, part.part, track).then(
+              indexedTrack,
+            );
+            cache.current.set(key, pending);
+          }
+          try {
+            const index = await pending;
+            const length = ((index.offsets.length - 1) * 1024) / index.rate;
+            return {
+              index,
+              track,
+              length: durationMs ? Math.min(durationMs / 1000, length) : length,
+              failed: false,
+            };
+          } catch {
+            if (cache.current.get(key) === pending) cache.current.delete(key);
+            if (!cancelled)
+              setError(
+                (track === 'call' ? 'Call' : 'Microphone') +
+                  ' audio could not be decoded.',
+              );
+          }
         }),
       );
-      if (generation.current !== gen) return;
-      await Promise.all(
-        selected.map(async ({ element }) => {
-          element.currentTime = at;
-          await mediaReady(
-            element,
-            // HAVE_CURRENT_DATA: the frame at the new position is decoded.
-            // A paused GStreamer-backed WebKit can stay there until play(),
-            // so waiting for HAVE_FUTURE_DATA would never start.
-            () => !element.seeking && element.readyState >= 2,
-            operation.signal,
-          );
-        }),
-      );
-      if (generation.current !== gen) return;
-      current.current = { part: part.part, tracks };
-      resetRates();
-      resetAudible();
-      const [lead, follower] = selected.map(({ element }) => element);
-      if (lead && follower) {
-        for (const element of [lead, follower]) {
-          element.volume = SILENT_VOLUME;
-          unheard.current.add(element);
+      if (cancelled) return;
+      const available = loaded.filter((t) => t !== undefined);
+      if (!available.length)
+        throw new Error('No playable audio for this track.');
+      const base = part.offsetMs / 1000;
+      const start = Math.max(0, atMs / 1000 - base);
+      const limit =
+        Math.min(range?.endMs ?? Infinity, next?.offsetMs ?? Infinity) / 1000 -
+        base;
+      const end = Math.min(limit, Math.max(...available.map((t) => t.length)));
+      let cursor = start,
+        origin: number | undefined;
+      const warnAt = (position: number) => {
+        const broken = available.filter(
+          (t) => t.index.interrupted && position >= t.length,
+        );
+        if (!broken.length) return false;
+        setError(
+          broken
+            .map(
+              (t) =>
+                (t.track === 'call' ? 'Call' : 'Microphone') +
+                ' audio cannot be played from ' +
+                clockTime(Math.round((base + t.length) * 1000)) +
+                '.',
+            )
+            .join(' '),
+        );
+        return true;
+      };
+      const finish = () => {
+        if (next && next.offsetMs < (range?.endMs ?? Infinity)) {
+          void playAt(next.offsetMs, which, range);
+          return;
         }
-        follower.preservesPitch = false;
-      }
-      setPositionMs(part.offsetMs + at * 1000);
-      // Both start in the same task. A webview can play a track yet never
-      // settle its play() promise (WebKitGTK at HAVE_CURRENT_DATA), so the
-      // player counts as playing once both are asked; a later refusal still
-      // pauses both below while this operation is current.
-      const started = Promise.all(
-        selected.map(({ element }) => element.play()),
-      );
-      if (lead && follower) holdUntilInStep(lead, follower, gen);
-      window.clearTimeout(timeout);
-      setPlaying(true);
-      setBusy(false);
-      await started;
-    } catch (e) {
-      if (generation.current === gen) {
-        // A sibling may already have started before another play rejects.
-        for (const element of Object.values(elements.current)) element?.pause();
-        operation.abort();
-        clearRange();
-        setPlaying(false);
-        setError(failure(e, 'This audio could not be played.'));
-      }
-    } finally {
-      window.clearTimeout(timeout);
-      if (generation.current === gen) setBusy(false);
-    }
-  };
-
-  // The lead always plays at rate 1, so position, turn ends and part
-  // advance are unaffected by the follower's nudge.
-  const follow = (other: HTMLAudioElement, lead: HTMLAudioElement) => {
-    const recent = gaps.current.get(other) ?? [];
-    recent.push(other.currentTime - lead.currentTime);
-    if (recent.length > SYNC_SMOOTHING) recent.shift();
-    gaps.current.set(other, recent);
-    const gap = recent.reduce((sum, value) => sum + value, 0) / recent.length;
-    if (Math.abs(gap) > SYNC_RESEEK_S) {
-      other.playbackRate = 1;
-      other.currentTime = lead.currentTime;
-      gaps.current.delete(other);
-    } else if (
-      Math.abs(gap) <= SYNC_NUDGE_UNTIL_S ||
-      (Math.abs(gap) <= SYNC_NUDGE_FROM_S && other.playbackRate === 1)
-    ) {
-      if (other.playbackRate !== 1) other.playbackRate = 1;
-    } else {
-      const nudge = Math.max(
-        -SYNC_MAX_NUDGE,
-        Math.min(SYNC_MAX_NUDGE, gap * SYNC_GAIN),
-      );
-      other.playbackRate = 1 - nudge;
-    }
-  };
-
-  // The first playing track leads: it moves the position, keeps the other
-  // in step, stops at a bounded turn's end, and moves on to the next part at
-  // part end during continuous playback.
-  useEffect(() => {
-    if (!playing) return;
-    const timer = window.setInterval(() => {
-      const now = current.current;
-      if (!now) return;
-      const part = parts.find((candidate) => candidate.part === now.part);
-      const [lead, ...rest] = now.tracks.map((t) => elements.current[t]!);
-      if (!part || !lead) return;
-      const posMs = part.offsetMs + lead.currentTime * 1000;
-      const range = activeRange.current;
-      if (range?.endMs != null && posMs >= range.endMs) {
-        stop(true);
-        setPositionMs(Math.min(range.endMs, totalMs));
+        stop();
+        setPositionMs(Math.round((base + end) * 1000));
+        replay.current =
+          !next && end >= Math.max(...available.map((t) => t.length));
+        if (warnAt(end)) return;
+        if (range?.endMs != null && end + 0.001 < limit)
+          setError(
+            'The selected audio ended before the replay boundary. Use Audio Play to check what is available.',
+          );
+      };
+      if (start >= end) {
+        finish();
         return;
       }
-      setPositionMs(posMs);
-      // While the start gate runs it keeps the follower in step itself.
-      for (const other of rest) {
-        if (gate.current !== null) break;
-        // A follower left out by a gate that let the lead alone be heard
-        // joins once in step, never before.
-        if (
-          unheard.current.has(other) &&
-          other.playbackRate === 1 &&
-          Math.abs(other.currentTime - lead.currentTime) <= SYNC_NUDGE_FROM_S
-        )
-          fadeIn(other, generation.current);
-        follow(other, lead);
-      }
-      if (lead.ended) {
-        const next = parts.find(
-          (candidate) => candidate.offsetMs > part.offsetMs,
-        );
-        if (next && (range?.endMs == null || next.offsetMs < range.endMs)) {
-          void playAt(next.offsetMs);
-        } else {
-          for (const element of Object.values(elements.current))
-            element?.pause();
-          setPositionMs(posMs);
-          if (range?.endMs != null) {
-            setError(
-              'The selected audio ended before the replay boundary. Use Audio Play to check what is available.',
+      const output = ctx.createGain();
+      gain = output;
+      output.connect(ctx.destination);
+      let outstanding = 0,
+        filling = false;
+      // Refill on ended events. Background UI timer throttling does not
+      // decide when the next pair is decoded or scheduled.
+      const pump = async () => {
+        if (filling || cancelled) return;
+        filling = true;
+        try {
+          while (
+            cursor + 0.5 / ctx.sampleRate < end &&
+            outstanding < 3 &&
+            !cancelled
+          ) {
+            const until = Math.min(end, nextBoundary(cursor));
+            const decoded = await Promise.all(
+              available.map(async (t) => {
+                const duration = Math.min(until, t.length) - cursor;
+                if (t.failed || duration < 0.5 / ctx.sampleRate) return;
+                try {
+                  return await decode(ctx, t.index, cursor, duration);
+                } catch {
+                  t.failed = true;
+                  if (!cancelled)
+                    setError(
+                      (t.track === 'call' ? 'Call' : 'Microphone') +
+                        ' audio could not be decoded.',
+                    );
+                }
+              }),
             );
+            if (cancelled) return;
+            const ready = decoded.filter((d) => d !== undefined);
+            if (!ready.length)
+              throw new Error('No playable audio for this track.');
+            if (origin === undefined) {
+              origin =
+                Math.round((ctx.currentTime + 0.05) * ctx.sampleRate) /
+                ctx.sampleRate;
+              const ramp = Math.min(fade, (end - start) / 2);
+              output.gain.setValueAtTime(0, origin);
+              output.gain.linearRampToValueAtTime(1, origin + ramp);
+              output.gain.setValueAtTime(1, origin + end - start - ramp);
+              output.gain.linearRampToValueAtTime(0, origin + end - start);
+              window.clearTimeout(timeout);
+              setPlaying(true);
+              setBusy(false);
+              let previous = ctx.currentTime,
+                lastProgress = performance.now();
+              timer = window.setInterval(() => {
+                if (previous !== ctx.currentTime)
+                  lastProgress = performance.now();
+                if (performance.now() - lastProgress > 2500) return interrupt();
+                previous = ctx.currentTime;
+                const elapsed = Math.max(0, ctx.currentTime - origin!);
+                warnAt(start + elapsed);
+                setPositionMs(
+                  Math.round((base + Math.min(end, start + elapsed)) * 1000),
+                );
+              }, 100);
+            }
+            const elapsedSamples =
+              Math.round(cursor * ctx.sampleRate) -
+              Math.round(start * ctx.sampleRate);
+            const when =
+              (Math.round(origin * ctx.sampleRate) + elapsedSamples) /
+              ctx.sampleRate;
+            if (when < ctx.currentTime)
+              throw new Error('Audio decoding fell behind. Try Play again.');
+            outstanding++;
+            let remaining = ready.length;
+            cursor = until;
+            for (const pcm of ready) {
+              const node = ctx.createBufferSource();
+              node.buffer = pcm;
+              node.connect(output);
+              nodes.add(node);
+              node.onended = () => {
+                nodes.delete(node);
+                node.disconnect();
+                if (cancelled || --remaining) return;
+                outstanding--;
+                if (
+                  !outstanding &&
+                  cursor + 0.5 / ctx.sampleRate >= end &&
+                  !filling
+                )
+                  finish();
+                else void pump();
+              };
+              node.start(when);
+            }
           }
-          stop(true);
+        } catch (e) {
+          if (!cancelled) {
+            stop();
+            setError(failure(e, 'Audio could not be played.'));
+          }
+        } finally {
+          filling = false;
         }
+      };
+      await pump();
+    } catch (e) {
+      if (!cancelled) {
+        stop();
+        setError(failure(e, 'Audio could not start.'));
       }
-    }, POLL_MS);
-    return () => window.clearInterval(timer);
-    // playAt reads the latest parts and choice on each call.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, parts, totalMs]);
-
+    }
+  };
   // A transcript turn's time plays that turn or pauses it if already active.
   useEffect(() => {
     if (!seek) return;
@@ -579,7 +509,19 @@ export function MeetingAudioPlayer({
           className="secondary-button"
           aria-describedby={`${id}-help`}
           onClick={() =>
-            playing || busy ? stop(true) : void playAt(positionMs, choice, null)
+            playing || busy
+              ? stop(true)
+              : interruptedTurn.current
+                ? void playAt(
+                    interruptedTurn.current.atMs,
+                    choice,
+                    interruptedTurn.current.range,
+                  )
+                : void playAt(
+                    replay.current || positionMs >= totalMs ? 0 : positionMs,
+                    choice,
+                    null,
+                  )
           }
         >
           {playing || busy ? (
@@ -599,6 +541,8 @@ export function MeetingAudioPlayer({
           value={Math.min(positionMs, totalMs)}
           onChange={(event) => {
             const at = Number(event.target.value);
+            interruptedTurn.current = null;
+            replay.current = false;
             clearRange();
             setPositionMs(at);
             if (playing || busy) void playAt(at, choice, null);
@@ -611,11 +555,10 @@ export function MeetingAudioPlayer({
           Track
           <select
             value={choice}
-            disabled={busy}
             onChange={(event) => {
               const next = event.target.value as Choice;
               setChoice(next);
-              if (playing) void playAt(positionMs, next);
+              if (playing || busy) void playAt(positionMs, next);
             }}
           >
             {has('microphone') && (

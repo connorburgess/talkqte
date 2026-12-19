@@ -1,9 +1,6 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { standIn } from './fixtures/stand-in';
 
-// Actual browser media elements; fictional sine-wave bytes only. Holding one
-// HTTP response simulates asymmetric cold decoding/loading, not native disk I/O.
 async function openPlayer(page: Page) {
   await page.addInitScript(() => {
     const w = window as any;
@@ -34,532 +31,449 @@ async function openPlayer(page: Page) {
       ],
     };
     w.standInAutoPriorContext = false;
-    const NativeAudio = window.Audio;
-    const probe = (w.audioProbe = {
-      elements: [] as HTMLAudioElement[],
-      events: [] as any[],
-      playCalls: [] as any[],
-      bothAtFullVolume: false,
-      rejectCall: false,
-      holdCall: false,
-      releasePlay: null as (() => void) | null,
-      holdSeek: false,
-      // Linux WebKit (GStreamer) can keep a paused, just-seeked element at
-      // HAVE_CURRENT_DATA until play(), or below it for a while after a seek
-      // with no event when it rises; this caps what a paused element reports.
-      capPausedReady: null as number | null,
+    const probe = (window.transport = {
+      starts: [] as number[],
+      decodes: 0,
+      hold: true,
+      release: () => {},
+      context: null as AudioContext | null,
     });
-    w.Audio = function () {
-      const element = new NativeAudio();
-      const index = probe.elements.push(element) - 1;
-      // A short turn can finish between two Playwright polls. Observe the
-      // overlap as the tracks fade in. Stop restores volume after pausing,
-      // so a volume reset alone must never count as hearing both tracks.
-      element.addEventListener('volumechange', () => {
-        if (
-          probe.elements.filter((e) => !e.paused && !e.muted && e.volume === 1)
-            .length === 2
-        )
-          probe.bothAtFullVolume = true;
-      });
-      for (const event of [
-        'loadedmetadata',
-        'canplay',
-        'playing',
-        'pause',
-        'seeking',
-        'seeked',
-        'ended',
-        'error',
-      ]) {
-        element.addEventListener(event, () =>
-          probe.events.push({
-            index,
-            event,
-            at: performance.now(),
-            position: element.currentTime,
-          }),
-        );
-      }
-      const seeking = Object.getOwnPropertyDescriptor(
-        HTMLMediaElement.prototype,
-        'seeking',
-      )!.get!;
-      Object.defineProperty(element, 'seeking', {
-        get: () => probe.holdSeek || seeking.call(element),
-      });
-      const readyState = Object.getOwnPropertyDescriptor(
-        HTMLMediaElement.prototype,
-        'readyState',
-      )!.get!;
-      Object.defineProperty(element, 'readyState', {
-        get: () => {
-          const ready = readyState.call(element);
-          return probe.capPausedReady !== null && element.paused
-            ? Math.min(ready, probe.capPausedReady)
-            : ready;
-        },
-      });
-      const play = element.play.bind(element);
-      element.play = () => {
-        probe.playCalls.push({
-          index,
-          at: performance.now(),
-          ready: element.readyState,
-          seeking: element.seeking,
+    const real = AudioContext.prototype.decodeAudioData;
+    AudioContext.prototype.decodeAudioData = async function (bytes) {
+      probe.context = this;
+      const n = ++probe.decodes;
+      if (n === 2 && probe.hold)
+        await new Promise<void>((resolve) => {
+          probe.release = resolve;
         });
-        if (index % 2 === 1 && probe.rejectCall) {
-          probe.rejectCall = false;
-          return Promise.reject(
-            new Error('Synthetic call-track play refusal.'),
-          );
-        }
-        const playing = play();
-        if (index % 2 === 1 && probe.holdCall) {
-          probe.holdCall = false;
-          // Held until the test releases it, whether or not the webview ever
-          // settles its own play() promise.
-          const released = new Promise<void>((resolve) => {
-            probe.releasePlay = resolve;
-          });
-          return Promise.all([playing, released]).then(() => undefined);
-        }
-        return playing;
-      };
-      return element;
+      return real.call(this, bytes);
     };
-    let media = 0;
-    const create = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = (blob) =>
-      blob instanceof Blob && blob.type === 'audio/aac'
-        ? `${location.origin}/synthetic-track-${media++}.aac`
-        : create(blob);
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (
+      when = 0,
+      offset,
+      duration,
+    ) {
+      probe.starts.push(when);
+      start.call(this, when, offset, duration);
+    };
   });
   await standIn(page);
-  const meetings = page.getByRole('button', { name: 'Meetings', exact: true });
-  await meetings.focus();
-  await page.keyboard.press('Enter');
+  await page
+    .getByRole('button', { name: 'Meetings', exact: true })
+    .press('Enter');
   await page
     .getByRole('list', { name: 'Meetings' })
     .getByRole('button', { name: /^Fictional playback timing/ })
-    .focus();
-  await page.keyboard.press('Enter');
-  // Opening a meeting moves focus to Back on the next animation frame. Until
-  // that lands, a test that focuses Play and presses Enter can have the
-  // Enter go to Back instead (CI WebKit returned to the list this way).
+    .press('Enter');
   await expect(
     page.getByRole('button', { name: 'Back to meetings', exact: true }),
   ).toBeFocused();
   return page.getByRole('region', { name: 'Audio', exact: true });
 }
-const tone = readFileSync('tests/fixtures/audio/fictional-tone.aac');
-async function serveTone(route: Route) {
-  const range = /^bytes=(\d+)-(\d*)$/.exec(
-    route.request().headers().range ?? '',
-  );
-  const start = range ? Number(range[1]) : 0;
-  const end =
-    range && range[2]
-      ? Math.min(Number(range[2]), tone.length - 1)
-      : tone.length - 1;
-  const body = tone.subarray(start, end + 1);
-  await route.fulfill({
-    status: range ? 206 : 200,
-    contentType: 'audio/aac',
-    body,
-    headers: {
-      'accept-ranges': 'bytes',
-      'content-length': String(body.length),
-      ...(range
-        ? { 'content-range': `bytes ${start}-${end}/${tone.length}` }
-        : {}),
-    },
-  });
+declare global {
+  interface Window {
+    transport: {
+      starts: number[];
+      decodes: number;
+      hold: boolean;
+      release: () => void;
+      context: AudioContext | null;
+    };
+  }
 }
-
-for (const width of [1320, 390]) {
-  test(`${width}px: asymmetric cold load waits for both tracks; warm repeat starts together when paused media reports only current data`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 880 });
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let requested!: () => void;
-    const coldRequested = new Promise<void>((resolve) => (requested = resolve));
-    await page.route('**/synthetic-track-*.aac', async (route) => {
-      if (route.request().url().endsWith('-1.aac')) {
-        requested();
-        await held;
-      }
-      await serveTone(route);
-    });
-    const player = await openPlayer(page);
-    await player.getByRole('button', { name: 'Play', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await coldRequested;
-    // Observe a fixed cold-load window, not a timeout increase or fake media clock.
-    await page.waitForTimeout(700);
-    const beforeRelease = await page.evaluate(() => {
-      const p = (window as any).audioProbe;
-      return {
-        elements: p.elements.map((e: HTMLAudioElement) => ({
-          paused: e.paused,
-          time: e.currentTime,
-          ready: e.readyState,
-        })),
-        events: p.events,
-        calls: p.playCalls,
-      };
-    });
-    if (process.env.PLAYBACK_QA_DIR)
-      await player.screenshot({
-        path: `${process.env.PLAYBACK_QA_DIR}/${width}.png`,
-      });
-    release();
-    await expect(
-      player.getByRole('button', { name: 'Pause', exact: true }),
-    ).toBeVisible();
-    await page.waitForTimeout(450);
-    const cold = await page.evaluate(() => (window as any).audioProbe.events);
-    await player.getByRole('button', { name: 'Pause', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    const slider = player.getByRole('slider', { name: 'Position' });
-    await slider.focus();
-    await page.keyboard.press('Home');
-    await page.evaluate(() => {
-      const p = (window as any).audioProbe;
-      p.events = [];
-      p.capPausedReady = 2;
-    });
-    await player.getByRole('button', { name: 'Play', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await expect(
-      player.getByRole('button', { name: 'Pause', exact: true }),
-    ).toBeVisible();
-    const warmSamples = await page.evaluate(async () => {
-      const rows = [];
-      for (let i = 0; i < 30; i++) {
-        rows.push({
-          at: performance.now(),
-          elements: (window as any).audioProbe.elements.map(
-            (e: HTMLAudioElement) => ({
-              time: e.currentTime,
-              ready: e.readyState,
-              seeking: e.seeking,
-              paused: e.paused,
-            }),
-          ),
-        });
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      return rows;
-    });
-    const repeat = await page.evaluate(() => (window as any).audioProbe.events);
-    if (process.env.PLAYBACK_EVIDENCE)
-      writeFileSync(
-        `${process.env.PLAYBACK_EVIDENCE}-${width}.json`,
-        JSON.stringify({ beforeRelease, cold, repeat, warmSamples }, null, 2),
-      );
-    expect(
-      beforeRelease.elements.every((e: { paused: boolean }) => e.paused),
-    ).toBe(true);
-    // Neither track was asked to play while the other was still loading.
-    expect(
-      beforeRelease.calls as unknown[],
-      'no play() before the held track loads',
-    ).toEqual([]);
-    // Every play() call, cold or warm, waited until its track had the frame
-    // at the start position decoded and was not seeking.
-    const calls = await page.evaluate(
-      () => (window as any).audioProbe.playCalls,
-    );
-    expect(calls).toHaveLength(4);
-    for (const call of calls) {
-      expect(call.ready).toBeGreaterThanOrEqual(2);
-      expect(call.seeking).toBe(false);
-    }
-    // Start skew: both tracks asked to play together, cold and warm. The
-    // `playing` event is not used: WebKitGTK can play a track that was
-    // started at HAVE_CURRENT_DATA without ever firing it.
-    expect(Math.abs(calls[1].at - calls[0].at)).toBeLessThan(100);
-    expect(Math.abs(calls[3].at - calls[2].at)).toBeLessThan(100);
-    // Both tracks run after the warm start. Steady-state drift is left to
-    // the existing 0.1 s realignment and the separate shared playback clock.
-    const first = warmSamples[0].elements.filter(
-      (e: { paused: boolean }) => !e.paused,
-    );
-    const last = warmSamples
-      .at(-1)!
-      .elements.filter((e: { paused: boolean }) => !e.paused);
-    expect(first).toHaveLength(2);
-    expect(last).toHaveLength(2);
-    for (const [index, e] of last.entries())
-      expect(e.time).toBeGreaterThan(first[index].time);
-  });
-}
-
-const allPaused = (page: Page) =>
-  page.evaluate(() =>
-    (window as any).audioProbe.elements.every(
-      (e: HTMLAudioElement) => e.paused,
-    ),
-  );
-async function play(page: Page) {
-  const player = page.getByRole('region', { name: 'Audio', exact: true });
-  await player.getByRole('button', { name: 'Play', exact: true }).focus();
-  await page.keyboard.press('Enter');
+const starts = (page: Page) => page.evaluate(() => window.transport.starts);
+async function delayed(page: Page) {
+  const player = await openPlayer(page);
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await page.waitForFunction(() => window.transport.decodes === 2);
+  await expect(
+    player.getByRole('button', { name: 'Cancel playback' }),
+  ).toBeVisible();
+  expect(await starts(page)).toEqual([]);
   return player;
 }
-async function immediateMedia(page: Page) {
-  await page.route('**/synthetic-track-*.aac', serveTone);
+for (const width of [390, 1320]) {
+  test(
+    width + 'px: cold and warm starts schedule both tracks together',
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const player = await delayed(page);
+      await page.evaluate(() => window.transport.release());
+      await expect.poll(() => starts(page)).toHaveLength(2);
+      await player
+        .getByRole('button', { name: 'Pause', exact: true })
+        .press('Enter');
+      await player
+        .getByRole('button', { name: 'Play', exact: true })
+        .press('Enter');
+      await expect.poll(() => starts(page)).toHaveLength(4);
+      const [a, b, c, d] = await starts(page);
+      expect(a).toBe(b);
+      expect(c).toBe(d);
+    },
+  );
+}
+for (const action of ['Cancel', 'Track', 'Seek', 'Leave', 'Turn']) {
+  test(action + ' during decode prevents a stale start', async ({ page }) => {
+    const player = await delayed(page);
+    if (action === 'Cancel')
+      await player
+        .getByRole('button', { name: 'Cancel playback' })
+        .press('Enter');
+    if (action === 'Track')
+      await player.getByRole('combobox').selectOption('call');
+    if (action === 'Seek') await player.getByRole('slider').fill('2000');
+    if (action === 'Leave')
+      await page
+        .getByRole('button', { name: 'Back to meetings', exact: true })
+        .press('Enter');
+    if (action === 'Turn')
+      await page
+        .getByRole('button', { name: /^Play 0:00/ })
+        .first()
+        .press('Enter');
+    await page.evaluate(() => window.transport.release());
+    if (action === 'Cancel')
+      await player
+        .getByRole('button', { name: 'Play', exact: true })
+        .press('Enter');
+    const count = action === 'Leave' ? 0 : action === 'Track' ? 1 : 2;
+    await expect.poll(() => starts(page)).toHaveLength(count);
+    await page.waitForTimeout(250);
+    expect(await starts(page)).toHaveLength(count);
+    if (action === 'Turn') {
+      await expect(page.locator('.transcript-segment.is-playing')).toHaveCount(
+        1,
+      );
+      await expect(
+        player.getByRole('button', { name: 'Play', exact: true }),
+      ).toBeVisible();
+      await expect(page.locator('.transcript-segment.is-playing')).toHaveCount(
+        0,
+      );
+    }
+  });
+}
+for (const event of ['suspend', 'frozen clock']) {
+  test(event + ' leaves Play available on a fresh clock', async ({ page }) => {
+    const player = await delayed(page);
+    await page.evaluate(() => window.transport.release());
+    await expect.poll(() => starts(page)).toHaveLength(2);
+    await page.evaluate(async (event) => {
+      const ctx = window.transport.context!;
+      if (event === 'suspend') await ctx.suspend();
+      else
+        Object.defineProperty(ctx, 'currentTime', { value: ctx.currentTime });
+    }, event);
+    await expect(player.getByRole('alert')).toContainText('interrupted');
+    await player
+      .getByRole('button', { name: 'Play', exact: true })
+      .press('Enter');
+    await expect.poll(() => starts(page)).toHaveLength(4);
+    await expect(player.getByRole('alert')).toHaveCount(0);
+  });
 }
 
-test('partial play rejection pauses the successful sibling and a normal retry keeps both sources', async ({
+test('a refused decode leaves the other voice playing and retry restores both', async ({
   page,
 }) => {
-  await immediateMedia(page);
   const player = await openPlayer(page);
   await page.evaluate(() => {
-    (window as any).audioProbe.rejectCall = true;
+    window.transport.hold = false;
+    const decode = AudioContext.prototype.decodeAudioData;
+    let count = 0;
+    AudioContext.prototype.decodeAudioData = async function (data) {
+      if (++count === 2) throw new Error('Fictional failure');
+      return decode.call(this, data);
+    };
   });
-  await play(page);
-  await expect(player.getByRole('alert')).toContainText(
-    'Synthetic call-track play refusal.',
-  );
-  await expect.poll(() => allPaused(page)).toBe(true);
-  await expect(player.getByRole('combobox', { name: 'Track' })).toHaveValue(
-    'both',
-  );
-  await play(page);
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(player.getByRole('alert')).toContainText('could not be decoded');
+  await expect.poll(() => starts(page)).toHaveLength(1);
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect.poll(() => starts(page)).toHaveLength(3);
   await expect(player.getByRole('alert')).toHaveCount(0);
-  expect(
-    await page.evaluate(
-      () =>
-        (window as any).audioProbe.elements.filter(
-          (e: HTMLAudioElement) => !e.paused,
-        ).length,
-    ),
-  ).toBe(2);
 });
 
-test('Cancel during cold readiness prevents late starts and permits retry', async ({
-  page,
-}) => {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => (release = resolve));
-  let requested!: () => void;
-  const request = new Promise<void>((resolve) => (requested = resolve));
-  await page.route('**/synthetic-track-*.aac', async (route) => {
-    if (route.request().url().endsWith('-1.aac')) {
-      requested();
-      await held;
+async function holdPreparation(page: Page, stage: 'read' | 'index') {
+  const player = await openPlayer(page);
+  await page.evaluate((stage) => {
+    const probe = window.transport;
+    probe.hold = false;
+    const wait = new Promise<void>((resolve) => {
+      probe.release = resolve;
+    });
+    document.body.dataset.waiting = '';
+    if (stage === 'read') {
+      const ipc = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (cmd: string, ...args: unknown[]) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const invoke = ipc.invoke.bind(ipc);
+      ipc.invoke = async (cmd, ...args) => {
+        if (cmd === 'kept_meeting_audio') {
+          document.body.dataset.waiting = stage;
+          await wait;
+        }
+        return invoke(cmd, ...args);
+      };
+    } else {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (data, options) {
+        const worker = this;
+        document.body.dataset.waiting = stage;
+        void wait.then(() => Reflect.apply(send, worker, [data, options]));
+      };
     }
-    await serveTone(route);
-  });
-  const player = await openPlayer(page);
-  await play(page);
-  await request;
+  }, stage);
   await player
-    .getByRole('button', { name: 'Cancel playback', exact: true })
-    .focus();
-  await page.keyboard.press('Enter');
-  release();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (window as any).audioProbe.elements
-          .filter((e: HTMLAudioElement) => e.src)
-          .every((e: HTMLAudioElement) => e.readyState >= 3),
-      ),
-    )
-    .toBe(true);
-  expect(
-    await page.evaluate(() => (window as any).audioProbe.playCalls),
-  ).toEqual([]);
-  expect(await allPaused(page)).toBe(true);
-  await play(page);
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
-});
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-waiting', stage);
+  return player;
+}
 
-test('Cancel during seek readiness does not start audio after the seek completes', async ({
+for (const stage of ['read', 'index'] as const) {
+  for (const action of ['Pause', 'Track', 'Jump']) {
+    test(
+      action + ' while waiting for ' + stage + ' cancels the previous start',
+      async ({ page }) => {
+        const player = await holdPreparation(page, stage);
+        if (action === 'Pause')
+          await player
+            .getByRole('button', { name: 'Cancel playback' })
+            .press('Enter');
+        if (action === 'Track')
+          await player.getByRole('combobox').selectOption('call');
+        if (action === 'Jump') await player.getByRole('slider').fill('2000');
+        await page.evaluate(() => window.transport.release());
+        if (action === 'Pause') {
+          await expect(
+            player.getByRole('button', { name: 'Play', exact: true }),
+          ).toBeVisible();
+          await page.waitForTimeout(250);
+          expect(await starts(page)).toEqual([]);
+          await player
+            .getByRole('button', { name: 'Play', exact: true })
+            .press('Enter');
+        }
+        await expect
+          .poll(() => starts(page))
+          .toHaveLength(action === 'Track' ? 1 : 2);
+        await expect(player.getByRole('slider')).toHaveAttribute(
+          'aria-valuetext',
+          action === 'Jump' ? /^0:02/ : /^0:00/,
+        );
+      },
+    );
+  }
+}
+test('a slow read times out with a load message and no late start', async ({
   page,
 }) => {
-  await immediateMedia(page);
-  const player = await openPlayer(page);
-  // A deterministic withheld seek acknowledgement around real media loading;
-  // this is an operation-race test, not native seek timing evidence.
-  await page.evaluate(() => {
-    (window as any).audioProbe.holdSeek = true;
-  });
-  const transcript = page.getByRole('region', { name: /Transcript/ });
-  await transcript.getByRole('button', { name: /^Play 0:00/ }).focus();
-  await page.keyboard.press('Enter');
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (window as any).audioProbe.events.some(
-          (e: any) => e.event === 'seeked',
-        ),
-      ),
-    )
-    .toBe(true);
-  await player
-    .getByRole('button', { name: 'Cancel playback', exact: true })
-    .focus();
-  await page.keyboard.press('Enter');
-  await page.evaluate(() => {
-    const p = (window as any).audioProbe;
-    p.holdSeek = false;
-    for (const e of p.elements) e.dispatchEvent(new Event('seeked'));
-  });
-  expect(
-    await page.evaluate(() => (window as any).audioProbe.playCalls),
-  ).toEqual([]);
-  expect(await allPaused(page)).toBe(true);
-  await play(page);
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
-});
-
-test('readiness that rises after a seek without any media event still starts both tracks', async ({
-  page,
-}) => {
-  await immediateMedia(page);
-  const player = await openPlayer(page);
-  await play(page);
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
-  await player.getByRole('button', { name: 'Pause', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await page.evaluate(() => {
-    const p = (window as any).audioProbe;
-    p.capPausedReady = 1;
-    p.playCalls = [];
-  });
-  await play(page);
-  // Held at HAVE_METADATA after the seek: nothing may start yet.
-  await expect(
-    player.getByRole('button', { name: 'Cancel playback', exact: true }),
-  ).toBeVisible();
-  await page.waitForTimeout(400);
-  expect(
-    await page.evaluate(() => (window as any).audioProbe.playCalls),
-  ).toEqual([]);
-  expect(await allPaused(page)).toBe(true);
-  // Readiness rises quietly, as Linux WebKit can report it.
-  await page.evaluate(() => {
-    (window as any).audioProbe.capPausedReady = null;
-  });
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
-  const calls = await page.evaluate(() => (window as any).audioProbe.playCalls);
-  expect(calls).toHaveLength(2);
-  expect(Math.abs(calls[1].at - calls[0].at)).toBeLessThan(100);
-});
-
-test('stale play completion cannot replace a newer turn or restart an unmounted player', async ({
-  page,
-}) => {
-  await immediateMedia(page);
-  const player = await openPlayer(page);
-  await page.evaluate(() => {
-    (window as any).audioProbe.holdCall = true;
-  });
-  await play(page);
-  await expect
-    .poll(() => page.evaluate(() => !!(window as any).audioProbe.releasePlay))
-    .toBe(true);
-  // New turn replaces the pending operation; resolve the old play afterward.
-  const transcript = page.getByRole('region', { name: /Transcript/ });
-  await transcript.getByRole('button', { name: /^Play 0:00/ }).focus();
-  await page.keyboard.press('Enter');
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
-  await page.evaluate(() => {
-    const p = (window as any).audioProbe;
-    p.releasePlay();
-    p.releasePlay = null;
-  });
-  await expect(transcript.locator('.transcript-segment').first()).toHaveClass(
-    /is-playing/,
+  const player = await holdPreparation(page, 'read');
+  await expect(player.getByRole('alert')).toContainText(
+    'took too long to load',
+    { timeout: 20000 },
   );
-  expect(
-    await page.evaluate(() => (window as any).audioProbe.playCalls.length),
-  ).toBe(4);
-  expect(
-    await page.evaluate(
-      () =>
-        (window as any).audioProbe.elements.filter(
-          (e: HTMLAudioElement) => !e.paused,
-        ).length,
-    ),
-  ).toBe(2);
-  // Pause then hold another start's promise across ordinary navigation cleanup.
-  await player.getByRole('button', { name: 'Pause', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await page.evaluate(() => {
-    (window as any).audioProbe.holdCall = true;
-  });
-  await play(page);
-  await expect
-    .poll(() => page.evaluate(() => !!(window as any).audioProbe.releasePlay))
-    .toBe(true);
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('button', { name: 'Notebook', exact: true })
-    .focus();
-  await page.keyboard.press('Enter');
-  await expect(player).toHaveCount(0);
-  await page.evaluate(() => {
-    (window as any).audioProbe.releasePlay();
-  });
-  expect(await allPaused(page)).toBe(true);
-  expect(
-    await page.evaluate(() => (window as any).audioProbe.playCalls.length),
-  ).toBe(6);
-  expect(
-    await page.evaluate(() =>
-      (window as any).audioProbe.elements.every(
-        (e: HTMLAudioElement) => !e.getAttribute('src'),
-      ),
-    ),
-  ).toBe(true);
-});
-
-test('both tracks remain audible and pause together at the existing turn boundary', async ({
-  page,
-}) => {
-  await immediateMedia(page);
-  const player = await openPlayer(page);
-  const firstTurn = page
-    .getByRole('region', { name: /Transcript/ })
-    .locator('.transcript-segment')
-    .first();
-  await firstTurn.getByRole('button', { name: /^Play 0:00/ }).focus();
-  await page.keyboard.press('Enter');
-  await expect(
-    player.getByRole('button', { name: 'Pause', exact: true }),
-  ).toBeVisible();
+  await page.evaluate(() => window.transport.release());
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
-  ).toBeVisible({ timeout: 5000 });
-  await expect(firstTurn).not.toHaveClass(/is-playing/);
-  expect(await allPaused(page)).toBe(true);
-  expect(
-    await page.evaluate(() => (window as any).audioProbe.bothAtFullVolume),
-  ).toBe(true);
-  // This legacy turn ends at the next speaker's start. The slider's live
-  // value rounds to whole seconds, while the attribute retains the bound.
+  ).toBeVisible();
+  expect(await starts(page)).toEqual([]);
+});
+test('device list changes alone do not interrupt, Pause suspends without an alert', async ({
+  page,
+}) => {
+  const player = await delayed(page);
+  await page.evaluate(() => window.transport.release());
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await page.evaluate(() => {
+    navigator.mediaDevices?.dispatchEvent(new Event('devicechange'));
+    window.transport.context!.dispatchEvent(new Event('sinkchange'));
+  });
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => window.transport.context?.state))
+    .toBe('suspended');
+  await expect(player.getByRole('alert')).toHaveCount(0);
+});
+test('Play retries the chosen turn after interruption and suspends at its end', async ({
+  page,
+}) => {
+  const player = await openPlayer(page);
+  await page.evaluate(() => {
+    const attempts: {
+      samples: Float32Array;
+      duration: number;
+      ended: boolean;
+    }[] = [];
+    Object.assign(window, { attempts });
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (
+      when = 0,
+      offset = 0,
+      duration,
+    ) {
+      const item = {
+        samples: this.buffer!.getChannelData(0).slice(),
+        duration: duration ?? this.buffer!.duration - offset,
+        ended: false,
+      };
+      attempts.push(item);
+      const stop = this.stop.bind(this);
+      let stopAt = Infinity;
+      this.stop = (at = 0) => {
+        stopAt = at;
+        stop(at);
+      };
+      this.addEventListener('ended', () => {
+        item.ended = stopAt >= when + item.duration;
+      });
+      start.call(this, when, offset, duration);
+    };
+    window.transport.hold = false;
+  });
+  await page
+    .getByRole('button', { name: /^Play 0:00/ })
+    .first()
+    .press('Enter');
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  // Interrupt well inside the 500–2500 ms turn so continuing from the
+  // displayed position cannot masquerade as replaying the whole turn.
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    /^0:01/,
+  );
+  await page.evaluate(() => window.transport.context!.suspend());
+  await expect(player.getByRole('alert')).toContainText('interrupted');
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(page.locator('.transcript-segment.is-playing')).toHaveCount(1);
   await expect(
-    player.getByRole('slider', { name: 'Position' }),
-  ).toHaveAttribute('value', '2500');
+    player.getByRole('button', { name: 'Play', exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.transport.context?.state))
+    .toBe('suspended');
+  const replay = await page.evaluate(() => {
+    const { attempts } = window as unknown as {
+      attempts: { samples: Float32Array; duration: number; ended: boolean }[];
+    };
+    return attempts.slice(2).map(({ samples, duration, ended }, i) => {
+      const original = attempts[i].samples;
+      return {
+        sameStart:
+          samples.length === original.length &&
+          samples
+            .subarray(0, 2048)
+            .every((v, j) => Math.abs(v - original[j]) < 0.0001),
+        endMs: 500 + duration * 1000,
+        ended,
+      };
+    });
+  });
+  expect(replay).toEqual(
+    Array(2).fill({ sameStart: true, endMs: 2500, ended: true }),
+  );
+});
+test('a broken Call stops at the break while the microphone continues', async ({
+  page,
+}) => {
+  const player = await openPlayer(page);
+  await page.evaluate(() => {
+    window.transport.hold = false;
+    const ipc = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (
+            cmd: string,
+            args: Record<string, string>,
+            ...rest: unknown[]
+          ) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = async (cmd, args, ...rest) => {
+      const value = await invoke(cmd, args, ...rest);
+      if (cmd === 'kept_meeting_audio' && args.track === 'call') {
+        const bytes = new Uint8Array(value as ArrayBuffer);
+        let offset = 0;
+        for (let i = 0; i < 20; i++)
+          offset +=
+            ((bytes[offset + 3] & 3) << 11) |
+            (bytes[offset + 4] << 3) |
+            (bytes[offset + 5] >> 5);
+        bytes[offset] = 0;
+      }
+      return value;
+    };
+  });
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await expect(player.getByRole('alert')).toContainText(
+    'Call audio cannot be played from 0:01',
+  );
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    /^0:0[23]/,
+  );
+});
+
+test('Play survives a Pause that finishes suspending the clock late', async ({
+  page,
+}) => {
+  const player = await delayed(page);
+  await page.evaluate(() => window.transport.release());
+  await expect.poll(() => starts(page)).toHaveLength(2);
+  await page.evaluate(() => {
+    const ctx = window.transport.context!;
+    const suspend = ctx.suspend.bind(ctx);
+    const resume = ctx.resume.bind(ctx);
+    const wait = new Promise<void>((resolve) => {
+      window.transport.release = resolve;
+    });
+    ctx.suspend = async () => {
+      document.body.dataset.suspending = 'yes';
+      await wait;
+      await suspend();
+    };
+    ctx.resume = () => {
+      document.body.dataset.resuming = 'yes';
+      return resume();
+    };
+  });
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-suspending', 'yes');
+  await player
+    .getByRole('button', { name: 'Play', exact: true })
+    .press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-resuming', 'yes');
+  await page.evaluate(() => window.transport.release());
+  await expect.poll(() => starts(page)).toHaveLength(4);
+  await expect
+    .poll(() => page.evaluate(() => window.transport.context?.state))
+    .toBe('running');
+  await expect(player.getByRole('alert')).toHaveCount(0);
 });
