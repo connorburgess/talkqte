@@ -48,4 +48,16 @@ fn an_opened_mention_keeps_its_slot() {
     );
     assert_eq!(h.engine.state.cue.as_ref().unwrap().id, id);
     assert_eq!(h.engine.last_dropped, Some("slot"));
+    assert_eq!(
+        serde_json::to_value(&h.engine.decision_diagnostics).unwrap()["dropReasons"],
+        serde_json::json!({"slot":1})
+    );
+    h.engine.end();
+    let saved = serde_json::to_value(h.engine.keepable_meeting(false).unwrap()).unwrap();
+    assert!(!saved.to_string().contains("dropReasons"));
+    h.engine.start().unwrap();
+    assert_eq!(
+        serde_json::to_value(&h.engine.decision_diagnostics).unwrap()["dropReasons"],
+        serde_json::json!({})
+    );
 }

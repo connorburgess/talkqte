@@ -34,6 +34,7 @@ impl Drop for Fixture {
 }
 fn content() -> Content {
     Content {
+        recording_ids: Vec::new(),
         transcript_cut: None,
         cue_outcomes: None,
         cue_outcome_history: None,

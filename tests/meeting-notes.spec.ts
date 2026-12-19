@@ -829,9 +829,13 @@ test('only deleting the source meeting removes an edited follow-up', async ({
       .click();
     await expect(confirm).toHaveCount(0);
     await page.getByRole('button', { name: 'Notebook', exact: true }).click();
-    if (source)
-      await expect(notes.getByText(/source meeting was deleted/)).toBeVisible();
-    if (!source) await expect(editor).toHaveValue('Edited sunflower order');
+    if (source) {
+      await expect(
+        page.getByRole('heading', { name: 'No session yet' }),
+      ).toBeVisible();
+    } else {
+      await expect(editor).toHaveValue('Edited sunflower order');
+    }
   }
   await expect(editor).toHaveCount(0);
   await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
@@ -871,14 +875,17 @@ for (const all of [false, true]) {
         .click();
       await expect(page.locator('.history-item')).toHaveCount(0);
     }
-    // The stand-in deliberately delivers the stale response despite deletion.
+    // Deleting the source resets the working copy; releasing the held response
+    // cannot restore meeting notes or recreate the deleted meeting.
     await page.evaluate(() => window.meetingNotesTest.release());
     await expect
       .poll(() => page.evaluate(() => window.liveTest.session().meetingNotes))
-      .toBe('draft');
+      .toBe('none');
     await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'No session yet' }),
+    ).toBeVisible();
     const notes = notesSection(page);
-    await expect(notes.getByText(/source meeting was deleted/)).toBeVisible();
     await expect(notes.getByRole('textbox')).toHaveCount(0);
     await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
     expect(await page.evaluate(() => window.historyTest.meetings())).toEqual(

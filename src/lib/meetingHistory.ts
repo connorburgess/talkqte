@@ -127,6 +127,7 @@ export interface KeptListing {
 }
 
 export interface HistoryStatus {
+  deletedContinuation?: boolean;
   availability: HistoryAvailability;
   afterSessionKeep: AfterSessionKeep;
   autoPriorContext: boolean;
@@ -144,7 +145,9 @@ export interface HistoryStatus {
     startedAtMs: number;
     durationMs: number;
     lines: number;
+    offerId: number;
     continuesKept: boolean;
+    uncertainSource?: boolean;
   };
 }
 
@@ -172,11 +175,16 @@ export function setAutoPriorContext(enabled: boolean) {
   return invoke<void>('set_auto_prior_context', { enabled });
 }
 
-export function keepMeeting(title: string, includeApplication: boolean) {
+export function keepMeeting(
+  title: string,
+  includeApplication: boolean,
+  newTranscriptSession?: string,
+) {
   if (!desktop) return browserOnly();
   return invoke<KeptSummary>('keep_meeting_in_history', {
     title,
     includeApplication,
+    ...(newTranscriptSession ? { newTranscriptSession } : {}),
   });
 }
 
@@ -205,9 +213,17 @@ export function keptMeetingAudio(
 }
 
 /** Keep the unsaved transcript found at launch, or discard it. */
-export function answerRecovery(keep: boolean) {
+export function answerRecovery(
+  keep: boolean,
+  offerId: number,
+  sawSourceWarning?: boolean,
+) {
   if (!desktop) return browserOnly();
-  return invoke<KeptSummary | null>('answer_recovery', { keep });
+  return invoke<KeptSummary | null>('answer_recovery', {
+    offerId,
+    keep,
+    ...(sawSourceWarning ? { sawSourceWarning } : {}),
+  });
 }
 
 export function updateKeptSessionMeeting() {

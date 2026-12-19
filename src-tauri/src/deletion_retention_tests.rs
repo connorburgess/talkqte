@@ -300,8 +300,14 @@ fn deleting_a_kept_meeting_leaves_nothing_of_it_and_touches_nothing_else() {
     }
     assert_eq!(
         after.len(),
-        outside.len() + 1,
-        "only the index was rewritten"
+        outside.len() + 3,
+        "only the index, deletion record and empty marker changed"
+    );
+    assert_eq!(
+        fs::metadata(data.0.join("meetings.deletions/recorded"))
+            .unwrap()
+            .len(),
+        0
     );
     assert!(store.open_meeting(&deleted).is_err());
     let listed: Vec<_> = store
@@ -685,5 +691,1286 @@ fn deleted_source_rejects_late_notes_before_and_after_reopen() {
         assert!(reopened.open_meeting(&id).is_err());
         assert!(holding(&data.0, "FictionalLateDraft").is_empty());
         assert!(holding(&data.0, DELETED).is_empty());
+    }
+}
+
+#[test]
+fn deleting_a_parent_never_recreates_it_from_resume_or_recovery() {
+    for recover in [false, true] {
+        for all in [false, true] {
+            for (delete_first, missed_notification) in [(false, false), (true, false), (true, true)]
+            {
+                if recover && missed_notification {
+                    continue;
+                }
+                let data = DataFolder::new("deleted-continuation");
+                let store = Store::open(Some(data.meetings()), false);
+                let recordings = Mutex::new(recording_lifecycle::State::default());
+                let (earlier, _) = ended_session(&store, &recordings, DELETED, false);
+                let mut copy = earlier.keepable_meeting(false).unwrap();
+                copy.meeting_notes = Some(format!("Earlier summary {DELETED}"));
+                let id = store.keep("Earlier", copy.clone()).unwrap().id;
+                let (mut engine, session) = ended_session(&store, &recordings, SIBLING, false);
+                engine.continue_meeting(
+                    earlier
+                        .resume_point(Some((id.clone(), copy)), false)
+                        .unwrap(),
+                );
+                engine.update_notes(format!("{DELETED} notes")).unwrap();
+                engine
+                    .set_focus(vec![format!("Agree the {DELETED} orchard plan")])
+                    .unwrap();
+                let recovery = recovery_of(&engine).unwrap();
+                store.write_recovery(&recovery).unwrap();
+                let state = state_with(Runtime {
+                    engine,
+                    ..Runtime::default()
+                });
+                let remove = || {
+                    if all {
+                        delete_all_in(&store, &state).unwrap();
+                    } else {
+                        delete_meeting_in(&store, &state, &id).unwrap();
+                    }
+                };
+                if missed_notification {
+                    // Force the queued update to discover the missing parent itself.
+                    if all {
+                        store.delete_all().unwrap();
+                    } else {
+                        store.delete(&id).unwrap();
+                    }
+                } else if delete_first {
+                    remove();
+                }
+                if recover {
+                    let result = save_recovery(&store, recovery.clone());
+                    if delete_first {
+                        assert!(matches!(result, Err(Error::Missing)));
+                    } else {
+                        assert_eq!(result.unwrap().id, id);
+                    }
+                } else {
+                    handle_live_session_ended(
+                        &store,
+                        AfterSessionKeep::Auto,
+                        &state,
+                        &Keeping::default(),
+                        &crate::saved_meeting_notes::SavedNotes::default(),
+                        &recordings,
+                        session,
+                        false,
+                    );
+                    if !delete_first {
+                        assert_eq!(store.open_meeting(&id).unwrap().content.transcript.len(), 2);
+                    }
+                }
+                if !delete_first {
+                    remove();
+                }
+                assert!(store.write_recovery(&recovery).is_err());
+                let runtime = state.0.lock().unwrap();
+                let engine = &runtime.engine;
+                assert!(engine.keepable_meeting(false).is_none());
+                if !delete_first {
+                    assert!(engine.new_transcript_only().is_none());
+                    drop(store);
+                    let reopened = Store::open(Some(data.meetings()), false);
+                    assert!(reopened.list(None).meetings.is_empty());
+                    assert!(reopened.read_recovery().is_none());
+                    assert!(holding(&data.0, DELETED).is_empty());
+                    continue;
+                }
+                assert!(engine.unsaved_continuation());
+                let mut next = crate::carry_over(engine, Engine::live());
+                next.start().unwrap();
+                assert!(next.state.notes.is_empty());
+                assert!(next.state.focus.is_empty());
+                let new = engine.new_transcript_only().unwrap();
+                assert_eq!(new.transcript.len(), 1);
+                assert!(new.transcript[0].text.contains(SIBLING));
+                assert!(!serde_json::to_string(&new).unwrap().contains(DELETED));
+                drop(store);
+                let reopened = Store::open(Some(data.meetings()), false);
+                assert!(reopened.list(None).meetings.is_empty());
+                assert!(reopened.read_recovery().is_none());
+                assert!(holding(&data.0, DELETED).is_empty());
+                let saved = reopened.keep("New session", new).unwrap();
+                drop(reopened);
+                let disk = Store::open(Some(data.meetings()), false);
+                let lines = disk.open_meeting(&saved.id).unwrap().content.transcript;
+                assert_eq!(lines.len(), 1);
+                assert!(lines[0].text.contains(SIBLING));
+                assert!(holding(&data.0, DELETED).is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn deletion_across_saved_recovery_and_working_copies() {
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        FailedMove,
+        Intent,
+        Moved,
+        Published,
+        FailedClear,
+        Complete,
+    }
+    for all in [false, true] {
+        for step in [
+            Step::FailedMove,
+            Step::Intent,
+            Step::Moved,
+            Step::Published,
+            Step::FailedClear,
+            Step::Complete,
+        ] {
+            let data = DataFolder::new("recording-order");
+            let root = data.meetings();
+            let store = Store::open(Some(root.clone()), false);
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let (mut engine, _) = ended_session(&store, &recordings, DELETED, false);
+            engine.update_notes(format!("{DELETED} notes")).unwrap();
+            engine
+                .set_focus(vec![format!("Agree the {DELETED} orchard plan")])
+                .unwrap();
+            let delayed = recovery_of(&engine).unwrap();
+            assert!(delayed.kept_id.is_none());
+            let recording = engine.recording_id().to_owned();
+            assert_eq!(
+                delayed.content.recording_ids,
+                std::slice::from_ref(&recording)
+            );
+            store.write_recovery(&delayed).unwrap();
+            let path = root.join("recovery.json");
+            let checkpoint = fs::read(&path).unwrap();
+            let id = save_recovery(&store, delayed.clone()).unwrap().id;
+            assert_eq!(
+                store.open_meeting(&id).unwrap().content.recording_ids,
+                std::slice::from_ref(&recording)
+            );
+            let state = state_with(Runtime {
+                engine,
+                ..Default::default()
+            });
+            let remove = || {
+                if all {
+                    delete_all_in(&store, &state).map(|_| ())
+                } else {
+                    delete_meeting_in(&store, &state, &id)
+                }
+            };
+            let journal = data.0.join("meetings.deletions");
+            let source = if all { root.clone() } else { root.join(&id) };
+            match step {
+                Step::FailedMove => {
+                    let mut permissions = fs::metadata(&source).unwrap().permissions();
+                    let old = permissions.clone();
+                    permissions.set_readonly(true);
+                    fs::set_permissions(&source, permissions).unwrap();
+                    let result = remove();
+                    fs::set_permissions(&source, old).unwrap();
+                    assert!(result.is_err());
+                    assert_eq!(fs::read(&path).unwrap(), checkpoint);
+                    assert!(state
+                        .0
+                        .lock()
+                        .unwrap()
+                        .engine
+                        .resume_point(None, false)
+                        .is_some());
+                }
+                Step::Intent | Step::Moved | Step::Published => {
+                    // Reconstruct the durable boundaries without running cleanup.
+                    fs::create_dir_all(&journal).unwrap();
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs();
+                    let record = serde_json::json!({"ids":{(id.clone()):now,(recording.clone()):now},"all_at":all.then_some(now)});
+                    fs::write(journal.join("pending.json"), record.to_string()).unwrap();
+                    if !matches!(step, Step::Intent) {
+                        fs::rename(&source, journal.join("removed")).unwrap();
+                    }
+                    if matches!(step, Step::Published) {
+                        fs::write(journal.join("ids.json"), record.to_string()).unwrap();
+                    }
+                }
+                Step::FailedClear | Step::Complete => {
+                    remove().unwrap();
+                    let runtime = state.0.lock().unwrap();
+                    assert!(runtime.engine.resume_point(None, false).is_none());
+                    assert!(runtime.engine.state.transcript.is_empty());
+                    assert!(runtime.engine.state.notes.is_empty());
+                    assert!(runtime.engine.state.focus.is_empty());
+                    assert!(runtime.engine.meeting_title().is_none());
+                    assert!(store.write_recovery(&delayed).is_err());
+                    if matches!(step, Step::FailedClear) {
+                        fs::create_dir_all(&root).unwrap();
+                        fs::write(&path, &checkpoint).unwrap();
+                    }
+                }
+            }
+            drop(store);
+            let disk = Store::open(Some(root), false);
+            let intact = matches!(step, Step::FailedMove | Step::Intent);
+            assert_eq!(disk.open_meeting(&id).is_ok(), intact, "{step:?} all={all}");
+            assert_eq!(disk.read_recovery().is_some(), intact, "{step:?} all={all}");
+            if !intact {
+                assert!(disk.write_recovery(&delayed).is_err());
+                assert!(save_recovery(&disk, delayed.clone()).is_err());
+                assert!(disk.keep("Late", delayed.content).is_err());
+                assert!(disk.list(None).meetings.is_empty());
+                assert!(!fs::read_to_string(data.meetings().join("index.json"))
+                    .unwrap_or_default()
+                    .contains(DELETED));
+                assert!(!journal.join("removed").exists());
+                let record: serde_json::Value =
+                    serde_json::from_slice(&fs::read(journal.join("ids.json")).unwrap()).unwrap();
+                assert_eq!(record.as_object().unwrap().len(), 2);
+                assert!(record["ids"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .all(|(key, time)| (key == &id || key == &recording) && time.is_u64()));
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_recovery_without_identity_requires_a_warning_then_disappears_after_delete_all() {
+    let data = DataFolder::new("legacy-offer");
+    let store = Store::open(Some(data.meetings()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
+    let mut copy = recovery_of(&engine).unwrap();
+    copy.content.recording_ids.clear();
+    copy.content.started_at_ms = 1000;
+    store.write_recovery(&copy).unwrap();
+    let path = data.meetings().join("recovery.json");
+    let original = fs::read(&path).unwrap();
+    let id = keep_meeting(&store, DELETED, false);
+    store.delete(&id).unwrap();
+    let offer = store.read_recovery().unwrap();
+    assert!(store.uncertain_recovery(&offer));
+    store.delete_all().unwrap();
+    fs::create_dir_all(data.meetings()).unwrap();
+    fs::write(&path, original).unwrap();
+    let reopened = Store::open(Some(data.meetings()), false);
+    assert!(reopened.read_recovery().is_none());
+    assert!(save_recovery(&reopened, copy).is_err());
+}
+
+#[test]
+fn undecided_recovery_keeps_audio_while_new_capture_saves_and_deletion_waits() {
+    for missing in [false, true] {
+        for keep in [false, true] {
+            let data = DataFolder::new("damaged-record");
+            let root = data.meetings();
+            let journal = data.0.join("meetings.deletions");
+            let store = Store::open(Some(root.clone()), false);
+            let id = keep_meeting(&store, DELETED, false);
+            store.delete(&id).unwrap();
+            crashed_session(&store, RECOVERED, None);
+            drop(store);
+            let record = journal.join("ids.json");
+            if missing {
+                fs::remove_file(&record).unwrap();
+            } else {
+                fs::write(&record, b"{").unwrap();
+            }
+            let disk = Store::open(Some(root.clone()), false);
+            let pending = disk.read_recovery().unwrap();
+            assert!(disk.uncertain_recovery(&pending));
+            recording_lifecycle::clean_at_launch(&disk, None);
+            assert_eq!(live_recordings(&root).len(), 1);
+            assert!(disk.write_recovery(&pending).is_err());
+            assert!(save_recovery(&disk, pending.clone()).is_err());
+            assert_eq!(disk.delete_all(), Err(Error::PendingRecovery));
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let (engine, session) = ended_session(&disk, &recordings, SIBLING, true);
+            disk.begin_capture(&engine);
+            disk.write_recovery(&recovery_of(&engine).unwrap()).unwrap();
+            let state = state_with(Runtime {
+                engine,
+                ..Default::default()
+            });
+            assert_eq!(
+                handle_live_session_ended(
+                    &disk,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &Keeping::default(),
+                    &crate::saved_meeting_notes::SavedNotes::default(),
+                    &recordings,
+                    session,
+                    false
+                ),
+                StopOutcome::Kept
+            );
+            drop(disk);
+            let disk = Store::open(Some(root.clone()), false);
+            let saved = disk.list(None).meetings[0].id.clone();
+            assert_eq!(disk.audio_parts(&saved).len(), 1);
+            assert_eq!(disk.delete(&saved), Err(Error::PendingRecovery));
+            assert_eq!(disk.read_recovery().unwrap(), pending);
+            if keep {
+                disk.fail_next_index_commit_for_test();
+                assert!(disk.decide_copy(&pending, true).is_err());
+                assert_eq!(disk.read_recovery().unwrap(), pending);
+                assert_eq!(live_recordings(&root).len(), 1);
+            }
+            let decision = disk.decide_copy(&pending, keep).unwrap();
+            assert!(disk.decide_copy(&pending, keep).is_err());
+            assert!(disk.read_recovery().is_none());
+            assert_eq!(disk.list(None).meetings.len(), if keep { 2 } else { 1 });
+            if let Some(meeting) = decision {
+                assert_eq!(disk.audio_parts(&meeting.id).len(), 1);
+            }
+            assert!(disk.write_recovery(&pending).is_err());
+            drop(disk);
+            let reopened = Store::open(Some(root), false);
+            assert!(reopened.read_recovery().is_none());
+            assert!(record.is_file());
+            if !missing {
+                assert!(fs::read_dir(&journal)
+                    .unwrap()
+                    .flatten()
+                    .any(|e| e.file_name().to_string_lossy().starts_with("damaged-")));
+            }
+            reopened.delete(&saved).unwrap();
+        }
+    }
+}
+
+#[test]
+fn damaged_saved_body_does_not_reopen_resume() {
+    for all in [false, true] {
+        let data = DataFolder::new("damaged-body");
+        let store = Store::open(Some(data.meetings()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (engine, _) = ended_session(&store, &recordings, DELETED, false);
+        let copy = recovery_of(&engine).unwrap();
+        let id = save_recovery(&store, copy.clone()).unwrap().id;
+        let state = state_with(Runtime {
+            engine,
+            ..Default::default()
+        });
+        fs::write(data.meetings().join(&id).join("meeting.json"), b"{").unwrap();
+        if all {
+            delete_all_in(&store, &state).unwrap();
+        } else {
+            delete_meeting_in(&store, &state, &id).unwrap();
+        }
+        assert!(state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .resume_point(None, false)
+            .is_none());
+        let disk = Store::open(Some(data.meetings()), false);
+        assert!(disk.write_recovery(&copy).is_err());
+        assert!(disk.list(None).meetings.is_empty());
+    }
+}
+
+#[test]
+fn bulk_deletion_distinguishes_later_legacy_captures_from_unknown_age() {
+    let data = DataFolder::new("legacy-age");
+    let root = data.meetings();
+    let store = Store::open(Some(root.clone()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, SIBLING, false);
+    let mut copy = recovery_of(&engine).unwrap();
+    copy.content.recording_ids.clear();
+    store.delete_all().unwrap();
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(data.0.join("meetings.deletions/ids.json")).unwrap())
+            .unwrap();
+    let at = record["all_at"].as_u64().unwrap() * 1000;
+    fs::create_dir_all(&root).unwrap();
+    for (time, expected) in [
+        (at - 1000, None),
+        (0, Some(true)),
+        (at, Some(true)),
+        (at + 1000, Some(false)),
+    ] {
+        copy.content.started_at_ms = time;
+        let mut value = serde_json::to_value(&copy).unwrap();
+        value["version"] = serde_json::json!(1);
+        fs::write(root.join("recovery.json"), value.to_string()).unwrap();
+        let disk = Store::open(Some(root.clone()), false);
+        assert_eq!(
+            disk.read_recovery().map(|r| disk.uncertain_recovery(&r)),
+            expected
+        );
+    }
+}
+
+#[test]
+fn discard_after_failed_audio_attachment_leaves_no_saved_transcript() {
+    let data = DataFolder::new("attachment");
+    let root = data.meetings();
+    let store = Store::open(Some(root.clone()), false);
+    let id = keep_meeting(&store, DELETED, false);
+    store.delete(&id).unwrap();
+    crashed_session(&store, RECOVERED, None);
+    fs::write(data.0.join("meetings.deletions/ids.json"), b"{").unwrap();
+    let copy = store.read_recovery().unwrap();
+    let mut other = copy.clone();
+    other.title = Some("Different offer".into());
+    assert!(store.decide_copy(&other, true).is_err());
+    let name = fs::read_dir(root.join("undecided"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name();
+    let destination = root.join(name);
+    fs::create_dir_all(&destination).unwrap();
+    fs::write(destination.join("audio"), b"busy").unwrap();
+    assert!(store.decide_copy(&copy, true).is_err());
+    assert_eq!(live_recordings(&root).len(), 1);
+    assert!(store.list(None).meetings.is_empty());
+    store.decide_copy(&copy, false).unwrap();
+    drop(store);
+    let reopened = Store::open(Some(root), false);
+    assert!(reopened.list(None).meetings.is_empty());
+    assert!(reopened.read_recovery().is_none());
+}
+
+#[test]
+fn damaged_move_waits_only_while_an_offer_remains() {
+    let data = DataFolder::new("pending-move");
+    let root = data.meetings();
+    let journal = data.0.join("meetings.deletions");
+    let store = Store::open(Some(root.clone()), false);
+    let id = keep_meeting(&store, DELETED, false);
+    let sibling = keep_meeting(&store, SIBLING, false);
+    crashed_session(&store, RECOVERED, None);
+    drop(store);
+    fs::create_dir_all(&journal).unwrap();
+    fs::rename(root.join(id), journal.join("removed")).unwrap();
+    fs::write(journal.join("pending.json"), b"{").unwrap();
+    let disk = Store::open(Some(root.clone()), false);
+    let offer = disk.read_recovery().unwrap();
+    assert_eq!(disk.delete(&sibling), Err(Error::PendingRecovery));
+    disk.decide_copy(&offer, false).unwrap();
+    drop(disk);
+    fs::create_dir_all(root.join("undecided")).unwrap();
+    let reopened = Store::open(Some(root), false);
+    reopened.delete(&sibling).unwrap();
+    assert!(fs::read_dir(journal).unwrap().flatten().any(|entry| entry
+        .path()
+        .join("removed")
+        .is_dir()
+        && fs::read(entry.path().join("pending.json")).unwrap() == b"{"));
+}
+
+#[test]
+fn deletion_ends_the_new_capture_exception_even_if_the_record_later_breaks() {
+    for all in [false, true] {
+        let data = DataFolder::new("late-save");
+        let store = Store::open(Some(data.meetings()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (engine, _) = ended_session(&store, &recordings, DELETED, false);
+        store.begin_capture(&engine);
+        let late = recovery_of(&engine).unwrap();
+        let saved = store.keep(DELETED, late.content.clone()).unwrap();
+        if all {
+            store.delete_all().unwrap();
+        } else {
+            store.delete(&saved.id).unwrap();
+        }
+        fs::write(data.0.join("meetings.deletions/ids.json"), b"{").unwrap();
+        assert!(store.write_recovery(&late).is_err());
+        assert!(store.keep(DELETED, late.content).is_err());
+    }
+}
+
+fn queued_crash(data: &DataFolder) -> (Store, Recovery, Recovery) {
+    let store = Store::open(Some(data.meetings()), false);
+    let id = keep_meeting(&store, DELETED, false);
+    store.delete(&id).unwrap();
+    let mut old = crashed_session(&store, RECOVERED, None);
+    old.content.recording_ids.clear();
+    old.content.started_at_ms = 1000;
+    store.write_recovery(&old).unwrap();
+    let newer = crashed_session(&store, SIBLING, None);
+    let disk = Store::open(Some(data.meetings()), false);
+    let first = disk.read_recovery().unwrap();
+    assert!(disk.uncertain_recovery(&first));
+    (disk, first, newer)
+}
+
+#[test]
+fn second_crash_survives_both_decisions_autosave_and_launch_cleanup() {
+    for keep in [false, true] {
+        let data = DataFolder::new("queue");
+        let (store, old, newer) = queued_crash(&data);
+        store.decide_copy(&old, keep).unwrap();
+        let next = next_offer(&store).expect("second crash must be offered");
+        assert_eq!(next.recording, newer.recording);
+        assert!(!store.uncertain_recovery(&next));
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (engine, session) = ended_session(&store, &recordings, DELETED, true);
+        store.begin_capture(&engine);
+        store
+            .write_recovery(&recovery_of(&engine).unwrap())
+            .unwrap();
+        let state = state_with(Runtime {
+            engine,
+            ..Default::default()
+        });
+        assert_eq!(
+            handle_live_session_ended(
+                &store,
+                AfterSessionKeep::Auto,
+                &state,
+                &Keeping::default(),
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                &recordings,
+                session,
+                false
+            ),
+            StopOutcome::Kept
+        );
+        let disk = Store::open(Some(data.meetings()), false);
+        recording_lifecycle::clean_at_launch(&disk, None);
+        assert_eq!(disk.read_recovery().unwrap().recording, next.recording);
+        assert_eq!(live_recordings(&data.meetings()).len(), 1);
+        let saved = disk.decide_copy(&next, keep).unwrap();
+        assert_eq!(saved.is_some(), keep);
+        if let Some(saved) = saved {
+            assert_eq!(disk.audio_parts(&saved.id).len(), 1);
+        }
+        assert!(next_offer(&disk).is_none());
+        assert!(live_recordings(&data.meetings()).is_empty());
+    }
+}
+
+#[test]
+fn publication_survives_unlink_failure_and_interrupted_cleanup() {
+    for crash in [false, true] {
+        let data = DataFolder::new("publication");
+        let (store, old, newer) = queued_crash(&data);
+        store.interrupt_cleanup_for_test(crash);
+        if crash {
+            let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                store.decide_copy(&old, true)
+            }));
+            assert!(interrupted.is_err());
+        } else {
+            assert!(
+                store.decide_copy(&old, true).is_ok(),
+                "index already committed"
+            );
+            assert!(store.decide_copy(&old, false).is_err());
+        }
+        let disk = Store::open(Some(data.meetings()), false);
+        assert_eq!(disk.read_recovery().unwrap().recording, newer.recording);
+        assert!(disk.decide_copy(&old, false).is_err());
+        let list = disk.list(None);
+        assert_eq!(list.meetings.len(), 1);
+        assert_eq!(disk.audio_parts(&list.meetings[0].id).len(), 1);
+    }
+}
+
+#[test]
+fn damaged_deletion_record_refuses_resume_but_allows_a_fresh_save() {
+    let data = DataFolder::new("resume-damage");
+    let store = Store::open(Some(data.meetings()), false);
+    let journal = data.0.join("meetings.deletions");
+    fs::create_dir_all(&journal).unwrap();
+    fs::write(journal.join("ids.json"), b"{").unwrap();
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
+    store.begin_capture(&engine);
+    store
+        .keep("Fresh", engine.keepable_meeting(false).unwrap())
+        .unwrap();
+    assert!(store
+        .check_resume()
+        .unwrap_err()
+        .contains("Start a new meeting"));
+}
+
+#[test]
+fn damage_after_resume_preserves_checkpoint_and_saved_audio() {
+    let data = DataFolder::new("mid-session");
+    let store = Store::open(Some(data.meetings()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (earlier, _) = ended_session(&store, &recordings, RECOVERED, false);
+    let copy = earlier.keepable_meeting(false).unwrap();
+    let id = store.keep("Earlier", copy.clone()).unwrap().id;
+    store.check_resume().unwrap();
+    let (mut engine, session) = ended_session(&store, &recordings, SIBLING, true);
+    engine.continue_meeting(
+        earlier
+            .resume_point(Some((id.clone(), copy)), false)
+            .unwrap(),
+    );
+    store.begin_capture(&engine);
+    let journal = data.0.join("meetings.deletions");
+    fs::create_dir_all(&journal).unwrap();
+    fs::write(journal.join("ids.json"), b"{").unwrap();
+    let checkpoint = recovery_of(&engine).unwrap();
+    store.write_recovery(&checkpoint).unwrap();
+    let mut unrelated = checkpoint.clone();
+    unrelated.content.recording_ids.remove(0);
+    assert_eq!(
+        store.write_recovery(&unrelated),
+        Err(Error::PendingRecovery)
+    );
+    assert_eq!(
+        store.read_recovery().unwrap().content.recording_ids,
+        checkpoint.content.recording_ids
+    );
+    let state = state_with(Runtime {
+        engine,
+        ..Default::default()
+    });
+    assert_eq!(
+        update_resumed_meeting_in(&store, &state, &Keeping::default(), &recordings, session),
+        Some(StopOutcome::Kept)
+    );
+    recording_lifecycle::clean_at_launch(&store, None);
+    assert_eq!(store.audio_parts(&id).len(), 1);
+    assert!(store.read_recovery().is_none());
+}
+
+#[test]
+fn active_checkpoint_is_never_offered_after_an_older_decision() {
+    let data = DataFolder::new("active-checkpoint");
+    let (store, old, _) = queued_crash(&data);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, DELETED, false);
+    store.begin_capture(&engine);
+    let active = recovery_of(&engine).unwrap();
+    store.write_recovery(&active).unwrap();
+    store.decide_copy(&old, false).unwrap();
+    let next = next_offer(&store).unwrap();
+    store.decide_copy(&next, false).unwrap();
+    assert!(next_offer(&store).is_none());
+    assert_eq!(
+        store.read_recovery().unwrap().content.recording_ids,
+        active.content.recording_ids
+    );
+}
+
+fn linked_fixture(data: &DataFolder) -> (Store, String, Recovery) {
+    let store = Store::open(Some(data.meetings()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (earlier, _) = ended_session(&store, &recordings, RECOVERED, false);
+    let copy = earlier.keepable_meeting(false).unwrap();
+    let id = store.keep("Earlier", copy.clone()).unwrap().id;
+    let (mut engine, _) = ended_session(&store, &recordings, SIBLING, true);
+    engine.continue_meeting(
+        earlier
+            .resume_point(Some((id.clone(), copy)), false)
+            .unwrap(),
+    );
+    store.begin_capture(&engine);
+    let mut crash = recovery_of(&engine).unwrap();
+    crash.kept_id = Some(id.clone());
+    crash.recording = Some(RecoveredAudio {
+        folder: recordings.lock().unwrap().ended_folder_for_test().unwrap(),
+        offset_ms: 1000,
+    });
+    store.write_recovery(&crash).unwrap();
+    let dir = data.meetings().join("undecided");
+    fs::create_dir_all(&dir).unwrap();
+    fs::rename(
+        data.meetings().join("recovery.json"),
+        dir.join("abcdef0123456789abcdef0123456789"),
+    )
+    .unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    let offered = disk.read_recovery().unwrap();
+    assert!(!disk.uncertain_recovery(&offered));
+    assert!(disk.queued(&offered));
+    (disk, id, offered)
+}
+
+#[cfg(unix)]
+#[test]
+fn review_linked_unlink() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = DataFolder::new("linked-unlink");
+    let (s, id, r) = linked_fixture(&data);
+    let dir = data.meetings().join("undecided");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = s.decide_copy(&r, true);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result.unwrap().unwrap().id, id);
+    assert_eq!(s.audio_parts(&id).len(), 1);
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(next_offer(&disk).is_none());
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+}
+
+#[test]
+fn review_linked_attach() {
+    for queued in [false, true] {
+        let data = DataFolder::new("linked-attach");
+        let (s, id, r) = linked_fixture(&data);
+        if !queued {
+            fs::rename(
+                data.meetings()
+                    .join("undecided/abcdef0123456789abcdef0123456789"),
+                data.meetings().join("recovery.json"),
+            )
+            .unwrap();
+            fs::remove_dir(data.meetings().join("undecided")).unwrap();
+            assert!(!s.queued(&r));
+        }
+        let audio = data.meetings().join(&id).join("audio");
+        fs::write(&audio, b"blocked").unwrap();
+        let before = s.open_meeting(&id).unwrap();
+        assert!(s.decide_copy(&r, true).is_err());
+        assert_eq!(before, s.open_meeting(&id).unwrap());
+        fs::remove_file(&audio).unwrap();
+        let disk = Store::open(Some(data.meetings()), false);
+        recording_lifecycle::clean_at_launch(&disk, None);
+        assert_eq!(disk.read_recovery().unwrap(), r);
+        assert!(disk
+            .recording_dir(&r.recording.as_ref().unwrap().folder)
+            .unwrap()
+            .is_dir());
+        assert_eq!(disk.decide_copy(&r, true).unwrap().unwrap().id, id);
+        assert_eq!(disk.audio_parts(&id).len(), 1);
+        assert!(disk.read_recovery().is_none());
+    }
+}
+
+#[test]
+fn review_linked_interruptions() {
+    for point in [
+        "before attachment",
+        "after attachment",
+        "after publication",
+        "after promotion",
+        "before unlink",
+        "unlink failure",
+    ] {
+        let data = DataFolder::new("interrupt");
+        let (store, id, copy) = linked_fixture(&data);
+        if point == "before unlink" || point == "unlink failure" {
+            store.interrupt_cleanup_for_test(point == "before unlink");
+        } else {
+            store.interrupt_linked_for_test(point);
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            store.decide_copy(&copy, true)
+        }));
+        if point == "unlink failure" {
+            assert_eq!(result.unwrap().unwrap().unwrap().id, id);
+            store.rename(&id, "Later title").unwrap();
+        } else {
+            assert!(result.is_err());
+        }
+        drop(store);
+        let disk = Store::open(Some(data.meetings()), false);
+        let offer = disk.read_recovery();
+        recording_lifecycle::clean_at_launch(&disk, None);
+        if matches!(point, "before attachment" | "after attachment") {
+            assert_eq!(offer.as_ref(), Some(&copy));
+            assert!(disk.audio_parts(&id).is_empty());
+            assert_eq!(disk.decide_copy(&copy, true).unwrap().unwrap().id, id);
+        } else {
+            assert!(offer.is_none());
+            if point == "unlink failure" {
+                assert_eq!(disk.open_meeting(&id).unwrap().title, "Later title");
+            }
+        }
+        assert!(disk.decide_copy(&copy, false).is_err());
+        assert_eq!(disk.audio_parts(&id).len(), 1);
+        assert_eq!(
+            disk.open_meeting(&id).unwrap().content.recording_ids,
+            copy.content.recording_ids
+        );
+        let again = Store::open(Some(data.meetings()), false);
+        assert!(again.read_recovery().is_none());
+        assert_eq!(again.audio_parts(&id).len(), 1);
+    }
+}
+
+#[test]
+fn review_linked_deleted_parent_cannot_return_after_failed_unlink() {
+    let data = DataFolder::new("deleted-parent");
+    let (store, id, copy) = linked_fixture(&data);
+    store.interrupt_cleanup_for_test(false);
+    store.decide_copy(&copy, true).unwrap();
+    store.delete(&id).unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(disk.decide_copy(&copy, true).is_err());
+    assert!(disk.list(None).meetings.is_empty());
+    assert!(disk.audio_parts(&id).is_empty());
+}
+
+#[test]
+fn review_linked_index_repair_uses_committed_body() {
+    let data = DataFolder::new("linked-index");
+    let (store, id, copy) = linked_fixture(&data);
+    store.fail_next_index_commit_for_test();
+    let saved = store.decide_copy(&copy, true).unwrap().unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.list(None).meetings[0], saved);
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+    assert!(disk.decide_copy(&copy, false).is_err());
+}
+
+#[test]
+fn extra_missing_operation_marker() {
+    for marker in ["missing", "malformed", "unreadable"] {
+        let data = DataFolder::new("missing-marker");
+        let (s, id, r) = linked_fixture(&data);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (_, session) = ended_session(&s, &recordings, DELETED, true);
+        recording_lifecycle::attach_in(&recordings, &s, session, &id);
+        let existing = s.audio_parts(&id)[0].0.clone();
+        let before = files(&existing);
+        s.interrupt_linked_for_test("after attachment");
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.decide_copy(&r, true)))
+                .is_err()
+        );
+        drop(s);
+        let stage = data
+            .meetings()
+            .join(&id)
+            .join("audio/abcdef0123456789abcdef0123456789");
+        assert!(stage.is_dir());
+        let path = stage.join(".recovery-operation");
+        match marker {
+            "missing" => assert!(!path.exists()),
+            "malformed" => fs::write(path, b"!").unwrap(),
+            _ => fs::create_dir(path).unwrap(),
+        }
+        let disk = Store::open(Some(data.meetings()), false);
+        assert_eq!(disk.audio_parts(&id).len(), 1);
+        let offered = disk.read_recovery().unwrap();
+        assert_eq!(offered, r);
+        disk.decide_copy(&offered, false).unwrap();
+        assert_eq!(disk.audio_parts(&id).len(), 1);
+        assert_eq!(before, files(&existing));
+    }
+}
+
+#[test]
+fn extra_unreadable_parent() {
+    let data = DataFolder::new("receipt-unreadable");
+    let (s, id, r) = linked_fixture(&data);
+    s.interrupt_cleanup_for_test(false);
+    s.decide_copy(&r, true).unwrap();
+    drop(s);
+    let body = data.meetings().join(&id).join("meeting.json");
+    let original = fs::read(&body).unwrap();
+    fs::write(&body, b"{").unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(disk.decide_copy(&r, false).is_err());
+    fs::write(&body, &original).unwrap();
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+    assert_eq!(
+        disk.open_meeting(&id).unwrap().content.recording_ids,
+        r.content.recording_ids
+    );
+}
+
+#[test]
+fn extra_unlink_discard() {
+    let data = DataFolder::new("discard-unlink");
+    let (s, id, r) = linked_fixture(&data);
+    s.interrupt_cleanup_for_test(false);
+    assert!(s.decide_copy(&r, false).is_err());
+    let disk = Store::open(Some(data.meetings()), false);
+    let offered = disk.read_recovery().unwrap();
+    assert_eq!(offered, r);
+    assert!(
+        disk.decide_copy(&offered, true).is_ok(),
+        "Unlink error left an offer that can no longer Keep"
+    );
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+}
+
+#[test]
+fn extra_receipt_exposed() {
+    let data = DataFolder::new("receipt-wire");
+    let (s, id, r) = linked_fixture(&data);
+    s.decide_copy(&r, true).unwrap();
+    let meeting = s.open_meeting(&id).unwrap();
+    let exposed = serde_json::to_value(&meeting).unwrap();
+    assert!(
+        exposed.get("recoveryReceipts").is_none(),
+        "internal operation IDs present on command return"
+    );
+}
+
+#[test]
+fn extra_interrupted_discard() {
+    let data = DataFolder::new("discard-crash");
+    let (s, id, r) = linked_fixture(&data);
+    s.interrupt_linked_for_test("after discard");
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.decide_copy(&r, false)))
+            .is_err()
+    );
+    drop(s);
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(live_recordings(&data.meetings()).is_empty());
+    assert!(disk.audio_parts(&id).is_empty());
+    assert!(disk.decide_copy(&r, true).is_err());
+}
+
+#[test]
+fn extra_receipt_validation_and_compatibility() {
+    let data = DataFolder::new("receipt-validation");
+    let (s, id, r) = linked_fixture(&data);
+    let body = data.meetings().join(&id).join("meeting.json");
+    let mut disk: serde_json::Value = serde_json::from_slice(&fs::read(&body).unwrap()).unwrap();
+    assert!(disk.get("recoveryReceipts").is_none());
+    let prior = disk.clone();
+    let valid = "abcdef0123456789abcdef0123456789";
+    for bad in [
+        serde_json::json!(["bad"]),
+        serde_json::json!([valid, valid]),
+        serde_json::json!((0..=crate::meeting_history::MAX_MEETINGS)
+            .map(|i| format!("{i:032x}"))
+            .collect::<Vec<_>>()),
+    ] {
+        disk["recoveryReceipts"] = bad;
+        fs::write(&body, serde_json::to_vec(&disk).unwrap()).unwrap();
+        assert!(s.open_meeting(&id).is_err());
+        assert!(s.read_recovery().is_none());
+    }
+    fs::write(&body, serde_json::to_vec(&prior).unwrap()).unwrap();
+    s.decide_copy(&r, true).unwrap();
+    s.rename(&id, "Later edits").unwrap();
+    let disk: serde_json::Value = serde_json::from_slice(&fs::read(&body).unwrap()).unwrap();
+    assert_eq!(disk["recoveryReceipts"], serde_json::json!([valid]));
+}
+
+#[test]
+fn followup_missing_index() {
+    let data = DataFolder::new("receipt-missing-index");
+    let (s, id, r) = linked_fixture(&data);
+    s.interrupt_cleanup_for_test(false);
+    s.decide_copy(&r, true).unwrap();
+    drop(s);
+    let ix = data.meetings().join("index.json");
+    let original = fs::read(&ix).unwrap();
+    fs::remove_file(&ix).unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(disk.decide_copy(&r, false).is_err());
+    assert!(!ix.exists());
+    assert!(data
+        .meetings()
+        .join("undecided/abcdef0123456789abcdef0123456789")
+        .is_file());
+    fs::write(&ix, &original).unwrap();
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+    assert_eq!(
+        disk.open_meeting(&id).unwrap().content.recording_ids,
+        r.content.recording_ids
+    );
+}
+
+#[test]
+fn followup_orphan_cleanup() {
+    let data = DataFolder::new("empty-undecided");
+    let (s, _, r) = linked_fixture(&data);
+    s.interrupt_linked_for_test("after discard");
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.decide_copy(&r, false)))
+            .is_err()
+    );
+    drop(s);
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(!data.meetings().join("undecided").exists());
+    let stray = disk.new_recording_dir().unwrap();
+    fs::write(stray.join("fictional.aac"), b"synthetic orphan").unwrap();
+    drop(disk);
+    let disk = Store::open(Some(data.meetings()), false);
+    recording_lifecycle::clean_at_launch(&disk, None);
+    assert!(
+        !stray.exists(),
+        "empty undecided directory blocks unrelated orphan cleanup after restart"
+    );
+}
+
+#[test]
+fn followup_fallback_publication() {
+    let data = DataFolder::new("uncertain-copy");
+    let (s, id, r) = linked_fixture(&data);
+    let journal = data.0.join("meetings.deletions");
+    fs::create_dir_all(&journal).unwrap();
+    fs::write(journal.join("ids.json"), b"{").unwrap();
+    assert!(s.uncertain_recovery(&r));
+    s.interrupt_cleanup_for_test(false);
+    let kept = s.decide_copy(&r, true).unwrap().unwrap();
+    assert_ne!(kept.id, id);
+    assert_eq!(s.audio_parts(&kept.id).len(), 1);
+    drop(s);
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(
+        !data
+            .meetings()
+            .join("undecided/abcdef0123456789abcdef0123456789")
+            .exists(),
+        "published standalone transcript still on disk after cleanup retry"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn followup_promotion_retry() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = DataFolder::new("promotion");
+    let (s, id, r) = linked_fixture(&data);
+    s.interrupt_linked_for_test("after publication");
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.decide_copy(&r, true))).is_err()
+    );
+    drop(s);
+    let dir = data.meetings().join(&id).join("audio");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(disk.audio_parts(&id).is_empty());
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+}
+
+#[test]
+fn followup_unreadable_copy_protects_recording() {
+    let data = DataFolder::new("unreadable-pending");
+    let (s, _, r) = linked_fixture(&data);
+    let source = s.recording_dir(&r.recording.unwrap().folder).unwrap();
+    fs::write(
+        data.meetings()
+            .join("undecided/abcdef0123456789abcdef0123456789"),
+        b"{",
+    )
+    .unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    recording_lifecycle::clean_at_launch(&disk, None);
+    assert!(source.is_dir());
+}
+
+fn interrupt_standalone(data: &DataFolder, point: &'static str) -> (String, Recovery) {
+    let (s, old, newer) = queued_crash(data);
+    s.decide_copy(&old, false).unwrap();
+    let r = next_offer(&s).unwrap();
+    assert_eq!(r.recording, newer.recording);
+    assert!(!s.uncertain_recovery(&r));
+    assert!(s.queued(&r));
+    let id = fs::read_dir(data.meetings().join("undecided"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .into_string()
+        .unwrap();
+    s.interrupt_linked_for_test(point);
+    let interrupted =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.decide_copy(&r, true)));
+    assert!(interrupted.is_err());
+    (id, r)
+}
+
+#[test]
+fn interrupted_standalone_publication_is_visible() {
+    for point in [
+        "before standalone attachment",
+        "before standalone index commit",
+    ] {
+        let data = DataFolder::new("standalone");
+        let (id, r) = interrupt_standalone(&data, point);
+        for _ in 0..2 {
+            let disk = Store::open(Some(data.meetings()), false);
+            assert!(disk.read_recovery().is_none());
+            assert!(disk.decide_copy(&r, false).is_err());
+            let list = disk.list(None);
+            assert_eq!(list.unreadable, 0);
+            assert_eq!(list.meetings.len(), 1);
+            assert_eq!(list.meetings[0].id, id);
+            assert_eq!(disk.audio_parts(&id).len(), 1);
+            assert_eq!(
+                disk.open_meeting(&id).unwrap().content.recording_ids,
+                r.content.recording_ids
+            );
+        }
+    }
+}
+
+#[test]
+fn interrupted_standalone_waits_for_original_index_and_valid_evidence() {
+    for which in ["index.json", "changed index", "intent", "body"] {
+        let data = DataFolder::new("unknown-publication");
+        let (id, r) = interrupt_standalone(&data, "before standalone index commit");
+        let path = match which {
+            "intent" => data.meetings().join(&id).join(".keep-intent"),
+            "body" => data.meetings().join(&id).join("meeting.json"),
+            _ => data.meetings().join("index.json"),
+        };
+        let original = fs::read(&path).unwrap();
+        if which == "index.json" {
+            fs::remove_file(&path).unwrap();
+        } else {
+            let mut altered = original.clone();
+            altered.push(b' ');
+            fs::write(&path, altered).unwrap();
+        }
+        let disk = Store::open(Some(data.meetings()), false);
+        assert!(disk.read_recovery().is_none());
+        let listing = disk.list(None);
+        assert_eq!(listing.unreadable, 1);
+        assert!(listing.meetings.is_empty());
+        assert!(disk.decide_copy(&r, false).is_err());
+        assert!(disk.decide_copy(&r, true).is_err());
+        fs::write(path, original).unwrap();
+        let disk = Store::open(Some(data.meetings()), false);
+        assert!(disk.read_recovery().is_none());
+        assert_eq!(disk.list(None).meetings.len(), 1);
+        assert_eq!(disk.audio_parts(&id).len(), 1);
+    }
+}
+
+#[test]
+fn interrupted_standalone_retired_id_never_reappears() {
+    let data = DataFolder::new("retired-standalone");
+    let (id, r) = interrupt_standalone(&data, "before standalone index commit");
+    let journal = data.0.join("meetings.deletions/ids.json");
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    record["ids"][&id] = serde_json::json!(1);
+    fs::write(journal, serde_json::to_vec(&record).unwrap()).unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert!(disk.decide_copy(&r, true).is_err());
+    assert!(disk.list(None).meetings.is_empty());
+}
+
+#[test]
+fn absent_canonical_body_after_attachment() {
+    let data = DataFolder::new("missing-body");
+    let (id, r) = interrupt_standalone(&data, "before standalone index commit");
+    let dir = data.meetings().join(&id);
+    fs::rename(dir.join("meeting.json"), data.0.join("saved-body")).unwrap();
+    assert!(dir.join(".keep-intent").is_file());
+    let disk = Store::open(Some(data.meetings()), false);
+    let offer = disk.read_recovery();
+    let count = disk.list(None).unreadable;
+    let discarded = offer
+        .as_ref()
+        .is_some_and(|o| o.recording == r.recording && disk.decide_copy(o, false).is_ok());
+    drop(disk);
+    let disk = Store::open(Some(data.meetings()), false);
+    recording_lifecycle::clean_at_launch(&disk, None);
+    eprintln!(
+        "offered={} unreadable={} discarded={} remaining parts={}",
+        offer.is_some(),
+        count,
+        discarded,
+        disk.audio_parts(&id).len()
+    );
+    assert!(
+        !discarded || disk.audio_parts(&id).is_empty(),
+        "Discard left attached audio behind"
+    );
+    assert!(offer.is_none() && count == 1);
+    assert!(disk.decide_copy(&r, true).is_err());
+    assert!(disk.decide_copy(&r, false).is_err());
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+    fs::rename(data.0.join("saved-body"), dir.join("meeting.json")).unwrap();
+    for _ in 0..2 {
+        let disk = Store::open(Some(data.meetings()), false);
+        assert!(disk.read_recovery().is_none());
+        assert_eq!(disk.list(None).unreadable, 0);
+        assert_eq!(disk.list(None).meetings.len(), 1);
+        assert_eq!(disk.audio_parts(&id).len(), 1);
+    }
+}
+
+#[test]
+fn changed_pending_copy_after_attachment() {
+    let data = DataFolder::new("changed-pending");
+    let (id, _) = interrupt_standalone(&data, "before standalone index commit");
+    let path = data.meetings().join("undecided").join(&id);
+    let original = fs::read(&path).unwrap();
+    let mut altered = original.clone();
+    altered.push(b' ');
+    fs::write(&path, altered).unwrap();
+    let disk = Store::open(Some(data.meetings()), false);
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.list(None).unreadable, 1);
+    assert!(disk.list(None).meetings.is_empty());
+    fs::write(path, original).unwrap();
+    assert!(disk.read_recovery().is_none());
+    assert_eq!(disk.list(None).meetings.len(), 1);
+    assert_eq!(disk.audio_parts(&id).len(), 1);
+}
+
+#[test]
+fn standalone_known_failure_allows_retry_and_interrupted_rollback_keeps_proof() {
+    for rollback in [false, true] {
+        let data = DataFolder::new("rollback");
+        let (store, old, _) = queued_crash(&data);
+        store.decide_copy(&old, false).unwrap();
+        let copy = next_offer(&store).unwrap();
+        let op = fs::read_dir(data.meetings().join("undecided"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .file_name();
+        let dir = data.meetings().join(op);
+        if rollback {
+            store.fail_next_index_commit_for_test();
+            store.interrupt_linked_for_test("after standalone audio rollback");
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                || store.decide_copy(&copy, true)
+            ))
+            .is_err());
+            assert!(dir.join("meeting.json").is_file());
+            assert!(dir.join(".keep-intent").is_file());
+        } else {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("audio"), b"blocked").unwrap();
+            assert!(store.decide_copy(&copy, true).is_err());
+            assert!(!dir.join(".keep-intent").exists());
+            fs::remove_file(dir.join("audio")).unwrap();
+        }
+        assert!(store
+            .recording_dir(&copy.recording.as_ref().unwrap().folder)
+            .unwrap()
+            .is_dir());
+        let disk = Store::open(Some(data.meetings()), false);
+        if !rollback {
+            assert_eq!(disk.read_recovery().unwrap(), copy);
+            disk.decide_copy(&copy, true).unwrap();
+        }
+        assert!(disk.read_recovery().is_none());
+        let list = disk.list(None);
+        assert_eq!(list.meetings.len(), 1);
+        assert_eq!(disk.audio_parts(&list.meetings[0].id).len(), 1);
     }
 }

@@ -49,8 +49,8 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 - **Resume this meeting.** After a live session ends for any reason (a refused key, a failed connection, the minute limit, an automatic stop or the person's own End), the notebook offers **Resume this meeting** beside **Start live session** while the ended session is still the current one and has lines or notes. It starts a new live session exactly as **Start live session** does: keys are read again before capture, the session's review is approved again, and its audio goes to transcription again. The new session continues the same meeting:
   - **Appended:** the new session's transcript lines, cues and gaps, with times counted from the meeting's original start; one **gap marker** (`gaps` in the meeting file: where transcription stopped, where it resumed, and a fixed reason such as "the transcription service refused the key.") shown between the two parts in Meetings and in an export ("Not transcribed for 02:10: … The meeting was resumed."). Remote speakers of the new part are numbered after the earlier ones, because a new transcription stream numbers them afresh.
   - **Not appended:** nothing of the earlier part is sent anywhere again. Its lines stay out of the live transcript a cue model reads, so cues use only new speech. The single-session `cueOutcomes` count remains absent from merged meetings; optional bounded [per-session outcome evidence](cue-outcome-history.md) retains distinct snapshots without inventing a combined count.
-  - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If that meeting was deleted meanwhile, the whole meeting is kept as a new one. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
-- **Recovery after a crash.** While a live session runs, TalkQTE keeps `recovery.json` in the same `meetings` folder (mode 600 in the mode-700 folder, written atomically, replaced at most every 15 seconds when lines or notes changed) holding the session so far in the same form as a kept meeting, plus its title, the kept meeting it continues, and the name of its recording folder if the session is recorded (never audio itself). It is never written in a lab run, without a history folder, or when **After a live session ends** is **Don’t save**. It is removed once the meeting is kept or updated, and when a session ends under **Don't keep**. Under **Ask each time** it holds the whole session until the person decides. When TalkQTE starts and finds one, from a crash or a quit mid-meeting, the notebook shows **Unsaved meeting found** with its date, length and line count only: **Keep in Meetings** keeps it (updating the kept meeting it continued, if that is still there), and **Discard** asks **Discard this transcript for good?** with **Keep it for now** focused. A damaged file, one written by another version or one over the meeting size limit is not offered. **Delete all meetings** removes it with the folder and drops the offer. Deleting the kept meeting it continues drops the offer too, with its recording, and removes the file unless a new live session is writing it by then: the offer holds that meeting's transcript, and keeping it would write the deleted meeting back.
+  - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If that meeting was deleted before the update, nothing is saved automatically. Review the new lines in the notebook and choose **Keep new transcript only** to create a separate meeting without notes, earlier lines or audio. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
+- **Recovery after a crash.** While a live session runs, TalkQTE keeps `recovery.json` in the same `meetings` folder (mode 600 in the mode-700 folder, written atomically, replaced at most every 15 seconds when lines or notes changed) holding the session so far in the same form as a kept meeting, plus its title, the kept meeting it continues, and the name of its recording folder if the session is recorded (never audio itself). It is never written in a lab run, without a history folder, or when **After a live session ends** is **Don’t save**. It is removed once the meeting is kept or updated, and when a session ends under **Don't keep**. Under **Ask each time** it holds the whole session until the person decides. When TalkQTE starts and finds one, from a crash or a quit mid-meeting, the notebook shows **Unsaved meeting found** with its date, length and line count only: **Keep in Meetings** keeps it (updating the original meeting only if it still exists, never recreating a deleted meeting), and **Discard** asks **Discard this transcript for good?** with **Keep it for now** focused. A damaged file, one written by another version or one over the meeting size limit is not offered. **Delete all meetings** removes it with the folder and drops the offer. Deleting the kept meeting it continues drops the offer too, with its recording, and removes the file unless a new live session is writing it by then: the offer holds that meeting's transcript, and keeping it would write the deleted meeting back.
 - **Don’t save (`off`).** Neither auto-saves nor shows a post-session companion card or notebook offer. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - Once saved (whether auto-saved or manually saved), notes typed afterwards, meeting notes kept afterwards, or echo answers change nothing on disk until the person chooses **Update saved meeting**, which appears only when the session differs from what was saved. A new session ends that link: a saved meeting is only ever updated from the session it came from.
 - **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them`, echo labels, inline cue markers controlled by an in-memory **Show cues (N)** toggle, and in-memory **Find in transcript** search and **Speaker** filter), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog (with a local **Copy Markdown** clipboard action).
@@ -176,45 +176,24 @@ it does not establish a truncated saved file. Pressing
 the top **Play** button or dragging the position slider clears any active turn
 range and plays continuously through the recording. The notebook alone asks for
 a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
-the asset protocol) and plays each through its own streaming `<audio>` element. Both
-starts the selected tracks together only once each has loaded its metadata,
-finished seeking and decoded the frame at the start position, so the first click
-no longer lets one track run ahead while the other loads. **Cancel playback**
-cancels that preparation; a newer seek or leaving the meeting also cancels it. A
-load or play failure pauses both tracks and leaves Play available to retry, and
-preparation gives up after 15 seconds with a retry message. In Both, the two
-tracks start unheard, since each element's audio output starts on its own clock
-(PR #702). Unheard means 80 dB down, not muted: Chromium runs a muted element on
-a stand-in clock and steps it by tens of ms when it becomes audible, which could
-put tracks that had been in step 27 ms apart. While they wait, every 20 ms the
-second track (in `audio.json` order) is pulled toward the first by a rate change of up to ±25%. Once they are within 10 ms the second track goes
-back to normal speed, and both fade in together over 60 ms only after they have
-stayed within 10 ms for 160 ms, since a rate change reaches Chromium's element
-clock about 100 ms late. If that has not happened within 1.5 s, the first track is
-heard alone and the second joins once in step, so misaligned tracks are
-never both audible. During playback the player then samples the gap every
-150 ms (averaged over three samples) and, once it passes 10 ms, pulls the second
-track back to within 4 ms by a rate change of at most ±5% rather than by
-re-seeking, re-seeking once only past 0.5 s (PR #669). The second track plays
-without pitch preservation, so a nudge briefly shifts its pitch by up to 5%:
-in Chromium, pitch-preserving time stretch set the element clock back 10–16 ms
-each time a nudge began or the track became audible, so after a late start the
-two element clocks were 20–40 ms apart once audible. The trade-off is at the
-start: both tracks play unheard until they have held in step for 160 ms, so the
-first 160 ms or more after each Play, seek, turn, Track change or next part
-of a resumed meeting in Both plays unheard (the position keeps moving), up to 1.5 s before the first track
-is heard alone (PR #803). Microphone and Call alone start without this wait.
-This keeps two-track playback in step; it does not remove the call's sound
-recorded by the microphone, which is **T6**. The aim is to keep the two
-audible tracks within 20 ms of each other. This is not sample-accurate synchronization (`currentTime` is
-the element's clock, not when sound leaves the device; the native shared
-playback clock is separate work), and it cannot remove acoustic echo already in
-a recording. Nothing is decoded whole. In
-WebKit, measured with a synthetic one-hour 16 kHz ADTS track (10.7 MB): metadata
-in 65 ms, its duration exact, and a seek to 58 minutes in 35 ms; decoding the
-same hour with `decodeAudioData` took about 1 s and held 691 MB of samples (48
-kHz float), 1.4 GB for two tracks. Lengths come from `audio.json`, since
-Chromium misreads an ADTS file's duration.
+the asset protocol). A worker indexes the compressed AAC frames in memory
+on first use. Later jumps use that index, including for existing recordings.
+Saved files stay unchanged. The player stops at a damaged or incomplete tail. If more frames follow a break, it plays the intact prefix and reports where that track stops. The other track can continue. Corruption inside a frame with a valid header can go undetected and shift playback within that piece (up to about eight seconds).
+
+**Both** schedules the microphone and call together on one Web Audio clock.
+The player decodes up to three pieces of about eight seconds per track
+at a time. Each piece includes extra frames for decoder startup. The player
+counts back from the end of the decoded samples and fills any missing
+leading samples with silence. Jumps and pauses use a brief fade. A track
+that cannot be decoded shows a warning while the other can still play.
+**Cancel playback**, another jump or leaving the meeting cancels preparation.
+Pause and natural completion suspend the audio clock. Play after the end restarts the recording. If the clock stops unexpectedly, press **Play** to retry the selected turn or resume continuous playback.
+
+An earlier WebKit measurement used a constant synthetic signal. It could
+not establish exact seeking for variable-rate recordings. The browser tests
+compare synthetic output against uninterrupted decoding. No native run was
+done for this change. Device output timing and echo already recorded by
+the microphone (**T6**) remain separate checks.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a
@@ -419,14 +398,34 @@ prepared replacement before commit must also preserve them and remove its
 temporary file. A refused directory removal must discard the prepared index
 without replacing the committed list.
 
-These checks cover failures before destructive single-meeting removal, not a
-recoverable multi-file transaction. Single-meeting removal can partially
-succeed before failing; final index rename failure can leave an unreadable
-entry. An interrupted new keep can leave an unindexed meeting file, and an
-update/rename can write its meeting file before its index write fails. Delete
-all can also partially remove a history before returning an error. No recovery
-journal, orphan discovery or backup restoration is implemented. Backups and
-exports remain outside TalkQTE's control.
+Each capture starts with a random ID. The optional `recordingIds` list in
+version 1 content and index entries follows the recording from its first recovery write through
+save and resume. Older readers ignore this addition. They cannot enforce
+the deletion record and can strip the IDs when rewriting a meeting.
+
+Deletion writes a pending set of IDs and timestamps beside history. Moving
+the affected directory commits deletion. A restart before the move drops
+the pending change. After the move, the pending record blocks stale saves
+and recovery even before the replacement index and cleanup finish. Cleanup
+retries on launch or the next deletion. See [Privacy](../PRIVACY.md) for
+retention and limits. Deleting a saved session clears its working copy.
+If only the earlier part was saved, the new lines remain on screen.
+Starting another session asks whether to discard those lines. Stay keeps
+them available for **Keep new transcript only**.
+
+The index preserves the capture IDs even if the meeting file is damaged.
+Launch repairs stale index entries after an interrupted move. An empty
+marker records that deletion happened even if the ID file disappears.
+When the app cannot verify a recovery, it warns before saving a fresh
+copy. Resolving the offer leaves other recordings alone. New sessions
+with a fresh ID can still save. Delete waits for the recovery decisions
+and a clean relaunch. A damaged deletion record is set aside on that
+launch. Older builds and manually restored files after pruning can bypass
+these protections.
+
+An interrupted new keep can still leave an unindexed meeting file, and an
+update or rename can write its meeting file before its index write fails.
+Backups and exports remain outside TalkQTE's control.
 
 The next P1/P3/U6 acceptance gap is a separately designed recovery protocol for
 those interrupted multi-file operations, tested at each destructive boundary

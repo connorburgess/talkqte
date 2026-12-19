@@ -100,6 +100,21 @@
   color: var(--ink);
   font-weight: 600;
 }
+.ob-key-note {
+  margin-top: var(--space-8);
+  max-width: 64ch;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.ob-missing-keys {
+  margin-top: var(--space-8);
+  max-width: 64ch;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--ink);
+}
 .ob-cue-card {
   margin-top: var(--space-16);
   max-width: 540px;

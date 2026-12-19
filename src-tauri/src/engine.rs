@@ -542,6 +542,8 @@ struct NoteTerms {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleared_working_copy: Option<u64>,
     pub revision: u64,
     /// Main-window session token for commands that edit meeting identity.
     pub session: String,
@@ -1066,6 +1068,9 @@ pub struct Engine {
     /// The earlier part of the meeting this session continues, if it was
     /// resumed. Kept only for the saved meeting: never sent to a cue model.
     resumed: Option<history::Resumed>,
+    recording_id: String,
+    detached_saved: bool,
+    deleted_continuation: bool,
     /// The quiet live list, when this engine's connection keeps one.
     live_list: Option<live_list::Run>,
     /// Native-owned dock Live list peek state, opened only by the person.
@@ -1113,6 +1118,7 @@ impl Engine {
             identity: std::sync::Arc::new(()),
             speaker_suggestions: Default::default(),
             state: Snapshot {
+                cleared_working_copy: None,
                 revision: 0,
                 session: "0".into(),
                 title: script.title.clone(),
@@ -1182,6 +1188,9 @@ impl Engine {
             microphone_backend: None,
             unconfirmed: std::collections::VecDeque::new(),
             resumed: None,
+            recording_id: String::new(),
+            detached_saved: false,
+            deleted_continuation: false,
             #[cfg(test)]
             last_dropped: None,
             cues_after_ms: None,
@@ -1643,6 +1652,8 @@ impl Engine {
         self.shown_cues.clear();
         self.state.shown_cues.clear();
         self.started_at_ms = history::now_ms();
+        self.recording_id =
+            crate::meeting_history::new_id().map_err(|_| "Could not identify this session.")?;
         // Meeting notes belong to the session they were written for; a
         // request still in flight for the last one stops, and its result
         // is dropped.
@@ -1694,6 +1705,8 @@ impl Engine {
         self.microphone_backend = None;
         self.state.recording = None;
         self.resumed = None;
+        self.detached_saved = false;
+        self.deleted_continuation = false;
         self.state.elapsed_ms = 0;
         self.state.transcript.clear();
         self.forming = [None, None];
@@ -2632,7 +2645,8 @@ impl Engine {
                 .cue
                 .as_ref()
                 .is_some_and(|cue| deferred_subject(&segment.text, &cue.evidence));
-        if (!spoken_before_cue && (topic_shift(&segment.text) || deferred))
+        if (!spoken_before_cue
+            && (explicit_switch(&segment.text) || topic_shift(&segment.text) || deferred))
             && !self
                 .state
                 .cue
@@ -4898,6 +4912,28 @@ fn deferred_subject(text: &str, source: &str) -> bool {
                 })
             })
         })
+}
+
+/// Match the whole final line. Splitting at a period could turn quoted
+/// speech or an abbreviation into an instruction to drop a useful cue.
+fn explicit_switch(text: &str) -> bool {
+    let Some(body) = text.trim().strip_suffix(['.', '!']) else {
+        return false;
+    };
+    let normalized = body.to_ascii_lowercase().replace('’', "'");
+    if normalized.ends_with([',', ' ']) {
+        return false;
+    }
+    let mut words = normalized.split_whitespace().skip_while(|word| {
+        matches!(
+            word.strip_suffix(',').unwrap_or(word),
+            "okay" | "so" | "right" | "alright" | "now"
+        )
+    });
+    words.next() == Some("let's")
+        && matches!(words.next(), Some("switch" | "change"))
+        && matches!(words.next(), Some("topics" | "topics,"))
+        && words.all(|word| matches!(word, "now" | "please" | "now," | "please,"))
 }
 
 /// An explicit statement, at the start of a sentence, that the conversation
@@ -10042,9 +10078,86 @@ mod tests {
     }
 
     #[test]
+    fn explicit_topic_changes_retire_only_unread_questions_without_saving() {
+        for (line, clears) in [
+            ("Okay, let’s switch topics to the garden map.", false),
+            ("Okay, so let’s switch topics, please!", true),
+            ("Right, let's change topics now.", true),
+            ("“Let's switch topics” is the title of the poster.", false),
+            ("“Let's change topics,” she said.", false),
+            ("Let's change topics if the chair agrees.", false),
+            ("Let's switch topics tomorrow.", false),
+            ("Do not say e.g. Let's change topics.", false),
+            ("Let's switch topics . . . if we need to.", false),
+            ("Let's switch topics!!", false),
+            ("“First point. Let's switch topics. Next point.”", false),
+            ("Let's switch topics to…", false),
+            ("Let's switch topics", false),
+            ("Let's switch topics...", false),
+            ("Let's switch topics?", false),
+            ("Let's change topics.", true),
+            ("Should we change topics?", false),
+            ("Let's not switch topics.", false),
+            ("Maybe let's change topics.", false),
+            ("Let's switch to the next slide.", false),
+        ] {
+            for held in [false, true] {
+                let mut e = Engine::live();
+                e.start().unwrap();
+                e.advance(10_000);
+                e.ingest(
+                    e.session(),
+                    live("a", 9_000, "Someone should send the checklist."),
+                )
+                .unwrap();
+                let id = e.state.cue.as_ref().unwrap().id.clone();
+                if held {
+                    e.inspect_cue(&id).unwrap();
+                }
+                e.ingest(e.session(), live("b", 9_500, line)).unwrap();
+                if clears && !held {
+                    assert!(e.state.cue.is_none(), "{line}");
+                } else {
+                    assert_eq!(e.state.cue.as_ref().map(|cue| &cue.id), Some(&id), "{line}");
+                }
+                assert!(e.state.notes.is_empty(), "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_switch_in_a_longer_line_keeps_normal_cue_selection() {
+        for line in [
+            "Someone should send the checklist. Let's switch topics. We should send the invites soon.",
+            "Let's change topics. Someone should send the checklist. Let's switch topics. We need the invitations soon.",
+            "Someone should send the checklist. Let's switch topics.",
+        ] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(10_000);
+            e.ingest(e.session(), live("a", 9_000, line)).unwrap();
+            assert_eq!(e.state.cue.as_ref().map(|cue| cue.kind.as_str()), Some("Owner"), "{line}");
+            assert_eq!(e.state.transcript.last().unwrap().text, line);
+        }
+    }
+
+    #[test]
+    fn explicit_switch_does_not_join_a_question_to_a_previous_name() {
+        let e = streamed(
+            "Maddie",
+            &[
+                (45_579, "Maddie,"),
+                (47_429, "Let's switch topics. How many came to the party?"),
+            ],
+        );
+        assert!(e.state.cue.as_ref().is_none_or(|cue| cue.kind != ASKED));
+    }
+
+    #[test]
     fn u2_out_of_order_earlier_topic_shift_or_deferral_cannot_withdraw_newer_cue() {
         for phrase in [
             "Moving on to the garden map.",
+            "Let's change topics.",
             "Let's leave that for another meeting.",
         ] {
             for (spoken_at, withdraws) in [(8_000, false), (9_500, true)] {
