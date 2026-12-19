@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Since Last Time &amp; Session Loose Ends · TalkQTE Direction C
+    </title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+      }
+
+      body {
+        margin: 0;
+        padding: 32px 24px 56px;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        display: grid;
+        gap: 24px;
+      }
+
+      .sheet-head {
+        display: grid;
+        gap: 6px;
+        padding: 16px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+
+      .kicker {
+        margin: 0;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--accent-ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 20px;
+        align-items: start;
+      }
+
+      .card {
+        display: grid;
+        gap: 12px;
+        padding: 16px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+
+      .subcard {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        background: var(--cue-surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+
+      .band-box {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+
+      .alert-box {
+        padding: 10px 12px;
+        background: var(--danger-surface);
+        border: 1px solid var(--danger);
+        border-radius: 4px;
+        color: var(--danger);
+        font-size: 14px;
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .tag {
+        padding: 1px 7px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .btn {
+        min-height: 36px;
+        padding: 6px 12px;
+        border: 1px solid var(--border);
+        border-radius: 2px;
+        background: var(--paper);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .btn-primary {
+        background: var(--btn-primary-bg);
+        border-color: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
+      }
+
+      .cite {
+        padding: 4px 8px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: var(--paper);
+        color: var(--accent-ink);
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+
+      .cited-line {
+        padding: 4px 8px;
+        border: 1px solid var(--accent-ink);
+        border-radius: 2px;
+        background: var(--cue-asked-surface);
+        font-size: 14px;
+      }
+
+      .covered {
+        text-decoration: line-through;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="sheet-head">
+        <p class="kicker">Direction C · Proposals 4 &amp; 9 (First Slice)</p>
+        <h1>Since last time &amp; session-only Loose ends</h1>
+        <p class="muted">
+          Explicit series linking, newest-first kept-note extraction with saved
+          note-line citations, fail-closed deletion invalidation, and the
+          private manual-only checklist beside the live notebook. All content is
+          fictional.
+        </p>
+      </header>
+
+      <div class="grid">
+        <section class="card" aria-label="Link meetings picker">
+          <p class="kicker">Meetings · Picker</p>
+          <h2>Link meetings</h2>
+          <p class="muted">
+            Manual selection only. Never auto-suggests by title, people, folder,
+            or date.
+          </p>
+          <div class="band-box">
+            <strong>Series name:</strong>
+            <span>Harbor rollout (North)</span>
+          </div>
+          <div class="subcard">
+            <div class="row">
+              <strong>[x] Harbor rollout sync · Week 2</strong>
+              <span class="meta">Thu, 14 May 2026</span>
+            </div>
+            <div class="row">
+              <strong>[x] Harbor rollout sync · Week 1</strong>
+              <span class="meta"
+                >Thu, 7 May 2026 <span class="tag">Archived</span></span
+              >
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-primary">Save links</button>
+            <button type="button" class="btn">Cancel</button>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Since last time series view">
+          <p class="kicker">Since last time · Newest first</p>
+          <h2>Harbor rollout (North)</h2>
+          <div class="subcard">
+            <div class="row">
+              <strong>Harbor rollout sync · Week 2</strong>
+              <span class="meta">Thu, 14 May 2026</span>
+            </div>
+            <p class="kicker">Open at this meeting</p>
+            <div class="row">
+              <span>[x] Will the pier signage ship before Friday?</span>
+              <span class="cite">Saved note · line 6</span>
+            </div>
+            <p class="kicker">Decisions</p>
+            <div class="row">
+              <span>Keep the north dock closed until Tuesday.</span>
+              <span class="cite">Saved note · line 3</span>
+            </div>
+          </div>
+          <div class="band-box">
+            <p class="muted">
+              No recognized Decisions, Open questions, or Action items sections
+              were found in the kept notes. Open notes to review it.
+            </p>
+            <button type="button" class="btn">Open notes</button>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Session-only Loose ends checklist">
+          <p class="kicker">Private · This live session</p>
+          <h2>Loose ends</h2>
+          <p class="muted">
+            Only you can tick these off. Checking means covered this time and
+            never edits the earlier meeting. Cleared when you stop.
+          </p>
+          <div class="subcard">
+            <div class="row">
+              <span class="covered"
+                >[x] Will the pier signage ship before Friday?</span
+              >
+            </div>
+            <span class="meta"
+              >Harbor rollout sync · Week 2 · Saved note · line 6</span
+            >
+          </div>
+          <div class="subcard">
+            <div class="row">
+              <span>[ ] Who confirms the loading-bay key handoff?</span>
+            </div>
+            <span class="meta"
+              >Harbor rollout sync · Week 1 · Saved note · line 8</span
+            >
+          </div>
+        </section>
+
+        <section class="card" aria-label="Saved note jump and deletion state">
+          <p class="kicker">Saved note jump &amp; fail-closed deletion</p>
+          <h2>Exact note-line citation &amp; invalidation</h2>
+          <div class="cited-line">
+            Will the pier signage ship before Friday?
+          </div>
+          <div class="alert-box" role="alert">
+            A source could not be verified after deletion. Open the series
+            again.
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

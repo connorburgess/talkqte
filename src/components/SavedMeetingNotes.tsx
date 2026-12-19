@@ -16,6 +16,7 @@ export function SavedMeetingNotes({
   isCurrentSource,
   canCite,
   onCite,
+  highlightedLine = null,
 }: {
   meeting: KeptMeeting;
   /** Whether the saved transcript has a line at this time ("0:09"). */
@@ -25,6 +26,8 @@ export function SavedMeetingNotes({
   sourceGeneration: number;
   isCurrentSource: (generation: number) => boolean;
   onUpdate: (meeting: KeptMeeting, saved: boolean, generation: number) => void;
+  /** Optional 1-based saved note line highlighted from a Since last time citation. */
+  highlightedLine?: number | null;
 }) {
   const id = useId();
   const effective = meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '';
@@ -240,6 +243,7 @@ export function SavedMeetingNotes({
             sectionTitle="Meeting notes"
             canCite={canCite}
             onCite={onCite}
+            highlightedLine={highlightedLine}
           />
           <div className="saved-notes-actions">
             <button

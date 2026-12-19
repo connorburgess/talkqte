@@ -46,6 +46,8 @@ At the next planning meeting you open last week's kept notes and tick two open q
 
 **First version** · 3 days · Local, session only. **Proof** · Only checked questions appear, speech never marks one done and the checklist stays out of provider requests and exports.
 
+**First slice built** (fictional Rust and browser coverage; native desktop, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md).
+
 ## 5. Make a follow-up from selected commitments
 
 At wrap-up, you select two actions from reviewed meeting notes and inspect their cited lines. Edit the short handoff and choose **Copy** to paste it into your team's existing tool.
@@ -99,6 +101,8 @@ Before a weekly planning call, choose **Link meetings** and select two or more k
 **Proof and stop** · Give someone two similar fictional series and five changes to find. Continue only if they find at least four faster than by opening the records separately and every cited line opens the correct source. Stop on any mix-up between series.
 
 **Delete** · Delete a meeting in Meetings to remove its membership, entries and cached excerpts. Remove comparisons that used it on either side. Rebuild the page from surviving sources.
+
+**First slice built** (explicit linking, newest-first kept-note extraction with saved note-line citations, unlink/dissolution, and fail-closed deletion invalidation; covered by fictional Rust and browser tests). Entry pairing, native desktop checks, real meetings, and the four-of-five lookup comparison with people remain open. See [Since last time · first slice design](loose-ends.md).
 
 ### 10. Commitments across meetings
 
