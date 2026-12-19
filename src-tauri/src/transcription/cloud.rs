@@ -1357,8 +1357,8 @@ mod metadata_short_circuit_tests {
 /// Reuse one fresh metadata snapshot throughout a readiness operation.
 pub(crate) fn source_with_status(
     status: &crate::provider_keys::KeysStatus,
+    chosen: Provider,
 ) -> Result<Source, ReadinessFailure> {
-    let chosen = provider();
     source_for(
         dev_selected().then(settings),
         chosen,
@@ -1366,11 +1366,14 @@ pub(crate) fn source_with_status(
     )
 }
 
-pub(crate) fn selected_with_status(status: &crate::provider_keys::KeysStatus) -> bool {
+pub(crate) fn selected_with_status(
+    status: &crate::provider_keys::KeysStatus,
+    chosen: Provider,
+) -> bool {
     use crate::provider_keys::KeyState;
     dev_selected()
         || matches!(
-            status.of(provider().key_provider()).state,
+            status.of(chosen.key_provider()).state,
             KeyState::Set | KeyState::Rejected
         )
 }
@@ -1490,8 +1493,9 @@ pub fn readiness() -> Result<(), ReadinessFailure> {
 
 pub(crate) fn readiness_with_status(
     status: &crate::provider_keys::KeysStatus,
+    chosen: Provider,
 ) -> Result<(), ReadinessFailure> {
-    match source_with_status(status)? {
+    match source_with_status(status, chosen)? {
         Source::Dev(settings) => readiness_for(Ok(settings)),
         Source::OwnKey(_) => Ok(()),
     }

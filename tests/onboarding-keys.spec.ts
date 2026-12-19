@@ -697,3 +697,43 @@ test('non-macOS setup omits macOS Keychain prompt guidance in Step 2 and Step 3'
   ).toHaveCount(0);
   await expect(page.locator('.onboarding-flow')).not.toContainText('Keychain');
 });
+
+test('notebook live-status reason names both missing selected provider keys at once', async ({
+  page,
+}) => {
+  const FICTIONAL_ELEVENLABS_KEY =
+    'sk_fictional_elevenlabs_key_0123456789abcdef0123';
+
+  await openDesktop(page, '?live-from-keys');
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+
+  // Default providers (Deepgram + Anthropic), neither saved: Notebook names both at once.
+  const sessionStrip = page.getByRole('region', { name: 'Session' });
+  await expect(sessionStrip).toContainText(
+    'Nothing is captured. Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session.',
+  );
+
+  // Switching to ElevenLabs + OpenAI with neither saved names both selected providers.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const keysRegion = page.getByRole('region', { name: 'Your API keys' });
+  await keysRegion
+    .getByLabel('Transcription provider')
+    .selectOption('elevenlabs');
+  await keysRegion.getByLabel('Cue & notes provider').selectOption('openai');
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect(sessionStrip).toContainText(
+    'Nothing is captured. Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session.',
+  );
+
+  // Saving ElevenLabs alone narrows the Notebook reason to OpenAI only.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const elevenlabs = providerRow(page, 'ElevenLabs');
+  await elevenlabs
+    .getByLabel('ElevenLabs API key')
+    .fill(FICTIONAL_ELEVENLABS_KEY);
+  await elevenlabs.getByRole('button', { name: 'Save key' }).click();
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect(sessionStrip).toContainText(
+    'Nothing is captured. Add your OpenAI API key in Settings to start a live session.',
+  );
+});

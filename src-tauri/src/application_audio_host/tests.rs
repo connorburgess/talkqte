@@ -2027,6 +2027,14 @@ mod startup_diagnostics {
         for (failure, reason) in [
             (LiveUnavailable::Build, Reason::CloudBuildMissing),
             (
+                LiveUnavailable::BothKeysMissing(crate::transcription::cloud::Provider::Deepgram),
+                Reason::CloudBuildMissing,
+            ),
+            (
+                LiveUnavailable::BothKeysMissing(crate::transcription::cloud::Provider::ElevenLabs),
+                Reason::CloudBuildMissing,
+            ),
+            (
                 LiveUnavailable::Selection(crate::transcription::cloud::Provider::Deepgram),
                 Reason::CloudNotSelected,
             ),

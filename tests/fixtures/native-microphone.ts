@@ -1403,6 +1403,8 @@ mockIPC(
               reason = `${cueName} rejected your API key. Replace it in Settings to start a live session.`;
             } else if (cueState === 'unreadable') {
               reason = `Your ${cueName} key could not be read from your Mac's Keychain. Check it in Settings.`;
+            } else if (cueState === 'notSet' && sttState === 'notSet') {
+              reason = `Add your ${provider} (transcription) and ${cueName} (cues) API keys in Settings to start a live session.`;
             } else if (cueState === 'notSet') {
               reason = `Add your ${cueName} API key in Settings to start a live session.`;
             } else if (sttState === 'rejected') {

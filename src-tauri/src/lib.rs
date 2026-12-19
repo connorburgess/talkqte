@@ -1479,9 +1479,12 @@ struct LiveStatus {
 /// connection and a token file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LiveUnavailable {
-    /// No Anthropic key is stored and no development cue connection exists.
+    /// No cue key is stored and no development cue connection exists.
     Build,
-    /// The provider refused the stored Anthropic key.
+    /// Neither the selected transcription key nor the selected cue key is
+    /// stored, and no development connection supplies them.
+    BothKeysMissing(transcription::cloud::Provider),
+    /// The provider refused the stored cue key.
     CueKeyRejected,
     /// No transcription key is stored for the selected provider and no
     /// development launch selects one.
@@ -1492,7 +1495,7 @@ pub(crate) enum LiveUnavailable {
     KeyRejected(transcription::cloud::Provider),
     /// The Keychain could not be read for the transcription key.
     KeyUnreadable(transcription::cloud::Provider),
-    /// The Keychain could not be read for the Anthropic key.
+    /// The Keychain could not be read for the cue key.
     CueKeyUnreadable,
 }
 
@@ -1515,6 +1518,26 @@ impl LiveUnavailable {
                 }
                 CueProvider::Gemini => {
                     "Add your Gemini API key in Settings to start a live session."
+                }
+            },
+            Self::BothKeysMissing(stt) => match (stt, provider) {
+                (SttProvider::Deepgram, CueProvider::Anthropic) => {
+                    "Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::Deepgram, CueProvider::OpenAi) => {
+                    "Add your Deepgram (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::Deepgram, CueProvider::Gemini) => {
+                    "Add your Deepgram (transcription) and Gemini (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::ElevenLabs, CueProvider::Anthropic) => {
+                    "Add your ElevenLabs (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::ElevenLabs, CueProvider::OpenAi) => {
+                    "Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::ElevenLabs, CueProvider::Gemini) => {
+                    "Add your ElevenLabs (transcription) and Gemini (cues) API keys in Settings to start a live session."
                 }
             },
             Self::CueKeyRejected => match provider {
@@ -1631,7 +1654,10 @@ fn prepare_session_keys() -> Result<(), String> {
         .map_err(|(provider, error)| session_key_failure(provider, error))
 }
 
-fn cue_connection(status: &impl Fn() -> provider_keys::KeysStatus) -> Result<(), LiveUnavailable> {
+fn cue_connection_for(
+    cue_provider: llm_provider::CueProvider,
+    status: &impl Fn() -> provider_keys::KeysStatus,
+) -> Result<(), LiveUnavailable> {
     #[cfg(all(
         debug_assertions,
         target_os = "macos",
@@ -1645,7 +1671,7 @@ fn cue_connection(status: &impl Fn() -> provider_keys::KeysStatus) -> Result<(),
         return Ok(());
     }
     let status = status();
-    let key_status = match llm_provider::cue_provider() {
+    let key_status = match cue_provider {
         llm_provider::CueProvider::Anthropic => status.anthropic,
         llm_provider::CueProvider::OpenAi => status.openai,
         llm_provider::CueProvider::Gemini => status.gemini,
@@ -1666,20 +1692,35 @@ pub(crate) fn live_availability() -> Result<(), LiveUnavailable> {
 fn live_availability_with_status(
     status: &impl Fn() -> provider_keys::KeysStatus,
 ) -> Result<(), LiveUnavailable> {
+    live_availability_for_providers(
+        status,
+        transcription::cloud::active_provider(),
+        llm_provider::cue_provider(),
+    )
+}
+
+fn live_availability_for_providers(
+    status: &impl Fn() -> provider_keys::KeysStatus,
+    stt_provider: transcription::cloud::Provider,
+    cue_provider: llm_provider::CueProvider,
+) -> Result<(), LiveUnavailable> {
+    let dev = transcription::cloud::dev_selected();
     classify_live_availability(
-        cue_connection(status),
+        cue_connection_for(cue_provider, status),
         || {
-            transcription::cloud::dev_selected()
-                || transcription::cloud::selected_with_status(&status())
+            dev || !matches!(
+                status().of(stt_provider.key_provider()).state,
+                provider_keys::KeyState::NotSet
+            )
         },
         || {
-            if transcription::cloud::dev_selected() {
+            if dev {
                 transcription::cloud::readiness()
             } else {
-                transcription::cloud::readiness_with_status(&status())
+                transcription::cloud::readiness_with_status(&status(), stt_provider)
             }
         },
-        transcription::cloud::active_provider(),
+        stt_provider,
     )
 }
 
@@ -1689,7 +1730,17 @@ fn classify_live_availability(
     readiness: impl FnOnce() -> Result<(), transcription::cloud::ReadinessFailure>,
     provider: transcription::cloud::Provider,
 ) -> Result<(), LiveUnavailable> {
-    cue_connection?;
+    match cue_connection {
+        Ok(()) => {}
+        Err(LiveUnavailable::Build) => {
+            return if !selected() {
+                Err(LiveUnavailable::BothKeysMissing(provider))
+            } else {
+                Err(LiveUnavailable::Build)
+            };
+        }
+        Err(other) => return Err(other),
+    }
     if !selected() {
         return Err(LiveUnavailable::Selection(provider));
     }
@@ -1713,8 +1764,11 @@ pub(crate) fn live_unavailable() -> Option<&'static str> {
         .map(|err| err.message_for(provider))
 }
 
-fn cue_provider_name(status: &impl Fn() -> provider_keys::KeysStatus) -> Option<&'static str> {
-    if cue_connection(status).is_err() {
+fn cue_provider_name_for(
+    cue_provider: llm_provider::CueProvider,
+    status: &impl Fn() -> provider_keys::KeysStatus,
+) -> Option<&'static str> {
+    if cue_connection_for(cue_provider, status).is_err() {
         return None;
     }
     #[cfg(all(
@@ -1729,7 +1783,7 @@ fn cue_provider_name(status: &impl Fn() -> provider_keys::KeysStatus) -> Option<
     if cfg!(feature = "claude-cli") {
         return Some("Claude");
     }
-    Some(llm_provider::cue_provider().name())
+    Some(cue_provider.name())
 }
 
 /// Whether a live session started without a joined application hears the
@@ -1759,15 +1813,29 @@ fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
 }
 
 fn live_status_with(keys: &provider_keys::Keys, call_audio_available: bool) -> LiveStatus {
+    live_status_with_providers(
+        keys,
+        call_audio_available,
+        transcription::cloud::active_provider(),
+        llm_provider::cue_provider(),
+    )
+}
+
+fn live_status_with_providers(
+    keys: &provider_keys::Keys,
+    call_audio_available: bool,
+    stt_provider: transcription::cloud::Provider,
+    cue_provider_choice: llm_provider::CueProvider,
+) -> LiveStatus {
     let snapshot = std::cell::OnceCell::new();
     let status = || *snapshot.get_or_init(|| keys.status());
-    let reason = live_availability_with_status(&status)
+    let reason = live_availability_for_providers(&status, stt_provider, cue_provider_choice)
         .err()
-        .map(|err| err.message_for(llm_provider::cue_provider()));
-    let cue_provider = cue_provider_name(&status);
+        .map(|err| err.message_for(cue_provider_choice));
+    let cue_provider = cue_provider_name_for(cue_provider_choice, &status);
     let transcription = (transcription::cloud::dev_selected()
-        || transcription::cloud::selected_with_status(&status()))
-    .then_some(transcription::cloud::active_provider_name());
+        || transcription::cloud::selected_with_status(&status(), stt_provider))
+    .then_some(stt_provider.name());
     LiveStatus {
         available: reason.is_none(),
         reason,
@@ -4876,11 +4944,29 @@ mod live_readiness_diagnostics_tests {
         assert_eq!(
             classify_live_availability(
                 Err(LiveUnavailable::Build),
-                || panic!("selection read"),
+                || true,
                 || panic!("metadata read"),
                 SttProvider::Deepgram,
             ),
             Err(LiveUnavailable::Build)
+        );
+        assert_eq!(
+            classify_live_availability(
+                Err(LiveUnavailable::Build),
+                || false,
+                || panic!("metadata read"),
+                SttProvider::Deepgram,
+            ),
+            Err(LiveUnavailable::BothKeysMissing(SttProvider::Deepgram))
+        );
+        assert_eq!(
+            classify_live_availability(
+                Err(LiveUnavailable::Build),
+                || false,
+                || panic!("metadata read"),
+                SttProvider::ElevenLabs,
+            ),
+            Err(LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs))
         );
         assert_eq!(
             classify_live_availability(
@@ -4890,6 +4976,15 @@ mod live_readiness_diagnostics_tests {
                 SttProvider::Deepgram,
             ),
             Err(LiveUnavailable::CueKeyRejected)
+        );
+        assert_eq!(
+            classify_live_availability(
+                Err(LiveUnavailable::CueKeyUnreadable),
+                || panic!("selection read"),
+                || panic!("metadata read"),
+                SttProvider::Deepgram,
+            ),
+            Err(LiveUnavailable::CueKeyUnreadable)
         );
         assert_eq!(
             classify_live_availability(
@@ -4942,6 +5037,35 @@ mod live_readiness_diagnostics_tests {
             "Add your Anthropic API key in Settings to start a live session."
         );
         assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::Deepgram).message(),
+            "Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::Deepgram)
+                .message_for(llm_provider::CueProvider::OpenAi),
+            "Add your Deepgram (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::Deepgram)
+                .message_for(llm_provider::CueProvider::Gemini),
+            "Add your Deepgram (transcription) and Gemini (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs)
+                .message_for(llm_provider::CueProvider::Anthropic),
+            "Add your ElevenLabs (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs)
+                .message_for(llm_provider::CueProvider::OpenAi),
+            "Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs)
+                .message_for(llm_provider::CueProvider::Gemini),
+            "Add your ElevenLabs (transcription) and Gemini (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
             LiveUnavailable::CueKeyRejected.message(),
             "Anthropic rejected your API key. Replace it in Settings to start a live session."
         );
@@ -4969,6 +5093,188 @@ mod live_readiness_diagnostics_tests {
             LiveUnavailable::TokenMetadata.message(),
             LiveUnavailable::Settings.message()
         );
+    }
+
+    #[test]
+    fn live_status_names_both_missing_selected_providers_and_prioritizes_rejected_or_unreadable() {
+        use llm_provider::CueProvider;
+        use provider_keys::{Provider as KeyProvider, Secret, SecretStore, StoreError};
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Copy)]
+        enum Entry {
+            Missing,
+            Present,
+            Unreadable,
+        }
+
+        struct MapStore(Arc<Mutex<HashMap<&'static str, Entry>>>);
+        impl SecretStore for MapStore {
+            fn contains(&self, account: &str) -> Result<bool, StoreError> {
+                match self
+                    .0
+                    .lock()
+                    .unwrap()
+                    .get(account)
+                    .copied()
+                    .unwrap_or(Entry::Missing)
+                {
+                    Entry::Missing => Ok(false),
+                    Entry::Present => Ok(true),
+                    Entry::Unreadable => Err(StoreError::Unavailable),
+                }
+            }
+            fn get(&self, _: &str) -> Result<Option<Secret>, StoreError> {
+                panic!("readiness must not retrieve secrets")
+            }
+            fn set(&self, _: &str, _: &Secret) -> Result<(), StoreError> {
+                panic!("readiness must not write")
+            }
+            fn delete(&self, _: &str) -> Result<(), StoreError> {
+                panic!("readiness must not delete")
+            }
+        }
+        struct NoProbe;
+        impl provider_keys::Probe for NoProbe {
+            fn check(&self, _: KeyProvider, _: &Secret) -> provider_keys::ProbeResult {
+                panic!("readiness must not contact providers")
+            }
+        }
+
+        let make_keys = |entries: &[(&'static str, Entry)]| {
+            let map: HashMap<&'static str, Entry> = entries.iter().copied().collect();
+            provider_keys::Keys::new(
+                Box::new(MapStore(Arc::new(Mutex::new(map)))),
+                Box::new(NoProbe),
+            )
+        };
+
+        // Both missing: default Deepgram + Anthropic, plus alternate selected pairs.
+        if !cfg!(feature = "claude-cli") {
+            let empty = make_keys(&[]);
+            for (stt, cue, expected) in [
+                (
+                    SttProvider::Deepgram,
+                    CueProvider::Anthropic,
+                    "Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session.",
+                ),
+                (
+                    SttProvider::ElevenLabs,
+                    CueProvider::OpenAi,
+                    "Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session.",
+                ),
+                (
+                    SttProvider::ElevenLabs,
+                    CueProvider::Gemini,
+                    "Add your ElevenLabs (transcription) and Gemini (cues) API keys in Settings to start a live session.",
+                ),
+            ] {
+                let status = live_status_with_providers(&empty, true, stt, cue);
+                assert!(!status.available);
+                assert_eq!(status.reason, Some(expected));
+            }
+
+            // Only one missing: names only the remaining missing selected provider.
+            let only_stt = make_keys(&[(KeyProvider::Deepgram.account(), Entry::Present)]);
+            let status = live_status_with_providers(
+                &only_stt,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("Add your Anthropic API key in Settings to start a live session.")
+            );
+
+            let only_cue = make_keys(&[(KeyProvider::OpenAi.account(), Entry::Present)]);
+            let status = live_status_with_providers(
+                &only_cue,
+                true,
+                SttProvider::ElevenLabs,
+                CueProvider::OpenAi,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("Add your ElevenLabs API key in Settings to start a live session.")
+            );
+
+            // Rejected cue key keeps its specific message even when transcription key is missing.
+            let cue_rejected = make_keys(&[(KeyProvider::Anthropic.account(), Entry::Present)]);
+            cue_rejected.mark_rejected(&cue_rejected.revision_for_test(KeyProvider::Anthropic));
+            let status = live_status_with_providers(
+                &cue_rejected,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("Anthropic rejected your API key. Replace it in Settings to start a live session.")
+            );
+
+            // Unreadable cue key keeps its specific message even when transcription key is missing.
+            let cue_unreadable =
+                make_keys(&[(KeyProvider::Anthropic.account(), Entry::Unreadable)]);
+            let status = live_status_with_providers(
+                &cue_unreadable,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some(concat!(
+                    "Your Anthropic key could not be read from ",
+                    crate::platform::key_store!(),
+                    ". Check it in Settings."
+                ))
+            );
+
+            // Unreadable transcription key keeps its specific message when cue key is set.
+            let stt_unreadable = make_keys(&[
+                (KeyProvider::Anthropic.account(), Entry::Present),
+                (KeyProvider::Deepgram.account(), Entry::Unreadable),
+            ]);
+            let status = live_status_with_providers(
+                &stt_unreadable,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some(concat!(
+                    "Your Deepgram key could not be read from ",
+                    crate::platform::key_store!(),
+                    ". Check it in Settings."
+                ))
+            );
+
+            // Rejected transcription key keeps its specific message when cue key is set.
+            let stt_rejected = make_keys(&[
+                (KeyProvider::OpenAi.account(), Entry::Present),
+                (KeyProvider::ElevenLabs.account(), Entry::Present),
+            ]);
+            stt_rejected.mark_rejected(&stt_rejected.revision_for_test(KeyProvider::ElevenLabs));
+            let status = live_status_with_providers(
+                &stt_rejected,
+                true,
+                SttProvider::ElevenLabs,
+                CueProvider::OpenAi,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("ElevenLabs rejected your API key. Replace it in Settings to start a live session.")
+            );
+        }
     }
 }
 
