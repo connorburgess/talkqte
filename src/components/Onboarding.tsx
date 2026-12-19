@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { ProviderKeysRows } from './ProviderKeys';
-import { keyStoreLabel, keysStatus, type KeyStore } from '../lib/providerKeys';
+import { isKeysStatus, ProviderKeysRows } from './ProviderKeys';
+import {
+  cueProviderName,
+  keyStoreLabel,
+  keysStatus,
+  providerPreferences,
+  transcriptionProvider,
+  transcriptionProviderName,
+  watchKeys,
+  watchPreviewPreferences,
+  type CueProvider,
+  type KeysStatus,
+  type TranscriptionProvider,
+} from '../lib/providerKeys';
+import { step2MissingKeysNote, step4NotReadyReason } from '../lib/onboarding';
 import {
   deviceName,
   notMacos,
@@ -64,7 +77,11 @@ export function Onboarding({
   liveUnavailableReason,
 }: OnboardingProps) {
   const [step, setStep] = useState<Step>(1);
-  const [keyStore, setKeyStore] = useState<KeyStore>();
+  const [keys, setKeys] = useState<KeysStatus>();
+  const [selectedStt, setSelectedStt] =
+    useState<TranscriptionProvider>('deepgram');
+  const [selectedCue, setSelectedCue] = useState<CueProvider>('anthropic');
+  const keyStore = keys?.store;
   const platform = usePlatform();
   const other = notMacos(platform);
   const device = deviceName(platform);
@@ -74,17 +91,58 @@ export function Onboarding({
   const keepButtonRef = useRef<HTMLButtonElement>(null);
   const confirmSkipButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Which store keeps the keys on this platform, for step 2's label.
+  // Track key store, key states, and selected providers so Step 2 and Step 4
+  // reflect the user's actual choices and name every missing key at once.
   useEffect(() => {
     let live = true;
+    let stopWatchKeys: (() => void) | undefined;
     keysStatus().then(
-      (status) => live && setKeyStore(status?.store),
+      (status) => {
+        if (live && isKeysStatus(status)) setKeys(status);
+      },
       () => {},
     );
+    watchKeys((next) => {
+      if (live && isKeysStatus(next)) setKeys(next);
+    }).then(
+      (unlisten) => (live ? (stopWatchKeys = unlisten) : unlisten()),
+      () => {},
+    );
+    transcriptionProvider().then(
+      (provider) => {
+        if (live && (provider === 'deepgram' || provider === 'elevenlabs')) {
+          setSelectedStt(provider);
+        }
+      },
+      () => {},
+    );
+    providerPreferences().then(
+      (prefs) => {
+        if (live && prefs?.cueProvider) setSelectedCue(prefs.cueProvider);
+      },
+      () => {},
+    );
+    const stopPreviewPrefs = watchPreviewPreferences((prefs) => {
+      if (live) setSelectedCue(prefs.cueProvider);
+    });
     return () => {
       live = false;
+      stopWatchKeys?.();
+      stopPreviewPrefs();
     };
   }, []);
+
+  const selectedSttName = transcriptionProviderName(selectedStt);
+  const selectedCueName = cueProviderName(selectedCue);
+  const missingNote = step2MissingKeysNote(keys, selectedStt, selectedCue);
+  const notReadyReason = step4NotReadyReason(
+    liveUnavailableReason,
+    keys,
+    selectedStt,
+    selectedCue,
+  );
+  const showMacKeychainNote =
+    !other && keyStore?.kind === 'keychain' && keyStore.available;
 
   // Move keyboard and screen-reader focus to the step heading on mount and on
   // every step change.
@@ -237,11 +295,31 @@ export function Onboarding({
           {step === 2 && (
             <>
               <p className="ob-lead">
-                A live session needs one transcription key and one cue key, the
-                two marked Selected; other services can be chosen later in
-                Settings. Nothing is sent until you press Test key.
+                A live session needs your {selectedSttName} (transcription) and{' '}
+                {selectedCueName} (cues) keys, marked Selected below; other
+                services can be chosen in Settings. Nothing is sent until you
+                press Test key.
               </p>
-              <ProviderKeysRows showWhereToGet onKeysChanged={onKeysChanged} />
+              {missingNote && (
+                <p className="ob-missing-keys" role="status">
+                  {missingNote}
+                </p>
+              )}
+              {showMacKeychainNote && (
+                <p className="ob-key-note">
+                  macOS may show a Keychain permission prompt when saving or
+                  reading a key so TalkQTE can access the entry it stores.
+                </p>
+              )}
+              <ProviderKeysRows
+                showWhereToGet
+                selectedTranscriptionProvider={selectedStt}
+                selectedCueProvider={selectedCue}
+                onKeysChanged={(next) => {
+                  if (next) setKeys(next);
+                  onKeysChanged?.();
+                }}
+              />
             </>
           )}
 
@@ -252,7 +330,8 @@ export function Onboarding({
           {step === 3 && !other && (
             <>
               <p className="ob-lead">
-                macOS asks the first time a session starts, not here.
+                macOS asks when you save or read keys or start a first session,
+                not here.
               </p>
 
               <div className="ob-perm-card">
@@ -278,17 +357,29 @@ export function Onboarding({
                   only.
                 </p>
               </div>
+
+              <div className="ob-perm-card">
+                <div className="ob-card-head">
+                  <h2>Keychain access</h2>
+                  <span className="ob-card-meta">
+                    May appear when saving or reading keys
+                  </span>
+                </div>
+                <p>
+                  macOS may ask to allow TalkQTE to save or read your API keys
+                  in Keychain. Allow access so TalkQTE can use the keys you
+                  saved.
+                </p>
+              </div>
             </>
           )}
 
           {step === 4 && (
             <>
-              {liveUnavailableReason && (
+              {notReadyReason && (
                 <div className="ob-perm-card ob-start-blocked">
                   <h2>Not ready to start</h2>
-                  <p role="status">
-                    {liveUnavailableReason.replace(/ in Settings/g, '')}
-                  </p>
+                  <p role="status">{notReadyReason}</p>
                   <button
                     type="button"
                     className="secondary-button ob-foot-button ob-start-blocked-action"
@@ -299,9 +390,9 @@ export function Onboarding({
                 </div>
               )}
               <p className="ob-lead">
-                Start sends audio to{' '}
-                {transcription ?? 'your transcription service'} and recent lines
-                to {cueProvider ?? 'your cue service'}, until you stop.
+                Start sends audio to {transcription ?? selectedSttName} and
+                recent lines to {cueProvider ?? selectedCueName}, until you
+                stop.
               </p>
 
               <div className="ob-perm-card">

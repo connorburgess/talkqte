@@ -1371,25 +1371,23 @@ mockIPC(
       case 'live_status': {
         const stt = providerKeysFixture.providerKeysTest.provider();
         const provider = stt === 'elevenlabs' ? 'ElevenLabs' : 'Deepgram';
+        const cue = providerKeysFixture.currentPreferences().cueProvider;
+        const cueName = providerKeysFixture.providerName(cue);
         const keyStatus = providerKeysFixture.providerKeysTest.status();
         const sttState = keyStatus[stt]?.state ?? 'notSet';
+        const cueState = keyStatus[cue]?.state ?? 'notSet';
         const available =
           liveAvailable ||
-          (liveFromKeys &&
-            sttState === 'set' &&
-            keyStatus.anthropic.state === 'set');
+          (liveFromKeys && sttState === 'set' && cueState === 'set');
         let reason: string | null = null;
         if (!available) {
           if (liveFromKeys) {
-            if (keyStatus.anthropic.state === 'rejected') {
-              reason =
-                'Anthropic rejected your API key. Replace it in Settings to start a live session.';
-            } else if (keyStatus.anthropic.state === 'unreadable') {
-              reason =
-                "Your Anthropic key could not be read from your Mac's Keychain. Check it in Settings.";
-            } else if (keyStatus.anthropic.state === 'notSet') {
-              reason =
-                'Add your Anthropic API key in Settings to start a live session.';
+            if (cueState === 'rejected') {
+              reason = `${cueName} rejected your API key. Replace it in Settings to start a live session.`;
+            } else if (cueState === 'unreadable') {
+              reason = `Your ${cueName} key could not be read from your Mac's Keychain. Check it in Settings.`;
+            } else if (cueState === 'notSet') {
+              reason = `Add your ${cueName} API key in Settings to start a live session.`;
             } else if (sttState === 'rejected') {
               reason = `${provider} rejected your API key. Replace it in Settings to start a live session.`;
             } else if (sttState === 'unreadable') {
@@ -1418,7 +1416,7 @@ mockIPC(
                         : 'your microphone and macOS system audio (all apps except TalkQTE)',
                   }
                 : {}),
-              cueProvider: 'Anthropic',
+              cueProvider: cueName,
               ...(providerKeysFixture.currentPreferences().liveList
                 ? { liveList: true }
                 : {}),
