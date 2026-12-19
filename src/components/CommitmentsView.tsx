@@ -65,6 +65,10 @@ export function CommitmentsView({
     text: '',
   });
   const ownerInputRef = useRef<HTMLInputElement>(null);
+  const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const focusEditButton = (key: string) => {
+    requestAnimationFrame(() => editButtonRefs.current.get(key)?.focus());
+  };
   const requestRef = useRef(0);
 
   const load = async (nextStatus: StatusFilter, nextOwner: string) => {
@@ -130,6 +134,7 @@ export function CommitmentsView({
       setNotice('Commitment correction saved.');
       onChanged?.();
       await load(statusFilter, ownerFilter);
+      focusEditButton(key);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be updated.'));
     } finally {
@@ -268,7 +273,11 @@ export function CommitmentsView({
         </label>
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="commitment-error" role="alert">
+          {error}
+        </p>
+      )}
 
       {listing && <p className="commitments-summary">{countLabel}</p>}
 
@@ -352,9 +361,14 @@ export function CommitmentsView({
 
                   {record.correction.text ? (
                     <>
-                      <p className="commitment-primary-text">
-                        {record.correction.text}
-                      </p>
+                      <div className="commitment-correction">
+                        <span className="commitment-correction-label">
+                          Your correction
+                        </span>
+                        <p className="commitment-primary-text">
+                          {record.correction.text}
+                        </p>
+                      </div>
                       <div className="commitment-quote">
                         <span className="commitment-quote-label">
                           Quoted from notes
@@ -365,14 +379,14 @@ export function CommitmentsView({
                       </div>
                     </>
                   ) : (
-                    <>
-                      <p className="commitment-primary-text">
-                        {record.quotedText}
-                      </p>
+                    <div className="commitment-correction">
                       <span className="commitment-quote-label">
                         Quoted from notes
                       </span>
-                    </>
+                      <p className="commitment-primary-text">
+                        {record.quotedText}
+                      </p>
+                    </div>
                   )}
 
                   <div className="commitment-source-row">
@@ -434,6 +448,7 @@ export function CommitmentsView({
                         if (event.key === 'Escape' && !busy) {
                           event.preventDefault();
                           setEditingKey(null);
+                          focusEditButton(key);
                         }
                       }}
                     >
@@ -518,7 +533,10 @@ export function CommitmentsView({
                           type="button"
                           className="secondary-button"
                           disabled={busy}
-                          onClick={() => setEditingKey(null)}
+                          onClick={() => {
+                            setEditingKey(null);
+                            focusEditButton(key);
+                          }}
                         >
                           Cancel
                         </button>
@@ -527,6 +545,10 @@ export function CommitmentsView({
                   ) : (
                     <div className="commitment-actions">
                       <button
+                        ref={(node) => {
+                          if (node) editButtonRefs.current.set(key, node);
+                          else editButtonRefs.current.delete(key);
+                        }}
                         type="button"
                         className="secondary-button"
                         disabled={busy}
