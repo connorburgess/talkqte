@@ -116,6 +116,10 @@
   margin-top: var(--space-4);
   gap: var(--space-8);
 }
+.ask-header .text-button,
+.ask-actions .text-button {
+  min-height: var(--control-h-sm);
+}
 .ask-source {
   display: flex;
   flex-wrap: wrap;
@@ -125,6 +129,11 @@
 .ask-source blockquote {
   flex-basis: 100%;
   margin: 0;
+  padding: var(--space-8) var(--space-12);
+  background: var(--band);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--muted);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   font-size: var(--text-sm);

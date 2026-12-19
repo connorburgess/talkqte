@@ -4,6 +4,10 @@
   overflow-wrap: anywhere;
   padding: var(--space-4);
 }
+.session-glossary .dialog-heading .text-button,
+.glossary-actions .text-button {
+  min-height: var(--control-h-sm);
+}
 .glossary-content form,
 .glossary-content label,
 .glossary-entry {
@@ -11,19 +15,41 @@
   gap: var(--space-8);
   min-width: 0;
 }
+.glossary-content label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+.glossary-content [role='alert'] {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.glossary-content [role='status'] {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
 .glossary-entry,
 .glossary-content form {
   margin-top: var(--space-12);
 }
+.glossary-entry {
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line);
+}
 .glossary-content input {
   min-width: 0;
   width: 100%;
+  min-height: var(--control-h);
   padding: var(--space-8);
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+  caret-color: var(--accent-ink);
 }
 .glossary-entry p {
   margin: 0;
