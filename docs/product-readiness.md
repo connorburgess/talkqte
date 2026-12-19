@@ -450,7 +450,7 @@ Each way a person removes a meeting's data, and what proves that nothing of that
 
 **Remaining gaps:**
 
-- Clearing attendee data on calendar disconnect is wired in `direct_calendar_commands.rs` but checked only by reading the code; it needs a running app.
+- The disconnect-command helper (`direct_calendar_commands::disconnect_account`), in-flight attendee reads (`Host::attendees`), and late prepared-attendee installs (`Runtime::install_prepared_attendees`) are covered by fictional Rust tests (`direct_calendar_disconnect_clears_attendees_side_offers_and_leaves_no_disk_or_cue_leak`, `disconnect_clears_attendees_on_revocation_or_store_failure_and_rejects_late_install`, `in_flight_attendee_read_is_rejected_when_account_disconnects`); the outer Tauri IPC command wrapper in a running app remains unchecked.
 - Everything here is fictional temp folders and a fake keychain. Storage, Keychain items and logs of a built app after a real session, delete and disconnect on a real Mac are not checked.
 - Files are unlinked, not securely erased, and backups may hold copies; PRIVACY.md says so.
 

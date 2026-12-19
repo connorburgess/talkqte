@@ -1814,3 +1814,80 @@ fn a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more() 
     assert!(store.values.lock().unwrap().is_empty());
     assert!(h.status().unwrap().events.is_empty());
 }
+
+#[test]
+fn in_flight_attendee_read_is_rejected_when_account_disconnects() {
+    use std::sync::Barrier;
+
+    struct BlockingAttendeeTransport {
+        inner: Arc<Script>,
+        entered_attendees: Arc<Barrier>,
+        release_attendees: Arc<Barrier>,
+    }
+
+    impl Transport for Arc<BlockingAttendeeTransport> {
+        fn get(&self, p: Provider, url: &str, key: &str) -> Result<Response, Error> {
+            let response = self.inner.get(p, url, key)?;
+            if url.contains("/events/evt-1") {
+                self.entered_attendees.wait();
+                self.release_attendees.wait();
+            }
+            Ok(response)
+        }
+        fn get_in_timezone(
+            &self,
+            p: Provider,
+            url: &str,
+            key: &str,
+            zone: &str,
+        ) -> Result<Response, Error> {
+            self.inner.get_in_timezone(p, url, key, zone)
+        }
+        fn post(&self, p: Provider, url: &str, pairs: &[(&str, &str)]) -> Result<Response, Error> {
+            self.inner.post(p, url, pairs)
+        }
+    }
+
+    let inner = Script::with(vec![
+        google_calendars(),
+        json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"t"}),
+        json!({"id":"evt-1","attendees":[
+            {"email":"ben.ortiz@northwind.example","displayName":"Ben Ortiz"},
+            {"email":"cleo.ruiz@contoso.example","displayName":"Cleo Ruiz"}
+        ]}),
+    ]);
+    let entered_attendees = Arc::new(Barrier::new(2));
+    let release_attendees = Arc::new(Barrier::new(2));
+    let transport = Arc::new(BlockingAttendeeTransport {
+        inner,
+        entered_attendees: entered_attendees.clone(),
+        release_attendees: release_attendees.clone(),
+    });
+    let store = Arc::new(Memory::default());
+    let disk = Arc::new(DiskMemory::default());
+    let h = Arc::new(
+        Host::new(
+            Box::new(store),
+            Box::new(disk),
+            Box::new(transport),
+            vec![registration(Provider::Google)],
+        )
+        .unwrap(),
+    );
+    let id = prepared_account(&h, Provider::Google, "self@northwind.example");
+    h.sync(&id, PREPARE_AT).unwrap();
+
+    let h_reader = h.clone();
+    let id_reader = id.clone();
+    let reader = std::thread::spawn(move || {
+        h_reader.attendees(&id_reader, "fictional-calendar", "evt-1", PREPARE_AT)
+    });
+
+    // Wait until the attendee HTTP read is in flight, then disconnect.
+    entered_attendees.wait();
+    h.disconnect(&id).unwrap();
+    release_attendees.wait();
+
+    // The stale in-flight attendee read must be rejected after disconnect.
+    assert_eq!(reader.join().unwrap().err(), Some(Error::Cancelled));
+}
