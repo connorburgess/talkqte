@@ -456,6 +456,9 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
       /Uses all 236 available transcript lines from this saved meeting/,
     ),
   ).toBeVisible();
+  await expect(page.locator('#ask-scope')).not.toContainText(
+    /Last prepared line|Newer lines are excluded|visible transcript may differ/,
+  );
   const transcript = page.locator('#saved-meeting-transcript');
   const view = page.getByRole('button', {
     name: 'View transcript',
@@ -684,3 +687,389 @@ test('ending the current meeting retains accepted conversation for an explicit f
   await send(page).click();
   await expect(page.locator('.ask-entry')).toHaveCount(2);
 });
+
+for (const width of [390, 1440]) {
+  async function askBeforeCorrection(page: Page) {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page);
+    const friday = {
+      id: 'delivery',
+      atMs: 720000,
+      speaker: 'Alex',
+      text: 'Delivery is Friday.',
+    };
+    const end = {
+      ...friday,
+      id: 'packing',
+      atMs: 740000,
+      text: 'Packing is ready.',
+    };
+    const monday = {
+      ...friday,
+      id: 'correction',
+      atMs: 755000,
+      text: 'Correction, delivery is Monday.',
+    };
+    const publish = (...lines: (typeof friday)[]) =>
+      page.evaluate(
+        (transcript) => window.liveTest.publish({ transcript }),
+        lines,
+      );
+    const sends = () =>
+      page.evaluate(
+        () =>
+          window.qaTest.calls.filter((c) => c.command === 'ask_question')
+            .length,
+      );
+    const refresh = page.getByRole('button', { name: 'Use latest transcript' });
+    const labels = page.locator('.ask-answer-label');
+    const first = labels.first();
+    const original = 'Model answer · Last line sent 12:20';
+    const updated = original + ' · Newer lines available';
+    await publish(friday, end);
+    await refresh.click();
+    await page.evaluate(() => {
+      window.qaTest.answer({
+        answer: 'Friday.',
+        citations: ['delivery'],
+        insufficient: false,
+      });
+      window.qaTest.hold();
+    });
+    await input(page).fill('When is delivery?');
+    await send(page).press('Enter');
+    await expect.poll(sends).toBe(1);
+    await publish(friday, end, monday);
+    await page.evaluate(() => window.qaTest.release());
+    await expect(first).toHaveText(updated);
+    await refresh.click();
+    await expect(
+      page.getByText(/Uses all 3 available transcript lines/),
+    ).toBeVisible();
+    await expect(first).toHaveText(updated);
+    expect(
+      await first.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.getBoundingClientRect().right <= innerWidth,
+      ),
+    ).toBe(true);
+    expect(await sends()).toBe(1);
+    const citation = page.getByRole('button', {
+      name: 'Transcript 12:00',
+      exact: true,
+    });
+    await expect(citation).toBeVisible();
+    await expect(page.locator('.ask-answer').first()).toHaveText('Friday.');
+    return {
+      friday,
+      end,
+      monday,
+      publish,
+      sends,
+      labels,
+      first,
+      original,
+      updated,
+      citation,
+    };
+  }
+
+  test.describe(`Live source inspection at ${width}px`, () => {
+    test.use({ hasTouch: true });
+
+    test('keyboard and touch preserve the draft and hide invalid sources immediately', async ({
+      page,
+    }) => {
+      const { friday, end, monday, publish, sends, citation } =
+        await askBeforeCorrection(page);
+      const group = page.getByRole('group', { name: 'Answer sources' });
+      const show = group.getByRole('button', { name: 'Show source 12:00' });
+      const hide = group.getByRole('button', { name: 'Hide source 12:00' });
+      const quote = group.locator('blockquote');
+      const draft = 'Was Friday changed to Monday?';
+      await input(page).fill(draft);
+      await expect(quote).toHaveCount(0);
+      await show.press('Enter');
+      await expect(hide).toBeFocused();
+      await expect(hide).toHaveAttribute('aria-expanded', 'true');
+      await expect(quote).toHaveText(friday.text);
+      await hide.press('Space');
+      await expect(show).toBeFocused();
+      await expect(quote).toHaveCount(0);
+      await show.tap();
+      await expect(quote).toHaveText(friday.text);
+      await hide.tap();
+      await expect(quote).toHaveCount(0);
+      const changed = { ...friday, text: 'Delivery is Wednesday.' };
+      for (const lines of [
+        [changed, end, monday],
+        [{ ...friday, atMs: 721000 }, end, monday],
+        [friday, changed, end, monday],
+        [end, monday],
+      ]) {
+        await show.tap();
+        await expect(quote).toHaveText(friday.text);
+        expect(
+          await group.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.getBoundingClientRect().right <= innerWidth,
+          ),
+        ).toBe(true);
+        await publish(...lines);
+        await expect(
+          group.getByRole('button', { name: 'Transcript 12:00 · unavailable' }),
+        ).toBeDisabled();
+        await expect(quote).toHaveCount(0);
+        await expect(group.getByRole('button')).toHaveCount(1);
+        const markup = await group.innerHTML();
+        expect(markup).not.toContain(friday.text);
+        expect(markup).not.toContain(changed.text);
+        await expect(page.locator('.ask-answer')).toHaveText('Friday.');
+        await publish(friday, end, monday);
+        await expect(show).toHaveAttribute('aria-expanded', 'false');
+        await expect(quote).toHaveCount(0);
+      }
+      await expect(input(page)).toHaveValue(draft);
+      expect(await sends()).toBe(1);
+      await show.press('Enter');
+      await citation.press('Enter');
+      await expect(page.locator('#transcript-line-delivery')).toBeFocused();
+      await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+      await expect(page.locator('.ask-scope')).toBeVisible();
+      await expect(page.locator('.ask-entry')).toHaveCount(0);
+      expect(await sends()).toBe(1);
+    });
+
+    test('two answers citing one line have independent disclosures that clear on exit', async ({
+      page,
+    }) => {
+      const { sends } = await askBeforeCorrection(page);
+      const entries = page.locator('.ask-entry');
+      await input(page).fill('What was the original date?');
+      await send(page).click();
+      await expect(entries).toHaveCount(2);
+      await entries
+        .first()
+        .getByRole('button', { name: 'Show source 12:00' })
+        .click();
+      await expect(entries.first().locator('blockquote')).toHaveText(
+        'Delivery is Friday.',
+      );
+      await expect(entries.last().locator('blockquote')).toHaveCount(0);
+      if (width === 390) {
+        await page.getByRole('button', { name: 'Clear conversation' }).click();
+        await expect(page.getByText(/Conversation cleared/)).toBeVisible();
+      } else {
+        await page.evaluate(async () => {
+          await window.liveTest.publish({
+            status: 'ended',
+            endPrompt: undefined,
+          });
+          await window.liveTest.start();
+        });
+        await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+        await expect(
+          page
+            .getByText('Waiting for transcript lines', { exact: true })
+            .first(),
+        ).toBeVisible();
+      }
+      await expect(entries).toHaveCount(0);
+      await expect(page.locator('.meeting-ask blockquote')).toHaveCount(0);
+      expect(await sends()).toBe(2);
+    });
+  });
+
+  test(`Live answers keep their keyboard citation after refresh at ${width}px`, async ({
+    page,
+  }) => {
+    const { citation, sends } = await askBeforeCorrection(page);
+    await citation.press('Enter');
+    await expect(page.locator('#transcript-line-delivery')).toBeFocused();
+    await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+    await expect(page.locator('.ask-scope')).toContainText(
+      'Uses all 3 available transcript lines',
+    );
+    await expect(page.locator('.ask-entry')).toHaveCount(0);
+    expect(await sends()).toBe(1);
+  });
+
+  test(`Live answers keep their own last sent line at ${width}px`, async ({
+    page,
+  }) => {
+    const {
+      friday,
+      end,
+      monday,
+      publish,
+      sends,
+      labels,
+      first,
+      original,
+      updated,
+    } = await askBeforeCorrection(page);
+    await page.evaluate(() =>
+      window.qaTest.answer({
+        answer: 'Monday.',
+        citations: ['correction'],
+        insufficient: false,
+      }),
+    );
+    await input(page).fill('Has that changed?');
+    await send(page).click();
+    await expect(labels).toHaveText([
+      updated,
+      'Model answer · Last line sent 12:35',
+    ]);
+    await input(page).focus();
+    await publish(friday, end, { ...monday, atMs: 730000 });
+    await expect(first).toHaveText(original);
+    await expect(input(page)).toBeFocused();
+    await publish(friday, end, monday);
+    await expect(first).toHaveText(updated);
+    await publish(friday, end, { ...monday, id: end.id });
+    await expect(first).toHaveText(original);
+    await publish(friday, end, monday);
+    await expect(first).toHaveText(updated);
+    await publish(friday, end, { ...monday, atMs: end.atMs });
+    await expect(first).toHaveText(original);
+    await publish(friday, end, monday);
+    await expect(first).toHaveText(updated);
+    await publish(friday, { ...end, text: 'Packing changed.' }, monday);
+    await expect(first).toHaveText(original);
+    await publish(friday, end, monday);
+    await expect(first).toHaveText(updated);
+    await publish(friday, monday, { ...end, id: 'replacement', atMs: 760000 });
+    await expect(first).toHaveText(original);
+    await expect(labels.last()).toHaveText(
+      'Model answer · Last line sent 12:35',
+    );
+    expect(await sends()).toBe(2);
+    if (width === 390) {
+      await page.getByRole('button', { name: 'Clear conversation' }).click();
+      await expect(page.getByText(/Conversation cleared/)).toBeVisible();
+    } else {
+      await page.evaluate(async () => {
+        await window.liveTest.publish({
+          status: 'ended',
+          endPrompt: undefined,
+        });
+        await window.liveTest.start();
+      });
+      await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+      await expect(
+        page.getByText('Waiting for transcript lines', { exact: true }).first(),
+      ).toBeVisible();
+    }
+    await expect(labels).toHaveCount(0);
+    expect(await sends()).toBe(2);
+  });
+}
+
+for (const refresh of [false, true]) {
+  test(`Before the first live Send, disclose the prepared lines ${refresh ? 'with' : 'without'} refresh`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    const friday = {
+      id: 'delivery',
+      atMs: 720000,
+      speaker: 'Alex',
+      text: 'Delivery is Friday.',
+    };
+    const packing = {
+      ...friday,
+      id: 'packing',
+      atMs: 740000,
+      text: 'Packing is ready.',
+    };
+    const monday = {
+      ...friday,
+      id: 'correction',
+      atMs: 755000,
+      text: 'Correction, delivery is Monday.',
+    };
+    const publish = (...lines: (typeof friday)[]) =>
+      page.evaluate(
+        (transcript) => window.liveTest.publish({ transcript }),
+        lines,
+      );
+    const calls = (name: string) =>
+      page.evaluate(
+        (command) =>
+          window.qaTest.calls.filter((c) => c.command === command).length,
+        name,
+      );
+    const update = page.getByRole('button', { name: 'Use latest transcript' });
+    const description = page.locator('#ask-scope > p');
+    await publish(friday, packing);
+    await update.click();
+    await expect(description).toContainText('Last prepared line 12:20');
+    const prepared = await calls('question_scope');
+    const draft = 'When is delivery?';
+    await input(page).fill(draft);
+
+    for (const lines of [
+      [friday, { ...packing, text: 'Packing delayed.' }],
+      [packing],
+      [packing, friday],
+      [friday, packing, { ...monday, id: packing.id }],
+      [friday, packing, { ...monday, atMs: packing.atMs }],
+      [friday, packing, { ...monday, atMs: 730000 }],
+    ]) {
+      await publish(...lines);
+      await expect(description).toContainText('Prepared 2 transcript lines');
+      await expect(description).toContainText(
+        'Last prepared line 12:20. The visible transcript may differ.',
+      );
+      await expect(description).not.toContainText(/Uses all|Newer lines/);
+      await publish(friday, packing);
+      await expect(description).toContainText(
+        'Uses all 2 available transcript lines',
+      );
+    }
+    await publish(friday, packing, monday);
+    await expect(send(page)).toHaveAccessibleDescription(
+      /Prepared 2 transcript lines.*Last prepared line 12:20.*Newer lines are excluded.*Use latest transcript/,
+    );
+    await expect(input(page)).toBeFocused();
+    await expect(input(page)).toHaveValue(draft);
+    await expect(page.locator('.ask-entry')).toHaveCount(0);
+    expect(await calls('question_scope')).toBe(prepared);
+    expect(
+      await description.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.getBoundingClientRect().right <= innerWidth,
+      ),
+    ).toBe(true);
+    if (refresh) {
+      await update.click();
+      await expect(send(page)).toHaveAccessibleDescription(
+        /Uses all 3 available transcript lines.*Last prepared line 12:35/,
+      );
+      await expect(description).not.toContainText('Newer lines are excluded');
+    }
+    await expect(input(page)).toHaveValue(draft);
+    expect(await calls('ask_question')).toBe(0);
+    await page.evaluate(
+      (updated) =>
+        window.qaTest.answer({
+          answer: updated ? 'Monday.' : 'Friday.',
+          insufficient: false,
+          citations: [updated ? 'correction' : 'delivery'],
+        }),
+      refresh,
+    );
+    await send(page).press('Enter');
+    await expect(page.locator('.ask-answer-label')).toContainText(
+      refresh
+        ? 'Last line sent 12:35'
+        : 'Last line sent 12:20 · Newer lines available',
+    );
+    expect(await calls('ask_question')).toBe(1);
+  });
+}
