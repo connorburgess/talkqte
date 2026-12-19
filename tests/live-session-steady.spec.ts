@@ -102,6 +102,9 @@ for (const width of [1320, 1180, 390]) {
     });
     await expect(cues).toContainText('A little room to think.');
     await expect(cues).toContainText('Bench bookings');
+    // Wait for web fonts (notably IBM Plex Mono on the Cue processing status)
+    // so a late font swap cannot wrap the header between baseline and assertion.
+    await page.evaluate(() => document.fonts.ready);
     const before = await positions(page);
 
     await page.evaluate(
@@ -158,6 +161,7 @@ test('at 390px Pause cues stays under the pointer, so Resume is where Pause was'
   await openLiveSession(page, 390);
   const pause = page.getByRole('button', { name: 'Pause cues', exact: true });
   await expect(pause).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
   const at = (await pause.boundingBox())!;
   await pause.click();
   const resume = page.getByRole('button', {

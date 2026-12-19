@@ -363,6 +363,23 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             long ? 60.5 : 1.3,
             { timeout: long ? 76000 : 12000 },
           );
+          if (await player.getByRole('alert').count()) {
+            const alertDiag = await page.evaluate(() => {
+              const p = window.clockTest;
+              return {
+                alert:
+                  document
+                    .querySelector('.meeting-audio [role=alert]')
+                    ?.textContent?.trim() ?? null,
+                state: p.ctx.state,
+                currentTime: p.ctx.currentTime,
+                origin: p.origin,
+                received: p.received,
+                decoded: p.decoded.length,
+              };
+            });
+            console.log(JSON.stringify({ choice, at, rate, alertDiag }));
+          }
           await expect(player.getByRole('alert')).toHaveCount(0);
           const result = await page.evaluate(
             async ({ choice, i, long, at, previousTargetSeconds }) => {
