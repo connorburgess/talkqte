@@ -10501,10 +10501,27 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      A live session needs one transcription key and one cue
-                      key, the two marked Selected; other services can be chosen
-                      later in Settings. Nothing is sent until you press Test
-                      key.
+                      A live session needs your Deepgram (transcription) and
+                      Anthropic (cues) keys, marked Selected below; other
+                      services can be chosen in Settings. Nothing is sent until
+                      you press Test key.
+                    </p>
+                    <p
+                      style="
+                        margin-top: 6px;
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: var(--g-ink);
+                      "
+                    >
+                      Still needed: Anthropic (cues).
+                    </p>
+                    <p
+                      class="panel-muted"
+                      style="margin-top: 6px; font-size: 12px; max-width: 60ch"
+                    >
+                      macOS may show a Keychain permission prompt when saving or
+                      reading a key so TalkQTE can access the entry it stores.
                     </p>
 
                     <div class="sk-row" style="margin-top: 12px">
@@ -10730,7 +10747,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      macOS asks the first time a session starts, not here.
+                      macOS asks when you save or read keys or start a first
+                      session, not here.
                     </p>
                     <div class="ob-perm-card">
                       <div class="sk-row-head">
@@ -10756,6 +10774,19 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         For the other side of your call (all apps except
                         TalkQTE), on macOS 14.2 and later. Without it, sessions
                         use your microphone only.
+                      </p>
+                    </div>
+                    <div class="ob-perm-card">
+                      <div class="sk-row-head">
+                        <strong class="panel-h3">Keychain access</strong>
+                        <span class="mono-label" style="color: var(--g-muted)"
+                          >May appear when saving or reading keys</span
+                        >
+                      </div>
+                      <p class="panel-muted" style="margin-top: 6px">
+                        macOS may ask to allow TalkQTE to save or read your API
+                        keys in Keychain. Allow access so TalkQTE can use the
+                        keys you saved.
                       </p>
                     </div>
                   </div>
@@ -11002,7 +11033,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; font-size: 13px"
                     >
-                      Add your Anthropic API key to start a live session.
+                      Add your Deepgram (transcription) and Anthropic (cues) API
+                      keys to start a live session.
                     </p>
                     <span class="sk-btn" style="margin-top: 12px"
                       >Add keys in Step 2</span
@@ -11012,8 +11044,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     class="panel-muted"
                     style="margin-top: 8px; max-width: 60ch"
                   >
-                    Start sends audio to your transcription service and recent
-                    lines to your cue service, until you stop.
+                    Start sends audio to Deepgram and recent lines to Anthropic,
+                    until you stop.
                   </p>
                 </div>
                 <div class="ob-foot">

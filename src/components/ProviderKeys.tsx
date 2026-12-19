@@ -758,9 +758,13 @@ function CueProviderAndModelChoice({
 export function ProviderKeysRows({
   showWhereToGet = false,
   onKeysChanged,
+  selectedTranscriptionProvider = 'deepgram',
+  selectedCueProvider = 'anthropic',
 }: {
   showWhereToGet?: boolean;
   onKeysChanged?: (status?: KeysStatus) => void;
+  selectedTranscriptionProvider?: TranscriptionProvider;
+  selectedCueProvider?: CueProvider;
 }) {
   const { status, setStatus, unavailable, setUnavailable } =
     useProviderKeysData(false, onKeysChanged);
@@ -777,7 +781,10 @@ export function ProviderKeysRows({
         <KeyRow
           key={provider.id}
           provider={provider}
-          selected={provider.id === 'deepgram' || provider.id === 'anthropic'}
+          selected={
+            provider.id === selectedTranscriptionProvider ||
+            provider.id === selectedCueProvider
+          }
           status={status?.[provider.id]}
           store={status?.store}
           unavailable={unavailable}
