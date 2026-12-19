@@ -1974,3 +1974,164 @@ fn standalone_known_failure_allows_retry_and_interrupted_rollback_keeps_proof() 
         assert_eq!(disk.audio_parts(&list.meetings[0].id).len(), 1);
     }
 }
+
+#[test]
+fn corrupt_cross_meeting_index_recording_ids_do_not_hide_or_poison_sibling() {
+    for damaged_deleted_body in [false, true] {
+        let data = DataFolder::new("corrupt-cross-index");
+        let root = data.meetings();
+        let store = Store::open(Some(root.clone()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+
+        let (engine_a, _) = ended_session(&store, &recordings, DELETED, false);
+        let copy_a = recovery_of(&engine_a).unwrap();
+        let id_a = save_recovery(&store, copy_a.clone()).unwrap().id;
+        let rec_a = copy_a.content.recording_ids[0].clone();
+
+        let (engine_b, _) = ended_session(&store, &recordings, SIBLING, false);
+        let copy_b = recovery_of(&engine_b).unwrap();
+        let id_b = save_recovery(&store, copy_b.clone()).unwrap().id;
+        let rec_b = copy_b.content.recording_ids[0].clone();
+
+        // Corrupt index.json so meeting A's cached recording_ids include sibling B's
+        // meeting ID and sibling B's recording ID.
+        let index_path = root.join("index.json");
+        let mut index: serde_json::Value =
+            serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+        for entry in index["meetings"].as_array_mut().unwrap() {
+            if entry["id"].as_str() == Some(id_a.as_str()) {
+                entry["recordingIds"] = serde_json::json!([rec_a, id_b, rec_b]);
+            }
+        }
+        fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+
+        if damaged_deleted_body {
+            fs::write(root.join(&id_a).join("meeting.json"), b"{").unwrap();
+        }
+
+        store.delete(&id_a).unwrap();
+
+        // Deleted meeting A and its real recording remain retired.
+        assert_eq!(store.open_meeting(&id_a), Err(Error::Missing));
+        assert!(store.deleted_recording(&rec_a));
+        assert!(store.write_recovery(&copy_a).is_err());
+
+        // Unrelated sibling B must remain visible, openable, and writable.
+        assert!(
+            store.list(None).meetings.iter().any(|m| m.id == id_b),
+            "sibling hidden in list (damaged_deleted_body={damaged_deleted_body})"
+        );
+        assert!(
+            store.open_meeting(&id_b).is_ok(),
+            "sibling unreadable (damaged_deleted_body={damaged_deleted_body})"
+        );
+        assert!(
+            !store.deleted_recording(&rec_b),
+            "sibling recording tombstoned (damaged_deleted_body={damaged_deleted_body})"
+        );
+        store.update(&id_b, copy_b.content.clone()).unwrap();
+
+        // Reopening runs Deleted::launch; sibling B must survive launch reconciliation.
+        let disk = Store::open(Some(root), false);
+        assert!(
+            disk.list(None).meetings.iter().any(|m| m.id == id_b),
+            "sibling dropped on reopen (damaged_deleted_body={damaged_deleted_body})"
+        );
+        assert!(disk.open_meeting(&id_b).is_ok());
+    }
+}
+
+#[test]
+fn stale_overlapping_store_cannot_write_or_clobber_after_damaged_record_replacement() {
+    // Case A: store1 opened before damage; store2 replaces damaged ids.json.
+    {
+        let data = DataFolder::new("stale-before-damage");
+        let root = data.meetings();
+        let journal = data.0.join("meetings.deletions");
+        let store1 = Store::open(Some(root.clone()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+
+        let (engine_del, _) = ended_session(&store1, &recordings, DELETED, false);
+        let late = recovery_of(&engine_del).unwrap();
+        let deleted_id = store1.keep(DELETED, late.content.clone()).unwrap().id;
+        let sibling_id = keep_meeting(&store1, SIBLING, false);
+        store1.delete(&deleted_id).unwrap();
+
+        // Simulate damaged deletion record while store1 is still alive.
+        fs::write(journal.join("ids.json"), b"{").unwrap();
+
+        // Second Store opens with no pending copies and replaces damaged ids.json.
+        let store2 = Store::open(Some(root.clone()), false);
+        store2.delete(&sibling_id).unwrap();
+        let kept2_id = keep_meeting(&store2, "kept-two", false);
+        let record_after_store2 = fs::read(journal.join("ids.json")).unwrap();
+
+        // Stale store1 must not resurrect, mutate, or clobber store2's replaced record.
+        assert_eq!(
+            store1.keep(DELETED, late.content.clone()),
+            Err(Error::PendingRecovery)
+        );
+        assert_eq!(store1.write_recovery(&late), Err(Error::PendingRecovery));
+        assert_eq!(store1.delete(&kept2_id), Err(Error::PendingRecovery));
+        assert_eq!(store1.delete_all(), Err(Error::PendingRecovery));
+        assert_eq!(
+            store1.rename(&kept2_id, "Stale rename"),
+            Err(Error::PendingRecovery)
+        );
+        assert!(store1.check_resume().is_err());
+        assert!(store1.deleted_recording(&kept2_id));
+        assert_eq!(
+            fs::read(journal.join("ids.json")).unwrap(),
+            record_after_store2
+        );
+        assert_eq!(
+            store2.open_meeting(&kept2_id).unwrap().title,
+            "kept-two planning"
+        );
+        assert_eq!(store2.list(None).meetings.len(), 1);
+    }
+
+    // Case B: store1 opened while ids.json was damaged (with pending copy and a
+    // fresh current_capture); store2 later replaces damaged ids.json.
+    {
+        let data = DataFolder::new("stale-while-damaged");
+        let root = data.meetings();
+        let journal = data.0.join("meetings.deletions");
+        let initial = Store::open(Some(root.clone()), false);
+        let old_id = keep_meeting(&initial, DELETED, false);
+        initial.delete(&old_id).unwrap();
+        let pending = crashed_session(&initial, RECOVERED, None);
+        drop(initial);
+
+        fs::write(journal.join("ids.json"), b"{").unwrap();
+
+        let store1 = Store::open(Some(root.clone()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (fresh_engine, _) = ended_session(&store1, &recordings, SIBLING, false);
+        store1.begin_capture(&fresh_engine);
+        let fresh_copy = recovery_of(&fresh_engine).unwrap();
+
+        // Discard pending copy, then store2 opens and replaces the damaged record.
+        store1.decide_copy(&pending, false).unwrap();
+        let store2 = Store::open(Some(root.clone()), false);
+        let kept2_id = keep_meeting(&store2, "fresh-two", false);
+        let record_after_store2 = fs::read(journal.join("ids.json")).unwrap();
+
+        // Even with current_capture set on store1, store1 is now stale after replacement.
+        assert_eq!(
+            store1.keep(SIBLING, fresh_copy.content.clone()),
+            Err(Error::PendingRecovery)
+        );
+        assert_eq!(
+            store1.write_recovery(&fresh_copy),
+            Err(Error::PendingRecovery)
+        );
+        assert_eq!(store1.delete(&kept2_id), Err(Error::PendingRecovery));
+        assert_eq!(store1.delete_all(), Err(Error::PendingRecovery));
+        assert_eq!(
+            fs::read(journal.join("ids.json")).unwrap(),
+            record_after_store2
+        );
+        assert_eq!(store2.list(None).meetings.len(), 1);
+    }
+}
