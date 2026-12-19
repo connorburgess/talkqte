@@ -842,12 +842,14 @@ mockIPC(
           session.status === 'ended'
         ) {
           historySession += 1;
+          meetingNotesFixture.meetingNotesTest.reset();
           await publish({
             status: 'ready',
             live: false,
             transcript: [],
             notes: '',
             focus: [],
+            meetingNotes: 'none',
             meetingTitle: undefined,
             clearedWorkingCopy: session.revision + 1,
             endPrompt: undefined,

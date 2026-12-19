@@ -3752,6 +3752,27 @@ impl Engine {
         Ok(prepared)
     }
 
+    pub(crate) fn bind_notes_source(&mut self, source: Option<String>) {
+        self.meeting_notes.source_meeting = source;
+    }
+
+    /// Called under the same lock that accepts worker results. The worker
+    /// still settles its reservation even when deletion wins the race.
+    pub(crate) fn delete_notes_source(&mut self, deleted: Option<&str>) -> bool {
+        let Some(source) = self.meeting_notes.source_meeting.as_deref() else {
+            return false;
+        };
+        if deleted.is_some_and(|id| id != source) {
+            return false;
+        }
+        self.meeting_notes.cancel();
+        self.meeting_notes.discard();
+        self.meeting_notes.source_meeting = None;
+        self.state.meeting_notes = crate::meeting_notes::Phase::Deleted;
+        self.changed();
+        true
+    }
+
     /// Stop waiting for this session's request in flight.
     pub fn cancel_meeting_notes(&mut self) {
         self.meeting_notes.cancel();

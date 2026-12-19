@@ -14,6 +14,7 @@ import {
   type MeetingNotesResult,
 } from '../lib/meetingNotes';
 import type { Snapshot } from '../lib/types';
+import { ActionFollowUp, type FollowUp } from './ActionFollowUp';
 import './meeting-notes.css';
 
 const sectionNames: Record<CheckItem['section'], string> = {
@@ -35,12 +36,23 @@ function message(error: unknown, fallback: string) {
 export function MeetingNotes({
   snapshot,
   openPlanTrigger = 0,
+  followUp,
+  onCitation,
 }: {
   snapshot: Snapshot;
   openPlanTrigger?: number;
+  followUp: FollowUp;
+  onCitation: (line: string, origin: HTMLButtonElement) => void;
 }) {
   const id = useId();
-  const phase = snapshot.meetingNotes ?? 'none';
+  const [pending, setPending] = useState<'keep' | 'discard' | null>(null);
+  useEffect(
+    () => setPending(null),
+    [followUp.draft.preview, followUp.draft.dirty, snapshot.session],
+  );
+  const phase = followUp.draft.deleted
+    ? 'deleted'
+    : (snapshot.meetingNotes ?? 'none');
   const ended =
     snapshot.live &&
     snapshot.status === 'ended' &&
@@ -76,7 +88,10 @@ export function MeetingNotes({
 
   // A new session (phase back to none) clears whatever was on screen.
   useEffect(() => {
-    if (phase === 'none' && session.current !== 'none') {
+    if (
+      phase === 'deleted' ||
+      (phase === 'none' && session.current !== 'none')
+    ) {
       setResult(null);
       setText('');
       setError('');
@@ -395,31 +410,65 @@ export function MeetingNotes({
               ))}
             </ul>
           </details>
+          {!followUp.draft.deleted && (
+            <ActionFollowUp
+              key={snapshot.session}
+              items={result.draft.items}
+              busy={busy}
+              followUp={followUp}
+              transcript={snapshot.transcript}
+              onCitation={onCitation}
+            />
+          )}
+          {pending && (
+            <p role="alert">
+              Your edited follow-up may be lost. Copy it before you {pending}{' '}
+              the notes, or continue without copying.
+            </p>
+          )}
           <div className="meeting-notes-actions">
             <button
               className="primary-button"
               disabled={busy || !text.trim()}
-              onClick={() =>
+              onClick={() => {
+                if (followUp.draft.dirty && pending !== 'keep')
+                  return setPending('keep');
+                setPending(null);
                 void act(
                   () => keepMeetingNotes(text),
                   'The notes could not be kept.',
-                )
-              }
+                );
+              }}
             >
-              Keep with this meeting
+              {pending === 'keep'
+                ? 'Keep and clear follow-up'
+                : 'Keep with this meeting'}
             </button>
             <button
               className="secondary-button meeting-notes-danger"
               disabled={busy}
-              onClick={() =>
+              onClick={() => {
+                if (followUp.draft.dirty && pending !== 'discard')
+                  return setPending('discard');
+                setPending(null);
                 void act(
                   discardMeetingNotes,
                   'The notes could not be discarded.',
-                )
-              }
+                );
+              }}
             >
-              Discard
+              {pending === 'discard'
+                ? 'Discard notes and follow-up'
+                : 'Discard'}
             </button>
+            {pending && (
+              <button
+                className="secondary-button"
+                onClick={() => setPending(null)}
+              >
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -590,13 +639,19 @@ export function MeetingNotes({
         </>
       )}
 
+      {phase === 'deleted' && (
+        <p role="status">
+          The source meeting was deleted. No generated notes or follow-up
+          remain.
+        </p>
+      )}
       {phase === 'discarded' && (
         <p className="meeting-notes-help" role="status">
           Notes discarded. A completed draft cannot be requested again.
         </p>
       )}
 
-      {error && (
+      {phase !== 'deleted' && error && (
         <div
           ref={failureMessage}
           tabIndex={-1}

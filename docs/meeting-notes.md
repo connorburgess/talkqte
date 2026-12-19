@@ -8,6 +8,16 @@ Choose **Include my notes** only if you want the notebook's written notes includ
 
 Checked notes appear under **Check, edit, then keep or discard**. Inspect **Where each item came from**, edit the text and choose **Keep with this meeting** or **Discard**. Only kept model notes join the reviewed Markdown export. A completed or discarded draft cannot be requested again. A new session clears this memory-only notes state; saving a meeting and export have their separate existing controls.
 
+## Copy selected actions
+
+Before keeping or discarding a draft with cited actions, expand **Prepare a follow-up**. Check each action against its quoted lines and select the ones to share. **Preview follow-up** lists them in draft order without the quotes. Missing owners and dates stay out. Edits in the notes above do not change the original actions, so make any corrections in **Follow-up to copy** too.
+
+Choose a linked timestamp to inspect its transcript line and **Back to follow-up** to return. A link requires the original segment ID and matching words. If the line disappears or changes, the original quote stays without a link. Your selection and preview survive switching views during this draft. Keeping or discarding prompts first if your edits have no confirmed copy.
+
+**Copy follow-up** writes the preview to the system clipboard. If that fails or takes more than two seconds, copy the selected text manually. A delayed write can still finish after you edit. Other apps or clipboard history may retain it. Check the destination before pasting. Preparing the follow-up makes no additional provider request and sends no message.
+
+**Discard preview and reselect** drops your edits and unlocks the checkboxes. Keeping or discarding the notes or starting a new session clears the selection and preview. Deleting the associated saved meeting also clears its generated notes and follow-up, whether it was saved before or after generation started. Late results cannot restore them. An already sent request may still be billed. This leaves the original ended session transcript in the notebook. Other meetings are independent. Neither the selection nor the preview is saved with the meeting or exported. Clearing the preview leaves the clipboard alone.
+
 ## Checks keep what passes and say what was left out
 
 A reply must be readable JSON in the schema's exact shape: the four sections, the exact item fields, every action's `owner` and `due` present (even as null) and no extra field. A reply that is not is unusable and fails as a whole. Within a readable reply each item is checked on its own, in reply order, and the notes keep every item that passes:
