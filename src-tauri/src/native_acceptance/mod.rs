@@ -381,6 +381,7 @@ fn known_content() -> meeting_history::Content {
     use meeting_history::{Content, Label, Line, Sources};
     use std::collections::BTreeMap;
     Content {
+        recording_ids: Vec::new(),
         transcript_cut: None,
         cue_outcomes: None,
         cue_outcome_history: None,
@@ -909,6 +910,8 @@ pub(super) fn start(
             .with_meeting_title(Some(Some(TITLE.into())))
             .with_resume(resume);
         let session = runtime.install_acceptance_start(&ticket, engine()?)?;
+        app.state::<meeting_history::Store>()
+            .begin_capture(&runtime.engine);
         crate::publish(app, &mut runtime);
         session
     };

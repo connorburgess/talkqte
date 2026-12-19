@@ -7286,6 +7286,18 @@
                     Choosing Keep changes Resume’s explanation to Saved. Resume
                     itself does not save the meeting.
                   </p>
+                  <div class="panel-status-box">
+                    <strong>The earlier meeting was deleted</strong>
+                    <p>You can keep just the new transcript as a separate meeting. Notes, audio and earlier lines are left out.</p>
+                    <p>There are no new transcript lines to save. Your notes stay on screen.</p>
+                    <span class="sk-btn-primary">Keep new transcript only</span>
+                    <p class="panel-muted">Saving… / Saved / The new transcript could not be saved.</p>
+                    <p>Discard the new transcript and start another session?</p>
+                    <p>The new lines have not been saved. Choose Stay to keep them first.</p>
+                    <span class="sk-btn-secondary">Stay</span>
+                    <span class="sk-btn-secondary">Discard &amp; start</span>
+                    <p>Unsaved meeting found. This copy may contain text from a deleted meeting. Keeping it adds a separate meeting.</p>
+                  </div>
                 </div>
               </div>
             </article>
@@ -10501,10 +10513,27 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      A live session needs one transcription key and one cue
-                      key, the two marked Selected; other services can be chosen
-                      later in Settings. Nothing is sent until you press Test
-                      key.
+                      A live session needs your Deepgram (transcription) and
+                      Anthropic (cues) keys, marked Selected below; other
+                      services can be chosen in Settings. Nothing is sent until
+                      you press Test key.
+                    </p>
+                    <p
+                      style="
+                        margin-top: 6px;
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: var(--g-ink);
+                      "
+                    >
+                      Still needed: Anthropic (cues).
+                    </p>
+                    <p
+                      class="panel-muted"
+                      style="margin-top: 6px; font-size: 12px; max-width: 60ch"
+                    >
+                      macOS may show a Keychain permission prompt when saving or
+                      reading a key so TalkQTE can access the entry it stores.
                     </p>
 
                     <div class="sk-row" style="margin-top: 12px">
@@ -10730,7 +10759,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; max-width: 60ch"
                     >
-                      macOS asks the first time a session starts, not here.
+                      macOS asks when you save or read keys or start a first
+                      session, not here.
                     </p>
                     <div class="ob-perm-card">
                       <div class="sk-row-head">
@@ -10756,6 +10786,19 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         For the other side of your call (all apps except
                         TalkQTE), on macOS 14.2 and later. Without it, sessions
                         use your microphone only.
+                      </p>
+                    </div>
+                    <div class="ob-perm-card">
+                      <div class="sk-row-head">
+                        <strong class="panel-h3">Keychain access</strong>
+                        <span class="mono-label" style="color: var(--g-muted)"
+                          >May appear when saving or reading keys</span
+                        >
+                      </div>
+                      <p class="panel-muted" style="margin-top: 6px">
+                        macOS may ask to allow TalkQTE to save or read your API
+                        keys in Keychain. Allow access so TalkQTE can use the
+                        keys you saved.
                       </p>
                     </div>
                   </div>
@@ -11002,7 +11045,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       class="panel-muted"
                       style="margin-top: 8px; font-size: 13px"
                     >
-                      Add your Anthropic API key to start a live session.
+                      Add your Deepgram (transcription) and Anthropic (cues) API
+                      keys to start a live session.
                     </p>
                     <span class="sk-btn" style="margin-top: 12px"
                       >Add keys in Step 2</span
@@ -11012,8 +11056,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     class="panel-muted"
                     style="margin-top: 8px; max-width: 60ch"
                   >
-                    Start sends audio to your transcription service and recent
-                    lines to your cue service, until you stop.
+                    Start sends audio to Deepgram and recent lines to Anthropic,
+                    until you stop.
                   </p>
                 </div>
                 <div class="ob-foot">
@@ -11508,6 +11552,38 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <p>After jumping to a mark</p>
                   <button class="sk-btn">Marks (2)</button>
                   <button class="sk-btn">Back to live</button>
+                  <p>Live transcript · session glossary</p>
+                  <button class="sk-btn" aria-haspopup="dialog">Glossary</button>
+                  <div class="panel-transcript-row">
+                    <strong>Glossary</strong> <button class="sk-btn">Close</button>
+                    <p>Only on this device until you stop. Open the book beside a matching line to see your definition.</p>
+                    <label>Term <input placeholder="FOH"></label>
+                    <label>Definition <input placeholder="Front of house"></label>
+                    <button class="sk-btn" disabled>Add term</button>
+                  </div>
+                  <p>Added · edit or remove</p>
+                  <div class="panel-transcript-row">
+                    <strong>FOH</strong>
+                    <p>Front of house</p>
+                    <button class="sk-btn">Edit</button>
+                    <button class="sk-btn">Remove</button>
+                  </div>
+                  <p>Correcting a definition</p>
+                  <div class="panel-transcript-row">
+                    <label>Term <input value="FOH"></label>
+                    <label>Definition <input value="Front of house team"></label>
+                    <button class="sk-btn">Save changes</button>
+                    <button class="sk-btn">Cancel</button>
+                  </div>
+                  <p>20 terms saved. Remove one to add another.</p>
+                  <p>Duplicate · save disabled</p>
+                  <p>This term already exists. Edit its definition below.</p>
+                  <p>Ready for (FOH)? <button class="sk-btn" aria-label="My definitions at 0:01"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg></button></p>
+                  <div class="panel-transcript-row">
+                    <strong>My definitions</strong> <button class="sk-btn">Close</button>
+                    <p><strong>FOH</strong> Front of house</p>
+                  </div>
+                  <p>After removal or during search · Ready for (FOH)?</p>
                   <p>Live transcript · catch up</p>
                   <button class="sk-btn" aria-haspopup="dialog">Last two minutes</button>
                   <div class="panel-transcript-row">

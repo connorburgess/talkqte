@@ -16,13 +16,14 @@ The goal is simple: help you follow the conversation and respond well while it i
 - **"Asked you"** when someone puts a question to you by name. [Name rules](docs/cue-model.md#the-listeners-name-beside-the-model)
 - **Find in the live transcript.** Search within a line without losing the surrounding conversation. Enter and Shift+Enter step through matching lines. **Back to live** or Escape in the field resumes following new speech. Search stays on this device.
 - **Revisit a moment during a call.** Select the bookmark beside a line, then open **Marks** to jump back to it. Clear the search field to open **Last two minutes** for a still view of recent speech. Choose **Back to live** to follow new lines again.
+- **Live glossary.** During a call, open **Glossary** in the transcript controls to keep up to 20 session-only terms and definitions on this device, then open the book icon beside any matching finished line to read them. Stopping or switching sessions clears the glossary.
 - **Live transcription** of your microphone and, on macOS 14.2 or later and on Windows, the call's audio from other apps. [Provider setup](docs/provider-keys.md)
 - **A quiet live list** of the conversation's topics, updated about once a minute beside the cues. On by default in own-key sessions; it never interrupts and can be turned off in Settings or for one session. [Live list](docs/own-key-cues.md#live-list)
 - **Cited notes and answers after the call:** request meeting notes that cite the transcript, then edit, keep or discard them; ask about a meeting and get answers that cite its lines. [Meeting notes](docs/meeting-notes.md) · [Ask](docs/live-questions.md)
 - **Prior context you choose:** notes from files or from earlier meetings, sent to a provider only when you approve them for the session. [Prior context](docs/run-the-prototype.md)
 - **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar or, in builds set up for it, a Google Calendar sign-in, and prepare a session before the call starts. [Calendar agenda](docs/calendar-agenda.md) · [Direct calendars](docs/direct-calendars.md)
 - **Speaker names:** use **Name speakers** above a live or saved transcript to label unnamed remote speakers, or confirm a name suggested when someone introduces themselves. [Speaker names](docs/speaker-name-suggestions.md)
-- **Your meetings, kept on your computer** to search, organize, export or delete, with optional local audio recording on macOS for playback. [Kept meetings](docs/meeting-history.md)
+- **Your meetings, kept on your computer** to search, organize, export or delete, with optional local audio recording on macOS for playback. If the earlier meeting is deleted before a resumed session saves, you can keep the new transcript separately. [Kept meetings](docs/meeting-history.md)
 
 ## Key details
 

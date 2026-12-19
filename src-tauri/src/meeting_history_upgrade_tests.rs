@@ -381,6 +381,7 @@ fn a_change_to_one_earlier_meeting_rewrites_only_it_and_keeps_its_content() {
         .keep(
             "Compost delivery",
             Content {
+                recording_ids: Vec::new(),
                 transcript_cut: None,
                 cue_outcomes: None,
                 cue_outcome_history: None,

@@ -84,6 +84,7 @@ const preloaded = window as typeof window & {
 export const calls: { command: string; args: unknown }[] = [];
 let availability: HistoryAvailability = 'on';
 /** An unsaved fictional meeting offered for recovery, as found at launch. */
+let offerId = 0;
 let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
   preloaded.standInRecovery ?? null;
 let afterSessionKeep: AfterSessionKeep = 'auto';
@@ -441,6 +442,10 @@ export function resetAfterSessionKeep() {
   autoPriorContext = true;
 }
 
+export function currentSavedId(session: number) {
+  return sessionKept?.session === session ? sessionKept.id : null;
+}
+
 export function currentEndPrompt(session: number): EndPrompt | null {
   if (!endPrompt || endPrompt.session !== session) return null;
   return {
@@ -493,6 +498,7 @@ export function onSessionEnded(
   const transcriptLines = current.transcript.length;
   const hasNotes = current.notes.trim().length > 0;
   if (
+    location.search.includes('deleted-continuation') ||
     !current.live ||
     current.status !== 'ended' ||
     availability !== 'on' ||
@@ -697,6 +703,7 @@ export function command(
           : undefined;
       return {
         availability,
+        deletedContinuation: location.search.includes('deleted-continuation'),
         afterSessionKeep,
         autoPriorContext: availability === 'labRun' ? false : autoPriorContext,
         session: session(),
@@ -706,10 +713,13 @@ export function command(
           changed: current().notes !== sessionKept!.notes,
         },
         recovery: recovery && {
+          offerId,
           startedAtMs: recovery.startedAtMs,
           durationMs: recovery.durationMs,
           lines: recovery.transcript.length,
           continuesKept: false,
+          uncertainSource:
+            location.search.includes('two-recoveries') && offerId === 0,
         },
       };
     }
@@ -729,7 +739,13 @@ export function command(
       const { keep } = args as { keep: boolean };
       const found = recovery;
       if (!found) return null;
-      recovery = null;
+      if ((args as { offerId: number }).offerId !== offerId)
+        throw new Error('Stale offer');
+      recovery =
+        location.search.includes('two-recoveries') && offerId === 0
+          ? { ...found, durationMs: 120000 }
+          : null;
+      offerId++;
       if (!keep) return null;
       const id = window.historyTest.add(found);
       return summary(meetings.find((meeting) => meeting.id === id)!);
@@ -741,6 +757,20 @@ export function command(
       autoPriorContext = (args as { enabled: boolean }).enabled;
       return null;
     case 'keep_meeting_in_history': {
+      if (
+        (args as { newTranscriptSession?: string }).newTranscriptSession ===
+          current().session &&
+        location.search.includes('deleted-continuation')
+      ) {
+        return summary(
+          saveSessionMeeting(
+            { ...current(), notes: '', focus: [] },
+            session(),
+            'New transcript',
+            false,
+          ),
+        );
+      }
       const { title, includeApplication } = args as {
         title: string;
         includeApplication: boolean;

@@ -822,6 +822,7 @@ mockIPC(
         (session.status === 'running' || session.status === 'paused')
       )
         throw 'Delete meetings when no live session is running.';
+      const activeSaved = historyFixture.currentSavedId(historySession);
       const hadPrompt = !!session.endPrompt;
       const result = historyFixture.command(
         command,
@@ -835,7 +836,23 @@ mockIPC(
         command === 'delete_kept_meeting' ||
         command === 'delete_all_kept_meetings'
       ) {
-        if (hadPrompt) {
+        if (
+          activeSaved &&
+          !historyFixture.currentSavedId(historySession) &&
+          session.status === 'ended'
+        ) {
+          historySession += 1;
+          await publish({
+            status: 'ready',
+            live: false,
+            transcript: [],
+            notes: '',
+            focus: [],
+            meetingTitle: undefined,
+            clearedWorkingCopy: session.revision + 1,
+            endPrompt: undefined,
+          });
+        } else if (hadPrompt) {
           const updated = historyFixture.currentEndPrompt(historySession);
           await publish({ endPrompt: updated ?? undefined });
         }
@@ -1371,25 +1388,23 @@ mockIPC(
       case 'live_status': {
         const stt = providerKeysFixture.providerKeysTest.provider();
         const provider = stt === 'elevenlabs' ? 'ElevenLabs' : 'Deepgram';
+        const cue = providerKeysFixture.currentPreferences().cueProvider;
+        const cueName = providerKeysFixture.providerName(cue);
         const keyStatus = providerKeysFixture.providerKeysTest.status();
         const sttState = keyStatus[stt]?.state ?? 'notSet';
+        const cueState = keyStatus[cue]?.state ?? 'notSet';
         const available =
           liveAvailable ||
-          (liveFromKeys &&
-            sttState === 'set' &&
-            keyStatus.anthropic.state === 'set');
+          (liveFromKeys && sttState === 'set' && cueState === 'set');
         let reason: string | null = null;
         if (!available) {
           if (liveFromKeys) {
-            if (keyStatus.anthropic.state === 'rejected') {
-              reason =
-                'Anthropic rejected your API key. Replace it in Settings to start a live session.';
-            } else if (keyStatus.anthropic.state === 'unreadable') {
-              reason =
-                "Your Anthropic key could not be read from your Mac's Keychain. Check it in Settings.";
-            } else if (keyStatus.anthropic.state === 'notSet') {
-              reason =
-                'Add your Anthropic API key in Settings to start a live session.';
+            if (cueState === 'rejected') {
+              reason = `${cueName} rejected your API key. Replace it in Settings to start a live session.`;
+            } else if (cueState === 'unreadable') {
+              reason = `Your ${cueName} key could not be read from your Mac's Keychain. Check it in Settings.`;
+            } else if (cueState === 'notSet') {
+              reason = `Add your ${cueName} API key in Settings to start a live session.`;
             } else if (sttState === 'rejected') {
               reason = `${provider} rejected your API key. Replace it in Settings to start a live session.`;
             } else if (sttState === 'unreadable') {
@@ -1418,7 +1433,7 @@ mockIPC(
                         : 'your microphone and macOS system audio (all apps except TalkQTE)',
                   }
                 : {}),
-              cueProvider: 'Anthropic',
+              cueProvider: cueName,
               ...(providerKeysFixture.currentPreferences().liveList
                 ? { liveList: true }
                 : {}),
@@ -1700,6 +1715,10 @@ mockIPC(
         await beginStart((args as { title?: string } | undefined)?.title);
         return;
       case 'resume_live_session':
+        if (location.search.includes('damaged-deletions'))
+          throw new Error(
+            'TalkQTE cannot verify the deletion record, so it cannot safely resume this meeting. Start a new meeting instead.',
+          );
         // Starts as Start does; the native side continues the meeting.
         resumes.push(session.meetingTitle ?? null);
         await beginStart(session.meetingTitle ?? undefined);

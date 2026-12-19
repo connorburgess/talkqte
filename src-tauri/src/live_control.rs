@@ -226,6 +226,11 @@ impl Runtime {
     }
 
     fn check_live_start(&self) -> Result<(), String> {
+        if self.engine.unsaved_continuation() {
+            return Err(
+                "Keep the new transcript or discard it in Notebook before starting.".into(),
+            );
+        }
         #[cfg(all(
             debug_assertions,
             target_os = "macos",
