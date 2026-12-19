@@ -486,3 +486,67 @@ fn a_crash_recovery_file_from_before_local_recording_is_still_recovered() {
     );
     assert_eq!(store.list(None).meetings.len(), 1);
 }
+
+#[test]
+fn older_index_without_series_reads_empty_and_newer_series_version_is_refused() {
+    let folder = mixed_history();
+    let nov24_bytes = folder.bytes(&meeting_file(NOV_24));
+    let nov29_bytes = folder.bytes(&meeting_file(NOV_29));
+
+    let store = Store::open(Some(folder.root()), false);
+    // Older index without `series` or `seriesVersion` reads cleanly as empty.
+    let initial = store.list_series().unwrap();
+    assert_eq!(initial.availability, Availability::On);
+    assert!(initial.series.is_empty());
+
+    // Linking two earlier-release meetings preserves their meeting.json files byte for byte.
+    let created = store
+        .create_series(
+            "Allotment and boathouse",
+            &[
+                MeetingRef {
+                    id: NOV_24.into(),
+                    revision: 1,
+                },
+                MeetingRef {
+                    id: NOV_29.into(),
+                    revision: 3,
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!(folder.bytes(&meeting_file(NOV_24)), nov24_bytes);
+    assert_eq!(folder.bytes(&meeting_file(NOV_29)), nov29_bytes);
+
+    let view = store.read_series_loose_ends(&created.id).unwrap();
+    assert_eq!(view.meetings.len(), 2);
+    // NOV_29 is newer (1795100000000 > 1795000000000) and uses its edited meeting notes.
+    assert_eq!(view.meetings[0].meeting_id, NOV_29);
+    assert_eq!(
+        view.meetings[0].items[0].text,
+        "Ines orders boards by Friday."
+    );
+    assert_eq!(view.meetings[1].meeting_id, NOV_24);
+    assert_eq!(
+        view.meetings[1].items[0].text,
+        "Move the shed key to plot nine."
+    );
+
+    // Downgrade protection: a higher seriesVersion is treated as newer and never overwritten.
+    let newer_index = r###"{
+  "version": 1,
+  "seriesVersion": 2,
+  "meetings": [
+    { "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "title": "Allotment rota", "revision": 1, "startedAtMs": 1795000000000, "durationMs": 600000, "sources": "microphone", "hasMeetingNotes": true }
+  ],
+  "series": []
+}
+"###;
+    let downgrade_folder = Folder::new("series-downgrade");
+    downgrade_folder.write(INDEX, newer_index);
+    downgrade_folder.write(&meeting_file(NOV_24), NOV_24_MEETING);
+    let downgrade_store = Store::open(Some(downgrade_folder.root()), false);
+    assert_eq!(downgrade_store.list(None).availability, Availability::Newer);
+    assert_eq!(downgrade_store.list_series(), Err(Error::Newer));
+    assert_eq!(downgrade_folder.bytes(INDEX), newer_index.as_bytes());
+}

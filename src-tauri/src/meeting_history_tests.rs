@@ -456,7 +456,14 @@ fn out_of_bounds_content_and_a_full_history_are_refused() {
             archived: false,
         })
         .collect();
-    Store::write_index(&folder.root(), &entries, &[]).unwrap();
+    Store::write_index_data(
+        &folder.root(),
+        &IndexData {
+            meetings: entries,
+            ..IndexData::default()
+        },
+    )
+    .unwrap();
     assert_eq!(store.keep("One more", content(1, "Hi.")), Err(Error::Full));
 }
 

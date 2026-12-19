@@ -84,7 +84,7 @@ I'd try 9 first. If people come back to check earlier decisions, 10 lets them fo
 
 ### Round two decisions, 15 December 2026
 
-Build 1, then 5, then 9 with 4 as its first step, then 10, 2 and 3. Design 5 so a confirmed action can later keep its source in 10. People link identities explicitly. Build deletion into each first version. Calendar access, research with people and use of private material require separate approval.
+Build 1, then 5, then 9 with [4 as its first step](loose-ends.md), then 10, 2 and 3. Design 5 so a confirmed action can later keep its source in 10. People link identities explicitly. Build deletion into each first version. Calendar access, research with people and use of private material require separate approval.
 
 Accept 11 only as a fictional offline test. Someone who has never seen the matcher must write the cases and expected sources. Freeze both before running anything.
 

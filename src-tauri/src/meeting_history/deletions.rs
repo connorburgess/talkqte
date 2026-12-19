@@ -152,13 +152,25 @@ impl Deleted {
                     serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?;
                 if index.version == VERSION
                     && index
+                        .series_version
+                        .is_none_or(|version| version <= SERIES_VERSION)
+                {
+                    let had_deleted_meeting = index
                         .meetings
                         .iter()
-                        .any(|entry| record.contains(&entry.id))
-                {
-                    index.meetings.retain(|entry| !record.contains(&entry.id));
-                    index.order.retain(|id| !record.contains(id));
-                    write_atomic(&path, &render(&index)).map_err(|_| Error::Write)?;
+                        .any(|entry| record.contains(&entry.id));
+                    let series_changed =
+                        series::prune_meetings_from_series(&mut index.series, |id| {
+                            record.contains(id)
+                        });
+                    if had_deleted_meeting || series_changed {
+                        index.meetings.retain(|entry| !record.contains(&entry.id));
+                        index.order.retain(|id| !record.contains(id));
+                        if index.series.is_empty() {
+                            index.series_version = None;
+                        }
+                        write_atomic(&path, &render(&index)).map_err(|_| Error::Write)?;
+                    }
                 }
             }
         }

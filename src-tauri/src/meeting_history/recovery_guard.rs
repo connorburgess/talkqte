@@ -87,10 +87,9 @@ impl Store {
         root: &Path,
         id: &str,
         copy: &Recovery,
-        entries: &mut Vec<Summary>,
-        folders: &[String],
+        index_data: &mut IndexData,
     ) -> Result<(), Error> {
-        if entries.len() >= MAX_MEETINGS {
+        if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
         let record = self.read_deleted(root)?;
@@ -122,9 +121,9 @@ impl Store {
                 _ => return Err(Error::Unreadable),
             }
         }
-        entries.insert(0, meeting.summary());
-        if let Err(error) = Self::write_index(root, entries, folders) {
-            entries.remove(0);
+        index_data.meetings.insert(0, meeting.summary());
+        if let Err(error) = Self::write_index_data(root, index_data) {
+            index_data.meetings.remove(0);
             return Err(error);
         }
         Ok(())
@@ -140,10 +139,11 @@ impl Store {
         audio: Option<&RecoveredAudio>,
     ) -> Result<(Summary, bool), Error> {
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
-        let (root, mut entries, folders) = self.writable()?;
-        let entry = entries
-            .iter_mut()
-            .find(|e| e.id == parent)
+        let (root, mut index_data) = self.writable()?;
+        let entry_pos = index_data
+            .meetings
+            .iter()
+            .position(|e| e.id == parent)
             .ok_or(Error::Missing)?;
         let mut meeting = self.open_meeting_locked(parent)?;
         if meeting.recovery_receipts.iter().any(|id| id == operation) {
@@ -159,10 +159,10 @@ impl Store {
         }
         meeting.recovery_receipts.push(operation.to_owned());
         let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
-        *entry = meeting.summary();
+        index_data.meetings[entry_pos] = meeting.summary();
         let file = PreparedWrite::new(&Self::meeting_path(&root, parent), &bytes)
             .map_err(|_| Error::Write)?;
-        let index = Self::prepare_index(&root, &entries, &folders)?;
+        let index = Self::prepare_index_data(&root, &index_data)?;
         #[cfg(test)]
         interrupt("before attachment");
         let moved = if let Some(audio) = audio {
@@ -377,7 +377,7 @@ impl Store {
         // A committed index entry owns the copy even after a crash or
         // failed unlink. Never offer its transcript for Discard again.
         if !copies.is_empty() {
-            let Ok((mut entries, folders)) = self.read_index(root) else {
+            let Ok(mut index_data) = self.read_index_data(root) else {
                 return vec![];
             };
             let deleted = Deleted::read(root).ok();
@@ -387,7 +387,7 @@ impl Store {
                 };
                 // A warned save has its own destination even if the
                 // original copy referred to a parent. Resolve it first.
-                if entries.iter().any(|e| e.id == operation)
+                if index_data.meetings.iter().any(|e| e.id == operation)
                     || deleted
                         .as_ref()
                         .is_some_and(|d| d.contains(operation) || !d.permits(copy))
@@ -398,7 +398,7 @@ impl Store {
                 // Never turn a partially published Keep into a second decision.
                 if Self::partial_standalone(root, operation) {
                     if self
-                        .finish_standalone(root, operation, copy, &mut entries, &folders)
+                        .finish_standalone(root, operation, copy, &mut index_data)
                         .is_ok()
                     {
                         let _ = fs::remove_file(root.join(operation).join(".keep-intent"));
@@ -418,13 +418,14 @@ impl Store {
                     return false;
                 };
                 let linked = meeting.recovery_receipts.iter().any(|id| id == operation);
-                let Some(entry) = entries.iter_mut().find(|e| &e.id == parent) else {
+                let Some(entry_pos) = index_data.meetings.iter().position(|e| &e.id == parent)
+                else {
                     return false;
                 };
-                if linked && entry.revision < meeting.revision {
-                    meeting.folder = entry.folder.clone();
-                    *entry = meeting.summary();
-                    if Self::write_index(root, &entries, &folders).is_err() {
+                if linked && index_data.meetings[entry_pos].revision < meeting.revision {
+                    meeting.folder = index_data.meetings[entry_pos].folder.clone();
+                    index_data.meetings[entry_pos] = meeting.summary();
+                    if Self::write_index_data(root, &index_data).is_err() {
                         return false;
                     }
                 }
