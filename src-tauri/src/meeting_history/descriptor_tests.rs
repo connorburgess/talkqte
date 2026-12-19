@@ -56,6 +56,8 @@ impl Seed {
             gaps: vec![],
             live_list: None,
             questions_asked: None,
+            notes_revision: None,
+            commitments: Vec::new(),
         };
         let id = store.keep("Fictional orchard", content).unwrap().id;
         Self { base, store, id }

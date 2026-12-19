@@ -6,8 +6,10 @@
 use crate::{
     engine::{EndPrompt, EndPromptAction, EndPromptState},
     meeting_history::{
-        default_title, Availability, Content, Error, Listing, Meeting, MeetingRef, Recovery,
-        Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance, Store, Summary,
+        default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
+        CommitmentsListing, ConfirmCommitmentInput, Content, Error, Listing, Meeting, MeetingRef,
+        Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance, Store, Summary,
+        UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -1237,6 +1239,63 @@ pub(crate) async fn verify_meeting_series_sources(
     })
     .await?
     .map_err(message)
+}
+
+#[tauri::command]
+pub(crate) async fn confirm_meeting_commitment(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    input: ConfirmCommitmentInput,
+) -> Result<CommitmentRecord, String> {
+    main_only(&window)?;
+    let record = blocking(&app, move |store| store.confirm_commitment(input))
+        .await?
+        .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(record)
+}
+
+#[tauri::command]
+pub(crate) async fn update_meeting_commitment(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    input: UpdateCommitmentInput,
+) -> Result<CommitmentRecord, String> {
+    main_only(&window)?;
+    let record = blocking(&app, move |store| store.update_commitment(input))
+        .await?
+        .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(record)
+}
+
+#[tauri::command]
+pub(crate) async fn remove_meeting_commitment(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: CommitmentId,
+    meeting_revision: u64,
+) -> Result<(), String> {
+    main_only(&window)?;
+    blocking(&app, move |store| {
+        store.remove_commitment(&id, meeting_revision)
+    })
+    .await?
+    .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn list_meeting_commitments(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    filter: Option<CommitmentFilter>,
+) -> Result<CommitmentsListing, String> {
+    main_only(&window)?;
+    blocking(&app, move |store| store.list_commitments(filter))
+        .await?
+        .map_err(message)
 }
 
 /// Called from a blocking thread when a live session finishes stopping.
@@ -2827,6 +2886,8 @@ mod stop_path_privacy_tests {
             gaps: vec![],
             live_list: None,
             questions_asked: None,
+            notes_revision: None,
+            commitments: Vec::new(),
         };
         let m1 = store
             .keep("Beacon 1", make(1_796_000_000_000, "Beacon 1 decision."))

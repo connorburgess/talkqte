@@ -422,6 +422,8 @@ fn known_content() -> meeting_history::Content {
         gaps: vec![],
         live_list: None,
         questions_asked: None,
+        notes_revision: None,
+        commitments: Vec::new(),
     }
 }
 fn generate_seed(app: &tauri::AppHandle, gate: &SeedGate, log: &mut SeedLog) -> Result<(), String> {
