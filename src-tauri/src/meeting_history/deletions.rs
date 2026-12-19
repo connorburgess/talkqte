@@ -7,6 +7,20 @@ use super::*;
 pub(super) struct Deleted {
     ids: BTreeMap<String, u64>,
     all_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    epoch: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum DeletionEpoch {
+    Known(Option<String>),
+    Damaged,
+}
+
+pub(super) enum DeletionState {
+    Current(Deleted),
+    Damaged,
+    Stale,
 }
 
 fn directory(root: &Path) -> Result<PathBuf, Error> {
@@ -53,10 +67,16 @@ impl Deleted {
         }
         let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Error::Unreadable)?;
         let record: Self = serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?;
-        if !record.ids.keys().all(|id| valid_id(id)) {
+        if !record.ids.keys().all(|id| valid_id(id))
+            || !record.epoch.as_deref().is_none_or(valid_id)
+        {
             return Err(Error::Unreadable);
         }
         Ok(record)
+    }
+
+    pub(super) fn deletion_epoch(&self) -> DeletionEpoch {
+        DeletionEpoch::Known(self.epoch.clone())
     }
 
     // Only called when the app opens its one store, before it creates a
@@ -75,6 +95,7 @@ impl Deleted {
                     }));
         let dir = directory(root)?;
         let moved = dir.join("removed");
+        let mut archived_damaged_move = false;
         if moved.try_exists().map_err(|_| Error::Unreadable)? && Self::read(root).is_err() {
             if has_copies {
                 return Ok(());
@@ -88,21 +109,39 @@ impl Deleted {
                 fs::rename(transaction, archive.join("pending.json")).map_err(|_| Error::Write)?;
             }
             fs::rename(moved, archive.join("removed")).map_err(|_| Error::Write)?;
+            archived_damaged_move = true;
         } else {
             Self::finish(root)?;
         }
         let mut record = match Self::read(root) {
-            Ok(record) => record,
+            Ok(mut record) => {
+                if archived_damaged_move {
+                    record.epoch = Some(new_id()?);
+                    let bytes = serde_json::to_vec(&record).map_err(|_| Error::Write)?;
+                    PreparedWrite::new(&dir.join("ids.json"), &bytes)
+                        .and_then(PreparedWrite::commit)
+                        .map_err(|_| Error::Write)?;
+                }
+                record
+            }
             Err(_) if has_copies => return Ok(()),
             Err(_) => {
                 // Launch is the only boundary with no old runtime or writers.
+                // Stamp a fresh epoch so any overlapping pre-replacement Store
+                // cannot write to or clobber the replacement record.
                 let dir = directory(root)?;
                 let path = dir.join("ids.json");
                 if path.try_exists().map_err(|_| Error::Unreadable)? {
                     fs::rename(&path, dir.join(format!("damaged-{}.json", new_id()?)))
                         .map_err(|_| Error::Write)?;
                 }
-                write_atomic(&path, br#"{"ids":{},"all_at":null}"#).map_err(|_| Error::Write)?;
+                let replacement = Self {
+                    ids: BTreeMap::new(),
+                    all_at: None,
+                    epoch: Some(new_id()?),
+                };
+                let bytes = serde_json::to_vec(&replacement).map_err(|_| Error::Write)?;
+                write_atomic(&path, &bytes).map_err(|_| Error::Write)?;
                 return Ok(());
             }
         };
@@ -217,10 +256,14 @@ impl Deleted {
 
     pub(super) fn remove(
         root: &Path,
+        expected_epoch: &DeletionEpoch,
         single: Option<&str>,
         ids: Vec<String>,
     ) -> Result<Self, Error> {
         let mut record = Self::read(root).map_err(|_| Error::PendingRecovery)?;
+        if &record.deletion_epoch() != expected_epoch {
+            return Err(Error::PendingRecovery);
+        }
         Self::finish(root)?;
         let dir = directory(root)?;
         let source = single.map_or_else(|| root.to_owned(), |id| root.join(id));
@@ -269,9 +312,33 @@ impl Deleted {
 }
 
 impl Store {
+    pub(super) fn deletion_state(&self, root: &Path) -> DeletionState {
+        match Deleted::read(root) {
+            Ok(record) if record.deletion_epoch() == self.deletion_epoch => {
+                DeletionState::Current(record)
+            }
+            Ok(_) => DeletionState::Stale,
+            Err(_) => DeletionState::Damaged,
+        }
+    }
+
+    pub(super) fn read_deleted(&self, root: &Path) -> Result<Deleted, Error> {
+        match self.deletion_state(root) {
+            DeletionState::Current(record) => Ok(record),
+            DeletionState::Damaged | DeletionState::Stale => Err(Error::PendingRecovery),
+        }
+    }
+
+    pub(super) fn ensure_current_deletion_epoch(&self, root: &Path) -> Result<(), Error> {
+        match self.deletion_state(root) {
+            DeletionState::Stale => Err(Error::PendingRecovery),
+            DeletionState::Current(_) | DeletionState::Damaged => Ok(()),
+        }
+    }
+
     pub(crate) fn deleted_recording(&self, id: &str) -> bool {
         self.root
             .as_deref()
-            .is_some_and(|root| Deleted::read(root).map_or(true, |d| d.contains(id)))
+            .is_some_and(|root| self.read_deleted(root).map_or(true, |d| d.contains(id)))
     }
 }

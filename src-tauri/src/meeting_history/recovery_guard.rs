@@ -93,7 +93,7 @@ impl Store {
         if entries.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
-        let record = Deleted::read(root)?;
+        let record = self.read_deleted(root)?;
         if record.contains(id) || !record.permits(copy) {
             return Err(Error::Missing);
         }
@@ -285,7 +285,7 @@ impl Store {
         if self
             .root
             .as_deref()
-            .is_some_and(|root| Deleted::read(root).is_err())
+            .is_some_and(|root| self.read_deleted(root).is_err())
         {
             return Err("TalkQTE cannot verify the deletion record, so it cannot safely resume this meeting. Start a new meeting instead.");
         }
@@ -314,25 +314,31 @@ impl Store {
     }
 
     pub(super) fn check_capture(&self, root: &Path, content: &Content) -> Result<(), Error> {
-        match Deleted::read(root) {
-            Ok(record) => record.check(content),
-            Err(_) if self.current_capture(content) => Ok(()),
-            Err(_) => Err(Error::PendingRecovery),
+        match self.deletion_state(root) {
+            DeletionState::Current(record) => record.check(content),
+            DeletionState::Damaged if self.current_capture(content) => Ok(()),
+            DeletionState::Damaged | DeletionState::Stale => Err(Error::PendingRecovery),
         }
     }
 
     pub(crate) fn recovery_allowed(&self, copy: &Recovery) -> bool {
         self.root
             .as_deref()
-            .is_some_and(|root| Deleted::read(root).map_or(true, |d| d.permits(copy)))
+            .is_some_and(|root| match self.deletion_state(root) {
+                DeletionState::Current(record) => record.permits(copy),
+                DeletionState::Damaged => true,
+                DeletionState::Stale => false,
+            })
     }
 
     pub(crate) fn uncertain_recovery(&self, copy: &Recovery) -> bool {
         let Some(root) = self.root.as_deref() else {
             return true;
         };
-        let Ok(record) = Deleted::read(root) else {
-            return !self.current_capture(&copy.content);
+        let record = match self.deletion_state(root) {
+            DeletionState::Current(record) => record,
+            DeletionState::Damaged => return !self.current_capture(&copy.content),
+            DeletionState::Stale => return true,
         };
         if let Some(id) = &copy.kept_id {
             if self.open_meeting_locked(id).is_err() {
@@ -346,6 +352,9 @@ impl Store {
         let Some(root) = &self.root else {
             return vec![];
         };
+        if matches!(self.deletion_state(root), DeletionState::Stale) {
+            return vec![];
+        }
         let mut copies: Vec<_> = fs::read_dir(root.join(PENDING))
             .into_iter()
             .flatten()
@@ -486,6 +495,7 @@ impl Store {
         let root = self.root.as_deref().ok_or(Error::Off)?;
         let (path, original) = {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+            self.ensure_current_deletion_epoch(root)?;
             if copy.kept_id.is_some()
                 && Self::read_recovery_at(root).is_some_and(|mut r| {
                     if let Some(history) = &mut r.content.cue_outcome_history {
