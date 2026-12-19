@@ -230,6 +230,10 @@ struct Runtime {
     /// another meeting is prepared, on Unselect, when the setting is turned
     /// off and on calendar disconnect.
     prepared_attendees: Option<(String, speaker_name_suggestions::attendees::Roster)>,
+    /// Incremented whenever attendee data is cleared (calendar disconnect or
+    /// turning attendee sides off) so an in-flight prepared-attendee read that
+    /// started before the clear cannot re-install stale attendees afterwards.
+    attendee_clear_epoch: u64,
     /// The free working copy of notes, focus, and session type, set aside
     /// while a meeting is prepared; restored on Unselect, or at the next
     /// session that does not start from a prepared meeting.
@@ -291,6 +295,7 @@ impl Default for Runtime {
             pending_calendar_window: None,
             prepared: None,
             prepared_attendees: None,
+            attendee_clear_epoch: 0,
             free_copy: None,
             end_prompt: None,
             ended_source_session: None,
@@ -863,8 +868,37 @@ impl Runtime {
     /// and the live session's with any open side offer they shaped. Calendar
     /// disconnect and turning attendee sides off both call this.
     fn clear_attendee_data(&mut self) {
+        self.attendee_clear_epoch = self.attendee_clear_epoch.wrapping_add(1);
         self.prepared_attendees = None;
         self.engine.set_speaker_attendees(None);
+    }
+
+    fn attendee_clear_epoch(&self) -> u64 {
+        self.attendee_clear_epoch
+    }
+
+    /// Installs attendees fetched for a prepared meeting only if the setting
+    /// is still on, no disconnect/clear happened since the read began, and
+    /// that meeting is still the one prepared.
+    fn install_prepared_attendees(
+        &mut self,
+        key: String,
+        roster: speaker_name_suggestions::attendees::Roster,
+        epoch: u64,
+        speaker_sides_enabled: bool,
+    ) -> bool {
+        if speaker_sides_enabled
+            && self.attendee_clear_epoch == epoch
+            && self
+                .prepared
+                .as_ref()
+                .is_some_and(|selected| selected.key == key)
+        {
+            self.prepared_attendees = Some((key, roster));
+            true
+        } else {
+            false
+        }
     }
 
     fn apply_unselect_prepared(&mut self) -> Result<(WorkingCopy, bool), String> {
@@ -955,6 +989,13 @@ async fn read_prepared_attendees(app: &tauri::AppHandle, key: String, occurrence
     if !speaker_sides_on(app) {
         return;
     }
+    let epoch = {
+        let state = app.state::<AppState>();
+        let Ok(runtime) = state.0.lock() else {
+            return;
+        };
+        runtime.attendee_clear_epoch()
+    };
     let worker = app.clone();
     let Ok(Some(roster)) = tauri::async_runtime::spawn_blocking(move || {
         direct_calendar_commands::prepared_attendees(&worker, &occurrence_key)
@@ -967,16 +1008,9 @@ async fn read_prepared_attendees(app: &tauri::AppHandle, key: String, occurrence
     let Ok(mut runtime) = state.0.lock() else {
         return;
     };
-    // The setting may have been turned off, or another meeting prepared,
-    // while the read was out.
-    if speaker_sides_on(app)
-        && runtime
-            .prepared
-            .as_ref()
-            .is_some_and(|selected| selected.key == key)
-    {
-        runtime.prepared_attendees = Some((key, roster));
-    }
+    // The setting may have been turned off, a calendar disconnected, or
+    // another meeting prepared while the read was out.
+    runtime.install_prepared_attendees(key, roster, epoch, speaker_sides_on(app));
 }
 
 /// Drops every attendee held, prepared or in the live session's
@@ -1479,9 +1513,12 @@ struct LiveStatus {
 /// connection and a token file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LiveUnavailable {
-    /// No Anthropic key is stored and no development cue connection exists.
+    /// No cue key is stored and no development cue connection exists.
     Build,
-    /// The provider refused the stored Anthropic key.
+    /// Neither the selected transcription key nor the selected cue key is
+    /// stored, and no development connection supplies them.
+    BothKeysMissing(transcription::cloud::Provider),
+    /// The provider refused the stored cue key.
     CueKeyRejected,
     /// No transcription key is stored for the selected provider and no
     /// development launch selects one.
@@ -1492,7 +1529,7 @@ pub(crate) enum LiveUnavailable {
     KeyRejected(transcription::cloud::Provider),
     /// The Keychain could not be read for the transcription key.
     KeyUnreadable(transcription::cloud::Provider),
-    /// The Keychain could not be read for the Anthropic key.
+    /// The Keychain could not be read for the cue key.
     CueKeyUnreadable,
 }
 
@@ -1515,6 +1552,26 @@ impl LiveUnavailable {
                 }
                 CueProvider::Gemini => {
                     "Add your Gemini API key in Settings to start a live session."
+                }
+            },
+            Self::BothKeysMissing(stt) => match (stt, provider) {
+                (SttProvider::Deepgram, CueProvider::Anthropic) => {
+                    "Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::Deepgram, CueProvider::OpenAi) => {
+                    "Add your Deepgram (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::Deepgram, CueProvider::Gemini) => {
+                    "Add your Deepgram (transcription) and Gemini (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::ElevenLabs, CueProvider::Anthropic) => {
+                    "Add your ElevenLabs (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::ElevenLabs, CueProvider::OpenAi) => {
+                    "Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+                }
+                (SttProvider::ElevenLabs, CueProvider::Gemini) => {
+                    "Add your ElevenLabs (transcription) and Gemini (cues) API keys in Settings to start a live session."
                 }
             },
             Self::CueKeyRejected => match provider {
@@ -1631,7 +1688,10 @@ fn prepare_session_keys() -> Result<(), String> {
         .map_err(|(provider, error)| session_key_failure(provider, error))
 }
 
-fn cue_connection(status: &impl Fn() -> provider_keys::KeysStatus) -> Result<(), LiveUnavailable> {
+fn cue_connection_for(
+    cue_provider: llm_provider::CueProvider,
+    status: &impl Fn() -> provider_keys::KeysStatus,
+) -> Result<(), LiveUnavailable> {
     #[cfg(all(
         debug_assertions,
         target_os = "macos",
@@ -1645,7 +1705,7 @@ fn cue_connection(status: &impl Fn() -> provider_keys::KeysStatus) -> Result<(),
         return Ok(());
     }
     let status = status();
-    let key_status = match llm_provider::cue_provider() {
+    let key_status = match cue_provider {
         llm_provider::CueProvider::Anthropic => status.anthropic,
         llm_provider::CueProvider::OpenAi => status.openai,
         llm_provider::CueProvider::Gemini => status.gemini,
@@ -1666,20 +1726,35 @@ pub(crate) fn live_availability() -> Result<(), LiveUnavailable> {
 fn live_availability_with_status(
     status: &impl Fn() -> provider_keys::KeysStatus,
 ) -> Result<(), LiveUnavailable> {
+    live_availability_for_providers(
+        status,
+        transcription::cloud::active_provider(),
+        llm_provider::cue_provider(),
+    )
+}
+
+fn live_availability_for_providers(
+    status: &impl Fn() -> provider_keys::KeysStatus,
+    stt_provider: transcription::cloud::Provider,
+    cue_provider: llm_provider::CueProvider,
+) -> Result<(), LiveUnavailable> {
+    let dev = transcription::cloud::dev_selected();
     classify_live_availability(
-        cue_connection(status),
+        cue_connection_for(cue_provider, status),
         || {
-            transcription::cloud::dev_selected()
-                || transcription::cloud::selected_with_status(&status())
+            dev || !matches!(
+                status().of(stt_provider.key_provider()).state,
+                provider_keys::KeyState::NotSet
+            )
         },
         || {
-            if transcription::cloud::dev_selected() {
+            if dev {
                 transcription::cloud::readiness()
             } else {
-                transcription::cloud::readiness_with_status(&status())
+                transcription::cloud::readiness_with_status(&status(), stt_provider)
             }
         },
-        transcription::cloud::active_provider(),
+        stt_provider,
     )
 }
 
@@ -1689,7 +1764,17 @@ fn classify_live_availability(
     readiness: impl FnOnce() -> Result<(), transcription::cloud::ReadinessFailure>,
     provider: transcription::cloud::Provider,
 ) -> Result<(), LiveUnavailable> {
-    cue_connection?;
+    match cue_connection {
+        Ok(()) => {}
+        Err(LiveUnavailable::Build) => {
+            return if !selected() {
+                Err(LiveUnavailable::BothKeysMissing(provider))
+            } else {
+                Err(LiveUnavailable::Build)
+            };
+        }
+        Err(other) => return Err(other),
+    }
     if !selected() {
         return Err(LiveUnavailable::Selection(provider));
     }
@@ -1713,8 +1798,11 @@ pub(crate) fn live_unavailable() -> Option<&'static str> {
         .map(|err| err.message_for(provider))
 }
 
-fn cue_provider_name(status: &impl Fn() -> provider_keys::KeysStatus) -> Option<&'static str> {
-    if cue_connection(status).is_err() {
+fn cue_provider_name_for(
+    cue_provider: llm_provider::CueProvider,
+    status: &impl Fn() -> provider_keys::KeysStatus,
+) -> Option<&'static str> {
+    if cue_connection_for(cue_provider, status).is_err() {
         return None;
     }
     #[cfg(all(
@@ -1729,7 +1817,7 @@ fn cue_provider_name(status: &impl Fn() -> provider_keys::KeysStatus) -> Option<
     if cfg!(feature = "claude-cli") {
         return Some("Claude");
     }
-    Some(llm_provider::cue_provider().name())
+    Some(cue_provider.name())
 }
 
 /// Whether a live session started without a joined application hears the
@@ -1759,15 +1847,29 @@ fn live_status_with_keys(keys: &provider_keys::Keys) -> LiveStatus {
 }
 
 fn live_status_with(keys: &provider_keys::Keys, call_audio_available: bool) -> LiveStatus {
+    live_status_with_providers(
+        keys,
+        call_audio_available,
+        transcription::cloud::active_provider(),
+        llm_provider::cue_provider(),
+    )
+}
+
+fn live_status_with_providers(
+    keys: &provider_keys::Keys,
+    call_audio_available: bool,
+    stt_provider: transcription::cloud::Provider,
+    cue_provider_choice: llm_provider::CueProvider,
+) -> LiveStatus {
     let snapshot = std::cell::OnceCell::new();
     let status = || *snapshot.get_or_init(|| keys.status());
-    let reason = live_availability_with_status(&status)
+    let reason = live_availability_for_providers(&status, stt_provider, cue_provider_choice)
         .err()
-        .map(|err| err.message_for(llm_provider::cue_provider()));
-    let cue_provider = cue_provider_name(&status);
+        .map(|err| err.message_for(cue_provider_choice));
+    let cue_provider = cue_provider_name_for(cue_provider_choice, &status);
     let transcription = (transcription::cloud::dev_selected()
-        || transcription::cloud::selected_with_status(&status()))
-    .then_some(transcription::cloud::active_provider_name());
+        || transcription::cloud::selected_with_status(&status(), stt_provider))
+    .then_some(stt_provider.name());
     LiveStatus {
         available: reason.is_none(),
         reason,
@@ -4779,7 +4881,9 @@ mod live_readiness_diagnostics_tests {
     #[test]
     fn cli_cue_readiness_does_not_query_personal_key_metadata() {
         assert_eq!(
-            cue_connection(&|| panic!("personal metadata queried")),
+            cue_connection_for(llm_provider::cue_provider(), &|| panic!(
+                "personal metadata queried"
+            )),
             Ok(())
         );
     }
@@ -4876,11 +4980,29 @@ mod live_readiness_diagnostics_tests {
         assert_eq!(
             classify_live_availability(
                 Err(LiveUnavailable::Build),
-                || panic!("selection read"),
+                || true,
                 || panic!("metadata read"),
                 SttProvider::Deepgram,
             ),
             Err(LiveUnavailable::Build)
+        );
+        assert_eq!(
+            classify_live_availability(
+                Err(LiveUnavailable::Build),
+                || false,
+                || panic!("metadata read"),
+                SttProvider::Deepgram,
+            ),
+            Err(LiveUnavailable::BothKeysMissing(SttProvider::Deepgram))
+        );
+        assert_eq!(
+            classify_live_availability(
+                Err(LiveUnavailable::Build),
+                || false,
+                || panic!("metadata read"),
+                SttProvider::ElevenLabs,
+            ),
+            Err(LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs))
         );
         assert_eq!(
             classify_live_availability(
@@ -4890,6 +5012,15 @@ mod live_readiness_diagnostics_tests {
                 SttProvider::Deepgram,
             ),
             Err(LiveUnavailable::CueKeyRejected)
+        );
+        assert_eq!(
+            classify_live_availability(
+                Err(LiveUnavailable::CueKeyUnreadable),
+                || panic!("selection read"),
+                || panic!("metadata read"),
+                SttProvider::Deepgram,
+            ),
+            Err(LiveUnavailable::CueKeyUnreadable)
         );
         assert_eq!(
             classify_live_availability(
@@ -4942,6 +5073,35 @@ mod live_readiness_diagnostics_tests {
             "Add your Anthropic API key in Settings to start a live session."
         );
         assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::Deepgram).message(),
+            "Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::Deepgram)
+                .message_for(llm_provider::CueProvider::OpenAi),
+            "Add your Deepgram (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::Deepgram)
+                .message_for(llm_provider::CueProvider::Gemini),
+            "Add your Deepgram (transcription) and Gemini (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs)
+                .message_for(llm_provider::CueProvider::Anthropic),
+            "Add your ElevenLabs (transcription) and Anthropic (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs)
+                .message_for(llm_provider::CueProvider::OpenAi),
+            "Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
+            LiveUnavailable::BothKeysMissing(SttProvider::ElevenLabs)
+                .message_for(llm_provider::CueProvider::Gemini),
+            "Add your ElevenLabs (transcription) and Gemini (cues) API keys in Settings to start a live session."
+        );
+        assert_eq!(
             LiveUnavailable::CueKeyRejected.message(),
             "Anthropic rejected your API key. Replace it in Settings to start a live session."
         );
@@ -4969,6 +5129,188 @@ mod live_readiness_diagnostics_tests {
             LiveUnavailable::TokenMetadata.message(),
             LiveUnavailable::Settings.message()
         );
+    }
+
+    #[test]
+    fn live_status_names_both_missing_selected_providers_and_prioritizes_rejected_or_unreadable() {
+        use llm_provider::CueProvider;
+        use provider_keys::{Provider as KeyProvider, Secret, SecretStore, StoreError};
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Copy)]
+        enum Entry {
+            Missing,
+            Present,
+            Unreadable,
+        }
+
+        struct MapStore(Arc<Mutex<HashMap<&'static str, Entry>>>);
+        impl SecretStore for MapStore {
+            fn contains(&self, account: &str) -> Result<bool, StoreError> {
+                match self
+                    .0
+                    .lock()
+                    .unwrap()
+                    .get(account)
+                    .copied()
+                    .unwrap_or(Entry::Missing)
+                {
+                    Entry::Missing => Ok(false),
+                    Entry::Present => Ok(true),
+                    Entry::Unreadable => Err(StoreError::Unavailable),
+                }
+            }
+            fn get(&self, _: &str) -> Result<Option<Secret>, StoreError> {
+                panic!("readiness must not retrieve secrets")
+            }
+            fn set(&self, _: &str, _: &Secret) -> Result<(), StoreError> {
+                panic!("readiness must not write")
+            }
+            fn delete(&self, _: &str) -> Result<(), StoreError> {
+                panic!("readiness must not delete")
+            }
+        }
+        struct NoProbe;
+        impl provider_keys::Probe for NoProbe {
+            fn check(&self, _: KeyProvider, _: &Secret) -> provider_keys::ProbeResult {
+                panic!("readiness must not contact providers")
+            }
+        }
+
+        let make_keys = |entries: &[(&'static str, Entry)]| {
+            let map: HashMap<&'static str, Entry> = entries.iter().copied().collect();
+            provider_keys::Keys::new(
+                Box::new(MapStore(Arc::new(Mutex::new(map)))),
+                Box::new(NoProbe),
+            )
+        };
+
+        // Both missing: default Deepgram + Anthropic, plus alternate selected pairs.
+        if !cfg!(feature = "claude-cli") {
+            let empty = make_keys(&[]);
+            for (stt, cue, expected) in [
+                (
+                    SttProvider::Deepgram,
+                    CueProvider::Anthropic,
+                    "Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session.",
+                ),
+                (
+                    SttProvider::ElevenLabs,
+                    CueProvider::OpenAi,
+                    "Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session.",
+                ),
+                (
+                    SttProvider::ElevenLabs,
+                    CueProvider::Gemini,
+                    "Add your ElevenLabs (transcription) and Gemini (cues) API keys in Settings to start a live session.",
+                ),
+            ] {
+                let status = live_status_with_providers(&empty, true, stt, cue);
+                assert!(!status.available);
+                assert_eq!(status.reason, Some(expected));
+            }
+
+            // Only one missing: names only the remaining missing selected provider.
+            let only_stt = make_keys(&[(KeyProvider::Deepgram.account(), Entry::Present)]);
+            let status = live_status_with_providers(
+                &only_stt,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("Add your Anthropic API key in Settings to start a live session.")
+            );
+
+            let only_cue = make_keys(&[(KeyProvider::OpenAi.account(), Entry::Present)]);
+            let status = live_status_with_providers(
+                &only_cue,
+                true,
+                SttProvider::ElevenLabs,
+                CueProvider::OpenAi,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("Add your ElevenLabs API key in Settings to start a live session.")
+            );
+
+            // Rejected cue key keeps its specific message even when transcription key is missing.
+            let cue_rejected = make_keys(&[(KeyProvider::Anthropic.account(), Entry::Present)]);
+            cue_rejected.mark_rejected(&cue_rejected.revision_for_test(KeyProvider::Anthropic));
+            let status = live_status_with_providers(
+                &cue_rejected,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("Anthropic rejected your API key. Replace it in Settings to start a live session.")
+            );
+
+            // Unreadable cue key keeps its specific message even when transcription key is missing.
+            let cue_unreadable =
+                make_keys(&[(KeyProvider::Anthropic.account(), Entry::Unreadable)]);
+            let status = live_status_with_providers(
+                &cue_unreadable,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some(concat!(
+                    "Your Anthropic key could not be read from ",
+                    crate::platform::key_store!(),
+                    ". Check it in Settings."
+                ))
+            );
+
+            // Unreadable transcription key keeps its specific message when cue key is set.
+            let stt_unreadable = make_keys(&[
+                (KeyProvider::Anthropic.account(), Entry::Present),
+                (KeyProvider::Deepgram.account(), Entry::Unreadable),
+            ]);
+            let status = live_status_with_providers(
+                &stt_unreadable,
+                true,
+                SttProvider::Deepgram,
+                CueProvider::Anthropic,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some(concat!(
+                    "Your Deepgram key could not be read from ",
+                    crate::platform::key_store!(),
+                    ". Check it in Settings."
+                ))
+            );
+
+            // Rejected transcription key keeps its specific message when cue key is set.
+            let stt_rejected = make_keys(&[
+                (KeyProvider::OpenAi.account(), Entry::Present),
+                (KeyProvider::ElevenLabs.account(), Entry::Present),
+            ]);
+            stt_rejected.mark_rejected(&stt_rejected.revision_for_test(KeyProvider::ElevenLabs));
+            let status = live_status_with_providers(
+                &stt_rejected,
+                true,
+                SttProvider::ElevenLabs,
+                CueProvider::OpenAi,
+            );
+            assert!(!status.available);
+            assert_eq!(
+                status.reason,
+                Some("ElevenLabs rejected your API key. Replace it in Settings to start a live session.")
+            );
+        }
     }
 }
 
@@ -6189,5 +6531,669 @@ mod prepared_meeting_lifecycle_tests {
         assert_eq!(copy.session_mode, SessionMode::Meeting);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn direct_calendar_disconnect_clears_attendees_side_offers_and_leaves_no_disk_or_cue_leak() {
+        use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
+        use crate::direct_calendar::{
+            host::{Files, Host},
+            oauth::{self, Registration, Response, Transport},
+            tokens::{self, Tokens},
+            Calendar, Error as CalError, Provider,
+        };
+        use crate::engine::{
+            ConversationScope, LineOrigin, ProcessingLocation, ProcessorConfiguration,
+            ProcessorDisclosure, Segment, SessionSources,
+        };
+        use crate::speaker_name_suggestions::attendees::{Roster, Side};
+        use serde_json::{json, Value};
+        use std::collections::{BTreeMap, VecDeque};
+        use std::sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering},
+            mpsc, Arc, Mutex,
+        };
+        use std::time::Duration;
+        use zeroize::Zeroizing;
+
+        #[derive(Default)]
+        struct MemTokens(Mutex<BTreeMap<String, String>>);
+        impl tokens::Store for Arc<MemTokens> {
+            fn get(&self, id: &str) -> Result<Option<Zeroizing<String>>, CalError> {
+                Ok(self.0.lock().unwrap().get(id).cloned().map(Zeroizing::new))
+            }
+            fn set(&self, id: &str, value: &str) -> Result<(), CalError> {
+                self.0.lock().unwrap().insert(id.into(), value.into());
+                Ok(())
+            }
+            fn delete(&self, id: &str) -> Result<(), CalError> {
+                self.0.lock().unwrap().remove(id);
+                Ok(())
+            }
+        }
+
+        struct ScriptTransport {
+            gets: Mutex<VecDeque<Value>>,
+            on_revoke: Mutex<Option<Box<dyn FnMut() + Send>>>,
+            revoke_seen: AtomicBool,
+        }
+        impl Transport for Arc<ScriptTransport> {
+            fn get(&self, p: Provider, url: &str, _key: &str) -> Result<Response, CalError> {
+                oauth::allowed_api(p, url)?;
+                let body = self
+                    .gets
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .ok_or(CalError::Network)?;
+                Ok(Response {
+                    status: 200,
+                    body,
+                    retry_after: None,
+                })
+            }
+            fn get_in_timezone(
+                &self,
+                p: Provider,
+                url: &str,
+                key: &str,
+                _zone: &str,
+            ) -> Result<Response, CalError> {
+                self.get(p, url, key)
+            }
+            fn post(
+                &self,
+                _p: Provider,
+                url: &str,
+                _pairs: &[(&str, &str)],
+            ) -> Result<Response, CalError> {
+                if url.ends_with("/revoke") {
+                    self.revoke_seen.store(true, Ordering::SeqCst);
+                    if let Some(hook) = self.on_revoke.lock().unwrap().as_mut() {
+                        hook();
+                    }
+                    return Ok(Response {
+                        status: 200,
+                        body: Value::Null,
+                        retry_after: None,
+                    });
+                }
+                Err(CalError::Network)
+            }
+        }
+
+        struct RecordingCue(mpsc::Sender<String>);
+        impl Evaluator for RecordingCue {
+            fn evaluate(
+                &mut self,
+                request: &Request,
+                _c: &Cancellation,
+            ) -> Result<String, Failure> {
+                let _ = self.0.send(request.prompt_input()?);
+                Ok(r#"{"action":"quiet"}"#.into())
+            }
+        }
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-cal-disconnect-e2e-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cal_dir = root.join("integrations").join("direct-calendars");
+        let meetings_dir = root.join("meetings");
+        let settings_path = root.join("settings.json");
+        let prepared_path = root.join("prepared-meetings.json");
+
+        let (settings_store, _) = settings::Store::open(Some(settings_path.clone()), false);
+        settings_store.record(|s| s.speaker_sides_from_attendees = false);
+        settings_store.record(|s| s.speaker_sides_from_attendees = true);
+        let prepared_store = prepared_meetings::Store::open(Some(prepared_path.clone()));
+        let history_store = meeting_history::Store::open(Some(meetings_dir.clone()), false);
+
+        const PREPARE_AT: u64 = 1_795_910_400_000;
+        let transport = Arc::new(ScriptTransport {
+            gets: Mutex::new(VecDeque::from([
+                json!({"items":[{"id":"fictional-calendar","summary":"Fictional planning","accessRole":"reader"}]}),
+                json!({"items":[{"id":"evt-privacy-1","summary":"Fictional Quarterly Orchard Review","start":{"dateTime":"2026-11-29T10:00:00Z"},"end":{"dateTime":"2026-11-29T11:00:00Z"}}],"nextSyncToken":"t"}),
+                json!({"id":"evt-privacy-1","attendees":[
+                    {"email":"fictional.self@northwind.example","displayName":"Fictional Self","self":true},
+                    {"email":"ada.park@northwind.example","displayName":"Ada Park"},
+                    {"email":"cleo.ruiz@contoso.example","displayName":"Cleo Ruiz"}
+                ]}),
+            ])),
+            on_revoke: Mutex::new(None),
+            revoke_seen: AtomicBool::new(false),
+        });
+        let token_store = Arc::new(MemTokens::default());
+        let reg = Registration::from_values(
+            Provider::Google,
+            Some("fictional-public-client"),
+            Some("GOCSPX-fictional-secret-0000"),
+        )
+        .unwrap();
+        let host = Host::new(
+            Box::new(token_store.clone()),
+            Box::new(Files(cal_dir.clone())),
+            Box::new(transport.clone()),
+            vec![reg],
+        )
+        .unwrap();
+
+        let op = host.begin_connect(Provider::Google).unwrap();
+        let tok = Tokens::parse(
+            json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600}),
+            None,
+            PREPARE_AT,
+        )
+        .unwrap();
+        host.finish_connect(
+            &op,
+            "fictional-sub",
+            "fictional.self@northwind.example".into(),
+            vec![Calendar {
+                id: "fictional-calendar".into(),
+                name: "Fictional planning".into(),
+                selected: false,
+            }],
+            tok,
+        )
+        .unwrap();
+        host.cancel_connect().unwrap();
+        let account_id = host.status().unwrap().accounts[0].id.clone();
+        host.select(&account_id, &["fictional-calendar".into()])
+            .unwrap();
+        host.sync(&account_id, PREPARE_AT).unwrap();
+
+        let (own_domain, attendee_list) = host
+            .attendees(
+                &account_id,
+                "fictional-calendar",
+                "evt-privacy-1",
+                PREPARE_AT,
+            )
+            .unwrap();
+        let roster = Roster::classify(own_domain.as_deref(), attendee_list);
+
+        let (cue_tx, cue_rx) = mpsc::channel();
+        let worker = Worker::start(RecordingCue(cue_tx), Duration::from_secs(5)).unwrap();
+        let processor = ProcessorConfiguration::new(
+            "fictional".into(),
+            1,
+            "fixture-v1".into(),
+            ProcessingLocation::OnDevice,
+            "fictional-policy-v1".into(),
+            ProcessorDisclosure::new(
+                "Fictional worker".into(),
+                "Fictional in-memory test only.".into(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        let runtime = Arc::new(Mutex::new(Runtime::default()));
+        let occ = format!(
+            r#"direct:["google","{}","fictional-calendar","evt-privacy-1"]"#,
+            account_id
+        );
+        let key = prepared_meetings::key(&occ, 1_796_000_000);
+        let session_id = {
+            let mut rt = runtime.lock().unwrap();
+            rt.apply_selected_prepared(
+                key.clone(),
+                (1_796_000_000, 1_796_003_600),
+                "Fictional Quarterly Orchard Review".into(),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+            rt.engine
+                .update_notes("Own fictional notebook note.".into())
+                .unwrap();
+            let epoch = rt.attendee_clear_epoch();
+            assert!(rt.install_prepared_attendees(key.clone(), roster.clone(), epoch, true));
+            let (snap_key, snap_entry) = rt.prepared_entry_snapshot().unwrap();
+            prepared_store
+                .put(&snap_key, snap_entry, 1_796_000_000)
+                .unwrap();
+
+            rt.engine = Engine::live_with_evaluator(worker, processor);
+            rt.engine
+                .set_meeting_title(Some("Fictional Quarterly Orchard Review".into()));
+            rt.engine
+                .update_notes("Own fictional notebook note.".into())
+                .unwrap();
+            rt.engine.start().unwrap();
+            rt.engine.set_speaker_attendees(Some(roster));
+            rt.engine
+                .set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+            let review = rt
+                .engine
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            rt.engine.approve_processing(review).unwrap();
+            rt.engine.advance(1_000);
+            let live_session = rt.engine.session();
+            let at_ms = rt.engine.state.elapsed_ms;
+            rt.engine
+                .ingest_from(
+                    live_session,
+                    LineOrigin::Application,
+                    Segment {
+                        end_ms: None,
+                        id: "intro-ada".into(),
+                        at_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(1),
+                        text: "My name is Ada.".into(),
+                    },
+                )
+                .unwrap();
+            let sid = rt.engine.state.session.clone();
+            let proposals = rt.engine.speaker_name_proposals(&sid).unwrap();
+            assert_eq!(proposals.len(), 1);
+            assert_eq!(proposals[0].side, Some(Side::Ours));
+            assert!(rt.engine.holds_speaker_attendees());
+            assert!(rt.prepared_attendees.is_some());
+
+            history_store
+                .write_recovery(&meeting_history::Recovery {
+                    title: rt.engine.meeting_title().map(str::to_string),
+                    kept_id: None,
+                    content: rt.engine.meeting_so_far(false).unwrap(),
+                    recording: None,
+                })
+                .unwrap();
+            sid
+        };
+
+        // Verify attendees and open side offers are ALREADY cleared before the
+        // remote `/revoke` HTTP request completes.
+        {
+            let rt_check = runtime.clone();
+            let sid_check = session_id.clone();
+            *transport.on_revoke.lock().unwrap() = Some(Box::new(move || {
+                let rt = rt_check.lock().unwrap();
+                assert!(
+                    rt.prepared_attendees.is_none(),
+                    "prepared attendees must clear before remote revoke"
+                );
+                assert!(
+                    !rt.engine.holds_speaker_attendees(),
+                    "live session attendees must clear before remote revoke"
+                );
+                let proposals = rt.engine.speaker_name_proposals(&sid_check).unwrap();
+                assert_eq!(
+                    proposals[0].side, None,
+                    "open speaker side offer must clear before remote revoke"
+                );
+            }));
+        }
+
+        let mut emitted = 0usize;
+        let status = direct_calendar_commands::disconnect_account(
+            &host,
+            &account_id,
+            |_status| emitted += 1,
+            || runtime.lock().unwrap().clear_attendee_data(),
+        )
+        .unwrap();
+        assert!(transport.revoke_seen.load(Ordering::SeqCst));
+        assert!(emitted >= 2);
+        assert!(status.accounts.is_empty());
+        assert!(status.events.is_empty());
+        assert!(token_store.0.lock().unwrap().is_empty());
+
+        // After disconnect: open side offer is gone, respond_speaker_side is
+        // refused, subsequent introductions receive no side suggestion, and
+        // cue requests carry no attendee name or domain.
+        let (state_json, cue_input) = {
+            let mut rt = runtime.lock().unwrap();
+            assert!(rt.prepared_attendees.is_none());
+            assert!(!rt.engine.holds_speaker_attendees());
+            let proposals = rt.engine.speaker_name_proposals(&session_id).unwrap();
+            assert_eq!(proposals[0].side, None);
+            assert_eq!(
+                rt.engine
+                    .respond_speaker_side(&session_id, &proposals[0].id)
+                    .err()
+                    .as_deref(),
+                Some("This suggestion has no side to use.")
+            );
+
+            rt.engine.advance(2_000);
+            let live_session = rt.engine.session();
+            let at_ms = rt.engine.state.elapsed_ms;
+            rt.engine
+                .ingest_from(
+                    live_session,
+                    LineOrigin::Application,
+                    Segment {
+                        end_ms: None,
+                        id: "intro-cleo".into(),
+                        at_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(2),
+                        text: "My name is Cleo.".into(),
+                    },
+                )
+                .unwrap();
+            let after_cleo = rt.engine.speaker_name_proposals(&session_id).unwrap();
+            let cleo = after_cleo.iter().find(|p| p.speaker_id == 2).unwrap();
+            assert_eq!(cleo.side, None);
+
+            rt.engine.advance(2_000);
+            let at_ms = rt.engine.state.elapsed_ms;
+            rt.engine
+                .ingest_from(
+                    live_session,
+                    LineOrigin::Application,
+                    Segment {
+                        end_ms: None,
+                        id: "q-1".into(),
+                        at_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(2),
+                        text: "Who owns the fictional harvest checklist?".into(),
+                    },
+                )
+                .unwrap();
+            let cue_input = cue_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("cue evaluator should receive the post-disconnect line");
+            let state_json = serde_json::to_string(&rt.engine.state).unwrap();
+
+            // Refresh recovery.json and then save the ended meeting to meetings/.
+            history_store
+                .write_recovery(&meeting_history::Recovery {
+                    title: rt.engine.meeting_title().map(str::to_string),
+                    kept_id: None,
+                    content: rt.engine.meeting_so_far(false).unwrap(),
+                    recording: None,
+                })
+                .unwrap();
+            let recovery_before_save =
+                std::fs::read_to_string(meetings_dir.join("recovery.json")).unwrap();
+            for forbidden in [
+                "Ada Park",
+                "Cleo Ruiz",
+                "northwind.example",
+                "contoso.example",
+                "ada.park",
+                "cleo.ruiz",
+            ] {
+                assert!(
+                    !recovery_before_save.contains(forbidden),
+                    "recovery.json must not contain `{forbidden}`"
+                );
+            }
+
+            rt.engine.end();
+            history_store
+                .keep(
+                    "Fictional Quarterly Orchard Review",
+                    rt.engine.keepable_meeting(false).unwrap(),
+                )
+                .unwrap();
+            (state_json, cue_input)
+        };
+
+        let forbidden_attendees = [
+            "Ada Park",
+            "Cleo Ruiz",
+            "northwind.example",
+            "contoso.example",
+            "ada.park",
+            "cleo.ruiz",
+        ];
+        for forbidden in forbidden_attendees {
+            assert!(
+                !state_json.contains(forbidden),
+                "session snapshot must not contain `{forbidden}`"
+            );
+            assert!(
+                !cue_input.contains(forbidden),
+                "cue request must not contain `{forbidden}`"
+            );
+        }
+
+        // Check every persisted file under the data root: settings.json,
+        // prepared-meetings.json, accounts.json, recovery.json (if any), and meetings/.
+        let mut disk_files = vec![settings_path, prepared_path, cal_dir.join("accounts.json")];
+        for entry in std::fs::read_dir(&meetings_dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                disk_files.push(path);
+            }
+        }
+        assert!(
+            disk_files.len() >= 4,
+            "expected settings, prepared-meetings, accounts, and at least one meeting file"
+        );
+        for path in disk_files {
+            let content = std::fs::read_to_string(&path).unwrap();
+            for forbidden in forbidden_attendees {
+                assert!(
+                    !content.contains(forbidden),
+                    "{} must not contain `{forbidden}`",
+                    path.display()
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn disconnect_clears_attendees_on_revocation_or_store_failure_and_rejects_late_install() {
+        use crate::direct_calendar::{
+            host::{Disk, Host, Persistence},
+            oauth::{Registration, Response, Transport},
+            tokens::{self, Tokens},
+            Calendar, Error as CalError, Provider,
+        };
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        use serde_json::{json, Value};
+        use std::collections::BTreeMap;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        };
+        use zeroize::Zeroizing;
+
+        #[derive(Default)]
+        struct FallibleTokens {
+            values: Mutex<BTreeMap<String, String>>,
+            fail_delete: AtomicBool,
+        }
+        impl tokens::Store for Arc<FallibleTokens> {
+            fn get(&self, id: &str) -> Result<Option<Zeroizing<String>>, CalError> {
+                Ok(self
+                    .values
+                    .lock()
+                    .unwrap()
+                    .get(id)
+                    .cloned()
+                    .map(Zeroizing::new))
+            }
+            fn set(&self, id: &str, value: &str) -> Result<(), CalError> {
+                self.values.lock().unwrap().insert(id.into(), value.into());
+                Ok(())
+            }
+            fn delete(&self, id: &str) -> Result<(), CalError> {
+                if self.fail_delete.load(Ordering::SeqCst) {
+                    return Err(CalError::CredentialStore);
+                }
+                self.values.lock().unwrap().remove(id);
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct MemDisk(Mutex<Disk>);
+        impl Persistence for Arc<MemDisk> {
+            fn load(&self) -> Result<Disk, CalError> {
+                Ok(self.0.lock().unwrap().clone())
+            }
+            fn save(&self, d: &Disk) -> Result<(), CalError> {
+                *self.0.lock().unwrap() = d.clone();
+                Ok(())
+            }
+        }
+
+        struct FailingRevoke;
+        impl Transport for FailingRevoke {
+            fn get(&self, _p: Provider, _url: &str, _key: &str) -> Result<Response, CalError> {
+                Err(CalError::Network)
+            }
+            fn get_in_timezone(
+                &self,
+                _p: Provider,
+                _url: &str,
+                _key: &str,
+                _zone: &str,
+            ) -> Result<Response, CalError> {
+                Err(CalError::Network)
+            }
+            fn post(
+                &self,
+                _p: Provider,
+                _url: &str,
+                _pairs: &[(&str, &str)],
+            ) -> Result<Response, CalError> {
+                Ok(Response {
+                    status: 500,
+                    body: Value::Null,
+                    retry_after: None,
+                })
+            }
+        }
+
+        let make_roster = || {
+            Roster::classify(
+                Some("northwind.example"),
+                vec![Attendee {
+                    name: clean_name("Ada Park"),
+                    domain: email_domain("ada.park@northwind.example"),
+                    is_self: false,
+                }],
+            )
+        };
+        let reg = || {
+            Registration::from_values(
+                Provider::Google,
+                Some("fictional-public-client"),
+                Some("GOCSPX-fictional-secret-0000"),
+            )
+            .unwrap()
+        };
+        let connect_one = |host: &Host| {
+            let op = host.begin_connect(Provider::Google).unwrap();
+            let tok = Tokens::parse(
+                json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600}),
+                None,
+                1_796_000_000_000,
+            )
+            .unwrap();
+            host.finish_connect(
+                &op,
+                "fictional-sub",
+                "fictional.self@northwind.example".into(),
+                vec![Calendar {
+                    id: "fictional-calendar".into(),
+                    name: "Fictional planning".into(),
+                    selected: true,
+                }],
+                tok,
+            )
+            .unwrap();
+            host.cancel_connect().unwrap();
+            host.status().unwrap().accounts[0].id.clone()
+        };
+
+        // Case 1: Remote revocation fails (HTTP 500), and a late attendee read
+        // from before disconnect tries to install after disconnect finishes.
+        let tokens = Arc::new(FallibleTokens::default());
+        let host = Host::new(
+            Box::new(tokens.clone()),
+            Box::new(Arc::new(MemDisk::default())),
+            Box::new(FailingRevoke),
+            vec![reg()],
+        )
+        .unwrap();
+        let account_id = connect_one(&host);
+
+        let mut runtime = Runtime::default();
+        let key = prepared_meetings::key(
+            &format!(
+                r#"direct:["google","{}","fictional-calendar","evt-1"]"#,
+                account_id
+            ),
+            1_796_000_000,
+        );
+        runtime
+            .apply_selected_prepared(
+                key.clone(),
+                (1_796_000_000, 1_796_003_600),
+                "Fictional Review".into(),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+        let epoch_before_disconnect = runtime.attendee_clear_epoch();
+        runtime.prepared_attendees = Some((key.clone(), make_roster()));
+        runtime.engine.set_speaker_attendees(Some(make_roster()));
+
+        let err = direct_calendar_commands::disconnect_account(
+            &host,
+            &account_id,
+            |_| {},
+            || runtime.clear_attendee_data(),
+        )
+        .err()
+        .expect("revocation failure should return an error");
+        assert!(!err.is_empty());
+        assert!(runtime.prepared_attendees.is_none());
+        assert!(!runtime.engine.holds_speaker_attendees());
+
+        // Even though the setting is still on and the same meeting stays
+        // prepared, a late attendee read from before disconnect is rejected.
+        assert!(!runtime.install_prepared_attendees(
+            key.clone(),
+            make_roster(),
+            epoch_before_disconnect,
+            true,
+        ));
+        assert!(runtime.prepared_attendees.is_none());
+
+        // Case 2: Credential-store delete fails before the mid-disconnect
+        // notify callback runs; attendees still clear fail-closed.
+        let tokens2 = Arc::new(FallibleTokens::default());
+        let host2 = Host::new(
+            Box::new(tokens2.clone()),
+            Box::new(Arc::new(MemDisk::default())),
+            Box::new(FailingRevoke),
+            vec![reg()],
+        )
+        .unwrap();
+        let account_id2 = connect_one(&host2);
+        tokens2.fail_delete.store(true, Ordering::SeqCst);
+
+        runtime.prepared_attendees = Some((key, make_roster()));
+        runtime.engine.set_speaker_attendees(Some(make_roster()));
+        let err2 = direct_calendar_commands::disconnect_account(
+            &host2,
+            &account_id2,
+            |_| {},
+            || runtime.clear_attendee_data(),
+        )
+        .err()
+        .expect("credential-store failure should return an error");
+        assert!(!err2.is_empty());
+        assert!(runtime.prepared_attendees.is_none());
+        assert!(!runtime.engine.holds_speaker_attendees());
     }
 }

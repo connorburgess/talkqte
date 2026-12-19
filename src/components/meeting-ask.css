@@ -116,6 +116,20 @@
   margin-top: var(--space-4);
   gap: var(--space-8);
 }
+.ask-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.ask-source blockquote {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
 .ask-citations .text-button {
   min-height: var(--control-h-sm);
   padding: 3px 9px;

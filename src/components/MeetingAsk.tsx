@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -67,6 +68,158 @@ function AskAnswerBody({ text }: { text: string }) {
           <p key={`p-${index}`}>{block.text}</p>
         ),
       )}
+    </div>
+  );
+}
+
+// Compare the ticket for Send with the visible lines without refreshing it.
+// A bounded view or an echo correction can break the prefix in either direction.
+function preparedTiming(scope: qa.QaScope, snapshot?: Snapshot) {
+  const prepared = scope.lines;
+  const last = prepared.at(-1);
+  if (
+    !snapshot?.live ||
+    !snapshot.session ||
+    scope.source.kind !== 'current' ||
+    scope.source.session !== snapshot.session ||
+    scope.omitted ||
+    !last?.id ||
+    !Number.isSafeInteger(last.atMs) ||
+    last.atMs < 0
+  )
+    return { matches: false, hint: '' };
+
+  const lines = snapshot.transcript;
+  const ids = new Set<string>();
+  const intact =
+    lines.length >= prepared.length &&
+    lines.every((line, i) => {
+      if (
+        !line.id ||
+        ids.has(line.id) ||
+        !Number.isSafeInteger(line.atMs) ||
+        line.atMs < 0 ||
+        (i > 0 && line.atMs < lines[i - 1].atMs)
+      )
+        return false;
+      ids.add(line.id);
+      const sent = prepared[i];
+      return sent
+        ? line.id === sent.id &&
+            line.atMs === sent.atMs &&
+            line.text === sent.text
+        : line.atMs > last.atMs;
+    });
+  const matches = intact && lines.length === prepared.length;
+  let hint = `Last prepared line ${clockTime(last.atMs)}. `;
+  if (!matches) {
+    hint += intact
+      ? 'Newer lines are excluded. '
+      : 'The visible transcript may differ. ';
+    hint += 'To update, choose “Use latest transcript”. ';
+  }
+  return { matches, hint };
+}
+
+// A citation can precede the last sent line. The composer's scope can
+// already be newer by the time this answer arrives.
+function answerTiming(scope: qa.QaScope, snapshot?: Snapshot) {
+  if (
+    !snapshot?.live ||
+    !snapshot.session ||
+    scope.source.kind !== 'current' ||
+    scope.source.session !== snapshot.session ||
+    scope.omitted
+  )
+    return null;
+  const sent = scope.lines;
+  const last = sent.at(-1);
+  if (!last?.id || !Number.isSafeInteger(last.atMs) || last.atMs < 0)
+    return null;
+
+  // The visible transcript is bounded and echo correction can remove lines.
+  // Require an intact prefix and unambiguous later speech in append order.
+  const lines = snapshot.transcript;
+  const newer =
+    lines.length > sent.length &&
+    sent.every(
+      ({ id, atMs, text }, i) =>
+        lines[i].id === id && lines[i].atMs === atMs && lines[i].text === text,
+    ) &&
+    lines.every(
+      ({ id, atMs }, i) =>
+        id &&
+        Number.isSafeInteger(atMs) &&
+        atMs >= 0 &&
+        (!i || atMs >= lines[i - 1].atMs),
+    ) &&
+    lines.at(-1)!.atMs > last.atMs &&
+    new Set(lines.map((line) => line.id)).size === lines.length;
+  return (
+    <>
+      {' '}
+      · Last line sent {clockTime(last.atMs)}
+      {newer && ' · Newer lines available'}
+    </>
+  );
+}
+
+// A corrected line can keep its ID. Never preview or navigate by ID alone.
+function verifiedSource(
+  scope: qa.QaScope,
+  snapshot: Snapshot | undefined,
+  id: string,
+) {
+  if (
+    !id ||
+    !snapshot?.live ||
+    !snapshot.session ||
+    scope.source.kind !== 'current' ||
+    scope.source.session !== snapshot.session
+  )
+    return;
+  const sent = scope.lines.filter((line) => line.id === id);
+  const current = snapshot.transcript.filter((line) => line.id === id);
+  if (sent.length !== 1 || current.length !== 1) return;
+  const line = current[0];
+  if (
+    Number.isSafeInteger(line.atMs) &&
+    line.atMs >= 0 &&
+    line.atMs === sent[0].atMs &&
+    line.text === sent[0].text
+  )
+    return line;
+}
+
+// Mounted only for a verified citation, keyed by answer and line. Losing
+// the match unmounts the disclosure, so a restored line starts closed.
+function LiveCitation({
+  line,
+  onCitation,
+}: {
+  line: qa.QaLine;
+  onCitation: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const time = clockTime(line.atMs);
+  return (
+    <div className="ask-source">
+      <button
+        type="button"
+        className="text-button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? 'Hide source' : 'Show source'} {time}
+      </button>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => onCitation(line.id)}
+      >
+        Transcript {time}
+      </button>
+      {open && <blockquote>{line.text}</blockquote>}
     </div>
   );
 }
@@ -293,6 +446,10 @@ export function MeetingAsk({
   const first = scope?.lines[0],
     last = scope?.lines.at(-1);
   const scopeCount = scope?.lines.length ?? 0;
+  const timing = useMemo(
+    () => (scope && !savedMeeting ? preparedTiming(scope, snapshot) : null),
+    [scope, savedMeeting, snapshot],
+  );
   const unchecked = error.startsWith(qa.UNCHECKED);
   const isLiveRunning = snapshot?.live && snapshot.status === 'running';
 
@@ -360,6 +517,7 @@ export function MeetingAsk({
                 >
                   Model answer
                   {entry.answer.insufficient ? ' · insufficient evidence' : ''}
+                  {!savedMeeting && answerTiming(entry.scope, snapshot)}
                 </p>
                 <AskAnswerBody text={entry.answer.answer} />
                 {entry.answer.checks?.map((check) => (
@@ -376,6 +534,26 @@ export function MeetingAsk({
                     const line = entry.scope.lines.find(
                       (value) => value.id === id,
                     );
+                    if (!savedMeeting) {
+                      const source = verifiedSource(entry.scope, snapshot, id);
+                      return source ? (
+                        <LiveCitation
+                          key={id}
+                          line={source}
+                          onCitation={onCitation}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          key={id}
+                          className="text-button"
+                          disabled
+                        >
+                          Transcript {line && clockTime(line.atMs)} ·
+                          unavailable
+                        </button>
+                      );
+                    }
                     const available = transcript.some(
                       (value) => value.id === id,
                     );
@@ -530,13 +708,15 @@ export function MeetingAsk({
         {scope && first && last && (
           <div className="ask-scope" id="ask-scope">
             <p>
-              Send to {scope.providerName} · {scope.model}. Uses all{' '}
-              {scopeCount} available transcript{' '}
+              Send to {scope.providerName} · {scope.model}.{' '}
+              {timing && !timing.matches
+                ? `Prepared ${scopeCount} transcript `
+                : `Uses all ${scopeCount} available transcript `}
               {scopeCount === 1 ? 'line' : 'lines'} from{' '}
               {savedMeeting ? 'this saved meeting' : 'this session'}, plus{' '}
               {scope.priorPairs} prior{' '}
-              {scope.priorPairs === 1 ? 'exchange' : 'exchanges'}. Model answers
-              can be wrong.
+              {scope.priorPairs === 1 ? 'exchange' : 'exchanges'}.{' '}
+              {timing?.hint}Model answers can be wrong.
             </p>
             <details className="ask-scope-disclosure">
               <summary>Transcript scope and cost</summary>

@@ -295,3 +295,12 @@
     animation: none;
   }
 }
+
+.action-follow-up {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.action-follow-up textarea {
+  min-width: 0;
+  min-height: 7rem;
+}

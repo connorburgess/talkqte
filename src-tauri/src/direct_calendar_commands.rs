@@ -123,6 +123,34 @@ pub(crate) async fn direct_calendar_sync(
     .await
     .map_err(|_| message(Error::Network))?
 }
+/// Runs account disconnect on `host`, clearing in-memory attendee data
+/// immediately when local access is retired (before remote grant revocation
+/// waits on the network) and again after `disconnect_notifying` returns so
+/// early storage/credential-store failures still leave no attendees behind.
+pub(crate) fn disconnect_account<FNotify, FClear>(
+    host: &Host,
+    account_id: &str,
+    mut on_change: FNotify,
+    mut clear_attendees: FClear,
+) -> Result<Status, String>
+where
+    FNotify: FnMut(&Status),
+    FClear: FnMut(),
+{
+    let r = host.disconnect_notifying(account_id, || {
+        clear_attendees();
+        if let Ok(status) = host.status() {
+            on_change(&status);
+        }
+    });
+    // Also clear when disconnect returned early before the mid-disconnect
+    // notify callback ran (for example on a credential-store or storage error).
+    clear_attendees();
+    let status = host.status().map_err(message)?;
+    on_change(&status);
+    r.map_err(message)?;
+    Ok(status)
+}
 #[tauri::command]
 pub(crate) async fn direct_calendar_disconnect(
     window: tauri::WebviewWindow,
@@ -133,14 +161,14 @@ pub(crate) async fn direct_calendar_disconnect(
     main_only(&window)?;
     let h = host(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let r = h.disconnect_notifying(&account_id, || {
-            let _ = changed(&app, &h);
-        });
-        // Attendees read through any calendar go with a disconnect.
-        crate::clear_attendee_data(&app);
-        let status = changed(&app, &h)?;
-        r.map_err(message)?;
-        Ok(status)
+        disconnect_account(
+            &h,
+            &account_id,
+            |status| {
+                let _ = app.emit_to("main", "direct-calendar:changed", status);
+            },
+            || crate::clear_attendee_data(&app),
+        )
     })
     .await
     .map_err(|_| message(Error::Network))?

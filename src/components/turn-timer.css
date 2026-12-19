@@ -1,0 +1,20 @@
+.turn-timer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
+}
+.turn-timer [role='timer'] {
+  font: var(--text-sm) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.turn-timer button {
+  min-height: var(--control-h-sm);
+}
+@media (max-width: 520px) {
+  .turn-timer button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

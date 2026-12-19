@@ -96,10 +96,12 @@ import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
+import { useFollowUp } from './components/ActionFollowUp';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
 import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
+import { useSessionGlossary } from './components/SessionGlossary';
 import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
@@ -119,6 +121,7 @@ import {
   type DictationTarget,
 } from './lib/dictation';
 import { useCaptureControl } from './lib/useCaptureControl';
+import { useTurnTimer } from './components/TurnTimer';
 import { EndSessionControl } from './components/EndSessionControl';
 import {
   keysStatus,
@@ -2246,11 +2249,17 @@ function Notebook() {
     seq: number;
   } | null>(null);
   const [tab, setTab] = useState<'notes' | 'transcript' | 'ask'>('notes');
+  const followUp = useFollowUp(state);
+  const sourceId =
+    sessionHistory && String(sessionHistory.session) === followUp.draft.session
+      ? sessionHistory.kept?.id
+      : undefined;
+  const removeFollowUp = followUp.remove;
   const [jump, setJump] = useState<{
     pending: boolean;
     line: string;
     session: string;
-    from: typeof tab;
+    from: typeof tab | 'followUp';
     source?: HTMLButtonElement;
   } | null>(null);
   const activeJump =
@@ -2261,13 +2270,19 @@ function Notebook() {
       : null;
   const citedLine = activeJump?.line;
   const citation = activeJump?.pending ? activeJump.line : null;
+  const backToFollowUp =
+    activeJump?.from === 'followUp' && Boolean(activeJump.source?.isConnected);
   const backToNotes = activeJump?.from === 'notes';
-  const canReturn = backToNotes || activeJump?.from === 'ask';
+  const canReturn = backToFollowUp || backToNotes || activeJump?.from === 'ask';
 
-  function showCitation(line: string, source?: HTMLButtonElement) {
+  function showCitation(
+    line: string,
+    source?: HTMLButtonElement,
+    from: typeof tab | 'followUp' = tab,
+  ) {
     if (!state) return;
     setPanelFocus(null);
-    setJump({ line, session: state.session, from: tab, source, pending: true });
+    setJump({ line, session: state.session, from, source, pending: true });
     setTab('transcript');
   }
 
@@ -2309,6 +2324,11 @@ function Notebook() {
   const findInput = useRef<HTMLInputElement>(null);
   const canFind =
     tab === 'transcript' && state?.live && state.status === 'running';
+  const glossary = useSessionGlossary(
+    state?.live && state.status === 'running' && !finishing
+      ? state.session
+      : undefined,
+  );
   const marks = useTranscriptMarks(
     state?.live && state.status === 'running' ? state.session : undefined,
     state?.sources?.echoes?.some((echo) => echo.kept)
@@ -2466,7 +2486,7 @@ function Notebook() {
       : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
     lastSeenTranscriptCountRef.current = liveTranscript.length;
 
-    if (citation || reading) {
+    if (citation || reading || glossary.lookingUp) {
       lastTranscriptScrollHeightRef.current = el.scrollHeight;
       return;
     }
@@ -3104,6 +3124,12 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  const turnTimer = useTurnTimer(
+    live && !preparing && !finishing && !state.transcription?.stopped
+      ? state.session
+      : undefined,
+    state?.elapsedMs ?? 0,
+  );
   const emptyEndedLive =
     !!state?.live &&
     state.status === 'ended' &&
@@ -3863,6 +3889,7 @@ function Notebook() {
                             Meeting: {state.meetingTitle}
                           </p>
                         )}
+                        {turnTimer}
                       </div>
                     </div>
                     {!preparing && !finishing && live && (
@@ -4670,6 +4697,11 @@ function Notebook() {
               <MeetingNotes
                 snapshot={state}
                 openPlanTrigger={notesPlanTrigger}
+                followUp={followUp}
+                onCitation={(line, origin) => {
+                  setFindText('');
+                  showCitation(line, origin, 'followUp');
+                }}
               />
               <KeepInHistory
                 snapshot={state}
@@ -4681,7 +4713,16 @@ function Notebook() {
                 onJustKept={() => {
                   focusJustKept.current = true;
                 }}
-                onStatus={setSessionHistory}
+                onStatus={(next) => {
+                  if (
+                    next &&
+                    next.session === sessionHistory?.session &&
+                    sourceId &&
+                    !next.kept
+                  )
+                    removeFollowUp();
+                  setSessionHistory(next);
+                }}
               />
             </div>
 
@@ -4951,6 +4992,7 @@ function Notebook() {
                             }}
                           />
                         </div>
+                        {!findText && glossary.controls}
                         <TranscriptCatchUp
                           key={state.session}
                           snapshot={state}
@@ -5071,6 +5113,13 @@ function Notebook() {
                                 }
                                 onClick={() => {
                                   setJump(null);
+                                  if (backToFollowUp) {
+                                    activeJump.source?.focus();
+                                    activeJump.source?.scrollIntoView({
+                                      block: 'center',
+                                    });
+                                    return;
+                                  }
                                   if (backToNotes) {
                                     setTab('notes');
                                     // The live list stays mounted beside the tabs.
@@ -5090,7 +5139,11 @@ function Notebook() {
                                 }}
                               >
                                 <CornerUpLeft size={14} aria-hidden="true" />
-                                {backToNotes ? 'Back to Notes' : 'Back to Ask'}
+                                {backToFollowUp
+                                  ? 'Back to follow-up'
+                                  : backToNotes
+                                    ? 'Back to Notes'
+                                    : 'Back to Ask'}
                               </button>
                             )}
                             {state.transcript.length > 0 && (
@@ -5419,6 +5472,11 @@ function Notebook() {
                                                         </time>
                                                       )}
                                                       {renderLineText(segment)}
+                                                      {canFind &&
+                                                        !findText &&
+                                                        glossary.lineButton(
+                                                          segment,
+                                                        )}
                                                       {canFind &&
                                                         !segment.partial && (
                                                           <MarkLine
@@ -5972,6 +6030,10 @@ function Notebook() {
             {meetingsTab === 'saved' ? (
               <MeetingHistory
                 refreshKey={historyRevision}
+                followUpWarningId={followUp.draft.dirty ? sourceId : undefined}
+                onDeleted={(id) => {
+                  if (id === sourceId) removeFollowUp();
+                }}
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
               />
@@ -6468,7 +6530,11 @@ function Notebook() {
               </div>
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
-                onDeleted={() => setHistoryRevision((r) => r + 1)}
+                warnFollowUp={!!sourceId && followUp.draft.dirty}
+                onDeleted={() => {
+                  if (sourceId) removeFollowUp();
+                  setHistoryRevision((r) => r + 1);
+                }}
                 deletionWaits={deletionWaits}
               />
               <section className="setting">
