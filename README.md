@@ -23,7 +23,7 @@ The goal is simple: help you follow the conversation and respond well while it i
 - **Prior context you choose:** notes from files or from earlier meetings, sent to a provider only when you approve them for the session. [Prior context](docs/run-the-prototype.md)
 - **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar or, in builds set up for it, a Google Calendar sign-in, and prepare a session before the call starts. [Calendar agenda](docs/calendar-agenda.md) · [Direct calendars](docs/direct-calendars.md)
 - **Speaker names:** use **Name speakers** above a live or saved transcript to label unnamed remote speakers, or confirm a name suggested when someone introduces themselves. [Speaker names](docs/speaker-name-suggestions.md)
-- **Your meetings, kept on your computer** to search, organize, export or delete, with optional local audio recording on macOS for playback. [Kept meetings](docs/meeting-history.md)
+- **Your meetings, kept on your computer** to search, organize, export or delete, with optional local audio recording on macOS for playback. If the earlier meeting is deleted before a resumed session saves, you can keep the new transcript separately. [Kept meetings](docs/meeting-history.md)
 
 ## Key details
 

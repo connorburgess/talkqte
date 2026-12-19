@@ -32,6 +32,7 @@ impl Seed {
         fs::create_dir(&base).unwrap(); // never adopt a preexisting tree
         let store = Arc::new(Store::open(Some(base.join("meetings")), false));
         let content = Content {
+            recording_ids: Vec::new(),
             transcript_cut: None,
             cue_outcomes: None,
             cue_outcome_history: None,
