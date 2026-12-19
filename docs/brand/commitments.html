@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Commitments across meetings · TalkQTE Direction C</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('./fonts/manrope-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--band);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 16px;
+        line-height: 1.55;
+      }
+
+      body {
+        margin: 0;
+        padding: 32px 24px 56px;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        display: grid;
+        gap: 24px;
+      }
+
+      .sheet-head {
+        display: grid;
+        gap: 6px;
+        padding: 16px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+
+      .kicker {
+        margin: 0;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--accent-ink);
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 20px;
+        align-items: start;
+      }
+
+      .card {
+        display: grid;
+        gap: 12px;
+        padding: 16px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+
+      .subcard {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        background: var(--cue-surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+
+      .subcard-closed {
+        background: var(--band);
+      }
+
+      .quote-box {
+        display: grid;
+        gap: 2px;
+        padding: 8px 12px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 2px;
+      }
+
+      .quote-label {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .band-box {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .pill {
+        padding: 2px 7px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .pill-open {
+        border-color: var(--accent-ink);
+        background: var(--cue-asked-surface);
+        color: var(--accent-ink);
+      }
+
+      .pill-closed {
+        color: var(--muted);
+      }
+
+      .pill-stale {
+        border-color: var(--danger);
+        background: var(--danger-surface);
+        color: var(--danger);
+      }
+
+      .chip {
+        padding: 2px 8px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: var(--paper);
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+
+      .cite {
+        padding: 4px 8px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: var(--paper);
+        color: var(--accent-ink);
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+
+      .btn {
+        min-height: 36px;
+        padding: 6px 12px;
+        border: 1px solid var(--border);
+        border-radius: 2px;
+        background: var(--paper);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .btn-primary {
+        background: var(--btn-primary-bg);
+        border-color: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
+      }
+
+      .tabs {
+        display: inline-flex;
+        gap: 4px;
+        padding: 4px;
+        background: var(--band);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+
+      .tab {
+        padding: 6px 12px;
+        border: 1px solid transparent;
+        border-radius: 2px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .tab-active {
+        background: var(--paper);
+        border-color: var(--border);
+        color: var(--ink);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="sheet-head">
+        <p class="kicker">Direction C · Proposal 10</p>
+        <h1>Commitments across meetings</h1>
+        <p class="muted">
+          Wrap-up confirmation beside kept Action items, immutable source quotes
+          kept separate from optional corrections, exact-match person filtering
+          (never merging similar names), stale reconfirmation after notes edits,
+          and cross-meeting open/closed tracking. All content is fictional.
+        </p>
+      </header>
+
+      <div class="grid">
+        <section class="card" aria-label="Wrap-up confirmation in kept meeting">
+          <p class="kicker">Meetings · Saved meeting detail</p>
+          <h2>Confirm commitments</h2>
+          <p class="muted">
+            Only confirmed actions appear in Commitments. Missing owners and
+            dates stay blank.
+          </p>
+          <div class="subcard">
+            <div class="row">
+              <span class="pill">Unconfirmed</span>
+              <span class="cite">Saved note · line 6</span>
+            </div>
+            <strong>Send updated crate pricing before Thursday.</strong>
+            <div class="badges">
+              <button type="button" class="btn btn-primary">Confirm</button>
+              <button type="button" class="btn">Edit &amp; confirm</button>
+            </div>
+          </div>
+          <div class="subcard">
+            <div class="row">
+              <div class="badges">
+                <span class="pill pill-open">Open</span>
+                <span class="chip">Owner: Alex Chen</span>
+                <span class="chip">Due: Fri 15 May</span>
+              </div>
+              <span class="cite">Saved note · line 7</span>
+            </div>
+            <strong>Share final pallet specs with the warehouse team.</strong>
+            <div class="quote-box">
+              <span class="quote-label">Quoted from notes</span>
+              <p class="muted">
+                Alex to share pallet specs with warehouse (transcript 0:18).
+              </p>
+            </div>
+            <div class="badges">
+              <button type="button" class="btn">Edit correction</button>
+              <button type="button" class="btn">Close</button>
+              <button type="button" class="btn">Remove</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Cross-meeting Commitments view">
+          <p class="kicker">Meetings · Commitments tab</p>
+          <div class="tabs">
+            <span class="tab">All meetings</span>
+            <span class="tab tab-active">Commitments 3</span>
+          </div>
+          <div class="band-box">
+            <div class="row">
+              <div class="badges">
+                <button type="button" class="btn btn-primary">Open</button>
+                <button type="button" class="btn">Closed</button>
+                <button type="button" class="btn">All</button>
+              </div>
+              <span class="chip">Person: All people · Alex · Alex Chen</span>
+            </div>
+          </div>
+          <div class="subcard">
+            <div class="row">
+              <div class="badges">
+                <span class="pill pill-open">Open</span>
+                <span class="chip">Owner: Alex</span>
+              </div>
+              <span class="cite">Saved note · line 5</span>
+            </div>
+            <strong>Confirm harbor permit renewal window.</strong>
+            <p class="muted">Harbor planning call · Thu, 14 May 2026</p>
+          </div>
+          <div class="subcard subcard-closed">
+            <div class="row">
+              <span class="pill pill-closed">Closed</span>
+              <span class="cite">Saved note · line 4</span>
+            </div>
+            <strong>Book north loading bay inspection.</strong>
+            <p class="muted">Cedar review · Tue, 12 May 2026</p>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Stale and empty states">
+          <p class="kicker">Stale reconfirmation &amp; empty state</p>
+          <h2>Notes changed &amp; empty Commitments</h2>
+          <div class="subcard">
+            <div class="badges">
+              <span class="pill pill-stale">Needs reconfirmation</span>
+            </div>
+            <p class="muted">
+              Kept notes changed after this commitment was confirmed. It is
+              excluded from Commitments until removed or freshly confirmed.
+            </p>
+            <div class="quote-box">
+              <span class="quote-label">Previous quote (notes revision 1)</span>
+              <p class="muted">Send revised dock schedule by Monday.</p>
+            </div>
+            <div class="badges">
+              <button type="button" class="btn">Remove</button>
+            </div>
+          </div>
+          <div class="band-box">
+            <p class="muted">
+              No confirmed commitments yet. Open a kept meeting with Action
+              items in its notes and confirm the ones you want to track here.
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
