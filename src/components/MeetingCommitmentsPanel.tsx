@@ -55,6 +55,12 @@ export function MeetingCommitmentsPanel({
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftFields>(EMPTY_DRAFT);
   const ownerInputRef = useRef<HTMLInputElement>(null);
+  const rowTriggerRefs = useRef(new Map<number, HTMLButtonElement>());
+  const focusRowTrigger = (lineNumber: number) => {
+    requestAnimationFrame(() =>
+      rowTriggerRefs.current.get(lineNumber)?.focus(),
+    );
+  };
 
   const notesRevision = effectiveNotesRevision(meeting);
 
@@ -116,6 +122,7 @@ export function MeetingCommitmentsPanel({
       setConfirmingLine(null);
       setDraft(EMPTY_DRAFT);
       onUpdated(updated, 'Commitment confirmed.');
+      focusRowTrigger(action.lineNumber);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be confirmed.'));
     } finally {
@@ -123,7 +130,10 @@ export function MeetingCommitmentsPanel({
     }
   };
 
-  const saveCorrection = async (commitment: ConfirmedCommitment) => {
+  const saveCorrection = async (
+    commitment: ConfirmedCommitment,
+    lineNumber: number,
+  ) => {
     setBusyKey(`edit-${commitment.actionId}`);
     setError('');
     try {
@@ -140,6 +150,7 @@ export function MeetingCommitmentsPanel({
       setEditingActionId(null);
       setDraft(EMPTY_DRAFT);
       onUpdated(updated, 'Commitment correction saved.');
+      focusRowTrigger(lineNumber);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be updated.'));
     } finally {
@@ -218,7 +229,11 @@ export function MeetingCommitmentsPanel({
         note quotes stay unchanged; missing owners and dates stay blank.
       </p>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="commitment-error" role="alert">
+          {error}
+        </p>
+      )}
 
       {actionItems.length > 0 && (
         <ul
@@ -297,9 +312,14 @@ export function MeetingCommitmentsPanel({
 
                 {confirmed?.correction?.text ? (
                   <>
-                    <p className="commitment-primary-text">
-                      {confirmed.correction.text}
-                    </p>
+                    <div className="commitment-correction">
+                      <span className="commitment-correction-label">
+                        Your correction
+                      </span>
+                      <p className="commitment-primary-text">
+                        {confirmed.correction.text}
+                      </p>
+                    </div>
                     <div className="commitment-quote">
                       <span className="commitment-quote-label">
                         Quoted from notes
@@ -328,6 +348,7 @@ export function MeetingCommitmentsPanel({
                         event.preventDefault();
                         setConfirmingLine(null);
                         setDraft(EMPTY_DRAFT);
+                        focusRowTrigger(action.lineNumber);
                       }
                     }}
                   >
@@ -415,6 +436,7 @@ export function MeetingCommitmentsPanel({
                         onClick={() => {
                           setConfirmingLine(null);
                           setDraft(EMPTY_DRAFT);
+                          focusRowTrigger(action.lineNumber);
                         }}
                       >
                         Cancel
@@ -429,13 +451,14 @@ export function MeetingCommitmentsPanel({
                     aria-label="Edit commitment correction"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      void saveCorrection(confirmed);
+                      void saveCorrection(confirmed, action.lineNumber);
                     }}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape' && !busy) {
                         event.preventDefault();
                         setEditingActionId(null);
                         setDraft(EMPTY_DRAFT);
+                        focusRowTrigger(action.lineNumber);
                       }
                     }}
                   >
@@ -523,6 +546,7 @@ export function MeetingCommitmentsPanel({
                         onClick={() => {
                           setEditingActionId(null);
                           setDraft(EMPTY_DRAFT);
+                          focusRowTrigger(action.lineNumber);
                         }}
                       >
                         Cancel
@@ -536,6 +560,7 @@ export function MeetingCommitmentsPanel({
                     {!confirmed ? (
                       <>
                         <button
+                          key="confirm"
                           type="button"
                           className="primary-button"
                           disabled={busy}
@@ -548,6 +573,16 @@ export function MeetingCommitmentsPanel({
                             : 'Confirm'}
                         </button>
                         <button
+                          key="edit-confirm"
+                          ref={(node) => {
+                            if (node)
+                              rowTriggerRefs.current.set(
+                                action.lineNumber,
+                                node,
+                              );
+                            else
+                              rowTriggerRefs.current.delete(action.lineNumber);
+                          }}
                           type="button"
                           className="secondary-button"
                           disabled={busy}
@@ -563,6 +598,16 @@ export function MeetingCommitmentsPanel({
                     ) : (
                       <>
                         <button
+                          key="edit-correction"
+                          ref={(node) => {
+                            if (node)
+                              rowTriggerRefs.current.set(
+                                action.lineNumber,
+                                node,
+                              );
+                            else
+                              rowTriggerRefs.current.delete(action.lineNumber);
+                          }}
                           type="button"
                           className="secondary-button"
                           disabled={busy}
@@ -579,6 +624,7 @@ export function MeetingCommitmentsPanel({
                           Edit correction
                         </button>
                         <button
+                          key="toggle-status"
                           type="button"
                           className="secondary-button"
                           disabled={busy}
@@ -587,6 +633,7 @@ export function MeetingCommitmentsPanel({
                           {confirmed.status === 'open' ? 'Close' : 'Reopen'}
                         </button>
                         <button
+                          key="remove"
                           type="button"
                           className="secondary-button"
                           disabled={busy}
@@ -644,9 +691,14 @@ export function MeetingCommitmentsPanel({
                   </div>
                 </div>
                 {item.correction?.text && (
-                  <p className="commitment-primary-text">
-                    {item.correction.text}
-                  </p>
+                  <div className="commitment-correction">
+                    <span className="commitment-correction-label">
+                      Your correction
+                    </span>
+                    <p className="commitment-primary-text">
+                      {item.correction.text}
+                    </p>
+                  </div>
                 )}
                 <div className="commitment-quote">
                   <span className="commitment-quote-label">

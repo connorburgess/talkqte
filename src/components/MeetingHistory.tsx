@@ -173,6 +173,8 @@ export function MeetingHistory({
   const [activeTab, setActiveTab] = useState<'meetings' | 'commitments'>(
     'meetings',
   );
+  const meetingsTabRef = useRef<HTMLButtonElement>(null);
+  const commitmentsTabRef = useRef<HTMLButtonElement>(null);
   const [openCommitmentsCount, setOpenCommitmentsCount] = useState(0);
   const [seriesList, setSeriesList] = useState<MeetingSeries[]>([]);
   const [activeSeriesId, setActiveSeriesId] = useState<string | null>(null);
@@ -1085,6 +1087,9 @@ export function MeetingHistory({
                   setHighlightedNoteLine(null);
                   setActiveTab('commitments');
                   void loadList(query);
+                  requestAnimationFrame(() =>
+                    commitmentsTabRef.current?.focus(),
+                  );
                 }}
               >
                 <ArrowLeft size={16} />
@@ -2501,12 +2506,40 @@ export function MeetingHistory({
             className="history-view-tabs"
             role="tablist"
             aria-label="Meetings views"
+            onKeyDown={(event) => {
+              if (
+                event.key !== 'ArrowLeft' &&
+                event.key !== 'ArrowRight' &&
+                event.key !== 'Home' &&
+                event.key !== 'End'
+              ) {
+                return;
+              }
+              event.preventDefault();
+              const next: 'meetings' | 'commitments' =
+                event.key === 'Home'
+                  ? 'meetings'
+                  : event.key === 'End'
+                    ? 'commitments'
+                    : activeTab === 'meetings'
+                      ? 'commitments'
+                      : 'meetings';
+              setActiveTab(next);
+              requestAnimationFrame(() => {
+                (next === 'meetings'
+                  ? meetingsTabRef.current
+                  : commitmentsTabRef.current
+                )?.focus();
+              });
+            }}
           >
             <button
+              ref={meetingsTabRef}
               type="button"
               role="tab"
               id={`${id}-tab-meetings`}
               className="history-view-tab"
+              tabIndex={activeTab === 'meetings' ? 0 : -1}
               aria-selected={activeTab === 'meetings'}
               aria-controls={`${id}-panel-meetings`}
               onClick={() => setActiveTab('meetings')}
@@ -2514,10 +2547,12 @@ export function MeetingHistory({
               <span>All meetings</span>
             </button>
             <button
+              ref={commitmentsTabRef}
               type="button"
               role="tab"
               id={`${id}-tab-commitments`}
               className="history-view-tab"
+              tabIndex={activeTab === 'commitments' ? 0 : -1}
               aria-selected={activeTab === 'commitments'}
               aria-controls={`${id}-panel-commitments`}
               onClick={() => setActiveTab('commitments')}
