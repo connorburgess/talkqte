@@ -1481,7 +1481,7 @@ struct RecoveryFileOut<'a> {
 
 mod deletions;
 mod recovery_guard;
-use deletions::Deleted;
+use deletions::{Deleted, DeletionEpoch, DeletionState};
 mod playback;
 
 /// Auxiliary outcome; primary failures are still returned as `Error`.
@@ -1500,6 +1500,7 @@ impl WriteOutcome {
 /// The kept meetings and most recent completed diagnostic write for this launch.
 pub struct Store {
     root: Option<PathBuf>,
+    deletion_epoch: DeletionEpoch,
     availability: Mutex<Availability>,
     capture: Mutex<Option<Vec<String>>>,
     /// Serializes every change, so two writes never interleave.
@@ -1527,11 +1528,18 @@ impl Store {
             (false, None) => (None, Availability::Unavailable),
             (false, Some(root)) => (Some(root), Availability::On),
         };
-        if let Some(path) = &root {
+        let deletion_epoch = if let Some(path) = &root {
             let _ = Deleted::launch(path);
-        }
+            match Deleted::read(path) {
+                Ok(record) => record.deletion_epoch(),
+                Err(_) => DeletionEpoch::Damaged,
+            }
+        } else {
+            DeletionEpoch::Known(None)
+        };
         Self {
             root,
+            deletion_epoch,
             availability: Mutex::new(availability),
             capture: Mutex::new(None),
             lock: Mutex::new(()),
@@ -1705,6 +1713,7 @@ impl Store {
     /// history.
     fn writable(&self) -> Result<(PathBuf, Vec<Summary>, Vec<String>), Error> {
         let root = self.root.clone().ok_or(Error::Off)?;
+        self.ensure_current_deletion_epoch(&root)?;
         match self.read_index(&root) {
             Ok((entries, folders)) => {
                 self.set_availability(Availability::On);
@@ -2622,18 +2631,44 @@ impl Store {
         let Some(position) = entries.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
-        Deleted::read(&root).map_err(|_| Error::PendingRecovery)?;
-        let mut ids = entries.remove(position).recording_ids;
-        ids.retain(|id| valid_id(id));
-        ids.push(id.to_owned());
+        self.read_deleted(&root)?;
+        let removed = entries.remove(position);
+        let sibling_ids: std::collections::HashSet<&str> =
+            entries.iter().map(|entry| entry.id.as_str()).collect();
         let prepared = Self::prepare_index(&root, &entries, &folders)?;
-        if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
-            ids.extend(meeting.content.recording_ids);
-        } else {
-            // Even if removal fails, a missing or damaged source invalidates its audio grant.
-            self.audio_metadata.revoke(Some(id));
-        }
-        let deleted = Deleted::remove(&root, Some(id), ids)?;
+        let mut ids: Vec<String> =
+            if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
+                meeting
+                    .content
+                    .recording_ids
+                    .into_iter()
+                    .filter(|candidate| {
+                        valid_id(candidate) && !sibling_ids.contains(candidate.as_str())
+                    })
+                    .collect()
+            } else {
+                // Even if removal fails, a missing or damaged source invalidates its audio grant.
+                self.audio_metadata.revoke(Some(id));
+                // Fall back to cached index recording IDs only when the canonical body is
+                // unreadable, and never tombstone a remaining sibling's meeting ID or
+                // canonical recording IDs.
+                let mut protected: std::collections::HashSet<String> =
+                    entries.iter().map(|entry| entry.id.clone()).collect();
+                for sibling in &entries {
+                    if let Found::Meeting(meeting) =
+                        read_meeting(&Self::meeting_path(&root, &sibling.id), &sibling.id)
+                    {
+                        protected.extend(meeting.content.recording_ids);
+                    }
+                }
+                removed
+                    .recording_ids
+                    .into_iter()
+                    .filter(|candidate| valid_id(candidate) && !protected.contains(candidate))
+                    .collect()
+            };
+        ids.push(id.to_owned());
+        let deleted = Deleted::remove(&root, &self.deletion_epoch, Some(id), ids)?;
         self.retire_capture(&deleted);
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
@@ -2816,6 +2851,7 @@ impl Store {
         offset_ms: u64,
     ) -> Result<PathBuf, Error> {
         let root = self.root.clone().ok_or(Error::Off)?;
+        self.ensure_current_deletion_epoch(&root)?;
         if !Self::meeting_path(&root, id).exists() {
             return Err(Error::Missing);
         }
@@ -2861,8 +2897,8 @@ impl Store {
         let Some(root) = self.root.clone() else {
             return;
         };
-        // No orphan cleanup while ownership of a checkpoint is uncertain.
-        if self.protected_recovery() {
+        // No orphan cleanup while ownership of a checkpoint is uncertain or this Store is stale.
+        if self.protected_recovery() || matches!(self.deletion_state(&root), DeletionState::Stale) {
             return;
         }
         let Ok(entries) = fs::read_dir(root.join(RECORDINGS)) else {
@@ -2904,7 +2940,7 @@ impl Store {
     pub fn delete_all(&self) -> Result<usize, Error> {
         let _guard = self.lock.lock();
         let root = self.root.clone().ok_or(Error::Off)?;
-        Deleted::read(&root).map_err(|_| Error::PendingRecovery)?;
+        self.read_deleted(&root)?;
         let (entries, _) = self.read_index(&root).unwrap_or_default();
         let count = entries.len();
         let mut ids = Vec::new();
@@ -2934,7 +2970,7 @@ impl Store {
                 ids.extend(copy.content.recording_ids);
             }
         }
-        let deleted = Deleted::remove(&root, None, ids)?;
+        let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
         self.retire_capture(&deleted);
         self.withdraw_question(None);
         self.audio_metadata.revoke(None);
