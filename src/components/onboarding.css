@@ -352,6 +352,10 @@
     animation: none;
   }
 }
+.ob-start-blocked {
+  border: 1.5px solid var(--accent-ink);
+  background: var(--cue-asked-surface);
+}
 .ob-start-blocked-action {
   margin-top: var(--space-12);
 }
