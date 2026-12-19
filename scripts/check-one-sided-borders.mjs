@@ -120,6 +120,14 @@ export const ALLOWED_ONE_SIDED_BORDERS = [
     reason: 'Full-width 1px neutral row divider between provider key rows.',
   },
   {
+    file: 'src/components/session-glossary.css',
+    selector: '.glossary-entry',
+    property: 'border-top',
+    kind: 'hairline',
+    reason:
+      'Full-width 1px neutral row divider between session glossary entries.',
+  },
+  {
     file: 'src/components/onboarding.css',
     selector: '.ob-head',
     property: 'border-bottom',
