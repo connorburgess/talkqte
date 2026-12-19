@@ -1945,6 +1945,20 @@ function Notebook() {
     };
   }, [setPendingTitle]);
   const startLive = () => {
+    if (
+      state?.status === 'ended' &&
+      sessionHistory?.deletedContinuation &&
+      !sessionHistory.kept &&
+      state.transcript.length > 0
+    ) {
+      returnHomeTrigger.current = startButton.current;
+      setConfirmNewSession(true);
+      setConfirmReturnHome(true);
+      return;
+    }
+    launchNewSession();
+  };
+  const launchNewSession = () => {
     focusCancel.current = document.activeElement === startButton.current;
     capture.clearError();
     setStartInstalled(false);
@@ -2111,6 +2125,7 @@ function Notebook() {
   const [sessionHistory, setSessionHistory] = useState<HistoryStatus | null>(
     null,
   );
+  const [confirmNewSession, setConfirmNewSession] = useState(false);
   const [confirmReturnHome, setConfirmReturnHome] = useState(false);
   const [returningHome, setReturningHome] = useState(false);
   const [endedUpdateBusy, setEndedUpdateBusy] = useState(false);
@@ -2861,6 +2876,22 @@ function Notebook() {
         : current,
     );
   };
+  const lastClear = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      state?.clearedWorkingCopy === undefined ||
+      lastClear.current === state.clearedWorkingCopy
+    )
+      return;
+    lastClear.current = state.clearedWorkingCopy;
+    applyWorkingCopy({
+      notes: state.notes,
+      focus: state.focus,
+      sessionMode: state.sessionMode ?? 'meeting',
+    });
+    setPendingTitle(null, null);
+    setPreparedCalendar(null);
+  }, [state?.clearedWorkingCopy]);
   // While a meeting is selected, its markers follow what is typed or chosen.
   useEffect(() => {
     if (!preparedCalendarEvent) return;
@@ -3055,6 +3086,7 @@ function Notebook() {
   ) : null;
   useEffect(() => {
     if (!isEnded) {
+      setConfirmNewSession(false);
       setConfirmReturnHome(false);
       setEndedUpdateError('');
     }
@@ -3354,6 +3386,7 @@ function Notebook() {
   // Resume continues the ended meeting, whether kept or still in memory.
   const canResume =
     isEnded &&
+    !sessionHistory?.deletedContinuation &&
     !!liveStatus?.available &&
     ((state?.transcript.length ?? 0) > 0 || !!state?.notes.trim());
   // The visible summary already says where Resume continues; this adds only
@@ -3455,6 +3488,11 @@ function Notebook() {
       setCitedLine(null);
       setTab('notes');
       setHistoryRevision((r) => r + 1);
+      if (confirmNewSession) {
+        setConfirmNewSession(false);
+        launchNewSession();
+        return;
+      }
       setNotice('Returned to Notebook home.');
       focusSessionHeading();
     } catch (problem) {
@@ -3483,6 +3521,7 @@ function Notebook() {
     }
   };
   const cancelReturnHome = () => {
+    setConfirmNewSession(false);
     setConfirmReturnHome(false);
     const trigger = returnHomeTrigger.current;
     (trigger?.isConnected ? trigger : notebookNav.current)?.focus();
@@ -3502,6 +3541,7 @@ function Notebook() {
     if (savedCleanly) {
       void executeReturnToNotebookHome(false);
     } else {
+      setConfirmNewSession(false);
       returnHomeTrigger.current = trigger;
       setConfirmReturnHome(true);
     }
@@ -4276,23 +4316,27 @@ function Notebook() {
                         }}
                       >
                         <p id="return-home-title" className="end-session-title">
-                          {sessionHistory?.kept?.changed &&
-                          state.meetingNotes !== 'draft' &&
-                          state.meetingNotes !== 'writing'
-                            ? 'Save changes before returning to Notebook?'
-                            : 'Return to Notebook home?'}
+                          {confirmNewSession
+                            ? 'Discard the new transcript and start another session?'
+                            : sessionHistory?.kept?.changed &&
+                                state.meetingNotes !== 'draft' &&
+                                state.meetingNotes !== 'writing'
+                              ? 'Save changes before returning to Notebook?'
+                              : 'Return to Notebook home?'}
                         </p>
                         <p
                           id="return-home-detail"
                           className="end-session-detail"
                         >
-                          {state.meetingNotes === 'writing'
-                            ? 'Meeting notes are still generating and haven’t been kept yet.'
-                            : state.meetingNotes === 'draft'
-                              ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
-                              : sessionHistory?.kept?.changed
-                                ? 'Notes or transcript edits from this session haven’t been added to the saved meeting yet.'
-                                : 'This session hasn’t been saved to Meetings. Returning to Notebook home clears it from memory.'}
+                          {confirmNewSession
+                            ? 'The new lines have not been saved. Choose Stay to keep them first.'
+                            : state.meetingNotes === 'writing'
+                              ? 'Meeting notes are still generating and haven’t been kept yet.'
+                              : state.meetingNotes === 'draft'
+                                ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
+                                : sessionHistory?.kept?.changed
+                                  ? 'Notes or transcript edits from this session haven’t been added to the saved meeting yet.'
+                                  : 'This session hasn’t been saved to Meetings. Returning to Notebook home clears it from memory.'}
                         </p>
                         <div className="end-session-actions">
                           <button
@@ -4331,7 +4375,9 @@ function Notebook() {
                             state.meetingNotes !== 'draft' &&
                             state.meetingNotes !== 'writing'
                               ? 'Discard edits'
-                              : 'Discard & return home'}
+                              : confirmNewSession
+                                ? 'Discard & start'
+                                : 'Discard & return home'}
                           </button>
                         </div>
                       </div>

@@ -34,6 +34,7 @@ impl Drop for Folder {
 
 fn content(started_at_ms: u64, line: &str) -> Content {
     Content {
+        recording_ids: Vec::new(),
         transcript_cut: None,
         cue_outcomes: None,
         cue_outcome_history: None,
@@ -332,6 +333,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
             render(&MeetingFileOut {
                 version: VERSION,
                 meeting: &Meeting {
+                    recovery_receipts: Vec::new(),
                     id: bad.id.clone(),
                     title: "Bad".into(),
                     revision: 1,
@@ -350,6 +352,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
         render(&MeetingFileOut {
             version: VERSION,
             meeting: &Meeting {
+                recovery_receipts: Vec::new(),
                 id: bad.id.clone(),
                 title: "Bad\u{7}".into(),
                 revision: 1,
@@ -378,6 +381,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
     // Oversized: not read at all.
     let file = fs::File::create(&bad_path).unwrap();
     file.set_len(MAX_MEETING_BYTES + 1).unwrap();
+    drop(file); // Windows blocks a directory move while the fixture is open.
     assert_eq!(store.list(None).unreadable, 1);
     // A deleted meeting can still be removed by itself.
     store.delete(&bad.id).unwrap();
@@ -439,6 +443,7 @@ fn out_of_bounds_content_and_a_full_history_are_refused() {
     // A full index refuses another meeting rather than dropping one.
     let entries: Vec<Summary> = (0..MAX_MEETINGS)
         .map(|n| Summary {
+            recording_ids: Vec::new(),
             id: format!("{n:032x}"),
             title: "Fictional".into(),
             revision: 1,
@@ -2601,6 +2606,7 @@ fn oversized_cue_auxiliary_is_omitted_without_changing_primary_limits_or_content
         2_050
     ];
     let mut meeting = Meeting {
+        recovery_receipts: Vec::new(),
         id: "00000000000000000000000000000001".into(),
         title: "Fictional archive".into(),
         revision: 1,
@@ -3201,7 +3207,12 @@ fn the_recovery_file_holds_the_kept_meeting_fields_title_and_recording_name_neve
     let name = recording.file_name().unwrap().to_str().unwrap().to_string();
     let recovery = Recovery {
         title: Some("Fictional trellis sync".into()),
-        kept_id: Some("0123456789abcdef0123456789abcdef".into()),
+        kept_id: Some(
+            store
+                .keep("Earlier fictional meeting", meeting_with_newest_fields())
+                .unwrap()
+                .id,
+        ),
         content: meeting_with_newest_fields(),
         recording: Some(RecoveredAudio {
             folder: name.clone(),

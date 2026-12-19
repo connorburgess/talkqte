@@ -646,6 +646,7 @@ fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     // would keep the old clock and the companion would open for a question
     // it never receives.
     next.state.revision = state.revision;
+    next.state.cleared_working_copy = state.cleared_working_copy;
     next.set_sensitivity(state.sensitivity);
     next.set_overlay(state.overlay_enabled);
     next.set_companion_position(state.companion_position);
@@ -2790,6 +2791,7 @@ async fn resume_live_session(
         }
         runtime.engine.history_session()
     };
+    app.state::<meeting_history::Store>().check_resume()?;
     let kept = meeting_history_commands::kept_for_session(&app, session);
     let include_application = kept.as_ref().is_some_and(|(_, include)| *include);
     let kept = match kept {
@@ -2920,6 +2922,9 @@ async fn start_live_session_with(
             let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
             runtime.sync();
             let session = runtime.install_live_start_with(&start, auto_started)?;
+            if let Some(store) = app.try_state::<meeting_history::Store>() {
+                store.begin_capture(&runtime.engine);
+            }
             // A prepared meeting's session carries its notes, focus, and
             // session type; its preparation drops them once the session is
             // saved. Any other new session already received the free working

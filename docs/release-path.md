@@ -343,6 +343,16 @@ For the owner, with candidate A (and later B) built by `npm run release`. A clea
 1. Start a live session with a real call or a played recording, let a cue appear, and Stop. Pass: transcript and cues appear; Stop ends the microphone and capture (the menu bar recording indicator goes away).
 2. Quit with ⌘Q. Pass: the app ends without a crash report; reopening shows no notes from the earlier run (they were in memory only).
 
+### Native deletion and recovery (open)
+
+Use only fictional content and an isolated history folder. On the candidate
+build, check native Quit and relaunch after deleting one meeting and after
+Delete all. Verify no deleted title, transcript, notes or Focus returns.
+Repeat with a forced app crash between Stop and save and during deletion.
+On relaunch, check that an unrelated undecided recording survives with its
+audio. Confirm Stay preserves unsaved new lines and an explicit Keep saves
+only the chosen copy once. Record the build, platform and observed result.
+
 ### 7. Upgrade
 
 Needs candidate B with a higher version (all five version files changed together; the pre-flight enforces this).

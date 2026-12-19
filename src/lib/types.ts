@@ -249,6 +249,7 @@ export interface ExportSelection {
   transcriptIndices?: number[];
 }
 export interface Snapshot extends CueSnapshot {
+  clearedWorkingCopy?: number;
   /** Settings: the agenda time check near the end of a calendar meeting
    * (on unless turned off). */
   timeCheck?: boolean;
