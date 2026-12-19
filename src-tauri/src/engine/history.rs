@@ -253,6 +253,8 @@ pub(crate) fn merge(
             .questions_asked
             .zip(later.questions_asked)
             .map(|(a, b)| a.saturating_add(b)),
+        notes_revision: earlier.notes_revision,
+        commitments: earlier.commitments.clone(),
     }
 }
 
@@ -534,6 +536,8 @@ impl Engine {
             gaps: Vec::new(),
             live_list: self.kept_live_list(),
             questions_asked: Some(self.questions_asked()),
+            notes_revision: None,
+            commitments: Vec::new(),
         }
     }
 

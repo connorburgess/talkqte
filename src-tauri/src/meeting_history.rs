@@ -386,6 +386,17 @@ pub struct Content {
     /// this field, which show nothing rather than zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions_asked: Option<u32>,
+    /// Monotonic revision of the effective kept meeting notes. Starts at 1 for
+    /// older meetings that omit it and advances whenever effective kept notes
+    /// change, so confirmed commitments detect stale underlying notes without
+    /// breaking on unrelated metadata changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_revision: Option<u64>,
+    /// Confirmed commitments anchored to this meeting's kept notes, co-located
+    /// inside `meeting.json` so deleting the meeting removes them atomically.
+    /// Excluded from Markdown exports, Prior context, and provider requests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commitments: Vec<ConfirmedCommitment>,
 }
 
 /// One item of a kept meeting's live list, with the times of the transcript
@@ -978,6 +989,12 @@ impl Content {
             .or(self.meeting_notes.as_deref())
     }
 
+    /// Current revision of the effective kept meeting notes (1 for older
+    /// records that predate `notes_revision`).
+    pub fn effective_notes_revision(&self) -> u64 {
+        self.notes_revision.unwrap_or(1)
+    }
+
     /// Whether everything is within bounds and well formed.
     fn valid(&self) -> bool {
         if self.recording_ids.len() > MAX_MEETINGS
@@ -1036,9 +1053,18 @@ impl Content {
         let list_ok = self.live_list.as_ref().is_none_or(|items| {
             items.len() <= crate::live_list::MAX_ITEMS && items.iter().all(ListItem::valid)
         });
+        let notes_revision_ok = self.notes_revision.is_none_or(|rev| rev >= 1);
+        let commitments_ok = self.commitments.len() <= MAX_COMMITMENTS_PER_MEETING && {
+            let mut seen_action_ids = std::collections::HashSet::new();
+            self.commitments
+                .iter()
+                .all(|c| c.valid() && seen_action_ids.insert(c.action_id.as_str()))
+        };
         gaps_ok
             && ended_ok
             && list_ok
+            && notes_revision_ok
+            && commitments_ok
             && self.transcript.len() <= MAX_LINES
             && self.transcript.iter().all(line_ok)
             && self.cues.len() <= MAX_CUES
@@ -1123,6 +1149,12 @@ pub enum Error {
     SeriesFull,
     SeriesRepairFailed,
     SourceUnverifiedAfterDeletion,
+    CommitmentField,
+    CommitmentSource,
+    CommitmentStale,
+    CommitmentMissing,
+    CommitmentExists,
+    CommitmentsFull,
 }
 
 impl Error {
@@ -1152,6 +1184,12 @@ impl Error {
             Error::SeriesFull => "You can create up to 200 meeting series. Unlink one to create another.",
             Error::SeriesRepairFailed => "Linked meeting records could not be repaired. Reopen Meetings to try again.",
             Error::SourceUnverifiedAfterDeletion => series::SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
+            Error::CommitmentField => "Check the commitment owner, date, and wording: up to 80 characters for owner or date and 1,000 characters for wording, without control characters.",
+            Error::CommitmentSource => "That action does not match a cited action item in the kept meeting notes.",
+            Error::CommitmentStale => "The kept meeting notes changed. Reopen the notes and confirm the action again.",
+            Error::CommitmentMissing => "That confirmed commitment no longer exists.",
+            Error::CommitmentExists => "That action item is already confirmed for this revision of the meeting notes.",
+            Error::CommitmentsFull => "You can confirm up to 200 commitments per meeting. Remove one to confirm another.",
         }
     }
 }
@@ -1505,9 +1543,17 @@ struct RecoveryFileOut<'a> {
     recovery: &'a Recovery,
 }
 
+mod commitments;
 mod deletions;
 mod recovery_guard;
 mod series;
+pub use commitments::{
+    CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
+    CommitmentStatus, CommitmentsListing, ConfirmCommitmentInput, ConfirmedCommitment,
+    UpdateCommitmentInput, MAX_COMMITMENTS_PER_MEETING, MAX_COMMITMENT_DUE_CHARS,
+    MAX_COMMITMENT_OWNER_CHARS, MAX_COMMITMENT_SOURCES, MAX_COMMITMENT_SOURCE_TEXT_CHARS,
+    MAX_COMMITMENT_TEXT_CHARS,
+};
 use deletions::{Deleted, DeletionEpoch, DeletionState};
 mod playback;
 pub use series::{
@@ -2276,6 +2322,8 @@ impl Store {
         if meeting.content.meeting_notes_edit == edit && generation.is_none() {
             return Ok(meeting);
         }
+        let old_effective_notes = meeting.content.effective_meeting_notes().map(str::to_owned);
+        let old_notes_revision = meeting.content.effective_notes_revision();
         if let Some(generation) = generation {
             meeting.content.meeting_notes_generation = Some(generation);
         } else if edit.is_none() {
@@ -2287,6 +2335,10 @@ impl Store {
         meeting.content.meeting_notes_edit = edit;
         meeting.content.meeting_notes_original_retained = meeting.content.meeting_notes.is_some()
             || meeting.content.meeting_notes_generation.is_some();
+        if meeting.content.effective_meeting_notes() != old_effective_notes.as_deref() {
+            meeting.content.notes_revision =
+                Some(old_notes_revision.checked_add(1).ok_or(Error::Invalid)?);
+        }
         meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
         if !meeting.content.valid() {
             return Err(Error::Invalid);
@@ -2337,6 +2389,10 @@ impl Store {
             content.reconcile_cue_history(&incoming);
         }
         content.normalize_cue_history();
+        let old_effective_notes = meeting.content.effective_meeting_notes().map(str::to_owned);
+        let old_notes_revision = meeting.content.effective_notes_revision();
+        let old_notes_revision_set = meeting.content.notes_revision.is_some();
+        let old_commitments = meeting.content.commitments.clone();
         // A later linked notebook update cannot erase a saved local edit
         // or replace the original on which that edit was based.
         if meeting.content.meeting_notes_original_retained
@@ -2346,6 +2402,14 @@ impl Store {
             content.meeting_notes_edit = meeting.content.meeting_notes_edit.clone();
             content.meeting_notes_original_retained = true;
             content.meeting_notes_generation = meeting.content.meeting_notes_generation.clone();
+        }
+        content.commitments = old_commitments;
+        if content.effective_meeting_notes() != old_effective_notes.as_deref() {
+            content.notes_revision = Some(old_notes_revision.checked_add(1).ok_or(Error::Invalid)?);
+        } else if old_notes_revision_set || old_notes_revision > 1 {
+            content.notes_revision = Some(old_notes_revision);
+        } else {
+            content.notes_revision = None;
         }
         meeting.content = content;
         Ok(())
