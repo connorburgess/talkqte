@@ -1400,6 +1400,11 @@ svg {
   min-height: var(--control-h-sm);
   font-size: var(--text-sm);
 }
+/* Reserve the focus outline and offset even at a wrapped row's edge.
+   Keep this space when unfocused so Tab never reflows the toolbar. */
+.transcript-return {
+  margin: var(--space-8);
+}
 .transcript-scroll {
   max-height: clamp(280px, calc(100vh - 300px), 680px);
   overflow-y: auto;

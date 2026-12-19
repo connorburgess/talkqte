@@ -415,6 +415,18 @@ the rest of that session.
   labelled only `Speaker`; the list so far (id, section, text and state of
   each item); and the session name if one is set. It never holds audio, the full transcript, notes, focus lines or imported
   notes.
+- **Topic sources.** During the call, select the time beside a
+  notebook topic to focus and highlight its line in Transcript. With several
+  sources, the first surviving one in the supplied order is shown. If none
+  remain, the topic stays readable without a time. Opening the line uses the
+  transcript already in the notebook. From Notes, **Back to Notes** returns
+  focus to the same time or, if that source has disappeared, to the Notes tab.
+  From Ask, **Back to Ask** returns to the question field. A jump within
+  Transcript has no return button. **Ask about transcript** opens Ask separately.
+- **Last topic.** The dock pins the last topic the list identified.
+  The notebook marks it with a dot on an updated list. The dot disappears
+  when the list pauses, turns off, stops or skips an update. Check the update
+  time after resuming. The previous topic can remain until a new reply arrives.
 - **Sections.** Each section has a constant in `src-tauri/src/live_list.rs`.
   This build keeps **topics** only: decisions, actions and open questions are
   off, and the model's operations for them are dropped. Topics are capped at
