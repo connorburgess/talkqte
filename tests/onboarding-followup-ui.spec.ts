@@ -26,17 +26,20 @@ for (const vp of [
   { width: 1320, height: 840 },
   { width: 320, height: 660 },
 ]) {
-  test(`onboarding keeps its TalkQTE setup landmark, distinct Not-ready card, Escape-after-click, and zero overflow/axe issues at ${vp.width}x${vp.height}`, async ({
+  test(`onboarding keeps its step-heading landmark, distinct Not-ready card, Escape-after-click, and zero overflow/axe issues at ${vp.width}x${vp.height}`, async ({
     page,
   }) => {
     await page.setViewportSize(vp);
     await openNative(page, '?live-from-keys');
 
-    const setup = page.getByRole('region', { name: 'TalkQTE setup' });
-    await expect(setup).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'One quiet cue beside your live call' }),
+    ).toBeVisible();
 
     await page.getByRole('button', { name: 'Next: Your keys' }).click();
-    await expect(setup).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Connect your service keys' }),
+    ).toBeVisible();
     await expect(page.locator('.ob-missing-keys')).toBeVisible();
     expect(
       await page.evaluate(
@@ -49,9 +52,13 @@ for (const vp of [
     ).toEqual([]);
 
     await page.getByRole('button', { name: 'Next: Permissions' }).click();
-    await expect(setup).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'What macOS will ask later' }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Next: First session' }).click();
-    await expect(setup).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'How a live session starts and stops' }),
+    ).toBeVisible();
 
     const blocked = page.locator('.ob-start-blocked');
     await expect(blocked).toBeVisible();
