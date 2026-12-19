@@ -38,6 +38,20 @@ struct KeepingState {
     /// An unsaved transcript found at launch, offered once for recovery.
     /// Held here so a new session's recovery file cannot replace it.
     recovery: Option<Recovery>,
+    offer_id: u64,
+}
+
+impl KeepingState {
+    fn take_offer(&mut self, offer_id: u64) -> Result<Recovery, String> {
+        if self.offer_id != offer_id || self.recovery.is_none() {
+            return Err("This recovery offer has changed. Review the current meeting.".into());
+        }
+        self.offer_id += 1;
+        Ok(self
+            .recovery
+            .take()
+            .expect("checked under the keeping lock"))
+    }
 }
 
 /// Replacement and local editing both retire a previously reviewed export,
@@ -46,6 +60,18 @@ pub(crate) fn invalidate_export(app: &tauri::AppHandle) {
     app.state::<Keeping>().invalidate_export();
 }
 impl Keeping {
+    pub(crate) fn source_for_session(&self, session: u64) -> Result<Option<String>, String> {
+        let keeping = self
+            .0
+            .lock()
+            .map_err(|_| "Kept meetings are unavailable.")?;
+        Ok(keeping
+            .kept
+            .as_ref()
+            .filter(|k| k.session == session)
+            .map(|k| k.id.clone()))
+    }
+
     pub(crate) fn set_export(&self, markdown: String) {
         if let Ok(mut keeping) = self.0.lock() {
             keeping.export = Some(markdown);
@@ -78,11 +104,9 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, state: &AppState,
             keeping.kept = None;
         }
         keeping.export = None;
-        if keeping
-            .recovery
-            .as_ref()
-            .is_some_and(|recovery| recovery.kept_id.as_deref() == Some(id))
-        {
+        if keeping.recovery.as_ref().is_some_and(|recovery| {
+            recovery.kept_id.as_deref() == Some(id) || !store.recovery_allowed(recovery)
+        }) {
             keeping.recovery.take()
         } else {
             None
@@ -108,26 +132,48 @@ pub(crate) const DELETE_WHILE_LIVE: &str = "Delete meetings when no live session
 /// finishing, as Reset settings does. The session lock is held throughout,
 /// so a session cannot start while meetings are being deleted.
 fn unless_live<T>(
+    store: &Store,
     state: &AppState,
+    deleted: Option<&str>,
     delete: impl FnOnce() -> Result<T, Error>,
 ) -> Result<T, String> {
-    let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
     if runtime.live_session_open() {
         return Err(DELETE_WHILE_LIVE.into());
     }
-    let result = delete().map_err(message);
-    drop(runtime);
-    result
+    let result = delete().map_err(message)?;
+    if runtime.engine.delete_notes_source(deleted) {
+        runtime.export = None;
+    }
+    let continued = runtime
+        .engine
+        .resumed_kept()
+        .is_some_and(|(id, _)| deleted.is_none_or(|target| id == target));
+    let removed = store.deleted_recording(runtime.engine.recording_id());
+    if continued || removed {
+        runtime.export = None;
+        runtime.end_prompt = None;
+        runtime.free_copy = None;
+        runtime.prepared = None;
+        runtime.pending_calendar_title = None;
+        if continued && !removed {
+            runtime.engine.retire_continuation(deleted);
+        } else {
+            runtime.reset_to_notebook_home()?;
+        }
+        runtime.engine.state.cleared_working_copy = Some(runtime.engine.state.revision);
+    }
+    Ok(result)
 }
 
 /// Deletes one kept meeting's files, refused during a live session.
 fn delete_meeting_in(store: &Store, state: &AppState, id: &str) -> Result<(), String> {
-    unless_live(state, || store.delete(id))
+    unless_live(store, state, Some(id), || store.delete(id))
 }
 
 /// Deletes every kept meeting's files, refused during a live session.
 fn delete_all_in(store: &Store, state: &AppState) -> Result<usize, String> {
-    unless_live(state, || store.delete_all())
+    unless_live(store, state, None, || store.delete_all())
 }
 
 fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_meetings::Store>) {
@@ -177,6 +223,7 @@ pub(crate) struct SessionKept {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
+    deleted_continuation: bool,
     availability: Availability,
     /// Latest diagnostic-bearing completed content/recovery write, not the
     /// selected meeting. Failed primary writes leave the previous outcome.
@@ -205,11 +252,13 @@ pub(crate) struct Status {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecoveryOffer {
+    offer_id: u64,
     started_at_ms: u64,
     duration_ms: u64,
     lines: usize,
     /// It continues a kept meeting, which recovery would update.
     continues_kept: bool,
+    uncertain_source: bool,
 }
 
 pub(crate) fn manage(app: &tauri::App) {
@@ -332,12 +381,18 @@ pub(crate) fn meeting_history_status(
                 .keepable_meeting(kept.include_application)
                 .is_some_and(|now| now != kept.content),
         });
-    let recovery = keeping.recovery.as_ref().map(|recovery| RecoveryOffer {
-        started_at_ms: recovery.content.started_at_ms,
-        duration_ms: recovery.content.duration_ms,
-        lines: recovery.content.transcript.len(),
-        continues_kept: recovery.kept_id.is_some(),
-    });
+    let recovery = keeping
+        .recovery
+        .as_ref()
+        .filter(|r| store.recovery_allowed(r))
+        .map(|recovery| RecoveryOffer {
+            offer_id: keeping.offer_id,
+            started_at_ms: recovery.content.started_at_ms,
+            duration_ms: recovery.content.duration_ms,
+            lines: recovery.content.transcript.len(),
+            continues_kept: recovery.kept_id.is_some(),
+            uncertain_source: store.uncertain_recovery(recovery),
+        });
     let folder = store.folder().map(|folder| {
         let path = app.path();
         crate::platform::shown_folder(
@@ -348,6 +403,7 @@ pub(crate) fn meeting_history_status(
         )
     });
     Ok(Status {
+        deleted_continuation: runtime.engine.deleted_continuation(),
         availability: store.availability(),
         cue_outcome_history_issue: store.cue_outcome_history_issue(),
         after_session_keep,
@@ -386,6 +442,46 @@ pub(crate) async fn set_auto_prior_context(
     Ok(())
 }
 
+// Generation, successful publication and deletion are serialized by the
+// runtime lock. Never await, read a key or contact a provider under it.
+// The engine generation exists before the first save. Reject an old worker
+// rather than binding its saved ID to a replacement session.
+#[allow(clippy::too_many_arguments)]
+fn publish_session(
+    runtime: &mut crate::Runtime,
+    keeping: &Keeping,
+    store: &Store,
+    notes: &crate::saved_meeting_notes::SavedNotes,
+    session: u64,
+    title: &str,
+    include_application: bool,
+    content: Content,
+    allowance: crate::notes_allowance::Allowance,
+) -> Result<Summary, Error> {
+    if runtime.engine.history_session() != session
+        || runtime.engine.state.status != crate::engine::Status::Ended
+        || runtime.engine.state.meeting_notes == crate::meeting_notes::Phase::Deleted
+    {
+        return Err(Error::Revision);
+    }
+    let mut current = keeping.0.lock().map_err(|_| Error::Unreadable)?;
+    if current.kept.as_ref().is_some_and(|k| k.session == session) {
+        return Err(Error::Revision);
+    }
+    let summary = store.keep_with_publication(title, content.clone(), |id| {
+        notes.publication(id, allowance)
+    })?;
+    runtime.engine.bind_notes_source(Some(summary.id.clone()));
+    current.kept = Some(Kept {
+        session,
+        id: summary.id.clone(),
+        title: summary.title.clone(),
+        include_application,
+        content,
+    });
+    Ok(summary)
+}
+
 /// Keeps the session that just ended, under `title`. The application's
 /// name only with `include_application`.
 #[tauri::command]
@@ -394,11 +490,54 @@ pub(crate) async fn keep_meeting_in_history(
     app: tauri::AppHandle,
     title: String,
     include_application: bool,
+    new_transcript_session: Option<String>,
 ) -> Result<Summary, String> {
     main_only(&window)?;
+    if let Some(expected) = new_transcript_session {
+        let worker = app.clone();
+        return blocking(&app, move |store| {
+            let state = worker.state::<AppState>();
+            let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+            let session = runtime.engine.history_session();
+            if session.to_string() != expected {
+                return Err(Error::Revision);
+            }
+            let content = runtime
+                .engine
+                .new_transcript_only()
+                .ok_or(Error::Revision)?;
+            let keeping = worker.state::<Keeping>();
+            let mut current = keeping.0.lock().map_err(|_| Error::Unreadable)?;
+            if current.kept.as_ref().is_some_and(|k| k.session == session) {
+                return Err(Error::Revision);
+            }
+            let notes = worker.state::<crate::saved_meeting_notes::SavedNotes>();
+            let allowance = runtime.engine.meeting_notes().allowance();
+            let summary = store.keep_with_publication(
+                &default_title(content.started_at_ms),
+                content.clone(),
+                |id| notes.publication(id, allowance),
+            )?;
+            runtime.engine.mark_detached_saved();
+            runtime.engine.bind_notes_source(Some(summary.id.clone()));
+            current.kept = Some(Kept {
+                session,
+                id: summary.id.clone(),
+                title: summary.title.clone(),
+                include_application: false,
+                content,
+            });
+            Ok(summary)
+        })
+        .await?
+        .map_err(message);
+    }
     let (session, content, allowance) = {
         let state = app.state::<AppState>();
         let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+        if runtime.engine.resumed_kept().is_some() {
+            return Err("This continuation can only update its original meeting.".into());
+        }
         let (content, allowance) = runtime
             .engine
             .keepable_with_allowance(include_application)
@@ -419,24 +558,24 @@ pub(crate) async fn keep_meeting_in_history(
             return Err("This meeting is already kept.".into());
         }
     }
-    let stored = content.clone();
-    let budget_app = app.clone();
+    let worker = app.clone();
     let summary = blocking(&app, move |store| {
-        let notes = budget_app.state::<crate::saved_meeting_notes::SavedNotes>();
-        store.keep_with_publication(&title, stored, |id| notes.publication(id, allowance))
+        let state = worker.state::<AppState>();
+        let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+        publish_session(
+            &mut runtime,
+            &worker.state::<Keeping>(),
+            store,
+            &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+            session,
+            &title,
+            include_application,
+            content,
+            allowance,
+        )
     })
     .await?
     .map_err(message)?;
-    let keeping = app.state::<Keeping>();
-    if let Ok(mut keeping) = keeping.0.lock() {
-        keeping.kept = Some(Kept {
-            session,
-            id: summary.id.clone(),
-            title: summary.title.clone(),
-            include_application,
-            content,
-        });
-    }
     crate::recording_lifecycle::attach(&app, session, &summary.id);
     // The saved meeting holds the session's notes now; only then does
     // a prepared calendar meeting drop them.
@@ -904,15 +1043,7 @@ pub(crate) async fn delete_kept_meeting(
         if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
             crate::emit_context(&app, &mut runtime, cue_changed);
         }
-        let session = runtime.engine.history_session();
-        if runtime
-            .end_prompt
-            .as_ref()
-            .is_some_and(|prompt| prompt.session == session)
-        {
-            runtime.end_prompt = None;
-            crate::publish(&app, &mut runtime);
-        }
+        crate::publish(&app, &mut runtime);
     }
     crate::companion::refresh(&app);
     Ok(())
@@ -940,10 +1071,7 @@ pub(crate) async fn delete_all_kept_meetings(
         if let Some(cue_changed) = runtime.forget_all_kept_meetings() {
             crate::emit_context(&app, &mut runtime, cue_changed);
         }
-        if runtime.end_prompt.is_some() {
-            runtime.end_prompt = None;
-            crate::publish(&app, &mut runtime);
-        }
+        crate::publish(&app, &mut runtime);
     }
     crate::companion::refresh(&app);
     Ok(count)
@@ -1186,9 +1314,6 @@ fn handle_live_session_ended(
     };
 
     let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
-    let result = store.keep_with_publication(&title, content.clone(), |id| {
-        notes.publication(id, allowance)
-    });
     let Ok(mut runtime) = state.0.lock() else {
         return StopOutcome::None;
     };
@@ -1197,18 +1322,19 @@ fn handle_live_session_ended(
     {
         return StopOutcome::None;
     }
-    match result {
+    match publish_session(
+        &mut runtime,
+        keeping_state,
+        store,
+        notes,
+        session,
+        &title,
+        false,
+        content,
+        allowance,
+    ) {
         Ok(summary) => {
             crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
-            if let Ok(mut keeping) = keeping_state.0.lock() {
-                keeping.kept = Some(Kept {
-                    session,
-                    id: summary.id,
-                    title: summary.title,
-                    include_application: false,
-                    content,
-                });
-            }
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1233,9 +1359,8 @@ fn handle_live_session_ended(
     }
 }
 
-/// Updates the kept meeting a resumed session continues. Returns whether
-/// the session was handled here; a kept meeting deleted meanwhile is not,
-/// so the session is kept as a new meeting the ordinary way.
+/// A continuation with a saved parent is update-only. Missing parents
+/// must never fall through to creation with the merged transcript.
 fn update_resumed_meeting_in(
     store: &Store,
     state: &AppState,
@@ -1243,32 +1368,32 @@ fn update_resumed_meeting_in(
     recordings: &Mutex<crate::recording_lifecycle::State>,
     session: u64,
 ) -> Option<StopOutcome> {
-    let (id, include_application, content, counts) = {
-        let Ok(runtime) = state.0.lock() else {
-            return None;
-        };
-        if runtime.engine.history_session() != session
-            || runtime.engine.state.status != crate::engine::Status::Ended
-        {
-            return None;
-        }
-        let (id, include_application) = runtime.engine.resumed_kept()?;
-        let content = runtime.engine.keepable_meeting(include_application)?;
-        let counts = runtime.engine.end_prompt_counts()?;
-        (id.to_string(), include_application, content, counts)
-    };
-    let result = store.update(&id, content.clone());
-    if matches!(result, Err(Error::Missing)) {
-        return None;
-    }
     let Ok(mut runtime) = state.0.lock() else {
         return Some(StopOutcome::None);
     };
-    if runtime.engine.history_session() != session {
+    if runtime.engine.history_session() != session
+        || runtime.engine.state.status != crate::engine::Status::Ended
+    {
         return Some(StopOutcome::None);
+    }
+    if runtime.engine.deleted_continuation() {
+        crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+        return Some(StopOutcome::ResumedFailed);
+    }
+    let (id, include_application) = runtime.engine.resumed_kept()?;
+    let id = id.to_owned();
+    let content = runtime.engine.keepable_meeting(include_application)?;
+    let counts = runtime.engine.end_prompt_counts()?;
+    let result = store.update(&id, content.clone());
+    if matches!(result, Err(Error::Missing)) {
+        runtime.engine.retire_continuation(Some(&id));
+        crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+        runtime.end_prompt = None;
+        return Some(StopOutcome::ResumedFailed);
     }
     match result {
         Ok(summary) => {
+            runtime.engine.bind_notes_source(Some(summary.id.clone()));
             crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
@@ -1402,6 +1527,28 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
         });
 }
 
+fn next_offer(store: &Store) -> Option<Recovery> {
+    store
+        .read_recovery()
+        .filter(|r| !store.current_capture(&r.content))
+}
+
+fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
+    if store.uncertain_recovery(&recovery) && store.recovery_allowed(&recovery) {
+        return Err(Error::PendingRecovery);
+    }
+    if !store.recovery_allowed(&recovery) {
+        return Err(Error::Missing);
+    }
+    if let Some(id) = recovery.kept_id {
+        return store.update(&id, recovery.content);
+    }
+    let title = recovery
+        .title
+        .unwrap_or_else(|| default_title(recovery.content.started_at_ms));
+    store.keep(&title, recovery.content)
+}
+
 /// The notebook's answer to the recovery offer: keep the unsaved transcript
 /// as a meeting (updating the kept meeting it continued, if that is still
 /// there), or discard it. Either way the offer and its file go.
@@ -1410,6 +1557,8 @@ pub(crate) async fn answer_recovery(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     keep: bool,
+    offer_id: u64,
+    saw_source_warning: Option<bool>,
 ) -> Result<Option<Summary>, String> {
     main_only(&window)?;
     let recovery = {
@@ -1418,28 +1567,44 @@ pub(crate) async fn answer_recovery(
             .0
             .lock()
             .map_err(|_| "Kept meetings are unavailable.")?;
-        keeping.recovery.take()
+        keeping.take_offer(offer_id)?
     };
-    let Some(recovery) = recovery else {
-        return Ok(None);
-    };
+    let store = app.state::<Store>();
+    if recovery.kept_id.is_some() || store.uncertain_recovery(&recovery) || store.queued(&recovery)
+    {
+        let worker = app.clone();
+        let copy = recovery.clone();
+        let decision = blocking(&app, move |store| {
+            let state = worker.state::<AppState>();
+            let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+            if keep && store.uncertain_recovery(&copy) && !saw_source_warning.unwrap_or(false) {
+                return Err(Error::PendingRecovery);
+            }
+            store.decide_copy(&copy, keep)
+        })
+        .await?;
+        if let Ok(mut current) = app.state::<Keeping>().0.lock() {
+            current.recovery = if decision.is_err() {
+                Some(recovery)
+            } else {
+                next_offer(&store)
+            };
+        }
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+        return decision.map_err(message);
+    }
     let summary = if keep {
         let kept = recovery.clone();
+        let worker = app.clone();
         let saved = blocking(&app, move |store| {
-            let updated = kept
-                .kept_id
-                .as_deref()
-                .map(|id| store.update(id, kept.content.clone()));
-            match updated {
-                Some(Err(Error::Missing)) | None => {
-                    let title = kept
-                        .title
-                        .clone()
-                        .unwrap_or_else(|| default_title(kept.content.started_at_ms));
-                    store.keep(&title, kept.content)
-                }
-                Some(result) => result,
+            // Serialize the offer check and publication with both delete
+            // commands. An old offer can become uncertain while queued.
+            let state = worker.state::<AppState>();
+            let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+            if store.uncertain_recovery(&kept) && !saw_source_warning.unwrap_or(false) {
+                return Err(Error::Revision);
             }
+            save_recovery(store, kept)
         })
         .await?;
         match saved {
@@ -1450,11 +1615,25 @@ pub(crate) async fn answer_recovery(
                 }
                 Some(summary)
             }
+            Err(Error::Missing) => {
+                discard_recovery_offer_in(
+                    &app.state::<Store>(),
+                    &app.state::<AppState>(),
+                    &recovery,
+                );
+                return Err(
+                    "The earlier meeting was deleted. The recovered copy was not saved.".into(),
+                );
+            }
             Err(error) => {
                 // Offered again: nothing is lost by a failed save.
+                let store = app.state::<Store>();
                 if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                    keeping.recovery = Some(recovery);
+                    if store.recovery_allowed(&recovery) {
+                        keeping.recovery = Some(recovery);
+                    }
                 }
+                let _ = app.emit_to("main", "meeting-history:changed", ());
                 return Err(message(error));
             }
         }
@@ -1557,6 +1736,9 @@ pub(crate) async fn respond_to_end_prompt(
                 if runtime.engine.history_session() != session {
                     return Ok(());
                 }
+                if runtime.engine.resumed_kept().is_some() {
+                    return Err("This continuation can only update its original meeting.".into());
+                }
                 let (content, allowance) = runtime
                     .engine
                     .keepable_with_allowance(false)
@@ -1575,24 +1757,25 @@ pub(crate) async fn respond_to_end_prompt(
                 return Ok(());
             }
             let title = meeting_title.unwrap_or_else(|| default_title(content.started_at_ms));
-            let stored = content.clone();
-            let budget_app = app.clone();
+            let worker = app.clone();
             let result = blocking(&app, move |store| {
-                let notes = budget_app.state::<crate::saved_meeting_notes::SavedNotes>();
-                store.keep_with_publication(&title, stored, |id| notes.publication(id, allowance))
+                let state = worker.state::<AppState>();
+                let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+                publish_session(
+                    &mut runtime,
+                    &worker.state::<Keeping>(),
+                    store,
+                    &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+                    session,
+                    &title,
+                    false,
+                    content,
+                    allowance,
+                )
             })
             .await?;
             match result {
-                Ok(summary) => {
-                    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                        keeping.kept = Some(Kept {
-                            session,
-                            id: summary.id,
-                            title: summary.title,
-                            include_application: false,
-                            content,
-                        });
-                    }
+                Ok(_) => {
                     // The saved meeting holds the session's notes now; only then does
                     // a prepared calendar meeting drop them.
                     drop_prepared_after_keep(&app, session);
@@ -1677,14 +1860,7 @@ pub(crate) async fn respond_to_end_prompt(
                         if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
                             crate::emit_context(&app, &mut runtime, cue_changed);
                         }
-                        if runtime
-                            .end_prompt
-                            .as_ref()
-                            .is_some_and(|p| p.session == session)
-                        {
-                            runtime.end_prompt = None;
-                            crate::publish(&app, &mut runtime);
-                        }
+                        crate::publish(&app, &mut runtime);
                     }
                     let _ = app.emit_to("main", "meeting-history:changed", ());
                     crate::companion::refresh(&app);
@@ -1935,6 +2111,7 @@ mod cue_history_status_tests {
     #[test]
     fn fixed_write_issue_is_optional_on_existing_status_only() {
         let mut status = Status {
+            deleted_continuation: false,
             availability: Availability::On,
             cue_outcome_history_issue: None,
             after_session_keep: AfterSessionKeep::Auto,
@@ -2078,6 +2255,163 @@ mod stop_path_privacy_tests {
             }
         }
         false
+    }
+
+    #[test]
+    fn save_during_generation_binds_only_successful_publication_before_delete() {
+        use crate::meeting_notes::{Draft, Phase};
+        for all in [false, true] {
+            let folder = TempFolder::new("generation-before-save");
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            engine.end();
+            let plan = engine.meeting_notes_plan(false).unwrap();
+            let _request = engine
+                .begin_meeting_notes(false, &plan.fingerprint)
+                .unwrap();
+            let generation = engine.meeting_notes().generation();
+            let (mut other_engine, _) = live_fictional_session(false);
+            other_engine.end();
+            let other = store
+                .keep("Unrelated", other_engine.keepable_meeting(false).unwrap())
+                .unwrap();
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            let keeping = Keeping::default();
+            let notes = crate::saved_meeting_notes::SavedNotes::default();
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let save = || {
+                handle_live_session_ended(
+                    &store,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &keeping,
+                    &notes,
+                    &recordings,
+                    session,
+                    false,
+                )
+            };
+
+            store.fail_next_index_commit_for_test();
+            assert_eq!(save(), StopOutcome::Publish);
+            assert!(keeping.source_for_session(session).unwrap().is_none());
+            assert!(state
+                .0
+                .lock()
+                .unwrap()
+                .engine
+                .meeting_notes()
+                .source_meeting
+                .is_none());
+            assert_eq!(save(), StopOutcome::Kept);
+            let id = keeping.source_for_session(session).unwrap().unwrap();
+            delete_meeting_in(&store, &state, &other.id).unwrap();
+            assert!(state.0.lock().unwrap().engine.observe_meeting_notes_auth(
+                session,
+                generation,
+                || {}
+            ));
+            if all {
+                delete_all_in(&store, &state).unwrap();
+            } else {
+                delete_meeting_in(&store, &state, &id).unwrap();
+            }
+            let mut runtime = state.0.lock().unwrap();
+            let engine = &mut runtime.engine;
+            assert!(
+                !engine.observe_meeting_notes_auth(session, generation, || panic!(
+                    "deleted source authenticated"
+                ))
+            );
+            assert!(!engine.finish_meeting_notes_attempt(
+                session,
+                generation,
+                crate::llm_provider::CueProvider::Anthropic,
+                Ok(Draft {
+                    markdown: "Late result".into(),
+                    items: vec![],
+                    notice: None,
+                    spent_micro_usd: None
+                }),
+                None
+            ));
+            assert_eq!(engine.state.meeting_notes, Phase::None);
+            assert!(engine.state.cleared_working_copy.is_some());
+            assert!(engine.meeting_notes().draft().is_none());
+        }
+    }
+
+    #[test]
+    fn delete_all_contending_with_publication_observes_the_saved_source() {
+        let folder = TempFolder::new("save-delete-lock");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+        engine.end();
+        let plan = engine.meeting_notes_plan(false).unwrap();
+        let _request = engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap();
+        let generation = engine.meeting_notes().generation();
+        let (content, allowance) = engine.keepable_with_allowance(false).unwrap();
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let mut runtime = state.0.lock().unwrap();
+        let ready = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let deletion = scope.spawn(|| {
+                ready.wait();
+                delete_all_in(&store, &state).unwrap()
+            });
+            ready.wait();
+            publish_session(
+                &mut runtime,
+                &Keeping::default(),
+                &store,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                session,
+                "Orchard",
+                false,
+                content,
+                allowance,
+            )
+            .unwrap();
+            drop(runtime);
+            assert_eq!(deletion.join().unwrap(), 1);
+        });
+        let mut runtime = state.0.lock().unwrap();
+        let engine = &mut runtime.engine;
+        assert!(
+            !engine.observe_meeting_notes_auth(session, generation, || panic!(
+                "deleted source authenticated"
+            ))
+        );
+        assert_eq!(
+            engine.state.meeting_notes,
+            crate::meeting_notes::Phase::None
+        );
+        assert!(engine.state.cleared_working_copy.is_some());
+    }
+
+    #[test]
+    fn late_answer_cannot_take_the_next_offer() {
+        let folder = TempFolder::new("two-offers");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (engine, _) = live_fictional_session(false);
+        write_recovery(&store, &engine);
+        let mut keeping = KeepingState {
+            recovery: store.read_recovery(),
+            ..Default::default()
+        };
+        let mut second = keeping.take_offer(0).unwrap();
+        second.title = Some("Fictional second session".into());
+        keeping.recovery = Some(second.clone());
+        assert!(keeping.take_offer(0).is_err());
+        assert_eq!(keeping.take_offer(1).unwrap(), second);
     }
 
     #[test]

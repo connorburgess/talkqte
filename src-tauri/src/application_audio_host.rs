@@ -1262,9 +1262,11 @@ pub(crate) mod app {
             Stage::CloudReadiness,
             match availability {
                 Ok(()) => Reason::Ready,
-                Err(crate::LiveUnavailable::Build | crate::LiveUnavailable::CueKeyRejected) => {
-                    Reason::CloudBuildMissing
-                }
+                Err(
+                    crate::LiveUnavailable::Build
+                    | crate::LiveUnavailable::BothKeysMissing(_)
+                    | crate::LiveUnavailable::CueKeyRejected,
+                ) => Reason::CloudBuildMissing,
                 Err(crate::LiveUnavailable::Selection(_)) => Reason::CloudNotSelected,
                 Err(crate::LiveUnavailable::Settings) => Reason::CloudSettingsInvalid,
                 Err(crate::LiveUnavailable::TokenMetadata) => Reason::TokenMetadataRejected,

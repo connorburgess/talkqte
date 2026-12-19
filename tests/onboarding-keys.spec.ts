@@ -136,9 +136,15 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
   await expect(page.getByText('Step 2 of 4')).toBeVisible();
   await expect(
     page.getByText(
-      'A live session needs one transcription key and one cue key, the two marked Selected; other services can be chosen later in Settings. Nothing is sent until you press Test key.',
+      'A live session needs your Deepgram (transcription) and Anthropic (cues) keys, marked Selected below; other services can be chosen in Settings. Nothing is sent until you press Test key.',
     ),
   ).toBeVisible();
+  await expect(page.locator('.ob-missing-keys')).toHaveText(
+    'Still needed: Deepgram (transcription) and Anthropic (cues).',
+  );
+  await expect(page.locator('.ob-key-note')).toHaveText(
+    'macOS may show a Keychain permission prompt when saving or reading a key so TalkQTE can access the entry it stores.',
+  );
   const calls = await page.evaluate(() => window.providerKeysTest.calls);
   expect(calls.filter((c) => c.command === 'test_provider_key')).toHaveLength(
     0,
@@ -162,6 +168,15 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
       level: 2,
     }),
   ).toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      name: 'Keychain access',
+      level: 2,
+    }),
+  ).toBeVisible();
+  await expect(page.locator('.onboarding-flow')).toContainText(
+    'May appear when saving or reading keys',
+  );
   await expect(page.locator('.onboarding-flow')).not.toContainText(
     'Screen & System Audio Recording',
   );
@@ -576,4 +591,149 @@ test('saving keys in onboarding Step 2 immediately enables Start live session in
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await expect(startLive).toBeDisabled();
+  await expect(
+    page.locator('.ob-start-blocked').getByRole('status'),
+  ).toHaveText(
+    'Add your Deepgram (transcription) API key to start a live session.',
+  );
+});
+
+test('reopening setup reflects non-default selected providers (ElevenLabs + OpenAI) and names both missing keys at once', async ({
+  page,
+}) => {
+  const FICTIONAL_ELEVENLABS_KEY =
+    'sk_fictional_elevenlabs_key_0123456789abcdef0123';
+  const FICTIONAL_OPENAI_KEY =
+    'sk-proj-fictional-openai-key-0123456789abcdef0123';
+
+  await openDesktop(page, '?live-from-keys');
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+
+  // Switch transcription to ElevenLabs and cue provider to OpenAI in Settings.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const keysRegion = page.getByRole('region', { name: 'Your API keys' });
+  await keysRegion
+    .getByLabel('Transcription provider')
+    .selectOption('elevenlabs');
+  await keysRegion.getByLabel('Cue & notes provider').selectOption('openai');
+
+  // Reopen onboarding from Settings -> Privacy & setup.
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Privacy & setup', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Set up TalkQTE again' }).click();
+
+  // Step 2 marks ElevenLabs and OpenAI (not Deepgram/Anthropic) as Selected
+  // and names both missing keys at once.
+  await page.getByRole('button', { name: 'Next: Your keys' }).click();
+  await expect(page.locator('.ob-lead')).toHaveText(
+    'A live session needs your ElevenLabs (transcription) and OpenAI (cues) keys, marked Selected below; other services can be chosen in Settings. Nothing is sent until you press Test key.',
+  );
+  await expect(page.locator('.ob-missing-keys')).toHaveText(
+    'Still needed: ElevenLabs (transcription) and OpenAI (cues).',
+  );
+  const elevenlabs = providerRow(page, 'ElevenLabs');
+  const openai = providerRow(page, 'OpenAI');
+  const deepgram = providerRow(page, 'Deepgram');
+  const anthropic = providerRow(page, 'Anthropic');
+  await expect(elevenlabs).toContainText('Selected');
+  await expect(openai).toContainText('Selected');
+  await expect(deepgram).not.toContainText('Selected');
+  await expect(anthropic).not.toContainText('Selected');
+
+  // Step 4 names both missing selected keys and uses ElevenLabs + OpenAI in the lead.
+  await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.getByRole('button', { name: 'Next: First session' }).click();
+  await expect(
+    page.locator('.ob-start-blocked').getByRole('status'),
+  ).toHaveText(
+    'Add your ElevenLabs (transcription) and OpenAI (cues) API keys to start a live session.',
+  );
+  await expect(page.locator('.ob-lead')).toHaveText(
+    'Start sends audio to ElevenLabs and recent lines to OpenAI, until you stop.',
+  );
+
+  // Saving ElevenLabs alone narrows Step 4 to OpenAI only.
+  await page.getByRole('button', { name: 'Add keys in Step 2' }).click();
+  await elevenlabs
+    .getByLabel('ElevenLabs API key')
+    .fill(FICTIONAL_ELEVENLABS_KEY);
+  await elevenlabs.getByRole('button', { name: 'Save key' }).click();
+  await expect(page.locator('.ob-missing-keys')).toHaveText(
+    'Still needed: OpenAI (cues).',
+  );
+  await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.getByRole('button', { name: 'Next: First session' }).click();
+  await expect(
+    page.locator('.ob-start-blocked').getByRole('status'),
+  ).toHaveText('Add your OpenAI (cues) API key to start a live session.');
+
+  // Saving OpenAI makes Step 4 ready to start.
+  await page.getByRole('button', { name: 'Add keys in Step 2' }).click();
+  await openai.getByLabel('OpenAI API key').fill(FICTIONAL_OPENAI_KEY);
+  await openai.getByRole('button', { name: 'Save key' }).click();
+  await expect(page.locator('.ob-missing-keys')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.getByRole('button', { name: 'Next: First session' }).click();
+  await expect(page.locator('.ob-head')).toContainText('Ready to start');
+  await expect(page.locator('.ob-start-blocked')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toBeEnabled();
+});
+
+test('non-macOS setup omits macOS Keychain prompt guidance in Step 2 and Step 3', async ({
+  page,
+}) => {
+  await openDesktop(page, '?platform=windows&keys=none');
+  await page.getByRole('button', { name: 'Next: Your keys' }).click();
+  await expect(page.locator('.ob-key-note')).toHaveCount(0);
+  await expect(page.locator('.onboarding-flow')).not.toContainText('Keychain');
+
+  await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Keychain access', level: 2 }),
+  ).toHaveCount(0);
+  await expect(page.locator('.onboarding-flow')).not.toContainText('Keychain');
+});
+
+test('notebook live-status reason names both missing selected provider keys at once', async ({
+  page,
+}) => {
+  const FICTIONAL_ELEVENLABS_KEY =
+    'sk_fictional_elevenlabs_key_0123456789abcdef0123';
+
+  await openDesktop(page, '?live-from-keys');
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+
+  // Default providers (Deepgram + Anthropic), neither saved: Notebook names both at once.
+  const sessionStrip = page.getByRole('region', { name: 'Session' });
+  await expect(sessionStrip).toContainText(
+    'Nothing is captured. Add your Deepgram (transcription) and Anthropic (cues) API keys in Settings to start a live session.',
+  );
+
+  // Switching to ElevenLabs + OpenAI with neither saved names both selected providers.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const keysRegion = page.getByRole('region', { name: 'Your API keys' });
+  await keysRegion
+    .getByLabel('Transcription provider')
+    .selectOption('elevenlabs');
+  await keysRegion.getByLabel('Cue & notes provider').selectOption('openai');
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect(sessionStrip).toContainText(
+    'Nothing is captured. Add your ElevenLabs (transcription) and OpenAI (cues) API keys in Settings to start a live session.',
+  );
+
+  // Saving ElevenLabs alone narrows the Notebook reason to OpenAI only.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const elevenlabs = providerRow(page, 'ElevenLabs');
+  await elevenlabs
+    .getByLabel('ElevenLabs API key')
+    .fill(FICTIONAL_ELEVENLABS_KEY);
+  await elevenlabs.getByRole('button', { name: 'Save key' }).click();
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect(sessionStrip).toContainText(
+    'Nothing is captured. Add your OpenAI API key in Settings to start a live session.',
+  );
 });

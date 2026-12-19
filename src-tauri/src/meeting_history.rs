@@ -298,6 +298,9 @@ impl Gap {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {
+    /// One random identity per capture, including earlier resumed parts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recording_ids: Vec<String>,
     /// Known capture truncation; absence in older files means unknown, never complete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript_cut: Option<bool>,
@@ -458,6 +461,9 @@ pub struct SummaryGeneration {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meeting {
+    /// Pending operation IDs committed atomically with the parent content.
+    #[serde(default, skip_serializing)]
+    pub(crate) recovery_receipts: Vec<String>,
     pub id: String,
     pub title: String,
     /// Increases on every change: rename, folder move, update, or archive.
@@ -476,6 +482,8 @@ pub struct Meeting {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recording_ids: Vec<String>,
     pub id: String,
     pub title: String,
     pub revision: u64,
@@ -499,6 +507,7 @@ pub struct Summary {
 impl Meeting {
     pub fn summary(&self) -> Summary {
         Summary {
+            recording_ids: self.content.recording_ids.clone(),
             id: self.id.clone(),
             title: self.title.clone(),
             revision: self.revision,
@@ -950,7 +959,7 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn new_id() -> Result<String, Error> {
+pub(crate) fn new_id() -> Result<String, Error> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| Error::Write)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -971,6 +980,11 @@ impl Content {
 
     /// Whether everything is within bounds and well formed.
     fn valid(&self) -> bool {
+        if self.recording_ids.len() > MAX_MEETINGS
+            || !self.recording_ids.iter().all(|id| valid_id(id))
+        {
+            return false;
+        }
         let line_ok =
             |line: &Line| chars(&line.text) <= MAX_LINE_CHARS && !has_controls(&line.text);
         let cue_ok = |cue: &Cue| {
@@ -1083,6 +1097,7 @@ pub enum Placement {
 /// Why a change to the history was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    PendingRecovery,
     /// A lab run, or no Application Support directory.
     Off,
     /// The history was written by a newer TalkQTE and is read-only here.
@@ -1120,6 +1135,7 @@ impl Error {
             Error::Missing => "That meeting is no longer kept.",
             Error::Unreadable => "That meeting could not be read.",
             Error::Write => "The meeting could not be saved. Nothing was changed.",
+            Error::PendingRecovery => "Keep or discard the undecided recovery first, then restart TalkQTE before deleting meetings.",
             Error::Revision => "This meeting changed. Reopen it before saving your edit.",
             Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
@@ -1211,11 +1227,32 @@ struct IndexFile {
     folders: Vec<String>,
 }
 
-#[derive(Serialize)]
 struct MeetingFileOut<'a> {
     version: u64,
-    #[serde(flatten)]
     meeting: &'a Meeting,
+}
+
+// Existing files omit receipts. Keep them for the lifetime of the meeting,
+// including edits, since a pending file can outlive a cleanup attempt.
+// Serialize operation IDs only to the local file, never to notebook commands.
+impl Serialize for MeetingFileOut<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Disk<'a> {
+            version: u64,
+            #[serde(flatten)]
+            meeting: &'a Meeting,
+            #[serde(skip_serializing_if = "<[String]>::is_empty")]
+            recovery_receipts: &'a [String],
+        }
+        Disk {
+            version: self.version,
+            meeting: self.meeting,
+            recovery_receipts: &self.meeting.recovery_receipts,
+        }
+        .serialize(serializer)
+    }
 }
 
 /// Reads at most `limit` bytes of a regular file.
@@ -1261,6 +1298,14 @@ fn read_meeting(path: &Path, id: &str) -> Found {
     }) {
         Ok(mut meeting)
             if meeting.id == id
+                && meeting.recovery_receipts.len() <= MAX_MEETINGS
+                && meeting.recovery_receipts.iter().all(|id| valid_id(id))
+                && meeting
+                    .recovery_receipts
+                    .iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+                    == meeting.recovery_receipts.len()
                 && valid_title(&meeting.title).as_deref() == Ok(meeting.title.as_str())
                 && meeting
                     .folder
@@ -1434,6 +1479,9 @@ struct RecoveryFileOut<'a> {
     recovery: &'a Recovery,
 }
 
+mod deletions;
+mod recovery_guard;
+use deletions::Deleted;
 mod playback;
 
 /// Auxiliary outcome; primary failures are still returned as `Error`.
@@ -1453,6 +1501,7 @@ impl WriteOutcome {
 pub struct Store {
     root: Option<PathBuf>,
     availability: Mutex<Availability>,
+    capture: Mutex<Option<Vec<String>>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1478,9 +1527,13 @@ impl Store {
             (false, None) => (None, Availability::Unavailable),
             (false, Some(root)) => (Some(root), Availability::On),
         };
+        if let Some(path) = &root {
+            let _ = Deleted::launch(path);
+        }
         Self {
             root,
             availability: Mutex::new(availability),
+            capture: Mutex::new(None),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -1606,10 +1659,13 @@ impl Store {
         let index: IndexFile =
             serde_json::from_value(value).map_err(|_| Availability::Unavailable)?;
         let mut seen = std::collections::HashSet::new();
+        let deleted = Deleted::read(root).unwrap_or_default();
         let mut meetings: Vec<Summary> = index
             .meetings
             .into_iter()
-            .filter(|entry| valid_id(&entry.id) && seen.insert(entry.id.clone()))
+            .filter(|entry| {
+                valid_id(&entry.id) && !deleted.contains(&entry.id) && seen.insert(entry.id.clone())
+            })
             .filter(|entry| valid_title(&entry.title).as_deref() == Ok(entry.title.as_str()))
             .map(|mut entry| {
                 entry.folder = entry
@@ -1778,7 +1834,7 @@ impl Store {
             .map(str::to_string)
             .collect();
         let mut meetings = Vec::new();
-        let mut unreadable = 0;
+        let mut unreadable = Self::unresolved_count(&root, &entries);
         for entry in entries {
             match read_meeting(&Self::meeting_path(&root, &entry.id), &entry.id) {
                 Found::Meeting(mut meeting) => {
@@ -1859,7 +1915,17 @@ impl Store {
     pub(crate) fn keep_with_publication<P: KeepPublication>(
         &self,
         title: &str,
+        content: Content,
+        bind: impl FnOnce(&str) -> Result<P, Error>,
+    ) -> Result<Summary, Error> {
+        self.publish_copy(title, content, None, bind)
+    }
+
+    fn publish_copy<P: KeepPublication>(
+        &self,
+        title: &str,
         mut content: Content,
+        reviewed: Option<(&str, Option<&RecoveredAudio>)>,
         bind: impl FnOnce(&str) -> Result<P, Error>,
     ) -> Result<Summary, Error> {
         content.normalize_timing();
@@ -1869,11 +1935,23 @@ impl Store {
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, mut entries, folders) = self.writable()?;
+        let reviewed_id = reviewed.map(|(id, _)| id);
+        if let Some(id) = reviewed_id {
+            if let Some(entry) = entries.iter().find(|entry| entry.id == id) {
+                return Ok(entry.clone());
+            }
+        } else {
+            self.check_capture(&root, &content)?;
+        }
         if entries.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
         let mut meeting = Meeting {
-            id: new_id()?,
+            recovery_receipts: Vec::new(),
+            id: match reviewed_id {
+                Some(id) => id.to_owned(),
+                None => new_id()?,
+            },
             title,
             revision: 1,
             folder: None,
@@ -1904,15 +1982,68 @@ impl Store {
         self.withdraw_question(Some(&meeting.id));
         // Once a canonical commit is attempted, retain the allowance on error
         // or panic rather than risk reallocation after ambiguous publication.
-        content.commit().map_err(|_| Error::Write)?;
-        if let Err(error) = index.commit() {
-            let _ = fs::remove_dir_all(root.join(&meeting.id));
-            let _ = error;
+        if let Some(id) = reviewed_id {
+            Self::record_intent(&root, id, &bytes)?;
+        }
+        content.commit().map_err(|_| {
+            if let Some(id) = reviewed_id {
+                let _ = fs::remove_file(root.join(id).join(".keep-intent"));
+            }
+            Error::Write
+        })?;
+        #[cfg(test)]
+        if reviewed.is_some() {
+            recovery_guard::interrupt("before standalone attachment");
+        }
+        // Attach before publication. Until the index commits, the audio
+        // belongs to the undecided copy and must survive a failed Keep.
+        let staged = reviewed
+            .and_then(|(_, audio)| audio)
+            .map(|audio| {
+                let dir = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
+                if !dir.try_exists().map_err(|_| Error::Write)? {
+                    return Ok(None);
+                }
+                let part = self.attach_audio_locked(&meeting.id, &dir, audio.offset_ms)?;
+                Ok(Some((part, dir)))
+            })
+            .transpose();
+        let path = Self::meeting_path(&root, &meeting.id);
+        let moved = staged
+            .inspect_err(|_| {
+                // No rename succeeded. Retain the source and permit retry.
+                if fs::remove_file(&path).is_ok() {
+                    let _ = fs::remove_file(root.join(&meeting.id).join(".keep-intent"));
+                }
+            })?
+            .flatten();
+        #[cfg(test)]
+        if reviewed.is_some() {
+            recovery_guard::interrupt("before standalone index commit");
+        }
+        if index.commit().is_err() {
+            // Keep the proof and body until the recording is back with
+            // its pending copy. Never recursively erase an unknown part.
+            if let Some((part, dir)) = moved {
+                fs::rename(part, dir).map_err(|_| Error::Write)?;
+            }
+            #[cfg(test)]
+            if reviewed.is_some() {
+                recovery_guard::interrupt("after standalone audio rollback");
+            }
+            fs::remove_file(path).map_err(|_| Error::Write)?;
+            let destination = root.join(&meeting.id);
+            let _ = fs::remove_file(destination.join(".keep-intent"));
+            let _ = fs::remove_dir(destination.join(AUDIO));
+            let _ = fs::remove_dir(destination);
             return Err(Error::Write);
         }
         // Index rename is the exact publication point. No fallible work or
         // allocation intervenes before this infallible notification.
         publication.committed();
+        if let Some(id) = reviewed_id {
+            let _ = fs::remove_file(root.join(id).join(".keep-intent"));
+        }
         self.record_cue_history_outcome(outcome);
         Ok(summary)
     }
@@ -2113,44 +2244,46 @@ impl Store {
     /// Replaces a kept meeting's content with a newer copy of the same
     /// session, keeping its title and folder.
     pub fn update(&self, id: &str, content: Content) -> Result<Summary, Error> {
-        self.change(id, |meeting, _| {
-            let mut content = content;
-            content.normalize_timing();
-            let incoming = content.clone();
-            if meeting
-                .content
-                .cue_outcome_history
-                .as_ref()
-                .is_some_and(|h| {
-                    (!h.parts.is_empty() || h.legacy_prefix.is_some())
-                        && (content.started_at_ms != meeting.content.started_at_ms
-                            || !h.valid(content.duration_ms))
-                })
-            {
-                // Primary content keeps its pre-existing acceptance rules. A
-                // changed scope cannot truthfully inherit the earlier evidence.
-                content.cue_outcome_history =
-                    Some(crate::cue_outcome_history::History::unavailable(
-                        crate::cue_outcome_history::Issue::Scope,
-                    ));
-            } else {
-                content.cue_outcome_history = meeting.content.cue_outcome_history.clone();
-                content.reconcile_cue_history(&incoming);
-            }
-            content.normalize_cue_history();
-            // A later linked notebook update cannot erase a saved local edit
-            // or replace the original on which that edit was based.
-            if meeting.content.meeting_notes_original_retained
-                || meeting.content.meeting_notes_edit.is_some()
-            {
-                content.meeting_notes = meeting.content.meeting_notes.clone();
-                content.meeting_notes_edit = meeting.content.meeting_notes_edit.clone();
-                content.meeting_notes_original_retained = true;
-                content.meeting_notes_generation = meeting.content.meeting_notes_generation.clone();
-            }
-            meeting.content = content;
-            Ok(())
-        })
+        self.change(id, |meeting, _| self.apply_update(meeting, content))
+    }
+
+    fn apply_update(&self, meeting: &mut Meeting, content: Content) -> Result<(), Error> {
+        let mut content = content;
+        self.check_capture(self.root.as_deref().ok_or(Error::Off)?, &content)?;
+        content.normalize_timing();
+        let incoming = content.clone();
+        if meeting
+            .content
+            .cue_outcome_history
+            .as_ref()
+            .is_some_and(|h| {
+                (!h.parts.is_empty() || h.legacy_prefix.is_some())
+                    && (content.started_at_ms != meeting.content.started_at_ms
+                        || !h.valid(content.duration_ms))
+            })
+        {
+            // Primary content keeps its pre-existing acceptance rules. A
+            // changed scope cannot truthfully inherit the earlier evidence.
+            content.cue_outcome_history = Some(crate::cue_outcome_history::History::unavailable(
+                crate::cue_outcome_history::Issue::Scope,
+            ));
+        } else {
+            content.cue_outcome_history = meeting.content.cue_outcome_history.clone();
+            content.reconcile_cue_history(&incoming);
+        }
+        content.normalize_cue_history();
+        // A later linked notebook update cannot erase a saved local edit
+        // or replace the original on which that edit was based.
+        if meeting.content.meeting_notes_original_retained
+            || meeting.content.meeting_notes_edit.is_some()
+        {
+            content.meeting_notes = meeting.content.meeting_notes.clone();
+            content.meeting_notes_edit = meeting.content.meeting_notes_edit.clone();
+            content.meeting_notes_original_retained = true;
+            content.meeting_notes_generation = meeting.content.meeting_notes_generation.clone();
+        }
+        meeting.content = content;
+        Ok(())
     }
 
     /// Assigns a kept meeting to an existing folder, or `None` to unfile it
@@ -2489,15 +2622,29 @@ impl Store {
         let Some(position) = entries.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
-        entries.remove(position);
+        Deleted::read(&root).map_err(|_| Error::PendingRecovery)?;
+        let mut ids = entries.remove(position).recording_ids;
+        ids.retain(|id| valid_id(id));
+        ids.push(id.to_owned());
         let prepared = Self::prepare_index(&root, &entries, &folders)?;
+        if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
+            ids.extend(meeting.content.recording_ids);
+        } else {
+            // Even if removal fails, a missing or damaged source invalidates its audio grant.
+            self.audio_metadata.revoke(Some(id));
+        }
+        let deleted = Deleted::remove(&root, Some(id), ids)?;
+        self.retire_capture(&deleted);
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
-        let folder = root.join(id);
-        if folder.exists() {
-            fs::remove_dir_all(&folder).map_err(|_| Error::Write)?;
+        if Self::read_recovery_at(&root).is_some_and(|r| !deleted.permits(&r)) {
+            // A failed unlink is safe: readers and writers consult the same record.
+            let _ = fs::remove_file(root.join(RECOVERY));
         }
-        prepared.commit().map_err(|_| Error::Write)
+        // The move already committed the deletion. If the cache rename
+        // fails, read_index filters the retired ID until the next write.
+        let _ = prepared.commit();
+        Ok(())
     }
 
     /// Replaces the recovery file with the session so far. Never in a lab
@@ -2522,6 +2669,13 @@ impl Store {
         let root = self.root.clone().ok_or(Error::Off)?;
         if self.availability() != Availability::On {
             return Err(Error::Off);
+        }
+        self.check_capture(&root, &recovery.content)?;
+        if !self.recovery_allowed(recovery) {
+            return Err(Error::Missing);
+        }
+        if let Some(id) = &recovery.kept_id {
+            self.open_meeting_locked(id)?;
         }
         let mut recovery = recovery.clone();
         if let Some(previous) = Self::read_recovery_at(&root) {
@@ -2578,13 +2732,18 @@ impl Store {
         if bytes.len() as u64 > MAX_RECOVERY_BYTES {
             return Err(Error::Invalid);
         }
+        self.shelve_uncertain(&root)?;
         write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)?;
         self.record_cue_history_outcome(outcome);
         Ok(outcome)
     }
 
     fn read_recovery_at(root: &Path) -> Option<Recovery> {
-        let bytes = read_bounded(&root.join(RECOVERY), MAX_RECOVERY_BYTES)?;
+        Self::read_copy(&root.join(RECOVERY))
+    }
+
+    fn read_copy(path: &Path) -> Option<Recovery> {
+        let bytes = read_bounded(path, MAX_RECOVERY_BYTES)?;
         let value: Value = serde_json::from_slice(&bytes).ok()?;
         if version_of(&value) != Some(VERSION) {
             return None;
@@ -2602,7 +2761,16 @@ impl Store {
     pub fn read_recovery(&self) -> Option<Recovery> {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
-        let mut recovery = Self::read_recovery_at(&root)?;
+        let mut recovery = self
+            .pending_copies()
+            .into_iter()
+            .find(|(_, r)| self.recovery_allowed(r))
+            .map(|(_, r)| r)
+            .or_else(|| Self::read_recovery_at(&root))?;
+        if !self.recovery_allowed(&recovery) {
+            return None;
+        }
+
         if let Some(history) = &mut recovery.content.cue_outcome_history {
             history.recover();
         }
@@ -2637,6 +2805,16 @@ impl Store {
             return Err(Error::Missing);
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        self.attach_audio_locked(id, recording, offset_ms)
+            .map(|_| ())
+    }
+
+    fn attach_audio_locked(
+        &self,
+        id: &str,
+        recording: &Path,
+        offset_ms: u64,
+    ) -> Result<PathBuf, Error> {
         let root = self.root.clone().ok_or(Error::Off)?;
         if !Self::meeting_path(&root, id).exists() {
             return Err(Error::Missing);
@@ -2652,7 +2830,8 @@ impl Store {
             .find(|path| !path.exists())
             .ok_or(Error::Full)?;
         self.audio_metadata.revoke(Some(id));
-        fs::rename(recording, part).map_err(|_| Error::Write)
+        fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        Ok(part)
     }
 
     /// The parts of kept meeting `id`'s local audio recording, in order, with
@@ -2682,6 +2861,10 @@ impl Store {
         let Some(root) = self.root.clone() else {
             return;
         };
+        // No orphan cleanup while ownership of a checkpoint is uncertain.
+        if self.protected_recovery() {
+            return;
+        }
         let Ok(entries) = fs::read_dir(root.join(RECORDINGS)) else {
             return;
         };
@@ -2710,7 +2893,9 @@ impl Store {
             return;
         };
         let _guard = self.lock.lock();
-        let _ = fs::remove_file(root.join(RECOVERY));
+        if !self.protected_current(&root) {
+            let _ = fs::remove_file(root.join(RECOVERY));
+        }
     }
 
     /// Deletes every kept meeting, including any that could not be read or
@@ -2719,14 +2904,40 @@ impl Store {
     pub fn delete_all(&self) -> Result<usize, Error> {
         let _guard = self.lock.lock();
         let root = self.root.clone().ok_or(Error::Off)?;
-        let count = self
-            .read_index(&root)
-            .map_or(0, |(entries, _)| entries.len());
+        Deleted::read(&root).map_err(|_| Error::PendingRecovery)?;
+        let (entries, _) = self.read_index(&root).unwrap_or_default();
+        let count = entries.len();
+        let mut ids = Vec::new();
+        for entry in entries {
+            ids.push(entry.id);
+            ids.extend(entry.recording_ids.into_iter().filter(|id| valid_id(id)));
+        }
+        if root.try_exists().map_err(|_| Error::Write)? {
+            // Include orphans when the index is missing or damaged.
+            for entry in fs::read_dir(&root).map_err(|_| Error::Write)? {
+                let name = entry.map_err(|_| Error::Write)?.file_name();
+                let Some(id) = name.to_str().filter(|id| valid_id(id)) else {
+                    continue;
+                };
+                ids.push(id.to_owned());
+                if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
+                    ids.extend(meeting.content.recording_ids);
+                }
+            }
+        }
+        if let Some(copy) = Self::read_recovery_at(&root) {
+            // A linked checkpoint is already revoked by its parent ID.
+            // Its last, unsaved capture can still be kept separately.
+            if let Some(id) = copy.kept_id {
+                ids.push(id);
+            } else {
+                ids.extend(copy.content.recording_ids);
+            }
+        }
+        let deleted = Deleted::remove(&root, None, ids)?;
+        self.retire_capture(&deleted);
         self.withdraw_question(None);
         self.audio_metadata.revoke(None);
-        if root.exists() {
-            fs::remove_dir_all(&root).map_err(|_| Error::Write)?;
-        }
         self.set_availability(Availability::On);
         Ok(count)
     }

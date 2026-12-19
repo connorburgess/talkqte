@@ -450,7 +450,7 @@ Each way a person removes a meeting's data, and what proves that nothing of that
 
 **Remaining gaps:**
 
-- Clearing attendee data on calendar disconnect is wired in `direct_calendar_commands.rs` but checked only by reading the code; it needs a running app.
+- The disconnect-command helper (`direct_calendar_commands::disconnect_account`), in-flight attendee reads (`Host::attendees`), and late prepared-attendee installs (`Runtime::install_prepared_attendees`) are covered by fictional Rust tests (`direct_calendar_disconnect_clears_attendees_side_offers_and_leaves_no_disk_or_cue_leak`, `disconnect_clears_attendees_on_revocation_or_store_failure_and_rejects_late_install`, `in_flight_attendee_read_is_rejected_when_account_disconnects`); the outer Tauri IPC command wrapper in a running app remains unchecked.
 - Everything here is fictional temp folders and a fake keychain. Storage, Keychain items and logs of a built app after a real session, delete and disconnect on a real Mac are not checked.
 - Files are unlinked, not securely erased, and backups may hold copies; PRIVACY.md says so.
 
@@ -686,10 +686,10 @@ Fixed in the same change:
 
 Remaining gaps, not fixed here:
 
-- With neither key saved, the notebook and Step 4 name one missing key at a time (the cue key first), so a person adds Anthropic and is then told about Deepgram. Naming both needs a change to the Rust live-status reason.
-- Setup marks Deepgram and Anthropic as **Selected** even when setup is reopened after choosing another service in Settings; choosing ElevenLabs, OpenAI or Gemini is possible only in Settings.
+- With neither key saved, the notebook and Step 4 name one missing key at a time (the cue key first), so a person adds Anthropic and is then told about Deepgram. Naming both needs a change to the Rust live-status reason. *(Addressed in onboarding Steps 2 and 4 in PR #874, and in Rust `live_status` and the notebook fixture on `cb/p2-notebook-both-missing-keys`: when both selected keys are missing, the notebook and Step 4 now name both selected providers at once while keeping single-missing, rejected, and unreadable key messages distinct; unit and fictional browser checks only.)*
+- Setup marks Deepgram and Anthropic as **Selected** even when setup is reopened after choosing another service in Settings; choosing ElevenLabs, OpenAI or Gemini is possible only in Settings. *(Addressed in onboarding on `cb/p2-onboarding-friction`: Step 2 and Step 4 now reflect the person's actually selected transcription and cue providers; choosing services remains in Settings.)*
 - Saved keys are not checked unless the person presses **Test key**, so a well-shaped but wrong key is found only when a session starts. Checking on save would send the key to the provider without a press, against the current "nothing is sent until you press Test key" promise; that is an owner decision.
-- Step 3 lists the microphone and System Audio Recording Only prompts but not the Keychain password prompt that the starting copy mentions for unsigned builds; whether a signed build shows it is unverified.
+- Step 3 lists the microphone and System Audio Recording Only prompts but not the Keychain password prompt that the starting copy mentions for unsigned builds; whether a signed build shows it is unverified. *(Addressed in onboarding on `cb/p2-onboarding-friction`: Step 2 and Step 3 on macOS now note that macOS may show a Keychain permission prompt when saving or reading provider keys; native Keychain dialog behavior on signed vs unsigned builds remains unverified.)*
 - Not checkable in the browser harness: a signed and notarized download from the website and its first launch, the website-to-app handoff, the native macOS microphone, System Audio Recording Only and Keychain prompts and their denial recovery, real Deepgram and Anthropic key checks, and a first session against real audio. The fixture's cue-processing panel shows no cue model during the fictional session; the app's real panel was not observed.
 
 Acceptance check for the next step: on a clean Mac, a person who has never seen TalkQTE downloads the signed build from the website, adds their own two keys and starts and stops a first session without development tools or help, with the time taken and every question they asked recorded.

@@ -9,6 +9,12 @@ export type KeyProvider =
 /** Which cloud service transcribes live sessions with the person's own key. */
 export type TranscriptionProvider = 'deepgram' | 'elevenlabs';
 
+export function transcriptionProviderName(
+  provider: TranscriptionProvider,
+): string {
+  return provider === 'elevenlabs' ? 'ElevenLabs' : 'Deepgram';
+}
+
 /** The providers supported for cue decisions and meeting notes. */
 export type CueProvider = 'anthropic' | 'openai' | 'gemini';
 

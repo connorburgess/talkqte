@@ -760,7 +760,7 @@ impl Host {
         ),
         Error,
     > {
-        let (p, access, label) = {
+        let (p, access, label, generation) = {
             let s = self.state.lock().map_err(|_| Error::Storage)?;
             let a = s
                 .accounts
@@ -785,11 +785,32 @@ impl Host {
                 .ok_or(Error::Authentication)?
                 .access
                 .clone();
-            (a.saved.provider, access, a.saved.label.clone())
+            (
+                a.saved.provider,
+                access,
+                a.saved.label.clone(),
+                a.generation,
+            )
         };
         let cancel = Cancel::default();
         let transport = oauth::Bounded::new(self.transport.as_ref(), &cancel);
         let list = sync::attendees(&transport, p, (calendar_id, event_id), &access, &cancel)?;
+        // Reject the response if the account was disconnected, disabled, or
+        // had this calendar/event dropped while the HTTP request was in flight.
+        {
+            let s = self.state.lock().map_err(|_| Error::Storage)?;
+            let still_current = s.accounts.iter().any(|a| {
+                a.saved.id == id
+                    && !a.saved.disabled
+                    && a.generation == generation
+                    && a.copies
+                        .get(calendar_id)
+                        .is_some_and(|c| c.events.contains_key(event_id))
+            });
+            if !still_current {
+                return Err(Error::Cancelled);
+            }
+        }
         Ok((
             crate::speaker_name_suggestions::attendees::email_domain(&label),
             list,

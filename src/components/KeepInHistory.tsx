@@ -84,7 +84,11 @@ export function KeepInHistory({
 
   if (!ended || !status || status.availability !== 'on') return null;
   const kept = status.kept;
-  if (kept || status.afterSessionKeep === 'off' || declined === status.session)
+  if (
+    kept ||
+    (!status.deletedContinuation && status.afterSessionKeep === 'off') ||
+    declined === status.session
+  )
     return null;
 
   const act = async (work: () => Promise<unknown>, fallback: string) => {
@@ -103,6 +107,35 @@ export function KeepInHistory({
       setBusy(false);
     }
   };
+
+  if (status.deletedContinuation) {
+    return (
+      <section className="keep-history" aria-labelledby={id + '-title'}>
+        <h2 id={id + '-title'}>The earlier meeting was deleted</h2>
+        <p className="keep-history-help">
+          {snapshot.transcript.length > 0
+            ? 'You can keep just the new transcript as a separate meeting. Notes, audio and earlier lines are left out.'
+            : 'There are no new transcript lines to save. Your notes stay on screen.'}
+        </p>
+        {snapshot.transcript.length > 0 && (
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() =>
+              void act(
+                () => keepMeeting('', false, snapshot.session),
+                'The new transcript could not be saved.',
+              )
+            }
+          >
+            {busy ? 'Saving…' : 'Keep new transcript only'}
+          </button>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    );
+  }
 
   return (
     <section className="keep-history" aria-labelledby={`${id}-title`}>

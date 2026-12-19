@@ -340,6 +340,7 @@ fn quiet_reason_counts_aggregate_privately_deserialize_compatibly_and_stay_out_o
     let kept = engine.keepable_meeting(false).unwrap();
     assert_eq!(kept.cue_outcomes.as_ref(), Some(&outcomes));
     let meeting = crate::meeting_history::Meeting {
+        recovery_receipts: Vec::new(),
         id: "fictional-meeting".into(),
         title: "Greenhouse planning".into(),
         revision: 1,
