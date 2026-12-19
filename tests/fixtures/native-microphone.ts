@@ -834,7 +834,10 @@ mockIPC(
         command === 'keep_meeting_in_history' ||
         command === 'set_kept_meeting_archived' ||
         command === 'delete_kept_meeting' ||
-        command === 'delete_all_kept_meetings'
+        command === 'delete_all_kept_meetings' ||
+        command === 'create_meeting_series' ||
+        command === 'add_meetings_to_series' ||
+        command === 'unlink_meeting_from_series'
       ) {
         if (
           activeSaved &&

@@ -4,7 +4,7 @@
 
 This is a design for local kept meetings. Pairing changes, confirming commitments across meetings and calendar suggestions are outside this slice.
 
-**Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands land first (covered by offline fictional Rust tests). The follow-up UI pull request wires the **Meetings** picker and series view, temporary session checklist, cross-window invalidation, and fictional browser specs; native acceptance and any four-of-five lookup comparison with people remain separate gates.
+**Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands landed first (PR #885, covered by offline fictional Rust tests). The follow-up UI slice wires the **Meetings** picker and **Since last time** series view, saved note-line jump, temporary session-only **Loose ends** checklist beside the live notebook, deletion invalidation, and fictional Chromium/WebKit browser specs. Native desktop acceptance, real-meeting use, and any four-of-five lookup comparison with people remain open gates.
 
 ## Link records explicitly
 
