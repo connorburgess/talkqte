@@ -421,7 +421,7 @@ export function MeetingNotes({
             />
           )}
           {pending && (
-            <p role="alert">
+            <p className="meeting-notes-error" role="alert">
               Your edited follow-up may be lost. Copy it before you {pending}{' '}
               the notes, or continue without copying.
             </p>

@@ -201,7 +201,6 @@ export function Onboarding({
   return (
     <section
       className="onboarding-flow"
-      aria-label="TalkQTE setup"
       aria-labelledby="onboarding-step-heading"
     >
       <div className="ob-canvas">

@@ -134,7 +134,7 @@ export function ActionFollowUp({
       className="meeting-notes-sources action-follow-up"
     >
       <summary>Prepare a follow-up</summary>
-      <p>
+      <p className="meeting-notes-help">
         Check the original actions against their sources. Edits to the notes
         above are separate. Copy sends only the preview to your system
         clipboard. Other apps may read it.
@@ -217,11 +217,18 @@ export function ActionFollowUp({
               setStatus('');
             }}
           />
-          <p role="status">{status}</p>
-          <p>
-            Keeping or discarding notes clears this preview. It won’t clear a
-            copy already on your clipboard.
-          </p>
+          <div className="action-follow-up-meta">
+            <p
+              className="meeting-notes-help action-follow-up-status"
+              role="status"
+            >
+              {status}
+            </p>
+            <p className="meeting-notes-help">
+              Keeping or discarding notes clears this preview. It won’t clear a
+              copy already on your clipboard.
+            </p>
+          </div>
           <div className="meeting-notes-actions">
             <button
               type="button"
