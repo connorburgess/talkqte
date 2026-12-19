@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-notes';
 
-async function openNative(page: Page) {
+async function openNative(page: Page, path = '/') {
   await page.route('**/*', async (route) => {
     if (route.request().resourceType() !== 'document') return route.continue();
     const response = await route.fetch();
@@ -14,7 +14,7 @@ async function openNative(page: Page) {
       ),
     });
   });
-  await page.goto('/');
+  await page.goto(path);
 }
 
 const LINE = 'The fictional greenhouse keys are in the blue tin.';
@@ -25,7 +25,25 @@ async function session(page: Page, status: 'running' | 'ended') {
       window.liveTest.publish({
         live: true,
         status: status as 'running' | 'ended',
-        transcript: [{ id: 't1-0-0', atMs: 5_000, speaker: 'Speaker', text }],
+        transcript: [
+          { id: 't1-0-0', atMs: 5_000, speaker: 'Speaker', text },
+          ...(location.search.includes('actions=several')
+            ? [
+                {
+                  id: 't1-0-1',
+                  atMs: 10000,
+                  speaker: 'Speaker',
+                  text: 'Kai will order seeds by Friday.',
+                },
+                {
+                  id: 't1-0-2',
+                  atMs: 15000,
+                  speaker: 'Speaker',
+                  text: 'We should water the herbs.',
+                },
+              ]
+            : []),
+        ],
         cue: null,
         meetingNotes: 'none',
       }),
@@ -156,7 +174,8 @@ test('notes with items left out or shortened are shown with what the checks did'
   await notes.getByText('Where each item came from').click();
   await expect(
     notes
-      .locator('.meeting-notes-sources')
+      .locator('details')
+      .filter({ has: page.getByText('Where each item came from') })
       .getByText(/blue tin\. \(shortened\)/),
   ).toBeVisible();
   // Not a failure: no alert, no retry, and the notes can be kept.
@@ -567,3 +586,310 @@ test('a replacement session drops a late retry result and its review', async ({
     page.getByRole('textbox', { name: 'Notes to keep, editable' }),
   ).toHaveCount(0);
 });
+
+test('only the edited follow-up reaches the clipboard on explicit copy', async ({
+  page,
+}) => {
+  await openNative(page, '/?actions=several');
+  const writes: string[] = [];
+  await page.exposeFunction('recordCopy', (value: string) => {
+    writes.push(value);
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: Reflect.get(window, 'recordCopy') },
+    });
+  });
+  await session(page, 'ended');
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await notes.getByText('Prepare a follow-up').click();
+  const before = await commands(page);
+  const preview = notes.getByRole('button', { name: 'Preview follow-up' });
+  await expect(preview).toBeDisabled();
+  await notes.getByRole('checkbox', { name: /Order seeds/ }).check();
+  await expect(
+    notes.getByText(/Kai will order seeds by Friday/).filter({ visible: true }),
+  ).toBeVisible();
+  await notes.getByRole('checkbox', { name: /Return the keys/ }).check();
+  await preview.click();
+  const editor = notes.getByRole('textbox', { name: 'Follow-up to copy' });
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue(
+    '- Return the keys to the blue tin.\n- Order seeds. Owner: Kai · Due: Friday',
+  );
+  const copy = notes.getByRole('button', { name: 'Copy follow-up' });
+  await editor.fill(' ');
+  await expect(copy).toBeDisabled();
+  const edited = 'Return the keys.\nKai will order seeds by Friday.';
+  await editor.fill(edited);
+  expect(writes).toEqual([]);
+  await copy.click();
+  await expect(notes.getByText('Follow-up copied.')).toBeVisible();
+  expect(writes).toEqual([edited]);
+  expect(await commands(page)).toEqual(before);
+  await notes
+    .getByRole('button', { name: 'Discard preview and reselect' })
+    .click();
+  await expect(editor).toHaveCount(0);
+  await preview.click();
+  await expect(editor).not.toHaveValue(edited);
+  await notes.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
+  expect(writes).toEqual([edited]);
+});
+
+test('blocked clipboard selects the preview for manual copy', async ({
+  page,
+}) => {
+  await openNative(page);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await session(page, 'ended');
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await notes.getByText('Prepare a follow-up').click();
+  await notes.getByRole('checkbox', { name: /Return the keys/ }).check();
+  await notes.getByRole('button', { name: 'Preview follow-up' }).click();
+  await notes.getByRole('button', { name: 'Copy follow-up' }).click();
+  await expect(notes.getByText(/Clipboard unavailable/)).toBeVisible();
+  const editor = notes.getByRole('textbox', { name: 'Follow-up to copy' });
+  await expect(editor).toBeFocused();
+  expect(
+    await editor.evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(el.selectionStart, el.selectionEnd),
+    ),
+  ).toEqual(await editor.inputValue());
+  await notes.getByRole('button', { name: 'Keep with this meeting' }).click();
+  await expect(editor).toHaveCount(0);
+});
+
+test('draft without actions offers no follow-up', async ({ page }) => {
+  await openNative(page, '/?actions=none');
+  await session(page, 'ended');
+  await writeButton(page).click();
+  await expect(
+    notesSection(page).getByText('Where each item came from'),
+  ).toBeVisible();
+  await expect(notesSection(page).getByText('Prepare a follow-up')).toHaveCount(
+    0,
+  );
+});
+
+async function editedFollowUp(page: Page) {
+  await openNative(page, '/?actions=several');
+  await session(page, 'ended');
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await notes.getByText('Prepare a follow-up').click();
+  await notes.getByRole('checkbox', { name: /Order seeds/ }).check();
+  await notes.getByRole('button', { name: 'Preview follow-up' }).click();
+  const editor = notes.getByRole('textbox', { name: 'Follow-up to copy' });
+  await editor.fill('Kai will order sunflower seeds.');
+  return { editor, notes };
+}
+
+test('follow-up survives navigation and warns before losing uncopied edits', async ({
+  page,
+}) => {
+  const { editor, notes } = await editedFollowUp(page);
+  for (const name of ['Meetings', 'Settings']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await expect(editor).toHaveValue('Kai will order sunflower seeds.');
+    await expect(
+      notes.getByRole('checkbox', { name: /Order seeds/ }),
+    ).toBeChecked();
+  }
+  await notes.getByRole('button', { name: 'Keep with this meeting' }).click();
+  await expect(notes.getByRole('alert')).toContainText('edited follow-up');
+  await notes.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await notes.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(editor).toHaveValue('Kai will order sunflower seeds.');
+  await notes
+    .getByRole('button', { name: 'Discard notes and follow-up' })
+    .click();
+  await expect(editor).toHaveCount(0);
+});
+
+test('a follow-up citation focuses the exact transcript line and returns with edits', async ({
+  page,
+}) => {
+  const { editor, notes } = await editedFollowUp(page);
+  const source = notes.getByRole('button', { name: 'transcript 00:10' });
+  await source.click();
+  const line = page.locator('#transcript-line-t1-0-1');
+  await expect(line).toBeFocused();
+  await expect(line).toContainText('Kai will order seeds by Friday.');
+  await page.getByRole('button', { name: 'Back to follow-up' }).click();
+  await expect(source).toBeFocused();
+  await expect(editor).toHaveValue('Kai will order sunflower seeds.');
+});
+
+test('a slow copy offers manual selection and cannot mark a later edit copied', async ({
+  page,
+}) => {
+  const { editor, notes } = await editedFollowUp(page);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve) =>
+            window.addEventListener('finish-copy', () => resolve(), {
+              once: true,
+            }),
+          ),
+      },
+    });
+  });
+  const copy = notes.getByRole('button', { name: 'Copy follow-up' });
+  await copy.click();
+  await expect(copy).toBeFocused();
+  await expect(editor).toBeEditable();
+  await expect(
+    notes.getByRole('button', { name: 'Discard preview and reselect' }),
+  ).toBeEnabled();
+  await expect(notes.getByText(/Clipboard unavailable/)).toBeVisible();
+  expect(
+    await editor.evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(el.selectionStart, el.selectionEnd),
+    ),
+  ).toEqual('Kai will order sunflower seeds.');
+  await editor.fill('Revised after copy');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-copy')));
+  await expect(editor).toHaveValue('Revised after copy');
+  await expect(notes.getByText('Follow-up copied.')).toHaveCount(0);
+});
+
+test('corrected citations never redirect to a substitute within the same second', async ({
+  page,
+}) => {
+  const { notes } = await editedFollowUp(page);
+  const link = notes.getByRole('button', { name: 'transcript 00:10' });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    const transcript = window.liveTest.session().transcript;
+    const original = transcript[1];
+    return window.liveTest.publish({
+      transcript: [
+        transcript[0],
+        { ...original, text: 'Kai will order pots instead.' },
+        { ...original, id: 't1-0-3', atMs: 10500 },
+        transcript[2],
+      ],
+    });
+  });
+  await expect(link).toHaveCount(0);
+  await expect(
+    notes.getByText(/Kai will order seeds by Friday/).filter({ visible: true }),
+  ).toBeVisible();
+});
+
+test('only deleting the source meeting removes an edited follow-up', async ({
+  page,
+}) => {
+  await openNative(page, '/?actions=several');
+  await page.evaluate(() =>
+    window.historyTest.add({
+      title: 'Fictional other meeting',
+      startedAtMs: Date.UTC(2026, 10, 4, 10),
+      durationMs: 900000,
+      sources: 'microphone',
+      transcript: [{ atMs: 1500, text: 'Check the orchard.' }],
+      notes: '',
+      cues: [],
+    }),
+  );
+  await session(page, 'running');
+  await session(page, 'ended');
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  await writeButton(page).click();
+  const notes = notesSection(page);
+  await notes.getByText('Prepare a follow-up').click();
+  await notes.getByRole('checkbox', { name: /Order seeds/ }).check();
+  await notes.getByRole('button', { name: 'Preview follow-up' }).click();
+  const editor = notes.getByRole('textbox', { name: 'Follow-up to copy' });
+  await editor.fill('Edited sunflower order');
+  for (const source of [false, true]) {
+    await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+    await page
+      .locator('.history-item')
+      .filter({ hasText: source ? /Meeting, / : /Fictional other meeting/ })
+      .click();
+    await page
+      .getByRole('button', { name: 'Delete meeting…', exact: true })
+      .click();
+    const confirm = page.getByRole('group', { name: /Delete “/ });
+    await expect(confirm.getByText(/uncopied follow-up edits/)).toHaveCount(
+      source ? 1 : 0,
+    );
+    await confirm
+      .getByRole('button', { name: 'Delete meeting', exact: true })
+      .click();
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    if (source) {
+      await expect(
+        page.getByRole('heading', { name: 'No session yet' }),
+      ).toBeVisible();
+    } else {
+      await expect(editor).toHaveValue('Edited sunflower order');
+    }
+  }
+  await expect(editor).toHaveCount(0);
+  await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
+});
+
+for (const all of [false, true]) {
+  test(`deleting ${all ? 'all meetings' : 'the source'} while writing rejects a late notes result`, async ({
+    page,
+  }) => {
+    await openNative(page);
+    await session(page, 'running');
+    await session(page, 'ended');
+    await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+    await page.evaluate(() => window.meetingNotesTest.hold());
+    await writeButton(page).click();
+    await expect(
+      notesSection(page).getByText(/Writing meeting notes/),
+    ).toBeVisible();
+    if (all) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page
+        .getByRole('link', { name: 'Meetings & storage', exact: true })
+        .click();
+      await page.getByRole('button', { name: 'Delete all meetings…' }).click();
+      await page
+        .getByRole('button', { name: 'Delete all meetings', exact: true })
+        .click();
+      await expect(page.getByText('All saved meetings deleted.')).toBeVisible();
+    } else {
+      await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+      await page.locator('.history-item').click();
+      await page
+        .getByRole('button', { name: 'Delete meeting…', exact: true })
+        .click();
+      await page
+        .getByRole('button', { name: 'Delete meeting', exact: true })
+        .click();
+      await expect(page.locator('.history-item')).toHaveCount(0);
+    }
+    // Deleting the source resets the working copy; releasing the held response
+    // cannot restore meeting notes or recreate the deleted meeting.
+    await page.evaluate(() => window.meetingNotesTest.release());
+    await expect
+      .poll(() => page.evaluate(() => window.liveTest.session().meetingNotes))
+      .toBe('none');
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'No session yet' }),
+    ).toBeVisible();
+    const notes = notesSection(page);
+    await expect(notes.getByRole('textbox')).toHaveCount(0);
+    await expect(notes.getByText('Prepare a follow-up')).toHaveCount(0);
+    expect(await page.evaluate(() => window.historyTest.meetings())).toEqual(
+      [],
+    );
+  });
+}

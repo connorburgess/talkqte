@@ -37,9 +37,11 @@ function defaultFolder(platform: PlatformCapabilities | null) {
  * meetings with an inline confirmation. */
 export function MeetingHistorySettings({
   onDeleted,
+  warnFollowUp,
   deletionWaits = false,
 }: {
   onDeleted?: () => void;
+  warnFollowUp?: boolean;
   /** A live session is open, so Delete all meetings waits for Stop. */
   deletionWaits?: boolean;
 }) {
@@ -223,6 +225,8 @@ export function MeetingHistorySettings({
               Delete all saved meetings from {thisDevice(platform)}? Notes
               prepared for calendar meetings go too. This cannot be undone.
               Export any you want to keep first.
+              {warnFollowUp &&
+                ' This also clears your uncopied follow-up edits.'}
             </p>
             {deletionWaits && (
               <p className="history-help">{DELETE_WHILE_LIVE}</p>

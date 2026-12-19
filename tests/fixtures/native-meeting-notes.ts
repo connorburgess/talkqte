@@ -68,6 +68,7 @@ const baseFictionalDraft = {
       sources: [
         {
           label: 'transcript 00:05',
+          segmentId: 't1-0-0',
           text: 'The fictional greenhouse keys are in the blue tin.',
         },
       ],
@@ -78,6 +79,7 @@ const baseFictionalDraft = {
       sources: [
         {
           label: 'transcript 00:05',
+          segmentId: 't1-0-0',
           text: 'The fictional greenhouse keys are in the blue tin.',
         },
       ],
@@ -187,6 +189,45 @@ export async function command(
         providerName,
         customModel,
       };
+      const example = new URLSearchParams(location.search).get('actions');
+      if (example === 'none') {
+        draft.items = draft.items.slice(0, 1);
+        draft.markdown = draft.markdown.replace(
+          /- Return the keys.*/,
+          'None stated.',
+        );
+      } else if (example === 'several') {
+        draft.items.push(
+          {
+            section: 'actions',
+            text: 'Order seeds.',
+            owner: 'Kai',
+            due: 'Friday',
+            sources: [
+              {
+                label: 'transcript 00:10',
+                segmentId: 't1-0-1',
+                text: 'Kai will order seeds by Friday.',
+              },
+            ],
+          },
+          {
+            section: 'actions',
+            text: 'Water the herbs.',
+            sources: [
+              {
+                label: 'transcript 00:15',
+                segmentId: 't1-0-2',
+                text: 'We should water the herbs.',
+              },
+            ],
+          },
+        );
+        draft.markdown = draft.markdown.replace(
+          '### Open questions',
+          '- Order seeds. Owner: Kai. Due: Friday. (transcript 00:10)\n- Water the herbs. Owner: not stated. Due: not stated. (transcript 00:15)\n\n### Open questions',
+        );
+      }
       if (partialNext) {
         // As Rust's checks return it: one item shortened, others left out.
         draft.notice = partialNext;

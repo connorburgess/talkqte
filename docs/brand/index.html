@@ -7184,6 +7184,26 @@
               </div>
               <div class="panel-row">
                 <div>
+                  <strong class="panel-h3">Live session · optional turn timer</strong>
+                  <p class="panel-muted">Before starting or after dismissing</p>
+                  <span class="nb-clock">12:20</span>
+                  <button class="sk-btn">Start turn</button>
+                  <p class="panel-muted">Timing a turn · cues paused</p>
+                  <span class="nb-clock">13:50</span>
+                  <p><span class="nb-clock">Turn 1:30</span>
+                    <button class="sk-btn">Restart turn</button>
+                    <button class="sk-btn" aria-label="Dismiss turn timer">×</button>
+                  </p>
+                  <p class="panel-muted">After a handoff · meeting clock unchanged</p>
+                  <span class="nb-clock">13:50</span>
+                  <p><span class="nb-clock">Turn 0:00</span>
+                    <button class="sk-btn">Restart turn</button>
+                    <button class="sk-btn" aria-label="Dismiss turn timer">×</button>
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
                   <div class="panel-h2">Live session ended</div>
                   <p class="panel-muted">
                     Nothing was saved. The transcript stays here until you start
@@ -10117,6 +10137,53 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       tin.”</span
                     >
                   </div>
+                  <div class="panel-status-box">
+                    <strong>▾ Prepare a follow-up</strong>
+                    <p class="panel-muted">
+                      Collapsed until opened. Hidden without cited actions.
+                      Preview waits for a selection.
+                    </p>
+                    <p>☑ Return the keys to the blue tin.</p>
+                    <p class="panel-muted">
+                      transcript 00:05 “Return the keys to the blue tin.”
+                    </p>
+                    <p>☐ Order seeds. Owner: Kai · Due: Friday</p>
+                    <p class="panel-muted">
+                      transcript 00:10 “Kai will order seeds by Friday.”
+                    </p>
+                    <span class="sk-btn">Preview follow-up</span>
+                    <p><strong>Follow-up to copy</strong></p>
+                    <div class="panel-status-box">- Return the keys today.</div>
+                    <p class="panel-muted">
+                      Selection locked during editing. Copy disabled when blank.
+                      Other apps may read the system clipboard.
+                    </p>
+                    <div class="sk-actions">
+                      <span class="sk-btn">Copy follow-up</span>
+                      <span class="sk-btn">Discard preview and reselect</span>
+                    </div>
+                    <span class="sk-btn">transcript 00:10</span>
+                    <span class="sk-btn">Back to follow-up</span>
+                    <p class="panel-muted">Copying… / Follow-up copied.</p>
+                    <p>Your edited follow-up may be lost.</p>
+                    <p class="panel-muted">
+                      The source meeting was deleted. No generated notes or
+                      follow-up remain.
+                    </p>
+                    <p class="panel-muted">
+                      Delete meeting / Delete all meetings · This also clears
+                      your uncopied follow-up edits.
+                    </p>
+                    <div class="sk-actions">
+                      <span class="sk-btn">Keep and clear follow-up</span>
+                      <span class="sk-btn">Discard notes and follow-up</span>
+                      <span class="sk-btn">Cancel</span>
+                    </div>
+                    <p class="panel-muted">
+                      Clipboard unavailable. Copy the selected text manually.
+                      Keeping or discarding clears the preview.
+                    </p>
+                  </div>
                   <div class="sk-actions" style="margin-top: 10px">
                     <span class="sk-btn-primary">Keep with this meeting</span>
                     <span class="sk-btn is-danger">Discard</span>
@@ -11552,6 +11619,38 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <p>After jumping to a mark</p>
                   <button class="sk-btn">Marks (2)</button>
                   <button class="sk-btn">Back to live</button>
+                  <p>Live transcript · session glossary</p>
+                  <button class="sk-btn" aria-haspopup="dialog">Glossary</button>
+                  <div class="panel-transcript-row">
+                    <strong>Glossary</strong> <button class="sk-btn">Close</button>
+                    <p>Only on this device until you stop. Open the book beside a matching line to see your definition.</p>
+                    <label>Term <input placeholder="FOH"></label>
+                    <label>Definition <input placeholder="Front of house"></label>
+                    <button class="sk-btn" disabled>Add term</button>
+                  </div>
+                  <p>Added · edit or remove</p>
+                  <div class="panel-transcript-row">
+                    <strong>FOH</strong>
+                    <p>Front of house</p>
+                    <button class="sk-btn">Edit</button>
+                    <button class="sk-btn">Remove</button>
+                  </div>
+                  <p>Correcting a definition</p>
+                  <div class="panel-transcript-row">
+                    <label>Term <input value="FOH"></label>
+                    <label>Definition <input value="Front of house team"></label>
+                    <button class="sk-btn">Save changes</button>
+                    <button class="sk-btn">Cancel</button>
+                  </div>
+                  <p>20 terms saved. Remove one to add another.</p>
+                  <p>Duplicate · save disabled</p>
+                  <p>This term already exists. Edit its definition below.</p>
+                  <p>Ready for (FOH)? <button class="sk-btn" aria-label="My definitions at 0:01"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg></button></p>
+                  <div class="panel-transcript-row">
+                    <strong>My definitions</strong> <button class="sk-btn">Close</button>
+                    <p><strong>FOH</strong> Front of house</p>
+                  </div>
+                  <p>After removal or during search · Ready for (FOH)?</p>
                   <p>Live transcript · catch up</p>
                   <button class="sk-btn" aria-haspopup="dialog">Last two minutes</button>
                   <div class="panel-transcript-row">

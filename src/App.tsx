@@ -96,10 +96,12 @@ import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
+import { useFollowUp } from './components/ActionFollowUp';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
 import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
+import { useSessionGlossary } from './components/SessionGlossary';
 import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
@@ -119,6 +121,7 @@ import {
   type DictationTarget,
 } from './lib/dictation';
 import { useCaptureControl } from './lib/useCaptureControl';
+import { useTurnTimer } from './components/TurnTimer';
 import { EndSessionControl } from './components/EndSessionControl';
 import {
   keysStatus,
@@ -2221,6 +2224,16 @@ function Notebook() {
     panel: 'ask' | 'transcript';
     seq: number;
   } | null>(null);
+  const followUp = useFollowUp(state);
+  const sourceId =
+    sessionHistory && String(sessionHistory.session) === followUp.draft.session
+      ? sessionHistory.kept?.id
+      : undefined;
+  const removeFollowUp = followUp.remove;
+  const followUpOrigin = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    followUpOrigin.current = null;
+  }, [view, followUp.draft.session]);
   const [citation, setCitation] = useState<string | null>(null);
   const [citedLine, setCitedLine] = useState<string | null>(null);
   useEffect(() => {
@@ -2256,6 +2269,11 @@ function Notebook() {
   const findInput = useRef<HTMLInputElement>(null);
   const canFind =
     tab === 'transcript' && state?.live && state.status === 'running';
+  const glossary = useSessionGlossary(
+    state?.live && state.status === 'running' && !finishing
+      ? state.session
+      : undefined,
+  );
   const marks = useTranscriptMarks(
     state?.live && state.status === 'running' ? state.session : undefined,
     state?.sources?.echoes?.some((echo) => echo.kept)
@@ -2413,7 +2431,7 @@ function Notebook() {
       : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
     lastSeenTranscriptCountRef.current = liveTranscript.length;
 
-    if (citation || reading) {
+    if (citation || reading || glossary.lookingUp) {
       lastTranscriptScrollHeightRef.current = el.scrollHeight;
       return;
     }
@@ -3052,6 +3070,12 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  const turnTimer = useTurnTimer(
+    live && !preparing && !finishing && !state.transcription?.stopped
+      ? state.session
+      : undefined,
+    state?.elapsedMs ?? 0,
+  );
   const emptyEndedLive =
     !!state?.live &&
     state.status === 'ended' &&
@@ -3811,6 +3835,7 @@ function Notebook() {
                             Meeting: {state.meetingTitle}
                           </p>
                         )}
+                        {turnTimer}
                       </div>
                     </div>
                     {!preparing && !finishing && live && (
@@ -4618,6 +4643,15 @@ function Notebook() {
               <MeetingNotes
                 snapshot={state}
                 openPlanTrigger={notesPlanTrigger}
+                followUp={followUp}
+                onCitation={(line, origin) => {
+                  followUpOrigin.current = origin;
+                  setPanelFocus(null);
+                  setFindText('');
+                  setCitedLine(line);
+                  setTab('transcript');
+                  setCitation(line);
+                }}
               />
               <KeepInHistory
                 snapshot={state}
@@ -4629,7 +4663,16 @@ function Notebook() {
                 onJustKept={() => {
                   focusJustKept.current = true;
                 }}
-                onStatus={setSessionHistory}
+                onStatus={(next) => {
+                  if (
+                    next &&
+                    next.session === sessionHistory?.session &&
+                    sourceId &&
+                    !next.kept
+                  )
+                    removeFollowUp();
+                  setSessionHistory(next);
+                }}
               />
             </div>
 
@@ -4734,6 +4777,7 @@ function Notebook() {
                     <MeetingAsk
                       snapshot={state}
                       onCitation={(id) => {
+                        followUpOrigin.current = null;
                         setCitedLine(id);
                         setTab('transcript');
                         setCitation(id);
@@ -4903,6 +4947,7 @@ function Notebook() {
                             }}
                           />
                         </div>
+                        {!findText && glossary.controls}
                         <TranscriptCatchUp
                           key={state.session}
                           snapshot={state}
@@ -5018,6 +5063,14 @@ function Notebook() {
                                 className="text-button"
                                 onClick={() => {
                                   setCitedLine(null);
+                                  if (followUpOrigin.current?.isConnected) {
+                                    followUpOrigin.current.focus();
+                                    followUpOrigin.current.scrollIntoView({
+                                      block: 'center',
+                                    });
+                                    followUpOrigin.current = null;
+                                    return;
+                                  }
                                   setTab('ask');
                                   setPanelFocus({
                                     panel: 'ask',
@@ -5026,7 +5079,9 @@ function Notebook() {
                                 }}
                               >
                                 <CornerUpLeft size={14} aria-hidden="true" />
-                                Back to Ask
+                                {followUpOrigin.current?.isConnected
+                                  ? 'Back to follow-up'
+                                  : 'Back to Ask'}
                               </button>
                             )}
                             {state.transcript.length > 0 && (
@@ -5356,6 +5411,11 @@ function Notebook() {
                                                       )}
                                                       {renderLineText(segment)}
                                                       {canFind &&
+                                                        !findText &&
+                                                        glossary.lineButton(
+                                                          segment,
+                                                        )}
+                                                      {canFind &&
                                                         !segment.partial && (
                                                           <MarkLine
                                                             line={segment}
@@ -5571,6 +5631,7 @@ function Notebook() {
                     list={state.liveList}
                     elapsedMs={state.elapsedMs}
                     onCitation={(id) => {
+                      followUpOrigin.current = null;
                       setCitedLine(id);
                       setTab('transcript');
                       setCitation(id);
@@ -5912,6 +5973,10 @@ function Notebook() {
             {meetingsTab === 'saved' ? (
               <MeetingHistory
                 refreshKey={historyRevision}
+                followUpWarningId={followUp.draft.dirty ? sourceId : undefined}
+                onDeleted={(id) => {
+                  if (id === sourceId) removeFollowUp();
+                }}
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
               />
@@ -6408,7 +6473,11 @@ function Notebook() {
               </div>
               <MeetingHistorySettings
                 key={`history-${settingsEpoch}`}
-                onDeleted={() => setHistoryRevision((r) => r + 1)}
+                warnFollowUp={!!sourceId && followUp.draft.dirty}
+                onDeleted={() => {
+                  if (sourceId) removeFollowUp();
+                  setHistoryRevision((r) => r + 1);
+                }}
                 deletionWaits={deletionWaits}
               />
               <section className="setting">
