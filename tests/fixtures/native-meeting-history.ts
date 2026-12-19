@@ -20,6 +20,15 @@ import fictionalTone from './audio/fictional-tone.aac?url';
 import type {
   AfterSessionKeep,
   AudioPart,
+  CommitmentCorrection,
+  CommitmentFilter,
+  CommitmentId,
+  CommitmentRecord,
+  CommitmentsListing,
+  CommitmentSourceRef,
+  CommitmentStatus,
+  ConfirmCommitmentInput,
+  ConfirmedCommitment,
   HistoryAvailability,
   KeptMeeting,
   KeptSummary,
@@ -30,6 +39,7 @@ import type {
   SeriesLooseEnds,
   SeriesMeetingEntry,
   SeriesReadProvenance,
+  UpdateCommitmentInput,
 } from '../../src/lib/meetingHistory';
 
 // Keep as a local literal so this fixture never value-imports src/lib/bridge.ts
@@ -88,10 +98,17 @@ export const commands = [
   'unlink_meeting_from_series',
   'read_meeting_series_loose_ends',
   'verify_meeting_series_sources',
+  'confirm_meeting_commitment',
+  'update_meeting_commitment',
+  'remove_meeting_commitment',
+  'list_meeting_commitments',
 ];
 
 const preloaded = window as typeof window & {
-  standInMeetings?: Omit<KeptMeeting, 'id' | 'revision'>[];
+  standInMeetings?: (Omit<KeptMeeting, 'id' | 'revision'> & {
+    id?: string;
+    revision?: number;
+  })[];
   standInRecovery?: Omit<KeptMeeting, 'id' | 'revision'>;
   /** Fictional audio parts, by meeting title. */
   standInAudio?: Record<string, AudioPart[]>;
@@ -113,13 +130,15 @@ let seriesList: MeetingSeries[] = [];
 let deletionCounter = 0;
 let next = 0;
 let nextSeries = 0;
+let nextAction = 0;
 let autoContextItems: ContextItem[] = [];
 const manualContextItems = new Map<string, ContextItem>();
 const dismissedAutoIds = new Set<string>();
 
 for (const item of preloaded.standInMeetings ?? []) {
-  const id = (++next).toString(16).padStart(32, '0');
-  meetings.push({ ...item, id, revision: 1 });
+  const id = item.id ?? (++next).toString(16).padStart(32, '0');
+  const revision = item.revision ?? 1;
+  meetings.push({ ...item, id, revision });
 }
 
 const AUTO_STOP_WORDS = new Set([
@@ -968,6 +987,7 @@ export function command(
       if (!meeting || !savedNotesPlans.has(ticket))
         throw 'The saved meeting or reviewed draft changed.';
       meeting.meetingNotesEdit = markdown;
+      meeting.notesRevision = (meeting.notesRevision ?? 1) + 1;
       meeting.meetingNotesGeneration = {
         provider: 'Anthropic',
         model: 'fictional-model',
@@ -1024,6 +1044,7 @@ export function command(
           meeting.meetingNotesGeneration.personEdited =
             edit !== meeting.meetingNotesGeneration.checkedMarkdown;
       }
+      meeting.notesRevision = (meeting.notesRevision ?? 1) + 1;
       meeting.revision += 1;
       pendingExport = null;
       const response = structuredClone(meeting);
@@ -1551,6 +1572,160 @@ export function command(
       }
       return null;
     }
+    case 'confirm_meeting_commitment': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { input } = args as { input: ConfirmCommitmentInput };
+      const meeting = meetings.find((item) => item.id === input.meetingId);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.revision !== input.meetingRevision)
+        throw 'This meeting changed. Reopen it and try again.';
+      const currentNotesRevision = meeting.notesRevision ?? 1;
+      if (currentNotesRevision !== input.notesRevision)
+        throw 'The underlying meeting notes changed. Reopen the meeting and confirm again.';
+      verifyCommitmentSourcesAndQuote(meeting, input.sources, input.quotedText);
+      const correction = sanitizeCommitmentCorrection(input.correction);
+      const existingList = meeting.commitments ?? [];
+      const primaryNoteLine = input.sources.find(
+        (s): s is Extract<CommitmentSourceRef, { kind: 'note' }> =>
+          s.kind === 'note',
+      )?.lineNumber;
+      if (
+        primaryNoteLine !== undefined &&
+        existingList.some(
+          (existing) =>
+            existing.notesRevision === currentNotesRevision &&
+            existing.sources.find(
+              (s): s is Extract<CommitmentSourceRef, { kind: 'note' }> =>
+                s.kind === 'note',
+            )?.lineNumber === primaryNoteLine,
+        )
+      ) {
+        throw 'That action item is already confirmed.';
+      }
+      const now = Date.now();
+      const commitment: ConfirmedCommitment = {
+        actionId: `a${(++nextAction).toString(16).padStart(31, '0')}`,
+        notesRevision: currentNotesRevision,
+        sources: structuredClone(input.sources),
+        quotedText: input.quotedText,
+        ...(correction.owner || correction.due || correction.text
+          ? { correction }
+          : {}),
+        status: 'open',
+        confirmedAtMs: now,
+        updatedAtMs: now,
+      };
+      meeting.commitments = [...existingList, commitment];
+      meeting.revision += 1;
+      void emit('meeting-history:changed');
+      return projectCommitmentRecord(meeting, commitment);
+    }
+    case 'update_meeting_commitment': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { input } = args as { input: UpdateCommitmentInput };
+      const meeting = meetings.find((item) => item.id === input.id.meetingId);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.revision !== input.meetingRevision)
+        throw 'This meeting changed. Reopen it and try again.';
+      const list = meeting.commitments ?? [];
+      const idx = list.findIndex(
+        (c) =>
+          c.actionId === input.id.actionId &&
+          c.notesRevision === input.id.notesRevision,
+      );
+      if (idx === -1) throw 'That commitment is no longer kept.';
+      const target = list[idx];
+      if (!isCommitmentFreshInStore(meeting, target))
+        throw 'The underlying meeting notes changed. Confirm the updated action item instead.';
+      const now = Math.max(Date.now(), target.confirmedAtMs);
+      if (input.correction !== undefined) {
+        const cleaned = sanitizeCommitmentCorrection(input.correction);
+        if (cleaned.owner || cleaned.due || cleaned.text) {
+          target.correction = cleaned;
+        } else {
+          delete target.correction;
+        }
+      }
+      if (input.status !== undefined) {
+        target.status = input.status;
+        if (input.status === 'open') {
+          delete target.closedAtMs;
+        } else if (target.closedAtMs === undefined) {
+          target.closedAtMs = now;
+        }
+      }
+      target.updatedAtMs = now;
+      meeting.revision += 1;
+      void emit('meeting-history:changed');
+      return projectCommitmentRecord(meeting, target);
+    }
+    case 'remove_meeting_commitment': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { id, meetingRevision } = args as {
+        id: CommitmentId;
+        meetingRevision: number;
+      };
+      const meeting = meetings.find((item) => item.id === id.meetingId);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.revision !== meetingRevision)
+        throw 'This meeting changed. Reopen it and try again.';
+      const list = meeting.commitments ?? [];
+      const idx = list.findIndex(
+        (c) =>
+          c.actionId === id.actionId && c.notesRevision === id.notesRevision,
+      );
+      if (idx === -1) throw 'That commitment is no longer kept.';
+      list.splice(idx, 1);
+      meeting.commitments = list;
+      meeting.revision += 1;
+      void emit('meeting-history:changed');
+      return null;
+    }
+    case 'list_meeting_commitments': {
+      const filter: CommitmentFilter =
+        (args as { filter?: CommitmentFilter | null }).filter ?? {};
+      if (availability !== 'on') {
+        const empty: CommitmentsListing = {
+          availability,
+          commitments: [],
+          owners: [],
+          deletionCounter,
+        };
+        return empty;
+      }
+      const ownerFilter = filter.owner?.trim() || null;
+      const includeStale = Boolean(filter.includeStale);
+      const ownersSet = new Set<string>();
+      const records: CommitmentRecord[] = [];
+      for (const meeting of meetings) {
+        for (const item of meeting.commitments ?? []) {
+          const record = projectCommitmentRecord(meeting, item);
+          if (!includeStale && record.needsReconfirmation) continue;
+          if (record.correction.owner) ownersSet.add(record.correction.owner);
+          if (filter.meetingId && record.id.meetingId !== filter.meetingId)
+            continue;
+          if (filter.status && record.status !== filter.status) continue;
+          if (ownerFilter && record.correction.owner !== ownerFilter) continue;
+          records.push(record);
+        }
+      }
+      records.sort(
+        (a, b) =>
+          b.meetingStartedAtMs - a.meetingStartedAtMs ||
+          b.confirmedAtMs - a.confirmedAtMs ||
+          a.id.actionId.localeCompare(b.id.actionId),
+      );
+      const listing: CommitmentsListing = {
+        availability: 'on',
+        commitments: records,
+        owners: [...ownersSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+        deletionCounter,
+      };
+      return listing;
+    }
   }
   throw new Error(`unknown history command ${name}`);
 }
@@ -1691,6 +1866,114 @@ function extractMeetingLooseEnds(meeting: KeptMeeting): SeriesMeetingEntry {
     items,
     openNotesFallback: items.length === 0 || ambiguous,
     ...(missingReason ? { missingReason } : {}),
+  };
+}
+
+function sanitizeCommitmentCorrection(
+  raw?: CommitmentCorrection,
+): CommitmentCorrection {
+  const out: CommitmentCorrection = {};
+  if (!raw) return out;
+  const owner = raw.owner?.trim() ?? '';
+  const due = raw.due?.trim() ?? '';
+  const text = raw.text?.trim() ?? '';
+  if (owner.length > 80 || due.length > 80 || text.length > 1000) {
+    throw 'One of the commitment fields is too long or contains unsupported characters.';
+  }
+  if (owner) out.owner = owner;
+  if (due) out.due = due;
+  if (text) out.text = text;
+  return out;
+}
+
+function verifyCommitmentSourcesAndQuote(
+  meeting: KeptMeeting,
+  sources: CommitmentSourceRef[],
+  quotedText: string,
+) {
+  if (!Array.isArray(sources) || sources.length === 0 || sources.length > 8) {
+    throw 'That action item could not be verified against the kept meeting notes.';
+  }
+  if (!quotedText.trim() || quotedText.length > 1000) {
+    throw 'One of the commitment fields is too long or contains unsupported characters.';
+  }
+  const noteRefs: Extract<CommitmentSourceRef, { kind: 'note' }>[] = [];
+  for (const source of sources) {
+    if (source.kind === 'note') {
+      noteRefs.push(source);
+    } else {
+      const line = meeting.transcript[source.lineIndex];
+      if (!line || line.atMs !== source.atMs || line.text !== source.text) {
+        throw 'That action item could not be verified against the kept meeting notes.';
+      }
+    }
+  }
+  if (noteRefs.length === 0) {
+    throw 'That action item could not be verified against the kept meeting notes.';
+  }
+  const extracted = extractMeetingLooseEnds(meeting);
+  const actionItems = extracted.items.filter(
+    (item) => item.section === 'actionItems',
+  );
+  let primaryText: string | null = null;
+  for (const ref of noteRefs) {
+    const matched = actionItems.find(
+      (item) =>
+        item.citation.lineNumber === ref.lineNumber &&
+        item.citation.sectionHeading === ref.sectionHeading &&
+        item.citation.lineText === ref.lineText,
+    );
+    if (!matched) {
+      throw 'That action item could not be verified against the kept meeting notes.';
+    }
+    if (primaryText === null) primaryText = matched.text;
+  }
+  if (primaryText !== quotedText) {
+    throw 'That action item could not be verified against the kept meeting notes.';
+  }
+}
+
+function isCommitmentFreshInStore(
+  meeting: KeptMeeting,
+  commitment: ConfirmedCommitment,
+): boolean {
+  if (commitment.notesRevision !== (meeting.notesRevision ?? 1)) return false;
+  try {
+    verifyCommitmentSourcesAndQuote(
+      meeting,
+      commitment.sources,
+      commitment.quotedText,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function projectCommitmentRecord(
+  meeting: KeptMeeting,
+  commitment: ConfirmedCommitment,
+): CommitmentRecord {
+  return {
+    id: {
+      meetingId: meeting.id,
+      notesRevision: commitment.notesRevision,
+      actionId: commitment.actionId,
+    },
+    meetingTitle: meeting.title,
+    meetingRevision: meeting.revision,
+    meetingStartedAtMs: meeting.startedAtMs,
+    meetingArchived: Boolean(meeting.archived),
+    sources: structuredClone(commitment.sources),
+    quotedText: commitment.quotedText,
+    correction: structuredClone(commitment.correction ?? {}),
+    status: commitment.status as CommitmentStatus,
+    confirmedAtMs: commitment.confirmedAtMs,
+    updatedAtMs: commitment.updatedAtMs,
+    ...(commitment.closedAtMs !== undefined
+      ? { closedAtMs: commitment.closedAtMs }
+      : {}),
+    needsReconfirmation: !isCommitmentFreshInStore(meeting, commitment),
   };
 }
 

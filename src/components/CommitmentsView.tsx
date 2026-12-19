@@ -1,0 +1,570 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  failure,
+  listMeetingCommitments,
+  meetingDate,
+  removeMeetingCommitment,
+  updateMeetingCommitment,
+  type CommitmentRecord,
+  type CommitmentsListing,
+  type CommitmentStatus,
+} from '../lib/meetingHistory';
+import {
+  MAX_COMMITMENT_DUE_CHARS,
+  MAX_COMMITMENT_OWNER_CHARS,
+  MAX_COMMITMENT_TEXT_CHARS,
+  normalizeCorrection,
+  primaryNoteSource,
+  transcriptSources,
+} from '../lib/commitments';
+import { clockTime } from '../lib/types';
+import './meeting-commitments.css';
+
+export interface CommitmentJumpTarget {
+  meetingId: string;
+  revision: number;
+  lineNumber?: number;
+  transcriptLineIndex?: number;
+}
+
+type StatusFilter = 'open' | 'closed' | 'all';
+
+interface EditDraft {
+  owner: string;
+  due: string;
+  text: string;
+}
+
+/**
+ * Cross-meeting Commitments view inside Meetings.
+ * Filters by Open / Closed / All and exact-match person label (never merging
+ * similar names), keeps immutable quotes separate from corrections, and jumps
+ * directly to the exact saved note line or cited transcript line.
+ */
+export function CommitmentsView({
+  refreshKey,
+  onJumpToSource,
+  onChanged,
+}: {
+  refreshKey?: number;
+  onJumpToSource: (target: CommitmentJumpTarget) => void;
+  onChanged?: () => void;
+}) {
+  const id = useId();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
+  const [ownerFilter, setOwnerFilter] = useState<string>('');
+  const [listing, setListing] = useState<CommitmentsListing | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [draft, setDraft] = useState<EditDraft>({
+    owner: '',
+    due: '',
+    text: '',
+  });
+  const ownerInputRef = useRef<HTMLInputElement>(null);
+  const requestRef = useRef(0);
+
+  const load = async (nextStatus: StatusFilter, nextOwner: string) => {
+    const req = ++requestRef.current;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await listMeetingCommitments({
+        status: nextStatus === 'all' ? null : (nextStatus as CommitmentStatus),
+        owner: nextOwner || null,
+        includeStale: false,
+      });
+      if (req !== requestRef.current) return;
+      // If a deleted meeting removed the currently selected owner, reset cleanly.
+      if (nextOwner && !result.owners.includes(nextOwner)) {
+        setOwnerFilter('');
+        const refreshed = await listMeetingCommitments({
+          status:
+            nextStatus === 'all' ? null : (nextStatus as CommitmentStatus),
+          owner: null,
+          includeStale: false,
+        });
+        if (req !== requestRef.current) return;
+        setListing(refreshed);
+        return;
+      }
+      setListing(result);
+    } catch (problem) {
+      if (req !== requestRef.current) return;
+      setError(failure(problem, 'Commitments could not be read.'));
+    } finally {
+      if (req === requestRef.current) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load(statusFilter, ownerFilter);
+  }, [statusFilter, ownerFilter, refreshKey]);
+
+  useEffect(() => {
+    if (editingKey !== null) {
+      ownerInputRef.current?.focus();
+    }
+  }, [editingKey]);
+
+  const busy = busyKey !== null;
+
+  const recordKey = (record: CommitmentRecord) =>
+    `${record.id.meetingId}:${record.id.notesRevision}:${record.id.actionId}`;
+
+  const saveCorrection = async (record: CommitmentRecord) => {
+    const key = recordKey(record);
+    setBusyKey(`edit-${key}`);
+    setError('');
+    setNotice('');
+    try {
+      await updateMeetingCommitment({
+        id: record.id,
+        meetingRevision: record.meetingRevision,
+        correction: normalizeCorrection(draft),
+      });
+      setEditingKey(null);
+      setNotice('Commitment correction saved.');
+      onChanged?.();
+      await load(statusFilter, ownerFilter);
+    } catch (problem) {
+      setError(failure(problem, 'That commitment could not be updated.'));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const toggleStatus = async (record: CommitmentRecord) => {
+    const key = recordKey(record);
+    const nextStatus: CommitmentStatus =
+      record.status === 'open' ? 'closed' : 'open';
+    setBusyKey(`status-${key}`);
+    setError('');
+    setNotice('');
+    try {
+      await updateMeetingCommitment({
+        id: record.id,
+        meetingRevision: record.meetingRevision,
+        status: nextStatus,
+      });
+      setNotice(
+        nextStatus === 'closed' ? 'Commitment closed.' : 'Commitment reopened.',
+      );
+      onChanged?.();
+      await load(statusFilter, ownerFilter);
+    } catch (problem) {
+      setError(
+        failure(
+          problem,
+          nextStatus === 'closed'
+            ? 'That commitment could not be closed.'
+            : 'That commitment could not be reopened.',
+        ),
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const removeRecord = async (record: CommitmentRecord) => {
+    const key = recordKey(record);
+    setBusyKey(`remove-${key}`);
+    setError('');
+    setNotice('');
+    try {
+      await removeMeetingCommitment(record.id, record.meetingRevision);
+      if (editingKey === key) setEditingKey(null);
+      setNotice('Commitment removed.');
+      onChanged?.();
+      await load(statusFilter, ownerFilter);
+    } catch (problem) {
+      setError(failure(problem, 'That commitment could not be removed.'));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  if (listing && listing.availability !== 'on') {
+    return (
+      <div className="commitments-view">
+        <p className="history-help" role="status">
+          {listing.availability === 'labRun'
+            ? 'Lab runs don’t read or save commitments.'
+            : listing.availability === 'newer'
+              ? 'Your meetings were saved by a newer version of TalkQTE and are left as they are.'
+              : 'Commitments are not available in this launch.'}
+        </p>
+      </div>
+    );
+  }
+
+  const commitments = listing?.commitments ?? [];
+  const owners = listing?.owners ?? [];
+  const countLabel =
+    statusFilter === 'open'
+      ? commitments.length === 1
+        ? '1 open commitment'
+        : `${commitments.length} open commitments`
+      : statusFilter === 'closed'
+        ? commitments.length === 1
+          ? '1 closed commitment'
+          : `${commitments.length} closed commitments`
+        : commitments.length === 1
+          ? '1 commitment'
+          : `${commitments.length} commitments`;
+
+  return (
+    <div className="commitments-view">
+      <p className="visually-hidden" role="status">
+        {notice}
+      </p>
+
+      <div className="commitments-toolbar">
+        <div
+          className="commitments-status-group"
+          role="group"
+          aria-label="Filter commitments by status"
+        >
+          {(['open', 'closed', 'all'] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              className="commitments-status-btn"
+              aria-pressed={statusFilter === status}
+              disabled={busy}
+              onClick={() => setStatusFilter(status)}
+            >
+              {status === 'open'
+                ? 'Open'
+                : status === 'closed'
+                  ? 'Closed'
+                  : 'All'}
+            </button>
+          ))}
+        </div>
+
+        <label
+          className="commitments-person-filter"
+          htmlFor={`${id}-person-filter`}
+        >
+          <span>Person</span>
+          <select
+            id={`${id}-person-filter`}
+            className="commitments-person-select"
+            value={ownerFilter}
+            disabled={busy}
+            onChange={(event) => setOwnerFilter(event.target.value)}
+          >
+            <option value="">All people</option>
+            {owners.map((owner) => (
+              <option key={owner} value={owner}>
+                {owner}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {error && <p role="alert">{error}</p>}
+
+      {listing && <p className="commitments-summary">{countLabel}</p>}
+
+      {loading && !listing ? (
+        <p className="history-help" role="status">
+          Loading commitments…
+        </p>
+      ) : commitments.length === 0 ? (
+        <div className="history-empty">
+          {ownerFilter || statusFilter !== 'all' ? (
+            <>
+              <p>
+                No {statusFilter === 'all' ? '' : `${statusFilter} `}
+                commitments
+                {ownerFilter ? ` for “${ownerFilter}”` : ''}.
+              </p>
+              <div className="history-actions">
+                {ownerFilter && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setOwnerFilter('')}
+                  >
+                    All people
+                  </button>
+                )}
+                {statusFilter !== 'all' && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setStatusFilter('all')}
+                  >
+                    Show all statuses
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <p>
+              No confirmed commitments yet. Open a kept meeting with Action
+              items in its notes and confirm the ones you want to track here.
+            </p>
+          )}
+        </div>
+      ) : (
+        <ul className="commitments-list" aria-label="Confirmed commitments">
+          {commitments.map((record) => {
+            const key = recordKey(record);
+            const isEditing = editingKey === key;
+            const noteSource = primaryNoteSource(record.sources);
+            const tSources = transcriptSources(record.sources);
+
+            return (
+              <li key={key}>
+                <article
+                  className={`commitment-card${record.status === 'closed' ? ' is-closed' : ''}`}
+                >
+                  <div className="commitment-head">
+                    <div className="commitment-badges">
+                      <span
+                        className={`commitment-status ${
+                          record.status === 'open' ? 'is-open' : 'is-closed'
+                        }`}
+                      >
+                        {record.status === 'open' ? 'Open' : 'Closed'}
+                      </span>
+                      {record.correction.owner && (
+                        <span className="commitment-meta-chip">
+                          <span className="commitment-meta-label">Owner</span>
+                          <span>{record.correction.owner}</span>
+                        </span>
+                      )}
+                      {record.correction.due && (
+                        <span className="commitment-meta-chip">
+                          <span className="commitment-meta-label">Due</span>
+                          <span>{record.correction.due}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {record.correction.text ? (
+                    <>
+                      <p className="commitment-primary-text">
+                        {record.correction.text}
+                      </p>
+                      <div className="commitment-quote">
+                        <span className="commitment-quote-label">
+                          Quoted from notes
+                        </span>
+                        <p className="commitment-quote-text">
+                          {record.quotedText}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="commitment-primary-text">
+                        {record.quotedText}
+                      </p>
+                      <span className="commitment-quote-label">
+                        Quoted from notes
+                      </span>
+                    </>
+                  )}
+
+                  <div className="commitment-source-row">
+                    <div className="commitment-source-meta">
+                      <span className="commitment-meeting-title">
+                        {record.meetingTitle}
+                      </span>
+                      <span>{meetingDate(record.meetingStartedAtMs)}</span>
+                      {record.meetingArchived && (
+                        <span className="history-tag">Archived</span>
+                      )}
+                    </div>
+                    <div className="commitment-cite-group">
+                      {noteSource && (
+                        <button
+                          type="button"
+                          className="commitment-cite-btn"
+                          disabled={busy}
+                          onClick={() =>
+                            onJumpToSource({
+                              meetingId: record.id.meetingId,
+                              revision: record.meetingRevision,
+                              lineNumber: noteSource.lineNumber,
+                            })
+                          }
+                        >
+                          Saved note · line {noteSource.lineNumber}
+                        </button>
+                      )}
+                      {tSources.map((ref) => (
+                        <button
+                          key={`t-${ref.lineIndex}`}
+                          type="button"
+                          className="commitment-cite-btn"
+                          disabled={busy}
+                          onClick={() =>
+                            onJumpToSource({
+                              meetingId: record.id.meetingId,
+                              revision: record.meetingRevision,
+                              transcriptLineIndex: ref.lineIndex,
+                            })
+                          }
+                        >
+                          Transcript {clockTime(ref.atMs)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {isEditing ? (
+                    <form
+                      className="commitment-form"
+                      aria-label="Edit commitment correction"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void saveCorrection(record);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape' && !busy) {
+                          event.preventDefault();
+                          setEditingKey(null);
+                        }
+                      }}
+                    >
+                      <p className="history-help">
+                        Corrections are stored separately and never rewrite the
+                        original quote.
+                      </p>
+                      <div className="commitment-form-grid">
+                        <label
+                          className="history-field"
+                          htmlFor={`${id}-owner-${record.id.actionId}`}
+                        >
+                          Owner (optional)
+                          <input
+                            ref={ownerInputRef}
+                            id={`${id}-owner-${record.id.actionId}`}
+                            type="text"
+                            value={draft.owner}
+                            maxLength={MAX_COMMITMENT_OWNER_CHARS}
+                            placeholder="Leave blank if unknown"
+                            disabled={busy}
+                            onChange={(event) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                owner: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                        <label
+                          className="history-field"
+                          htmlFor={`${id}-due-${record.id.actionId}`}
+                        >
+                          Due (optional)
+                          <input
+                            id={`${id}-due-${record.id.actionId}`}
+                            type="text"
+                            value={draft.due}
+                            maxLength={MAX_COMMITMENT_DUE_CHARS}
+                            placeholder="Leave blank if unknown"
+                            disabled={busy}
+                            onChange={(event) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                due: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </div>
+                      <label
+                        className="history-field"
+                        htmlFor={`${id}-text-${record.id.actionId}`}
+                      >
+                        Corrected wording (optional)
+                        <input
+                          id={`${id}-text-${record.id.actionId}`}
+                          type="text"
+                          value={draft.text}
+                          maxLength={MAX_COMMITMENT_TEXT_CHARS}
+                          placeholder="Keep separate from the original quote"
+                          disabled={busy}
+                          onChange={(event) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              text: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <div className="commitment-actions">
+                        <button
+                          type="submit"
+                          className="primary-button"
+                          disabled={busy}
+                        >
+                          {busyKey === `edit-${key}`
+                            ? 'Saving…'
+                            : 'Save correction'}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={busy}
+                          onClick={() => setEditingKey(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="commitment-actions">
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() => {
+                          setDraft({
+                            owner: record.correction.owner ?? '',
+                            due: record.correction.due ?? '',
+                            text: record.correction.text ?? '',
+                          });
+                          setEditingKey(key);
+                        }}
+                      >
+                        Edit correction
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() => void toggleStatus(record)}
+                      >
+                        {record.status === 'open' ? 'Close' : 'Reopen'}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() => void removeRecord(record)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

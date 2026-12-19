@@ -30,6 +30,7 @@ import {
   historyStatus,
   keptMeetingExportPreview,
   keptMeetings,
+  listMeetingCommitments,
   listMeetingSeries,
   meetingDate,
   minutes,
@@ -52,6 +53,8 @@ import {
 } from '../lib/meetingHistory';
 import { MeetingSeriesPicker } from './MeetingSeriesPicker';
 import { MeetingSeriesView, type NoteJumpTarget } from './MeetingSeriesView';
+import { MeetingCommitmentsPanel } from './MeetingCommitmentsPanel';
+import { CommitmentsView, type CommitmentJumpTarget } from './CommitmentsView';
 import type { SessionLooseEndInput } from '../lib/sessionLooseEnds';
 import { clockTime } from '../lib/types';
 import { keptMicrophoneLabel } from '../lib/microphone';
@@ -167,12 +170,17 @@ export function MeetingHistory({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragHandles = useRef(new Map<string, HTMLButtonElement>());
   const [listing, setListing] = useState<KeptListing | null>(null);
+  const [activeTab, setActiveTab] = useState<'meetings' | 'commitments'>(
+    'meetings',
+  );
+  const [openCommitmentsCount, setOpenCommitmentsCount] = useState(0);
   const [seriesList, setSeriesList] = useState<MeetingSeries[]>([]);
   const [activeSeriesId, setActiveSeriesId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [noteReturnSeriesId, setNoteReturnSeriesId] = useState<string | null>(
     null,
   );
+  const [noteReturnCommitments, setNoteReturnCommitments] = useState(false);
   const [highlightedNoteLine, setHighlightedNoteLine] = useState<{
     meetingId: string;
     revision: number;
@@ -327,17 +335,27 @@ export function MeetingHistory({
     setLoading(true);
     setError('');
     try {
-      const [next, status, seriesListing] = await Promise.all([
-        keptMeetings(search.trim() || undefined),
-        historyStatus().catch(() => null),
-        listMeetingSeries().catch(() => null),
-      ]);
+      const [next, status, seriesListing, commitmentsListing] =
+        await Promise.all([
+          keptMeetings(search.trim() || undefined),
+          historyStatus().catch(() => null),
+          listMeetingSeries().catch(() => null),
+          listMeetingCommitments({
+            status: 'open',
+            includeStale: false,
+          }).catch(() => null),
+        ]);
       if (request !== listRequest.current) return;
       setListing(next);
       if (seriesListing && seriesListing.availability === 'on') {
         setSeriesList(seriesListing.series);
       } else {
         setSeriesList([]);
+      }
+      if (commitmentsListing && commitmentsListing.availability === 'on') {
+        setOpenCommitmentsCount(commitmentsListing.commitments.length);
+      } else {
+        setOpenCommitmentsCount(0);
       }
       if (status) setAfterKeep(status.afterSessionKeep);
       if (next.availability !== 'on') {
@@ -427,7 +445,9 @@ export function MeetingHistory({
     noteTarget?: {
       revision: number;
       lineNumber?: number;
+      transcriptLineIndex?: number;
       fromSeriesId?: string;
+      fromCommitments?: boolean;
     },
   ) => {
     const request = ++openRequestRef.current;
@@ -441,13 +461,30 @@ export function MeetingHistory({
     setPickerOpen(false);
     setActiveSeriesId(null);
     setNoteReturnSeriesId(noteTarget?.fromSeriesId ?? null);
+    setNoteReturnCommitments(Boolean(noteTarget?.fromCommitments));
     setHighlightedNoteLine(null);
     try {
       const meeting = await openKeptMeeting(meetingId);
       if (request !== openRequestRef.current) return;
       setSelected(meeting);
       setDraftTitle(meeting.title);
-      if (
+      if (noteTarget?.transcriptLineIndex !== undefined) {
+        const lineIndex = noteTarget.transcriptLineIndex;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (request !== openRequestRef.current) return;
+            const target = document.getElementById(
+              `saved-transcript-${meeting.id}-${meeting.revision}-saved-line-${lineIndex}`,
+            );
+            if (target) {
+              target.scrollIntoView({ block: 'center' });
+              target.focus({ preventScroll: true });
+            } else {
+              backButton.current?.focus();
+            }
+          }),
+        );
+      } else if (
         noteTarget?.lineNumber !== undefined &&
         meeting.revision === noteTarget.revision
       ) {
@@ -478,7 +515,9 @@ export function MeetingHistory({
           meeting.revision !== noteTarget.revision
         ) {
           setNotice(
-            'These meeting notes changed since the series was read. Review the latest notes below.',
+            noteTarget.fromCommitments
+              ? 'These meeting notes changed since that commitment was listed. Review the latest notes below.'
+              : 'These meeting notes changed since the series was read. Review the latest notes below.',
           );
         }
         requestAnimationFrame(() =>
@@ -1022,6 +1061,7 @@ export function MeetingHistory({
                 pendingListFocus.current = selected.id;
                 clearSelected();
                 setNoteReturnSeriesId(null);
+                setNoteReturnCommitments(false);
                 setHighlightedNoteLine(null);
                 setRenaming(false);
                 setEditingSpeaker(null);
@@ -1033,6 +1073,24 @@ export function MeetingHistory({
               <ArrowLeft size={16} />
               Back to meetings
             </button>
+            {noteReturnCommitments && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => {
+                  clearSelected();
+                  setNoteReturnCommitments(false);
+                  setNoteReturnSeriesId(null);
+                  setHighlightedNoteLine(null);
+                  setActiveTab('commitments');
+                  void loadList(query);
+                }}
+              >
+                <ArrowLeft size={16} />
+                Back to commitments
+              </button>
+            )}
             {returnSeries && (
               <button
                 type="button"
@@ -1413,6 +1471,37 @@ export function MeetingHistory({
                   )
                   ?.focus(),
               );
+          }}
+        />
+
+        <MeetingCommitmentsPanel
+          meeting={selected}
+          onCiteTranscript={focusTranscriptLine}
+          onJumpToNoteLine={(lineNumber) => {
+            setHighlightedNoteLine({
+              meetingId: selected.id,
+              revision: selected.revision,
+              lineNumber,
+              seq: Date.now(),
+            });
+            requestAnimationFrame(() => {
+              const target = document.querySelector<HTMLElement>(
+                `.saved-meeting-notes:not(.saved-notes-regeneration) [data-note-line="${lineNumber}"]`,
+              );
+              if (target) {
+                target.scrollIntoView({ block: 'center' });
+                target.focus({ preventScroll: true });
+              }
+            });
+          }}
+          onUpdated={(updated, announcement) => {
+            setSelected((current) =>
+              current?.id === updated.id && updated.revision >= current.revision
+                ? updated
+                : current,
+            );
+            setNotice(announcement);
+            void loadList(query);
           }}
         />
 
@@ -2408,572 +2497,649 @@ export function MeetingHistory({
         </p>
       ) : (
         <>
-          <div className="history-controls">
-            <div className="history-search">
-              <label className="visually-hidden" htmlFor={`${id}-search`}>
-                Search meetings
-              </label>
-              <Search size={16} aria-hidden="true" />
-              <input
-                ref={searchInput}
-                id={`${id}-search`}
-                type="search"
-                value={query}
-                maxLength={200}
-                placeholder="Search meetings…"
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setSearchCollapsed({});
-                }}
-              />
-              {query && (
-                <button
-                  type="button"
-                  className="text-button history-clear-search"
-                  onClick={() => {
-                    setQuery('');
-                    setSearchCollapsed({});
-                  }}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
+          <div
+            className="history-view-tabs"
+            role="tablist"
+            aria-label="Meetings views"
+          >
             <button
-              ref={filtersButton}
               type="button"
-              className={`secondary-button history-filters-btn${activeFilterCount > 0 ? ' has-active' : ''}`}
-              aria-expanded={filtersOpen || invalidDates}
-              aria-controls={`${id}-filters`}
-              onClick={() => setFiltersOpen((open) => !open)}
+              role="tab"
+              id={`${id}-tab-meetings`}
+              className="history-view-tab"
+              aria-selected={activeTab === 'meetings'}
+              aria-controls={`${id}-panel-meetings`}
+              onClick={() => setActiveTab('meetings')}
             >
-              <SlidersHorizontal size={14} aria-hidden="true" />
-              <span>
-                Filters
-                {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-              </span>
+              <span>All meetings</span>
             </button>
-            {!creatingFolder && (
-              <button
-                type="button"
-                ref={newFolderButton}
-                className="secondary-button history-new-folder-btn"
-                disabled={busy}
-                onClick={() => {
-                  setError('');
-                  setNotice('');
-                  setRenamingFolder(null);
-                  setConfirmDeleteFolder(null);
-                  setNewFolderName('');
-                  setCreatingFolder(true);
-                }}
-              >
-                <Plus size={15} aria-hidden="true" />
-                New folder
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              id={`${id}-tab-commitments`}
+              className="history-view-tab"
+              aria-selected={activeTab === 'commitments'}
+              aria-controls={`${id}-panel-commitments`}
+              onClick={() => setActiveTab('commitments')}
+            >
+              <span>Commitments</span>
+              {openCommitmentsCount > 0 && (
+                <span className="history-view-tab-count">
+                  {openCommitmentsCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          {activeFilterCount > 0 && !filtersOpen && !invalidDates && (
+          {activeTab === 'commitments' ? (
             <div
-              className="history-active-filters"
-              role="region"
-              aria-label="Active meeting filters"
+              role="tabpanel"
+              id={`${id}-panel-commitments`}
+              aria-labelledby={`${id}-tab-commitments`}
             >
-              {fromDate && (
-                <span className="history-filter-chip">From {fromDate}</span>
-              )}
-              {toDate && (
-                <span className="history-filter-chip">To {toDate}</span>
-              )}
-              {notesOnly && (
-                <span className="history-filter-chip">Has notes</span>
-              )}
-              {showArchived && (
-                <span className="history-filter-chip">Including archived</span>
-              )}
-              <button
-                type="button"
-                className="text-button"
-                onClick={clearAllFilters}
-              >
-                Clear filters
-              </button>
+              <CommitmentsView
+                refreshKey={refreshKey}
+                onJumpToSource={(target: CommitmentJumpTarget) => {
+                  void openMeeting(target.meetingId, {
+                    revision: target.revision,
+                    lineNumber: target.lineNumber,
+                    transcriptLineIndex: target.transcriptLineIndex,
+                    fromCommitments: true,
+                  });
+                }}
+                onChanged={() => {
+                  void loadList(query);
+                }}
+              />
             </div>
-          )}
-
-          {seriesList.length > 0 && (
-            <section
-              className="series-list-section"
-              aria-labelledby={`${id}-series-heading`}
+          ) : (
+            <div
+              role="tabpanel"
+              id={`${id}-panel-meetings`}
+              aria-labelledby={`${id}-tab-meetings`}
+              className="history"
             >
-              <div className="series-list-head">
-                <h2 id={`${id}-series-heading`}>Since last time</h2>
-                <span className="history-help">
-                  Linked meeting series ({seriesList.length})
-                </span>
-              </div>
-              <ul className="series-list">
-                {seriesList.map((series) => (
-                  <li key={series.id}>
+              <div className="history-controls">
+                <div className="history-search">
+                  <label className="visually-hidden" htmlFor={`${id}-search`}>
+                    Search meetings
+                  </label>
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    ref={searchInput}
+                    id={`${id}-search`}
+                    type="search"
+                    value={query}
+                    maxLength={200}
+                    placeholder="Search meetings…"
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setSearchCollapsed({});
+                    }}
+                  />
+                  {query && (
                     <button
                       type="button"
-                      className="series-list-item"
-                      disabled={busy}
+                      className="text-button history-clear-search"
                       onClick={() => {
-                        setError('');
-                        setNotice('');
-                        setActiveSeriesId(series.id);
+                        setQuery('');
+                        setSearchCollapsed({});
                       }}
                     >
-                      <span className="series-list-name">{series.name}</span>
-                      <span className="series-list-count">
-                        {series.meetingIds.length} meetings
-                      </span>
+                      Clear
                     </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {creatingFolder && (
-            <form
-              className="history-folder-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submitCreateFolder();
-              }}
-            >
-              <label className="history-field" htmlFor={`${id}-new-folder`}>
-                Folder name
-                <input
-                  ref={newFolderInput}
-                  id={`${id}-new-folder`}
-                  type="text"
-                  value={newFolderName}
-                  maxLength={80}
-                  placeholder="e.g. Client A"
-                  disabled={busy}
-                  onChange={(event) => setNewFolderName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') {
-                      setCreatingFolder(false);
-                      setNewFolderName('');
-                      focusNewFolder();
-                    }
-                  }}
-                />
-              </label>
-              <div className="history-actions">
+                  )}
+                </div>
                 <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={busy || !newFolderName.trim()}
-                >
-                  Create folder
-                </button>
-                <button
+                  ref={filtersButton}
                   type="button"
-                  className="secondary-button"
-                  disabled={busy}
-                  onClick={() => {
-                    setCreatingFolder(false);
-                    setNewFolderName('');
-                    focusNewFolder();
-                  }}
+                  className={`secondary-button history-filters-btn${activeFilterCount > 0 ? ' has-active' : ''}`}
+                  aria-expanded={filtersOpen || invalidDates}
+                  aria-controls={`${id}-filters`}
+                  onClick={() => setFiltersOpen((open) => !open)}
                 >
-                  Cancel
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>
+                    Filters
+                    {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                  </span>
                 </button>
-              </div>
-            </form>
-          )}
-          {(filtersOpen || invalidDates) && (
-            <div
-              id={`${id}-filters`}
-              className="history-filter-popover"
-              role="group"
-              aria-label="Filter meetings"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.stopPropagation();
-                  setFiltersOpen(false);
-                  filtersButton.current?.focus();
-                }
-              }}
-            >
-              <div className="history-filter-row">
-                <label className="history-field">
-                  From date
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(event) => setFromDate(event.target.value)}
-                  />
-                </label>
-                <label className="history-field">
-                  To date
-                  <input
-                    type="date"
-                    value={toDate}
-                    onChange={(event) => setToDate(event.target.value)}
-                  />
-                </label>
-                <label className="history-check">
-                  <input
-                    type="checkbox"
-                    checked={notesOnly}
-                    onChange={(event) => setNotesOnly(event.target.checked)}
-                  />
-                  Has notes
-                </label>
-                {(archivedCount > 0 || showArchived) && (
-                  <label className="history-check">
-                    <input
-                      type="checkbox"
-                      checked={showArchived}
-                      onChange={(event) =>
-                        setShowArchived(event.target.checked)
-                      }
-                    />
-                    <span>Show archived ({archivedCount})</span>
-                  </label>
-                )}
-                {activeFilterCount > 0 && (
+                {!creatingFolder && (
                   <button
                     type="button"
-                    className="secondary-button"
+                    ref={newFolderButton}
+                    className="secondary-button history-new-folder-btn"
+                    disabled={busy}
+                    onClick={() => {
+                      setError('');
+                      setNotice('');
+                      setRenamingFolder(null);
+                      setConfirmDeleteFolder(null);
+                      setNewFolderName('');
+                      setCreatingFolder(true);
+                    }}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    New folder
+                  </button>
+                )}
+              </div>
+
+              {activeFilterCount > 0 && !filtersOpen && !invalidDates && (
+                <div
+                  className="history-active-filters"
+                  role="region"
+                  aria-label="Active meeting filters"
+                >
+                  {fromDate && (
+                    <span className="history-filter-chip">From {fromDate}</span>
+                  )}
+                  {toDate && (
+                    <span className="history-filter-chip">To {toDate}</span>
+                  )}
+                  {notesOnly && (
+                    <span className="history-filter-chip">Has notes</span>
+                  )}
+                  {showArchived && (
+                    <span className="history-filter-chip">
+                      Including archived
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="text-button"
                     onClick={clearAllFilters}
                   >
                     Clear filters
                   </button>
-                )}
-              </div>
-            </div>
-          )}
-          {invalidDates && (
-            <p role="alert">From date must be on or before To date.</p>
-          )}
+                </div>
+              )}
 
-          {listing && listing.unreadable > 0 && (
-            <p className="history-help" role="status">
-              {listing.unreadable === 1
-                ? '1 meeting could not be read and was left untouched.'
-                : `${listing.unreadable} meetings could not be read and were left untouched.`}
-            </p>
-          )}
+              {seriesList.length > 0 && (
+                <section
+                  className="series-list-section"
+                  aria-labelledby={`${id}-series-heading`}
+                >
+                  <div className="series-list-head">
+                    <h2 id={`${id}-series-heading`}>Since last time</h2>
+                    <span className="history-help">
+                      Linked meeting series ({seriesList.length})
+                    </span>
+                  </div>
+                  <ul className="series-list">
+                    {seriesList.map((series) => (
+                      <li key={series.id}>
+                        <button
+                          type="button"
+                          className="series-list-item"
+                          disabled={busy}
+                          onClick={() => {
+                            setError('');
+                            setNotice('');
+                            setActiveSeriesId(series.id);
+                          }}
+                        >
+                          <span className="series-list-name">
+                            {series.name}
+                          </span>
+                          <span className="series-list-count">
+                            {series.meetingIds.length} meetings
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
-          {listing &&
-          visibleMeetings.length === 0 &&
-          (searching || filtered || folders.length === 0) ? (
-            <div className="history-empty">
-              {filtered ? (
-                <>
-                  <p>
-                    No meetings match these filters
-                    {searching ? ' and search' : ''}.
-                  </p>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => {
-                      setFromDate('');
-                      setToDate('');
-                      setNotesOnly(false);
-                    }}
-                  >
-                    Clear filters
-                  </button>
-                </>
-              ) : searching ? (
-                <>
-                  <p>No meetings match “{query.trim()}”.</p>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => setQuery('')}
-                  >
-                    Clear search
-                  </button>
-                </>
-              ) : archivedCount > 0 && !showArchived ? (
-                <>
-                  <p>
-                    {archivedCount === 1
-                      ? '1 archived meeting is hidden from the list and from auto prior context.'
-                      : `${archivedCount} archived meetings are hidden from the list and from auto prior context.`}
-                  </p>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => setShowArchived(true)}
-                  >
-                    Show archived
-                  </button>
-                </>
-              ) : (
-                <p>
-                  {afterKeep === 'ask'
-                    ? 'No meetings yet. Choose Keep meeting after a session ends to save one here.'
-                    : afterKeep === 'off'
-                      ? 'No meetings yet. Auto-save is off in Settings.'
-                      : 'No meetings yet. Ended sessions save here automatically.'}
+              {creatingFolder && (
+                <form
+                  className="history-folder-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitCreateFolder();
+                  }}
+                >
+                  <label className="history-field" htmlFor={`${id}-new-folder`}>
+                    Folder name
+                    <input
+                      ref={newFolderInput}
+                      id={`${id}-new-folder`}
+                      type="text"
+                      value={newFolderName}
+                      maxLength={80}
+                      placeholder="e.g. Client A"
+                      disabled={busy}
+                      onChange={(event) => setNewFolderName(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setCreatingFolder(false);
+                          setNewFolderName('');
+                          focusNewFolder();
+                        }
+                      }}
+                    />
+                  </label>
+                  <div className="history-actions">
+                    <button
+                      type="submit"
+                      className="primary-button"
+                      disabled={busy || !newFolderName.trim()}
+                    >
+                      Create folder
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => {
+                        setCreatingFolder(false);
+                        setNewFolderName('');
+                        focusNewFolder();
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+              {(filtersOpen || invalidDates) && (
+                <div
+                  id={`${id}-filters`}
+                  className="history-filter-popover"
+                  role="group"
+                  aria-label="Filter meetings"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.stopPropagation();
+                      setFiltersOpen(false);
+                      filtersButton.current?.focus();
+                    }
+                  }}
+                >
+                  <div className="history-filter-row">
+                    <label className="history-field">
+                      From date
+                      <input
+                        type="date"
+                        value={fromDate}
+                        onChange={(event) => setFromDate(event.target.value)}
+                      />
+                    </label>
+                    <label className="history-field">
+                      To date
+                      <input
+                        type="date"
+                        value={toDate}
+                        onChange={(event) => setToDate(event.target.value)}
+                      />
+                    </label>
+                    <label className="history-check">
+                      <input
+                        type="checkbox"
+                        checked={notesOnly}
+                        onChange={(event) => setNotesOnly(event.target.checked)}
+                      />
+                      Has notes
+                    </label>
+                    {(archivedCount > 0 || showArchived) && (
+                      <label className="history-check">
+                        <input
+                          type="checkbox"
+                          checked={showArchived}
+                          onChange={(event) =>
+                            setShowArchived(event.target.checked)
+                          }
+                        />
+                        <span>Show archived ({archivedCount})</span>
+                      </label>
+                    )}
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={clearAllFilters}
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {invalidDates && (
+                <p role="alert">From date must be on or before To date.</p>
+              )}
+
+              {listing && listing.unreadable > 0 && (
+                <p className="history-help" role="status">
+                  {listing.unreadable === 1
+                    ? '1 meeting could not be read and was left untouched.'
+                    : `${listing.unreadable} meetings could not be read and were left untouched.`}
                 </p>
               )}
-            </div>
-          ) : (
-            <>
-              <section
-                className={`history-unfiled${dropTarget === 'unfiled' ? ' is-drop-target' : ''}`}
-                aria-label="Unfiled meetings"
-                onDragOver={(event) => {
-                  if (!busy && dragging) {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                    setDropTarget('unfiled');
-                  }
-                }}
-                onDrop={(event) => dropMeeting(event, null)}
-              >
-                <h2 className="history-group-title">Unfiled</h2>
-                {unfiledMeetings.length > 0 ? (
-                  <ul className="history-list" aria-label="Meetings">
-                    {unfiledMeetings.map(renderMeetingRow)}
-                  </ul>
-                ) : (
-                  <p className="history-help">
-                    Drop a meeting here to move it out of a folder.
-                  </p>
-                )}
-              </section>
 
-              {visibleFolders.map((folder) => {
-                const folderMeetings = meetingsByFolder.get(folder) ?? [];
-                const isEditingFolder =
-                  renamingFolder === folder || confirmDeleteFolder === folder;
-                const isOpen = isEditingFolder
-                  ? true
-                  : searching || filtered
-                    ? !(
-                        Object.hasOwn(searchCollapsed, folder) &&
-                        searchCollapsed[folder]
-                      )
-                    : !(
-                        Object.hasOwn(collapsedFolders, folder) &&
-                        collapsedFolders[folder]
-                      );
-                const countWord =
-                  folderMeetings.length === 1 ? 'meeting' : 'meetings';
-                return (
-                  <div
-                    key={folder}
-                    className={`history-folder-group${dropTarget === `folder:${folder}` ? ' is-drop-target' : ''}`}
+              {listing &&
+              visibleMeetings.length === 0 &&
+              (searching || filtered || folders.length === 0) ? (
+                <div className="history-empty">
+                  {filtered ? (
+                    <>
+                      <p>
+                        No meetings match these filters
+                        {searching ? ' and search' : ''}.
+                      </p>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => {
+                          setFromDate('');
+                          setToDate('');
+                          setNotesOnly(false);
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    </>
+                  ) : searching ? (
+                    <>
+                      <p>No meetings match “{query.trim()}”.</p>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setQuery('')}
+                      >
+                        Clear search
+                      </button>
+                    </>
+                  ) : archivedCount > 0 && !showArchived ? (
+                    <>
+                      <p>
+                        {archivedCount === 1
+                          ? '1 archived meeting is hidden from the list and from auto prior context.'
+                          : `${archivedCount} archived meetings are hidden from the list and from auto prior context.`}
+                      </p>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setShowArchived(true)}
+                      >
+                        Show archived
+                      </button>
+                    </>
+                  ) : (
+                    <p>
+                      {afterKeep === 'ask'
+                        ? 'No meetings yet. Choose Keep meeting after a session ends to save one here.'
+                        : afterKeep === 'off'
+                          ? 'No meetings yet. Auto-save is off in Settings.'
+                          : 'No meetings yet. Ended sessions save here automatically.'}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <section
+                    className={`history-unfiled${dropTarget === 'unfiled' ? ' is-drop-target' : ''}`}
+                    aria-label="Unfiled meetings"
                     onDragOver={(event) => {
                       if (!busy && dragging) {
                         event.preventDefault();
                         event.dataTransfer.dropEffect = 'move';
-                        setDropTarget(`folder:${folder}`);
+                        setDropTarget('unfiled');
                       }
                     }}
-                    onDrop={(event) => dropMeeting(event, folder)}
+                    onDrop={(event) => dropMeeting(event, null)}
                   >
-                    <details className="history-folder" open={isOpen}>
-                      <summary
-                        ref={(node) => {
-                          if (node) folderHeaders.current.set(folder, node);
-                          else folderHeaders.current.delete(folder);
-                        }}
-                        className="history-folder-summary"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          if (isEditingFolder) return;
-                          if (searching || filtered) {
-                            setSearchCollapsed((prev) => ({
-                              ...prev,
-                              [folder]: isOpen,
-                            }));
-                          } else {
-                            setCollapsedFolders((prev) => ({
-                              ...prev,
-                              [folder]: isOpen,
-                            }));
+                    <h2 className="history-group-title">Unfiled</h2>
+                    {unfiledMeetings.length > 0 ? (
+                      <ul className="history-list" aria-label="Meetings">
+                        {unfiledMeetings.map(renderMeetingRow)}
+                      </ul>
+                    ) : (
+                      <p className="history-help">
+                        Drop a meeting here to move it out of a folder.
+                      </p>
+                    )}
+                  </section>
+
+                  {visibleFolders.map((folder) => {
+                    const folderMeetings = meetingsByFolder.get(folder) ?? [];
+                    const isEditingFolder =
+                      renamingFolder === folder ||
+                      confirmDeleteFolder === folder;
+                    const isOpen = isEditingFolder
+                      ? true
+                      : searching || filtered
+                        ? !(
+                            Object.hasOwn(searchCollapsed, folder) &&
+                            searchCollapsed[folder]
+                          )
+                        : !(
+                            Object.hasOwn(collapsedFolders, folder) &&
+                            collapsedFolders[folder]
+                          );
+                    const countWord =
+                      folderMeetings.length === 1 ? 'meeting' : 'meetings';
+                    return (
+                      <div
+                        key={folder}
+                        className={`history-folder-group${dropTarget === `folder:${folder}` ? ' is-drop-target' : ''}`}
+                        onDragOver={(event) => {
+                          if (!busy && dragging) {
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = 'move';
+                            setDropTarget(`folder:${folder}`);
                           }
                         }}
+                        onDrop={(event) => dropMeeting(event, folder)}
                       >
-                        <ChevronRight
-                          size={16}
-                          className="history-folder-chevron"
-                          aria-hidden="true"
-                        />
-                        <span className="history-folder-name">{folder}</span>
-                        <span className="history-folder-sep" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="history-folder-count">
-                          {folderMeetings.length}
-                        </span>
-                        <span className="visually-hidden"> {countWord}</span>
-                      </summary>
-                      <div className="history-folder-body">
-                        {renamingFolder === folder && (
-                          <form
-                            className="history-folder-form"
-                            onSubmit={(event) => {
-                              event.preventDefault();
-                              void submitRenameFolder();
+                        <details className="history-folder" open={isOpen}>
+                          <summary
+                            ref={(node) => {
+                              if (node) folderHeaders.current.set(folder, node);
+                              else folderHeaders.current.delete(folder);
                             }}
-                          >
-                            <label
-                              className="history-field"
-                              htmlFor={`${id}-rename-folder`}
-                            >
-                              Folder name
-                              <input
-                                ref={renameFolderInput}
-                                id={`${id}-rename-folder`}
-                                type="text"
-                                value={draftFolderName}
-                                maxLength={80}
-                                disabled={busy}
-                                onChange={(event) =>
-                                  setDraftFolderName(event.target.value)
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Escape') {
-                                    setRenamingFolder(null);
-                                    setDraftFolderName('');
-                                    focusFolder(folder);
-                                  }
-                                }}
-                              />
-                            </label>
-                            <div className="history-actions">
-                              <button
-                                type="submit"
-                                className="primary-button"
-                                disabled={busy || !draftFolderName.trim()}
-                              >
-                                Save folder
-                              </button>
-                              <button
-                                type="button"
-                                className="secondary-button"
-                                disabled={busy}
-                                onClick={() => {
-                                  setRenamingFolder(null);
-                                  setDraftFolderName('');
-                                  focusFolder(folder);
-                                }}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </form>
-                        )}
-
-                        {confirmDeleteFolder === folder && (
-                          <div
-                            ref={confirmDeleteFolderBox}
-                            tabIndex={-1}
-                            className="history-confirm"
-                            role="group"
-                            aria-labelledby={`${id}-delete-folder-title`}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Escape' && !busy) {
-                                event.preventDefault();
-                                setConfirmDeleteFolder(null);
-                                focusFolder(folder);
+                            className="history-folder-summary"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              if (isEditingFolder) return;
+                              if (searching || filtered) {
+                                setSearchCollapsed((prev) => ({
+                                  ...prev,
+                                  [folder]: isOpen,
+                                }));
+                              } else {
+                                setCollapsedFolders((prev) => ({
+                                  ...prev,
+                                  [folder]: isOpen,
+                                }));
                               }
                             }}
                           >
-                            <p id={`${id}-delete-folder-title`}>
-                              Delete folder “{folder}”? Any meetings in this
-                              folder will move to unfiled at the top (none will
-                              be deleted).
-                            </p>
-                            <div className="history-actions">
-                              <button
-                                type="button"
-                                className="secondary-button history-danger"
-                                disabled={busy}
-                                onClick={() => void submitDeleteFolder()}
-                              >
-                                Delete folder
-                              </button>
-                              <button
-                                type="button"
-                                className="secondary-button"
-                                disabled={busy}
-                                onClick={() => {
-                                  setConfirmDeleteFolder(null);
-                                  focusFolder(folder);
+                            <ChevronRight
+                              size={16}
+                              className="history-folder-chevron"
+                              aria-hidden="true"
+                            />
+                            <span className="history-folder-name">
+                              {folder}
+                            </span>
+                            <span
+                              className="history-folder-sep"
+                              aria-hidden="true"
+                            >
+                              ·
+                            </span>
+                            <span className="history-folder-count">
+                              {folderMeetings.length}
+                            </span>
+                            <span className="visually-hidden">
+                              {' '}
+                              {countWord}
+                            </span>
+                          </summary>
+                          <div className="history-folder-body">
+                            {renamingFolder === folder && (
+                              <form
+                                className="history-folder-form"
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  void submitRenameFolder();
                                 }}
                               >
-                                Cancel
-                              </button>
-                            </div>
+                                <label
+                                  className="history-field"
+                                  htmlFor={`${id}-rename-folder`}
+                                >
+                                  Folder name
+                                  <input
+                                    ref={renameFolderInput}
+                                    id={`${id}-rename-folder`}
+                                    type="text"
+                                    value={draftFolderName}
+                                    maxLength={80}
+                                    disabled={busy}
+                                    onChange={(event) =>
+                                      setDraftFolderName(event.target.value)
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (event.key === 'Escape') {
+                                        setRenamingFolder(null);
+                                        setDraftFolderName('');
+                                        focusFolder(folder);
+                                      }
+                                    }}
+                                  />
+                                </label>
+                                <div className="history-actions">
+                                  <button
+                                    type="submit"
+                                    className="primary-button"
+                                    disabled={busy || !draftFolderName.trim()}
+                                  >
+                                    Save folder
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary-button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setRenamingFolder(null);
+                                      setDraftFolderName('');
+                                      focusFolder(folder);
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+
+                            {confirmDeleteFolder === folder && (
+                              <div
+                                ref={confirmDeleteFolderBox}
+                                tabIndex={-1}
+                                className="history-confirm"
+                                role="group"
+                                aria-labelledby={`${id}-delete-folder-title`}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Escape' && !busy) {
+                                    event.preventDefault();
+                                    setConfirmDeleteFolder(null);
+                                    focusFolder(folder);
+                                  }
+                                }}
+                              >
+                                <p id={`${id}-delete-folder-title`}>
+                                  Delete folder “{folder}”? Any meetings in this
+                                  folder will move to unfiled at the top (none
+                                  will be deleted).
+                                </p>
+                                <div className="history-actions">
+                                  <button
+                                    type="button"
+                                    className="secondary-button history-danger"
+                                    disabled={busy}
+                                    onClick={() => void submitDeleteFolder()}
+                                  >
+                                    Delete folder
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary-button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setConfirmDeleteFolder(null);
+                                      focusFolder(folder);
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {folderMeetings.length === 0 ? (
+                              <p className="history-help">
+                                No meetings in this folder yet.
+                              </p>
+                            ) : (
+                              <ul
+                                className="history-list"
+                                aria-label={`Meetings in ${folder}`}
+                              >
+                                {folderMeetings.map(renderMeetingRow)}
+                              </ul>
+                            )}
                           </div>
-                        )}
-
-                        {folderMeetings.length === 0 ? (
-                          <p className="history-help">
-                            No meetings in this folder yet.
-                          </p>
-                        ) : (
-                          <ul
-                            className="history-list"
-                            aria-label={`Meetings in ${folder}`}
+                        </details>
+                        <div className="history-folder-actions">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`Rename folder ${folder}`}
+                            title="Rename folder"
+                            disabled={busy}
+                            onClick={() => {
+                              setError('');
+                              setNotice('');
+                              setCreatingFolder(false);
+                              setConfirmDeleteFolder(null);
+                              setDraftFolderName(folder);
+                              setRenamingFolder(folder);
+                            }}
                           >
-                            {folderMeetings.map(renderMeetingRow)}
-                          </ul>
-                        )}
+                            <Pencil size={15} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button history-danger-icon"
+                            aria-label={`Delete folder ${folder}`}
+                            title="Delete folder"
+                            disabled={busy}
+                            onClick={() => {
+                              setError('');
+                              setNotice('');
+                              setCreatingFolder(false);
+                              setRenamingFolder(null);
+                              setConfirmDeleteFolder(folder);
+                            }}
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
-                    </details>
-                    <div className="history-folder-actions">
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={`Rename folder ${folder}`}
-                        title="Rename folder"
-                        disabled={busy}
-                        onClick={() => {
-                          setError('');
-                          setNotice('');
-                          setCreatingFolder(false);
-                          setConfirmDeleteFolder(null);
-                          setDraftFolderName(folder);
-                          setRenamingFolder(folder);
-                        }}
-                      >
-                        <Pencil size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-button history-danger-icon"
-                        aria-label={`Delete folder ${folder}`}
-                        title="Delete folder"
-                        disabled={busy}
-                        onClick={() => {
-                          setError('');
-                          setNotice('');
-                          setCreatingFolder(false);
-                          setRenamingFolder(null);
-                          setConfirmDeleteFolder(folder);
-                        }}
-                      >
-                        <Trash2 size={15} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </>
-          )}
+                    );
+                  })}
+                </>
+              )}
 
-          {loading && !listing && (
-            <p className="history-help" role="status">
-              Loading meetings…
-            </p>
+              {loading && !listing && (
+                <p className="history-help" role="status">
+                  Loading meetings…
+                </p>
+              )}
+            </div>
           )}
         </>
       )}

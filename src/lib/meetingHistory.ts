@@ -87,6 +87,10 @@ export interface KeptMeeting {
   archived?: boolean;
   /** Questions sent from Ask during the session; absent in older meetings. */
   questionsAsked?: number;
+  /** Advances when effective kept meeting notes change; absent in older meetings (defaults to 1). */
+  notesRevision?: number;
+  /** Confirmed commitments stored directly inside this kept meeting's record. */
+  commitments?: ConfirmedCommitment[];
 }
 
 /** The kept meeting's Ask count as one quiet phrase, or null when unknown. */
@@ -533,4 +537,132 @@ export function verifyMeetingSeriesSources(
 ): Promise<void> {
   if (!desktop) return browserOnly();
   return invoke<void>('verify_meeting_series_sources', { provenance });
+}
+
+/** Stable Rust-assigned identity of a confirmed commitment. */
+export interface CommitmentId {
+  meetingId: string;
+  notesRevision: number;
+  actionId: string;
+}
+
+export type CommitmentStatus = 'open' | 'closed';
+
+export type CommitmentSourceRef =
+  | {
+      kind: 'note';
+      lineNumber: number;
+      sectionHeading: string;
+      lineText: string;
+    }
+  | {
+      kind: 'transcript';
+      lineIndex: number;
+      atMs: number;
+      text: string;
+    };
+
+/** Person-entered corrections stored separately from the immutable quote. */
+export interface CommitmentCorrection {
+  owner?: string;
+  due?: string;
+  text?: string;
+}
+
+/** Persisted confirmed commitment co-located inside a kept meeting's record. */
+export interface ConfirmedCommitment {
+  actionId: string;
+  notesRevision: number;
+  sources: CommitmentSourceRef[];
+  quotedText: string;
+  correction?: CommitmentCorrection;
+  status: CommitmentStatus;
+  confirmedAtMs: number;
+  updatedAtMs: number;
+  closedAtMs?: number;
+}
+
+/** Cross-meeting projected view of a confirmed commitment with source metadata. */
+export interface CommitmentRecord {
+  id: CommitmentId;
+  meetingTitle: string;
+  meetingRevision: number;
+  meetingStartedAtMs: number;
+  meetingArchived: boolean;
+  sources: CommitmentSourceRef[];
+  quotedText: string;
+  correction: CommitmentCorrection;
+  status: CommitmentStatus;
+  confirmedAtMs: number;
+  updatedAtMs: number;
+  closedAtMs?: number;
+  needsReconfirmation: boolean;
+}
+
+export interface ConfirmCommitmentInput {
+  meetingId: string;
+  meetingRevision: number;
+  notesRevision: number;
+  sources: CommitmentSourceRef[];
+  quotedText: string;
+  correction?: CommitmentCorrection;
+}
+
+export interface UpdateCommitmentInput {
+  id: CommitmentId;
+  meetingRevision: number;
+  correction?: CommitmentCorrection;
+  status?: CommitmentStatus;
+}
+
+export interface CommitmentFilter {
+  owner?: string | null;
+  status?: CommitmentStatus | null;
+  meetingId?: string | null;
+  includeStale?: boolean;
+}
+
+export interface CommitmentsListing {
+  availability: HistoryAvailability;
+  commitments: CommitmentRecord[];
+  /** Distinct exact owner labels across surviving commitments (never merged). */
+  owners: string[];
+  deletionCounter: number;
+}
+
+export function confirmMeetingCommitment(
+  input: ConfirmCommitmentInput,
+): Promise<CommitmentRecord> {
+  if (!desktop) return browserOnly();
+  return invoke<CommitmentRecord>('confirm_meeting_commitment', { input });
+}
+
+export function updateMeetingCommitment(
+  input: UpdateCommitmentInput,
+): Promise<CommitmentRecord> {
+  if (!desktop) return browserOnly();
+  return invoke<CommitmentRecord>('update_meeting_commitment', { input });
+}
+
+export function removeMeetingCommitment(
+  id: CommitmentId,
+  meetingRevision: number,
+): Promise<void> {
+  if (!desktop) return browserOnly();
+  return invoke<void>('remove_meeting_commitment', { id, meetingRevision });
+}
+
+export function listMeetingCommitments(
+  filter?: CommitmentFilter | null,
+): Promise<CommitmentsListing> {
+  if (!desktop)
+    return Promise.resolve({
+      availability: 'unavailable',
+      commitments: [],
+      owners: [],
+      deletionCounter: 0,
+    });
+  return invoke<CommitmentsListing>('list_meeting_commitments', {
+    filter: filter ?? null,
+  });
 }

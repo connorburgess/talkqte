@@ -116,6 +116,8 @@ During wrap-up, review an action beside its quote, correct who promised what and
 
 **Delete** · Delete the source meeting to remove its commitments, including edits, closed history and search entries. Recheck after restart. Keep independently confirmed items from other calls separate.
 
+**First version built** (Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
+
 ### 11. Meeting memory · research only
 
 **Not going ahead as designed.** The [offline result](meeting-memory-rules.md#result--stop) showed 11 wrong references in 25 displays and 26 missed opportunities out of 40.
