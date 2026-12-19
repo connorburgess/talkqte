@@ -1427,7 +1427,15 @@
         background: transparent;
         color: var(--g-muted);
       }
+      .ll-cite:focus-visible {
+        outline: 3px solid var(--g-amber-ink);
+        outline-offset: 1px;
+      }
       .ll-cite {
+        min-height: 24px;
+        padding: 0 2px;
+        background: transparent;
+        border: 0;
         font-family: var(--font-mono);
         font-size: 12px;
         color: var(--g-amber-ink);
@@ -7768,7 +7776,7 @@
               <div class="panel-card-tag mono-label">
                 <span>07b · Live list under Cues (on by default)</span
                 ><span
-                  >Topics only, as shipped · empty · mid-meeting · paused ·
+                  >Topics only · empty · mid-meeting · paused · off · skipped ·
                   stopped · ended</span
                 >
               </div>
@@ -7776,6 +7784,9 @@
                 On by default in own-key sessions; hidden when Keep a quiet live
                 list is off in Settings. Actions, decisions and open questions
                 are not shipped: they failed the lab's pre-registered rule.
+                <strong>Topic sources.</strong> During a call,
+                choose an underlined time to check the cited line. Volunteer
+                rota has no surviving source, so it stays plain.
               </p>
               <div class="panel-section">
                 <div class="ll-head">
@@ -7799,9 +7810,12 @@
                 <p class="ll-status">Updated 14:06 · next in about a minute</p>
                 <p class="ll-label">Topics<b>3</b></p>
                 <p class="ll-topics">
-                  Seed swap venue · Volunteer rota ·
+                  Seed swap venue
+                  <button type="button" class="ll-cite" aria-label="Show source for Seed swap venue at 1:01">1:01</button>
+                  · Volunteer rota ·
                   <span class="is-current"
-                    ><span class="dot">●</span> Bench bookings</span
+                    ><span class="dot">●</span> Bench bookings (last topic)
+                    <button type="button" class="ll-cite" aria-label="Show source for Bench bookings at 1:15">1:15</button></span
                   >
                 </p>
               </div>
@@ -7814,7 +7828,7 @@
                 </div>
                 <p class="ll-status">List paused while cues are off</p>
                 <p class="ll-label">Topics<b>2</b></p>
-                <p class="ll-topics">Seed swap venue · Volunteer rota</p>
+                <p class="ll-topics">Seed swap venue · Volunteer rota (last topic)</p>
               </div>
               <div class="panel-section">
                 <div class="ll-head">
@@ -7827,7 +7841,13 @@
                   List off for this session · cues carry on
                 </p>
                 <p class="ll-label">Topics<b>1</b></p>
-                <p class="ll-topics">Seed swap venue</p>
+                <p class="ll-topics">Seed swap venue (last topic)</p>
+              </div>
+              <div class="panel-section">
+                <div class="ll-head"><strong>Live list</strong><span class="mono-label">Skipped</span></div>
+                <p class="ll-status">Last update 12:00 · the last minute was skipped</p>
+                <p class="ll-label">Topics<b>1</b></p>
+                <p class="ll-topics">Delivery (last topic)</p>
               </div>
               <div class="panel-section">
                 <div class="ll-head">
@@ -7840,7 +7860,7 @@
                   List stopped: the provider did not answer three times.
                 </p>
                 <p class="ll-label">Topics<b>2</b></p>
-                <p class="ll-topics">Seed swap venue · Volunteer rota</p>
+                <p class="ll-topics">Seed swap venue · Volunteer rota (last topic)</p>
               </div>
               <div class="panel-section">
                 <div class="ll-head">
@@ -12434,6 +12454,12 @@ Date: 2026-11-23 · Length: 06:42
             (<code>set_companion_list_peek</code>, same 232 / 276 / 392 px
             heights); with prepared notes the bar holds six 40 px controls.
           </p>
+          <p>
+            <strong>Last topic.</strong> Compare the plain pin in
+            card 15 with the <a href="dock-notes-peek.html#topic-16">clipped,
+            focused and tall examples in cards 16–18</a>. The full text scrolls
+            above the pin while the cue return and list status stay in view.
+          </p>
           <iframe
             title="Dock prepared-notes, live transcript and live list peek states"
             src="dock-notes-peek.html"
@@ -12457,6 +12483,12 @@ Date: 2026-11-23 · Length: 06:42
             <code>Find in transcript</code> search with speaker filtering and
             empty-state recovery, live partial-to-final updates, long-gap
             breaks, unknown-speaker isolation, and echo callouts.
+          </p>
+          <p>
+            <a href="transcript-turns.html#citation-return">Live citation returns</a>
+            follow the tab where the reader started. Back to Notes restores the
+            source button or the Notes tab if that source is gone. Back to Ask
+            focuses the question field. Both clear the highlight.
           </p>
           <h3>Saved meeting · Cues shown list</h3>
           <p>

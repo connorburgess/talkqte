@@ -58,12 +58,17 @@ test('opening is free of sends; inline Send authorizes the displayed excerpt and
   ).toBeVisible();
   await page
     .getByRole('button', { name: 'Transcript 0:01', exact: true })
-    .click();
+    .press('Enter');
   await expect(page.getByRole('tab', { name: /Transcript/ })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await expect(page.locator('#transcript-line-qa-1')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Back to Notes' })).toHaveCount(
+    0,
+  );
+  await page.getByRole('button', { name: 'Back to Ask' }).press('Enter');
+  await expect(input(page)).toBeFocused();
 });
 test('whole transcript includes the beginning and its exact citation remains navigable after grouping', async ({
   page,
