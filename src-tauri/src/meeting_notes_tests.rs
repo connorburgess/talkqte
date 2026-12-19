@@ -134,8 +134,16 @@ fn the_request_holds_the_transcript_and_only_the_chosen_extras() {
         text: "  \n ".into(),
     });
     let notes = "Private reminder about the fictional budget";
-    let without = prepare(opus(), &transcript, None).unwrap();
+    transcript[0].id = "local-segment-identity".into();
+    let mut without = prepare(opus(), &transcript, None).unwrap();
     let body = without.body();
+    assert_eq!(
+        serde_json::to_value(&without.lines[0]).unwrap()["segmentId"],
+        "local-segment-identity"
+    );
+    assert!(!body.to_string().contains("local-segment-identity"));
+    without.bind_saved_positions(0..transcript.len());
+    assert!(without.lines[0].segment_id.is_none());
     assert_eq!(body["model"], "claude-opus-5-5");
     assert_eq!(body["max_tokens"], MAX_TOKENS);
     assert_eq!(body["stream"], true);

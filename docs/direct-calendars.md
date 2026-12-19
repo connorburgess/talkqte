@@ -280,12 +280,25 @@ label (the Google address), its calendar names and IDs, nor the account ID. A
 failed Keychain deletion is reported and leaves the account in
 **Disconnect failed** with no events, rather than claiming success. A failed
 remote revocation is reported separately after local removal succeeds.
-Attendees read for speaker sides are cleared too: the disconnect command calls
-the same clearing as turning **Suggest speaker sides from attendees** off, and a
-test (`calendar_disconnect_clears_attendees_held_for_the_prepared_meeting_and_the_live_session`)
-checks that clearing drops the prepared meeting's attendees and the live
-session's attendees and side offers. That the command calls it is upheld by code,
-not by a test of the command itself.
+Attendees read for speaker sides are cleared too: the disconnect command
+delegates to `direct_calendar_commands::disconnect_account`, which runs the
+same clearing as turning **Suggest speaker sides from attendees** off as soon
+as local access is retired (before remote grant revocation waits on the
+network) and again after `disconnect_notifying` returns (including on remote
+revocation or credential-store failure). Fictional tests cover the disconnect
+command path end-to-end
+(`direct_calendar_disconnect_clears_attendees_side_offers_and_leaves_no_disk_or_cue_leak`,
+`disconnect_clears_attendees_on_revocation_or_store_failure_and_rejects_late_install`,
+`calendar_disconnect_clears_attendees_held_for_the_prepared_meeting_and_the_live_session`,
+and `in_flight_attendee_read_is_rejected_when_account_disconnects`): prepared
+and live-session attendees and open speaker-side offers are dropped before
+remote revocation finishes, subsequent introductions get no side suggestion,
+in-flight attendee reads and late prepared-attendee installs from before
+disconnect are rejected, and no attendee name or email domain reaches cue
+requests, session snapshots, `settings.json`, `prepared-meetings.json`,
+`accounts.json`, `recovery.json` or saved files under `meetings/`. The outer
+Tauri IPC wrapper (`direct_calendar_disconnect`) itself is still checked only
+by code inspection and needs a running app.
 
 What Disconnect does not touch, by design: a meeting prepared or saved from a
 calendar event is the person's own notebook content. A selected meeting keeps

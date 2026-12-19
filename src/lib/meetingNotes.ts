@@ -4,7 +4,7 @@ import type { CueProvider } from './providerKeys';
 
 /** Where this session's model-written notes stand (Rust's `Phase`). */
 export type MeetingNotesPhase =
-  'none' | 'writing' | 'draft' | 'failed' | 'kept' | 'discarded';
+  'none' | 'writing' | 'draft' | 'failed' | 'kept' | 'discarded' | 'deleted';
 
 /** What a notes request would send and cost; counts only, never content. */
 export interface MeetingNotesPlan {
@@ -30,6 +30,8 @@ export interface MeetingNotesPlan {
 }
 
 export interface CitedLine {
+  /** Original transcript segment within the current session only. */
+  segmentId?: string;
   /** Position only within the exact frozen saved ID/revision. */
   sourceIndex?: number;
   /** "transcript 03:41" or "your notes line 3". */

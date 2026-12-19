@@ -230,6 +230,10 @@ struct Runtime {
     /// another meeting is prepared, on Unselect, when the setting is turned
     /// off and on calendar disconnect.
     prepared_attendees: Option<(String, speaker_name_suggestions::attendees::Roster)>,
+    /// Incremented whenever attendee data is cleared (calendar disconnect or
+    /// turning attendee sides off) so an in-flight prepared-attendee read that
+    /// started before the clear cannot re-install stale attendees afterwards.
+    attendee_clear_epoch: u64,
     /// The free working copy of notes, focus, and session type, set aside
     /// while a meeting is prepared; restored on Unselect, or at the next
     /// session that does not start from a prepared meeting.
@@ -291,6 +295,7 @@ impl Default for Runtime {
             pending_calendar_window: None,
             prepared: None,
             prepared_attendees: None,
+            attendee_clear_epoch: 0,
             free_copy: None,
             end_prompt: None,
             ended_source_session: None,
@@ -863,8 +868,37 @@ impl Runtime {
     /// and the live session's with any open side offer they shaped. Calendar
     /// disconnect and turning attendee sides off both call this.
     fn clear_attendee_data(&mut self) {
+        self.attendee_clear_epoch = self.attendee_clear_epoch.wrapping_add(1);
         self.prepared_attendees = None;
         self.engine.set_speaker_attendees(None);
+    }
+
+    fn attendee_clear_epoch(&self) -> u64 {
+        self.attendee_clear_epoch
+    }
+
+    /// Installs attendees fetched for a prepared meeting only if the setting
+    /// is still on, no disconnect/clear happened since the read began, and
+    /// that meeting is still the one prepared.
+    fn install_prepared_attendees(
+        &mut self,
+        key: String,
+        roster: speaker_name_suggestions::attendees::Roster,
+        epoch: u64,
+        speaker_sides_enabled: bool,
+    ) -> bool {
+        if speaker_sides_enabled
+            && self.attendee_clear_epoch == epoch
+            && self
+                .prepared
+                .as_ref()
+                .is_some_and(|selected| selected.key == key)
+        {
+            self.prepared_attendees = Some((key, roster));
+            true
+        } else {
+            false
+        }
     }
 
     fn apply_unselect_prepared(&mut self) -> Result<(WorkingCopy, bool), String> {
@@ -955,6 +989,13 @@ async fn read_prepared_attendees(app: &tauri::AppHandle, key: String, occurrence
     if !speaker_sides_on(app) {
         return;
     }
+    let epoch = {
+        let state = app.state::<AppState>();
+        let Ok(runtime) = state.0.lock() else {
+            return;
+        };
+        runtime.attendee_clear_epoch()
+    };
     let worker = app.clone();
     let Ok(Some(roster)) = tauri::async_runtime::spawn_blocking(move || {
         direct_calendar_commands::prepared_attendees(&worker, &occurrence_key)
@@ -967,16 +1008,9 @@ async fn read_prepared_attendees(app: &tauri::AppHandle, key: String, occurrence
     let Ok(mut runtime) = state.0.lock() else {
         return;
     };
-    // The setting may have been turned off, or another meeting prepared,
-    // while the read was out.
-    if speaker_sides_on(app)
-        && runtime
-            .prepared
-            .as_ref()
-            .is_some_and(|selected| selected.key == key)
-    {
-        runtime.prepared_attendees = Some((key, roster));
-    }
+    // The setting may have been turned off, a calendar disconnected, or
+    // another meeting prepared while the read was out.
+    runtime.install_prepared_attendees(key, roster, epoch, speaker_sides_on(app));
 }
 
 /// Drops every attendee held, prepared or in the live session's
@@ -6497,5 +6531,669 @@ mod prepared_meeting_lifecycle_tests {
         assert_eq!(copy.session_mode, SessionMode::Meeting);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn direct_calendar_disconnect_clears_attendees_side_offers_and_leaves_no_disk_or_cue_leak() {
+        use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
+        use crate::direct_calendar::{
+            host::{Files, Host},
+            oauth::{self, Registration, Response, Transport},
+            tokens::{self, Tokens},
+            Calendar, Error as CalError, Provider,
+        };
+        use crate::engine::{
+            ConversationScope, LineOrigin, ProcessingLocation, ProcessorConfiguration,
+            ProcessorDisclosure, Segment, SessionSources,
+        };
+        use crate::speaker_name_suggestions::attendees::{Roster, Side};
+        use serde_json::{json, Value};
+        use std::collections::{BTreeMap, VecDeque};
+        use std::sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering},
+            mpsc, Arc, Mutex,
+        };
+        use std::time::Duration;
+        use zeroize::Zeroizing;
+
+        #[derive(Default)]
+        struct MemTokens(Mutex<BTreeMap<String, String>>);
+        impl tokens::Store for Arc<MemTokens> {
+            fn get(&self, id: &str) -> Result<Option<Zeroizing<String>>, CalError> {
+                Ok(self.0.lock().unwrap().get(id).cloned().map(Zeroizing::new))
+            }
+            fn set(&self, id: &str, value: &str) -> Result<(), CalError> {
+                self.0.lock().unwrap().insert(id.into(), value.into());
+                Ok(())
+            }
+            fn delete(&self, id: &str) -> Result<(), CalError> {
+                self.0.lock().unwrap().remove(id);
+                Ok(())
+            }
+        }
+
+        struct ScriptTransport {
+            gets: Mutex<VecDeque<Value>>,
+            on_revoke: Mutex<Option<Box<dyn FnMut() + Send>>>,
+            revoke_seen: AtomicBool,
+        }
+        impl Transport for Arc<ScriptTransport> {
+            fn get(&self, p: Provider, url: &str, _key: &str) -> Result<Response, CalError> {
+                oauth::allowed_api(p, url)?;
+                let body = self
+                    .gets
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .ok_or(CalError::Network)?;
+                Ok(Response {
+                    status: 200,
+                    body,
+                    retry_after: None,
+                })
+            }
+            fn get_in_timezone(
+                &self,
+                p: Provider,
+                url: &str,
+                key: &str,
+                _zone: &str,
+            ) -> Result<Response, CalError> {
+                self.get(p, url, key)
+            }
+            fn post(
+                &self,
+                _p: Provider,
+                url: &str,
+                _pairs: &[(&str, &str)],
+            ) -> Result<Response, CalError> {
+                if url.ends_with("/revoke") {
+                    self.revoke_seen.store(true, Ordering::SeqCst);
+                    if let Some(hook) = self.on_revoke.lock().unwrap().as_mut() {
+                        hook();
+                    }
+                    return Ok(Response {
+                        status: 200,
+                        body: Value::Null,
+                        retry_after: None,
+                    });
+                }
+                Err(CalError::Network)
+            }
+        }
+
+        struct RecordingCue(mpsc::Sender<String>);
+        impl Evaluator for RecordingCue {
+            fn evaluate(
+                &mut self,
+                request: &Request,
+                _c: &Cancellation,
+            ) -> Result<String, Failure> {
+                let _ = self.0.send(request.prompt_input()?);
+                Ok(r#"{"action":"quiet"}"#.into())
+            }
+        }
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "talkqte-cal-disconnect-e2e-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cal_dir = root.join("integrations").join("direct-calendars");
+        let meetings_dir = root.join("meetings");
+        let settings_path = root.join("settings.json");
+        let prepared_path = root.join("prepared-meetings.json");
+
+        let (settings_store, _) = settings::Store::open(Some(settings_path.clone()), false);
+        settings_store.record(|s| s.speaker_sides_from_attendees = false);
+        settings_store.record(|s| s.speaker_sides_from_attendees = true);
+        let prepared_store = prepared_meetings::Store::open(Some(prepared_path.clone()));
+        let history_store = meeting_history::Store::open(Some(meetings_dir.clone()), false);
+
+        const PREPARE_AT: u64 = 1_795_910_400_000;
+        let transport = Arc::new(ScriptTransport {
+            gets: Mutex::new(VecDeque::from([
+                json!({"items":[{"id":"fictional-calendar","summary":"Fictional planning","accessRole":"reader"}]}),
+                json!({"items":[{"id":"evt-privacy-1","summary":"Fictional Quarterly Orchard Review","start":{"dateTime":"2026-11-29T10:00:00Z"},"end":{"dateTime":"2026-11-29T11:00:00Z"}}],"nextSyncToken":"t"}),
+                json!({"id":"evt-privacy-1","attendees":[
+                    {"email":"fictional.self@northwind.example","displayName":"Fictional Self","self":true},
+                    {"email":"ada.park@northwind.example","displayName":"Ada Park"},
+                    {"email":"cleo.ruiz@contoso.example","displayName":"Cleo Ruiz"}
+                ]}),
+            ])),
+            on_revoke: Mutex::new(None),
+            revoke_seen: AtomicBool::new(false),
+        });
+        let token_store = Arc::new(MemTokens::default());
+        let reg = Registration::from_values(
+            Provider::Google,
+            Some("fictional-public-client"),
+            Some("GOCSPX-fictional-secret-0000"),
+        )
+        .unwrap();
+        let host = Host::new(
+            Box::new(token_store.clone()),
+            Box::new(Files(cal_dir.clone())),
+            Box::new(transport.clone()),
+            vec![reg],
+        )
+        .unwrap();
+
+        let op = host.begin_connect(Provider::Google).unwrap();
+        let tok = Tokens::parse(
+            json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600}),
+            None,
+            PREPARE_AT,
+        )
+        .unwrap();
+        host.finish_connect(
+            &op,
+            "fictional-sub",
+            "fictional.self@northwind.example".into(),
+            vec![Calendar {
+                id: "fictional-calendar".into(),
+                name: "Fictional planning".into(),
+                selected: false,
+            }],
+            tok,
+        )
+        .unwrap();
+        host.cancel_connect().unwrap();
+        let account_id = host.status().unwrap().accounts[0].id.clone();
+        host.select(&account_id, &["fictional-calendar".into()])
+            .unwrap();
+        host.sync(&account_id, PREPARE_AT).unwrap();
+
+        let (own_domain, attendee_list) = host
+            .attendees(
+                &account_id,
+                "fictional-calendar",
+                "evt-privacy-1",
+                PREPARE_AT,
+            )
+            .unwrap();
+        let roster = Roster::classify(own_domain.as_deref(), attendee_list);
+
+        let (cue_tx, cue_rx) = mpsc::channel();
+        let worker = Worker::start(RecordingCue(cue_tx), Duration::from_secs(5)).unwrap();
+        let processor = ProcessorConfiguration::new(
+            "fictional".into(),
+            1,
+            "fixture-v1".into(),
+            ProcessingLocation::OnDevice,
+            "fictional-policy-v1".into(),
+            ProcessorDisclosure::new(
+                "Fictional worker".into(),
+                "Fictional in-memory test only.".into(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        let runtime = Arc::new(Mutex::new(Runtime::default()));
+        let occ = format!(
+            r#"direct:["google","{}","fictional-calendar","evt-privacy-1"]"#,
+            account_id
+        );
+        let key = prepared_meetings::key(&occ, 1_796_000_000);
+        let session_id = {
+            let mut rt = runtime.lock().unwrap();
+            rt.apply_selected_prepared(
+                key.clone(),
+                (1_796_000_000, 1_796_003_600),
+                "Fictional Quarterly Orchard Review".into(),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+            rt.engine
+                .update_notes("Own fictional notebook note.".into())
+                .unwrap();
+            let epoch = rt.attendee_clear_epoch();
+            assert!(rt.install_prepared_attendees(key.clone(), roster.clone(), epoch, true));
+            let (snap_key, snap_entry) = rt.prepared_entry_snapshot().unwrap();
+            prepared_store
+                .put(&snap_key, snap_entry, 1_796_000_000)
+                .unwrap();
+
+            rt.engine = Engine::live_with_evaluator(worker, processor);
+            rt.engine
+                .set_meeting_title(Some("Fictional Quarterly Orchard Review".into()));
+            rt.engine
+                .update_notes("Own fictional notebook note.".into())
+                .unwrap();
+            rt.engine.start().unwrap();
+            rt.engine.set_speaker_attendees(Some(roster));
+            rt.engine
+                .set_sources(SessionSources::both(("Fictional Call", "fictional-call")));
+            let review = rt
+                .engine
+                .review_processing(ConversationScope::NewSpeechOnly, &[])
+                .unwrap();
+            rt.engine.approve_processing(review).unwrap();
+            rt.engine.advance(1_000);
+            let live_session = rt.engine.session();
+            let at_ms = rt.engine.state.elapsed_ms;
+            rt.engine
+                .ingest_from(
+                    live_session,
+                    LineOrigin::Application,
+                    Segment {
+                        end_ms: None,
+                        id: "intro-ada".into(),
+                        at_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(1),
+                        text: "My name is Ada.".into(),
+                    },
+                )
+                .unwrap();
+            let sid = rt.engine.state.session.clone();
+            let proposals = rt.engine.speaker_name_proposals(&sid).unwrap();
+            assert_eq!(proposals.len(), 1);
+            assert_eq!(proposals[0].side, Some(Side::Ours));
+            assert!(rt.engine.holds_speaker_attendees());
+            assert!(rt.prepared_attendees.is_some());
+
+            history_store
+                .write_recovery(&meeting_history::Recovery {
+                    title: rt.engine.meeting_title().map(str::to_string),
+                    kept_id: None,
+                    content: rt.engine.meeting_so_far(false).unwrap(),
+                    recording: None,
+                })
+                .unwrap();
+            sid
+        };
+
+        // Verify attendees and open side offers are ALREADY cleared before the
+        // remote `/revoke` HTTP request completes.
+        {
+            let rt_check = runtime.clone();
+            let sid_check = session_id.clone();
+            *transport.on_revoke.lock().unwrap() = Some(Box::new(move || {
+                let rt = rt_check.lock().unwrap();
+                assert!(
+                    rt.prepared_attendees.is_none(),
+                    "prepared attendees must clear before remote revoke"
+                );
+                assert!(
+                    !rt.engine.holds_speaker_attendees(),
+                    "live session attendees must clear before remote revoke"
+                );
+                let proposals = rt.engine.speaker_name_proposals(&sid_check).unwrap();
+                assert_eq!(
+                    proposals[0].side, None,
+                    "open speaker side offer must clear before remote revoke"
+                );
+            }));
+        }
+
+        let mut emitted = 0usize;
+        let status = direct_calendar_commands::disconnect_account(
+            &host,
+            &account_id,
+            |_status| emitted += 1,
+            || runtime.lock().unwrap().clear_attendee_data(),
+        )
+        .unwrap();
+        assert!(transport.revoke_seen.load(Ordering::SeqCst));
+        assert!(emitted >= 2);
+        assert!(status.accounts.is_empty());
+        assert!(status.events.is_empty());
+        assert!(token_store.0.lock().unwrap().is_empty());
+
+        // After disconnect: open side offer is gone, respond_speaker_side is
+        // refused, subsequent introductions receive no side suggestion, and
+        // cue requests carry no attendee name or domain.
+        let (state_json, cue_input) = {
+            let mut rt = runtime.lock().unwrap();
+            assert!(rt.prepared_attendees.is_none());
+            assert!(!rt.engine.holds_speaker_attendees());
+            let proposals = rt.engine.speaker_name_proposals(&session_id).unwrap();
+            assert_eq!(proposals[0].side, None);
+            assert_eq!(
+                rt.engine
+                    .respond_speaker_side(&session_id, &proposals[0].id)
+                    .err()
+                    .as_deref(),
+                Some("This suggestion has no side to use.")
+            );
+
+            rt.engine.advance(2_000);
+            let live_session = rt.engine.session();
+            let at_ms = rt.engine.state.elapsed_ms;
+            rt.engine
+                .ingest_from(
+                    live_session,
+                    LineOrigin::Application,
+                    Segment {
+                        end_ms: None,
+                        id: "intro-cleo".into(),
+                        at_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(2),
+                        text: "My name is Cleo.".into(),
+                    },
+                )
+                .unwrap();
+            let after_cleo = rt.engine.speaker_name_proposals(&session_id).unwrap();
+            let cleo = after_cleo.iter().find(|p| p.speaker_id == 2).unwrap();
+            assert_eq!(cleo.side, None);
+
+            rt.engine.advance(2_000);
+            let at_ms = rt.engine.state.elapsed_ms;
+            rt.engine
+                .ingest_from(
+                    live_session,
+                    LineOrigin::Application,
+                    Segment {
+                        end_ms: None,
+                        id: "q-1".into(),
+                        at_ms,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(2),
+                        text: "Who owns the fictional harvest checklist?".into(),
+                    },
+                )
+                .unwrap();
+            let cue_input = cue_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("cue evaluator should receive the post-disconnect line");
+            let state_json = serde_json::to_string(&rt.engine.state).unwrap();
+
+            // Refresh recovery.json and then save the ended meeting to meetings/.
+            history_store
+                .write_recovery(&meeting_history::Recovery {
+                    title: rt.engine.meeting_title().map(str::to_string),
+                    kept_id: None,
+                    content: rt.engine.meeting_so_far(false).unwrap(),
+                    recording: None,
+                })
+                .unwrap();
+            let recovery_before_save =
+                std::fs::read_to_string(meetings_dir.join("recovery.json")).unwrap();
+            for forbidden in [
+                "Ada Park",
+                "Cleo Ruiz",
+                "northwind.example",
+                "contoso.example",
+                "ada.park",
+                "cleo.ruiz",
+            ] {
+                assert!(
+                    !recovery_before_save.contains(forbidden),
+                    "recovery.json must not contain `{forbidden}`"
+                );
+            }
+
+            rt.engine.end();
+            history_store
+                .keep(
+                    "Fictional Quarterly Orchard Review",
+                    rt.engine.keepable_meeting(false).unwrap(),
+                )
+                .unwrap();
+            (state_json, cue_input)
+        };
+
+        let forbidden_attendees = [
+            "Ada Park",
+            "Cleo Ruiz",
+            "northwind.example",
+            "contoso.example",
+            "ada.park",
+            "cleo.ruiz",
+        ];
+        for forbidden in forbidden_attendees {
+            assert!(
+                !state_json.contains(forbidden),
+                "session snapshot must not contain `{forbidden}`"
+            );
+            assert!(
+                !cue_input.contains(forbidden),
+                "cue request must not contain `{forbidden}`"
+            );
+        }
+
+        // Check every persisted file under the data root: settings.json,
+        // prepared-meetings.json, accounts.json, recovery.json (if any), and meetings/.
+        let mut disk_files = vec![settings_path, prepared_path, cal_dir.join("accounts.json")];
+        for entry in std::fs::read_dir(&meetings_dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                disk_files.push(path);
+            }
+        }
+        assert!(
+            disk_files.len() >= 4,
+            "expected settings, prepared-meetings, accounts, and at least one meeting file"
+        );
+        for path in disk_files {
+            let content = std::fs::read_to_string(&path).unwrap();
+            for forbidden in forbidden_attendees {
+                assert!(
+                    !content.contains(forbidden),
+                    "{} must not contain `{forbidden}`",
+                    path.display()
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn disconnect_clears_attendees_on_revocation_or_store_failure_and_rejects_late_install() {
+        use crate::direct_calendar::{
+            host::{Disk, Host, Persistence},
+            oauth::{Registration, Response, Transport},
+            tokens::{self, Tokens},
+            Calendar, Error as CalError, Provider,
+        };
+        use crate::speaker_name_suggestions::attendees::{
+            clean_name, email_domain, Attendee, Roster,
+        };
+        use serde_json::{json, Value};
+        use std::collections::BTreeMap;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        };
+        use zeroize::Zeroizing;
+
+        #[derive(Default)]
+        struct FallibleTokens {
+            values: Mutex<BTreeMap<String, String>>,
+            fail_delete: AtomicBool,
+        }
+        impl tokens::Store for Arc<FallibleTokens> {
+            fn get(&self, id: &str) -> Result<Option<Zeroizing<String>>, CalError> {
+                Ok(self
+                    .values
+                    .lock()
+                    .unwrap()
+                    .get(id)
+                    .cloned()
+                    .map(Zeroizing::new))
+            }
+            fn set(&self, id: &str, value: &str) -> Result<(), CalError> {
+                self.values.lock().unwrap().insert(id.into(), value.into());
+                Ok(())
+            }
+            fn delete(&self, id: &str) -> Result<(), CalError> {
+                if self.fail_delete.load(Ordering::SeqCst) {
+                    return Err(CalError::CredentialStore);
+                }
+                self.values.lock().unwrap().remove(id);
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct MemDisk(Mutex<Disk>);
+        impl Persistence for Arc<MemDisk> {
+            fn load(&self) -> Result<Disk, CalError> {
+                Ok(self.0.lock().unwrap().clone())
+            }
+            fn save(&self, d: &Disk) -> Result<(), CalError> {
+                *self.0.lock().unwrap() = d.clone();
+                Ok(())
+            }
+        }
+
+        struct FailingRevoke;
+        impl Transport for FailingRevoke {
+            fn get(&self, _p: Provider, _url: &str, _key: &str) -> Result<Response, CalError> {
+                Err(CalError::Network)
+            }
+            fn get_in_timezone(
+                &self,
+                _p: Provider,
+                _url: &str,
+                _key: &str,
+                _zone: &str,
+            ) -> Result<Response, CalError> {
+                Err(CalError::Network)
+            }
+            fn post(
+                &self,
+                _p: Provider,
+                _url: &str,
+                _pairs: &[(&str, &str)],
+            ) -> Result<Response, CalError> {
+                Ok(Response {
+                    status: 500,
+                    body: Value::Null,
+                    retry_after: None,
+                })
+            }
+        }
+
+        let make_roster = || {
+            Roster::classify(
+                Some("northwind.example"),
+                vec![Attendee {
+                    name: clean_name("Ada Park"),
+                    domain: email_domain("ada.park@northwind.example"),
+                    is_self: false,
+                }],
+            )
+        };
+        let reg = || {
+            Registration::from_values(
+                Provider::Google,
+                Some("fictional-public-client"),
+                Some("GOCSPX-fictional-secret-0000"),
+            )
+            .unwrap()
+        };
+        let connect_one = |host: &Host| {
+            let op = host.begin_connect(Provider::Google).unwrap();
+            let tok = Tokens::parse(
+                json!({"token_type":"Bearer","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_in":3600}),
+                None,
+                1_796_000_000_000,
+            )
+            .unwrap();
+            host.finish_connect(
+                &op,
+                "fictional-sub",
+                "fictional.self@northwind.example".into(),
+                vec![Calendar {
+                    id: "fictional-calendar".into(),
+                    name: "Fictional planning".into(),
+                    selected: true,
+                }],
+                tok,
+            )
+            .unwrap();
+            host.cancel_connect().unwrap();
+            host.status().unwrap().accounts[0].id.clone()
+        };
+
+        // Case 1: Remote revocation fails (HTTP 500), and a late attendee read
+        // from before disconnect tries to install after disconnect finishes.
+        let tokens = Arc::new(FallibleTokens::default());
+        let host = Host::new(
+            Box::new(tokens.clone()),
+            Box::new(Arc::new(MemDisk::default())),
+            Box::new(FailingRevoke),
+            vec![reg()],
+        )
+        .unwrap();
+        let account_id = connect_one(&host);
+
+        let mut runtime = Runtime::default();
+        let key = prepared_meetings::key(
+            &format!(
+                r#"direct:["google","{}","fictional-calendar","evt-1"]"#,
+                account_id
+            ),
+            1_796_000_000,
+        );
+        runtime
+            .apply_selected_prepared(
+                key.clone(),
+                (1_796_000_000, 1_796_003_600),
+                "Fictional Review".into(),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+        let epoch_before_disconnect = runtime.attendee_clear_epoch();
+        runtime.prepared_attendees = Some((key.clone(), make_roster()));
+        runtime.engine.set_speaker_attendees(Some(make_roster()));
+
+        let err = direct_calendar_commands::disconnect_account(
+            &host,
+            &account_id,
+            |_| {},
+            || runtime.clear_attendee_data(),
+        )
+        .err()
+        .expect("revocation failure should return an error");
+        assert!(!err.is_empty());
+        assert!(runtime.prepared_attendees.is_none());
+        assert!(!runtime.engine.holds_speaker_attendees());
+
+        // Even though the setting is still on and the same meeting stays
+        // prepared, a late attendee read from before disconnect is rejected.
+        assert!(!runtime.install_prepared_attendees(
+            key.clone(),
+            make_roster(),
+            epoch_before_disconnect,
+            true,
+        ));
+        assert!(runtime.prepared_attendees.is_none());
+
+        // Case 2: Credential-store delete fails before the mid-disconnect
+        // notify callback runs; attendees still clear fail-closed.
+        let tokens2 = Arc::new(FallibleTokens::default());
+        let host2 = Host::new(
+            Box::new(tokens2.clone()),
+            Box::new(Arc::new(MemDisk::default())),
+            Box::new(FailingRevoke),
+            vec![reg()],
+        )
+        .unwrap();
+        let account_id2 = connect_one(&host2);
+        tokens2.fail_delete.store(true, Ordering::SeqCst);
+
+        runtime.prepared_attendees = Some((key, make_roster()));
+        runtime.engine.set_speaker_attendees(Some(make_roster()));
+        let err2 = direct_calendar_commands::disconnect_account(
+            &host2,
+            &account_id2,
+            |_| {},
+            || runtime.clear_attendee_data(),
+        )
+        .err()
+        .expect("credential-store failure should return an error");
+        assert!(!err2.is_empty());
+        assert!(runtime.prepared_attendees.is_none());
+        assert!(!runtime.engine.holds_speaker_attendees());
     }
 }

@@ -2645,7 +2645,20 @@ impl Engine {
                 .cue
                 .as_ref()
                 .is_some_and(|cue| deferred_subject(&segment.text, &cue.evidence));
+        let framed_by_previous = self
+            .state
+            .transcript
+            .len()
+            .checked_sub(2)
+            .and_then(|index| self.state.transcript.get(index))
+            .is_some_and(|previous| {
+                previous.speaker == segment.speaker
+                    && previous.at_ms <= segment.at_ms
+                    && segment.at_ms - previous.at_ms <= NAME_CARRY_MS
+                    && frames_reported_or_conditional_speech(&previous.text)
+            });
         if (!spoken_before_cue
+            && !framed_by_previous
             && (explicit_switch(&segment.text) || topic_shift(&segment.text) || deferred))
             && !self
                 .state
@@ -3737,6 +3750,27 @@ impl Engine {
         self.state.meeting_notes = crate::meeting_notes::Phase::Writing;
         self.changed();
         Ok(prepared)
+    }
+
+    pub(crate) fn bind_notes_source(&mut self, source: Option<String>) {
+        self.meeting_notes.source_meeting = source;
+    }
+
+    /// Called under the same lock that accepts worker results. The worker
+    /// still settles its reservation even when deletion wins the race.
+    pub(crate) fn delete_notes_source(&mut self, deleted: Option<&str>) -> bool {
+        let Some(source) = self.meeting_notes.source_meeting.as_deref() else {
+            return false;
+        };
+        if deleted.is_some_and(|id| id != source) {
+            return false;
+        }
+        self.meeting_notes.cancel();
+        self.meeting_notes.discard();
+        self.meeting_notes.source_meeting = None;
+        self.state.meeting_notes = crate::meeting_notes::Phase::Deleted;
+        self.changed();
+        true
     }
 
     /// Stop waiting for this session's request in flight.
@@ -4832,38 +4866,38 @@ fn declines_to_discuss(text: &str) -> bool {
 /// people say first ("OK", "so", "anyway"). Sentences that end with or open
 /// like a question, or contain a negation or hedge, are left out.
 fn plain_statements(text: &str) -> Vec<Vec<String>> {
-    // Short words people say before changing topic.
-    const LEAD_INS: [&str; 7] = ["ok", "okay", "alright", "right", "so", "great", "anyway"];
     text.split_inclusive(['.', '?', '!', ';'])
         .filter(|sentence| !sentence.trim_end().ends_with('?'))
-        .filter_map(|sentence| {
-            let words: Vec<String> = sentence
-                .split_whitespace()
-                .map(|word| {
-                    word.replace(['’', '‘'], "'")
-                        .trim_matches(|character: char| {
-                            !character.is_alphanumeric() && character != '\''
-                        })
-                        .to_lowercase()
-                })
-                .filter(|word| !word.is_empty())
-                .collect();
-            let start = words
-                .iter()
-                .take_while(|word| LEAD_INS.contains(&word.as_str()))
-                .count();
-            let words = words[start..].to_vec();
-            let excluded = words
-                .first()
-                .is_none_or(|first| QUESTION_OPENERS.contains(&first.as_str()))
-                || words.iter().any(|word| {
-                    NEGATIONS.contains(&word.as_str())
-                        || word.ends_with("n't")
-                        || HEDGES.contains(&word.as_str())
-                });
-            (!excluded).then_some(words)
-        })
+        .filter_map(plain_statement_words)
         .collect()
+}
+
+fn plain_statement_words(sentence: &str) -> Option<Vec<String>> {
+    // Short words people say before changing topic.
+    const LEAD_INS: [&str; 7] = ["ok", "okay", "alright", "right", "so", "great", "anyway"];
+    let words: Vec<String> = sentence
+        .split_whitespace()
+        .map(|word| {
+            word.replace(['’', '‘'], "'")
+                .trim_matches(|character: char| !character.is_alphanumeric() && character != '\'')
+                .to_lowercase()
+        })
+        .filter(|word| !word.is_empty())
+        .collect();
+    let start = words
+        .iter()
+        .take_while(|word| LEAD_INS.contains(&word.as_str()))
+        .count();
+    let words = words[start..].to_vec();
+    let excluded = words
+        .first()
+        .is_none_or(|first| QUESTION_OPENERS.contains(&first.as_str()))
+        || words.iter().any(|word| {
+            NEGATIONS.contains(&word.as_str())
+                || word.ends_with("n't")
+                || HEDGES.contains(&word.as_str())
+        });
+    (!excluded).then_some(words)
 }
 
 /// Whether a line puts off the subject of a question raised from `source`:
@@ -4893,6 +4927,119 @@ fn deferred_subject(text: &str, source: &str) -> bool {
         })
 }
 
+const REPORTING_VERBS: [&str; 11] = [
+    "said",
+    "says",
+    "say",
+    "saying",
+    "told",
+    "asked",
+    "asks",
+    "replied",
+    "mentioned",
+    "wrote",
+    "quoted",
+];
+
+const REPORTING_TAILS: [&str; 10] = [
+    "earlier",
+    "before",
+    "yesterday",
+    "already",
+    "us",
+    "me",
+    "them",
+    "him",
+    "her",
+    "that",
+];
+
+fn quote_open_after(mut open: bool, text: &str) -> bool {
+    for character in text.chars() {
+        match character {
+            '“' => open = true,
+            '”' => open = false,
+            '"' => open = !open,
+            _ => {}
+        }
+    }
+    open
+}
+
+fn ends_with_reporting_tag(words: &[String]) -> bool {
+    let mut end = words.len();
+    if end > 1 && REPORTING_TAILS.contains(&words[end - 1].as_str()) {
+        end -= 1;
+    }
+    end >= 4 && REPORTING_VERBS.contains(&words[end - 1].as_str())
+}
+
+/// Whether a preceding line from the same speaker leaves open a quote or an
+/// unfinished reported/conditional lead-in ("She said earlier,", "If someone
+/// says", "For example,") that frames the following line rather than making a
+/// direct topic switch.
+fn frames_reported_or_conditional_speech(previous: &str) -> bool {
+    let trimmed = previous.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if quote_open_after(false, trimmed) {
+        return true;
+    }
+    if trimmed.ends_with(['.', '?', '!']) {
+        return false;
+    }
+    let tail = trimmed.rsplit(['.', '?', '!']).next().unwrap_or(trimmed);
+    let words: Vec<String> = tail
+        .split_whitespace()
+        .map(|word| {
+            word.replace(['’', '‘'], "'")
+                .trim_matches(|character: char| !character.is_alphanumeric() && character != '\'')
+                .to_lowercase()
+        })
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.is_empty() {
+        return false;
+    }
+    const LEAD_INS: [&str; 8] = ["and", "or", "but", "so", "well", "ok", "okay", "like"];
+    let start = words
+        .iter()
+        .take_while(|word| LEAD_INS.contains(&word.as_str()))
+        .count();
+    let clause = &words[start..];
+    if clause.is_empty() {
+        return false;
+    }
+    let conditional_lead = matches!(
+        clause[0].as_str(),
+        "if" | "unless" | "suppose" | "imagine" | "whenever" | "whether"
+    ) || (clause.len() >= 2 && clause[0] == "in" && clause[1] == "case")
+        || (clause[0] == "when"
+            && clause
+                .iter()
+                .skip(1)
+                .any(|word| REPORTING_VERBS.contains(&word.as_str())));
+    if conditional_lead {
+        return true;
+    }
+    if clause.len() >= 2
+        && clause[clause.len() - 2] == "for"
+        && clause[clause.len() - 1] == "example"
+    {
+        return true;
+    }
+    let mut end = clause.len();
+    for _ in 0..2 {
+        if end > 1 && REPORTING_TAILS.contains(&clause[end - 1].as_str()) {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    end > 0 && REPORTING_VERBS.contains(&clause[end - 1].as_str())
+}
+
 /// Match the whole final line. Splitting at a period could turn quoted
 /// speech or an abbreviation into an instruction to drop a useful cue.
 fn explicit_switch(text: &str) -> bool {
@@ -4900,7 +5047,7 @@ fn explicit_switch(text: &str) -> bool {
         return false;
     };
     let normalized = body.to_ascii_lowercase().replace('’', "'");
-    if normalized.ends_with([',', ' ']) {
+    if normalized.ends_with(|character: char| character == ',' || character.is_whitespace()) {
         return false;
     }
     let mut words = normalized.split_whitespace().skip_while(|word| {
@@ -4919,8 +5066,9 @@ fn explicit_switch(text: &str) -> bool {
 /// is moving to another topic: "Moving on, ...", "OK, next item.", "Let's
 /// move on to ...", "On another note, ...". Phrases inside a sentence
 /// ("Before we move on, ...", "The trucks are moving on Tuesday") do not
-/// count, nor do questions, negations, or hedges. Putting the question's
-/// own subject off to a later occasion is handled by `deferred_subject`.
+/// count, nor do questions, negations, hedges, conditionals, or quoted/reported
+/// speech. Putting the question's own subject off to a later occasion is
+/// handled by `deferred_subject`.
 fn topic_shift(text: &str) -> bool {
     const OPENINGS: [&[&str]; 9] = [
         &["moving", "on"],
@@ -4933,16 +5081,39 @@ fn topic_shift(text: &str) -> bool {
         &["changing", "topics"],
         &["new", "topic"],
     ];
-    plain_statements(text).iter().any(|words| {
+    let mut in_quote = false;
+    for sentence in text.split_inclusive(['.', '?', '!', ';']) {
+        let trimmed = sentence.trim();
+        let starts_quoted = in_quote || trimmed.starts_with(['"', '“', '‘']);
+        in_quote = quote_open_after(in_quote, trimmed);
+        if starts_quoted || trimmed.ends_with('?') {
+            continue;
+        }
+        let Some(words) = plain_statement_words(sentence) else {
+            continue;
+        };
         // Moving to the next slide or page continues the same topic.
         let presentation = words.windows(2).any(|pair| {
             pair[0] == "next" && matches!(pair[1].as_str(), "slide" | "page" | "screen")
         });
-        !presentation
+        let conditional = words
+            .iter()
+            .any(|word| matches!(word.as_str(), "if" | "unless"));
+        if !presentation
+            && !conditional
+            && !ends_with_reporting_tag(&words)
             && OPENINGS.iter().any(|opening| {
-                words.starts_with(&opening.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+                words.len() >= opening.len()
+                    && words
+                        .iter()
+                        .zip(opening.iter())
+                        .all(|(word, part)| word == part)
             })
-    })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// How soon after a line a correction can take it back.
@@ -10130,6 +10301,169 @@ mod tests {
             ],
         );
         assert!(e.state.cue.as_ref().is_none_or(|cue| cue.kind != ASKED));
+    }
+
+    #[test]
+    fn explicit_switch_rejects_unicode_and_tab_whitespace_before_closing_punctuation() {
+        for (line, clears) in [
+            ("Let's switch topics .", false),
+            ("Let's switch topics\t.", false),
+            ("Let's switch topics\u{00A0}.", false),
+            ("Let's change topics\u{2009}!", false),
+            ("Okay, let's switch topics\t!", false),
+            ("Let's switch topics,\u{00A0}.", false),
+            ("Let's\u{00A0}switch\ttopics.", true),
+            ("\u{00A0}Let's change topics.\t", true),
+        ] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(10_000);
+            e.ingest(
+                e.session(),
+                live("a", 9_000, "Someone should send the checklist."),
+            )
+            .unwrap();
+            let id = e.state.cue.as_ref().unwrap().id.clone();
+            e.ingest(e.session(), live("b", 9_500, line)).unwrap();
+            if clears {
+                assert!(e.state.cue.is_none(), "expected clear for {line:?}");
+            } else {
+                assert_eq!(
+                    e.state.cue.as_ref().map(|cue| &cue.id),
+                    Some(&id),
+                    "expected no clear for {line:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn topic_shift_legacy_openings_ignore_quoted_reported_and_conditional_speech() {
+        for (line, clears) in [
+            ("“Moving on,” she said.", false),
+            ("\"Next item,\" he said.", false),
+            ("“Let's move on to the budget,” Maya said.", false),
+            ("“First point. Moving on. Next point.”", false),
+            ("Let's move on if the chair agrees.", false),
+            ("Moving on unless anyone objects.", false),
+            ("Next item, if we have time.", false),
+            ("Moving on, she said.", false),
+            ("Let's move on, he said earlier.", false),
+            ("Moving on to the \"budget\" item.", true),
+            ("OK, next item.", true),
+            ("Let's move on to the budget.", true),
+        ] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(10_000);
+            e.ingest(
+                e.session(),
+                live("a", 9_000, "Someone should send the checklist."),
+            )
+            .unwrap();
+            let id = e.state.cue.as_ref().unwrap().id.clone();
+            e.ingest(e.session(), live("b", 9_500, line)).unwrap();
+            if clears {
+                assert!(e.state.cue.is_none(), "expected clear for {line:?}");
+            } else {
+                assert_eq!(
+                    e.state.cue.as_ref().map(|cue| &cue.id),
+                    Some(&id),
+                    "expected no clear for {line:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cross_line_reported_or_conditional_framing_blocks_topic_switch_clear() {
+        for (lead, follow, clears) in [
+            ("She said earlier,", "Let's switch topics.", false),
+            ("If someone says", "Let's change topics.", false),
+            ("If someone says,", "Moving on to the budget.", false),
+            ("She told us:", "Let's move on.", false),
+            (
+                "Suppose someone says",
+                "Okay, so let's switch topics, please!",
+                false,
+            ),
+            ("Maya asked,", "Next item.", false),
+            ("Do not say", "Let's switch topics.", false),
+            ("For example,", "Let's change topics.", false),
+            ("She said, “First point.", "Let's switch topics.", false),
+            (
+                "The budget looks fine. She said earlier,",
+                "Moving on.",
+                false,
+            ),
+            (
+                "She said earlier that the draft is ready.",
+                "Let's switch topics.",
+                true,
+            ),
+            (
+                "If we finish early, we can wrap up.",
+                "Let's switch topics.",
+                true,
+            ),
+            ("Okay, so", "Let's switch topics.", true),
+            ("Thanks everyone,", "Moving on to the budget.", true),
+        ] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(10_000);
+            e.ingest(
+                e.session(),
+                live("a", 9_000, "Someone should send the checklist."),
+            )
+            .unwrap();
+            let id = e.state.cue.as_ref().unwrap().id.clone();
+            e.ingest(e.session(), live("b", 9_200, lead)).unwrap();
+            e.ingest(e.session(), live("c", 9_600, follow)).unwrap();
+            if clears {
+                assert!(
+                    e.state.cue.is_none(),
+                    "expected clear for {lead:?} -> {follow:?}"
+                );
+            } else {
+                assert_eq!(
+                    e.state.cue.as_ref().map(|cue| &cue.id),
+                    Some(&id),
+                    "expected no clear for {lead:?} -> {follow:?}"
+                );
+            }
+        }
+
+        // A different speaker or a pause longer than the split-line window
+        // does not treat the earlier line as framing a direct switch.
+        for (lead_speaker, follow_at_ms) in [("Maya", 9_600), ("Speaker", 16_000)] {
+            let mut e = Engine::live();
+            e.start().unwrap();
+            e.advance(20_000);
+            e.ingest(
+                e.session(),
+                live("a", 9_000, "Someone should send the checklist."),
+            )
+            .unwrap();
+            e.ingest(
+                e.session(),
+                Segment {
+                    id: "b".into(),
+                    at_ms: 9_200,
+                    end_ms: None,
+                    speaker: lead_speaker.into(),
+                    speaker_id: None,
+                    text: "If someone says".into(),
+                },
+            )
+            .unwrap();
+            e.ingest(e.session(), live("c", follow_at_ms, "Let's switch topics."))
+                .unwrap();
+            assert!(
+                e.state.cue.is_none(),
+                "expected direct switch to clear for speaker={lead_speaker} at {follow_at_ms}"
+            );
+        }
     }
 
     #[test]
