@@ -407,7 +407,7 @@ export function MeetingSeriesView({
                               <div className="series-item-controls">
                                 <button
                                   type="button"
-                                  className="text-button series-note-cite"
+                                  className="series-note-cite"
                                   disabled={busy}
                                   aria-label={`Open saved note line ${item.citation.lineNumber} in ${entry.title}`}
                                   onClick={() =>

@@ -50,8 +50,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.loose-ends-clear {
+.loose-ends-head-actions .loose-ends-clear {
   min-height: var(--control-h-sm);
+  padding: 4px 8px;
 }
 
 .loose-ends-help {
@@ -79,6 +80,11 @@
 .loose-ends-alert p {
   margin: 0;
   flex: 1 1 180px;
+}
+
+.loose-ends-alert .text-button {
+  min-height: var(--control-h-sm);
+  padding: 4px 8px;
 }
 
 .loose-ends-list {
@@ -121,6 +127,11 @@
   accent-color: var(--ink);
 }
 
+.loose-ends-check input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .loose-ends-text-wrap {
   display: grid;
   gap: 2px;
@@ -148,8 +159,8 @@
 
 .loose-ends-remove {
   flex-shrink: 0;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: var(--icon-btn);
+  min-height: var(--icon-btn);
   color: var(--muted);
 }
 
@@ -157,12 +168,21 @@
   color: var(--ink);
 }
 
-@media (max-width: 520px) {
-  .loose-ends-clear,
-  .loose-ends-remove,
+@media (pointer: coarse), (max-width: 520px) {
+  .loose-ends-head-actions .loose-ends-clear,
   .loose-ends-alert .text-button {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--control-h-sm);
+    min-height: var(--control-h-sm);
+  }
+
+  .loose-ends-check {
+    min-height: var(--control-h-sm);
+  }
+
+  .loose-ends-remove {
+    min-width: var(--icon-btn);
+    min-height: var(--icon-btn);
+    margin: -6px -6px 0 0;
   }
 }
 
