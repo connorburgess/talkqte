@@ -1,0 +1,49 @@
+# Since last time · first slice design
+
+[Proposals 4 and 9](feature-proposals.md#9-since-last-time) start with a question someone left open last week. Before today's call, see what the linked meetings recorded. Pick two questions for a private checklist beside the notebook. Only the person can tick them off. A tick means “covered this time” and expires with this session. It never changes the historical record.
+
+This is a design for local kept meetings. Pairing changes, confirming commitments across meetings and calendar suggestions are outside this slice.
+
+**Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands land first (covered by offline fictional Rust tests). The follow-up UI pull request wires the **Meetings** picker and series view, temporary session checklist, cross-window invalidation, and fictional browser specs; native acceptance and any four-of-five lookup comparison with people remain separate gates.
+
+## Link records explicitly
+
+In **Meetings**, open a record, choose **Link meetings**, name a series and select a second record. Show both titles and start dates, allow inspection, then require **Save links**. Add later meetings the same way. Never suggest membership from similar titles, people, folders, dates or prior context. Clearly mark archived records and require deliberate selection. Disable linking when history is unavailable, including lab runs.
+
+Use the existing listing for the picker. Rust must check distinct IDs, expected revisions and readable records together under the history mutation lock. Refuse stale choices and refresh the picker. Store a new series ID, display name and ordered unique meeting IDs in a bounded, versioned extension of the history index. Preserve memberships on every unrelated index rewrite. Older indexes start with no series. Test downgrade protection before writing the new format.
+
+Open the page immediately after saving. Group by meeting, newest start first, using selection order to break ties. Show decisions, questions labelled **Open at this meeting** and actions with their sources. No entry pairing, provider request or claim that a later meeting settled an issue. A record without usable items still offers **Open notes** and explains what is missing.
+
+## What qualifies as a source
+
+[Kept history](meeting-history.md) has an important limit. The live draft contains checked items, but the current keep command accepts Markdown. A saved summary or regeneration's checked Markdown does not by itself establish which transcript line supports an edited sentence.
+
+- Read only linked records by ID and current revision. Use the effective kept notes, respecting local edits. For existing records, show verbatim entries under recognized decisions, open questions and action items headings. Cite the exact saved **note** line, including its section, and open it in that revision. Label it as a note. Never turn a typed timestamp into a transcript link. Leave ambiguous formatting in **Open notes**. Free-form personal notes, cues, audio and unkept drafts are outside this extraction.
+- Where verified structured citations become available, resolve the source kind and line index against the exact frozen content in Rust. Require matching text and show whether the source is transcript or written notes. A metadata revision requires a fresh read. On edits, replacement, resume or failed validation, drop stale references before rebuilding. Never attach the old quote to new wording.
+- Proposal 5 needs no new storage for copying. Keep the checked action and its source references together until preview. Selecting, editing or copying does not confirm anything. Selection positions expire with the draft.
+
+## Future confirmed actions
+
+For proposal 10, identify a confirmation by saved meeting ID, notes revision and a stable action ID assigned by Rust. Never persist an array position or derive identity from a name or the action wording. Keep the verified source lines and original quote immutable. Store the person's correction separately, leaving missing owners and dates blank. Only an explicit link can associate people across meetings. Require fresh confirmation when the underlying action changes.
+
+Keep confirmations with the source record. Deleting it must remove the action, corrections, open or closed history and any search entries. Verify absence after restart while retaining independent confirmations from other meetings.
+
+## Keep the checklist separate
+
+Project only selected questions and their source references into temporary session state. Make the destination session explicit and clear the list on removal, stop, replacement or restart. Speech and cues cannot tick a box. Keep the list out of written notes, recovery, provider inputs, prior context, exports and the companion. Existing independent prior-context settings still apply to the source meetings.
+
+## Unlink and delete
+
+Unlink removes membership and any dependent selections without changing the original meeting. Dissolve a series below two members. No question text, excerpts, search index or comparison cache is stored with the links. Derive the page afresh from surviving records.
+
+At the start of each read or generation, capture the deletion counter, source IDs and revisions. Carry them through selection, display, copy, export and save. Every successful single or bulk deletion advances the counter under the runtime lock. Check the counter under that lock before accepting a result. If it changed, proceed only when every source still exists at the expected revision with the same series membership. A surviving source cannot vouch for a missing one.
+
+If any source is unknown, missing or deleted, discard the whole pending result and its selections, checklist and queued copies. Say “A source could not be verified after deletion. Open the series again.” Keep titles and excerpts out of the message. Rebuild from surviving records. A cancelled deletion or a failed deletion with the source intact preserves pending work.
+
+Extend the shared Rust Store deletion path, including companion deletion. Under the same lock, prepare an index without the ID in any series before removing the meeting directory and committing the index. Revoke pending reads and invalidate visible pages, citations and pending checklists across windows. Ignore late results by request generation and revalidate membership and revision before display. Preserve the current refusal to delete during a live session.
+
+Directory removal and index replacement can fail separately. Report failure, hide uncertain results and reconcile missing records on reload and startup before showing a series. Repair dangling memberships before further writes or keep linking unavailable if repair fails. **Delete all** must clear all series and temporary state along with the history root.
+
+## Evidence needed before acceptance
+
+Use two similarly titled fictional series. Verify immediate newest-first entries without pairing, exact note and transcript destinations, edited and legacy records, and a missing section. Choose two questions, tick one manually and verify that speech changes neither. Inspect provider payloads and export previews for checklist leakage. Exercise unlink, single and bulk deletion, an interrupted write, a late read and restart. During generation, delete one of two sources, an unrelated meeting or all meetings. Repeat with one source ID unavailable. Only the unrelated deletion with both sources verified can preserve the result. Inspect the reopened store for deleted references. Stop on a crossed series, stale quote or deleted reference. The separate four-of-five faster lookup comparison still needs approval for work with people.

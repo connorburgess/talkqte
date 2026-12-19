@@ -38,7 +38,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -1117,6 +1117,12 @@ pub enum Error {
     Revision,
     SummaryEdit,
     SummaryIndex,
+    SeriesName,
+    SeriesMembers,
+    SeriesMissing,
+    SeriesFull,
+    SeriesRepairFailed,
+    SourceUnverifiedAfterDeletion,
 }
 
 impl Error {
@@ -1140,6 +1146,12 @@ impl Error {
             Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
             Error::Invalid => "This meeting is too large to keep.",
+            Error::SeriesName => "Give the series a name of up to 120 characters.",
+            Error::SeriesMembers => "Choose two or more distinct kept meetings to link.",
+            Error::SeriesMissing => "That meeting series no longer exists.",
+            Error::SeriesFull => "You can create up to 200 meeting series. Unlink one to create another.",
+            Error::SeriesRepairFailed => "Linked meeting records could not be repaired. Reopen Meetings to try again.",
+            Error::SourceUnverifiedAfterDeletion => series::SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
         }
     }
 }
@@ -1217,6 +1229,7 @@ pub struct Listing {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct IndexFile {
     version: u64,
     meetings: Vec<Summary>,
@@ -1225,6 +1238,19 @@ struct IndexFile {
     order: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     folders: Vec<String>,
+    /// Version of the `series` extension. Absent when no series are stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    series_version: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    series: Vec<Series>,
+}
+
+#[derive(Default)]
+pub(super) struct IndexData {
+    pub(super) meetings: Vec<Summary>,
+    pub(super) folders: Vec<String>,
+    pub(super) series: Vec<Series>,
+    pub(super) needs_series_repair: bool,
 }
 
 struct MeetingFileOut<'a> {
@@ -1481,8 +1507,15 @@ struct RecoveryFileOut<'a> {
 
 mod deletions;
 mod recovery_guard;
+mod series;
 use deletions::{Deleted, DeletionEpoch, DeletionState};
 mod playback;
+pub use series::{
+    valid_series_name, LooseEndCitation, LooseEndItem, LooseEndSection, LooseEndSourceKind,
+    MeetingRef, Series, SeriesListing, SeriesLooseEnds, SeriesMeetingEntry, SeriesReadProvenance,
+    MAX_SERIES, MAX_SERIES_MEMBERS, MAX_SERIES_NAME_CHARS, SERIES_VERSION,
+    SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
+};
 
 /// Auxiliary outcome; primary failures are still returned as `Error`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1501,6 +1534,8 @@ impl WriteOutcome {
 pub struct Store {
     root: Option<PathBuf>,
     deletion_epoch: DeletionEpoch,
+    deletion_counter: AtomicU64,
+    series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
     capture: Mutex<Option<Vec<String>>>,
     /// Serializes every change, so two writes never interleave.
@@ -1537,9 +1572,11 @@ impl Store {
         } else {
             DeletionEpoch::Known(None)
         };
-        Self {
+        let store = Self {
             root,
             deletion_epoch,
+            deletion_counter: AtomicU64::new(0),
+            series_repair_failed: AtomicBool::new(false),
             availability: Mutex::new(availability),
             capture: Mutex::new(None),
             lock: Mutex::new(()),
@@ -1547,7 +1584,11 @@ impl Store {
             notes_withdrawal: Mutex::new(None),
             cue_history_issue: Mutex::new(None),
             audio_metadata: Arc::new(playback::MetadataState::new()),
+        };
+        if let Some(path) = store.root.as_deref() {
+            let _ = store.reconcile_series_locked(path);
         }
+        store
     }
 
     /// The store for the running app, in its Application Support directory.
@@ -1650,12 +1691,12 @@ impl Store {
         root.join(id).join(MEETING)
     }
 
-    /// The index's entries and folders, or `Newer`/`Unreadable`. A missing
-    /// index is an empty history.
-    fn read_index(&self, root: &Path) -> Result<(Vec<Summary>, Vec<String>), Availability> {
+    /// The index's entries, folders, and series, or `Newer`/`Unavailable`. A
+    /// missing index is an empty history.
+    pub(super) fn read_index_data(&self, root: &Path) -> Result<IndexData, Availability> {
         let path = Self::index_path(root);
         if !path.exists() {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(IndexData::default());
         }
         let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Availability::Unavailable)?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| Availability::Unavailable)?;
@@ -1666,6 +1707,12 @@ impl Store {
         }
         let index: IndexFile =
             serde_json::from_value(value).map_err(|_| Availability::Unavailable)?;
+        if index
+            .series_version
+            .is_some_and(|version| version > SERIES_VERSION)
+        {
+            return Err(Availability::Newer);
+        }
         let mut seen = std::collections::HashSet::new();
         let deleted = Deleted::read(root).unwrap_or_default();
         let mut meetings: Vec<Summary> = index
@@ -1706,18 +1753,26 @@ impl Store {
             .filter(|folder| seen_folders.insert(folder.to_lowercase()))
             .take(MAX_FOLDERS)
             .collect();
-        Ok((meetings, folders))
+        let live_ids: std::collections::HashSet<&str> =
+            meetings.iter().map(|entry| entry.id.as_str()).collect();
+        let (series, needs_series_repair) =
+            series::sanitize_series_list(index.series, &live_ids, &deleted);
+        Ok(IndexData {
+            meetings,
+            folders,
+            series,
+            needs_series_repair,
+        })
     }
 
-    /// The root, current entries, and folders for a change, refusing a newer
-    /// history.
-    fn writable(&self) -> Result<(PathBuf, Vec<Summary>, Vec<String>), Error> {
+    /// The root and current index data for a change, refusing a newer history.
+    fn writable(&self) -> Result<(PathBuf, IndexData), Error> {
         let root = self.root.clone().ok_or(Error::Off)?;
         self.ensure_current_deletion_epoch(&root)?;
-        match self.read_index(&root) {
-            Ok((entries, folders)) => {
+        match self.read_index_data(&root) {
+            Ok(data) => {
                 self.set_availability(Availability::On);
-                Ok((root, entries, folders))
+                Ok((root, data))
             }
             Err(Availability::Newer) => {
                 self.set_availability(Availability::Newer);
@@ -1729,25 +1784,23 @@ impl Store {
         }
     }
 
-    fn prepare_index(
-        root: &Path,
-        entries: &[Summary],
-        folders: &[String],
-    ) -> Result<PreparedWrite, Error> {
+    fn prepare_index_data(root: &Path, data: &IndexData) -> Result<PreparedWrite, Error> {
         PreparedWrite::new(
             &Self::index_path(root),
             &render(&IndexFile {
                 version: VERSION,
-                meetings: entries.to_vec(),
-                order: entries.iter().map(|entry| entry.id.clone()).collect(),
-                folders: folders.to_vec(),
+                meetings: data.meetings.clone(),
+                order: data.meetings.iter().map(|entry| entry.id.clone()).collect(),
+                folders: data.folders.clone(),
+                series_version: (!data.series.is_empty()).then_some(SERIES_VERSION),
+                series: data.series.clone(),
             }),
         )
         .map_err(|_| Error::Write)
     }
 
-    fn write_index(root: &Path, entries: &[Summary], folders: &[String]) -> Result<(), Error> {
-        Self::prepare_index(root, entries, folders)?
+    pub(super) fn write_index_data(root: &Path, data: &IndexData) -> Result<(), Error> {
+        Self::prepare_index_data(root, data)?
             .commit()
             .map_err(|_| Error::Write)
     }
@@ -1818,7 +1871,7 @@ impl Store {
                 unreadable: 0,
             };
         };
-        let (entries, folders) = match self.read_index(&root) {
+        let index_data = match self.read_index_data(&root) {
             Ok(data) => {
                 self.set_availability(Availability::On);
                 data
@@ -1835,6 +1888,7 @@ impl Store {
                 };
             }
         };
+        let (entries, folders) = (index_data.meetings, index_data.folders);
         let words: Vec<String> = query
             .map(|query| query.chars().take(MAX_QUERY_CHARS).collect::<String>())
             .unwrap_or_default()
@@ -1894,9 +1948,10 @@ impl Store {
 
     fn open_meeting_locked(&self, id: &str) -> Result<Meeting, Error> {
         let root = self.root.clone().ok_or(Error::Off)?;
-        let folder = match self.read_index(&root) {
-            Ok((entries, _)) => {
-                entries
+        let folder = match self.read_index_data(&root) {
+            Ok(index_data) => {
+                index_data
+                    .meetings
                     .into_iter()
                     .find(|entry| entry.id == id)
                     .ok_or(Error::Missing)?
@@ -1943,16 +1998,16 @@ impl Store {
             return Err(Error::Invalid);
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
-        let (root, mut entries, folders) = self.writable()?;
+        let (root, mut index_data) = self.writable()?;
         let reviewed_id = reviewed.map(|(id, _)| id);
         if let Some(id) = reviewed_id {
-            if let Some(entry) = entries.iter().find(|entry| entry.id == id) {
+            if let Some(entry) = index_data.meetings.iter().find(|entry| entry.id == id) {
                 return Ok(entry.clone());
             }
         } else {
             self.check_capture(&root, &content)?;
         }
-        if entries.len() >= MAX_MEETINGS {
+        if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
         let mut meeting = Meeting {
@@ -1969,7 +2024,7 @@ impl Store {
         };
         let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
         let summary = meeting.summary();
-        entries.insert(0, summary.clone());
+        index_data.meetings.insert(0, summary.clone());
         // Capacity/divergence refusal precedes every disk write. Saved readers
         // acquire these same guards in this order and cannot allocate a second
         // allowance in the publication gap.
@@ -1977,7 +2032,7 @@ impl Store {
         let prepared = (|| {
             let content = PreparedWrite::new(&Self::meeting_path(&root, &meeting.id), &bytes)
                 .map_err(|_| Error::Write)?;
-            let index = Self::prepare_index(&root, &entries, &folders)?;
+            let index = Self::prepare_index_data(&root, &index_data)?;
             Ok::<_, Error>((content, index))
         })();
         let (content, index) = match prepared {
@@ -2066,8 +2121,8 @@ impl Store {
             return Err(Error::Missing);
         }
         let _guard = self.lock.lock();
-        let (root, mut entries, folders) = self.writable()?;
-        let Some(position) = entries.iter().position(|entry| entry.id == id) else {
+        let (root, mut index_data) = self.writable()?;
+        let Some(position) = index_data.meetings.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
         let mut meeting = match read_meeting(&Self::meeting_path(&root, id), id) {
@@ -2075,16 +2130,16 @@ impl Store {
             Found::Newer => return Err(Error::Newer),
             Found::Unreadable => return Err(Error::Unreadable),
         };
-        meeting.folder = entries[position].folder.clone();
-        apply(&mut meeting, &folders)?;
+        meeting.folder = index_data.meetings[position].folder.clone();
+        apply(&mut meeting, &index_data.folders)?;
         if !meeting.content.valid() {
             return Err(Error::Invalid);
         }
         meeting.revision += 1;
         self.withdraw_question(Some(&meeting.id));
         let outcome = Self::write_meeting(&root, &mut meeting)?;
-        entries[position] = meeting.summary();
-        Self::write_index(&root, &entries, &folders)?;
+        index_data.meetings[position] = meeting.summary();
+        Self::write_index_data(&root, &index_data)?;
         self.record_cue_history_outcome(outcome);
         Ok(meeting)
     }
@@ -2196,8 +2251,9 @@ impl Store {
             return Err(Error::SummaryEdit);
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
-        let (root, mut entries, folders) = self.writable()?;
-        let position = entries
+        let (root, mut index_data) = self.writable()?;
+        let position = index_data
+            .meetings
             .iter()
             .position(|entry| entry.id == id)
             .ok_or(Error::Missing)?;
@@ -2216,7 +2272,7 @@ impl Store {
         {
             return Err(Error::SummaryEdit);
         }
-        meeting.folder = entries[position].folder.clone();
+        meeting.folder = index_data.meetings[position].folder.clone();
         if meeting.content.meeting_notes_edit == edit && generation.is_none() {
             return Ok(meeting);
         }
@@ -2240,8 +2296,8 @@ impl Store {
         // rename is reported distinctly: the canonical meeting already committed.
         let file =
             PreparedWrite::new(&Self::meeting_path(&root, id), &bytes).map_err(|_| Error::Write)?;
-        entries[position] = meeting.summary();
-        let index = Self::prepare_index(&root, &entries, &folders)?;
+        index_data.meetings[position] = meeting.summary();
+        let index = Self::prepare_index_data(&root, &index_data)?;
         self.withdraw_question(Some(id));
         file.commit().map_err(|_| Error::Write)?;
         index.commit().map_err(|_| Error::SummaryIndex)?;
@@ -2314,23 +2370,26 @@ impl Store {
             return Err(Error::Missing);
         }
         let _guard = self.lock.lock();
-        let (root, mut entries, folders) = self.writable()?;
+        let (root, mut index_data) = self.writable()?;
         let target = folder
             .map(|name| {
                 let clean = valid_folder_name(name)?;
-                folders
+                index_data
+                    .folders
                     .iter()
                     .find(|existing| existing.to_lowercase() == clean.to_lowercase())
                     .cloned()
                     .ok_or(Error::FolderMissing)
             })
             .transpose()?;
-        let position = entries
+        let position = index_data
+            .meetings
             .iter()
             .position(|entry| entry.id == id)
             .ok_or(Error::Missing)?;
         if let Some(anchor) = anchor_id {
-            if !entries
+            if !index_data
+                .meetings
                 .iter()
                 .any(|entry| entry.id == anchor && entry.folder == target)
             {
@@ -2344,24 +2403,26 @@ impl Store {
         };
         meeting.folder = target.clone();
         meeting.revision += 1;
-        entries.remove(position);
+        index_data.meetings.remove(position);
         let insert = if let Some(anchor) = anchor_id {
-            let index = entries
+            let index = index_data
+                .meetings
                 .iter()
                 .position(|entry| entry.id == anchor)
                 .ok_or(Error::Missing)?;
             index + usize::from(placement == Placement::After)
         } else {
-            entries
+            index_data
+                .meetings
                 .iter()
                 .rposition(|entry| entry.folder == target)
-                .map_or(entries.len(), |index| index + 1)
+                .map_or(index_data.meetings.len(), |index| index + 1)
         };
         let summary = meeting.summary();
-        entries.insert(insert, summary.clone());
+        index_data.meetings.insert(insert, summary.clone());
         self.withdraw_question(Some(&meeting.id));
         let outcome = Self::write_meeting(&root, &mut meeting)?;
-        Self::write_index(&root, &entries, &folders)?;
+        Self::write_index_data(&root, &index_data)?;
         self.record_cue_history_outcome(outcome);
         Ok(summary)
     }
@@ -2379,19 +2440,20 @@ impl Store {
     pub fn create_folder(&self, name: &str) -> Result<Vec<String>, Error> {
         let name = valid_folder_name(name)?;
         let _guard = self.lock.lock();
-        let (root, entries, mut folders) = self.writable()?;
-        if folders
+        let (root, mut index_data) = self.writable()?;
+        if index_data
+            .folders
             .iter()
             .any(|existing| existing.to_lowercase() == name.to_lowercase())
         {
             return Err(Error::FolderExists);
         }
-        if folders.len() >= MAX_FOLDERS {
+        if index_data.folders.len() >= MAX_FOLDERS {
             return Err(Error::FoldersFull);
         }
-        folders.push(name);
-        Self::write_index(&root, &entries, &folders)?;
-        Ok(folders)
+        index_data.folders.push(name);
+        Self::write_index_data(&root, &index_data)?;
+        Ok(index_data.folders)
     }
 
     /// Renames a folder and updates every readable meeting assigned to it.
@@ -2399,26 +2461,28 @@ impl Store {
         let old_name = valid_folder_name(old_name).map_err(|_| Error::FolderMissing)?;
         let new_name = valid_folder_name(new_name)?;
         let _guard = self.lock.lock();
-        let (root, mut entries, mut folders) = self.writable()?;
-        let Some(old_idx) = folders
+        let (root, mut index_data) = self.writable()?;
+        let Some(old_idx) = index_data
+            .folders
             .iter()
             .position(|existing| existing.to_lowercase() == old_name.to_lowercase())
         else {
             return Err(Error::FolderMissing);
         };
-        if folders
+        if index_data
+            .folders
             .iter()
             .enumerate()
             .any(|(i, existing)| i != old_idx && existing.to_lowercase() == new_name.to_lowercase())
         {
             return Err(Error::FolderExists);
         }
-        let canonical_old = folders[old_idx].clone();
+        let canonical_old = index_data.folders[old_idx].clone();
         if canonical_old == new_name {
-            return Ok(folders);
+            return Ok(index_data.folders);
         }
         let mut loaded = Vec::new();
-        for (index, entry) in entries.iter().enumerate() {
+        for (index, entry) in index_data.meetings.iter().enumerate() {
             let in_folder = entry
                 .folder
                 .as_deref()
@@ -2442,17 +2506,17 @@ impl Store {
                 if outcome.diagnostic_bearing() {
                     last_outcome = Some(outcome);
                 }
-                entries[index] = meeting.summary();
+                index_data.meetings[index] = meeting.summary();
             } else {
-                entries[index].folder = Some(new_name.clone());
+                index_data.meetings[index].folder = Some(new_name.clone());
             }
         }
-        folders[old_idx] = new_name;
-        Self::write_index(&root, &entries, &folders)?;
+        index_data.folders[old_idx] = new_name;
+        Self::write_index_data(&root, &index_data)?;
         if let Some(outcome) = last_outcome {
             self.record_cue_history_outcome(outcome);
         }
-        Ok(folders)
+        Ok(index_data.folders)
     }
 
     /// Deletes a folder without deleting any meetings; meetings inside it move
@@ -2460,16 +2524,17 @@ impl Store {
     pub fn delete_folder(&self, name: &str) -> Result<Vec<String>, Error> {
         let name = valid_folder_name(name).map_err(|_| Error::FolderMissing)?;
         let _guard = self.lock.lock();
-        let (root, mut entries, mut folders) = self.writable()?;
-        let Some(idx) = folders
+        let (root, mut index_data) = self.writable()?;
+        let Some(idx) = index_data
+            .folders
             .iter()
             .position(|existing| existing.to_lowercase() == name.to_lowercase())
         else {
             return Err(Error::FolderMissing);
         };
-        let canonical = folders[idx].clone();
+        let canonical = index_data.folders[idx].clone();
         let mut loaded = Vec::new();
-        for (index, entry) in entries.iter().enumerate() {
+        for (index, entry) in index_data.meetings.iter().enumerate() {
             let in_folder = entry
                 .folder
                 .as_deref()
@@ -2493,17 +2558,17 @@ impl Store {
                 if outcome.diagnostic_bearing() {
                     last_outcome = Some(outcome);
                 }
-                entries[index] = meeting.summary();
+                index_data.meetings[index] = meeting.summary();
             } else {
-                entries[index].folder = None;
+                index_data.meetings[index].folder = None;
             }
         }
-        folders.remove(idx);
-        Self::write_index(&root, &entries, &folders)?;
+        index_data.folders.remove(idx);
+        Self::write_index_data(&root, &index_data)?;
         if let Some(outcome) = last_outcome {
             self.record_cue_history_outcome(outcome);
         }
-        Ok(folders)
+        Ok(index_data.folders)
     }
 
     /// Selects up to `max_items` non-archived kept meetings that actually hold
@@ -2520,10 +2585,10 @@ impl Store {
         let Some(root) = self.root.clone() else {
             return Err(Error::Off);
         };
-        let mut entries = match self.read_index(&root) {
-            Ok((entries, _)) => {
+        let mut entries = match self.read_index_data(&root) {
+            Ok(index_data) => {
                 self.set_availability(Availability::On);
-                entries
+                index_data.meetings
             }
             Err(Availability::Newer) => {
                 self.set_availability(Availability::Newer);
@@ -2627,15 +2692,19 @@ impl Store {
             return Err(Error::Missing);
         }
         let _guard = self.lock.lock();
-        let (root, mut entries, folders) = self.writable()?;
-        let Some(position) = entries.iter().position(|entry| entry.id == id) else {
+        let (root, mut index_data) = self.writable()?;
+        let Some(position) = index_data.meetings.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
         self.read_deleted(&root)?;
-        let removed = entries.remove(position);
-        let sibling_ids: std::collections::HashSet<&str> =
-            entries.iter().map(|entry| entry.id.as_str()).collect();
-        let prepared = Self::prepare_index(&root, &entries, &folders)?;
+        let removed = index_data.meetings.remove(position);
+        series::prune_meeting_from_series(&mut index_data.series, id);
+        let sibling_ids: std::collections::HashSet<&str> = index_data
+            .meetings
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+        let prepared = Self::prepare_index_data(&root, &index_data)?;
         let mut ids: Vec<String> =
             if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
                 meeting
@@ -2652,9 +2721,12 @@ impl Store {
                 // Fall back to cached index recording IDs only when the canonical body is
                 // unreadable, and never tombstone a remaining sibling's meeting ID or
                 // canonical recording IDs.
-                let mut protected: std::collections::HashSet<String> =
-                    entries.iter().map(|entry| entry.id.clone()).collect();
-                for sibling in &entries {
+                let mut protected: std::collections::HashSet<String> = index_data
+                    .meetings
+                    .iter()
+                    .map(|entry| entry.id.clone())
+                    .collect();
+                for sibling in &index_data.meetings {
                     if let Found::Meeting(meeting) =
                         read_meeting(&Self::meeting_path(&root, &sibling.id), &sibling.id)
                     {
@@ -2669,6 +2741,7 @@ impl Store {
             };
         ids.push(id.to_owned());
         let deleted = Deleted::remove(&root, &self.deletion_epoch, Some(id), ids)?;
+        self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.retire_capture(&deleted);
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
@@ -2677,7 +2750,7 @@ impl Store {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
         // The move already committed the deletion. If the cache rename
-        // fails, read_index filters the retired ID until the next write.
+        // fails, read_index_data filters the retired ID until the next write.
         let _ = prepared.commit();
         Ok(())
     }
@@ -2941,7 +3014,10 @@ impl Store {
         let _guard = self.lock.lock();
         let root = self.root.clone().ok_or(Error::Off)?;
         self.read_deleted(&root)?;
-        let (entries, _) = self.read_index(&root).unwrap_or_default();
+        let entries = self
+            .read_index_data(&root)
+            .map(|data| data.meetings)
+            .unwrap_or_default();
         let count = entries.len();
         let mut ids = Vec::new();
         for entry in entries {
@@ -2971,6 +3047,8 @@ impl Store {
             }
         }
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
+        self.deletion_counter.fetch_add(1, Ordering::AcqRel);
+        self.series_repair_failed.store(false, Ordering::Release);
         self.retire_capture(&deleted);
         self.withdraw_question(None);
         self.audio_metadata.revoke(None);

@@ -6,7 +6,8 @@
 use crate::{
     engine::{EndPrompt, EndPromptAction, EndPromptState},
     meeting_history::{
-        default_title, Availability, Content, Error, Listing, Meeting, Recovery, Store, Summary,
+        default_title, Availability, Content, Error, Listing, Meeting, MeetingRef, Recovery,
+        Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance, Store, Summary,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -1152,6 +1153,90 @@ pub(crate) async fn list_kept_meetings_for_context(
         skipped,
         asks_for_dates: false,
     })
+}
+
+#[tauri::command]
+pub(crate) async fn list_meeting_series(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<SeriesListing, String> {
+    main_only(&window)?;
+    blocking(&app, Store::list_series).await?.map_err(message)
+}
+
+#[tauri::command]
+pub(crate) async fn create_meeting_series(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    name: String,
+    members: Vec<MeetingRef>,
+) -> Result<Series, String> {
+    main_only(&window)?;
+    let series = blocking(&app, move |store| store.create_series(&name, &members))
+        .await?
+        .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(series)
+}
+
+#[tauri::command]
+pub(crate) async fn add_meetings_to_series(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    series_id: String,
+    members: Vec<MeetingRef>,
+) -> Result<Series, String> {
+    main_only(&window)?;
+    let series = blocking(&app, move |store| {
+        store.add_meetings_to_series(&series_id, &members)
+    })
+    .await?
+    .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(series)
+}
+
+#[tauri::command]
+pub(crate) async fn unlink_meeting_from_series(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    series_id: String,
+    meeting_id: String,
+) -> Result<Option<Series>, String> {
+    main_only(&window)?;
+    let series = blocking(&app, move |store| {
+        store.unlink_meeting_from_series(&series_id, &meeting_id)
+    })
+    .await?
+    .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(series)
+}
+
+#[tauri::command]
+pub(crate) async fn read_meeting_series_loose_ends(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    series_id: String,
+) -> Result<SeriesLooseEnds, String> {
+    main_only(&window)?;
+    blocking(&app, move |store| store.read_series_loose_ends(&series_id))
+        .await?
+        .map_err(message)
+}
+
+#[tauri::command]
+pub(crate) async fn verify_meeting_series_sources(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    provenance: SeriesReadProvenance,
+) -> Result<(), String> {
+    main_only(&window)?;
+    blocking(&app, move |store| {
+        store.verify_series_provenance(&provenance)
+    })
+    .await?
+    .map_err(message)
 }
 
 /// Called from a blocking thread when a live session finishes stopping.
@@ -2711,6 +2796,88 @@ mod stop_path_privacy_tests {
         assert!(store.list(None).meetings.is_empty());
         assert!(!folder.path().join("recovery.json").exists());
         assert!(store.read_recovery().is_none());
+    }
+
+    #[test]
+    fn live_session_delete_refusal_preserves_series_and_deletion_counter() {
+        let folder = TempFolder::new("live-delete-series");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let make = |started_at_ms: u64, heading: &str| Content {
+            recording_ids: Vec::new(),
+            transcript_cut: None,
+            cue_outcomes: None,
+            cue_outcome_history: None,
+            started_at_ms,
+            duration_ms: 60_000,
+            sources: crate::meeting_history::Sources::Microphone,
+            application: None,
+            transcribed_by: None,
+            transcript: vec![],
+            speaker_names: Default::default(),
+            speaker_merges: Default::default(),
+            notes: String::new(),
+            focus: vec![],
+            cues: vec![],
+            meeting_notes: Some(format!("### Decisions\n\n- {heading}\n")),
+            meeting_notes_edit: None,
+            meeting_notes_original_retained: false,
+            meeting_notes_generation: None,
+            ended_automatically: None,
+            microphone: None,
+            gaps: vec![],
+            live_list: None,
+            questions_asked: None,
+        };
+        let m1 = store
+            .keep("Beacon 1", make(1_796_000_000_000, "Beacon 1 decision."))
+            .unwrap();
+        let m2 = store
+            .keep("Beacon 2", make(1_796_100_000_000, "Beacon 2 decision."))
+            .unwrap();
+        let series = store
+            .create_series(
+                "Beacon series",
+                &[
+                    MeetingRef {
+                        id: m1.id.clone(),
+                        revision: m1.revision,
+                    },
+                    MeetingRef {
+                        id: m2.id.clone(),
+                        revision: m2.revision,
+                    },
+                ],
+            )
+            .unwrap();
+        let view = store.read_series_loose_ends(&series.id).unwrap();
+
+        let mut engine = Engine::live();
+        engine.start().unwrap();
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        assert_eq!(
+            delete_meeting_in(&store, &state, &m1.id).unwrap_err(),
+            DELETE_WHILE_LIVE
+        );
+        assert_eq!(
+            delete_all_in(&store, &state).unwrap_err(),
+            DELETE_WHILE_LIVE
+        );
+        assert_eq!(store.deletion_counter(), 0);
+        assert!(store.verify_series_provenance(&view.provenance).is_ok());
+        assert_eq!(store.list_series().unwrap().series.len(), 1);
+
+        // Once the live session ends, deletion proceeds, increments counter, and invalidates provenance.
+        state.0.lock().unwrap().engine.end();
+        delete_meeting_in(&store, &state, &m1.id).unwrap();
+        assert_eq!(store.deletion_counter(), 1);
+        assert!(store.list_series().unwrap().series.is_empty());
+        assert_eq!(
+            store.verify_series_provenance(&view.provenance),
+            Err(Error::SourceUnverifiedAfterDeletion)
+        );
     }
 }
 
