@@ -70,6 +70,8 @@ fn content(started_at_ms: u64, line: &str) -> Content {
         gaps: vec![],
         live_list: None,
         questions_asked: None,
+        notes_revision: None,
+        commitments: Vec::new(),
     }
 }
 
@@ -1593,6 +1595,7 @@ fn local_summary_edit_and_revert_preserve_original_and_transcript_across_reopen(
     expected.revision += 1;
     expected.content.meeting_notes_edit = edited.content.meeting_notes_edit.clone();
     expected.content.meeting_notes_original_retained = true;
+    expected.content.notes_revision = Some(2);
     assert_eq!(edited, expected); // All transcript, original notes and metadata preserved.
     assert_eq!(folder.store().open_meeting(&saved.id).unwrap(), edited);
     assert!(edited
@@ -1610,6 +1613,7 @@ fn local_summary_edit_and_revert_preserve_original_and_transcript_across_reopen(
         .unwrap();
     expected.revision += 1;
     expected.content.meeting_notes_edit = None;
+    expected.content.notes_revision = Some(3);
     assert_eq!(reverted, expected);
     assert_eq!(
         reverted.content.effective_meeting_notes(),

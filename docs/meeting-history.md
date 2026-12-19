@@ -443,6 +443,15 @@ power-loss behavior on supported devices. No roadmap item is completed here.
 
 Newly kept meetings retain fixed-size, content-free [cue outcome counts](cue-outcome-diagnostics.md) from their ended engine session. Older meetings without this field remain unknown; no cues does not imply model quiet. This adds no transcript logging or provider transmission. Saved meeting details shows a readable Session cue outcomes summary with expandable counts. Old or malformed metadata is shown as unavailable, never quiet.
 
+## Confirmed commitments (Rust backend)
+
+`src-tauri/src/meeting_history/commitments.rs` stores confirmed commitments directly inside each kept meeting's `meeting.json` (never in a separate global store that could survive deletion). Each confirmation is identified by `(meetingId, notesRevision, actionId)`, where `actionId` is a stable random 32-hex-character ID assigned by Rust rather than an array position or a hash of a name or wording.
+
+- **Immutable quote vs separate correction.** Verified source line references (exact saved note lines under a recognized Action items section, plus optional exact transcript line references) and the original quoted action wording stay immutable. Optional user corrections (`owner`, `due`, `text`) and `open`/`closed` status (with `closedAtMs`) are stored separately; missing owners and dates remain blank and are never inferred.
+- **Fresh confirmation on underlying changes.** `notesRevision` advances whenever effective kept meeting notes change (while unrelated metadata edits such as rename, folder move, or archive leave it unchanged). Stale confirmations whose `notesRevision` or cited line changed are excluded from default active listings, flagged `needsReconfirmation: true` when explicitly inspected, and rejected on edit/close until freshly confirmed or removed.
+- **Exact-match filtering and deletion.** Cross-meeting listings (`list_meeting_commitments`, main window only, excluded from `cue.json`) derive results newest-first from surviving kept meetings and filter person labels by exact match without merging similar names. Single **Delete** and **Delete all meetings** remove the source meeting's commitments, corrections, closed history, and filter visibility along with its directory while keeping independent confirmations from other meetings intact, preserving live-session delete refusal and deletion tombstones/epoch guards.
+- **Exclusions and remaining gates.** Confirmed commitments are excluded from Markdown exports, Prior context, provider cue/notes requests, and lab runs. Older version-1 meetings without `notesRevision` or `commitments` read cleanly with empty commitments. Automated evidence covers offline fictional Rust tests only; the follow-up notebook UI, native desktop relaunch/deletion checks, and real-meeting usefulness remain open.
+
 ### Saved notes draft reconciliation
 
 Renaming, archiving or moving the same meeting keeps an unsaved or failed-save

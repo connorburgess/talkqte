@@ -412,6 +412,8 @@ fn a_change_to_one_earlier_meeting_rewrites_only_it_and_keeps_its_content() {
                 gaps: vec![],
                 live_list: None,
                 questions_asked: None,
+                notes_revision: None,
+                commitments: Vec::new(),
             },
         )
         .unwrap();
@@ -549,4 +551,31 @@ fn older_index_without_series_reads_empty_and_newer_series_version_is_refused() 
     assert_eq!(downgrade_store.list(None).availability, Availability::Newer);
     assert_eq!(downgrade_store.list_series(), Err(Error::Newer));
     assert_eq!(downgrade_folder.bytes(INDEX), newer_index.as_bytes());
+}
+
+#[test]
+fn earlier_meetings_without_commitments_read_cleanly_with_empty_commitments() {
+    let folder = mixed_history();
+    let original_bytes: Vec<(&str, Vec<u8>)> = [NOV_24, NOV_29, DEC_1, DEC_6]
+        .into_iter()
+        .map(|id| (id, folder.bytes(&meeting_file(id))))
+        .collect();
+    let store = Store::open(Some(folder.root()), false);
+
+    for id in [NOV_24, NOV_29, DEC_1, DEC_6] {
+        let meeting = store.open_meeting(id).unwrap();
+        assert_eq!(meeting.content.notes_revision, None);
+        assert_eq!(meeting.content.effective_notes_revision(), 1);
+        assert!(meeting.content.commitments.is_empty());
+    }
+
+    let listing = store.list_commitments(None).unwrap();
+    assert_eq!(listing.availability, Availability::On);
+    assert!(listing.commitments.is_empty());
+    assert!(listing.owners.is_empty());
+
+    // Reading commitments does not alter earlier meeting files on disk.
+    for (id, bytes) in original_bytes {
+        assert_eq!(folder.bytes(&meeting_file(id)), bytes, "{id}");
+    }
 }

@@ -2041,6 +2041,11 @@
         margin-top: 12px;
       }
 
+      .ob-perm-card.is-blocked {
+        border: 1.5px solid var(--g-amber-ink);
+        background: #fdf6e9;
+      }
+
       .ob-narrow-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -10218,7 +10223,15 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       transcript 00:10 “Kai will order seeds by Friday.”
                     </p>
                     <span class="sk-btn">Preview follow-up</span>
-                    <p><strong>Follow-up to copy</strong></p>
+                    <span
+                      class="mono-label"
+                      style="
+                        display: block;
+                        color: var(--g-ink);
+                        margin-top: 6px;
+                      "
+                      >Follow-up to copy</span
+                    >
                     <div class="panel-status-box">- Return the keys today.</div>
                     <p class="panel-muted">
                       Selection locked during editing. Copy disabled when blank.
@@ -10228,10 +10241,12 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       <span class="sk-btn">Copy follow-up</span>
                       <span class="sk-btn">Discard preview and reselect</span>
                     </div>
-                    <span class="sk-btn">transcript 00:10</span>
+                    <span class="up-citation">transcript 00:10</span>
                     <span class="sk-btn">Back to follow-up</span>
                     <p class="panel-muted">Copying… / Follow-up copied.</p>
-                    <p>Your edited follow-up may be lost.</p>
+                    <p class="panel-error-box">
+                      Your edited follow-up may be lost.
+                    </p>
                     <p class="panel-muted">
                       The source meeting was deleted. No generated notes or
                       follow-up remain.
@@ -11061,6 +11076,14 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       Start sends audio to Deepgram and recent lines to
                       Anthropic, until you stop.
                     </p>
+                    <div class="ob-perm-card is-blocked">
+                      <strong class="panel-h3">Not ready to start</strong>
+                      <p class="panel-muted" style="margin-top: 6px">
+                        Shown when selected keys are missing: names both missing
+                        keys at once and links back with
+                        <strong>Add keys in Step 2</strong>.
+                      </p>
+                    </div>
                     <div class="ob-perm-card">
                       <ol
                         style="

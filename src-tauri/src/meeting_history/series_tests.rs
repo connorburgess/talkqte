@@ -74,6 +74,8 @@ fn fictional_content(
         gaps: Vec::new(),
         live_list: None,
         questions_asked: None,
+        notes_revision: None,
+        commitments: Vec::new(),
     }
 }
 

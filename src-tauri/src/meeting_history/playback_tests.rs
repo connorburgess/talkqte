@@ -58,6 +58,8 @@ fn content() -> Content {
         gaps: vec![],
         live_list: None,
         questions_asked: None,
+        notes_revision: None,
+        commitments: Vec::new(),
     }
 }
 fn keep(store: &Store) -> String {
