@@ -101,6 +101,7 @@ import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
 import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
+import { useSessionGlossary } from './components/SessionGlossary';
 import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
@@ -2267,6 +2268,11 @@ function Notebook() {
   const findInput = useRef<HTMLInputElement>(null);
   const canFind =
     tab === 'transcript' && state?.live && state.status === 'running';
+  const glossary = useSessionGlossary(
+    state?.live && state.status === 'running' && !finishing
+      ? state.session
+      : undefined,
+  );
   const marks = useTranscriptMarks(
     state?.live && state.status === 'running' ? state.session : undefined,
     state?.sources?.echoes?.some((echo) => echo.kept)
@@ -2424,7 +2430,7 @@ function Notebook() {
       : Math.max(0, liveTranscript.length - lastSeenTranscriptCountRef.current);
     lastSeenTranscriptCountRef.current = liveTranscript.length;
 
-    if (citation || reading) {
+    if (citation || reading || glossary.lookingUp) {
       lastTranscriptScrollHeightRef.current = el.scrollHeight;
       return;
     }
@@ -4933,6 +4939,7 @@ function Notebook() {
                             }}
                           />
                         </div>
+                        {!findText && glossary.controls}
                         <TranscriptCatchUp
                           key={state.session}
                           snapshot={state}
@@ -5395,6 +5402,11 @@ function Notebook() {
                                                         </time>
                                                       )}
                                                       {renderLineText(segment)}
+                                                      {canFind &&
+                                                        !findText &&
+                                                        glossary.lineButton(
+                                                          segment,
+                                                        )}
                                                       {canFind &&
                                                         !segment.partial && (
                                                           <MarkLine

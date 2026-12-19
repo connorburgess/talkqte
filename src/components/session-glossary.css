@@ -1,0 +1,36 @@
+.session-glossary .glossary-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: var(--space-4);
+}
+.glossary-content form,
+.glossary-content label,
+.glossary-entry {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.glossary-entry,
+.glossary-content form {
+  margin-top: var(--space-12);
+}
+.glossary-content input {
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.glossary-entry p {
+  margin: 0;
+}
+.glossary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
