@@ -23,7 +23,9 @@ export function RecoveryOffer({
   const platform = usePlatform();
   const id = useId();
   const [offer, setOffer] = useState<HistoryStatus['recovery'] | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const confirmDiscard = offer?.offerId === confirmId;
+  const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const discardButton = useRef<HTMLButtonElement>(null);
@@ -43,6 +45,10 @@ export function RecoveryOffer({
     };
   }, [historyRevision]);
   useEffect(() => {
+    setConfirmId(null);
+    heading.current?.focus();
+  }, [offer?.offerId]);
+  useEffect(() => {
     if (confirmDiscard) cancelDiscard.current?.focus();
   }, [confirmDiscard]);
 
@@ -50,9 +56,11 @@ export function RecoveryOffer({
   const answer = (keep: boolean) => {
     setBusy(true);
     setError('');
-    answerRecovery(keep)
+    answerRecovery(keep, offer.offerId, offer.uncertainSource)
       .then(() => {
-        setOffer(null);
+        setOffer((current) =>
+          current?.offerId === offer.offerId ? null : current,
+        );
         onAnswered?.();
       })
       .catch((e) =>
@@ -71,12 +79,16 @@ export function RecoveryOffer({
       className="keep-history recovery-offer"
       aria-labelledby={`${id}-title`}
     >
-      <h2 id={`${id}-title`}>Unsaved meeting found</h2>
+      <h2 ref={heading} tabIndex={-1} id={`${id}-title`}>
+        Unsaved meeting found
+      </h2>
       <p className="keep-history-help" id={`${id}-help`}>
         {defaultTitle(offer.startedAtMs).replace(/^Meeting, /, '')} ·{' '}
         {minutes(offer.durationMs)} · {lines}. TalkQTE closed before this
         meeting was saved.{' '}
-        {offer.continuesKept
+        {offer.uncertainSource &&
+          'This copy may contain text from a deleted meeting. '}
+        {offer.continuesKept && !offer.uncertainSource
           ? 'Keeping it updates the saved meeting it continued.'
           : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}
       </p>
@@ -89,7 +101,7 @@ export function RecoveryOffer({
             className="secondary-button"
             disabled={busy}
             onClick={() => {
-              setConfirmDiscard(false);
+              setConfirmId(null);
               requestAnimationFrame(() => discardButton.current?.focus());
             }}
           >
@@ -120,7 +132,7 @@ export function RecoveryOffer({
             type="button"
             className="secondary-button"
             disabled={busy}
-            onClick={() => setConfirmDiscard(true)}
+            onClick={() => setConfirmId(offer.offerId)}
           >
             Discard
           </button>

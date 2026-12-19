@@ -97,16 +97,33 @@ const recovered = {
   cues: [],
 };
 
-async function withRecovery(page: Page) {
+async function withRecovery(page: Page, query?: string) {
   await page.addInitScript((meeting) => {
     (window as unknown as { standInRecovery: unknown }).standInRecovery =
       meeting;
   }, recovered);
-  await openNative(page);
+  await openNative(page, query);
 }
 
 const offer = (page: Page) =>
   page.getByRole('region', { name: 'Unsaved meeting found' });
+
+test('discarding one recovery starts a separate decision for the next', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&two-recoveries');
+  const region = offer(page);
+  await expect(region).toContainText('deleted meeting');
+  const discard = region.getByRole('button', { name: 'Discard', exact: true });
+  await discard.click();
+  const confirm = region.getByRole('button', { name: 'Discard for good' });
+  await confirm.click();
+  await expect(region).toContainText('2 min');
+  await expect(region).not.toContainText('deleted meeting');
+  await expect(discard).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await expect(region.getByRole('heading')).toBeFocused();
+});
 
 test('after a crash, the unsaved transcript is offered once and Keep adds it to Meetings', async ({
   page,
@@ -131,7 +148,7 @@ test('after a crash, the unsaved transcript is offered once and Keep adds it to 
     (await page.evaluate(() => window.historyTest.calls)).filter(
       (call) => call.command === 'answer_recovery',
     ),
-  ).toEqual([{ command: 'answer_recovery', args: { keep: true } }]);
+  ).toEqual([{ command: 'answer_recovery', args: { keep: true, offerId: 0 } }]);
 });
 
 test('Discard asks first, with the safe answer focused, and keeps nothing', async ({
@@ -207,4 +224,118 @@ test('a resumed saved meeting shows where it was not transcribed', async ({
     'transcript-gap',
     'transcript-line',
   ]);
+});
+
+test('a deleted parent leaves only an explicit new transcript choice', async ({
+  page,
+}) => {
+  await openNative(page, '/?live&keys=set&deleted-continuation');
+  await page.evaluate(() => window.historyTest.setAfterSessionKeep('ask'));
+  await endedSession(page, 2);
+  await expect(
+    page.getByRole('heading', { name: 'The earlier meeting was deleted' }),
+  ).toBeVisible();
+  await expect(resume(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+  await page
+    .getByRole('button', { name: 'Start live session', exact: true })
+    .press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Stay', exact: true }),
+  ).toBeFocused();
+  expect(await page.evaluate(() => window.captureTest.liveStarts.length)).toBe(
+    0,
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Keep new transcript only' }).click();
+  await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
+  const [saved] = await page.evaluate(() => window.historyTest.meetings());
+  expect(saved.transcript).toHaveLength(2);
+  expect(saved.notes).toBe('');
+});
+
+test('deleting the saved session removes Resume and the working copy', async ({
+  page,
+}) => {
+  await openNative(page);
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.calendarTest.triggerStart('Fictional seed rota'),
+  );
+  const title = page.getByRole('textbox', { name: 'Meeting title' });
+  await expect(title).toHaveValue('Fictional seed rota');
+  const notes = page.locator('#meeting-notes');
+  const focus = page.getByLabel('Focus · optional', { exact: true });
+  const showEditors = async () => {
+    await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+    for (const selector of ['.context-disclosure', '.focus-disclosure']) {
+      const disclosure = page.locator(selector);
+      if ((await disclosure.getAttribute('open')) === null)
+        await disclosure.locator(':scope > summary').click();
+    }
+  };
+  await showEditors();
+  await notes.fill('Bring the fictional seed catalogue');
+  await focus.fill('Confirm the fictional garden delivery window');
+  await focus.press('Tab');
+  await expect
+    .poll(() => page.evaluate(() => window.focusTest.current()))
+    .toEqual(['Confirm the fictional garden delivery window']);
+  await expect(notes).toHaveValue('Bring the fictional seed catalogue');
+  await endedSession(page, 2);
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await expect(resume(page)).toBeVisible();
+  await button('Meetings').press('Enter');
+  await page.locator('.history-item').press('Enter');
+  await button('Delete meeting…').press('Enter');
+  await button('Delete meeting').press('Enter');
+  await expect(page.getByText('No meetings yet.')).toBeVisible();
+  await button('Notebook').first().press('Enter');
+  await expect(resume(page)).toHaveCount(0);
+  await expect(
+    page.getByText('The fictional greenhouse rota needs two more names.'),
+  ).toHaveCount(0);
+  await showEditors();
+  await expect(notes).toHaveValue('');
+  await expect(focus).toHaveValue('');
+  await expect(title).toHaveCount(0);
+  await expect(button('Start live session')).toBeVisible();
+});
+
+test('Keep advances to a second recovery without carrying over the warning', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&two-recoveries');
+  const region = offer(page);
+  await expect(region).toContainText('deleted meeting');
+  const keep = region.getByRole('button', {
+    name: 'Keep in Meetings',
+    exact: true,
+  });
+  await keep.click();
+  await expect(region).toContainText('2 min');
+  await expect(region).not.toContainText('deleted meeting');
+  await keep.click();
+  await expect(region).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
+});
+
+test('refused Resume explains the deletion record and leaves a fresh start available', async ({
+  page,
+}) => {
+  await openNative(page, '/?live&keys=set&damaged-deletions');
+  await endedSession(page, 2);
+  await resume(page).click();
+  await expect(
+    page.getByRole('main').getByText(/cannot verify the deletion record/),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.captureTest.resumes)).toEqual([]);
+  await expect(
+    page.getByRole('button', { name: 'Start live session', exact: true }),
+  ).toBeEnabled();
 });

@@ -187,6 +187,12 @@ pub(crate) fn merge(
         gap
     }));
     Content {
+        recording_ids: earlier
+            .recording_ids
+            .iter()
+            .cloned()
+            .chain(later.recording_ids)
+            .collect(),
         transcript_cut: Some(
             earlier.transcript_cut.unwrap_or(false) || later.transcript_cut.unwrap_or(false),
         ),
@@ -270,6 +276,9 @@ impl Engine {
         if !self.state.live || matches!(self.state.status, Status::Ready) {
             return None;
         }
+        if self.deleted_continuation {
+            return None;
+        }
         let part = self.own_part(include_application);
         match &self.resumed {
             Some(resumed) => Some(merge(
@@ -329,6 +338,73 @@ impl Engine {
         self.resumed.as_ref().map_or(0, |resumed| {
             part_offset(&resumed.earlier, self.started_at_ms)
         })
+    }
+
+    pub(crate) fn capture_ids(&self) -> Option<Vec<String>> {
+        if self.deleted_continuation || self.recording_id.is_empty() {
+            return None;
+        }
+        let mut ids = self
+            .resumed
+            .as_ref()
+            .map(|r| r.earlier.recording_ids.clone())
+            .unwrap_or_default();
+        ids.push(self.recording_id.clone());
+        Some(ids)
+    }
+
+    pub(crate) fn recording_id(&self) -> &str {
+        &self.recording_id
+    }
+
+    pub(crate) fn unsaved_continuation(&self) -> bool {
+        self.deleted_continuation && !self.detached_saved && !self.state.transcript.is_empty()
+    }
+
+    pub(crate) fn mark_detached_saved(&mut self) {
+        self.detached_saved = true;
+    }
+
+    pub(crate) fn deleted_continuation(&self) -> bool {
+        self.deleted_continuation
+    }
+
+    pub(crate) fn retire_continuation(&mut self, id: Option<&str>) {
+        if self
+            .resumed_kept()
+            .is_some_and(|(source, _)| id.is_none_or(|id| id == source))
+        {
+            self.resumed = None;
+            self.state.notes.clear();
+            let _ = self.set_focus(Vec::new());
+            self.set_meeting_title(None);
+            self.meeting_notes.cancel();
+            self.meeting_notes = Default::default();
+            self.state.meeting_notes = crate::meeting_notes::Phase::None;
+            self.meeting_qa = Default::default();
+            self.deleted_continuation = true;
+            self.changed();
+        }
+    }
+
+    /// Available only by explicit choice. own_part uses the new capture's
+    /// local clock and lines. Notes, title and Focus can span both parts.
+    pub(crate) fn new_transcript_only(&self) -> Option<Content> {
+        if !self.deleted_continuation || self.state.status != Status::Ended {
+            return None;
+        }
+        let mut part = self.own_part(false);
+        part.notes.clear();
+        part.focus.clear();
+        part.cues.clear();
+        part.speaker_names.clear();
+        part.speaker_merges.clear();
+        part.meeting_notes = None;
+        part.live_list = None;
+        part.questions_asked = None;
+        part.cue_outcomes = None;
+        part.cue_outcome_history = None;
+        (!part.transcript.is_empty()).then_some(part)
     }
 
     /// The kept meeting this resumed session updates, and whether it keeps
@@ -421,6 +497,7 @@ impl Engine {
             })
             .collect();
         Content {
+            recording_ids: vec![self.recording_id.clone()],
             transcript_cut: Some(self.meeting_cut),
             cue_outcomes: Some(self.cue_outcomes()),
             cue_outcome_history: Some(self.cue_evidence_snapshot()),
