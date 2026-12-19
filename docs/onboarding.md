@@ -6,12 +6,12 @@
 
 `src/lib/providerKeys.ts` calls the main-window Tauri commands from PR #408 and PR #411:
 
-- `provider_keys_status()` — reads `{ deepgram, anthropic, anyMissing }`, where each key is `{ state: 'notSet' | 'set' | 'rejected' | 'unreadable', verified: boolean }`. `anyMissing` is true only when a key is `notSet` (an `unreadable` key is not treated as missing).
+- `provider_keys_status()` — reads `{ deepgram, elevenlabs?, anthropic, openai, gemini, anyMissing, store? }`, where each key is `{ state: 'notSet' | 'set' | 'rejected' | 'unreadable', verified: boolean }`. `anyMissing` is true when no transcription key is set or no cue provider key is set (an `unreadable` key is not treated as missing).
 - `set_provider_key({ provider, key })` — checks key shape in Rust and stores or replaces the key in the macOS Keychain; sends nothing to the provider.
 - `test_provider_key({ provider })` — makes one read-only request with the stored key; passing checks set `verified: true` (`Saved · checked`), refusals set `state: 'rejected'`.
 - `remove_provider_key({ provider })` — deletes the stored key from the Keychain.
 - Event `provider-keys:changed` — keeps **Settings → Your API keys** and onboarding step 2 in sync after any change.
-- `cue_usage()` — reads `{ provider, model, requests, requestCap, spentMicroUsd, customModel }` (no fixed spend cap) (or `null` before a session uses Anthropic) for the Settings usage status line.
+- `cue_usage()` — reads `{ provider, model, requests, requestCap, spentMicroUsd, customModel }` (no fixed spend cap) (or `null` before a session uses a cue provider) for the Settings usage status line.
 
 If the desktop key commands are unavailable (rejecting as unknown or returning an invalid payload), onboarding never opens automatically, **Settings → Your API keys** shows `"Your keys could not be read. Try again later."`, and `"Set up TalkQTE again"` is hidden. In browser preview (`!bridge.desktop`), `src/lib/providerKeys.ts` runs its in-memory fake and onboarding does not auto-open.
 
@@ -22,7 +22,7 @@ In Playwright tests, `tests/fixtures/native-provider-keys.ts` is the single nati
 On desktop, onboarding opens automatically inside the notebook window (in place of the notebook body) once per launch only when all of the following hold:
 
 - key commands are available (`provider_keys_status()` returns a valid status),
-- both Deepgram and Anthropic are `notSet` (if either key is `set`, `rejected`, or `unreadable`, onboarding does not auto-open),
+- all five provider keys (`deepgram`, `elevenlabs`, `anthropic`, `openai`, `gemini`) are `notSet` (if any key is `set`, `rejected`, or `unreadable`, onboarding does not auto-open),
 - live transcription is unavailable (`live_status` reports `available: false`), so a development or lab launch that already has its own credentials stays on the notebook,
 - setup has not been skipped or finished in this launch, and
 - no live session is preparing, running, or active.
@@ -38,7 +38,7 @@ Every step uses a static `Step N of 4` label (no animated progress bar), moves f
 
 ## What is sent over the network
 
-Nothing is sent during onboarding except a key test, and only when the person explicitly presses **Test key**. No external dashboard links are fetched, no permissions are requested during onboarding, and **Settings → Your API keys** labels the per-session Anthropic usage line explicitly as an estimate rather than a bill.
+Nothing is sent during onboarding except a key test, and only when the person explicitly presses **Test key**. No external dashboard links are fetched, no permissions are requested during onboarding, and **Settings → Your API keys** labels the per-session cue usage line explicitly as an estimate rather than a bill.
 
 ## Checks
 
