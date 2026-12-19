@@ -199,11 +199,7 @@ export function Onboarding({
             : STEP_META[step];
 
   return (
-    <section
-      className="onboarding-flow"
-      aria-label="TalkQTE setup"
-      aria-labelledby="onboarding-step-heading"
-    >
+    <section className="onboarding-flow" aria-label="TalkQTE setup">
       <div className="ob-canvas">
         <header className="ob-head">
           <span className="ob-step-indicator">Step {step} of 4</span>
