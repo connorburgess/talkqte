@@ -319,8 +319,11 @@ test('editing underlying kept notes marks commitment stale, removes it from acti
     'Book north loading bay inspection.',
   );
 
-  // Active Commitments list excludes the stale commitment.
+  // The badge and the active list both exclude the stale commitment.
   await page.getByRole('button', { name: 'Back to meetings' }).click();
+  await expect(page.getByRole('tab', { name: /Commitments/ })).toHaveText(
+    'Commitments',
+  );
   await page.getByRole('tab', { name: /Commitments/ }).click();
   await expect(page.locator('.commitment-card')).toHaveCount(0);
 
@@ -504,4 +507,87 @@ test('accessibility, narrow 390px layout without horizontal overflow, and zero o
     return problems;
   });
   expect(oneSidedViolations).toEqual([]);
+});
+
+async function deleteWithDelayedCount(page: Page, unavailable = false) {
+  await page.evaluate(async (unavailable) => {
+    const history = window.historyTest;
+    history.holdNextCommitments();
+    if (unavailable) history.setAvailability('unavailable');
+    await history.deleteExternal(
+      history.meetings().find((m) => m.title === 'Cedar review')!.id,
+    );
+  }, unavailable);
+  await page.waitForFunction(() => window.historyTest.commitmentsHeld());
+}
+
+test('saved search stays usable while the commitments count is pending and ignores a pre-deletion reply', async ({
+  page,
+}) => {
+  await seedThreeCalls(page);
+  await openMeetingRow(page, 'Meridian supplier call');
+  await page
+    .locator('.meeting-commitments .commitment-row')
+    .first()
+    .getByRole('button', { name: 'Confirm', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Back to meetings' }).click();
+  const tab = page.getByRole('tab', { name: /Commitments/ });
+  await expect(tab).toContainText('1');
+  const rows = page.locator('button.history-item');
+  await deleteWithDelayedCount(page);
+  await expect(rows).toHaveCount(2);
+
+  const countReads = () =>
+    page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (call) => call.command === 'list_meeting_commitments',
+        ).length,
+    );
+  const before = await countReads();
+  const search = page.getByRole('searchbox', { name: 'Search meetings' });
+  await search.fill('harbor');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Harbor planning call');
+  await search.fill('meridian');
+  await expect(rows).toContainText('Meridian supplier call');
+  await expect(search).toBeFocused();
+  expect(await countReads()).toBe(before);
+
+  await search.fill('');
+  await expect(rows).toHaveCount(2);
+  await page.evaluate(async () => {
+    const history = window.historyTest;
+    await history.deleteExternal(
+      history.meetings().find((m) => m.title === 'Meridian supplier call')!.id,
+    );
+  });
+  await expect(rows).toHaveCount(1);
+  await expect(tab).toHaveText('Commitments');
+  await page.evaluate(async () => {
+    window.historyTest.releaseCommitments();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(tab).toHaveText('Commitments');
+  await expect(rows).toContainText('Harbor planning call');
+});
+
+test('unavailable saved history closes the open meeting while the commitments count is pending', async ({
+  page,
+}) => {
+  await seedThreeCalls(page);
+  await openMeetingRow(page, 'Meridian supplier call');
+  const heading = page.getByRole('heading', {
+    name: 'Meridian supplier call',
+    level: 1,
+  });
+  await expect(heading).toBeVisible();
+  await deleteWithDelayedCount(page, true);
+  await expect(
+    page.getByText('Meetings are not available in this launch.'),
+  ).toBeVisible();
+  await expect(heading).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseCommitments());
 });

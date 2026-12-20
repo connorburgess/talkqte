@@ -332,32 +332,22 @@ export function MeetingHistory({
   );
   const backButton = useRef<HTMLButtonElement>(null);
 
-  const loadList = async (search: string) => {
+  const loadResults = async (search: string) => {
     const request = ++listRequest.current;
     setLoading(true);
     setError('');
     try {
-      const [next, status, seriesListing, commitmentsListing] =
-        await Promise.all([
-          keptMeetings(search.trim() || undefined),
-          historyStatus().catch(() => null),
-          listMeetingSeries().catch(() => null),
-          listMeetingCommitments({
-            status: 'open',
-            includeStale: false,
-          }).catch(() => null),
-        ]);
+      const [next, status, seriesListing] = await Promise.all([
+        keptMeetings(search.trim() || undefined),
+        historyStatus().catch(() => null),
+        listMeetingSeries().catch(() => null),
+      ]);
       if (request !== listRequest.current) return;
       setListing(next);
       if (seriesListing && seriesListing.availability === 'on') {
         setSeriesList(seriesListing.series);
       } else {
         setSeriesList([]);
-      }
-      if (commitmentsListing && commitmentsListing.availability === 'on') {
-        setOpenCommitmentsCount(commitmentsListing.commitments.length);
-      } else {
-        setOpenCommitmentsCount(0);
       }
       if (status) setAfterKeep(status.afterSessionKeep);
       if (next.availability !== 'on') {
@@ -373,9 +363,32 @@ export function MeetingHistory({
     }
   };
 
+  // The badge spans all meetings. Reading it scans the store, so refresh it
+  // independently on history changes and explicit reloads, never on typing.
+  const [countRevision, setCountRevision] = useState(0);
+  const loadList = (search: string) => {
+    setCountRevision((revision) => revision + 1);
+    return loadResults(search);
+  };
+
   useEffect(() => {
-    void loadList(query);
+    void loadResults(query);
   }, [query, refreshKey]);
+
+  useEffect(() => {
+    let current = true;
+    setOpenCommitmentsCount(0);
+    void listMeetingCommitments({ status: 'open', includeStale: false })
+      .then((result) => {
+        if (current && result.availability === 'on') {
+          setOpenCommitmentsCount(result.commitments.length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [refreshKey, countRevision]);
 
   // If the currently open meeting disappeared after a refresh (e.g. Delete all
   // in Settings), close it.
