@@ -1108,6 +1108,30 @@ function scopeCount(page: Page) {
   );
 }
 
+test('a cancellation error receives focus as soon as its alert appears', async ({
+  page,
+}) => {
+  await pendingCancel(page);
+  await input(page).focus();
+  // Check the first render, before another frame or a keyboard action
+  // can hide a missed focus change.
+  const focused = await page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const observer = new MutationObserver(() => {
+          const alert = document.querySelector('.ask-error[role="alert"]');
+          if (!alert) return;
+          observer.disconnect();
+          resolve(document.activeElement === alert);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        window.qaTest.finishCancel('Cancellation unavailable.');
+      }),
+  );
+  expect(focused).toBe(true);
+  await expect(input(page)).toHaveValue('Which greenhouse?');
+});
+
 for (const error of ['', 'Cancellation unavailable.']) {
   const outcome = error ? 'failure' : 'success';
   test(`delayed Cancel answer ${outcome} requires a fresh ticket and explicit retry`, async ({
