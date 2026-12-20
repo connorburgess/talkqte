@@ -221,7 +221,7 @@ test('choosing Don’t save skips saving on ordinary Stop and explains exception
   await expect(keepSelect(page)).toHaveValue('off');
 
   await expect(keepSelect(page)).toHaveAccessibleDescription(
-    /Ask each time offers Keep meeting and can write an unencrypted recovery file.*Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save.*Stopping a resumed meeting updates the saved copy/,
+    /Ask each time offers Keep meeting and can write an unencrypted recovery file.*Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save.*If you resume a saved meeting, Stop updates the original unless it was deleted/,
   );
 
   await section.getByRole('button', { name: 'Delete all meetings…' }).click();

@@ -68,7 +68,7 @@ async function disclosure(page: Page) {
     'Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save.',
   );
   await expect(panel(page)).toContainText(
-    'Stopping a resumed meeting updates the saved copy.',
+    'If you resume a saved meeting, Stop updates the original unless it was deleted.',
   );
 }
 for (const mode of ['auto', 'ask', 'off'] as const) {
