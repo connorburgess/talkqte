@@ -550,6 +550,9 @@ impl Engine {
             state.earlier.clear();
         }
         self.record_connection("on");
+        // Capture the new list boundary before another final or Stop can
+        // arrive, even when the next clock tick is still pending.
+        self.refresh_live_list_view();
         if review.conversation == ConversationScope::RecentAndNewSpeech {
             self.submit_evaluation();
         }

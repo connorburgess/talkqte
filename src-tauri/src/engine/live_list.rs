@@ -18,9 +18,12 @@ pub(crate) struct Run {
     /// Lines from before this session time are never sent: the list was
     /// off (cues paused or turned off) when they were said.
     floor_ms: u64,
-    /// Whether the session's approval allowed the list at the last tick.
+    /// Final lines already present at the reactivation tick. Later arrivals
+    /// can share that timestamp, and echo removal can shift their indices.
+    floor_ids: std::collections::HashSet<String>,
+    /// Whether the list may currently run.
     permitted: bool,
-    /// Whether it ever did this session.
+    /// Whether this session has already approved the list, even if paused.
     ever: bool,
     /// The person turned the list off for this session (beside the cue
     /// controls). Cues and transcription carry on.
@@ -177,6 +180,7 @@ impl Engine {
             list: fresh_list(),
             pending: None,
             floor_ms: 0,
+            floor_ids: Default::default(),
             permitted: false,
             ever: false,
             off: false,
@@ -196,6 +200,7 @@ impl Engine {
             list: LiveList::new(0),
             pending: None,
             floor_ms: 0,
+            floor_ids: Default::default(),
             permitted: false,
             ever: false,
             off: false,
@@ -230,6 +235,7 @@ impl Engine {
                 run.list = fresh_list();
             }
             run.floor_ms = 0;
+            run.floor_ids.clear();
             run.permitted = false;
             run.ever = false;
             run.off = false;
@@ -239,11 +245,16 @@ impl Engine {
 
     /// The lines the list may send: this session's final lines that are not
     /// echoes, past the echo hold, and said while the list was on.
-    fn list_lines(&self, floor_ms: u64) -> Vec<list::Line> {
+    fn list_lines(&self, boundary: Option<&Run>) -> Vec<list::Line> {
         let both = self.sources().is_some_and(SessionSources::both_sources);
         self.meeting
             .iter()
-            .filter(|line| line.at_ms >= floor_ms && !self.is_unconfirmed(&line.id))
+            .filter(|line| {
+                boundary.is_none_or(|run| {
+                    line.at_ms > run.floor_ms
+                        || (line.at_ms == run.floor_ms && !run.floor_ids.contains(&line.id))
+                }) && !self.is_unconfirmed(&line.id)
+            })
             .map(|line| list::Line {
                 id: wire_id(&line.id),
                 at_ms: line.at_ms,
@@ -307,7 +318,7 @@ impl Engine {
             if session == self.generation {
                 match result {
                     Ok(reply) => {
-                        let lines = self.list_lines(0);
+                        let lines = self.list_lines(None);
                         let now = self.state.elapsed_ms;
                         let run = self.live_list.as_mut().expect("run");
                         let _ = run.list.apply(&prepared, &reply, now, &lines);
@@ -320,27 +331,10 @@ impl Engine {
                 changed = true;
             }
         }
-        let permitted = self.list_permitted();
+        changed |= self.sync_list_permission();
         let now = self.state.elapsed_ms;
-        let run = self.live_list.as_mut().expect("run");
-        if permitted != run.permitted {
-            run.permitted = permitted;
-            changed = true;
-            if permitted {
-                // Cues on again: speech from while they were off is never
-                // sent, and a list stopped by failures starts afresh.
-                // The first approval keeps the session's first minute.
-                if run.ever {
-                    run.floor_ms = now;
-                    run.list.restart(now);
-                }
-                run.ever = true;
-            } else {
-                run.worker.cancel();
-                run.pending = None;
-            }
-        }
-        if permitted && run.pending.is_none() && run.list.due(now) {
+        let run = self.live_list.as_ref().expect("run");
+        if run.permitted && run.pending.is_none() && run.list.due(now) {
             self.send_live_list(false);
             changed = true;
         }
@@ -350,12 +344,50 @@ impl Engine {
         }
     }
 
+    fn sync_list_permission(&mut self) -> bool {
+        let permitted = self.list_permitted();
+        let now = self.state.elapsed_ms;
+        // The list can be switched off or paused before its first tick.
+        let interrupted = !permitted && self.live_running() && self.live_list_approved();
+        let run = self.live_list.as_mut().expect("run");
+        run.ever |= interrupted;
+        if permitted == run.permitted {
+            return false;
+        }
+        run.permitted = permitted;
+        if permitted {
+            // Keep the first minute on initial approval. Only a restart
+            // excludes speech already in the meeting at this instant.
+            if run.ever {
+                run.floor_ms = now;
+                run.floor_ids = self
+                    .meeting
+                    .iter()
+                    .filter(|line| line.at_ms == now)
+                    .map(|line| line.id.clone())
+                    .collect();
+                run.list.restart(now);
+            }
+            run.ever = true;
+        } else if !run
+            .pending
+            .as_ref()
+            .is_some_and(|(request, session)| request.closing && *session == self.generation)
+        {
+            // Stop already replaced any ordinary request with a final one
+            // under the active grant. Let it settle across shutdown ticks.
+            run.worker.cancel();
+            run.pending = None;
+        }
+        true
+    }
+
     /// Prepares and sends one request; with `closing`, the last one, at Stop.
     fn send_live_list(&mut self, closing: bool) {
         let Some(run) = self.live_list.as_ref() else {
             return;
         };
-        let lines = self.list_lines(run.floor_ms);
+        let lines = self.list_lines(Some(run));
         let now = self.state.elapsed_ms;
         let user_name = self.state.user_name.clone();
         let session = self.generation;
@@ -427,14 +459,20 @@ impl Engine {
 
     /// Rebuilds the notebook's view of the list.
     pub(super) fn refresh_live_list_view(&mut self) {
-        let Some(run) = self.live_list.as_ref() else {
-            self.state.live_list = None;
-            return;
-        };
-        if !self.live_list_configured() || !self.state.live || self.state.status == Status::Ready {
+        if self.live_list.is_none()
+            || !self.live_list_configured()
+            || !self.state.live
+            || self.state.status == Status::Ready
+        {
             self.state.live_list = None;
             return;
         }
+        // Pause and resume publish a state change between ticks. Record the
+        // boundary before another final line or an immediate Stop can arrive.
+        if self.live_running() {
+            self.sync_list_permission();
+        }
+        let run = self.live_list.as_ref().expect("run");
         let list = &run.list;
         let phase = if self.state.status == Status::Ended || self.live_stopping {
             ListPhase::Ended
@@ -761,6 +799,10 @@ mod tests {
 
         fn say(&mut self, origin: LineOrigin, speaker_id: Option<u32>, text: &str) -> String {
             self.engine.advance(2_000);
+            self.say_now(origin, speaker_id, text)
+        }
+
+        fn say_now(&mut self, origin: LineOrigin, speaker_id: Option<u32>, text: &str) -> String {
             self.next += 1;
             let id = format!("line-{}", self.next);
             self.engine
@@ -984,6 +1026,73 @@ mod tests {
         assert!(h.inputs.try_recv().is_err());
     }
 
+    fn check_same_tick_reactivation(pause: bool, closing: bool) {
+        let mut h = Harness::new();
+        // Cover an immediate interruption before the first tick as well as a running list.
+        if !closing {
+            h.until(10_000);
+        }
+        let toggle = if pause {
+            Engine::set_live_cues_paused
+        } else {
+            Engine::set_live_list_off
+        };
+        toggle(&mut h.engine, true).unwrap();
+        h.say_now(LineOrigin::Application, Some(0), "Private seed order.");
+        h.say_now(
+            LineOrigin::Application,
+            Some(0),
+            "Private delivery address.",
+        );
+        toggle(&mut h.engine, false).unwrap();
+        let fresh = h.say_now(LineOrigin::Application, Some(0), "Plan the garden fair.");
+        if closing {
+            h.engine.begin_live_stop();
+        } else {
+            h.until(70_000);
+        }
+        let sent = h.sent();
+        assert_eq!(sent["closing"], closing);
+        assert_eq!(
+            sent["events"],
+            serde_json::json!([{
+                "id": fresh, "speaker": "Speaker", "text": "Plan the garden fair."
+            }])
+        );
+    }
+
+    #[test]
+    fn same_tick_reactivation_after_off_filters_closing_request() {
+        check_same_tick_reactivation(false, true);
+    }
+
+    #[test]
+    fn same_tick_reactivation_after_off_filters_periodic_request() {
+        check_same_tick_reactivation(false, false);
+    }
+
+    #[test]
+    fn same_tick_reactivation_after_pause_filters_closing_request() {
+        check_same_tick_reactivation(true, true);
+    }
+
+    #[test]
+    fn same_tick_reactivation_after_pause_filters_periodic_request() {
+        check_same_tick_reactivation(true, false);
+    }
+
+    #[test]
+    fn same_tick_first_approval_keeps_the_opening_line_and_original_cadence() {
+        let mut h = Harness::new();
+        let first = h.say_now(
+            LineOrigin::Application,
+            Some(0),
+            "Welcome to the garden fair.",
+        );
+        h.until(60_000);
+        assert_eq!(h.sent()["events"][0]["id"], first);
+    }
+
     #[test]
     fn pausing_cues_pauses_the_list_and_speech_from_the_pause_is_never_sent() {
         let mut h = Harness::new();
@@ -1002,6 +1111,11 @@ mod tests {
         assert!(h.inputs.try_recv().is_err());
         assert_eq!(h.view().phase, ListPhase::Paused);
         h.engine.set_live_cues_paused(false).unwrap();
+        h.say_now(
+            LineOrigin::Application,
+            Some(0),
+            "Resume the fair planning.",
+        );
         h.say(
             LineOrigin::Application,
             Some(0),
@@ -1009,6 +1123,7 @@ mod tests {
         );
         h.until(140_000);
         let text = h.sent().to_string();
+        assert!(text.contains("Resume the fair planning."));
         assert!(text.contains("After the pause"));
         assert!(!text.contains("Said while cues were paused"));
         assert!(!text.contains("Before the pause"));
@@ -1087,12 +1202,9 @@ mod tests {
 
         // Paused with cues.
         h.engine.set_live_cues_paused(true).unwrap();
-        // The list follows cues on the next clock tick, as the notebook does.
-        h.engine.advance(1_000);
         assert_eq!(dock(&h)["listState"], "paused");
         assert_eq!(dock(&h)["listCount"], serde_json::Value::Null);
         h.engine.set_live_cues_paused(false).unwrap();
-        h.engine.advance(1_000);
         assert_eq!(dock(&h)["listState"], "on");
 
         // Stopped, with the notebook's fixed sentence.
@@ -1128,6 +1240,43 @@ mod tests {
     }
 
     #[test]
+    fn immediate_stop_after_reapproval_never_sends_speech_from_while_processing_was_off() {
+        let mut h = Harness::new();
+        h.until(10_000);
+        h.engine.revoke_processing();
+        h.say(LineOrigin::Application, Some(0), "Private garden order.");
+        let review = h
+            .engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        h.engine.approve_processing(review).unwrap();
+        // No tick or other engine change between granting permission and Stop.
+        h.engine.begin_live_stop();
+        assert_eq!(h.engine.live_list_pending_input(), None);
+    }
+
+    #[test]
+    fn reapproval_keeps_only_new_same_tick_speech_in_the_next_update() {
+        let mut h = Harness::new();
+        h.until(10_000);
+        h.engine.revoke_processing();
+        h.say_now(LineOrigin::Application, Some(0), "Private garden order.");
+        let review = h
+            .engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        h.engine.approve_processing(review).unwrap();
+        let fresh = h.say_now(LineOrigin::Application, Some(0), "Plan the garden fair.");
+        h.until(70_000);
+        assert_eq!(
+            h.sent()["events"],
+            serde_json::json!([{
+                "id": fresh, "speaker": "Speaker", "text": "Plan the garden fair."
+            }])
+        );
+    }
+
+    #[test]
     fn stop_sends_one_closing_request_and_the_kept_meeting_holds_the_list() {
         let mut h = Harness::new();
         let line = h.say(
@@ -1141,7 +1290,11 @@ mod tests {
         assert_eq!(sent["closing"], true);
         assert!(!h.engine.has_processing_permission());
         let session = h.engine.session();
+        // The worker is still waiting while capture drains and the session ends.
+        h.engine.poll_live_list();
         assert!(h.engine.finish_live_stop(session));
+        h.engine.poll_live_list();
+        assert!(h.engine.live_list_pending_input().is_some());
         let ops = serde_json::json!({"ops": [{
             "op": "add", "id": null, "into": null, "section": "action",
             "text": "Confirm the fair for the ninth", "ownerName": null, "ownerSpeakerOf": null,
