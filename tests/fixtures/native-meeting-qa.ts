@@ -18,6 +18,8 @@ let bound = '';
 let scopeError = '';
 let held = false;
 let release: (() => void) | undefined;
+let delayCancel = false;
+let finishCancel: (error?: string) => void;
 let failure = '';
 let next: QaAnswer = {
   answer: 'The team chose a Saturday greenhouse check.',
@@ -87,6 +89,13 @@ export async function command(name: string, args: unknown, current: Snapshot) {
       entries = [];
     failure = held ? 'Question cancelled.' : '';
     release?.();
+    // Delay only the explicit reply, never navigation cleanup.
+    if (delayCancel && !(args as { close: boolean }).close) {
+      delayCancel = false;
+      await new Promise<void>((resolve, reject) => {
+        finishCancel = (error) => (error ? reject(error) : resolve());
+      });
+    }
     return;
   }
   if (name === 'open_meeting_panel') return;
@@ -113,6 +122,8 @@ declare global {
     qaTest: {
       calls: typeof calls;
       openPanel: (panel: 'transcript' | 'ask') => Promise<void>;
+      holdCancel: () => void;
+      finishCancel: (error?: string) => void;
       hold: () => void;
       release: () => void;
       fail: (message: string) => void;
@@ -127,6 +138,10 @@ window.qaTest = {
   },
   calls,
   openPanel: (panel) => emit('meeting:open-panel', panel),
+  holdCancel: () => {
+    delayCancel = true;
+  },
+  finishCancel: (error) => finishCancel(error),
   hold: () => {
     held = true;
   },
