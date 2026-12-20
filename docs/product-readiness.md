@@ -6,6 +6,14 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Interaction and processing boundaries — 20 December 2026
+
+Source review through [`b9567ffb`](https://github.com/connorburgess/talkqte/commit/b9567ffb0706f73d45288104271e888982fe1668). The following checks use fictional fixtures. Native and real-use acceptance remains open.
+
+- **Meetings (U6, U7).** Left and Right switch between All meetings and Commitments. Home and End select the first and last tab. Escape in the inline editor returns focus to the action that opened it. A correction appears separately from the quoted note. [Browser scenarios](../tests/since-last-time-commitments-audit.spec.ts) also cover narrow layouts for Since last time, Loose ends and Commitments. These presentation changes leave the storage boundaries below unchanged. Check keyboard and VoiceOver focus through editing and returning from a citation on a native build.
+- **[Ask](live-questions.md#budgets-and-cancellation).** [Delayed cancellation scenarios](../tests/meeting-qa.spec.ts) exercise explicit retry with a new ticket and guard against late notices, errors or focus changes after Stop, clearing history, reopening Ask or starting another session. Native cancellation and provider billing remain unverified.
+- **[Live list](own-key-cues.md#live-list) (U11).** [Offline engine cases](../src-tauri/src/engine/live_list.rs) distinguish lines already present at restart from later arrivals with the same timestamp. They cover periodic updates, immediate Stop after processing approval and a final reply during shutdown. Check on an installed build that resuming and stopping keep the topic list usable without interrupting cues or capture. Real meeting usefulness and provider traffic remain unverified.
+
 ## Capability note — 20 December 2026
 
 Reviewed merged `main` at [`a320ec05`](https://github.com/connorburgess/talkqte/commit/a320ec05d137ad3f4ddb86f66e6b19bdde35ff02), covering the 7 pull requests merged after the [19 December capability note](#capability-note--19-december-2026) (PR #883, `3dd49aa5`). Three states stay separate: **Merged** on `main` at `a320ec05` with the automated checks below; **Installed** on the test Mac is still `28591a2b` (now 23 pull requests behind `main`; none of these 7 pull requests is recorded as installed); **Validated** — nothing here is validated in a real meeting or native desktop build. No roadmap checkbox or release gate closes here.
