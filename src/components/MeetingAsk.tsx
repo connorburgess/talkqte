@@ -429,18 +429,27 @@ export function MeetingAsk({
   async function cancel() {
     const token = active.current;
     if (!token) return;
-    generation.current++;
+    const turn = ++generation.current;
     active.current = null;
+    // The sent ticket is spent. Allow edits, but require a fresh scope to retry.
+    setScope(null);
+    setPreparing(true);
     setBusy(false);
+    setAnnouncement('');
     setError('');
+    let focus: typeof input | typeof errorBox = input;
     try {
       await qa.cancelQuestion(token, saved);
+      if (turn !== generation.current) return;
       setNotice('Stopped waiting. A request already sent may still be billed.');
-      requestAnimationFrame(() => input.current?.focus());
     } catch (e) {
+      if (turn !== generation.current) return;
       setError(String(e));
-      requestAnimationFrame(() => errorBox.current?.focus());
+      focus = errorBox;
     }
+    requestAnimationFrame(() => {
+      if (turn === generation.current) focus.current?.focus();
+    });
     void refresh();
   }
   const first = scope?.lines[0],

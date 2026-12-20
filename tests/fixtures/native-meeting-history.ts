@@ -347,6 +347,17 @@ const exported: string[] = [];
 let cancelNextExport = false;
 let pendingContext: ContextItem[] | null = null;
 
+let holdCommitments = false;
+let releaseCommitments: (() => void) | undefined;
+
+function commitmentsReply(listing: CommitmentsListing) {
+  if (!holdCommitments) return listing;
+  holdCommitments = false;
+  return new Promise<CommitmentsListing>((resolve) => {
+    releaseCommitments = () => resolve(listing);
+  });
+}
+
 function toContextItem(meeting: KeptMeeting): ContextItem | null {
   const mn = (meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim() || '';
   const n = meeting.notes.trim();
@@ -1703,7 +1714,7 @@ export function command(
           owners: [],
           deletionCounter,
         };
-        return empty;
+        return commitmentsReply(empty);
       }
       const ownerFilter = filter.owner?.trim() || null;
       const includeStale = Boolean(filter.includeStale);
@@ -1733,7 +1744,7 @@ export function command(
         owners: [...ownersSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
         deletionCounter,
       };
-      return listing;
+      return commitmentsReply(listing);
     }
   }
   throw new Error(`unknown history command ${name}`);
@@ -2007,6 +2018,9 @@ declare global {
       verificationHeld: () => boolean;
       releaseVerification: () => void;
       holdNextOpen: () => void;
+      holdNextCommitments: () => void;
+      commitmentsHeld: () => boolean;
+      releaseCommitments: () => void;
       openHeld: () => boolean;
       releaseOpen: () => void;
       holdNextEdit: () => void;
@@ -2032,6 +2046,14 @@ window.historyTest = {
   },
   holdNextOpen: () => {
     holdOpen = true;
+  },
+  holdNextCommitments: () => {
+    holdCommitments = true;
+  },
+  commitmentsHeld: () => !!releaseCommitments,
+  releaseCommitments: () => {
+    releaseCommitments?.();
+    releaseCommitments = undefined;
   },
   openHeld: () => openHeld,
   releaseOpen: () => {
