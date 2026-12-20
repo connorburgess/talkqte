@@ -93,7 +93,7 @@ test('under Ask mode, nothing is kept unless the person chooses Keep for that me
   await expect(offer(page)).toBeVisible();
   // What it saves, without an audio claim: recording has its own copy.
   await expect(offer(page)).toContainText(
-    'Saves the transcript, your notes and Focus lines, the cues shown, and meeting notes on this Mac. Note reminders are left out.',
+    'Saves the transcript, your notes and Focus lines, the cues shown, any live topics, and meeting notes on this Mac. Note reminders are left out.',
   );
   await expect(offer(page)).not.toContainText('never audio');
   const title = offer(page).getByRole('textbox', { name: 'Title' });
