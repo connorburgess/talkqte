@@ -423,6 +423,9 @@ test('multi-paragraph and bulleted Ask answers render as clean paragraphs and li
 
 async function savedMeeting(page: Page) {
   await open(page);
+  return selectSavedMeeting(page);
+}
+async function selectSavedMeeting(page: Page) {
   const id = await page.evaluate(() =>
     window.historyTest.add({
       title: 'Fictional greenhouse review',
@@ -675,6 +678,76 @@ test('hour-long (~200 KiB) transcript prepares and sends under the raised 512 Ki
     ),
   ).toBe(1);
 });
+
+async function releaseHistory(page: Page) {
+  await page.evaluate(async () => {
+    window.qaTest.releaseHistory();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+}
+
+test('overlapping history keeps repeated questions on distinct tickets exactly once', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  await page.evaluate(() => window.qaTest.holdHistory());
+  await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+  for (const count of [1, 2]) {
+    await input(page).fill('Which day?');
+    await send(page).click();
+    await expect(page.locator('.ask-entry')).toHaveCount(count);
+    // The history read sees the first answer but arrives after the second.
+    if (count === 1) await page.evaluate(() => window.qaTest.captureHistory());
+  }
+  await releaseHistory(page);
+  await expect(page.locator('.ask-entry h3')).toHaveText([
+    'Which day?',
+    'Which day?',
+  ]);
+});
+
+for (const source of ['current', 'saved']) {
+  test(`late ${source} history keeps the new answer and its citation`, async ({
+    page,
+  }) => {
+    await open(page);
+    await page.getByRole('tab', { name: /Transcript/ }).click();
+    await page.evaluate(() => window.qaTest.holdHistory());
+    if (source === 'current') {
+      await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+    } else {
+      await selectSavedMeeting(page);
+      await page.evaluate(() =>
+        window.qaTest.answer({
+          answer: 'Use the shaded shelf.',
+          insufficient: false,
+          citations: ['saved-line-1'],
+        }),
+      );
+    }
+    await input(page).fill('What did we decide?');
+    await send(page).click();
+    const entry = page.locator('.ask-entry');
+    await expect(entry).toHaveCount(1);
+    await expect(page.locator('#ask-scope')).toContainText('1 prior exchange');
+    await input(page).fill('Why?');
+    await releaseHistory(page);
+    await expect(entry.locator('h3')).toHaveText(['What did we decide?']);
+    await expect(input(page)).toHaveValue('Why?');
+    await entry
+      .getByRole('button', { name: 'Transcript 0:01', exact: true })
+      .press('Enter');
+    await expect(
+      page.locator(
+        source === 'current'
+          ? '#transcript-line-qa-1'
+          : '#saved-meeting-transcript [id$="-saved-line-1"]',
+      ),
+    ).toBeFocused();
+  });
+}
 
 test('ending the current meeting retains accepted conversation for an explicit follow-up', async ({
   page,

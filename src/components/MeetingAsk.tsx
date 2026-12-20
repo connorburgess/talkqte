@@ -224,6 +224,16 @@ function LiveCitation({
   );
 }
 
+// History can arrive before or after Send resolves. A ticket identifies
+// one accepted exchange, even when the same question is asked twice.
+function acceptedEntries(older: qa.QaEntry[], newer: qa.QaEntry[]) {
+  const byTicket = new Map<string, qa.QaEntry>();
+  for (const entry of [...older, ...newer]) {
+    byTicket.set(entry.scope.ticket, entry);
+  }
+  return Array.from(byTicket.values()).slice(-10);
+}
+
 export function MeetingAsk({
   snapshot,
   savedMeeting,
@@ -345,7 +355,9 @@ export function MeetingAsk({
     void qa
       .questionHistory(saved)
       .then((value) => {
-        if (turn === generation.current) setEntries(value);
+        if (turn === generation.current && value.length) {
+          setEntries((current) => acceptedEntries(value, current));
+        }
       })
       .catch(() => {});
     return () => {
@@ -408,7 +420,7 @@ export function MeetingAsk({
       const answer = await qa.askQuestion(scope.ticket, sent, saved);
       if (turn !== generation.current) return;
       setEntries((old) =>
-        [...old, { question: sent, answer, scope }].slice(-10),
+        acceptedEntries(old, [{ question: sent, answer, scope }]),
       );
       setQuestion('');
       setAnnouncement('Answer ready. Check the model answer and its sources.');
