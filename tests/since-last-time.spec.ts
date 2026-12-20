@@ -220,28 +220,29 @@ test('two similarly titled series stay separate, newest-first, with saved note-l
   ).toBeVisible();
 });
 
-test('picking two open questions into live session Loose ends checklist: manual tick only, unaffected by speech/cues, zero export/provider leakage, clears on stop', async ({
-  page,
-}) => {
-  await seedTwoSimilarSeriesFixtures(page);
-
-  // Link North W2 and North W1.
+async function linkSeries(page: Page, side: 'North' | 'South') {
   await page
-    .getByRole('button', { name: /^Harbor rollout sync · North W2/ })
+    .getByRole('button', {
+      name: new RegExp(`^Harbor rollout sync · ${side} W2`),
+    })
     .click();
   await page
     .getByRole('button', { name: 'Link meetings', exact: true })
     .click();
   const dialog = page.getByRole('dialog', { name: 'Link meetings' });
-  await dialog.getByLabel('Series name').fill('Harbor rollout (North)');
+  await dialog.getByLabel('Series name').fill(`Harbor rollout (${side})`);
   await dialog
     .locator('label.series-picker-option-label', {
-      hasText: 'Harbor rollout sync · North W1',
+      hasText: `Harbor rollout sync · ${side} W1`,
     })
     .locator('input[type="checkbox"]')
     .check();
   await dialog.getByRole('button', { name: 'Save links', exact: true }).click();
+}
 
+async function pickNorthQuestions(page: Page) {
+  await seedTwoSimilarSeriesFixtures(page);
+  await linkSeries(page, 'North');
   // Pick two open questions into the session-only checklist.
   await page
     .getByRole('checkbox', {
@@ -257,7 +258,71 @@ test('picking two open questions into live session Loose ends checklist: manual 
   await page
     .getByRole('button', { name: 'Open Loose ends in notebook (2)' })
     .click();
+}
 
+async function delayNorthFailure(page: Page) {
+  await pickNorthQuestions(page);
+  await page.evaluate(async () => {
+    const history = window.historyTest;
+    const source = history
+      .meetings()
+      .find((m) => m.title.endsWith('North W1'))!;
+    history.holdNextVerification();
+    await history.deleteExternal(source.id);
+  });
+  await page.waitForFunction(() => window.historyTest.verificationHeld());
+}
+
+test('delayed verification of removed North questions leaves a new South selection intact', async ({
+  page,
+}) => {
+  await delayNorthFailure(page);
+  const panel = page.getByRole('region', { name: 'Loose ends' });
+  await panel.getByRole('button', { name: /Remove loose end: Will/ }).click();
+  await panel.getByRole('button', { name: /Remove loose end: Who/ }).click();
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await linkSeries(page, 'South');
+  await page
+    .getByRole('checkbox', {
+      name: /Carry to session checklist: Is the south lighting/,
+    })
+    .check();
+  await page
+    .getByRole('button', { name: 'Open Loose ends in notebook (1)' })
+    .click();
+  const south = panel.getByRole('checkbox', { name: /south lighting/ });
+  await expect(south).toBeVisible();
+  await page.evaluate(async () => {
+    window.historyTest.releaseVerification();
+    // Give the rejected command and React's resulting render time to settle.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
+  await expect(south).toBeVisible();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel.locator('.loose-ends-item')).toHaveCount(1);
+});
+
+test('delayed verification still clears all North questions after a manual tick', async ({
+  page,
+}) => {
+  await delayNorthFailure(page);
+  const panel = page.getByRole('region', { name: 'Loose ends' });
+  await panel.getByRole('checkbox', { name: /pier signage/ }).check();
+  await expect(panel).toContainText('1/2 covered');
+  await page.evaluate(() => window.historyTest.releaseVerification());
+  await expect(panel.getByRole('alert')).toContainText(
+    'A source could not be verified after deletion. Open the series again.',
+  );
+  await expect(panel.locator('.loose-ends-item')).toHaveCount(0);
+  await expect(panel).not.toContainText('North');
+});
+
+test('picking two open questions into live session Loose ends checklist: manual tick only, unaffected by speech/cues, zero export/provider leakage, clears on stop', async ({
+  page,
+}) => {
+  await pickNorthQuestions(page);
   const panel = page.getByRole('region', { name: 'Loose ends' });
   await expect(panel).toBeVisible();
   await expect(panel).toContainText('0/2 covered');
