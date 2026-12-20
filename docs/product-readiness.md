@@ -8,12 +8,13 @@ The current public objective is to explain the idea with a clearly labeled ficti
 
 ## Stop and Ask — 21 December 2026
 
-Source and fictional test review through [`6204f753`](https://github.com/connorburgess/talkqte/commit/6204f7530adf1c4f90ed57a7a3db449147c1d3e9).
+Source and fictional test review through [`03b77664`](https://github.com/connorburgess/talkqte/commit/03b776645a12123deb0a04a20c0d4d715ccceae9).
 
 - **Live list at Stop (U11, #898).** Each [worker request](../src-tauri/src/live_list/net.rs) has its own reply channel. Offline cases cancel or expire a held update, queue the closing request and check that its reply survives when both finish between polls. A late topic can reach the notebook without rewriting [an earlier snapshot](own-key-cues.md#live-list).
 - **Ask (#899, #900).** [Browser scenarios](../tests/meeting-qa.spec.ts) cover held Enter on Send after failure and a held shortcut during cancellation. Neither retries. [Ask](../src/components/MeetingAsk.tsx) focuses the read-only question while waiting. Cancel restores editing immediately. A successful answer returns focus from **Cancel answer** and leaves focus alone if the person moved elsewhere. A sent request cannot be recalled and may still be billed.
+- **Saving after Stop (P3, #902 and #901).** A [temporary store test](../src-tauri/src/meeting_history_commands.rs) reopens one kept meeting with both topics and no stale recovery offer after a late reply. The save checks the matching checkpoint even when an older recovery offer is queued. [Browser cases](../tests/notebook-session.spec.ts) show that a new topic alone can prompt an update. Discarding changes leaves the saved version untouched. A [resumed list](own-key-cues.md#live-list) keeps at most 60 items, earlier items first.
 
-On native macOS, stop during an update and compare the notebook with the saved topics. With keyboard and VoiceOver, reach Cancel, edit, retry once and check focus when the answer arrives. Real provider timing and billing, cross-app focus and live use remain open.
+On native macOS, stop during an update and compare the notebook with the saved topics. With **Ask each time**, keep the meeting from the dock, relaunch and check for a single saved meeting without a duplicate recovery offer. With keyboard and VoiceOver, reach Cancel, edit, retry once and check focus when the answer arrives. Real provider timing and billing, cross-app focus and live use remain open.
 
 ## Interaction and processing boundaries — 20 December 2026
 
