@@ -3,6 +3,7 @@ export type QaLine = { id: string; atMs: number; text: string };
 export type SavedRef = { id: string; revision: number };
 export type QaScope = {
   ticket: string;
+  conversationTicket: string;
   providerName: string;
   model: string;
   lines: QaLine[];
@@ -36,10 +37,20 @@ export const askQuestion = (
   saved?: SavedRef,
 ) =>
   invoke<QaAnswer>('ask_question', { ticket, question, saved: saved ?? null });
-export const cancelQuestion = (
-  ticket: string,
+export const cancelQuestion = (ticket: string, saved?: SavedRef) =>
+  invoke<void>('cancel_question', {
+    ticket,
+    saved: saved ?? null,
+    close: false,
+  });
+export const closeConversation = (
+  conversationTicket: string,
   saved?: SavedRef,
-  close = false,
-) => invoke<void>('cancel_question', { ticket, saved: saved ?? null, close });
+) =>
+  invoke<void>('cancel_question', {
+    ticket: conversationTicket,
+    saved: saved ?? null,
+    close: true,
+  });
 export const openMeetingPanel = (panel: 'transcript' | 'ask') =>
   invoke<void>('open_meeting_panel', { panel });

@@ -1532,3 +1532,38 @@ test('a failed answer moves focus from the disappearing Cancel button to the ale
   await expect(input(page)).toHaveValue('Which greenhouse?');
   expect(await sentTickets(page)).toHaveLength(1);
 });
+
+for (const timing of ['before', 'after']) {
+  test(`leaving through a citation closes Ask when the next scope arrives ${timing} reopening`, async ({
+    page,
+  }) => {
+    await open(page);
+    await input(page).fill('What did we decide?');
+    await expect(send(page)).toBeEnabled();
+    await page.evaluate(() => window.qaTest.holdScope());
+    await send(page).click();
+    await page
+      .getByRole('button', { name: 'Transcript 0:01', exact: true })
+      .press('Enter');
+    await expect(page.locator('#transcript-line-qa-1')).toBeFocused();
+    const release = () =>
+      page.evaluate(async () => {
+        window.qaTest.releaseScope();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      });
+    if (timing === 'before') await release();
+    await page.getByRole('button', { name: 'Back to Ask' }).press('Enter');
+    await expect(input(page)).toBeFocused();
+    if (timing === 'after') await release();
+    await expect(page.locator('#ask-scope')).toContainText(
+      '0 prior exchanges',
+      { timeout: 2000 },
+    );
+    await expect(page.locator('.ask-entry')).toHaveCount(0);
+    await input(page).fill('Which day?');
+    await send(page).click();
+    await expect(page.locator('.ask-entry h3')).toHaveText(['Which day?']);
+    await expect(page.locator('#ask-scope')).toContainText('1 prior exchange');
+  });
+}
