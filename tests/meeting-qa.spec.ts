@@ -1108,6 +1108,61 @@ function scopeCount(page: Page) {
   );
 }
 
+test('held shortcut cannot send when cancellation restores the scope', async ({
+  page,
+}) => {
+  await pendingCancel(page);
+  await input(page).fill('Which greenhouse gate?');
+  await expect(send(page)).toBeDisabled();
+  await expect(input(page)).toBeFocused();
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Enter');
+  expect(await sentTickets(page)).toHaveLength(2);
+
+  await page.evaluate(() => window.qaTest.finishCancel());
+  await expect(send(page)).toBeEnabled();
+  await expect(input(page)).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await sentTickets(page)).toHaveLength(2);
+  await expect(input(page)).toHaveValue('Which greenhouse gate?');
+  await expect(input(page)).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.up('Control');
+  await expect(page.locator('.ask-entry h3').last()).toHaveText(
+    'Which greenhouse gate?',
+  );
+  expect(await sentTickets(page)).toHaveLength(3);
+});
+
+test('held Enter cannot retry a failed question when Send regains focus', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.qaTest.fail('Offline.'));
+  await input(page).fill('Which day?');
+  await send(page).focus();
+  await expect(send(page)).toBeFocused();
+  await page.keyboard.down('Enter');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Offline.' }),
+  ).toBeFocused();
+  expect(await sentTickets(page)).toHaveLength(1);
+
+  await send(page).focus();
+  await expect(send(page)).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await sentTickets(page)).toHaveLength(1);
+  await expect(input(page)).toHaveValue('Which day?');
+  await expect(send(page)).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.ask-entry h3')).toHaveText('Which day?');
+  expect(await sentTickets(page)).toHaveLength(2);
+});
+
 test('a cancellation error receives focus as soon as its alert appears', async ({
   page,
 }) => {
