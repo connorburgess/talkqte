@@ -188,7 +188,7 @@ test('a failed keep says nothing was saved and can be tried again', async ({
   await expect(page.locator('.session-badge.is-saved')).toHaveText('Saved');
 });
 
-test('choosing Don’t keep in Settings stops auto-saving and offers; Delete all asks first', async ({
+test('choosing Don’t save skips saving on ordinary Stop and explains exceptions; Delete all asks first', async ({
   page,
 }) => {
   await openNative(page);
@@ -219,6 +219,10 @@ test('choosing Don’t keep in Settings stops auto-saving and offers; Delete all
   await expect(keepSelect(page)).toHaveValue('ask');
   await keepSelect(page).selectOption('off');
   await expect(keepSelect(page)).toHaveValue('off');
+
+  await expect(keepSelect(page)).toHaveAccessibleDescription(
+    /Ask each time offers Keep meeting and can write an unencrypted recovery file.*Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save.*Stopping a resumed meeting updates the saved copy/,
+  );
 
   await section.getByRole('button', { name: 'Delete all meetings…' }).click();
   const confirm = section.getByRole('group', {
