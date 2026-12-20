@@ -36,14 +36,14 @@ pub trait ListEvaluator: Send + 'static {
 }
 
 struct Job {
-    id: u64,
+    reply: SyncSender<Result<String, Failure>>,
     input: String,
     deadline: Instant,
     cancelled: Arc<AtomicBool>,
 }
 
 struct Pending {
-    id: u64,
+    reply: Receiver<Result<String, Failure>>,
     deadline: Instant,
     cancelled: Arc<AtomicBool>,
 }
@@ -52,9 +52,7 @@ struct Pending {
 /// so neither ever waits for the other.
 pub struct ListWorker {
     jobs: Option<SyncSender<Job>>,
-    replies: Receiver<(u64, Result<String, Failure>)>,
     pending: Option<Pending>,
-    next_id: u64,
     budget: Duration,
     stopped: Arc<AtomicBool>,
 }
@@ -62,7 +60,6 @@ pub struct ListWorker {
 impl ListWorker {
     pub fn start<E: ListEvaluator>(mut evaluator: E, budget: Duration) -> Option<Self> {
         let (jobs, input) = mpsc::sync_channel::<Job>(1);
-        let (output, replies) = mpsc::sync_channel(1);
         let stopped = Arc::new(AtomicBool::new(false));
         let exit = stopped.clone();
         std::thread::Builder::new()
@@ -81,15 +78,13 @@ impl ListWorker {
                     } else {
                         evaluator.evaluate(&job.input, job.deadline, &job.cancelled)
                     };
-                    let _ = output.try_send((job.id, result));
+                    let _ = job.reply.try_send(result);
                 }
             })
             .ok()?;
         Some(Self {
             jobs: Some(jobs),
-            replies,
             pending: None,
-            next_id: 0,
             budget,
             stopped,
         })
@@ -106,22 +101,23 @@ impl ListWorker {
         if self.stopped.load(Ordering::Acquire) {
             return Err(Failure::WorkerUnavailable);
         }
-        while self.replies.try_recv().is_ok() {}
-        self.next_id += 1;
+        // A cancelled update can finish after Stop queues its replacement.
+        // Dropping Pending retires only that request's reply slot.
+        let (send, reply) = mpsc::sync_channel(1);
         let deadline = Instant::now() + self.budget;
         let cancelled = Arc::new(AtomicBool::new(false));
         self.jobs
             .as_ref()
             .ok_or(Failure::WorkerUnavailable)?
             .try_send(Job {
-                id: self.next_id,
+                reply: send,
                 input,
                 deadline,
                 cancelled: cancelled.clone(),
             })
             .map_err(|_| Failure::WorkerUnavailable)?;
         self.pending = Some(Pending {
-            id: self.next_id,
+            reply,
             deadline,
             cancelled,
         });
@@ -136,12 +132,11 @@ impl ListWorker {
 
     pub(crate) fn poll_at(&mut self, now: Instant) -> Option<Result<String, Failure>> {
         let pending = self.pending.as_ref()?;
-        match self.replies.try_recv() {
-            Ok((id, result)) if id == pending.id => {
+        match pending.reply.try_recv() {
+            Ok(result) => {
                 self.pending = None;
                 Some(result)
             }
-            Ok(_) => None,
             Err(TryRecvError::Empty) if now >= pending.deadline => {
                 pending.cancelled.store(true, Ordering::Release);
                 self.pending = None;
@@ -488,4 +483,71 @@ pub fn worker_for(
         ),
         DEADLINE,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct HeldUpdate {
+        started: SyncSender<()>,
+        release: Receiver<()>,
+    }
+
+    impl ListEvaluator for HeldUpdate {
+        fn evaluate(
+            &mut self,
+            input: &str,
+            _: Instant,
+            cancelled: &AtomicBool,
+        ) -> Result<String, Failure> {
+            if input == "periodic" {
+                self.started.send(()).unwrap();
+                self.release.recv_timeout(DEADLINE).unwrap();
+                assert!(cancelled.load(Ordering::Acquire));
+                return Err(Failure::Cancelled);
+            }
+            Ok(input.to_owned())
+        }
+    }
+
+    fn check_replacement(expire: bool) {
+        let (started, entered) = mpsc::sync_channel(1);
+        let (resume, release) = mpsc::sync_channel(1);
+        let mut worker = ListWorker::start(HeldUpdate { started, release }, DEADLINE).unwrap();
+        worker.submit("periodic".into()).unwrap();
+        entered.recv_timeout(DEADLINE).unwrap();
+        if expire {
+            assert!(matches!(
+                worker.poll_at(Instant::now() + DEADLINE),
+                Some(Err(Failure::Expired))
+            ));
+        } else {
+            worker.cancel();
+        }
+        worker.submit("closing".into()).unwrap();
+        // Stop accepting jobs and wait for evaluator drop. Both results must
+        // have been offered before the engine polls, without a timing sleep.
+        worker.jobs.take();
+        resume.send(()).unwrap();
+        assert!(matches!(
+            entered.recv_timeout(DEADLINE),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        // Allow a poll to discard a stale reply before reading the final one.
+        let reply = worker.poll().or_else(|| worker.poll());
+        assert_eq!(reply, Some(Ok("closing".into())));
+        assert!(!worker.busy());
+        assert!(worker.poll().is_none());
+    }
+
+    #[test]
+    fn closing_reply_survives_a_cancelled_update_between_polls() {
+        check_replacement(false);
+    }
+
+    #[test]
+    fn closing_reply_survives_an_expired_update_between_polls() {
+        check_replacement(true);
+    }
 }
