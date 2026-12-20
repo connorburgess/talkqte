@@ -60,16 +60,20 @@
           </p>
           <p>
             Transcript saving follows Settings → Meetings, independently of cue
-            processing. Save automatically requests a local save of non-empty
-            sessions on stop. Ask each time waits for your choice; Don’t save
-            leaves the session in memory. Check the status after Stop to confirm
-            a save. Lab runs do not save meetings.
+            processing. Save automatically keeps new meetings with content. Ask
+            each time offers Keep meeting and can write an unencrypted recovery
+            file. Don’t save skips routine saves and periodic recovery files.
+            Even with Don’t save or Ask each time, you can still save with End
+            and save or Stop &amp; save. An unanswered call-end or silence
+            prompt can also trigger a save. If you resume a saved meeting, Stop
+            updates the original unless it was deleted. Check the status after
+            Stop to confirm a save. Lab runs do not save meetings.
           </p>
         </div>
       </section>
       <table>
         <caption>
-          Policy outcomes covered by fictional browser fixtures
+          New meetings ending without a save command or prompt timeout
         </caption>
         <thead>
           <tr>
@@ -87,13 +91,15 @@
           </tr>
           <tr>
             <td>Ask each time</td>
-            <td>No automatic write; the person chooses whether to keep.</td>
+            <td>
+              Keep meeting is offered. An unencrypted recovery file may already
+              exist.
+            </td>
           </tr>
           <tr>
             <td>Don’t save</td>
             <td>
-              No automatic save or keep prompt; the current session remains in
-              memory.
+              No entry in Meetings or Keep prompt. The session stays in memory.
             </td>
           </tr>
           <tr>

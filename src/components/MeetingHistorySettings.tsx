@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import {
   DELETE_WHILE_LIVE,
+  MEETING_SAVE_GUIDANCE,
   deleteAllKeptMeetings,
   failure,
   historyStatus,
@@ -123,9 +124,7 @@ export function MeetingHistorySettings({
               </select>
             </div>
             <p className="history-help" id={`${id}-offer`}>
-              Live sessions with content save to Meetings when you stop. Ask
-              each time confirms first; Don’t save keeps an ended session only
-              until you quit or start another.
+              {MEETING_SAVE_GUIDANCE}
             </p>
             <label className="processing-option">
               <input

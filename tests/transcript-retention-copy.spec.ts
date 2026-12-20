@@ -44,6 +44,11 @@ async function live(page: Page) {
 const panel = (page: Page) =>
   page.getByRole('region', { name: 'Microphone', exact: true });
 async function disclosure(page: Page) {
+  await panel(page)
+    .locator('summary')
+    .filter({ hasText: /transcript saving/i })
+    .click();
+  await expect(panel(page).locator('.microphone-retention')).toBeVisible();
   await expect(panel(page)).not.toContainText(
     'TalkQTE does not save the transcript.',
   );
@@ -51,10 +56,19 @@ async function disclosure(page: Page) {
     'Transcript saving follows Settings → Meetings, independently of cue processing.',
   );
   await expect(panel(page)).toContainText(
-    'Save automatically requests a local save of non-empty sessions on stop.',
+    'Save automatically keeps new meetings with content.',
   );
   await expect(panel(page)).toContainText(
-    'Ask each time waits for your choice; Don’t save leaves the session in memory.',
+    'Ask each time offers Keep meeting and can write an unencrypted recovery file.',
+  );
+  await expect(panel(page)).toContainText(
+    'Don’t save skips routine saves and periodic recovery files.',
+  );
+  await expect(panel(page)).toContainText(
+    'Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save.',
+  );
+  await expect(panel(page)).toContainText(
+    'If you resume a saved meeting, Stop updates the original unless it was deleted.',
   );
 }
 for (const mode of ['auto', 'ask', 'off'] as const) {

@@ -137,34 +137,36 @@ test('Call ended dock card fits large text and bottom-anchored placement', async
   }
 });
 
-test('Stop & save also saves immediately when Kept meetings is set to Ask each time', async ({
-  page,
-}) => {
-  await companion(page);
-  await page.evaluate(async () => {
-    window.historyTest.setAfterSessionKeep('ask');
-    await window.liveTest.publish({
-      callEndPrompt: { id: 14 },
-      transcript: [
-        {
-          id: 't1-0-0',
-          atMs: 1_000,
-          speaker: 'You',
-          text: 'Someone should send the garden schedule.',
-        },
-      ],
-    });
+for (const mode of ['ask', 'off'] as const) {
+  test(`Stop & save saves immediately even when the save preference is ${mode}`, async ({
+    page,
+  }) => {
+    await companion(page);
+    await page.evaluate(async (mode) => {
+      window.historyTest.setAfterSessionKeep(mode);
+      await window.liveTest.publish({
+        callEndPrompt: { id: 14 },
+        transcript: [
+          {
+            id: 't1-0-0',
+            atMs: 1_000,
+            speaker: 'You',
+            text: 'Someone should send the garden schedule.',
+          },
+        ],
+      });
+    }, mode);
+
+    await page
+      .getByRole('region', { name: 'Call ended' })
+      .getByRole('button', { name: 'Stop & save' })
+      .click();
+
+    await expect(
+      page.getByRole('region', { name: 'Meeting saved' }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => window.historyTest.meetings()),
+    ).toHaveLength(1);
   });
-
-  await page
-    .getByRole('region', { name: 'Call ended' })
-    .getByRole('button', { name: 'Stop & save' })
-    .click();
-
-  await expect(
-    page.getByRole('region', { name: 'Meeting saved' }),
-  ).toBeVisible();
-  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
-    1,
-  );
-});
+}
