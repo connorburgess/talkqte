@@ -409,19 +409,24 @@ continue. If the list stays off, Stop sends no final list request.
 Choose **Turn on live list** to resume updates for this session.
 The next request can include the existing topics and new speech. It skips
 transcript lines received while the list was off, even if they share a
-timestamp with the first new line. The same rule applies when you resume
-paused cues and when Stop triggers a final list update.
+timestamp with the first new line. Resuming cues or approving processing
+again also excludes lines already present at restart from the list request,
+including its overlap.
 
-- **Separate requests.** About once a minute while cues run, and once more
-  when the session stops, the app sends a list request with its own system
-  prompt (`src-tauri/src/live_list/prompt.md`, behind one constant) to the
-  same provider, model and key as cues. One request at a time, 20-second
+- **Separate requests.** The list checks for new lines about once a minute.
+  At Stop, an active, approved list can replace an in-flight update with a
+  final request. Without new eligible lines there is no final request.
+  A final reply can arrive after capture ends. List requests use a separate
+  prompt (`src-tauri/src/live_list/prompt.md`) and the same provider,
+  model and key as cues. One request at a time, 20-second
   deadline, no retries.
-- **What each request holds.** The transcript lines since the previous list
-  request plus up to 8 earlier lines, at most 48 lines and 16 KiB, each
-  labelled only `Speaker`; the list so far (id, section, text and state of
-  each item); and the session name if one is set. It never holds audio, the full transcript, notes, focus lines or imported
-  notes.
+- **What each request holds.** The app sends eligible transcript lines
+  labelled only `Speaker`, the list so far (id, section, text and state of
+  each item) and the session name if set. The batch can include up to 8
+  earlier lines within the 48-line limit. It can contain a whole short
+  transcript. To fit the 16 KiB event budget, the app drops overlap first,
+  then older new lines. It sends no audio, manual notes, focus lines or
+  imported notes in list requests.
 - **Topic sources.** During the call, select the time beside a
   notebook topic to focus and highlight its line in Transcript. With several
   sources, the first surviving one in the supplied order is shown. If none

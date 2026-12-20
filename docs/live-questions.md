@@ -30,7 +30,9 @@ Rust owns the snapshot, source identity, tickets, one physical Ask worker, 30-se
 
 The current-session ledger resets only on a true new engine session. The saved-meeting ledger is shared across **all saved meetings for the app process lifetime**; navigation, edits, remounting Ask, clearing chat and starting a live session cannot reset it. Restarting the app begins a new saved-meeting budget lifetime.
 
-**Cancel answer**, navigation, source/revision changes and replacement invalidate pending results. Stop/processing Off retire a current-session request; a later explicit Send is a new authorization. Cue Pause remains independent. A saved snapshot is checked under the history mutation lock before dispatch and before accepting an answer or auth-rejection side effect; transport runs outside that lock. A request already sent cannot be recalled and may be billed. Its physical worker slot stays occupied until it returns. Questions remain editable after an error; sending again is always explicit.
+**Cancel answer**, navigation, source/revision changes and replacement invalidate pending results. Stop/processing Off retire a current-session request; a later explicit Send is a new authorization. Cue Pause remains independent. A saved snapshot is checked under the history mutation lock before dispatch and before accepting an answer or auth-rejection side effect; transport runs outside that lock. A request already sent cannot be recalled and may be billed. Its physical worker slot stays occupied until it returns.
+
+After **Cancel answer**, you can edit the draft immediately. **Send** and its keyboard shortcut wait for a fresh transcript scope. If cancellation reports an error, Ask still tries to refresh the scope. Check the prepared lines before sending again, especially if the meeting continued. Refreshing never resends the question.
 
 ## Evidence and remaining acceptance
 
