@@ -369,7 +369,13 @@ impl Engine {
                 run.list.restart(now);
             }
             run.ever = true;
-        } else {
+        } else if !run
+            .pending
+            .as_ref()
+            .is_some_and(|(request, session)| request.closing && *session == self.generation)
+        {
+            // Stop already replaced any ordinary request with a final one
+            // under the active grant. Let it settle across shutdown ticks.
             run.worker.cancel();
             run.pending = None;
         }
@@ -1234,6 +1240,43 @@ mod tests {
     }
 
     #[test]
+    fn immediate_stop_after_reapproval_never_sends_speech_from_while_processing_was_off() {
+        let mut h = Harness::new();
+        h.until(10_000);
+        h.engine.revoke_processing();
+        h.say(LineOrigin::Application, Some(0), "Private garden order.");
+        let review = h
+            .engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        h.engine.approve_processing(review).unwrap();
+        // No tick or other engine change between granting permission and Stop.
+        h.engine.begin_live_stop();
+        assert_eq!(h.engine.live_list_pending_input(), None);
+    }
+
+    #[test]
+    fn reapproval_keeps_only_new_same_tick_speech_in_the_next_update() {
+        let mut h = Harness::new();
+        h.until(10_000);
+        h.engine.revoke_processing();
+        h.say_now(LineOrigin::Application, Some(0), "Private garden order.");
+        let review = h
+            .engine
+            .review_processing(ConversationScope::NewSpeechOnly, &[])
+            .unwrap();
+        h.engine.approve_processing(review).unwrap();
+        let fresh = h.say_now(LineOrigin::Application, Some(0), "Plan the garden fair.");
+        h.until(70_000);
+        assert_eq!(
+            h.sent()["events"],
+            serde_json::json!([{
+                "id": fresh, "speaker": "Speaker", "text": "Plan the garden fair."
+            }])
+        );
+    }
+
+    #[test]
     fn stop_sends_one_closing_request_and_the_kept_meeting_holds_the_list() {
         let mut h = Harness::new();
         let line = h.say(
@@ -1247,7 +1290,11 @@ mod tests {
         assert_eq!(sent["closing"], true);
         assert!(!h.engine.has_processing_permission());
         let session = h.engine.session();
+        // The worker is still waiting while capture drains and the session ends.
+        h.engine.poll_live_list();
         assert!(h.engine.finish_live_stop(session));
+        h.engine.poll_live_list();
+        assert!(h.engine.live_list_pending_input().is_some());
         let ops = serde_json::json!({"ops": [{
             "op": "add", "id": null, "into": null, "section": "action",
             "text": "Confirm the fair for the ninth", "ownerName": null, "ownerSpeakerOf": null,
