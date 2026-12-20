@@ -480,20 +480,7 @@ fn publish_session(
     // Finish under the same runtime and Keeping locks as publication. A new
     // session cannot start, and any periodic write has already finished.
     attach(&summary.id);
-    if store.current_capture(&content)
-        && store.read_recovery().is_some_and(|copy| {
-            // An older queued offer masks recovery.json. In that case the
-            // store itself protects every non-current checkpoint under its
-            // mutation lock, and clear_recovery never removes queued copies.
-            (copy.kept_id.is_none()
-                && copy.content.recording_ids == content.recording_ids
-                && copy.content.started_at_ms == content.started_at_ms
-                && copy.content.duration_ms <= content.duration_ms)
-                || store.queued(&copy)
-        })
-    {
-        store.clear_recovery();
-    }
+    store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
     current.kept = Some(Kept {
         session,
@@ -3012,7 +2999,7 @@ mod stop_path_privacy_tests {
 
     #[test]
     fn successful_keep_preserves_a_different_checkpoint() {
-        for same_capture in [false, true] {
+        for (same_capture, queued) in [(false, false), (true, false), (true, true)] {
             let folder = TempFolder::new("other-checkpoint");
             let root = folder.path().join("meetings");
             let store = Store::open(Some(root.clone()), false);
@@ -3028,6 +3015,18 @@ mod stop_path_privacy_tests {
                 other.content.recording_ids = vec![crate::meeting_history::new_id().unwrap()];
             }
             write_recovery(&store, &engine);
+            // An undecided older meeting is offered before recovery.json.
+            // Its presence must not authorize deleting a newer checkpoint.
+            let pending = root
+                .join("undecided")
+                .join(crate::meeting_history::new_id().unwrap());
+            if queued {
+                let mut older = recovery_of(&engine).unwrap();
+                older.content.recording_ids = vec![crate::meeting_history::new_id().unwrap()];
+                store.write_recovery(&older).unwrap();
+                fs::create_dir_all(pending.parent().unwrap()).unwrap();
+                fs::rename(root.join("recovery.json"), &pending).unwrap();
+            }
             let mut expected = None;
             let mut runtime = Runtime {
                 engine,
@@ -3046,14 +3045,19 @@ mod stop_path_privacy_tests {
                 |_| {
                     // Replace the file after publication but before cleanup.
                     store.write_recovery(&other).unwrap();
-                    expected = store.read_recovery();
+                    expected = Some(fs::read(root.join("recovery.json")).unwrap());
                 },
             )
             .unwrap();
+            if queued {
+                assert!(pending.exists());
+            }
             assert_eq!(
-                Store::open(Some(root), false).read_recovery().unwrap(),
+                fs::read(root.join("recovery.json")).unwrap(),
                 expected.unwrap()
             );
+            let reopened = Store::open(Some(root), false);
+            assert!(reopened.read_recovery().is_some());
         }
     }
 
