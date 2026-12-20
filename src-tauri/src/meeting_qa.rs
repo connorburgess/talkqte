@@ -70,6 +70,9 @@ pub fn saved_lines(meeting: &crate::meeting_history::Meeting) -> impl Iterator<I
 #[serde(rename_all = "camelCase")]
 pub struct Scope {
     pub ticket: String,
+    /// Navigation can close the conversation even while the next
+    /// single-use Send ticket is on its way back to the panel.
+    pub conversation_ticket: String,
     pub provider: CueProvider,
     pub provider_name: &'static str,
     pub model: String,
@@ -139,7 +142,7 @@ pub struct Record {
     count: u8,
     last: Option<Instant>,
     accepted_pairs: usize,
-    last_ticket: Option<String>,
+    conversation_ticket: Option<String>,
 }
 impl Drop for Record {
     fn drop(&mut self) {
@@ -168,10 +171,10 @@ impl Record {
         self.history.clear();
         self.accepted_pairs = 0;
         self.source = None;
-        self.last_ticket = None;
+        self.conversation_ticket = None;
     }
     pub fn close_ticket(&mut self, token: &str) {
-        if self.last_ticket.as_deref() == Some(token) {
+        if self.conversation_ticket.as_deref() == Some(token) {
             self.forget();
         }
     }
@@ -184,7 +187,7 @@ impl Record {
             self.history.clear();
             self.accepted_pairs = 0;
             self.source = Some(source);
-            self.last_ticket = None;
+            self.conversation_ticket = None;
         }
     }
     pub fn matches_saved(&self, meeting: &crate::meeting_history::Meeting) -> bool {
@@ -299,6 +302,7 @@ impl Record {
         }
         let scope = Scope {
             ticket: ticket(),
+            conversation_ticket: self.conversation_ticket.get_or_insert_with(ticket).clone(),
             provider: target.provider,
             provider_name: target.provider.name(),
             model: target.id.clone(),
@@ -310,7 +314,6 @@ impl Record {
             lines: selected,
             worst_micro_usd: cost,
         };
-        self.last_ticket = Some(scope.ticket.clone());
         self.plan = Some((scope.clone(), target));
         Ok(scope)
     }
@@ -1091,6 +1094,35 @@ mod tests {
         assert_eq!(r.accepted_pairs, 5);
         assert!(SYSTEM.contains("NOT independent evidence"));
     }
+    #[test]
+    fn navigation_closes_the_accepted_exchange_even_if_the_next_scope_is_in_transit() {
+        let mut record = Record::default();
+        let first = pending(&mut record);
+        assert!(record.finish(&first, "What was checked?".into(), &answer()));
+        let cost = record.reserved;
+        let next = record.prepare(&lines(3), target()).unwrap();
+        assert_eq!(next.prior_pairs, 1);
+        assert_ne!(first.scope.ticket, next.ticket);
+        assert_eq!(first.scope.conversation_ticket, next.conversation_ticket);
+        assert_ne!(first.scope.conversation_ticket, first.scope.ticket);
+
+        // Navigation can only use the ticket already delivered to the panel.
+        record.close_ticket(&first.scope.conversation_ticket);
+        assert!(record.history().is_empty());
+        assert_eq!(record.count, 1);
+        assert_eq!(record.reserved, cost);
+        assert!(record.last.is_some());
+        let reopened = record.prepare(&lines(3), target()).unwrap();
+        assert_eq!((reopened.prior_pairs, reopened.omitted_pairs), (0, 0));
+        // A repeated close from the old panel must spare the new plan.
+        record.last = None;
+        record.close_ticket(&first.scope.conversation_ticket);
+        let fresh = record
+            .begin(&reopened.ticket, "What now?", &target())
+            .unwrap();
+        assert!(!fresh.body().to_string().contains("What was checked?"));
+    }
+
     #[test]
     fn source_change_and_chat_clear_retire_results_but_never_reset_saved_allowances() {
         let mut r = Record::default();

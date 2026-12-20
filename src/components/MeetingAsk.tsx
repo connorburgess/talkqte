@@ -263,7 +263,7 @@ export function MeetingAsk({
   const identity = savedMeeting
     ? `saved-${savedId}-${savedRevision}`
     : `current-${snapshot?.session}`;
-  const latestScope = useRef<string | null>(null);
+  const conversationTicket = useRef<string | null>(null);
   const [scope, setScope] = useState<qa.QaScope | null>(null);
   const [entries, setEntries] = useState<qa.QaEntry[]>([]);
   const [question, setQuestion] = useState('');
@@ -325,7 +325,7 @@ export function MeetingAsk({
       try {
         const next = await qa.questionScope(saved);
         if (turn === generation.current) {
-          latestScope.current = next.ticket;
+          conversationTicket.current = next.conversationTicket;
           setScope(next);
         }
       } catch (e) {
@@ -362,9 +362,9 @@ export function MeetingAsk({
       .catch(() => {});
     return () => {
       generation.current++;
-      const ticket = active.current ?? latestScope.current;
-      if (ticket) void qa.cancelQuestion(ticket, saved, true).catch(() => {});
-      latestScope.current = null;
+      const ticket = conversationTicket.current;
+      if (ticket) void qa.closeConversation(ticket, saved).catch(() => {});
+      conversationTicket.current = null;
       active.current = null;
     };
   }, [identity]);
@@ -453,7 +453,7 @@ export function MeetingAsk({
       const next = await qa.questionScope(saved, true);
       if (turn !== generation.current) return;
       setScope(next);
-      latestScope.current = next.ticket;
+      conversationTicket.current = next.conversationTicket;
       setNotice('Conversation cleared. Ask budget allowances are unchanged.');
       requestFocus({ turn, target: 'input' });
     } catch (e) {

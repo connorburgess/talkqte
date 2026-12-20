@@ -13,6 +13,7 @@ export const commands = [
 export const calls: { command: string; args: unknown }[] = [];
 let entries: QaEntry[] = [];
 let seq = 0;
+let conversationTicket: string | undefined;
 let scope: QaScope;
 let bound = '';
 let scopeError = '';
@@ -21,6 +22,8 @@ let release: (() => void) | undefined;
 let historyGate: Promise<void> | undefined;
 let captureHistory: () => void;
 let releaseHistory: () => void;
+let delayScope = false;
+let releaseScope: () => void;
 let delayCancel = false;
 let finishCancel: (error?: string) => void;
 let failure = '';
@@ -44,8 +47,10 @@ export async function command(name: string, args: unknown, current: Snapshot) {
     if (stored.revision !== selected.revision)
       throw 'The selected saved meeting changed. Reopen it before asking.';
   }
-  if ((args as { resetConversation?: boolean })?.resetConversation)
+  if ((args as { resetConversation?: boolean })?.resetConversation) {
     entries = [];
+    conversationTicket = undefined;
+  }
 
   const key = selected
     ? `${selected.id}-${selected.revision}`
@@ -55,13 +60,16 @@ export async function command(name: string, args: unknown, current: Snapshot) {
     if (bound !== key) {
       entries = [];
       bound = key;
+      conversationTicket = undefined;
     }
     if (
       (!stored && !current.live) ||
       !(stored?.transcript.length ?? current.transcript.length)
     )
       throw 'Wait for transcript lines before asking a question.';
+    conversationTicket ??= `conversation-${seq + 1}`;
     scope = {
+      conversationTicket,
       ticket: `synthetic-${++seq}`,
       providerName: 'Anthropic',
       model: 'fictional-model',
@@ -80,7 +88,14 @@ export async function command(name: string, args: unknown, current: Snapshot) {
       omittedPairs: Math.max(0, entries.length - 3),
       worstMicroUsd: 12000,
     };
-    return structuredClone(scope);
+    const prepared = structuredClone(scope);
+    if (delayScope) {
+      delayScope = false;
+      await new Promise<void>((resolve) => {
+        releaseScope = resolve;
+      });
+    }
+    return prepared;
   }
   if (name === 'question_history') {
     const read = () => (bound === key ? structuredClone(entries) : []);
@@ -96,9 +111,11 @@ export async function command(name: string, args: unknown, current: Snapshot) {
   if (name === 'cancel_question') {
     if (
       (args as { close?: boolean })?.close &&
-      scope?.ticket === (args as { ticket: string }).ticket
-    )
+      conversationTicket === (args as { ticket: string }).ticket
+    ) {
       entries = [];
+      conversationTicket = undefined;
+    }
     failure = held ? 'Question cancelled.' : '';
     release?.();
     // Delay only the explicit reply, never navigation cleanup.
@@ -137,6 +154,8 @@ declare global {
       holdHistory: () => void;
       captureHistory: () => void;
       releaseHistory: () => void;
+      holdScope: () => void;
+      releaseScope: () => void;
       holdCancel: () => void;
       finishCancel: (error?: string) => void;
       hold: () => void;
@@ -163,6 +182,10 @@ window.qaTest = {
     historyGate = undefined;
     releaseHistory();
   },
+  holdScope: () => {
+    delayScope = true;
+  },
+  releaseScope: () => releaseScope(),
   holdCancel: () => {
     delayCancel = true;
   },
