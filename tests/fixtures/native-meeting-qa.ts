@@ -18,6 +18,9 @@ let bound = '';
 let scopeError = '';
 let held = false;
 let release: (() => void) | undefined;
+let historyGate: Promise<void> | undefined;
+let captureHistory: () => void;
+let releaseHistory: () => void;
 let delayCancel = false;
 let finishCancel: (error?: string) => void;
 let failure = '';
@@ -79,8 +82,17 @@ export async function command(name: string, args: unknown, current: Snapshot) {
     };
     return structuredClone(scope);
   }
-  if (name === 'question_history')
-    return bound === key ? structuredClone(entries) : [];
+  if (name === 'question_history') {
+    const read = () => (bound === key ? structuredClone(entries) : []);
+    let snapshot = read();
+    if (historyGate) {
+      captureHistory = () => {
+        snapshot = read();
+      };
+      await historyGate;
+    }
+    return snapshot;
+  }
   if (name === 'cancel_question') {
     if (
       (args as { close?: boolean })?.close &&
@@ -122,6 +134,9 @@ declare global {
     qaTest: {
       calls: typeof calls;
       openPanel: (panel: 'transcript' | 'ask') => Promise<void>;
+      holdHistory: () => void;
+      captureHistory: () => void;
+      releaseHistory: () => void;
       holdCancel: () => void;
       finishCancel: (error?: string) => void;
       hold: () => void;
@@ -138,6 +153,16 @@ window.qaTest = {
   },
   calls,
   openPanel: (panel) => emit('meeting:open-panel', panel),
+  holdHistory: () => {
+    historyGate = new Promise<void>((resolve) => {
+      releaseHistory = resolve;
+    });
+  },
+  captureHistory: () => captureHistory(),
+  releaseHistory: () => {
+    historyGate = undefined;
+    releaseHistory();
+  },
   holdCancel: () => {
     delayCancel = true;
   },
