@@ -147,8 +147,10 @@ test('held answer can be cancelled; errors retain the question for retry', async
   );
   await send(page).click();
   await expect(
-    page.getByText('The provider is offline. Retry when connected.'),
-  ).toBeVisible();
+    page
+      .getByRole('alert')
+      .filter({ hasText: 'The provider is offline. Retry when connected.' }),
+  ).toBeFocused();
   await expect(input(page)).toHaveValue('What was chosen?');
   await send(page).click();
   await expect(
@@ -1389,4 +1391,71 @@ test('a delayed cancellation lets the person move on before it finishes', async 
   await settleCancel(page);
   await expect(page.getByText(/Stopped waiting/)).toBeVisible();
   await expect(view).toBeFocused();
+});
+
+for (const action of ['answer', 'cancellation'] as const) {
+  test(`a delayed ${action} failure leaves the keyboard on View transcript`, async ({
+    page,
+  }) => {
+    if (action === 'answer') {
+      await open(page);
+      await page.evaluate(() => window.qaTest.hold());
+      await input(page).fill('Which greenhouse?');
+      await expect(send(page)).toBeEnabled();
+      await page.keyboard.press('Control+Enter');
+      await expect(
+        page.getByRole('button', { name: 'Cancel answer' }),
+      ).toBeVisible();
+    } else {
+      await pendingCancel(page);
+    }
+    await expect(input(page)).toBeFocused();
+    const view = page.getByRole('button', {
+      name: 'View transcript',
+      exact: true,
+    });
+    await view.focus();
+    await expect(view).toBeFocused();
+    await page.evaluate((action) => {
+      if (action === 'answer') {
+        window.qaTest.fail('Answer unavailable.');
+        window.qaTest.release();
+      } else {
+        window.qaTest.finishCancel('Cancellation unavailable.');
+      }
+    }, action);
+    await expect(
+      page.getByRole('alert').filter({ hasText: /unavailable/ }),
+    ).toBeVisible();
+    await expect(input(page)).toHaveValue('Which greenhouse?');
+    await expect(view).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tab', { name: /Transcript/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await sentTickets(page)).toHaveLength(action === 'answer' ? 1 : 2);
+  });
+}
+
+test('a failed answer moves focus from the disappearing Cancel button to the alert', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.qaTest.hold());
+  await input(page).fill('Which greenhouse?');
+  await send(page).click();
+  const cancel = page.getByRole('button', { name: 'Cancel answer' });
+  await cancel.focus();
+  await expect(cancel).toBeFocused();
+  await page.evaluate(() => {
+    window.qaTest.fail('Answer unavailable.');
+    window.qaTest.release();
+  });
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Answer unavailable.' }),
+  ).toBeFocused();
+  await expect(input(page)).toBeEditable();
+  await expect(input(page)).toHaveValue('Which greenhouse?');
+  expect(await sentTickets(page)).toHaveLength(1);
 });

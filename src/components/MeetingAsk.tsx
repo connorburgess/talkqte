@@ -382,6 +382,17 @@ export function MeetingAsk({
     if (ticket) void qa.cancelQuestion(ticket).catch(() => {});
     void refresh();
   }, [snapshot?.status, savedId, refresh]);
+  function showRequestError(turn: number, reason: unknown) {
+    setError(String(reason));
+    // The alert still announces the failure if the person has moved on.
+    const focused = document.activeElement;
+    if (
+      focused &&
+      (focused === input.current || focused === cancelButton.current)
+    ) {
+      requestFocus({ turn, target: 'error' });
+    }
+  }
   async function send() {
     if (!scope || busy || !question.trim()) return;
     const turn = generation.current;
@@ -406,9 +417,8 @@ export function MeetingAsk({
       }
     } catch (e) {
       if (turn === generation.current) {
-        setError(String(e));
         setAnnouncement('');
-        requestFocus({ turn, target: 'error' });
+        showRequestError(turn, e);
       }
     } finally {
       if (turn === generation.current) {
@@ -461,8 +471,7 @@ export function MeetingAsk({
       setNotice('Stopped waiting. A request already sent may still be billed.');
     } catch (e) {
       if (turn !== generation.current) return;
-      setError(String(e));
-      requestFocus({ turn, target: 'error' });
+      showRequestError(turn, e);
     }
     void refresh();
   }

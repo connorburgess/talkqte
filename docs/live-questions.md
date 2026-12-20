@@ -32,7 +32,7 @@ The current-session ledger resets only on a true new engine session. The saved-m
 
 **Cancel answer**, navigation, source/revision changes and replacement invalidate pending results. Stop/processing Off retire a current-session request; a later explicit Send is a new authorization. Cue Pause remains independent. A saved snapshot is checked under the history mutation lock before dispatch and before accepting an answer or auth-rejection side effect; transport runs outside that lock. A request already sent cannot be recalled and may be billed. Its physical worker slot stays occupied until it returns.
 
-While you wait, the question stays readable but cannot be edited. From the question field, press Tab to reach **Cancel answer** (Option+Tab on Macs where Tab skips buttons). If the answer arrives while that button has focus, focus returns to the question field.
+While you wait, the question stays readable but cannot be edited. From the question field, press Tab to reach **Cancel answer** (Option+Tab on Macs where Tab skips buttons). If the answer arrives while that button has focus, focus returns to the question field. If the request or cancellation fails while you are on the question field or **Cancel answer**, focus moves to the error. If you have moved to another control, the error appears without moving focus.
 
 After **Cancel answer**, you can edit the draft immediately. Ask tries to refresh the transcript scope even if cancellation reports an error. Check the prepared lines before sending again, especially if the meeting continued.
 
