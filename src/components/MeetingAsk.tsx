@@ -267,6 +267,17 @@ export function MeetingAsk({
   const active = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
+  // A frame can run before React mounts an error. Focus once in the
+  // commit that renders the result, while its request is still current.
+  const [focusRequest, requestFocus] = useState<{
+    turn: number;
+    target: 'input' | 'error';
+  }>();
+  useLayoutEffect(() => {
+    if (!focusRequest || focusRequest.turn !== generation.current) return;
+    const target = focusRequest.target === 'input' ? input : errorBox;
+    target.current?.focus();
+  }, [focusRequest]);
   const history = useRef<HTMLDivElement>(null);
   const latestEntry = useRef<HTMLElement>(null);
   const latestAnswerLabel = useRef<HTMLParagraphElement>(null);
@@ -310,7 +321,7 @@ export function MeetingAsk({
         if (turn === generation.current) {
           setError(String(e));
           if (options?.focusOnError) {
-            requestAnimationFrame(() => errorBox.current?.focus());
+            requestFocus({ turn, target: 'error' });
           }
         }
       } finally {
@@ -391,7 +402,7 @@ export function MeetingAsk({
       if (turn === generation.current) {
         setError(String(e));
         setAnnouncement('');
-        requestAnimationFrame(() => errorBox.current?.focus());
+        requestFocus({ turn, target: 'error' });
       }
     } finally {
       if (turn === generation.current) {
@@ -416,11 +427,11 @@ export function MeetingAsk({
       setScope(next);
       latestScope.current = next.ticket;
       setNotice('Conversation cleared. Ask budget allowances are unchanged.');
-      requestAnimationFrame(() => input.current?.focus());
+      requestFocus({ turn, target: 'input' });
     } catch (e) {
       if (turn === generation.current) {
         setError(String(e));
-        requestAnimationFrame(() => errorBox.current?.focus());
+        requestFocus({ turn, target: 'error' });
       }
     } finally {
       if (turn === generation.current) setPreparing(false);
@@ -437,19 +448,16 @@ export function MeetingAsk({
     setBusy(false);
     setAnnouncement('');
     setError('');
-    let focus: typeof input | typeof errorBox = input;
     try {
       await qa.cancelQuestion(token, saved);
       if (turn !== generation.current) return;
       setNotice('Stopped waiting. A request already sent may still be billed.');
+      requestFocus({ turn, target: 'input' });
     } catch (e) {
       if (turn !== generation.current) return;
       setError(String(e));
-      focus = errorBox;
+      requestFocus({ turn, target: 'error' });
     }
-    requestAnimationFrame(() => {
-      if (turn === generation.current) focus.current?.focus();
-    });
     void refresh();
   }
   const first = scope?.lines[0],
