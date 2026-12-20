@@ -1245,6 +1245,9 @@ mod tests {
     }
     type HeldWorker = (Worker, Receiver<()>, mpsc::Sender<()>, Arc<AtomicUsize>);
     fn held_worker() -> HeldWorker {
+        held_worker_with_budget(MAX_BUDGET)
+    }
+    fn held_worker_with_budget(budget: Duration) -> HeldWorker {
         let (started, receipt) = mpsc::channel();
         let (release, wait) = mpsc::channel();
         let calls = Arc::new(AtomicUsize::new(0));
@@ -1254,7 +1257,7 @@ mod tests {
                 release: wait,
                 calls: calls.clone(),
             },
-            MAX_BUDGET,
+            budget,
         )
         .unwrap();
         (worker, receipt, release, calls)
@@ -1271,25 +1274,18 @@ mod tests {
     fn a_reply_finished_past_the_deadline_is_kept_for_the_log_unless_withdrawn() {
         let input = request(false);
         for withdrawn in [false, true] {
-            let (started, receipt) = mpsc::channel();
-            let (release, wait) = mpsc::channel();
-            let calls = Arc::new(AtomicUsize::new(0));
-            let mut worker = Worker::start(
-                Held {
-                    started,
-                    release: wait,
-                    calls,
-                },
-                Duration::from_millis(50),
-            )
-            .unwrap();
+            // An already expired job never enters Held. Allow the same startup
+            // window as the receipt, then cross the real adapter deadline
+            // before releasing its reply (and before the first poll).
+            let startup = Duration::from_secs(2);
+            let (mut worker, started, release, _) = held_worker_with_budget(startup);
             worker.submit(input.clone()).unwrap();
-            receipt.recv_timeout(Duration::from_secs(2)).unwrap();
+            started.recv_timeout(startup).unwrap();
             if withdrawn {
                 worker.cancel_pending();
             }
-            // The adapter finishes after its deadline but before any poll.
-            std::thread::sleep(Duration::from_millis(80));
+            let deadline = worker.pending_deadline().unwrap();
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
             release.send(()).unwrap();
             wait_idle(&worker);
             let polled = worker.poll(&input);
@@ -1309,22 +1305,15 @@ mod tests {
     fn stop_after_an_expiry_keeps_no_late_reply() {
         let input = request(false);
         for finished_before_stop in [false, true] {
-            let (started, receipt) = mpsc::channel();
-            let (release, wait) = mpsc::channel();
-            let mut worker = Worker::start(
-                Held {
-                    started,
-                    release: wait,
-                    calls: Arc::new(AtomicUsize::new(0)),
-                },
-                Duration::from_millis(50),
-            )
-            .unwrap();
+            let (mut worker, started, release, _) = held_worker();
             worker.submit(input.clone()).unwrap();
-            receipt.recv_timeout(Duration::from_secs(2)).unwrap();
-            std::thread::sleep(Duration::from_millis(80));
-            // Read as Expired while the adapter is still running.
-            assert_eq!(worker.poll(&input), Some(Err(Failure::Expired)));
+            started.recv_timeout(Duration::from_secs(2)).unwrap();
+            // Expire the pending request while the adapter is still held.
+            let deadline = worker.pending_deadline().unwrap();
+            assert_eq!(
+                worker.poll_at(&input, deadline),
+                Some(Err(Failure::Expired))
+            );
             assert!(worker.take_late_decision().is_none());
             if finished_before_stop {
                 release.send(()).unwrap();
