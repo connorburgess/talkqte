@@ -1078,3 +1078,143 @@ for (const refresh of [false, true]) {
     expect(await calls('ask_question')).toBe(1);
   });
 }
+
+async function pendingCancel(page: Page) {
+  await open(page);
+  await input(page).fill('Which day?');
+  await send(page).click();
+  await expect(page.locator('#ask-scope')).toContainText('1 prior exchange');
+  await page.evaluate(() => {
+    window.qaTest.hold();
+    window.qaTest.holdCancel();
+  });
+  await input(page).fill('Which greenhouse?');
+  await send(page).click();
+  await page.getByRole('button', { name: 'Cancel answer' }).press('Enter');
+}
+
+function sentTickets(page: Page) {
+  return page.evaluate(() =>
+    window.qaTest.calls
+      .filter((call) => call.command === 'ask_question')
+      .map((call) => (call.args as { ticket: string }).ticket),
+  );
+}
+
+function scopeCount(page: Page) {
+  return page.evaluate(
+    () =>
+      window.qaTest.calls.filter((c) => c.command === 'question_scope').length,
+  );
+}
+
+for (const error of ['', 'Cancellation unavailable.']) {
+  const outcome = error ? 'failure' : 'success';
+  test(`delayed Cancel answer ${outcome} requires a fresh ticket and explicit retry`, async ({
+    page,
+  }) => {
+    await pendingCancel(page);
+    await expect(input(page)).toHaveValue('Which greenhouse?');
+    expect.soft(await send(page).isDisabled()).toBe(true);
+    await input(page).fill('Which greenhouse gate?');
+    await input(page).press('Control+Enter');
+    expect(await sentTickets(page)).toHaveLength(2);
+    await page.evaluate((error) => window.qaTest.finishCancel(error), error);
+    if (error) {
+      await expect(
+        page.getByRole('alert').filter({ hasText: error }),
+      ).toBeFocused();
+    } else {
+      await expect(page.getByText(/Stopped waiting/)).toBeVisible();
+      await expect(input(page)).toBeFocused();
+    }
+    await expect(input(page)).toHaveValue('Which greenhouse gate?');
+    await expect(page.locator('#ask-scope')).toContainText('1 prior exchange');
+    await input(page).press('Control+Enter');
+    await expect(page.locator('.ask-entry h3')).toHaveText([
+      'Which day?',
+      'Which greenhouse gate?',
+    ]);
+    expect(new Set(await sentTickets(page)).size).toBe(3);
+  });
+
+  test(`Stop supersedes delayed Cancel answer ${outcome}`, async ({ page }) => {
+    await pendingCancel(page);
+    const stoppedCount = (await scopeCount(page)) + 1;
+    await page.evaluate(() => window.liveTest.publish({ status: 'ended' }));
+    await expect.poll(() => scopeCount(page)).toBe(stoppedCount);
+    await expect(send(page)).toBeEnabled();
+    const view = page.getByRole('button', {
+      name: 'View transcript',
+      exact: true,
+    });
+    await view.focus();
+    await settleCancel(page, error);
+    expect.soft(await scopeCount(page)).toBe(stoppedCount);
+    await expect(page.getByText(error || /Stopped waiting/)).toHaveCount(0);
+    await expect(view).toBeFocused();
+    await expect(input(page)).toHaveValue('Which greenhouse?');
+    await expect(page.locator('.ask-entry h3')).toHaveText(['Which day?']);
+    expect(await sentTickets(page)).toHaveLength(2);
+  });
+}
+
+async function settleCancel(page: Page, error?: string) {
+  await page.evaluate(async (error) => {
+    window.qaTest.finishCancel(error);
+    // Let the reply render and any deferred focus run.
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  }, error);
+}
+
+test('clearing history supersedes delayed Cancel answer success', async ({
+  page,
+}) => {
+  await pendingCancel(page);
+  await page.getByRole('button', { name: 'Clear conversation' }).click();
+  const cleared = page.getByText(/Conversation cleared/);
+  await expect(cleared).toBeVisible();
+  const count = await scopeCount(page);
+  await settleCancel(page);
+  expect(await scopeCount(page)).toBe(count);
+  await expect(cleared).toBeVisible();
+  await expect(page.locator('.ask-entry')).toHaveCount(0);
+  await expect(page.locator('#ask-scope')).toContainText('0 prior exchanges');
+});
+
+for (const change of ['reopening Ask', 'starting a new session']) {
+  test(`${change} supersedes delayed Cancel answer failure`, async ({
+    page,
+  }) => {
+    await pendingCancel(page);
+    if (change === 'reopening Ask') {
+      await page.getByRole('button', { name: 'View transcript' }).click();
+    } else {
+      await page.evaluate(async () => {
+        await window.liveTest.publish({ status: 'ended' });
+        await window.liveTest.publish({
+          status: 'running',
+          transcript: [
+            {
+              id: 'orchard',
+              atMs: 0,
+              speaker: 'Sam',
+              text: 'The orchard opens on Sunday.',
+            },
+          ],
+        });
+      });
+    }
+    await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+    await expect(page.locator('#ask-scope')).toContainText('0 prior exchanges');
+    await expect(input(page)).toHaveValue('');
+    await input(page).fill('When do we open?');
+    const count = await scopeCount(page);
+    await settleCancel(page, 'Cancellation unavailable.');
+    expect(await scopeCount(page)).toBe(count);
+    await expect(page.getByText('Cancellation unavailable.')).toHaveCount(0);
+    await expect(input(page)).toHaveValue('When do we open?');
+    await expect(page.locator('.ask-entry')).toHaveCount(0);
+  });
+}
