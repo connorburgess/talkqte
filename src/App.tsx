@@ -2404,6 +2404,14 @@ function Notebook() {
           await verifyMeetingSeriesSources(provenance);
         } catch (problem) {
           if (gen !== looseEndsVerifyGenRef.current) return;
+          // One check covers every selection from this series. Ticks keep
+          // the original provenance, but reopening a series reads a fresh one.
+          const stillSelected = looseEndsRef.current.some(
+            (item) =>
+              item.seriesId === provenance.seriesId &&
+              current.some((old) => old.provenance === item.provenance),
+          );
+          if (!stillSelected) continue;
           const message = failure(
             problem,
             SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,

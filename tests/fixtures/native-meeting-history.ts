@@ -333,6 +333,8 @@ export function removeAllHistoryContext(): number {
 let sessionKept: { id: string; notes: string; session: number } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let holdVerification = false;
+let releaseVerification: (() => void) | undefined;
 let holdOpen = false;
 let releaseOpen: (() => void) | null = null;
 let openHeld = false;
@@ -344,6 +346,17 @@ let pendingExport: string | null = null;
 const exported: string[] = [];
 let cancelNextExport = false;
 let pendingContext: ContextItem[] | null = null;
+
+let holdCommitments = false;
+let releaseCommitments: (() => void) | undefined;
+
+function commitmentsReply(listing: CommitmentsListing) {
+  if (!holdCommitments) return listing;
+  holdCommitments = false;
+  return new Promise<CommitmentsListing>((resolve) => {
+    releaseCommitments = () => resolve(listing);
+  });
+}
 
 function toContextItem(meeting: KeptMeeting): ContextItem | null {
   const mn = (meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim() || '';
@@ -1546,31 +1559,38 @@ export function command(
       return result;
     }
     case 'verify_meeting_series_sources': {
-      const { provenance } = args as { provenance: SeriesReadProvenance };
-      const counterChanged = deletionCounter !== provenance.deletionCounter;
-      const fail = (fallback: string) => {
-        throw counterChanged
-          ? SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE
-          : fallback;
-      };
-      if (availability !== 'on')
-        fail('Kept meetings are not available in this launch.');
-      const target = seriesList.find((s) => s.id === provenance.seriesId);
-      if (!target) fail('That series no longer exists.');
-      const expectedIds = provenance.sources.map((s) => s.id);
-      if (
-        expectedIds.length !== target!.meetingIds.length ||
-        expectedIds.some((id, i) => target!.meetingIds[i] !== id)
-      ) {
-        fail('That series changed. Open the series again.');
+      function verify() {
+        const { provenance } = args as { provenance: SeriesReadProvenance };
+        const counterChanged = deletionCounter !== provenance.deletionCounter;
+        const fail = (fallback: string) => {
+          throw counterChanged
+            ? SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE
+            : fallback;
+        };
+        if (availability !== 'on')
+          fail('Kept meetings are not available in this launch.');
+        const target = seriesList.find((s) => s.id === provenance.seriesId);
+        if (!target) fail('That series no longer exists.');
+        const expectedIds = provenance.sources.map((s) => s.id);
+        if (
+          expectedIds.length !== target!.meetingIds.length ||
+          expectedIds.some((id, i) => target!.meetingIds[i] !== id)
+        ) {
+          fail('That series changed. Open the series again.');
+        }
+        for (const source of provenance.sources) {
+          const meeting = meetings.find((item) => item.id === source.id);
+          if (!meeting) fail('That meeting is no longer kept.');
+          if (meeting!.revision !== source.revision)
+            fail('That meeting changed. Open the series again.');
+        }
+        return null;
       }
-      for (const source of provenance.sources) {
-        const meeting = meetings.find((item) => item.id === source.id);
-        if (!meeting) fail('That meeting is no longer kept.');
-        if (meeting!.revision !== source.revision)
-          fail('That meeting changed. Open the series again.');
-      }
-      return null;
+      if (!holdVerification) return verify();
+      holdVerification = false;
+      return new Promise<void>((resolve) => {
+        releaseVerification = resolve;
+      }).then(verify);
     }
     case 'confirm_meeting_commitment': {
       if (availability !== 'on')
@@ -1694,7 +1714,7 @@ export function command(
           owners: [],
           deletionCounter,
         };
-        return empty;
+        return commitmentsReply(empty);
       }
       const ownerFilter = filter.owner?.trim() || null;
       const includeStale = Boolean(filter.includeStale);
@@ -1724,7 +1744,7 @@ export function command(
         owners: [...ownersSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
         deletionCounter,
       };
-      return listing;
+      return commitmentsReply(listing);
     }
   }
   throw new Error(`unknown history command ${name}`);
@@ -1994,7 +2014,13 @@ declare global {
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
       reopen: (id: string) => Promise<void>;
+      holdNextVerification: () => void;
+      verificationHeld: () => boolean;
+      releaseVerification: () => void;
       holdNextOpen: () => void;
+      holdNextCommitments: () => void;
+      commitmentsHeld: () => boolean;
+      releaseCommitments: () => void;
       openHeld: () => boolean;
       releaseOpen: () => void;
       holdNextEdit: () => void;
@@ -2010,8 +2036,24 @@ declare global {
 window.historyTest = {
   calls,
   reopen: (id) => emit('end-prompt:open-meeting', { id }),
+  holdNextVerification: () => {
+    holdVerification = true;
+  },
+  verificationHeld: () => Boolean(releaseVerification),
+  releaseVerification: () => {
+    releaseVerification?.();
+    releaseVerification = undefined;
+  },
   holdNextOpen: () => {
     holdOpen = true;
+  },
+  holdNextCommitments: () => {
+    holdCommitments = true;
+  },
+  commitmentsHeld: () => !!releaseCommitments,
+  releaseCommitments: () => {
+    releaseCommitments?.();
+    releaseCommitments = undefined;
   },
   openHeld: () => openHeld,
   releaseOpen: () => {
