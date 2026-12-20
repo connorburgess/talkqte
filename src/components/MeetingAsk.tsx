@@ -627,7 +627,7 @@ export function MeetingAsk({
               !event.nativeEvent.isComposing
             ) {
               event.preventDefault();
-              void send();
+              if (!event.repeat) void send();
             }
           }}
         />
@@ -635,6 +635,9 @@ export function MeetingAsk({
           <button
             className="primary-button"
             type="submit"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            }}
             disabled={!scope || preparing || busy || !question.trim()}
             aria-describedby={scope ? 'ask-scope' : undefined}
           >
