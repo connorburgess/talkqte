@@ -6,6 +6,15 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Stop and Ask — 21 December 2026
+
+Source and fictional test review through [`6204f753`](https://github.com/connorburgess/talkqte/commit/6204f7530adf1c4f90ed57a7a3db449147c1d3e9).
+
+- **Live list at Stop (U11, #898).** Each [worker request](../src-tauri/src/live_list/net.rs) has its own reply channel. Offline cases cancel or expire a held update, queue the closing request and check that its reply survives when both finish between polls. A late topic can reach the notebook without rewriting [an earlier snapshot](own-key-cues.md#live-list).
+- **Ask (#899, #900).** [Browser scenarios](../tests/meeting-qa.spec.ts) cover held Enter on Send after failure and a held shortcut during cancellation. Neither retries. [Ask](../src/components/MeetingAsk.tsx) focuses the read-only question while waiting. Cancel restores editing immediately. A successful answer returns focus from **Cancel answer** and leaves focus alone if the person moved elsewhere. A sent request cannot be recalled and may still be billed.
+
+On native macOS, stop during an update and compare the notebook with the saved topics. With keyboard and VoiceOver, reach Cancel, edit, retry once and check focus when the answer arrives. Real provider timing and billing, cross-app focus and live use remain open.
+
 ## Interaction and processing boundaries — 20 December 2026
 
 Source review through [`b9567ffb`](https://github.com/connorburgess/talkqte/commit/b9567ffb0706f73d45288104271e888982fe1668). The following checks use fictional fixtures. Native and real-use acceptance remains open.

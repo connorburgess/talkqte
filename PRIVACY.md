@@ -66,7 +66,9 @@ Do not use this prototype for real or sensitive meeting data. Quitting TalkQTE l
 
 ## Explicit transcript questions
 
-Ask is a separate, explicit processing boundary: opening it sends nothing; **Send** authorizes the question, whole available selected transcript (in a saved meeting, without lines still marked as likely echoes; a line you kept with **It was me** is included) and bounded prior Q&A shown beside it. There is no automatic cross-meeting retrieval or tail fallback. Transcript-only citations are checked against the frozen source; prior model answers are not evidence. Keys remain in Rust and existing fixed provider HTTPS routes are used. Cancellation/source changes retire answers and stale auth effects; remote content already sent cannot be recalled. Q&A remains memory-only and never enters saved meetings or exports. See [explicit meeting questions](#explicit-meeting-questions) and [all controls and limits](docs/live-questions.md).
+Opening Ask sends nothing. Each **Send** separately authorizes the selected provider to receive your question, the whole available transcript at preparation time (line IDs, timestamps and text) from this session or one selected meeting, and up to three accepted Q&A pairs for follow-ups. Saved transcripts exclude lines still marked as likely echoes and include lines you kept with **It was me**. Imported notes, saved notes and other meetings are excluded. Ask refuses truncated or over-limit transcripts without sending a tail or splitting them into chunks. Rust keeps the key and uses fixed provider HTTPS routes.
+
+Ask checks citations against the frozen transcript. Prior answers are never evidence. TalkQTE keeps question and answer text in memory only and excludes it from saved meetings and exports. Provider retention depends on your account terms. A kept meeting can include the number of questions sent during the live session. See [cancellation and costs](#explicit-meeting-questions).
 
 ## Optional fictional development lab
 
@@ -146,7 +148,7 @@ The [Granola privacy checks](docs/granola-import-validation.md#privacy-boundary-
 
 ## Explicit meeting questions
 
-Ask sends only after **Send**: the question, whole available current/selected saved transcript IDs/timestamps/text (likely echoes left out, as for cues), and up to three accepted prior Q&A pairs for conversational reference. Prior answers are not independent evidence. Imported notes, saved notes and other meetings are excluded. Over-limit/truncated transcripts are refused; there is no silent tail or automatic chunking. Q&A stays in memory and is not saved/exported. Clearing chat/navigation cannot reset reserved-cost allowances; saved-meeting allowances span all saved meetings until the app restarts. See [Ask limits and cancellation](docs/live-questions.md).
+Cancelling or changing the source invalidates pending answers and stale authorization errors. A request already sent cannot be recalled and may still be billed. Refreshing the scope or holding Enter does not resend the question. Clearing chat or navigating away does not reset cost reservations. All saved meetings share one allowance until the app restarts. See [Ask limits and cancellation](docs/live-questions.md#budgets-and-cancellation).
 
 ## Where your meeting goes, in brief
 
