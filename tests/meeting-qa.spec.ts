@@ -1297,3 +1297,96 @@ for (const change of ['reopening Ask', 'starting a new session']) {
     await expect(page.locator('.ask-entry')).toHaveCount(0);
   });
 }
+
+for (const via of ['shortcut', 'Send button']) {
+  test(`pending Ask from the ${via} keeps Cancel one tab away`, async ({
+    page,
+    browserName,
+  }) => {
+    await open(page);
+    await page.evaluate(() => window.qaTest.hold());
+    await input(page).fill('Which day?');
+    await expect(send(page)).toBeEnabled();
+    const tab =
+      browserName === 'webkit' && process.platform === 'darwin'
+        ? 'Alt+Tab'
+        : 'Tab';
+    if (via === 'Send button') {
+      await page.keyboard.press(tab);
+      await expect(send(page)).toBeFocused();
+      await page.keyboard.press('Enter');
+    } else {
+      await page.keyboard.press('Control+Enter');
+    }
+    const cancel = page.getByRole('button', { name: 'Cancel answer' });
+    await expect(cancel).toBeVisible();
+    await expect(input(page)).toBeFocused();
+    await expect(input(page)).not.toBeEditable();
+    await page.keyboard.type('x');
+    await expect(input(page)).toHaveValue('Which day?');
+    await page.keyboard.press(tab);
+    await expect(cancel).toBeFocused();
+
+    if (via === 'Send button') {
+      await page.evaluate(() => window.qaTest.release());
+      await expect(page.locator('.ask-entry h3')).toHaveText('Which day?');
+      await expect(input(page)).toHaveValue('');
+    } else {
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(/Stopped waiting/)).toBeVisible();
+      await expect(input(page)).toHaveValue('Which day?');
+    }
+    await expect(input(page)).toBeEditable();
+    await expect(input(page)).toBeFocused();
+    expect(await sentTickets(page)).toHaveLength(1);
+  });
+}
+
+test('a pending Ask reply leaves focus on the control the person moved to', async ({
+  page,
+  browserName,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.qaTest.hold());
+  await input(page).fill('Which day?');
+  await expect(send(page)).toBeEnabled();
+  await page.keyboard.press('Control+Enter');
+  await expect(
+    page.getByRole('button', { name: 'Cancel answer' }),
+  ).toBeVisible();
+  const view = page.getByRole('button', {
+    name: 'View transcript',
+    exact: true,
+  });
+  await page.keyboard.press(
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Shift+Tab'
+      : 'Shift+Tab',
+  );
+  await expect(view).toBeFocused();
+  await page.evaluate(() => window.qaTest.release());
+  await expect(page.locator('.ask-entry h3')).toHaveText('Which day?');
+  await expect(view).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: /Transcript/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(await sentTickets(page)).toHaveLength(1);
+});
+
+test('a delayed cancellation lets the person move on before it finishes', async ({
+  page,
+}) => {
+  await pendingCancel(page);
+  await expect(input(page)).toBeFocused();
+  await expect(input(page)).toBeEditable();
+  const view = page.getByRole('button', {
+    name: 'View transcript',
+    exact: true,
+  });
+  await view.focus();
+  await settleCancel(page);
+  await expect(page.getByText(/Stopped waiting/)).toBeVisible();
+  await expect(view).toBeFocused();
+});
