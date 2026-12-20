@@ -461,9 +461,11 @@ including its overlap.
   to the list.
 - **Usage.** List requests count in the session's usage line ("N cue requests
   and M list updates") and in the spend estimate.
-- **After the session.** The list stays in the notebook as it ended. A kept
-  meeting (and its recovery file while the session runs) holds the list as it
-  stood when kept, each item with the times of the lines it cites.
+- **After the session.** The notebook can still show a final topic that
+  arrives after Stop. A kept meeting and a recovery file each contain the
+  list as it stood when that copy was saved, including the times of cited
+  lines. A late reply alone does not rewrite either copy. If the meeting
+  was saved automatically, its list can therefore differ from the notebook.
 - **Evidence.** Four pre-registered, blind lab rounds on public meetings and
   the owner's saved meetings. Round 2 (prompt v2, the prompt in this build)
   rated every section REVISE. Round 3 tested this engine with every section on
