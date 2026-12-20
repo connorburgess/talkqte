@@ -4315,7 +4315,7 @@ function Notebook() {
                       <>
                         {sessionHistory.kept.changed && (
                           <div className="session-ended-update">
-                            <span>Notes changed since save.</span>
+                            <span>Meeting changed since save.</span>
                             <button
                               type="button"
                               className="secondary-button session-recovery-button"
@@ -4528,7 +4528,7 @@ function Notebook() {
                               : state.meetingNotes === 'draft'
                                 ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
                                 : sessionHistory?.kept?.changed
-                                  ? 'Notes or transcript edits from this session haven’t been added to the saved meeting yet.'
+                                  ? 'Changes can include updated topics, notes or transcript edits. Discarding changes leaves the saved meeting as it is.'
                                   : 'This session hasn’t been saved to Meetings. Returning to Notebook home clears it from memory.'}
                         </p>
                         <div className="end-session-actions">
@@ -4567,7 +4567,7 @@ function Notebook() {
                             {sessionHistory?.kept?.changed &&
                             state.meetingNotes !== 'draft' &&
                             state.meetingNotes !== 'writing'
-                              ? 'Discard edits'
+                              ? 'Discard changes'
                               : confirmNewSession
                                 ? 'Discard & start'
                                 : 'Discard & return home'}

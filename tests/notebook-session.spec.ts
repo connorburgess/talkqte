@@ -793,3 +793,83 @@ test('returning to Notebook Home asks first when an ended session is unsaved or 
     (await page.evaluate(() => window.historyTest.meetings()))[0].notes,
   ).toBe('Initial note. Added action item.');
 });
+
+for (const action of ['Update saved meeting', 'Discard changes']) {
+  test(`a closing topic alone changes the saved session warning – ${action}`, async ({
+    page,
+  }) => {
+    await standIn(page, '/?live-from-keys');
+    await page.evaluate(async () => {
+      window.historyTest.setAfterSessionKeep('auto');
+      await window.liveTest.publish({
+        live: true,
+        status: 'running',
+        cue: null,
+      });
+      await window.liveTest.publish({
+        status: 'ended',
+        elapsedMs: 180_000,
+        notes: 'Check the greenhouse.',
+        transcript: [
+          {
+            id: 'g1',
+            atMs: 4000,
+            speaker: 'You',
+            text: 'We need more seed trays.',
+          },
+        ],
+      });
+    });
+    await expect(session(page).locator('.session-badge')).toHaveText('Saved');
+    const update = page.getByRole('button', { name: 'Update saved meeting' });
+    await expect(update).toHaveCount(0);
+    await page.evaluate(() =>
+      window.liveTest.publish({
+        liveList: {
+          phase: 'ended',
+          sections: ['topic'],
+          items: [
+            {
+              id: 'L1',
+              section: 'topic',
+              state: 'open',
+              text: 'Seed trays',
+              addedAtMs: 180_000,
+              changedAtMs: 180_000,
+              citations: [
+                { id: 'g1', atMs: 4000, text: 'We need more seed trays.' },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    await expect(page.getByText('Seed trays', { exact: true })).toBeVisible();
+    await expect(update).toBeVisible();
+    await expect(session(page)).toContainText('Meeting changed since save.');
+    await page
+      .locator('.breadcrumb')
+      .getByRole('button', { name: 'Notebook', exact: true })
+      .click();
+    const confirm = page.locator('#return-home-confirm');
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('updated topics');
+    if (action === 'Update saved meeting') {
+      await confirm.getByRole('button', { name: 'Stay' }).click();
+      await update.click();
+      await expect(update).toHaveCount(0);
+    } else {
+      await confirm.getByRole('button', { name: action }).click();
+      await expect(title(page)).toHaveText('Ready for a meeting');
+    }
+    const updates = await page.evaluate(() =>
+      window.historyTest.calls.filter(
+        (c) => c.command === 'update_kept_session_meeting',
+      ),
+    );
+    expect(updates).toHaveLength(action === 'Update saved meeting' ? 1 : 0);
+    expect(
+      (await page.evaluate(() => window.historyTest.meetings()))[0].notes,
+    ).toBe('Check the greenhouse.');
+  });
+}

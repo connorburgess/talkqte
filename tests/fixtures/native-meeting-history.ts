@@ -329,8 +329,23 @@ export function removeAllHistoryContext(): number {
   autoContextItems = [];
   return count;
 }
+// Model topic text as well as notes for the ended notebook's changed flag.
+// Rust compares all kept content, including the list but not its display phase.
+function topicText(snapshot: Snapshot) {
+  return JSON.stringify(
+    snapshot.liveList?.items
+      .filter((item) => item.section === 'topic')
+      .map((item) => item.text) ?? [],
+  );
+}
+
 /** The session the last keep came from, and what it held then. */
-let sessionKept: { id: string; notes: string; session: number } | null = null;
+let sessionKept: {
+  id: string;
+  notes: string;
+  topics: string;
+  session: number;
+} | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
 let holdVerification = false;
@@ -535,6 +550,7 @@ function saveSessionMeeting(
   sessionKept = {
     id: meeting.id,
     notes: current.notes,
+    topics: topicText(current),
     session,
   };
   // Like the native keep paths: only after the saved meeting is recorded,
@@ -763,7 +779,9 @@ export function command(
         kept: kept && {
           id: kept.id,
           title: kept.title,
-          changed: current().notes !== sessionKept!.notes,
+          changed:
+            current().notes !== sessionKept!.notes ||
+            topicText(current()) !== sessionKept!.topics,
         },
         recovery: recovery && {
           offerId,
@@ -848,6 +866,7 @@ export function command(
       meeting.notes = current().notes;
       meeting.revision += 1;
       sessionKept!.notes = current().notes;
+      sessionKept!.topics = topicText(current());
       return summary(meeting);
     }
     case 'kept_meetings': {

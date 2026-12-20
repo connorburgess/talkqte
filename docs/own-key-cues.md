@@ -466,6 +466,9 @@ including its overlap.
   list as it stood when that copy was saved, including the times of cited
   lines. A late reply alone does not rewrite either copy. If the meeting
   was saved automatically, its list can therefore differ from the notebook.
+  Choose **Update saved meeting** to include the latest topics and other
+  session changes. With **Ask each time**, **Keep meeting** saves the list
+  as it stands when you keep the meeting.
 - **Evidence.** Four pre-registered, blind lab rounds on public meetings and
   the owner's saved meetings. Round 2 (prompt v2, the prompt in this build)
   rated every section REVISE. Round 3 tested this engine with every section on

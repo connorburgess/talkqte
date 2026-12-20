@@ -185,7 +185,7 @@ test('in Ask mode, the Keep card notes when this session recorded audio', async 
   });
   const offer = page.getByRole('region', { name: 'Keep this meeting?' });
   await expect(offer).toContainText(
-    'Saves the transcript, your notes and Focus lines, the cues shown, meeting notes, and this session’s audio recording on this Mac. Note reminders are left out.',
+    'Saves the transcript, your notes and Focus lines, the cues shown, any live topics, meeting notes, and this session’s audio recording on this Mac. Note reminders are left out.',
   );
   await expect(offer).not.toContainText('never audio');
 });
