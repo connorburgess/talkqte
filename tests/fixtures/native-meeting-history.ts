@@ -333,6 +333,8 @@ export function removeAllHistoryContext(): number {
 let sessionKept: { id: string; notes: string; session: number } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let holdVerification = false;
+let releaseVerification: (() => void) | undefined;
 let holdOpen = false;
 let releaseOpen: (() => void) | null = null;
 let openHeld = false;
@@ -1557,31 +1559,38 @@ export function command(
       return result;
     }
     case 'verify_meeting_series_sources': {
-      const { provenance } = args as { provenance: SeriesReadProvenance };
-      const counterChanged = deletionCounter !== provenance.deletionCounter;
-      const fail = (fallback: string) => {
-        throw counterChanged
-          ? SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE
-          : fallback;
-      };
-      if (availability !== 'on')
-        fail('Kept meetings are not available in this launch.');
-      const target = seriesList.find((s) => s.id === provenance.seriesId);
-      if (!target) fail('That series no longer exists.');
-      const expectedIds = provenance.sources.map((s) => s.id);
-      if (
-        expectedIds.length !== target!.meetingIds.length ||
-        expectedIds.some((id, i) => target!.meetingIds[i] !== id)
-      ) {
-        fail('That series changed. Open the series again.');
+      function verify() {
+        const { provenance } = args as { provenance: SeriesReadProvenance };
+        const counterChanged = deletionCounter !== provenance.deletionCounter;
+        const fail = (fallback: string) => {
+          throw counterChanged
+            ? SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE
+            : fallback;
+        };
+        if (availability !== 'on')
+          fail('Kept meetings are not available in this launch.');
+        const target = seriesList.find((s) => s.id === provenance.seriesId);
+        if (!target) fail('That series no longer exists.');
+        const expectedIds = provenance.sources.map((s) => s.id);
+        if (
+          expectedIds.length !== target!.meetingIds.length ||
+          expectedIds.some((id, i) => target!.meetingIds[i] !== id)
+        ) {
+          fail('That series changed. Open the series again.');
+        }
+        for (const source of provenance.sources) {
+          const meeting = meetings.find((item) => item.id === source.id);
+          if (!meeting) fail('That meeting is no longer kept.');
+          if (meeting!.revision !== source.revision)
+            fail('That meeting changed. Open the series again.');
+        }
+        return null;
       }
-      for (const source of provenance.sources) {
-        const meeting = meetings.find((item) => item.id === source.id);
-        if (!meeting) fail('That meeting is no longer kept.');
-        if (meeting!.revision !== source.revision)
-          fail('That meeting changed. Open the series again.');
-      }
-      return null;
+      if (!holdVerification) return verify();
+      holdVerification = false;
+      return new Promise<void>((resolve) => {
+        releaseVerification = resolve;
+      }).then(verify);
     }
     case 'confirm_meeting_commitment': {
       if (availability !== 'on')
@@ -2005,6 +2014,9 @@ declare global {
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
       reopen: (id: string) => Promise<void>;
+      holdNextVerification: () => void;
+      verificationHeld: () => boolean;
+      releaseVerification: () => void;
       holdNextOpen: () => void;
       holdNextCommitments: () => void;
       commitmentsHeld: () => boolean;
@@ -2024,6 +2036,14 @@ declare global {
 window.historyTest = {
   calls,
   reopen: (id) => emit('end-prompt:open-meeting', { id }),
+  holdNextVerification: () => {
+    holdVerification = true;
+  },
+  verificationHeld: () => Boolean(releaseVerification),
+  releaseVerification: () => {
+    releaseVerification?.();
+    releaseVerification = undefined;
+  },
   holdNextOpen: () => {
     holdOpen = true;
   },
