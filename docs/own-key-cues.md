@@ -401,9 +401,16 @@ same way.
 (`liveListOn` in settings; settings files without the key read as on). Like the running list, it can be changed only
 when no live session is running and applies from the next one. It runs only
 in own-key sessions, beside cues. When it is on, the **Details** under
-**Ready for a meeting** and the session review both name it, and
-**Turn off live list** beside **Pause cues** and **Turn off cues** stops it for
-the rest of that session.
+**Ready for a meeting** and the session review both name it.
+
+During a call, **Turn off live list** stops list requests and cancels any
+request in progress. It cannot recall data already sent. Cues and transcription
+continue. If the list stays off, Stop sends no final list request.
+Choose **Turn on live list** to resume updates for this session.
+The next request can include the existing topics and new speech. It skips
+transcript lines received while the list was off, even if they share a
+timestamp with the first new line. The same rule applies when you resume
+paused cues and when Stop triggers a final list update.
 
 - **Separate requests.** About once a minute while cues run, and once more
   when the session stops, the app sends a list request with its own system
