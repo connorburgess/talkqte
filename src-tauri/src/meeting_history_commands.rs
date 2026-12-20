@@ -460,10 +460,13 @@ fn publish_session(
     include_application: bool,
     content: Content,
     allowance: crate::notes_allowance::Allowance,
+    attach: impl FnOnce(&str),
 ) -> Result<Summary, Error> {
     if runtime.engine.history_session() != session
         || runtime.engine.state.status != crate::engine::Status::Ended
         || runtime.engine.state.meeting_notes == crate::meeting_notes::Phase::Deleted
+        || runtime.engine.resumed_kept().is_some()
+        || runtime.engine.capture_ids().as_ref() != Some(&content.recording_ids)
     {
         return Err(Error::Revision);
     }
@@ -474,6 +477,10 @@ fn publish_session(
     let summary = store.keep_with_publication(title, content.clone(), |id| {
         notes.publication(id, allowance)
     })?;
+    // Finish under the same runtime and Keeping locks as publication. A new
+    // session cannot start, and any periodic write has already finished.
+    attach(&summary.id);
+    store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
     current.kept = Some(Kept {
         session,
@@ -575,15 +582,14 @@ pub(crate) async fn keep_meeting_in_history(
             include_application,
             content,
             allowance,
+            |id| crate::recording_lifecycle::attach(&worker, session, id),
         )
     })
     .await?
     .map_err(message)?;
-    crate::recording_lifecycle::attach(&app, session, &summary.id);
     // The saved meeting holds the session's notes now; only then does
     // a prepared calendar meeting drop them.
     drop_prepared_after_keep(&app, session);
-    clear_recovery_unless_live(&app);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         if runtime
             .end_prompt
@@ -1476,9 +1482,9 @@ fn handle_live_session_ended(
         false,
         content,
         allowance,
+        |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
     ) {
-        Ok(summary) => {
-            crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
+        Ok(_) => {
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
@@ -1486,8 +1492,6 @@ fn handle_live_session_ended(
                 has_notes: counts.1,
                 error: None,
             });
-            drop(runtime);
-            store.clear_recovery();
             StopOutcome::Kept
         }
         Err(error) => {
@@ -1644,7 +1648,8 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
                 if off {
                     continue;
                 }
-                let recovery = {
+                let keeping = app.state::<Keeping>();
+                let (recovery, _publication) = {
                     let state = app.state::<AppState>();
                     let Ok(runtime) = state.0.lock() else {
                         continue;
@@ -1661,8 +1666,14 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
                     if written.as_ref() == Some(&mark) {
                         continue;
                     }
+                    // Take the publication lock before releasing runtime so
+                    // Stop/Keep cannot overtake this checkpoint and leave a
+                    // late write behind. Release runtime before disk I/O.
+                    let Ok(guard) = keeping.0.lock() else {
+                        continue;
+                    };
                     written = Some(mark);
-                    recovery_of(engine)
+                    (recovery_of(engine), guard)
                 };
                 if let Some(recovery) = recovery {
                     let _ = store.write_recovery(&recovery);
@@ -1915,6 +1926,7 @@ pub(crate) async fn respond_to_end_prompt(
                     false,
                     content,
                     allowance,
+                    |id| crate::recording_lifecycle::attach(&worker, session, id),
                 )
             })
             .await?;
@@ -2522,6 +2534,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
+                |_| {},
             )
             .unwrap();
             drop(runtime);
@@ -2564,6 +2577,7 @@ mod stop_path_privacy_tests {
         let store = Store::open(Some(folder.path().to_path_buf()), false);
         let (mut engine, session) = live_fictional_session(false);
 
+        store.begin_capture(&engine);
         // Simulate the periodic recovery writer having persisted recovery.json mid-session.
         write_recovery(&store, &engine);
         assert!(folder.path().join("recovery.json").is_file());
@@ -2722,8 +2736,17 @@ mod stop_path_privacy_tests {
         assert!(!folder.path().join("recovery.json").exists());
     }
 
-    #[test]
-    fn stopping_under_dont_keep_omits_live_list_and_clears_recovery_with_live_list() {
+    fn settle_topics(engine: &mut Engine) {
+        use std::time::{Duration, Instant};
+        let until = Instant::now() + Duration::from_secs(2);
+        while engine.live_list_pending_input().is_some() {
+            assert!(Instant::now() < until, "live list reply did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+            engine.poll_live_list();
+        }
+    }
+
+    fn fictional_topic_session() -> (Engine, u64) {
         use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request, Worker};
         use crate::engine::{
             ConversationScope, ProcessingLocation, ProcessorConfiguration, ProcessorDisclosure,
@@ -2747,29 +2770,38 @@ mod stop_path_privacy_tests {
             }
         }
 
-        struct OneTopic;
-        impl ListEvaluator for OneTopic {
-            fn evaluate(&mut self, _: &str, _: Instant, _: &AtomicBool) -> Result<String, Failure> {
+        struct TopicReply;
+        impl ListEvaluator for TopicReply {
+            fn evaluate(
+                &mut self,
+                input: &str,
+                _: Instant,
+                _: &AtomicBool,
+            ) -> Result<String, Failure> {
+                let request: serde_json::Value = serde_json::from_str(input).unwrap();
+                let text = if request["closing"] == true {
+                    "Fictional delivery date"
+                } else {
+                    "Fictional orchard crates"
+                };
                 Ok(serde_json::json!({
                     "ops": [{
                         "op": "add",
                         "id": null,
                         "into": null,
                         "section": "topic",
-                        "text": "Fictional dont-keep live-list topic",
+                        "text": text,
                         "ownerName": null,
                         "ownerSpeakerOf": null,
                         "due": null,
                         "reason": null,
-                        "sourceIds": ["transcript:fictional-mic-1"]
+                        "sourceIds": [request["newFrom"]]
                     }]
                 })
                 .to_string())
             }
         }
 
-        let folder = TempFolder::new("dont-keep-live-list");
-        let store = Store::open(Some(folder.path().to_path_buf()), false);
         let processor = ProcessorConfiguration::new(
             "fictional".into(),
             1,
@@ -2786,7 +2818,7 @@ mod stop_path_privacy_tests {
         .with_live_list()
         .unwrap();
         let worker = Worker::start(QuietCue, Duration::from_secs(5)).unwrap();
-        let list_worker = ListWorker::start(OneTopic, Duration::from_secs(5)).unwrap();
+        let list_worker = ListWorker::start(TopicReply, Duration::from_secs(5)).unwrap();
         let mut engine =
             Engine::live_with_evaluator(worker, processor).with_shipped_live_list(list_worker);
         engine.start().unwrap();
@@ -2814,21 +2846,230 @@ mod stop_path_privacy_tests {
         while engine.state.elapsed_ms < 60_000 {
             engine.advance(1_000);
         }
-        let until = Instant::now() + Duration::from_secs(2);
-        while engine.live_list_pending_input().is_some() {
-            assert!(Instant::now() < until, "live list reply did not settle");
-            std::thread::sleep(Duration::from_millis(5));
-            engine.poll_live_list();
-        }
+        settle_topics(&mut engine);
         assert_eq!(
             engine.state.live_list.as_ref().unwrap().items[0].text,
-            "Fictional dont-keep live-list topic"
+            "Fictional orchard crates"
         );
 
+        (engine, session)
+    }
+
+    #[test]
+    fn dock_keep_retires_stop_checkpoint_after_a_closing_topic() {
+        let folder = TempFolder::new("dock-keep");
+        let reopen = || Store::open(Some(folder.path().to_path_buf()), false);
+        let store = reopen();
+        let (mut engine, session) = fictional_topic_session();
+        store.begin_capture(&engine);
+        engine.advance(1_000);
+        engine
+            .ingest_from(
+                session,
+                LineOrigin::Application,
+                Segment {
+                    end_ms: None,
+                    id: "fictional-call-2".into(),
+                    at_ms: 61_000,
+                    speaker: "Them".into(),
+                    speaker_id: None,
+                    text: "Delivery is now planned for Saturday.".into(),
+                },
+            )
+            .unwrap();
+        engine.begin_live_stop();
+        assert!(engine.live_list_pending_input().is_some());
+        assert!(engine.finish_live_stop(session));
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let notes = crate::saved_meeting_notes::SavedNotes::default();
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        assert_eq!(
+            handle_live_session_ended(
+                &store,
+                AfterSessionKeep::Ask,
+                &state,
+                &keeping,
+                &notes,
+                &recordings,
+                session,
+                false
+            ),
+            StopOutcome::Publish
+        );
+        let checkpoint = next_offer(&reopen()).unwrap();
+        let topics = checkpoint.content.live_list.unwrap();
+        assert_eq!(topics.len(), 1);
+        assert!(store.list(None).meetings.is_empty());
+
+        let mut runtime = state.0.lock().unwrap();
+        assert_eq!(
+            runtime.end_prompt.as_ref().unwrap().state,
+            EndPromptState::Ask
+        );
+        settle_topics(&mut runtime.engine);
+
+        // Same snapshot and blocking publication as the dock's Keep action.
+        let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
+        let title = runtime
+            .engine
+            .meeting_title()
+            .map(str::to_string)
+            .unwrap_or_else(|| default_title(content.started_at_ms));
+        let saved = publish_session(
+            &mut runtime,
+            &keeping,
+            &store,
+            &notes,
+            session,
+            &title,
+            false,
+            content,
+            allowance,
+            |_| {},
+        )
+        .unwrap();
+        drop(runtime);
+        let reopened = reopen();
+        assert_eq!(reopened.list(None).meetings.len(), 1);
+        let saved = reopened.open_meeting(&saved.id).unwrap().content;
+        assert_eq!(saved.transcript, checkpoint.content.transcript);
+        let kept = saved.live_list.unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0], topics[0]);
+        assert_eq!(kept[1].text, "Fictional delivery date");
+        assert_eq!(kept[1].sources_at_ms, [61_000]);
+        assert!(reopened.read_recovery().is_none());
+    }
+
+    #[test]
+    fn failed_or_superseded_keep_preserves_recovery() {
+        let folder = TempFolder::new("failed-keep");
+        let reopen = || Store::open(Some(folder.path().join("meetings")), false);
+        let store = reopen();
+        let (mut engine, session) = live_fictional_session(false);
+        store.begin_capture(&engine);
+        engine.end();
+        write_recovery(&store, &engine);
+        let original = reopen().read_recovery().unwrap();
+        let mut runtime = Runtime {
+            engine,
+            ..Runtime::default()
+        };
+        let keeping = Keeping::default();
+        let notes = crate::saved_meeting_notes::SavedNotes::default();
+        let attempt = |runtime: &mut Runtime, content, allowance| {
+            publish_session(
+                runtime,
+                &keeping,
+                &store,
+                &notes,
+                session,
+                "Orchard",
+                false,
+                content,
+                allowance,
+                |_| panic!("failed save took the recording"),
+            )
+        };
+        let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
+        store.fail_next_index_commit_for_test();
+        assert!(attempt(&mut runtime, content, allowance).is_err());
+        assert_eq!(reopen().read_recovery().unwrap(), original);
+
+        // A delayed worker resumes after a replacement session has stopped.
+        let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
+        runtime.engine.start().unwrap();
+        store.begin_capture(&runtime.engine);
+        runtime.engine.state.notes = "Fictional new delivery".into();
+        runtime.engine.end();
+        write_recovery(&store, &runtime.engine);
+        let newer = reopen().read_recovery().unwrap();
+        assert_ne!(newer.content.recording_ids, original.content.recording_ids);
+        assert!(matches!(
+            attempt(&mut runtime, content, allowance),
+            Err(Error::Revision)
+        ));
+        assert_eq!(reopen().read_recovery().unwrap(), newer);
+        assert!(store.list(None).meetings.is_empty());
+    }
+
+    #[test]
+    fn successful_keep_preserves_a_different_checkpoint() {
+        for (same_capture, queued) in [(false, false), (true, false), (true, true)] {
+            let folder = TempFolder::new("other-checkpoint");
+            let root = folder.path().join("meetings");
+            let store = Store::open(Some(root.clone()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            store.begin_capture(&engine);
+            engine.end();
+            let (content, allowance) = engine.keepable_with_allowance(false).unwrap();
+            let mut other = recovery_of(&engine).unwrap();
+            if same_capture {
+                other.content.duration_ms += 1000;
+            } else {
+                // Even a matching clock and transcript cannot identify a capture.
+                other.content.recording_ids = vec![crate::meeting_history::new_id().unwrap()];
+            }
+            write_recovery(&store, &engine);
+            // An undecided older meeting is offered before recovery.json.
+            // Its presence must not authorize deleting a newer checkpoint.
+            let pending = root
+                .join("undecided")
+                .join(crate::meeting_history::new_id().unwrap());
+            if queued {
+                let mut older = recovery_of(&engine).unwrap();
+                older.content.recording_ids = vec![crate::meeting_history::new_id().unwrap()];
+                store.write_recovery(&older).unwrap();
+                fs::create_dir_all(pending.parent().unwrap()).unwrap();
+                fs::rename(root.join("recovery.json"), &pending).unwrap();
+            }
+            let mut expected = None;
+            let mut runtime = Runtime {
+                engine,
+                ..Runtime::default()
+            };
+            publish_session(
+                &mut runtime,
+                &Keeping::default(),
+                &store,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                session,
+                "Orchard",
+                false,
+                content,
+                allowance,
+                |_| {
+                    // Replace the file after publication but before cleanup.
+                    store.write_recovery(&other).unwrap();
+                    expected = Some(fs::read(root.join("recovery.json")).unwrap());
+                },
+            )
+            .unwrap();
+            if queued {
+                assert!(pending.exists());
+            }
+            assert_eq!(
+                fs::read(root.join("recovery.json")).unwrap(),
+                expected.unwrap()
+            );
+            let reopened = Store::open(Some(root), false);
+            assert!(reopened.read_recovery().is_some());
+        }
+    }
+
+    #[test]
+    fn stopping_under_dont_keep_omits_live_list_and_clears_recovery_with_live_list() {
+        let folder = TempFolder::new("dont-keep-live-list");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = fictional_topic_session();
         // Mid-session recovery.json contains the live-list topic.
         write_recovery(&store, &engine);
         let recovery_text = fs::read_to_string(folder.path().join("recovery.json")).unwrap();
-        assert!(recovery_text.contains("Fictional dont-keep live-list topic"));
+        assert!(recovery_text.contains("Fictional orchard crates"));
         assert!(recovery_text.contains("liveList"));
 
         // Stopping under Don't keep saves no meeting and clears recovery.json completely.

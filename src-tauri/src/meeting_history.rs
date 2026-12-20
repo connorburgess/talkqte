@@ -3060,6 +3060,31 @@ impl Store {
         })
     }
 
+    /// A successful Keep retires only the checkpoint for the session it saved.
+    /// Check the file we will remove under the writer lock. read_recovery()
+    /// can instead return an unrelated offer from the undecided queue.
+    pub(crate) fn clear_published_checkpoint(&self, saved: &Content) {
+        let Some(root) = self.root.as_deref() else {
+            return;
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return;
+        };
+        let Some(copy) = Self::read_recovery_at(root) else {
+            return;
+        };
+        if copy.kept_id.is_none()
+            && copy.content.recording_ids == saved.recording_ids
+            && copy.content.started_at_ms == saved.started_at_ms
+            && copy.content.duration_ms <= saved.duration_ms
+            && self.current_capture(saved)
+            && self.recovery_allowed(&copy)
+            && !self.uncertain_recovery(&copy)
+        {
+            let _ = fs::remove_file(root.join(RECOVERY));
+        }
+    }
+
     /// Removes the recovery file, if there is one.
     pub fn clear_recovery(&self) {
         let Some(root) = self.root.clone() else {
