@@ -3512,24 +3512,6 @@ async fn end_live_session(
         .map_err(|_| "Could not finish the live session.".into())
 }
 
-/// Stops a live session from the "Call ended" dock prompt and saves a
-/// non-empty meeting to local history (except in lab runs).
-pub(crate) async fn stop_and_save_live_session(app: tauri::AppHandle) -> Result<(), String> {
-    let live = {
-        let state = app.state::<AppState>();
-        let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
-        let live = runtime.take_live_for_stop();
-        publish(&app, &mut runtime);
-        live
-    };
-    let Some(live) = live else {
-        return Ok(());
-    };
-    tauri::async_runtime::spawn_blocking(move || finish_live_with(&app, live, true, true))
-        .await
-        .map_err(|_| "Could not finish the live session.".into())
-}
-
 /// Stop microphone during a live session stops the whole session, so the
 /// notebook never shows a live session with nothing listening.
 #[tauri::command]
