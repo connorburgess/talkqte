@@ -266,6 +266,7 @@ export function MeetingAsk({
   const priorStatus = useRef(snapshot?.status);
   const active = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
   // A frame can run before React mounts an error. Focus once in the
   // commit that renders the result, while its request is still current.
@@ -386,6 +387,8 @@ export function MeetingAsk({
     const turn = generation.current;
     const sent = question.trim();
     active.current = scope.ticket;
+    // Send becomes disabled. Keep keyboard navigation beside Cancel answer.
+    input.current?.focus();
     setBusy(true);
     setError('');
     setNotice('');
@@ -398,6 +401,9 @@ export function MeetingAsk({
       );
       setQuestion('');
       setAnnouncement('Answer ready. Check the model answer and its sources.');
+      if (cancelButton.current === document.activeElement) {
+        requestFocus({ turn, target: 'input' });
+      }
     } catch (e) {
       if (turn === generation.current) {
         setError(String(e));
@@ -446,13 +452,13 @@ export function MeetingAsk({
     setScope(null);
     setPreparing(true);
     setBusy(false);
+    requestFocus({ turn, target: 'input' });
     setAnnouncement('');
     setError('');
     try {
       await qa.cancelQuestion(token, saved);
       if (turn !== generation.current) return;
       setNotice('Stopped waiting. A request already sent may still be billed.');
-      requestFocus({ turn, target: 'input' });
     } catch (e) {
       if (turn !== generation.current) return;
       setError(String(e));
@@ -615,7 +621,7 @@ export function MeetingAsk({
           value={question}
           maxLength={2000}
           rows={2}
-          disabled={busy}
+          readOnly={busy}
           placeholder="Ask about this meeting, or follow up…"
           onChange={(event) =>
             setQuestion(Array.from(event.target.value).slice(0, 1000).join(''))
@@ -645,6 +651,7 @@ export function MeetingAsk({
           </button>
           {busy ? (
             <button
+              ref={cancelButton}
               className="secondary-button"
               type="button"
               onClick={() => void cancel()}
