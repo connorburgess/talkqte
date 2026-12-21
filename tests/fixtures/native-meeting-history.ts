@@ -120,6 +120,10 @@ export const calls: { command: string; args: unknown }[] = [];
 let availability: HistoryAvailability = 'on';
 /** An unsaved fictional meeting offered for recovery, as found at launch. */
 let offerId = 0;
+const deletedDuringRecovery = location.search.includes(
+  'delete-during-recovery',
+);
+const retryRecovery = location.search.includes('retry-recovery');
 let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
   preloaded.standInRecovery ?? null;
 let afterSessionKeep: AfterSessionKeep = 'auto';
@@ -348,6 +352,7 @@ let sessionKept: {
 } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let nextPositionFailure: string | null = null;
 let holdVerification = false;
 let releaseVerification: (() => void) | undefined;
 let holdOpen = false;
@@ -785,10 +790,11 @@ export function command(
         },
         recovery: recovery && {
           offerId,
+          retryOf: retryRecovery && offerId === 1 ? 0 : undefined,
           startedAtMs: recovery.startedAtMs,
           durationMs: recovery.durationMs,
           lines: recovery.transcript.length,
-          continuesKept: false,
+          continuesKept: deletedDuringRecovery && offerId === 0,
           uncertainSource:
             location.search.includes('two-recoveries') && offerId === 0,
         },
@@ -812,6 +818,25 @@ export function command(
       if (!found) return null;
       if ((args as { offerId: number }).offerId !== offerId)
         throw new Error('Stale offer');
+      if (offerId === 0 && (deletedDuringRecovery || retryRecovery)) {
+        // A failed answer can advance to an independent checkpoint, or
+        // offer a retry with a fresh decision ID for the same checkpoint.
+        offerId++;
+        if (deletedDuringRecovery)
+          recovery = {
+            ...found,
+            title: 'Fictional winter planning',
+            durationMs: 120000,
+            transcript: [
+              { atMs: 1000, text: 'Order the winter seeds.' },
+              { atMs: 3000, text: 'Use the winter catalogue.' },
+            ],
+          };
+        void emit('meeting-history:changed');
+        throw deletedDuringRecovery
+          ? 'This meeting changed. Reopen it before saving your edit.'
+          : 'The meeting could not be saved. Nothing was changed.';
+      }
       recovery =
         location.search.includes('two-recoveries') && offerId === 0
           ? { ...found, durationMs: 120000 }
@@ -1271,6 +1296,11 @@ export function command(
       return [...folders];
     }
     case 'position_kept_meeting': {
+      if (nextPositionFailure !== null) {
+        const failure = nextPositionFailure;
+        nextPositionFailure = null;
+        throw failure;
+      }
       if (availability !== 'on')
         throw 'Kept meetings are not available in this launch.';
       const { id, folder, anchorId, placement } = args as {
@@ -2032,6 +2062,7 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      failNextPosition: (message: string) => void;
       reopen: (id: string) => Promise<void>;
       holdNextVerification: () => void;
       verificationHeld: () => boolean;
@@ -2120,6 +2151,9 @@ window.historyTest = {
   },
   failNext: (message) => {
     failNext = message;
+  },
+  failNextPosition: (message) => {
+    nextPositionFailure = message;
   },
   cancelNextExport: () => {
     cancelNextExport = true;

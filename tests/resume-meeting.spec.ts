@@ -125,6 +125,47 @@ test('discarding one recovery starts a separate decision for the next', async ({
   await expect(region.getByRole('heading')).toBeFocused();
 });
 
+test('a failed recovery decision leaves the next meeting free of the old error', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&delete-during-recovery');
+  const region = offer(page);
+  const keep = region.getByRole('button', { name: 'Keep in Meetings' });
+  await expect(region).toContainText('updates the saved meeting');
+  await keep.click();
+  await expect(region).toContainText('2 min · 2 lines');
+  await expect(keep).toBeEnabled();
+  await expect(region.getByRole('heading')).toBeFocused();
+  await expect(region.getByRole('alert')).toHaveCount(0);
+  await keep.click();
+  await expect(region).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.historyTest.meetings().map((m) => m.title),
+    ),
+  ).toEqual(['Fictional winter planning']);
+});
+
+test('a failed recovery decision keeps the error visible when retrying the same meeting', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&retry-recovery');
+  const region = offer(page);
+  const keep = region.getByRole('button', { name: 'Keep in Meetings' });
+  await keep.click();
+  await expect(region.getByRole('heading')).toBeFocused();
+  await expect(region.getByRole('alert')).toContainText(
+    'The meeting could not be saved.',
+  );
+  await keep.click();
+  await expect(region).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.historyTest.meetings().map((m) => m.title),
+    ),
+  ).toEqual([recovered.title]);
+});
+
 test('after a crash, the unsaved transcript is offered once and Keep adds it to Meetings', async ({
   page,
 }) => {

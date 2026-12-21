@@ -442,8 +442,8 @@ export function MicrophoneControl({
         )}
         {active && state?.status !== 'error' && (
           <p>
-            Companion controls do not stop this check. Use Stop microphone to
-            release it.
+            Use Stop microphone here or in the companion. Hiding the companion
+            leaves the check running.
           </p>
         )}
         {microphone.stopPending && state?.status !== 'stopping' && (

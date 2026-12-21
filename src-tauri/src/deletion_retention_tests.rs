@@ -357,6 +357,86 @@ fn deleting_a_meeting_drops_a_recovered_transcript_that_continues_it() {
 }
 
 #[test]
+fn delayed_decision_after_parent_deletion_retires_the_prompt_and_audio() {
+    let data = DataFolder::new("late-decision");
+    let store = Store::open(Some(data.meetings()), false);
+    let id = keep_meeting(&store, DELETED, false);
+    crashed_session(&store, DELETED, Some(&id));
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = store.read_recovery();
+    let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
+
+    // Delete wins the session lock while the recovery command waits.
+    store.delete(&id).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &id);
+    let result = store.decide_copy(&offer, true);
+    assert!(result.is_err());
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, offer, result.is_err());
+    assert!(current.recovery.is_none());
+    assert!(live_recordings(&data.meetings()).is_empty());
+    assert!(holding(&data.0, DELETED).is_empty());
+    assert!(Store::open(Some(data.meetings()), false)
+        .read_recovery()
+        .is_none());
+}
+
+#[test]
+fn delayed_decision_advances_to_an_independent_recovery_when_the_parent_is_gone() {
+    let data = DataFolder::new("late-sibling");
+    let (store, id, offer) = linked_fixture(&data);
+    let sibling = crashed_session(&store, SIBLING, None);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer);
+    let taken = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    store.delete(&id).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &id);
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, taken, true);
+    assert!(current.take_offer(0).is_err());
+    let prompt = serde_json::to_value(current.recovery_offer(&store).unwrap()).unwrap();
+    assert_eq!(prompt["offerId"], 1);
+    assert!(prompt.get("retryOf").is_none());
+    assert_eq!(current.take_offer(1).unwrap(), sibling);
+    assert_eq!(live_recordings(&data.meetings()).len(), 1);
+}
+
+#[test]
+fn delayed_decision_cannot_restore_a_queue_after_delete_all() {
+    let data = DataFolder::new("late-queue");
+    let (store, _, offer) = linked_fixture(&data);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer);
+    let taken = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    delete_all_in(&store, &state_with(Runtime::default()), &keeping, None).unwrap();
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, taken, true);
+    assert!(current.recovery.is_none());
+    assert!(store.read_recovery().is_none());
+}
+
+#[test]
+fn delayed_decision_can_retry_a_valid_offer_after_an_unrelated_deletion() {
+    let data = DataFolder::new("late-retry");
+    let (store, _, offer) = linked_fixture(&data);
+    let id = keep_meeting(&store, DELETED, false);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer.clone());
+    let taken = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    store.delete(&id).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &id);
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, taken, true);
+    assert!(current.take_offer(0).is_err());
+    let prompt = serde_json::to_value(current.recovery_offer(&store).unwrap()).unwrap();
+    assert_eq!(prompt["offerId"], 1);
+    assert_eq!(prompt["retryOf"], 0);
+    assert_eq!(current.take_offer(1).unwrap(), offer);
+    assert!(current.recovery_offer(&store).is_none());
+    assert_eq!(live_recordings(&data.meetings()).len(), 1);
+}
+
+#[test]
 fn deleting_a_meeting_keeps_a_recovered_transcript_of_another_meeting() {
     let data = DataFolder::new("delete-other-offer");
     let store = Store::open(Some(data.meetings()), false);
@@ -453,9 +533,11 @@ fn delete_all_meetings_leaves_no_meeting_offer_preparation_or_prior_context_and_
     let settings = fs::read(data.0.join("settings.json")).unwrap();
     let integrations = files(&data.0.join("integrations"));
 
-    assert_eq!(store.delete_all().unwrap(), 2);
-    forget_all_meetings_in(&keeping, Some(&prepared));
     let changed = state_with(runtime);
+    assert_eq!(
+        delete_all_in(&store, &changed, &keeping, Some(&prepared)).unwrap(),
+        2
+    );
     let mut runtime = changed.0.lock().unwrap();
     assert!(runtime.forget_all_kept_meetings().is_some());
 
@@ -517,7 +599,9 @@ fn deleting_meetings_waits_for_a_live_session_to_stop_and_leaves_its_recording()
             Some(DELETE_WHILE_LIVE)
         );
         assert_eq!(
-            delete_all_in(&store, state).err().as_deref(),
+            delete_all_in(&store, state, &Keeping::default(), None)
+                .err()
+                .as_deref(),
             Some(DELETE_WHILE_LIVE)
         );
         assert_eq!(files(&data.meetings().join(&kept)), kept_files);
@@ -540,7 +624,10 @@ fn deleting_meetings_waits_for_a_live_session_to_stop_and_leaves_its_recording()
     delete_meeting_in(&store, &state, &kept).unwrap();
     assert!(!data.meetings().join(&kept).exists());
     assert_eq!(holding(&data.0, DELETED).len(), 0);
-    assert_eq!(delete_all_in(&store, &state).unwrap(), 1);
+    assert_eq!(
+        delete_all_in(&store, &state, &Keeping::default(), None).unwrap(),
+        1
+    );
     assert!(store.open_meeting(&sibling).is_err());
 }
 
@@ -594,7 +681,40 @@ fn older_offer_keep_preserves_a_later_ask_checkpoint() {
     check_older_offer_cleanup(OlderOffer::Keep);
 }
 
+#[test]
+fn older_offer_can_still_be_kept_when_delete_all_is_refused() {
+    let data = DataFolder::new("refused-delete-all");
+    let store = Store::open(Some(data.meetings()), false);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(crashed_session(&store, RECOVERED, None));
+    let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    let mut engine = Engine::live();
+    engine.start().unwrap();
+    let state = state_with(Runtime {
+        engine,
+        ..Runtime::default()
+    });
+    assert_eq!(
+        delete_all_in(&store, &state, &keeping, None).unwrap_err(),
+        DELETE_WHILE_LIVE
+    );
+    let saved = save_pending_recovery(&store, &state, &keeping, 0, offer.clone(), false).unwrap();
+    finish_recovery_offer(&store, &offer, Some(&saved.id));
+    let reopened = Store::open(Some(data.meetings()), false);
+    assert_eq!(reopened.audio_parts(&saved.id).len(), 1);
+    assert_eq!(
+        reopened.open_meeting(&saved.id).unwrap().content.transcript,
+        offer.content.transcript
+    );
+}
+
+#[test]
+fn older_offer_waiting_to_save_cannot_recreate_a_meeting_after_delete_all() {
+    check_older_offer_cleanup(OlderOffer::DeleteAllBeforeKeep);
+}
+
 enum OlderOffer {
+    DeleteAllBeforeKeep,
     LinkedKeep,
     LinkedDiscard,
     Keep,
@@ -652,8 +772,22 @@ fn check_older_offer_cleanup(action: OlderOffer) {
     } else {
         let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
         assert!(!store.queued(&offer) && !store.uncertain_recovery(&offer));
+        if matches!(action, OlderOffer::DeleteAllBeforeKeep) {
+            // The launch offer is now only in the pending worker. The later
+            // Ask checkpoint is the only transcript Delete all sees on disk.
+            assert_eq!(store.read_recovery(), Some(expected));
+            delete_all_in(&store, &state, &keeping, None).unwrap();
+            let result = save_pending_recovery(&store, &state, &keeping, 0, offer, false);
+            let reopened = Store::open(Some(data.meetings()), false);
+            assert!(reopened.list(None).meetings.is_empty());
+            assert!(reopened.read_recovery().is_none());
+            assert!(holding(&data.0, RECOVERED).is_empty());
+            assert!(matches!(result, Err(Error::Missing)));
+            return;
+        }
         if matches!(action, OlderOffer::Keep) {
-            let saved = save_recovery(&store, offer.clone()).unwrap();
+            let saved =
+                save_pending_recovery(&store, &state, &keeping, 0, offer.clone(), false).unwrap();
             finish_recovery_offer(&store, &offer, Some(&saved.id));
             assert_eq!(store.audio_parts(&saved.id).len(), 1);
         } else {
@@ -797,7 +931,7 @@ fn deleted_source_rejects_late_notes_before_and_after_reopen() {
             Phase::Writing
         );
         if all {
-            delete_all_in(&store, &state).unwrap();
+            delete_all_in(&store, &state, &Keeping::default(), None).unwrap();
         } else {
             delete_meeting_in(&store, &state, &id).unwrap();
         }
@@ -865,7 +999,7 @@ fn deleting_a_parent_never_recreates_it_from_resume_or_recovery() {
                 });
                 let remove = || {
                     if all {
-                        delete_all_in(&store, &state).unwrap();
+                        delete_all_in(&store, &state, &Keeping::default(), None).unwrap();
                     } else {
                         delete_meeting_in(&store, &state, &id).unwrap();
                     }
@@ -994,7 +1128,7 @@ fn deletion_across_saved_recovery_and_working_copies() {
             });
             let remove = || {
                 if all {
-                    delete_all_in(&store, &state).map(|_| ())
+                    delete_all_in(&store, &state, &Keeping::default(), None).map(|_| ())
                 } else {
                     delete_meeting_in(&store, &state, &id)
                 }
@@ -1198,7 +1332,7 @@ fn damaged_saved_body_does_not_reopen_resume() {
         });
         fs::write(data.meetings().join(&id).join("meeting.json"), b"{").unwrap();
         if all {
-            delete_all_in(&store, &state).unwrap();
+            delete_all_in(&store, &state, &Keeping::default(), None).unwrap();
         } else {
             delete_meeting_in(&store, &state, &id).unwrap();
         }

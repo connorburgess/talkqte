@@ -22,6 +22,8 @@ type OffendingBlock = {
 type ClockProbe = {
   ctx: AudioContext;
   audio: Float32Array;
+  scheduled: Float32Array[];
+  states: AudioContextState[];
   origin: number;
   received: number;
   action: number;
@@ -46,6 +48,12 @@ declare global {
     clockTest: ClockProbe;
   }
 }
+
+// Each case measures real-time worklet output while decoding two tracks.
+// Keep the clock probes off one another's render deadlines on the same
+// runner. Default mode still runs later cases independently after a failure.
+test.describe.configure({ mode: 'default' });
+
 for (const rate of [44100, 48000, 24000, 16000, 0])
   test(
     rate === 0
@@ -133,6 +141,8 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
         const probe = (window.clockTest = {
           ctx,
           audio,
+          scheduled: [],
+          states: [],
           origin: -1,
           received: -1,
           action: 0,
@@ -144,6 +154,9 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
           cut: Infinity,
           stale: 0,
         } as ClockProbe);
+        ctx.addEventListener('statechange', () => {
+          if (probe.states.length < 8) probe.states.push(ctx.state);
+        });
         const tapURL = URL.createObjectURL(
           new Blob(
             [
@@ -239,6 +252,8 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
           probe.received = pos + samples.length;
         };
         const arm = () => {
+          probe.scheduled = [];
+          probe.states = [ctx.state];
           probe.cut = Infinity;
           probe.stale = 0;
           probe.offenders = undefined;
@@ -331,6 +346,19 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             probe.active += bytes;
             probe.peak = Math.max(probe.peak, probe.active);
             start(when, offset, duration);
+            // Only the first piece of each synthetic mono source covers the
+            // pilot windows. Copy after scheduling both voices, off the render thread.
+            if (Math.round(when * ctx.sampleRate) === probe.origin) {
+              const scheduled = probe.scheduled;
+              const buffer = node.buffer!;
+              queueMicrotask(() => {
+                const prefix = new Float32Array(
+                  Math.ceil(0.8 * ctx.sampleRate),
+                );
+                buffer.copyFromChannel(prefix, 0);
+                scheduled.push(prefix);
+              });
+            }
           };
           return node;
         };
@@ -423,15 +451,15 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
                   )
                 : [];
               let samples = audio;
-              const bin = (ms: number, hz: number) => {
+              const bin = (ms: number, hz: number, signal = samples) => {
                 const start = Math.round((ms * rate) / 1000),
                   n = Math.round(0.016 * rate);
                 let x = 0,
                   y = 0;
                 for (let j = 0; j < n; j++) {
                   const phase = (2 * Math.PI * j * hz) / rate;
-                  x += samples[start + j] * Math.cos(phase);
-                  y += samples[start + j] * Math.sin(phase);
+                  x += signal[start + j] * Math.cos(phase);
+                  y += signal[start + j] * Math.sin(phase);
                 }
                 return (2 * Math.hypot(x, y)) / n;
               };
@@ -440,15 +468,18 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
               ).map((t) => {
                 const pilot = 500 + 2000 * t + 125 * i;
                 let weakest = Infinity,
-                  old = 0;
+                  old = 0,
+                  oldAt = 0;
                 for (let ms = 16; ms < 800; ms += 16) {
                   weakest = Math.min(weakest, bin(ms, pilot));
-                  if (i)
-                    old = Math.max(
-                      old,
+                  if (i) {
+                    const previous = Math.max(
                       bin(ms, pilot - 125),
                       bin(ms, pilot - 62.5),
                     );
+                    if (previous > old) oldAt = ms;
+                    old = Math.max(old, previous);
+                  }
                 }
                 const measure = () =>
                   (long ? [1024, 10048, 60032] : [1024]).map((target, k) => {
@@ -492,6 +523,45 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
                         ? 999
                         : v - reference[k],
                     ),
+                  };
+                }
+                // A gap can also put energy in the previous pilot's band.
+                // Compare that same window before and after rendering. Keep
+                // the assertion on the actual worklet output below.
+                if (old >= 0.05) {
+                  const first = Math.round((oldAt * rate) / 1000);
+                  let silentFrames = 0,
+                    longestSilence = 0;
+                  for (
+                    let j = first;
+                    j < first + Math.round(0.016 * rate);
+                    j++
+                  ) {
+                    silentFrames = audio[j] === 0 ? silentFrames + 1 : 0;
+                    longestSilence = Math.max(longestSilence, silentFrames);
+                  }
+                  const levels = (signal: Float32Array) => ({
+                    pilot: bin(oldAt, pilot, signal),
+                    previous: bin(oldAt, pilot - 125, signal),
+                    previousHigh: bin(oldAt, pilot - 62.5, signal),
+                  });
+                  const { scheduled, states, origin, replacementScheduledAt } =
+                    window.clockTest;
+                  return {
+                    weakest,
+                    old,
+                    times,
+                    absolute,
+                    pilotFailure: {
+                      oldAt,
+                      pilot,
+                      longestSilence,
+                      origin,
+                      replacementScheduledAt,
+                      states,
+                      sources: scheduled.map(levels),
+                      rendered: levels(audio),
+                    },
                   };
                 }
                 return { weakest, old, times, absolute };

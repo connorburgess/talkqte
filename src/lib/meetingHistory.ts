@@ -153,6 +153,8 @@ export interface HistoryStatus {
     durationMs: number;
     lines: number;
     offerId: number;
+    /** Failed decision being retried for this same unsaved meeting. */
+    retryOf?: number;
     continuesKept: boolean;
     uncertainSource?: boolean;
   };
