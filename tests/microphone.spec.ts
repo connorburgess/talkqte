@@ -79,6 +79,9 @@ test('microphone requires explicit start and only native snapshots confirm activ
     message: null,
   });
   await expect(panel).toContainText('Signal detected');
+  await expect(panel).toContainText(
+    'Use Stop microphone here or in the companion. Hiding the companion leaves the check running.',
+  );
   // Navigating back to Notebook keeps a compact active-mic bar with Stop reachable.
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   await expect(panel.getByRole('status')).toHaveText('On');
@@ -188,6 +191,31 @@ test('a queued stop acknowledges the request without claiming native cleanup has
   await expect(panel).not.toContainText('Stop requested…');
   await signal(page, { status: 'off', canStart: true, message: null });
   await expect(panel.getByRole('status')).toHaveText('Off');
+});
+
+test('a delayed check command leaves the replacement input running until a fresh Stop', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 76 });
+  await nativePage(page, '?window=cue');
+  await signal(page, { status: 'starting', canStart: false });
+  await signal(page, { status: 'listening' });
+  const stop = page.getByRole('button', { name: 'Stop microphone' });
+  const status = page.getByRole('status');
+  await page.evaluate(() => window.microphoneTest.holdNextStop());
+  await stop.click();
+  await expect(stop).toBeDisabled();
+
+  // The device fails and the notebook starts a new check before delivery.
+  await signal(page, { status: 'error', canStart: true });
+  await signal(page, { status: 'starting', canStart: false });
+  await signal(page, { status: 'listening', deviceName: 'Orchard headset' });
+  await page.evaluate(() => window.microphoneTest.releaseStop());
+  await expect(stop).toBeEnabled();
+  await expect(status).toHaveText('On');
+  await stop.focus();
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText('Stopping…');
 });
 
 test('a delayed initial snapshot and older events cannot overwrite the microphone state', async ({

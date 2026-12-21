@@ -253,6 +253,7 @@ struct Capture {
 struct State {
     snapshot: Snapshot,
     generation: u64,
+    start_revision: u64,
     capture: Option<Capture>,
     cleanup_pending: bool,
     #[cfg(all(
@@ -418,6 +419,7 @@ impl Controller {
             Activity::Quiet,
             Some("Checking microphone access…"),
         );
+        state.start_revision = state.snapshot.revision;
         Ok((state.generation, state.snapshot.clone()))
     }
 
@@ -505,12 +507,29 @@ impl Controller {
         Some(Update::status(state.snapshot.clone()))
     }
 
-    /// Bind the check before queuing work. Device loss can enable a retry
-    /// while the worker waits. An explicit Stop may dismiss this check's error.
-    fn check_stop_task(&self) -> impl FnOnce() -> Result<Option<Update>, String> + Send + 'static {
+    /// Bind the standalone check under the session lock. A delayed command
+    /// from either window has no authority over a live session or its loader.
+    fn check_stop_task(
+        &self,
+        runtime: &crate::Runtime,
+        observed_revision: Option<u64>,
+    ) -> Option<impl FnOnce() -> Result<Option<Update>, String> + Send + 'static> {
+        if runtime.live.is_some() {
+            return None;
+        }
         let generation = self.1.load(Ordering::Acquire);
         let stopper = self.clone();
-        move || stopper.stop_if(|state| state.generation == generation)
+        Some(move || {
+            stopper.stop_if(|state| {
+                // Meter updates are still the same start. A replacement input
+                // has a later first revision. Without a status snapshot the
+                // emergency Stop can bind only to the generation at dispatch.
+                state.generation == generation
+                    && observed_revision.is_none_or(|seen| {
+                        (state.start_revision..=state.snapshot.revision).contains(&seen)
+                    })
+            })
+        })
     }
 
     fn request_stop(&self) -> Result<Update, String> {
@@ -833,10 +852,23 @@ pub async fn start(
     Ok(generation)
 }
 
-/// Stops the microphone check. The `stop_microphone` command in `lib.rs`
-/// calls this, or stops the live session when one is running.
-pub async fn stop_microphone(app: tauri::AppHandle, controller: Controller) -> Result<(), String> {
-    let update = tauri::async_runtime::spawn_blocking(controller.check_stop_task())
+/// Only the standalone check. Live Stop uses its own confirmed command.
+#[tauri::command]
+pub async fn stop_microphone(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    microphone: tauri::State<'_, Controller>,
+    observed_revision: Option<u64>,
+) -> Result<(), String> {
+    let controller = microphone.inner().clone();
+    let task = {
+        let runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+        controller.check_stop_task(&runtime, observed_revision)
+    };
+    let Some(task) = task else {
+        return Ok(());
+    };
+    let update = tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|_| "Could not stop the microphone check. Try Stop microphone again.")??;
     if let Some(update) = update {
@@ -1699,13 +1731,69 @@ pub(crate) mod tests {
         }
     }
 
+    fn deliver_check_stop(runtime: &crate::Runtime, controller: &Controller, seen: Option<u64>) {
+        if let Some(stop) = controller.check_stop_task(runtime, seen) {
+            if let Some(update) = stop().unwrap() {
+                finish(controller, update);
+            }
+        }
+    }
+
+    #[test]
+    fn check_command_cannot_cancel_live_preparation() {
+        let mut runtime = crate::Runtime::default();
+        let ticket = runtime.begin_live_start().unwrap();
+        deliver_check_stop(&runtime, &Controller::default(), Some(1));
+        assert!(runtime.install_live_start(&ticket).is_ok());
+    }
+
+    #[test]
+    fn check_command_cannot_end_a_new_live_session() {
+        let mut runtime = crate::Runtime::default();
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime.install_live_start(&ticket).unwrap();
+        drop(ticket);
+        let (controller, _, drops, _) = running();
+        for seen in [Some(1), None] {
+            deliver_check_stop(&runtime, &controller, seen);
+            assert!(runtime.live_session_running());
+            assert!(runtime.live.is_some());
+            assert_eq!(drops.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    #[test]
+    fn check_command_from_a_previous_input_cannot_release_its_replacement() {
+        let (controller, meter, _, now) = running();
+        let seen = controller.snapshot().unwrap().revision;
+        meter.failed.store(true, Ordering::Release);
+        finish(&controller, controller.poll(now).unwrap());
+        let (generation, starting) = controller.begin_start().unwrap();
+        let (stream, _, drops) = fake(false);
+        let next = Arc::new(Meter::default());
+        controller.complete_start(generation, next.clone(), Ok(stream), now);
+        next.observe([0.5; 32].into_iter());
+        let listening = controller.poll(now).unwrap().snapshot;
+        let runtime = crate::Runtime::default();
+        deliver_check_stop(&runtime, &controller, Some(seen));
+        assert!(controller.is_capturing(generation));
+        assert_eq!(controller.snapshot().unwrap().revision, listening.revision);
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+
+        // Progress and activity updates within this start do not revoke Stop.
+        deliver_check_stop(&runtime, &controller, Some(starting.revision));
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn delayed_check_stop_cannot_release_a_retry_after_input_loss() {
         for disconnected in [true, false] {
             let (controller, meter, drops, now) = running();
             meter.observe([0.5; 32].into_iter());
             controller.poll(now).unwrap();
-            let stop = controller.check_stop_task();
+            let stop = controller
+                .check_stop_task(&crate::Runtime::default(), None)
+                .unwrap();
 
             // The device fails or stalls before the queued Stop worker runs.
             meter.failed.store(disconnected, Ordering::Release);
@@ -1726,7 +1814,9 @@ pub(crate) mod tests {
             assert!(controller.is_capturing(generation));
             assert_eq!(controller.snapshot().unwrap().revision, listening.revision);
             assert_eq!(new_drops.load(Ordering::SeqCst), 0);
-            let fresh_stop = controller.check_stop_task();
+            let fresh_stop = controller
+                .check_stop_task(&crate::Runtime::default(), None)
+                .unwrap();
             finish(&controller, fresh_stop().unwrap().unwrap());
             assert_eq!(new_drops.load(Ordering::SeqCst), 1);
         }
@@ -1737,8 +1827,11 @@ pub(crate) mod tests {
         let (controller, meter, _, now) = running();
         meter.failed.store(true, Ordering::Release);
         finish(&controller, controller.poll(now).unwrap());
-        assert_eq!(controller.snapshot().unwrap().status, Status::Error);
-        let stop = controller.check_stop_task();
+        let error = controller.snapshot().unwrap();
+        assert_eq!(error.status, Status::Error);
+        let stop = controller
+            .check_stop_task(&crate::Runtime::default(), Some(error.revision))
+            .unwrap();
         finish(&controller, stop().unwrap().unwrap());
         assert_eq!(controller.snapshot().unwrap().status, Status::Off);
     }
