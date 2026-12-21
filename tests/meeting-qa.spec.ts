@@ -457,13 +457,13 @@ async function selectSavedMeeting(page: Page) {
   ).toBeVisible();
   return id;
 }
-test('saved whole scope sends exact ID/revision and an echo citation reveals the original grouped line', async ({
+test('saved Ask excludes likely echoes and keeps original line positions for citations', async ({
   page,
 }) => {
   const id = await savedMeeting(page);
   await expect(
     page.getByText(
-      /Uses all 236 available transcript lines from this saved meeting/,
+      /Uses all 234 available transcript lines from this saved meeting/,
     ),
   ).toBeVisible();
   await expect(page.locator('#ask-scope')).not.toContainText(
@@ -485,9 +485,9 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
   ).toHaveCount(1);
   await page.evaluate(() =>
     window.qaTest.answer({
-      answer: 'The first fictional greenhouse observation is the cited line.',
+      answer: 'Put the thermometer on the shaded shelf. Check again on Friday.',
       insufficient: false,
-      citations: ['saved-line-0', 'saved-line-1'],
+      citations: ['saved-line-1', 'saved-line-2'],
     }),
   );
   await input(page).fill('What was the first observation?');
@@ -498,24 +498,17 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
         ?.args,
   );
   expect(sent).toMatchObject({ saved: { id, revision: 1 } });
-  await page
-    .getByRole('button', { name: 'Transcript 0:00', exact: true })
-    .click();
-  await expect(
-    page.locator(`#saved-transcript-${id}-1-saved-line-0`),
-  ).toBeFocused();
-  await expect(echoes).toHaveCount(1);
-  await expect(transcript.locator('[id$="-saved-line-3"]')).toHaveCount(0);
-  await page
-    .getByRole('button', { name: 'Transcript 0:01', exact: true })
-    .click();
-  await expect(transcript.locator('[id$="-saved-line-1"]')).toBeFocused();
-  await expect(echoes).toHaveCount(0);
-  await page
-    .getByRole('button', { name: 'Transcript 0:00', exact: true })
-    .click();
+  for (const index of [1, 2]) {
+    await page
+      .getByRole('button', { name: `Transcript 0:0${index}`, exact: true })
+      .click();
+    await expect(
+      page.locator(`#saved-transcript-${id}-1-saved-line-${index}`),
+    ).toBeFocused();
+    await expect(echoes).toHaveCount(0);
+  }
   await transcript
-    .getByRole('button', { name: 'Show 1 likely echo line' })
+    .getByRole('button', { name: 'Show 2 likely echo lines' })
     .click();
   await view.click();
   await expect(echoes).toHaveCount(2);
@@ -533,6 +526,33 @@ test('saved whole scope sends exact ID/revision and an echo citation reveals the
     ),
   ).toBe(1);
 });
+test('a saved meeting with only likely echoes has no Ask scope', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() =>
+    window.historyTest.add({
+      title: 'Fictional garden echo',
+      startedAtMs: Date.UTC(2026, 0, 3),
+      durationMs: 2000,
+      sources: 'both',
+      notes: '',
+      cues: [],
+      transcript: [{ atMs: 1000, label: 'you', echo: true, text: 'Friday?' }],
+    }),
+  );
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await page
+    .locator('.history-item')
+    .filter({ hasText: 'Fictional garden echo' })
+    .click();
+  await expect(page.locator('.meeting-ask').getByRole('alert')).toBeVisible();
+  await expect(page.locator('#ask-scope')).toHaveCount(0);
+  await input(page).fill('What day?');
+  await expect(send(page)).toBeDisabled();
+  expect(await sentTickets(page)).toHaveLength(0);
+});
+
 test('a pending citation cannot focus the same line after reopening the same revision', async ({
   page,
 }) => {
