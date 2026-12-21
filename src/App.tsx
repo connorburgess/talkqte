@@ -103,6 +103,7 @@ import { MeetingAsk } from './components/MeetingAsk';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
 import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
 import { useSessionGlossary } from './components/SessionGlossary';
+import { TranscriptEchoToggle } from './components/TranscriptEchoToggle';
 import { TranscriptCatchUp } from './components/TranscriptCatchUp';
 import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
@@ -5368,20 +5369,19 @@ function Notebook() {
                       );
                       return (
                         <>
-                          {echoCount > 0 && (
-                            <div className="transcript-echo-toggle-row">
-                              <button
-                                type="button"
-                                className="transcript-echo-toggle"
-                                aria-expanded={showEchoes}
-                                onClick={() => setShowEchoes((open) => !open)}
-                              >
-                                {showEchoes
-                                  ? `Hide ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`
-                                  : `Show ${echoCount} likely echo ${echoCount === 1 ? 'line' : 'lines'}`}
-                              </button>
-                            </div>
-                          )}
+                          <TranscriptEchoToggle
+                            panel={transcriptScrollRef}
+                            readingEarlier={
+                              !!canFind &&
+                              transcriptPaused &&
+                              !reading &&
+                              !citation &&
+                              !glossary.lookingUp
+                            }
+                            count={echoCount}
+                            open={showEchoes}
+                            onToggle={() => setShowEchoes((open) => !open)}
+                          />
                           {interleavedEntries.length ? (
                             <>
                               {interleavedEntries.map((entry) => {
