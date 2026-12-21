@@ -505,6 +505,14 @@ impl Controller {
         Some(Update::status(state.snapshot.clone()))
     }
 
+    /// Bind the check before queuing work. Device loss can enable a retry
+    /// while the worker waits. An explicit Stop may dismiss this check's error.
+    fn check_stop_task(&self) -> impl FnOnce() -> Result<Option<Update>, String> + Send + 'static {
+        let generation = self.1.load(Ordering::Acquire);
+        let stopper = self.clone();
+        move || stopper.stop_if(|state| state.generation == generation)
+    }
+
     fn request_stop(&self) -> Result<Update, String> {
         self.request_stop_of(None)?
             .ok_or_else(|| "Microphone controls are unavailable.".into())
@@ -513,17 +521,21 @@ impl Controller {
     /// Stops capture, or with `Some(generation)` only if that start is still
     /// the current one, so a late stop never ends a newer capture.
     fn request_stop_of(&self, generation: Option<u64>) -> Result<Option<Update>, String> {
+        self.stop_if(|state| {
+            // Cleanup after a failed start must leave its error visible.
+            generation.is_none_or(|generation| {
+                generation == state.generation
+                    && !(state.capture.is_none() && state.snapshot.status == Status::Error)
+            })
+        })
+    }
+
+    fn stop_if(&self, matches: impl FnOnce(&State) -> bool) -> Result<Option<Update>, String> {
         let mut state = self
             .0
             .lock()
             .map_err(|_| "Microphone controls are unavailable.")?;
-        if generation.is_some_and(|generation| generation != state.generation) {
-            return Ok(None);
-        }
-        // A start that already failed has nothing to stop; leave its error
-        // (such as refused access) visible instead of replacing it with Off.
-        if generation.is_some() && state.capture.is_none() && state.snapshot.status == Status::Error
-        {
+        if !matches(&state) {
             return Ok(None);
         }
         state.generation += 1;
@@ -824,11 +836,12 @@ pub async fn start(
 /// Stops the microphone check. The `stop_microphone` command in `lib.rs`
 /// calls this, or stops the live session when one is running.
 pub async fn stop_microphone(app: tauri::AppHandle, controller: Controller) -> Result<(), String> {
-    let stopper = controller.clone();
-    let update = tauri::async_runtime::spawn_blocking(move || stopper.request_stop())
+    let update = tauri::async_runtime::spawn_blocking(controller.check_stop_task())
         .await
         .map_err(|_| "Could not stop the microphone check. Try Stop microphone again.")??;
-    publish_and_cleanup(&app, controller, update);
+    if let Some(update) = update {
+        publish_and_cleanup(&app, controller, update);
+    }
     Ok(())
 }
 
@@ -1684,6 +1697,50 @@ pub(crate) mod tests {
             assert!(controller.snapshot().unwrap().can_start);
             assert!(controller.begin_start().is_ok());
         }
+    }
+
+    #[test]
+    fn delayed_check_stop_cannot_release_a_retry_after_input_loss() {
+        for disconnected in [true, false] {
+            let (controller, meter, drops, now) = running();
+            meter.observe([0.5; 32].into_iter());
+            controller.poll(now).unwrap();
+            let stop = controller.check_stop_task();
+
+            // The device fails or stalls before the queued Stop worker runs.
+            meter.failed.store(disconnected, Ordering::Release);
+            let later = now + INPUT_TIMEOUT;
+            finish(&controller, controller.poll(later).unwrap());
+            assert_eq!(drops.load(Ordering::SeqCst), 1);
+            let (generation, _) = controller.begin_start().unwrap();
+            let (stream, _, new_drops) = fake(false);
+            let next = Arc::new(Meter::default());
+            controller.complete_start(generation, next.clone(), Ok(stream), later);
+            next.observe([0.5; 32].into_iter());
+            let listening = controller.poll(later).unwrap().snapshot;
+            assert_eq!(listening.status, Status::Listening);
+
+            if let Some(update) = stop().unwrap() {
+                finish(&controller, update);
+            }
+            assert!(controller.is_capturing(generation));
+            assert_eq!(controller.snapshot().unwrap().revision, listening.revision);
+            assert_eq!(new_drops.load(Ordering::SeqCst), 0);
+            let fresh_stop = controller.check_stop_task();
+            finish(&controller, fresh_stop().unwrap().unwrap());
+            assert_eq!(new_drops.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    #[test]
+    fn explicit_check_stop_can_dismiss_the_current_device_error() {
+        let (controller, meter, _, now) = running();
+        meter.failed.store(true, Ordering::Release);
+        finish(&controller, controller.poll(now).unwrap());
+        assert_eq!(controller.snapshot().unwrap().status, Status::Error);
+        let stop = controller.check_stop_task();
+        finish(&controller, stop().unwrap().unwrap());
+        assert_eq!(controller.snapshot().unwrap().status, Status::Off);
     }
 
     #[test]
