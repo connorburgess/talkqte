@@ -23,6 +23,7 @@ impl Engine {
         self.state.speaker_merges =
             crate::meeting_history::merge_speakers(&self.state.speaker_merges, from, into)
                 .ok_or(UNAVAILABLE)?;
+        self.record_speaker_edit();
         self.changed();
         Ok(())
     }
@@ -33,6 +34,7 @@ impl Engine {
             return Err(STALE.into());
         }
         self.state.speaker_merges.remove(&from).ok_or(UNAVAILABLE)?;
+        self.record_speaker_edit();
         self.changed();
         Ok(())
     }

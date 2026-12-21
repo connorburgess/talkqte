@@ -1646,12 +1646,13 @@ const RECOVERY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 struct CheckpointMark {
     session: u64,
     lines_heard: u64,
+    speaker_edits: u64,
     notes: String,
     echo_count: usize,
     confirmed_count: usize,
 }
 
-/// Attempts a checkpoint for new speech, notes or echo decisions. A crash
+/// Attempts a checkpoint for speech, speaker edits, notes or echo decisions. A crash
 /// can lose changes since the last successful write. Skips lab runs, unavailable
 /// history stores and Don't save. Releases the runtime lock before writing.
 pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
@@ -1711,6 +1712,7 @@ fn checkpoint_live_session(
         let mark = CheckpointMark {
             session: engine.session(),
             lines_heard: engine.lines_heard(),
+            speaker_edits: engine.speaker_edits(),
             notes: engine.state.notes.clone(),
             echo_count: echoes.len(),
             confirmed_count: echoes.iter().filter(|echo| echo.kept).count(),
@@ -2646,6 +2648,104 @@ mod stop_path_privacy_tests {
         keeping.recovery = Some(second.clone());
         assert!(keeping.take_offer(0).is_err());
         assert_eq!(keeping.take_offer(1).unwrap(), second);
+    }
+
+    #[test]
+    fn quiet_speaker_reset_removes_the_previous_name_from_recovery() {
+        check_quiet_speaker_edit(false);
+    }
+
+    #[test]
+    fn quiet_speaker_split_removes_the_previous_join_from_recovery() {
+        check_quiet_speaker_edit(true);
+    }
+
+    fn check_quiet_speaker_edit(split: bool) {
+        let folder = TempFolder::new("speaker-edit");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+        for (id, text) in [(0, "Check the apple trees."), (1, "The pears are ready.")] {
+            engine
+                .ingest_from(
+                    session,
+                    LineOrigin::Application,
+                    Segment {
+                        id: format!("orchard-{id}"),
+                        at_ms: 1200 + u64::from(id) * 500,
+                        end_ms: None,
+                        speaker: "Speaker".into(),
+                        speaker_id: Some(id),
+                        text: text.into(),
+                    },
+                )
+                .unwrap();
+        }
+        let token = engine.state.session.clone();
+        engine.rename_session_speaker(&token, 0, "River").unwrap();
+        engine.merge_session_speaker(&token, 1, 0).unwrap();
+        store.begin_capture(&engine);
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let mut last_checked = None;
+        let mut tick = |preference| {
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+        };
+        tick(AfterSessionKeep::Ask);
+        let first = store.read_recovery().unwrap();
+        assert_eq!(first.content.speaker_names[&0], "River");
+        assert_eq!(first.content.speaker_merges[&1], 0);
+
+        // Neither a rejected change nor reapplying the same normalized name
+        // should rewrite a quiet checkpoint with a later duration.
+        let edit = |change: fn(&mut Engine, &str) -> Result<(), String>| {
+            change(&mut state.0.lock().unwrap().engine, &token)
+        };
+        state.0.lock().unwrap().engine.advance(15_000);
+        assert!(edit(|e, _| e.unmerge_session_speaker("stale", 1)).is_err());
+        edit(|e, s| e.rename_session_speaker(s, 0, "  River ")).unwrap();
+        tick(AfterSessionKeep::Ask);
+        assert_eq!(store.read_recovery().unwrap(), first);
+
+        if split {
+            edit(|e, s| e.unmerge_session_speaker(s, 1)).unwrap();
+        } else {
+            edit(|e, s| e.rename_session_speaker(s, 0, "")).unwrap();
+        }
+        tick(AfterSessionKeep::Off);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        tick(AfterSessionKeep::Ask);
+        let reopened = Store::open(Some(folder.path().to_path_buf()), false);
+        let recovered = reopened.read_recovery().unwrap().content;
+        assert_eq!(recovered.transcript, first.content.transcript);
+        if split {
+            assert!(recovered.speaker_merges.is_empty());
+            assert_eq!(recovered.speaker_names, first.content.speaker_names);
+            edit(|e, s| e.merge_session_speaker(s, 1, 0)).unwrap();
+            tick(AfterSessionKeep::Auto);
+            assert_eq!(
+                store.read_recovery().unwrap().content.speaker_merges,
+                first.content.speaker_merges
+            );
+        } else {
+            assert!(recovered.speaker_names.is_empty());
+            assert_eq!(recovered.speaker_merges, first.content.speaker_merges);
+            // A replacement name need not change the number of named speakers.
+            edit(|e, s| e.rename_session_speaker(s, 0, "River")).unwrap();
+            tick(AfterSessionKeep::Auto);
+            assert_eq!(
+                store.read_recovery().unwrap().content.speaker_names[&0],
+                "River"
+            );
+            edit(|e, s| e.rename_session_speaker(s, 0, "Robin")).unwrap();
+            tick(AfterSessionKeep::Auto);
+            assert_eq!(
+                store.read_recovery().unwrap().content.speaker_names[&0],
+                "Robin"
+            );
+        }
     }
 
     #[test]

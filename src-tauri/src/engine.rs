@@ -1043,6 +1043,9 @@ pub struct Engine {
     /// included: the call-end backstop's only measure of speech. A count,
     /// never words.
     lines_heard: u64,
+    /// Changes to live speaker names and grouping, independent of speech and
+    /// suggestion updates. The recovery writer need not retain a copy of names.
+    speaker_edits: u64,
     /// Why the session ended by itself, for the saved meeting.
     ended_automatically: Option<String>,
     /// Which microphone backend delivered this session's input, for the
@@ -1184,6 +1187,7 @@ impl Engine {
             model_pause_until: 0,
             dismissed_sources: vec![],
             lines_heard: 0,
+            speaker_edits: 0,
             ended_automatically: None,
             microphone_backend: None,
             unconfirmed: std::collections::VecDeque::new(),
@@ -1701,6 +1705,7 @@ impl Engine {
         self.model_pause_until = 0;
         self.dismissed_sources.clear();
         self.lines_heard = 0;
+        self.speaker_edits = 0;
         self.ended_automatically = None;
         self.microphone_backend = None;
         self.state.recording = None;
@@ -1895,6 +1900,14 @@ impl Engine {
         self.poll_live_list();
         self.poll_time_check();
         self.changed();
+    }
+
+    pub(crate) fn speaker_edits(&self) -> u64 {
+        self.speaker_edits
+    }
+
+    fn record_speaker_edit(&mut self) {
+        self.speaker_edits = self.speaker_edits.wrapping_add(1);
     }
 
     /// Transcript lines this session has heard from any source.
@@ -2208,14 +2221,17 @@ impl Engine {
         }
         let default = default_speaker_label(speaker_id);
         if normalized.is_empty() || normalized == default {
-            self.state.speaker_names.remove(&speaker_id);
-        } else {
+            if self.state.speaker_names.remove(&speaker_id).is_some() {
+                self.record_speaker_edit();
+            }
+        } else if self.state.speaker_names.get(&speaker_id) != Some(&normalized) {
             if !self.state.speaker_names.contains_key(&speaker_id)
                 && self.state.speaker_names.len() >= 200
             {
                 return Err("This meeting has reached its limit of 200 speaker names.".into());
             }
             self.state.speaker_names.insert(speaker_id, normalized);
+            self.record_speaker_edit();
         }
         self.speaker_suggestions.decide(speaker_id);
         let resolved = self.resolved_remote_speaker(speaker_id);
