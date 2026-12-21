@@ -380,7 +380,10 @@ rules mark nothing, so it never arms; keeping a marked line with **It was
 me** stops it counting. When the microphone line arrives
 slightly ahead of the application line, the engine retroactively moves that
 microphone line into the suppressed echo list once the matching application line
-arrives.
+arrives. If you’ve scrolled up to read earlier speech, the live transcript
+adjusts for the first echo notice and button when there’s room to scroll.
+**Jump to latest** resumes following new lines.
+
 A likely echo is never silent: it is hidden by default in the transcript behind
 a `Show N likely echo lines` toggle (marked "Likely an echo of Them · not used for cues",
 with **It was me** and **Remove** when expanded), and is

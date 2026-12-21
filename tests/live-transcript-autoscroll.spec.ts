@@ -373,3 +373,75 @@ test('refining a match and moving between visible dates leave the page still', a
   await expect(panel.locator('#transcript-line-lt-11 mark')).toBeInViewport();
   expect(await position()).toEqual(start);
 });
+
+async function publishFirstEcho(page: Page, lines: Segment[]) {
+  const mic = lines[lines.length - 1];
+  const panel = page.locator('#transcript-panel');
+  // The first late application line adds both a session notice and
+  // the Show echoes button above the sentence we are reading.
+  await page.evaluate((value) => window.liveTest.publish(value), {
+    transcript: [
+      ...lines.slice(0, -1),
+      { ...mic, id: 'call', speaker: 'Them', atMs: mic.atMs + 120 },
+    ],
+    sources: { ...both, echoDropped: 1, echoes: [{ ...mic, kept: false }] },
+  });
+  await expect(
+    panel.getByRole('button', { name: 'Show 1 likely echo line' }),
+  ).toBeAttached();
+}
+
+for (const width of [390, 1440]) {
+  test(`the first echo keeps earlier speech in place at ${width}px`, async ({
+    page,
+  }) => {
+    await openLiveTranscript(page);
+    await page.setViewportSize({ width, height: 844 });
+    const lines = Array.from({ length: 60 }, (_, i) => makeLine(i));
+    await publishLines(page, lines);
+    const panel = page.locator('#transcript-panel');
+    const sentence = page.locator('#transcript-line-lt-28');
+    await sentence.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const latest = panel.locator('.transcript-jump-latest');
+    await expect(latest).toBeVisible();
+    const position = () =>
+      sentence.evaluate(async (el) => {
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+        return el.getBoundingClientRect().top;
+      });
+    const before = await position();
+
+    await publishFirstEcho(page, lines);
+    expect(Math.abs((await position()) - before)).toBeLessThanOrEqual(1);
+    await expect(sentence).toBeInViewport();
+    await latest.click();
+    await expect(page.locator('#transcript-line-call')).toBeInViewport();
+    await expect(latest).toHaveCount(0);
+  });
+}
+
+test('the first echo leaves the reader elsewhere in the notebook', async ({
+  page,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lines = Array.from({ length: 60 }, (_, i) => makeLine(i));
+  await publishLines(page, lines);
+  const panel = page.locator('#transcript-panel');
+  await page
+    .locator('#transcript-line-lt-28')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(panel.locator('.transcript-jump-latest')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 80));
+  await expect(panel).not.toBeInViewport();
+  const heading = page.locator('h1:visible');
+  await expect(heading).toBeInViewport();
+  const position = () =>
+    heading.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await position();
+  await publishFirstEcho(page, lines);
+  expect(await position()).toBe(before);
+  await expect(panel).not.toBeInViewport();
+});
