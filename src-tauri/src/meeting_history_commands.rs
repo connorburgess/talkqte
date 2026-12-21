@@ -1650,7 +1650,7 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
     let _ = std::thread::Builder::new()
         .name("talkqte-recovery".into())
         .spawn(move || {
-            let mut written: Option<(u64, u64, String)> = None;
+            let mut last_checked = None;
             loop {
                 std::thread::sleep(RECOVERY_EVERY);
                 let Some(store) = app.try_state::<Store>() else {
@@ -1659,44 +1659,64 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
                 if store.availability() != Availability::On {
                     continue;
                 }
-                let off = app.try_state::<SettingsStore>().is_some_and(|settings| {
-                    settings.saved().after_session_keep == AfterSessionKeep::Off
-                });
-                if off {
-                    continue;
-                }
-                let keeping = app.state::<Keeping>();
-                let (recovery, _publication) = {
-                    let state = app.state::<AppState>();
-                    let Ok(runtime) = state.0.lock() else {
-                        continue;
-                    };
-                    if !runtime.live_session_running() {
-                        continue;
-                    }
-                    let engine = &runtime.engine;
-                    let mark = (
-                        engine.session(),
-                        engine.lines_heard(),
-                        engine.state.notes.clone(),
-                    );
-                    if written.as_ref() == Some(&mark) {
-                        continue;
-                    }
-                    // Take the publication lock before releasing runtime so
-                    // Stop/Keep cannot overtake this checkpoint and leave a
-                    // late write behind. Release runtime before disk I/O.
-                    let Ok(guard) = keeping.0.lock() else {
-                        continue;
-                    };
-                    written = Some(mark);
-                    (recovery_of(engine), guard)
-                };
-                if let Some(recovery) = recovery {
-                    let _ = store.write_recovery(&recovery);
-                }
+                let preference = app
+                    .try_state::<SettingsStore>()
+                    .map(|settings| settings.saved().after_session_keep)
+                    .unwrap_or_default();
+                checkpoint_live_session(
+                    &store,
+                    &app.state::<AppState>(),
+                    &app.state::<Keeping>(),
+                    preference,
+                    &mut last_checked,
+                );
             }
         });
+}
+
+fn checkpoint_live_session(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    preference: AfterSessionKeep,
+    last_checked: &mut Option<(u64, u64, String)>,
+) {
+    if preference == AfterSessionKeep::Off {
+        return;
+    }
+    let (mark, recovery, _publication) = {
+        let Ok(runtime) = state.0.lock() else {
+            return;
+        };
+        if !runtime.live_session_running() {
+            return;
+        }
+        let engine = &runtime.engine;
+        let mark = (
+            engine.session(),
+            engine.lines_heard(),
+            engine.state.notes.clone(),
+        );
+        if last_checked.as_ref() == Some(&mark) {
+            return;
+        }
+        // Take the publication lock before releasing runtime so
+        // Stop/Keep cannot overtake this checkpoint and leave a
+        // late write behind. Release runtime before disk I/O.
+        let Ok(guard) = keeping.0.lock() else {
+            return;
+        };
+        (mark, recovery_of(engine), guard)
+    };
+    // Retry a failed disk write on the next eligible tick, even if nobody
+    // speaks or edits notes. Always take a fresh snapshot, never queue a copy.
+    // A rejected or oversized snapshot still waits for a content change.
+    if let Some(recovery) = recovery {
+        if matches!(store.write_recovery(&recovery), Err(Error::Write)) {
+            return;
+        }
+    }
+    *last_checked = Some(mark);
 }
 
 fn next_offer(store: &Store) -> Option<Recovery> {
@@ -2608,6 +2628,67 @@ mod stop_path_privacy_tests {
         keeping.recovery = Some(second.clone());
         assert!(keeping.take_offer(0).is_err());
         assert_eq!(keeping.take_offer(1).unwrap(), second);
+    }
+
+    #[test]
+    fn a_failed_checkpoint_retries_without_new_speech_but_respects_dont_save_and_stop() {
+        let folder = TempFolder::new("retry-checkpoint");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (engine, _) = live_fictional_session(false);
+        store.begin_capture(&engine);
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let mut last_checked = None;
+        let mut tick = |preference| {
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+        };
+        tick(AfterSessionKeep::Ask);
+        let first = store.read_recovery().unwrap();
+
+        // Block only this store's atomic temporary file, without filling the disk.
+        let blocked = folder
+            .path()
+            .join(format!(".recovery.json.{}.tmp", std::process::id()));
+        fs::create_dir(&blocked).unwrap();
+        let note = "Check the fictional delivery date.";
+        state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .update_notes(note.into())
+            .unwrap();
+        tick(AfterSessionKeep::Ask);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        fs::remove_dir(&blocked).unwrap();
+
+        tick(AfterSessionKeep::Off);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        // No new speech or edit has arrived since the failed write.
+        tick(AfterSessionKeep::Ask);
+        let retried = store.read_recovery().unwrap();
+        assert_eq!(retried.content.notes, note);
+        // A successful retry must not start rewriting the same quiet session.
+        state.0.lock().unwrap().engine.advance(15_000);
+        tick(AfterSessionKeep::Ask);
+        assert_eq!(store.read_recovery().unwrap(), retried);
+
+        fs::create_dir(&blocked).unwrap();
+        state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .update_notes("Another fictional edit.".into())
+            .unwrap();
+        tick(AfterSessionKeep::Ask);
+        fs::remove_dir(&blocked).unwrap();
+        state.0.lock().unwrap().engine.begin_live_stop();
+        tick(AfterSessionKeep::Ask);
+        assert_eq!(store.read_recovery().unwrap().content.notes, note);
     }
 
     #[test]
