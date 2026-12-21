@@ -517,6 +517,8 @@ test('Play survives a Pause that finishes suspending the clock late', async ({
     .getByRole('button', { name: 'Pause', exact: true })
     .press('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-suspending', 'yes');
+  const position = player.getByRole('slider');
+  const pausedAt = Number(await position.inputValue());
   await player
     .getByRole('button', { name: 'Play', exact: true })
     .press('Enter');
@@ -526,5 +528,9 @@ test('Play survives a Pause that finishes suspending the clock late', async ({
   await expect
     .poll(() => page.evaluate(() => window.transport.context?.state))
     .toBe('running');
+  // A clock can report running without advancing after a quick restart.
+  await expect
+    .poll(async () => Number(await position.inputValue()))
+    .toBeGreaterThan(pausedAt);
   await expect(player.getByRole('alert')).toHaveCount(0);
 });
