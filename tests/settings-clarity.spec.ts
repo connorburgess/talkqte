@@ -55,13 +55,15 @@ for (const [size, width, height] of [
         name: 'Start automatically when a call begins',
       });
       await expect(autoStart).toHaveAccessibleDescription(
-        /sends your mic and macOS system audio to Deepgram and recent lines to Anthropic until the call ends or you stop the session in the notebook or the menu bar/,
+        'Off by default. When a known call app or browser uses your mic, TalkQTE can start without asking. It sends your mic and macOS system audio (all apps except TalkQTE) to Deepgram for transcription. It sends transcript lines, cues, the live list if enabled and any session name to Anthropic. TalkQTE can miss the end of a call and keep sending data. Choose Stop live session in the notebook or Stop session… in the menu bar, then confirm in the notebook.',
       );
       await expect(
         setting.getByRole('checkbox', {
           name: 'Offer in the companion when a call seems to start',
         }),
-      ).toHaveAccessibleDescription(/nothing is captured until you press it/);
+      ).toHaveAccessibleDescription(
+        'On by default. The offer itself captures nothing. Choose Start to begin a session.',
+      );
 
       const more = setting.locator('details.settings-more');
       const summary = more.locator('summary');
@@ -76,6 +78,10 @@ for (const [size, width, height] of [
       await expect(
         setting.getByText(/bundle identifier/).first(),
       ).toBeVisible();
+      await expect(more).toContainText(
+        'the companion bar shows Live and has no Stop button',
+      );
+      await noHorizontalOverflow(page);
       if (size === 'narrow') {
         expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(
           44,

@@ -1,15 +1,11 @@
 import { CalibratedCueMark } from './CallPrompt';
 
-/** Compact companion card shown while a live session is running, when a
- * previously active call's camera and microphone go inactive, or when no one
- * has been heard for a long stretch. The one place the dock offers to end a
- * session. A Call ended prompt saves shortly unless the call resumes or the
- * user chooses Keep recording; a No one heard prompt withdraws on speech. */
+/** The dock offers to stop only when call activity or final lines lapse. */
 export interface CallEndPromptOffer {
   id: number;
   /** What raised it; older native builds send no reason. */
   reason?: 'callEnded' | 'noSpeech';
-  /** Minutes until it stops and saves by itself if unanswered (and still quiet for noSpeech). */
+  /** Initial delay rounded up to minutes. The call-end delay is 45 seconds. */
   autoSaveMinutes?: number;
 }
 export type CallEndPromptAnswer = 'stopAndSave' | 'keepRecording';
@@ -25,7 +21,7 @@ export function CallEndPrompt({
   large?: boolean;
   onAnswer: (answer: CallEndPromptAnswer) => void;
 }) {
-  const quiet = prompt.reason === 'noSpeech';
+  const missingLines = prompt.reason === 'noSpeech';
   const minutes = prompt.autoSaveMinutes;
   return (
     <section
@@ -40,20 +36,20 @@ export function CallEndPrompt({
           className="call-prompt-title"
           role="status"
         >
-          {quiet ? 'No one heard for a while' : 'Call ended'}
+          {missingLines ? 'No final transcript lines' : 'Call ended'}
         </p>
       </div>
       <p id="call-end-prompt-detail" className="call-prompt-detail">
-        {quiet
-          ? 'Nothing transcribed for 10 min.'
+        {missingLines
+          ? 'None in 10 min. Transcription may have stalled.'
           : 'Camera and mic look inactive.'}
         {minutes !== undefined &&
-          (quiet
-            ? ` Saves itself in about ${minutes} min if no one speaks.`
-            : ` Saves itself in about ${minutes} min unless resumed.`)}
+          (missingLines
+            ? ` Stops and tries to save after ${minutes} min unless a final line arrives.`
+            : ` Stops and tries to save after 45 sec unless activity resumes.`)}
       </p>
       {/* Neither button takes focus when the card appears, so a stray Enter
-          answers nothing. Call resumption withdraws Call ended; speech withdraws noSpeech. */}
+          answers nothing. Call resumption withdraws Call ended; a final line withdraws noSpeech. */}
       <div className="call-prompt-actions">
         <button
           type="button"
