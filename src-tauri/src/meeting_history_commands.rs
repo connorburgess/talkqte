@@ -1642,7 +1642,16 @@ fn clear_recovery_unless_live_in(state: &AppState, store: &Store) {
 /// How often the running session's recovery file is brought up to date.
 const RECOVERY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Attempts a local checkpoint when the line count or notes change. A crash
+#[derive(PartialEq)]
+struct CheckpointMark {
+    session: u64,
+    lines_heard: u64,
+    notes: String,
+    echo_count: usize,
+    confirmed_count: usize,
+}
+
+/// Attempts a checkpoint for new speech, notes or echo decisions. A crash
 /// can lose changes since the last successful write. Skips lab runs, unavailable
 /// history stores and Don't save. Releases the runtime lock before writing.
 pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
@@ -1679,7 +1688,7 @@ fn checkpoint_live_session(
     state: &AppState,
     keeping: &Keeping,
     preference: AfterSessionKeep,
-    last_checked: &mut Option<(u64, u64, String)>,
+    last_checked: &mut Option<CheckpointMark>,
 ) {
     if preference == AfterSessionKeep::Off {
         return;
@@ -1692,11 +1701,20 @@ fn checkpoint_live_session(
             return;
         }
         let engine = &runtime.engine;
-        let mark = (
-            engine.session(),
-            engine.lines_heard(),
-            engine.state.notes.clone(),
-        );
+        // Between incoming lines, Remove shrinks the bounded echo list and
+        // It was me only raises the confirmed count. Neither adds speech.
+        let echoes = engine
+            .state
+            .sources
+            .as_ref()
+            .map_or(&[][..], |s| s.echoes.as_slice());
+        let mark = CheckpointMark {
+            session: engine.session(),
+            lines_heard: engine.lines_heard(),
+            notes: engine.state.notes.clone(),
+            echo_count: echoes.len(),
+            confirmed_count: echoes.iter().filter(|echo| echo.kept).count(),
+        };
         if last_checked.as_ref() == Some(&mark) {
             return;
         }
@@ -2628,6 +2646,70 @@ mod stop_path_privacy_tests {
         keeping.recovery = Some(second.clone());
         assert!(keeping.take_offer(0).is_err());
         assert_eq!(keeping.take_offer(1).unwrap(), second);
+    }
+
+    #[test]
+    fn quiet_checkpoint_drops_a_removed_echo() {
+        check_quiet_checkpoint(false);
+    }
+
+    #[test]
+    fn quiet_checkpoint_keeps_a_confirmed_echo_as_ordinary_speech() {
+        check_quiet_checkpoint(true);
+    }
+
+    fn check_quiet_checkpoint(keep: bool) {
+        let folder = TempFolder::new("echo-decision");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+        let mic = engine.state.transcript[0].clone();
+        engine
+            .ingest_from(
+                session,
+                LineOrigin::Application,
+                Segment {
+                    id: "fictional-app-1".into(),
+                    speaker: "Them".into(),
+                    at_ms: mic.at_ms + 120,
+                    ..mic.clone()
+                },
+            )
+            .unwrap();
+        store.begin_capture(&engine);
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let mut last_checked = None;
+        let mut tick = |preference| {
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+        };
+        tick(AfterSessionKeep::Ask);
+        let first = store.read_recovery().unwrap();
+        assert_eq!(first.content.transcript.len(), 2);
+        assert!(first.content.transcript[0].echo);
+
+        // Resolve the microphone copy without speaking again or editing notes.
+        state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .resolve_echo(&mic.id, keep)
+            .unwrap();
+        tick(AfterSessionKeep::Off);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        tick(AfterSessionKeep::Ask);
+        let reopened = Store::open(Some(folder.path().to_path_buf()), false);
+        let lines = reopened.read_recovery().unwrap().content.transcript;
+        assert_eq!(lines.len(), if keep { 2 } else { 1 });
+        assert!(lines.iter().all(|line| !line.echo));
+        assert_eq!(lines.last().unwrap().at_ms, mic.at_ms + 120);
+        if keep {
+            assert_eq!(lines[0].at_ms, mic.at_ms);
+            assert_eq!(lines[0].text, mic.text);
+        }
     }
 
     #[test]
