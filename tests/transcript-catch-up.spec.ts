@@ -221,6 +221,60 @@ for (const width of [390, 1440]) {
       await expect(dialog).toContainText('New speech 44');
       await expect(dialog).not.toContainText('First seed');
     });
+    test('an older topic keeps its own update time as the list changes', async ({
+      page,
+    }) => {
+      const { trigger, dialog } = controls(page);
+      const source = line(45000, 'Plant the early seeds.');
+      const recent = line(275000, 'The bus leaves at noon.');
+      const item = {
+        ...topic.items[0],
+        addedAtMs: 60000,
+        changedAtMs: 120000,
+        citations: [source],
+      };
+      await publish(page, {
+        elapsedMs: 300000,
+        transcript: [source, recent],
+        liveList: { ...topic, updatedAtMs: 240000, items: [item] },
+      });
+      await trigger.focus();
+      await trigger.press('Enter');
+      const caption = dialog.locator('p').filter({ hasText: 'Last topic' });
+      await expect(caption).toContainText('Spring planting');
+      await expect(caption).toContainText('Updated 2:00');
+      await expect(dialog.locator('p:has(time) bdi')).toHaveText([recent.text]);
+      await publish(page, {
+        elapsedMs: 301000,
+        liveList: {
+          ...topic,
+          updatedAtMs: 301000,
+          items: [
+            {
+              ...item,
+              changedAtMs: 301000,
+              text: 'Bus timetable',
+              citations: [recent],
+            },
+          ],
+        },
+      });
+      await expect(page.locator('.live-list-topics')).toContainText(
+        'Bus timetable',
+      );
+      await expect(caption).toContainText('Updated 2:00');
+      await expect(caption).toContainText('Spring planting');
+      await publish(page, { transcript: [recent] });
+      await expect(dialog).not.toContainText(
+        /Last topic|Spring planting|Updated/,
+      );
+      await expect(dialog.locator('p:has(time) bdi')).toHaveText([recent.text]);
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      await trigger.press('Enter');
+      await expect(caption).toContainText('Bus timetable');
+      await expect(caption).toContainText('Updated 5:01');
+    });
     test('short session, source loss, silence and warning at opening', async ({
       page,
     }) => {

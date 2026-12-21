@@ -53,7 +53,11 @@ function captureExcerpt(snapshot: Snapshot) {
       ),
     missed: missedAudio(snapshot),
     topic: topic
-      ? { text: topic.text, sources: topic.citations.map((c) => c.id) }
+      ? {
+          text: topic.text,
+          changedAtMs: topic.changedAtMs,
+          sources: topic.citations.map((c) => c.id),
+        }
       : null,
   };
 }
@@ -182,7 +186,10 @@ export function TranscriptCatchUp({
             </p>
             {excerpt.topic && (
               <p>
-                <strong>Topic</strong> {excerpt.topic.text}
+                <strong>Last topic</strong> <bdi>{excerpt.topic.text}</bdi>{' '}
+                <span className="small muted">
+                  · Updated&nbsp;{clockTime(excerpt.topic.changedAtMs)}
+                </span>
               </p>
             )}
             <div role="status">

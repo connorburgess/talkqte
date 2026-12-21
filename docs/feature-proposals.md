@@ -30,7 +30,7 @@ A supplier mentions a fee just as the conversation moves on. Press **Mark** once
 
 ## 3. Catch up after stepping away
 
-You're called to the door during a planning call. On return, choose **Last two minutes** and read a still view of the recent exchange beside the current topic.
+You're called to the door during a planning call. On return, choose **Last two minutes** and read a still view of the recent exchange beside the last topic the live list identified. Its update time is measured from the start of the call. The topic can predate the excerpt.
 
 **Why open it?** Rejoin without asking for a recap or guessing a search term.
 
