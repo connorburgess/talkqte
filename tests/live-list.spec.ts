@@ -1144,6 +1144,25 @@ async function tabTo(page: Page, target: Locator, key: string) {
   await expect(target).toBeFocused();
 }
 
+async function reachAnswerCitation(
+  page: Page,
+  question: Locator,
+  tab: string,
+  time: string,
+) {
+  await tabTo(page, question, tab);
+  await page.keyboard.type('What did we choose?');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeEnabled();
+  await tabTo(page, send, tab);
+  await page.keyboard.press('Enter');
+  await tabTo(
+    page,
+    page.getByRole('button', { name: `Transcript ${time}`, exact: true }),
+    tab,
+  );
+}
+
 async function expectReturnVisible(button: Locator) {
   await expect(button).toBeFocused();
   const result = await button.evaluate(async (el) => {
@@ -1266,17 +1285,7 @@ for (const [width, height] of [
         );
         await tabTo(page, notes, tab);
         await page.keyboard.press('End');
-        await tabTo(page, question, tab);
-        await page.keyboard.type('What did we choose?');
-        const send = page.getByRole('button', { name: 'Send', exact: true });
-        await expect(send).toBeEnabled();
-        await tabTo(page, send, tab);
-        await page.keyboard.press('Enter');
-        await tabTo(
-          page,
-          page.getByRole('button', { name: 'Transcript 0:01', exact: true }),
-          tab,
-        );
+        await reachAnswerCitation(page, question, tab, '0:01');
       } else {
         await openNotebook(page);
         checkRequests = await watchTopicRequests(page);
@@ -1446,3 +1455,95 @@ test('silent topic updates preserve keyboard position before activation', async 
     'true',
   );
 });
+
+for (const width of [390, 1440]) {
+  for (const origin of ['an Ask answer', 'a live topic']) {
+    test(`echo correction after a jump from ${origin} preserves Back to Ask at ${width}px`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const tab =
+        browserName === 'webkit' && process.platform === 'darwin'
+          ? 'Alt+Tab'
+          : 'Tab';
+      const line = {
+        id: 'qa-1',
+        atMs: 50_000,
+        speaker: 'You',
+        text: 'We chose a Saturday greenhouse check.',
+      };
+      const sources = {
+        microphone: true,
+        application: 'Fictional Call',
+        applicationAttached: true,
+      };
+      const topic = origin === 'a live topic';
+      await serveFixture(page);
+      await page.goto('/');
+      await page.evaluate((value) => window.liveTest.publish(value), {
+        live: true,
+        status: 'running' as const,
+        elapsedMs: 64_000,
+        transcript: [line],
+        sources,
+        ...(topic && {
+          liveList: { ...topicSnapshot([line]), updatedAtMs: 62_000 },
+        }),
+      });
+      await tabTo(page, page.locator('#notes-tab'), tab);
+      await page.keyboard.press('End');
+      const question = page.getByRole('textbox', { name: 'Your question' });
+      await expect(question).toBeVisible();
+      if (topic) {
+        await tabTo(
+          page,
+          section(page).getByRole('button', {
+            name: /Seed swap venue at 0:50/,
+          }),
+          tab,
+        );
+      } else {
+        await reachAnswerCitation(page, question, tab, '0:50');
+      }
+      await page.keyboard.press('Enter');
+      const cited = page.locator('#transcript-line-qa-1');
+      await expect(cited).toBeFocused();
+
+      // The application final replaces the microphone duplicate in one snapshot.
+      // Identical words under a new ID must not inherit the citation.
+      await page.evaluate((value) => window.liveTest.publish(value), {
+        elapsedMs: 65_000,
+        transcript: [{ ...line, id: 'call', atMs: 50_120, speaker: 'Them' }],
+        sources: {
+          ...sources,
+          echoDropped: 1,
+          echoes: [{ ...line, kept: false }],
+        },
+        ...(topic && {
+          liveList: { ...topicSnapshot([]), updatedAtMs: 62_000 },
+        }),
+      });
+      await expect(cited).toHaveCount(0);
+      const panel = page.locator('#transcript-panel');
+      await expect(panel).toBeFocused();
+      await expect(panel).toHaveCSS('outline-style', 'solid');
+      await expect(panel.locator('#transcript-line-call')).toContainText(
+        line.text,
+      );
+      await expect(panel.locator('.is-cited')).toHaveCount(0);
+      const back = page.getByRole('button', { name: 'Back to Ask' });
+      await tabTo(page, back, tab);
+      await expectReturnVisible(back);
+      await page.keyboard.press('Enter');
+      await expect(question).toBeFocused();
+      expect(
+        await page.evaluate(
+          () =>
+            window.qaTest.calls.filter((c) => c.command === 'ask_question')
+              .length,
+        ),
+      ).toBe(topic ? 0 : 1);
+    });
+  }
+}
