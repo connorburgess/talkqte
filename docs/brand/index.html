@@ -99,6 +99,7 @@
         text-underline-offset: 0.25em;
       }
 
+      .studio-line a,
       a:hover {
         text-decoration: underline;
       }
@@ -2113,12 +2114,6 @@
         border-radius: 2px;
         font-size: 13px;
         color: var(--g-ink);
-      }
-
-      .km-summary-sep {
-        margin-top: 18px;
-        padding-top: 16px;
-        border-top: 1px solid var(--g-line);
       }
 
       /* Two ways site specimen */
@@ -7250,9 +7245,7 @@
                 <div>
                   <div class="panel-h2">Live session ended</div>
                   <p class="panel-muted">
-                    Nothing was saved. The transcript stays here until you start
-                    another session or quit and is never exported; your notes
-                    stay until you quit and can be exported.
+                    Not saved — clears on next session, return home, or quit.
                   </p>
                 </div>
                 <div class="nb-session-actions">
@@ -11712,7 +11705,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
         </div>
       </section>
 
-      <!-- KEEPING A MEETING (DESIGN ONLY) -->
+      <!-- KEEPING A MEETING -->
       <section id="keeping-spec" class="sheet" data-dir="c">
         <div class="wrap">
           <div class="sheet-head">
@@ -11722,20 +11715,16 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   >Surface 04 · Keeping a Meeting</span
                 >
                 <span class="mono-label" style="color: var(--g-amber-ink)"
-                  >Design only · own-key lane implements behaviour + updates
-                  PRIVACY.md &amp; DESIGN.md</span
+                  >Live layout and session states</span
                 >
               </div>
               <h2>Keeping a Meeting in the Notebook</h2>
               <p class="studio-line">
-                For people who use TalkQTE without a separate note-taker.
-                Side-by-side Notes and Live Transcript at wide widths (<code
-                  >&gt;= 1080px</code
-                >, collapsing to tabs below <code>1080px</code>), chronological
-                Shown cues log, an explicit off-by-default
-                <strong>Keep this meeting</strong> reviewed Markdown export at
-                Stop, and a separate optional Anthropic summary step marked
-                <strong>Not built</strong>.
+                The wide layout pairs notes with the live transcript. After
+                Stop, show whether the meeting was saved, awaits a decision or
+                has unsaved changes. See the
+                <a href="#saved-session-changes">saved meeting</a> and
+                <a href="#home-cancel-state">unsaved session</a> examples.
               </p>
             </div>
           </div>
@@ -12094,124 +12083,6 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   </div>
                 </div>
               </div>
-            </article>
-
-            <!-- 2. AFTER STOP: WITHOUT KEEPING vs WITH KEEPING -->
-            <article class="panel-card">
-              <div class="panel-card-tag mono-label">
-                <span>02 · After Stop (Off by default)</span
-                ><span>Without keeping vs Kept</span>
-              </div>
-              <div class="sk-row-head">
-                <strong class="panel-h2">Live session ended</strong>
-                <span class="mono-label" style="color: var(--g-muted)"
-                  >Length 06:42</span
-                >
-              </div>
-              <div class="km-notice">
-                <strong
-                  >TalkQTE keeps nothing unless you choose Keep this
-                  meeting.</strong
-                >
-                Notes, shown cues, and transcript stay in memory only until you
-                start another session or quit.
-              </div>
-              <div class="sk-actions" style="margin-top: 12px">
-                <span class="sk-btn-primary">Keep this meeting</span>
-                <span class="sk-btn">Start live session</span>
-              </div>
-
-              <div class="km-saved" style="margin-top: 18px">
-                <div class="sk-row-head">
-                  <strong>Meeting kept as reviewed Markdown</strong>
-                  <span class="sk-chip is-set">Saved</span>
-                </div>
-                <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
-                  Saved to <code>Release-review-2026-11-23.md</code> (notes, 3
-                  shown cues, 3 transcript lines). TalkQTE still defaults to
-                  keeping nothing on your next session.
-                </p>
-              </div>
-
-              <div class="km-summary-sep">
-                <div class="sk-row-head">
-                  <strong class="panel-h3"
-                    >Summarise with your Anthropic key</strong
-                  >
-                  <span class="sk-chip">Not built</span>
-                </div>
-                <p class="panel-muted" style="margin-top: 6px">
-                  Live cue decisions never send your notes or full transcript to
-                  Anthropic. This optional later summary step is separate from
-                  saving your file; when built, running it would send this
-                  meeting's transcript and notes to Anthropic using your key.
-                  Nothing is sent today.
-                </p>
-                <div class="sk-actions">
-                  <span class="sk-btn is-disabled"
-                    >Summarise with your Anthropic key (Not built)</span
-                  >
-                </div>
-              </div>
-            </article>
-
-            <!-- 3. KEEP THIS MEETING REVIEW DIALOG -->
-            <article class="panel-card">
-              <div class="panel-card-tag mono-label">
-                <span>03 · Keep this meeting dialog</span
-                ><span>One reviewed Markdown file</span>
-              </div>
-              <div class="panel-dialog">
-                <div
-                  style="
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                  "
-                >
-                  <strong class="panel-h2">Review before keeping</strong>
-                  <span style="color: var(--g-muted); font-size: 18px">×</span>
-                </div>
-                <p class="panel-muted" style="margin-top: 6px">
-                  This is the exact Markdown file that will be written when you
-                  choose a destination. TalkQTE keeps nothing until you confirm.
-                </p>
-                <pre class="panel-pre">
-# Release review sync (fictional)
-Date: 2026-11-23 · Length: 06:42
-
-## Notes
-- Need legal sign-off before committing to Friday release date.
-- Check whether Sam can send draft contract text by Wednesday morning.
-
-## Shown cues
-- [02:14] Context: Earlier, legal said review takes two days.
-- [04:09] @ Asked you: Can we commit to Friday for the release note?
-- [06:42] From your notes: Supplier delivery needs 48 hours lead time.
-
-## Transcript
-- [02:11] Jordan: Legal said review takes two full working days once the draft lands.
-- [04:08] Alex: Sam, can we commit to Friday for the release note?
-- [06:40] Sam: Only if the draft reaches legal by Wednesday morning.</pre>
-                <div
-                  style="
-                    display: flex;
-                    justify-content: flex-end;
-                    gap: 10px;
-                    flex-wrap: wrap;
-                  "
-                >
-                  <span class="sk-btn">Cancel</span>
-                  <span class="sk-btn">Copy Markdown</span>
-                  <span class="sk-btn-primary">↓ Choose destination</span>
-                </div>
-              </div>
-              <p class="panel-footer-line">
-                Contract change note: product <code>main</code> currently states
-                the transcript is never saved or exported. Shipping Keep this
-                meeting requires updating behaviour, <code>PRIVACY.md</code>,
-                and <code>DESIGN.md</code> together.
-              </p>
             </article>
           </div>
         </div>

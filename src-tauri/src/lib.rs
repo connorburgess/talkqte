@@ -332,7 +332,7 @@ impl Runtime {
         &mut self,
         selection: Option<&engine::ExportSelection>,
     ) -> Result<String, String> {
-        // Live transcripts stay in memory only; this version never saves them.
+        // Block export during capture. Local recovery is handled separately.
         if self.engine.state.live
             && matches!(
                 self.engine.state.status,
@@ -340,7 +340,7 @@ impl Runtime {
             )
         {
             self.export = None;
-            return Err("Live sessions are not saved or exported.".into());
+            return Err("End the live session before exporting.".into());
         }
         let markdown = self.engine.markdown_with_selection(selection);
         self.export = Some(markdown.clone());
@@ -4576,7 +4576,7 @@ mod export_tests {
     use super::*;
 
     #[test]
-    fn a_running_live_session_is_refused_export_and_afterwards_only_notes_are_exported() {
+    fn export_waits_for_stop_and_omits_the_transcript_of_an_unkept_session() {
         let mut runtime = Runtime::default();
         runtime
             .engine
@@ -4607,11 +4607,11 @@ mod export_tests {
                 },
             )
             .unwrap();
-        // The notebook still shows the line; only saving it is refused.
+        // The notebook still shows the line while export is unavailable.
         assert_eq!(runtime.engine.state.transcript.len(), 1);
         assert_eq!(
             runtime.prepare_export().unwrap_err(),
-            "Live sessions are not saved or exported."
+            "End the live session before exporting."
         );
         assert!(runtime.export.is_none());
 
@@ -4620,8 +4620,7 @@ mod export_tests {
         assert!(runtime.prepare_export().is_err());
         assert!(runtime.export.is_none());
 
-        // After Stop the transcript stays on screen and is never exported;
-        // the notes written beside the session can be.
+        // This session was not kept. After Stop its preview includes only notes.
         runtime.engine.end();
         assert_eq!(runtime.engine.state.transcript.len(), 1);
         let after = runtime.prepare_export().unwrap();

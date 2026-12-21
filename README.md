@@ -55,6 +55,7 @@ npm run desktop
 ## Where your meeting goes
 
 - Audio goes to your chosen transcription provider, and transcript context to your chosen cue provider. Notes and questions send the transcript only when you ask. There is no fallback to another service.
+- During a live session, TalkQTE can write your transcript and notes to an unencrypted local recovery file, even with **Ask each time**. **Don’t save** skips periodic recovery. See [saving exceptions and recovery](docs/meeting-history.md#keeping-a-meeting).
 - Saved meetings (transcripts, notes, the cues shown, and any local recording) are unencrypted files on your computer until you delete them. Audio is kept only if you turn on local recording in Settings.
 
 [Privacy](PRIVACY.md) has the full boundaries.

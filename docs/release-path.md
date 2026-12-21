@@ -10,6 +10,8 @@ Each step has one of three states:
 
 ## Current state
 
+Historical snapshot. For current [meeting storage and recovery](meeting-history.md#keeping-a-meeting), use the upgrade checks below.
+
 Read from `main` at `83e5223`, from one release build made with `npm run release -- --adhoc`, and (for the bundle contents) from an earlier debug build.
 
 | Subject               | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -288,7 +290,7 @@ The menu bar does not change this. With **Keep running in the menu bar** on, Tal
 - **Settings file:** `~/Library/Application Support/com.talkqte.desktop/settings.json` carries `"version": 1`. A fixed version-1 file is read in a test (`a_version_1_file_reads_as_written` in `src-tauri/src/settings.rs`), so a later format must read or migrate it. A build that meets a newer version neither applies nor overwrites it, and Settings says so; only **Reset settings** removes it, so a rollback keeps the newer file intact. No signed release exists yet; files written by earlier development builds are covered below. The data snapshot comparison in step 7 covers that folder.
 - **Kept meetings:** meetings the person chose to keep are files under `~/Library/Application Support/com.talkqte.desktop/meetings/` (`index.json` and one folder per meeting, [kept meetings](meeting-history.md)). Each file states format version 1; a version-1 fixture is read in a test, so a later format has to read or migrate it. A file from a newer version is refused, not reset: the history becomes read-only and is left intact, so a rollback loses nothing; only Delete all meetings removes it. The step 7 data snapshot covers that folder.
 - **Keychain items:** provider keys are generic passwords under the service `app.talkqte.provider-key` (accounts `deepgram` and `anthropic`) in the login keychain. Access is granted to the app's designated requirement, which for a Developer ID signature is the bundle identifier and team, so it survives an update signed by the same team without a prompt. Changing the team, the bundle identifier, or moving between ad-hoc and Developer ID builds makes macOS ask the person to allow access again (the item itself is kept). To be observed in step 7.
-- **Notes in memory:** notes, transcripts and imported context live in memory only (apart from meetings the person kept) and are lost when the app quits, which an update requires. That is why the update waits for Stop and never restarts the app itself; once anything listening has stopped, the offer says that quitting discards unsaved notes, as quitting does today.
+- **Unsaved changes and recovery.** Updates wait for Stop. Quitting can lose unsaved changes. A live session may already have written an unencrypted recovery file even under **Ask each time**. Include recovery files and pending decisions in the step 7 comparison.
 - **Permissions:** the microphone and Screen & System Audio Recording grants are tied to the bundle identifier and signature; expected to survive a same-team update, to be observed.
 
 ### Data written by earlier builds
@@ -340,8 +342,8 @@ For the owner, with candidate A (and later B) built by `npm run release`. A clea
 
 ### Session and quit
 
-1. Start a live session with a real call or a played recording, let a cue appear, and Stop. Pass: transcript and cues appear; Stop ends the microphone and capture (the menu bar recording indicator goes away).
-2. Quit with ⌘Q. Pass: the app ends without a crash report; reopening shows no notes from the earlier run (they were in memory only).
+1. Start a live session with a fictional test recording. Add a note, wait for a cue and choose Stop. Verify that transcript and cues appeared and that the microphone and capture indicators turn off.
+2. Record the save setting, Stop choice and any recovery prompt. Quit with ⌘Q and reopen. Check for a clean exit, verify saved meetings and pending recovery decisions against [meeting history](meeting-history.md#keeping-a-meeting), and check that transient edits have not silently changed a saved copy.
 
 ### Native deletion and recovery (open)
 

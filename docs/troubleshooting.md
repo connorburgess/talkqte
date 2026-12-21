@@ -101,11 +101,11 @@ Earlier development builds could download a speech model for on-device transcrip
 
 ## Export
 
-| You see                                                   | What to do                                                                                                                                       |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| "Review the export before choosing a destination."        | Choose Export, read the preview, then choose Choose destination.                                                                                 |
-| "Could not save the file. Choose a writable destination." | Pick a folder you can write to.                                                                                                                  |
-| "Live sessions are not saved or exported."                | Expected while a live session runs: the transcript stays in memory only. After Stop live session, Export saves your notes, never the transcript. |
+| You see                                                   | What to do                                                                                                               |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| "Review the export before choosing a destination."        | Choose Export, read the preview, then choose Choose destination.                                                         |
+| "Could not save the file. Choose a writable destination." | Pick a folder you can write to.                                                                                          |
+| "End the live session before exporting."                  | After Stop, review the Markdown preview. Local recovery can write a transcript before Stop, even with **Ask each time**. |
 
 ## Other messages
 
