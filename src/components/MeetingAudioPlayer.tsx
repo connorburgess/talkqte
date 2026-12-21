@@ -96,11 +96,37 @@ async function decode(
   }
   return pcm;
 }
-function indexedTrack(bytes: ArrayBuffer): Promise<Index> {
+type CachedTrack = {
+  index: Promise<Index>;
+  loading: AbortController | null;
+};
+
+function discardUnfinished(cache: Map<string, CachedTrack>) {
+  for (const [key, entry] of cache) {
+    if (!entry.loading) continue;
+    cache.delete(key);
+    entry.loading.abort();
+  }
+}
+
+function indexedTrack(bytes: ArrayBuffer, signal: AbortSignal): Promise<Index> {
   return new Promise((resolve, reject) => {
+    // A native read already in flight can still reply after we leave or time out.
+    if (signal.aborted) {
+      reject(new Error('Audio preparation cancelled.'));
+      return;
+    }
     const worker = new Worker(
       new URL('../lib/indexAac.worker.ts', import.meta.url),
       { type: 'module' },
+    );
+    signal.addEventListener(
+      'abort',
+      () => {
+        worker.terminate();
+        reject(new Error('Audio preparation cancelled.'));
+      },
+      { once: true },
     );
     worker.onmessage = ({ data }: MessageEvent<Index | string>) => {
       worker.terminate();
@@ -148,7 +174,7 @@ export function MeetingAudioPlayer({
     null,
   );
   const ctxRef = useRef<AudioContext | null>(null);
-  const cache = useRef(new Map<string, Promise<Index>>());
+  const cache = useRef(new Map<string, CachedTrack>());
   const cancel = useRef<(() => void) | null>(null);
   const activeRange = useRef<PlaybackRange | null>(null);
   const onPlaybackRef = useRef(onPlaybackChange);
@@ -170,6 +196,7 @@ export function MeetingAudioPlayer({
     () => () => {
       cancel.current?.();
       window.clearTimeout(idleTimer.current);
+      discardUnfinished(cache.current);
       cache.current.clear();
       void ctxRef.current?.close();
       ctxRef.current = null;
@@ -214,6 +241,11 @@ export function MeetingAudioPlayer({
       Math.ceil(fade * 1000) + 10,
     );
   };
+  const pauseOrCancel = () => {
+    stop();
+    // A fresh Play must not wait on preparation the listener cancelled.
+    if (busy) discardUnfinished(cache.current);
+  };
   const playAt = async (
     atMs: number,
     which: Choice = choice,
@@ -235,6 +267,8 @@ export function MeetingAudioPlayer({
     const interrupt = (loading = false) => {
       if (cancelled) return;
       stop();
+      // Ordinary jumps share work. A retry must not await a timed-out load.
+      if (loading) discardUnfinished(cache.current);
       if (range) interruptedTurn.current = { atMs, range };
       const old = ctxRef.current;
       ctxRef.current = null;
@@ -290,15 +324,20 @@ export function MeetingAudioPlayer({
       const loaded = await Promise.all(
         tracks.map(async ({ track, durationMs }) => {
           const key = part.part + ':' + track;
-          let pending = cache.current.get(key);
-          if (!pending) {
-            pending = keptMeetingAudio(meetingId, part.part, track).then(
-              indexedTrack,
-            );
-            cache.current.set(key, pending);
+          let entry = cache.current.get(key);
+          if (!entry) {
+            const loading = new AbortController();
+            entry = {
+              loading,
+              index: keptMeetingAudio(meetingId, part.part, track).then(
+                (bytes) => indexedTrack(bytes, loading.signal),
+              ),
+            };
+            cache.current.set(key, entry);
           }
           try {
-            const index = await pending;
+            const index = await entry.index;
+            entry.loading = null;
             const length = ((index.offsets.length - 1) * 1024) / index.rate;
             return {
               index,
@@ -307,7 +346,7 @@ export function MeetingAudioPlayer({
               failed: false,
             };
           } catch {
-            if (cache.current.get(key) === pending) cache.current.delete(key);
+            if (cache.current.get(key) === entry) cache.current.delete(key);
             if (!cancelled)
               setError(
                 (track === 'call' ? 'Call' : 'Microphone') +
@@ -481,7 +520,7 @@ export function MeetingAudioPlayer({
   useEffect(() => {
     if (!seek) return;
     if (seek.action === 'pause') {
-      stop(true);
+      pauseOrCancel();
       return;
     }
     void playAt(seek.atMs, choice, {
@@ -510,7 +549,7 @@ export function MeetingAudioPlayer({
           aria-describedby={`${id}-help`}
           onClick={() =>
             playing || busy
-              ? stop(true)
+              ? pauseOrCancel()
               : interruptedTurn.current
                 ? void playAt(
                     interruptedTurn.current.atMs,
