@@ -1647,12 +1647,13 @@ struct CheckpointMark {
     session: u64,
     lines_heard: u64,
     speaker_edits: u64,
+    focus_edits: u64,
     notes: String,
     echo_count: usize,
     confirmed_count: usize,
 }
 
-/// Attempts a checkpoint for speech, speaker edits, notes or echo decisions. A crash
+/// Attempts a checkpoint for speech, speaker edits, notes, Focus or echo decisions. A crash
 /// can lose changes since the last successful write. Skips lab runs, unavailable
 /// history stores and Don't save. Releases the runtime lock before writing.
 pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
@@ -1713,6 +1714,7 @@ fn checkpoint_live_session(
             session: engine.session(),
             lines_heard: engine.lines_heard(),
             speaker_edits: engine.speaker_edits(),
+            focus_edits: engine.focus_edits(),
             notes: engine.state.notes.clone(),
             echo_count: echoes.len(),
             confirmed_count: echoes.iter().filter(|echo| echo.kept).count(),
@@ -2648,6 +2650,94 @@ mod stop_path_privacy_tests {
         keeping.recovery = Some(second.clone());
         assert!(keeping.take_offer(0).is_err());
         assert_eq!(keeping.take_offer(1).unwrap(), second);
+    }
+
+    #[test]
+    fn quiet_focus_clear_refreshes_recovery() {
+        check_quiet_focus(false);
+    }
+
+    #[test]
+    fn quiet_focus_clear_during_resume_does_not_restore_the_old_topics() {
+        check_quiet_focus(true);
+    }
+
+    fn check_quiet_focus(resume: bool) {
+        let folder = TempFolder::new("focus-edit");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, session) = live_fictional_session(false);
+        let topics = vec!["Confirm orchard delivery times".to_string()];
+        engine.set_focus(topics.clone()).unwrap();
+        if resume {
+            engine.begin_live_stop();
+            assert!(engine.finish_live_stop(session));
+            let point = engine.resume_point(None, false).unwrap();
+            let mut next = Engine::live();
+            next.copy_focus_from(&engine);
+            next.continue_sessions_from(&engine);
+            next.start().unwrap();
+            next.continue_meeting(point);
+            engine = next;
+        }
+        store.begin_capture(&engine);
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let mut last_checked = None;
+        let mut tick = |preference| {
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+        };
+        tick(AfterSessionKeep::Ask);
+        let first = store.read_recovery().unwrap();
+        assert_eq!(first.content.focus, topics);
+
+        // Validation errors and unchanged topics do not refresh the file.
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.engine.advance(15_000);
+            assert!(runtime.engine.set_focus(vec!["Decide".into()]).is_err());
+            runtime.engine.set_focus(topics).unwrap();
+        }
+        tick(AfterSessionKeep::Ask);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        {
+            let mut runtime = state.0.lock().unwrap();
+            runtime.engine.set_focus(vec![]).unwrap();
+            assert!(runtime
+                .engine
+                .meeting_so_far(false)
+                .unwrap()
+                .focus
+                .is_empty());
+        }
+        tick(AfterSessionKeep::Off);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        tick(AfterSessionKeep::Ask);
+        let reopened = Store::open(Some(folder.path().to_path_buf()), false);
+        let after = reopened.read_recovery().unwrap();
+        assert!(after.content.focus.is_empty());
+        assert_eq!(after.content.transcript, first.content.transcript);
+
+        let new_topics = vec!["Review greenhouse watering plan".to_string()];
+        state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .set_focus(new_topics.clone())
+            .unwrap();
+        tick(AfterSessionKeep::Auto);
+        assert_eq!(store.read_recovery().unwrap().content.focus, new_topics);
+
+        let mut runtime = state.0.lock().unwrap();
+        let engine = &mut runtime.engine;
+        engine.set_focus(Vec::new()).unwrap();
+        let current = engine.session();
+        engine.begin_live_stop();
+        assert!(engine.finish_live_stop(current));
+        assert!(engine.keepable_meeting(false).unwrap().focus.is_empty());
     }
 
     #[test]

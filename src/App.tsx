@@ -5878,7 +5878,7 @@ function Notebook() {
                             ? 'Up to 5 short topics, word-matched for cues during this session.'
                             : preparedCalendarEvent && !sessionLive
                               ? `Up to 5 short topics you want to cover, word-matched and kept for this meeting on ${thisDevice(platform)}.`
-                              : 'Up to 5 short topics you want to cover, word-matched for this session until you quit.'}
+                              : 'Add up to 5 topics to match cues. Saved meetings and local recovery files can include these topics.'}
                         </p>
                       </div>
                       {focus.trim().length > 0 && (

@@ -1,6 +1,6 @@
 # Focus save recovery
 
-Development acceptance, 11 November 2026. The optional Focus lines influence the existing phrase-based cues. This change keeps later submissions from being lost while an earlier save is pending. Focus remains in memory until quit; the cue rules, native commands, capture and connection permissions are unchanged.
+Development acceptance, 11 November 2026. The optional Focus lines influence the existing phrase-based cues. This change keeps later submissions from being lost while an earlier save is pending. The working copy clears on quit. [Local recovery files and saved meetings](meeting-history.md#keeping-a-meeting) can retain Focus lines. A prepared calendar meeting also keeps them until it is saved or expires.
 
 ## Behavior
 
@@ -9,6 +9,10 @@ Leaving the field submits its trimmed, nonblank lines through the existing comma
 Clear and accepted Granola suggestions share this save path. Clear discards the current draft without submitting it again. An accepted suggestion cannot overwrite text edited while its save was pending or take keyboard focus back from another control. Suggestions still require explicit selection and acceptance; they do not silently become notes.
 
 Delayed replies preserve newer drafts. A rejected latest submission stays editable and shows an inline message associated with the field, with instructions to edit and leave the field again or Clear. A successful retry clears it. Superseded failures cannot leave a stale error after a newer save succeeds. No reply starts capture.
+
+### Live recovery
+
+When periodic recovery is enabled, changing or clearing Focus can update the next checkpoint even without new speech or notes. A meeting needs transcript lines or notes to create a new recovery snapshot. During a resumed session, clearing Focus prevents the earlier topics from returning in the combined snapshot. The earlier file can still contain them until the next successful write. Clearing the working copy does not erase separate saved meetings or exports.
 
 ## Acceptance and UI/UX checkpoint
 

@@ -1046,6 +1046,9 @@ pub struct Engine {
     /// Changes to live speaker names and grouping, independent of speech and
     /// suggestion updates. The recovery writer need not retain a copy of names.
     speaker_edits: u64,
+    /// Zero until Focus changes during this session. Distinguishes an
+    /// explicit clear after resuming from an untouched empty working copy.
+    focus_edits: u64,
     /// Why the session ended by itself, for the saved meeting.
     ended_automatically: Option<String>,
     /// Which microphone backend delivered this session's input, for the
@@ -1188,6 +1191,7 @@ impl Engine {
             dismissed_sources: vec![],
             lines_heard: 0,
             speaker_edits: 0,
+            focus_edits: 0,
             ended_automatically: None,
             microphone_backend: None,
             unconfirmed: std::collections::VecDeque::new(),
@@ -1706,6 +1710,7 @@ impl Engine {
         self.dismissed_sources.clear();
         self.lines_heard = 0;
         self.speaker_edits = 0;
+        self.focus_edits = 0;
         self.ended_automatically = None;
         self.microphone_backend = None;
         self.state.recording = None;
@@ -1900,6 +1905,10 @@ impl Engine {
         self.poll_live_list();
         self.poll_time_check();
         self.changed();
+    }
+
+    pub(crate) fn focus_edits(&self) -> u64 {
+        self.focus_edits
     }
 
     pub(crate) fn speaker_edits(&self) -> u64 {
@@ -3547,6 +3556,9 @@ impl Engine {
             .collect();
         self.invalidate_evaluation();
         self.focus_terms = terms;
+        if self.live_running() && self.state.focus != lines {
+            self.focus_edits = self.focus_edits.saturating_add(1);
+        }
         self.state.focus = lines;
         self.changed();
         Ok(())
