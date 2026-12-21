@@ -459,7 +459,15 @@ export function MeetingAsk({
     const ticket = active.current;
     active.current = null;
     setBusy(false);
-    if (ticket) void qa.cancelQuestion(ticket).catch(() => {});
+    if (ticket) {
+      if (cancelButton.current === document.activeElement) {
+        requestFocus({ turn: generation.current, target: 'input' });
+      }
+      setNotice(
+        'Meeting ended. Ask stopped waiting. A request already sent may still be billed.',
+      );
+      void qa.cancelQuestion(ticket).catch(() => {});
+    }
     void refresh();
   }, [snapshot?.status, savedId, refresh]);
   function showRequestError(turn: number, reason: unknown) {
@@ -483,7 +491,7 @@ export function MeetingAsk({
     setBusy(true);
     setError('');
     setNotice('');
-    setAnnouncement('Waiting for a model answer. You can cancel.');
+    setAnnouncement('');
     try {
       const answer = await qa.askQuestion(scope.ticket, sent, saved);
       if (turn !== generation.current) return;
@@ -518,6 +526,7 @@ export function MeetingAsk({
     setEntries([]);
     setError('');
     setNotice('');
+    setAnnouncement('');
     try {
       const next = await qa.questionScope(saved, true);
       if (turn !== generation.current) return;
@@ -819,11 +828,16 @@ export function MeetingAsk({
             )}
           </div>
         )}
-        {(busy || notice) && (
-          <p role="status" aria-live="polite" className="ask-notice">
-            {busy ? 'Waiting for a model answer. You can cancel.' : notice}
-          </p>
-        )}
+        {/* Keep one live region mounted through the entire request. */}
+        <p
+          role="status"
+          aria-live="polite"
+          className={busy || notice ? 'ask-notice' : 'visually-hidden'}
+        >
+          {busy
+            ? 'Waiting for a model answer. You can cancel.'
+            : notice || announcement}
+        </p>
         {scope && first && last && (
           <div className="ask-scope" id="ask-scope">
             <p>
@@ -891,9 +905,6 @@ export function MeetingAsk({
           </div>
         )}
       </form>
-      <div role="status" aria-live="polite" className="visually-hidden">
-        {announcement}
-      </div>
     </section>
   );
 }

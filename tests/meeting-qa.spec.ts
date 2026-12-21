@@ -1588,6 +1588,53 @@ for (const via of ['shortcut', 'Send button']) {
   });
 }
 
+for (const target of ['Cancel answer', 'View transcript']) {
+  test(`Stop during a pending Ask preserves keyboard focus from ${target}`, async ({
+    page,
+    browserName,
+  }) => {
+    await open(page);
+    await page.evaluate(() => window.qaTest.hold());
+    const question = input(page);
+    await question.fill('Which day?');
+    await expect(send(page)).toBeEnabled();
+    await page.keyboard.press('Control+Enter');
+    await expect(question).not.toBeEditable();
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: 'Waiting for a model answer' }),
+    ).toHaveCount(1);
+    const forward = target === 'Cancel answer';
+    const tab = forward ? 'Tab' : 'Shift+Tab';
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin'
+        ? 'Alt+' + tab
+        : tab,
+    );
+    const focused = page.getByRole('button', { name: target, exact: true });
+    await expect(focused).toBeFocused();
+    await page.evaluate(() => window.liveTest.publish({ status: 'ended' }));
+    await expect(send(page)).toBeEnabled();
+    await expect(question).toBeEditable();
+    await expect(question).toHaveValue('Which day?');
+    await expect(forward ? question : focused).toBeFocused();
+    await expect(page.getByText(/Waiting for a model answer/)).toHaveCount(0);
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: 'Meeting ended. Ask stopped waiting.' }),
+    ).toBeVisible();
+    await expect(page.locator('.ask-entry')).toHaveCount(0);
+    expect(await sentTickets(page)).toHaveLength(1);
+    if (forward) {
+      await page.keyboard.press('Control+Enter');
+      await expect(page.locator('.ask-entry h3')).toHaveText('Which day?');
+      expect(new Set(await sentTickets(page)).size).toBe(2);
+    }
+  });
+}
+
 test('a pending Ask reply leaves focus on the control the person moved to', async ({
   page,
   browserName,
