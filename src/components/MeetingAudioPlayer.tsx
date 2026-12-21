@@ -241,6 +241,11 @@ export function MeetingAudioPlayer({
       Math.ceil(fade * 1000) + 10,
     );
   };
+  const pauseOrCancel = () => {
+    stop();
+    // A fresh Play must not wait on preparation the listener cancelled.
+    if (busy) discardUnfinished(cache.current);
+  };
   const playAt = async (
     atMs: number,
     which: Choice = choice,
@@ -515,7 +520,7 @@ export function MeetingAudioPlayer({
   useEffect(() => {
     if (!seek) return;
     if (seek.action === 'pause') {
-      stop(true);
+      pauseOrCancel();
       return;
     }
     void playAt(seek.atMs, choice, {
@@ -544,7 +549,7 @@ export function MeetingAudioPlayer({
           aria-describedby={`${id}-help`}
           onClick={() =>
             playing || busy
-              ? stop(true)
+              ? pauseOrCancel()
               : interruptedTurn.current
                 ? void playAt(
                     interruptedTurn.current.atMs,

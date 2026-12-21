@@ -257,14 +257,21 @@ async function holdPreparation(
 }
 
 for (const stage of ['read', 'index'] as const) {
-  test(
-    'Play retries a timed-out ' + stage + ' before the old reply arrives',
-    async ({ page }) => {
+  for (const reason of ['cancelled', 'timed-out']) {
+    test(`Play retries a ${reason} ${stage} before the old reply arrives`, async ({
+      page,
+    }) => {
       const player = await holdPreparation(page, stage, true);
-      await expect(player.getByRole('alert')).toContainText(
-        'took too long to load',
-        { timeout: 20000 },
-      );
+      if (reason === 'cancelled') {
+        await player
+          .getByRole('button', { name: 'Cancel playback' })
+          .press('Enter');
+      } else {
+        await expect(player.getByRole('alert')).toContainText(
+          'took too long to load',
+          { timeout: 20000 },
+        );
+      }
       expect(await starts(page)).toEqual([]);
       const play = player.getByRole('button', { name: 'Play', exact: true });
       await play.press('Enter');
@@ -276,19 +283,21 @@ for (const stage of ['read', 'index'] as const) {
       await play.press('Enter');
       await expect.poll(() => starts(page)).toHaveLength(4);
       await expect(player.getByRole('alert')).toHaveCount(0);
-      // Two original reads and one retry. The ready track stays cached.
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              window.historyTest.calls.filter(
-                (call) => call.command === 'kept_meeting_audio',
-              ).length,
-          ),
-        )
-        .toBe(3);
-    },
-  );
+      // Only the timeout case waits long enough for the other track to finish.
+      if (reason === 'timed-out') {
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () =>
+                window.historyTest.calls.filter(
+                  (call) => call.command === 'kept_meeting_audio',
+                ).length,
+            ),
+          )
+          .toBe(3);
+      }
+    });
+  }
   for (const action of ['Pause', 'Track', 'Jump']) {
     test(
       action + ' while waiting for ' + stage + ' cancels the previous start',

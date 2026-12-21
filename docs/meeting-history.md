@@ -190,9 +190,9 @@ counts back from the end of the decoded samples and fills any missing
 leading samples with silence. Jumps and pauses use a brief fade. A track
 that cannot be decoded shows a warning while the other can still play.
 **Cancel playback**, another jump or leaving the meeting cancels preparation.
-If audio takes too long to load, press **Play** again. The player retries
-unfinished tracks and reuses any completed indexes. A local file read already
-in progress can finish after the timeout, but its late reply cannot start audio.
+After **Cancel playback** or a load timeout, press **Play** to retry
+unfinished tracks. The player reuses completed indexes. A local file read
+already in progress can finish later, but its late reply cannot start audio.
 Pause and natural completion suspend the audio clock. Play after the end restarts the recording. If the clock stops unexpectedly, press **Play** to retry the selected turn or resume continuous playback.
 
 An earlier WebKit measurement used a constant synthetic signal. It could
