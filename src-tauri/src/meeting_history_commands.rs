@@ -56,10 +56,14 @@ impl KeepingState {
             .expect("checked under the keeping lock"))
     }
 
+    fn decision_pending(&self, offer_id: u64) -> bool {
+        self.offer_id == offer_id + 1 && self.recovery.is_none()
+    }
+
     fn finish_decision(&mut self, store: &Store, offer_id: u64, recovery: Recovery, failed: bool) {
         // Delete all can retire the pending decision while its worker runs.
         // A single deletion may instead revoke just this offer's parent.
-        if self.offer_id != offer_id + 1 || self.recovery.is_some() {
+        if !self.decision_pending(offer_id) {
             return;
         }
         self.recovery = if failed && store.recovery_allowed(&recovery) {
@@ -132,9 +136,6 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, id: &str) {
     }
 }
 
-/// After **Delete all meetings** removed the meetings folder: nothing kept,
-/// exported or recovered from it is held any longer, and notes prepared for
-/// calendar meetings go too.
 /// Why a kept meeting cannot be deleted now. A live session that continues
 /// a kept meeting would save its earlier part again, and its recording
 /// folder sits beside the kept meetings, so deletion waits for Stop.
@@ -184,20 +185,27 @@ fn delete_meeting_in(store: &Store, state: &AppState, id: &str) -> Result<(), St
 }
 
 /// Deletes every kept meeting's files, refused during a live session.
-fn delete_all_in(store: &Store, state: &AppState) -> Result<usize, String> {
-    unless_live(store, state, None, || store.delete_all())
-}
-
-fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_meetings::Store>) {
-    if let Ok(mut keeping) = keeping.0.lock() {
+fn delete_all_in(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    prepared: Option<&crate::prepared_meetings::Store>,
+) -> Result<usize, String> {
+    let count = unless_live(store, state, None, || {
+        // Invalidate even a launch offer whose checkpoint was replaced.
+        // No pending answer may publish between deletion and retirement.
+        let mut keeping = keeping.0.lock().map_err(|_| Error::Unreadable)?;
+        let count = store.delete_all()?;
         keeping.kept = None;
         keeping.export = None;
         keeping.offer_id += 1;
         keeping.recovery = None;
-    }
+        Ok(count)
+    })?;
     if let Some(prepared) = prepared {
         let _ = prepared.clear();
     }
+    Ok(count)
 }
 
 /// Finish only the launch offer that was answered or deleted.
@@ -1074,16 +1082,16 @@ pub(crate) async fn delete_all_kept_meetings(
     main_only(&window)?;
     let worker = app.clone();
     let count = blocking(&app, move |store| {
-        delete_all_in(store, &worker.state::<AppState>())
+        delete_all_in(
+            store,
+            &worker.state::<AppState>(),
+            &worker.state::<Keeping>(),
+            worker
+                .try_state::<crate::prepared_meetings::Store>()
+                .as_deref(),
+        )
     })
     .await??;
-    // Notes prepared for calendar meetings go with the saved meetings, and a
-    // recovered transcript offered at launch goes with its recovery file.
-    forget_all_meetings_in(
-        &app.state::<Keeping>(),
-        app.try_state::<crate::prepared_meetings::Store>()
-            .as_deref(),
-    );
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         if let Some(cue_changed) = runtime.forget_all_kept_meetings() {
             crate::emit_context(&app, &mut runtime, cue_changed);
@@ -1705,6 +1713,42 @@ fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
     store.keep(&title, recovery.content)
 }
 
+/// Serialize the decision with deletion. The launch offer can exist only
+/// in memory by now, so the on-disk deletion record alone is insufficient.
+fn with_pending_offer<T>(
+    state: &AppState,
+    keeping: &Keeping,
+    offer_id: u64,
+    decide: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+    if !keeping
+        .0
+        .lock()
+        .map_err(|_| Error::Unreadable)?
+        .decision_pending(offer_id)
+    {
+        return Err(Error::Missing);
+    }
+    decide()
+}
+
+fn save_pending_recovery(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    offer_id: u64,
+    recovery: Recovery,
+    saw_source_warning: bool,
+) -> Result<Summary, Error> {
+    with_pending_offer(state, keeping, offer_id, || {
+        if store.uncertain_recovery(&recovery) && !saw_source_warning {
+            return Err(Error::Revision);
+        }
+        save_recovery(store, recovery)
+    })
+}
+
 /// The notebook's answer to the recovery offer: keep the unsaved transcript
 /// as a meeting (updating the kept meeting it continued, if that is still
 /// there), or discard it. Either way the offer and its file go.
@@ -1731,12 +1775,20 @@ pub(crate) async fn answer_recovery(
         let worker = app.clone();
         let copy = recovery.clone();
         let decision = blocking(&app, move |store| {
-            let state = worker.state::<AppState>();
-            let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
-            if keep && store.uncertain_recovery(&copy) && !saw_source_warning.unwrap_or(false) {
-                return Err(Error::PendingRecovery);
-            }
-            store.decide_copy(&copy, keep)
+            with_pending_offer(
+                &worker.state::<AppState>(),
+                &worker.state::<Keeping>(),
+                offer_id,
+                || {
+                    if keep
+                        && store.uncertain_recovery(&copy)
+                        && !saw_source_warning.unwrap_or(false)
+                    {
+                        return Err(Error::PendingRecovery);
+                    }
+                    store.decide_copy(&copy, keep)
+                },
+            )
         })
         .await?;
         if let Ok(mut current) = app.state::<Keeping>().0.lock() {
@@ -1749,14 +1801,14 @@ pub(crate) async fn answer_recovery(
         let kept = recovery.clone();
         let worker = app.clone();
         let saved = blocking(&app, move |store| {
-            // Serialize the offer check and publication with both delete
-            // commands. An old offer can become uncertain while queued.
-            let state = worker.state::<AppState>();
-            let _runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
-            if store.uncertain_recovery(&kept) && !saw_source_warning.unwrap_or(false) {
-                return Err(Error::Revision);
-            }
-            save_recovery(store, kept)
+            save_pending_recovery(
+                store,
+                &worker.state::<AppState>(),
+                &worker.state::<Keeping>(),
+                offer_id,
+                kept,
+                saw_source_warning.unwrap_or(false),
+            )
         })
         .await?;
         match saved {
@@ -2450,7 +2502,7 @@ mod stop_path_privacy_tests {
                 || {}
             ));
             if all {
-                delete_all_in(&store, &state).unwrap();
+                delete_all_in(&store, &state, &keeping, None).unwrap();
             } else {
                 delete_meeting_in(&store, &state, &id).unwrap();
             }
@@ -2500,7 +2552,7 @@ mod stop_path_privacy_tests {
         std::thread::scope(|scope| {
             let deletion = scope.spawn(|| {
                 ready.wait();
-                delete_all_in(&store, &state).unwrap()
+                delete_all_in(&store, &state, &Keeping::default(), None).unwrap()
             });
             ready.wait();
             publish_session(
@@ -3143,7 +3195,7 @@ mod stop_path_privacy_tests {
             DELETE_WHILE_LIVE
         );
         assert_eq!(
-            delete_all_in(&store, &state).unwrap_err(),
+            delete_all_in(&store, &state, &Keeping::default(), None).unwrap_err(),
             DELETE_WHILE_LIVE
         );
         assert_eq!(store.deletion_counter(), 0);

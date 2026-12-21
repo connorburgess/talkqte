@@ -245,7 +245,9 @@ the microphone (**T6**) remain separate checks.
   whole `meetings` folder, including files that could not be read, the
   recovery file and any recording; it also removes notes prepared for
   calendar meetings, takes every kept meeting out of **Prior context** and
-  drops a recovered transcript still on offer. Files are
+  drops a recovered transcript still on offer. If you already chose **Keep**
+  but the recovery is waiting to save, it cannot put the transcript back
+  after **Delete all meetings** succeeds. Files are
   unlinked, not overwritten; copies in backups (Time Machine on macOS, system
   backups elsewhere) or exports are outside TalkQTE's control.
 - **Not encrypted.** The files are plain JSON on the computer's disk under the
