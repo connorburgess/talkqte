@@ -82,6 +82,18 @@ for (const width of [390, 1440]) {
         line.getByRole('button', { name: /^My definitions/ }),
       ).toBeVisible();
       await expect(mark).toBeFocused();
+      // The next sentence can start immediately beside the restored bookmark.
+      const ring = await mark.evaluate((button) => {
+        const style = getComputedStyle(button);
+        return {
+          visible:
+            button.matches(':focus-visible') && style.outlineStyle !== 'none',
+          overhang:
+            parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+        };
+      });
+      expect(ring.visible).toBe(true);
+      expect(ring.overhang).toBeLessThanOrEqual(0);
       await page.keyboard.press('Space');
       await expect(mark).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('dialog')).toHaveCount(0);

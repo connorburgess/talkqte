@@ -4,6 +4,10 @@
   width: var(--control-h-sm);
   height: var(--control-h-sm);
 }
+/* Inline actions can sit one word space from the next transcript line. */
+.transcript-line .transcript-mark:focus-visible {
+  outline-offset: -3px;
+}
 .transcript-line .transcript-mark[aria-pressed='true'] {
   color: var(--accent-ink);
   background: var(--cue-asked-surface);
