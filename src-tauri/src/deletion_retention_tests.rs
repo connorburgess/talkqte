@@ -284,7 +284,7 @@ fn deleting_a_kept_meeting_leaves_nothing_of_it_and_touches_nothing_else() {
     assert!(!holding(&data.0, DELETED).is_empty());
 
     store.delete(&deleted).unwrap();
-    forget_deleted_meeting_in(&store, &keeping, &state, &deleted);
+    forget_deleted_meeting_in(&store, &keeping, &deleted);
     let changed = state.0.lock().unwrap().forget_deleted_meeting(&deleted);
     assert!(
         changed.is_some(),
@@ -344,10 +344,8 @@ fn deleting_a_meeting_drops_a_recovered_transcript_that_continues_it() {
     crashed_session(&store, DELETED, Some(&deleted));
     let keeping = Keeping::default();
     keeping.0.lock().unwrap().recovery = store.read_recovery();
-    let state = state_with(Runtime::default());
-
     store.delete(&deleted).unwrap();
-    forget_deleted_meeting_in(&store, &keeping, &state, &deleted);
+    forget_deleted_meeting_in(&store, &keeping, &deleted);
 
     assert!(keeping.0.lock().unwrap().recovery.is_none());
     assert!(store.read_recovery().is_none());
@@ -371,7 +369,7 @@ fn deleting_a_meeting_keeps_a_recovered_transcript_of_another_meeting() {
         let before = files(&data.meetings().join(".recording"));
         let recovery_file = fs::read(data.meetings().join("recovery.json")).unwrap();
 
-        forget_deleted_meeting_in(&store, &keeping, &state_with(Runtime::default()), &deleted);
+        forget_deleted_meeting_in(&store, &keeping, &deleted);
 
         let offer = keeping.0.lock().unwrap().recovery.clone();
         assert_eq!(offer.unwrap().kept_id.as_deref(), continues);
@@ -409,7 +407,7 @@ fn a_live_sessions_recovery_file_survives_deleting_the_meeting_an_old_offer_cont
     store.write_recovery(&live).unwrap();
 
     store.delete(&deleted).unwrap();
-    forget_deleted_meeting_in(&store, &keeping, &state, &deleted);
+    forget_deleted_meeting_in(&store, &keeping, &deleted);
 
     assert!(keeping.0.lock().unwrap().recovery.is_none());
     assert!(data.meetings().join("recovery.json").is_file());
@@ -547,6 +545,96 @@ fn deleting_meetings_waits_for_a_live_session_to_stop_and_leaves_its_recording()
 }
 
 #[test]
+fn older_offer_discard_preserves_a_later_ask_checkpoint() {
+    check_older_offer_cleanup(OlderOffer::Discard);
+}
+
+#[test]
+fn older_offer_parent_deletion_preserves_a_later_ask_checkpoint() {
+    check_older_offer_cleanup(OlderOffer::DeleteParent);
+}
+
+#[test]
+fn older_offer_keep_preserves_a_later_ask_checkpoint() {
+    check_older_offer_cleanup(OlderOffer::Keep);
+}
+
+enum OlderOffer {
+    Keep,
+    Discard,
+    DeleteParent,
+}
+
+fn check_older_offer_cleanup(action: OlderOffer) {
+    let data = DataFolder::new("older-offer");
+    let store = Store::open(Some(data.meetings()), false);
+    let parent =
+        matches!(action, OlderOffer::DeleteParent).then(|| keep_meeting(&store, DELETED, false));
+    crashed_session(&store, RECOVERED, parent.as_deref());
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = store.read_recovery();
+
+    // Leave the launch offer open, then stop a different meeting under Ask.
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, session) = ended_session(&store, &recordings, SIBLING, false);
+    store.begin_capture(&engine);
+    let state = state_with(Runtime {
+        engine,
+        ..Runtime::default()
+    });
+    assert_eq!(
+        handle_live_session_ended(
+            &store,
+            AfterSessionKeep::Ask,
+            &state,
+            &keeping,
+            &crate::saved_meeting_notes::SavedNotes::default(),
+            &recordings,
+            session,
+            false,
+        ),
+        StopOutcome::Publish
+    );
+    let expected = store.read_recovery().unwrap();
+    assert!(expected.content.transcript[0].text.contains(SIBLING));
+    if let Some(id) = parent {
+        delete_meeting_in(&store, &state, &id).unwrap();
+        forget_deleted_meeting_in(&store, &keeping, &id);
+    } else {
+        let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
+        assert!(!store.queued(&offer) && !store.uncertain_recovery(&offer));
+        if matches!(action, OlderOffer::Keep) {
+            let saved = save_recovery(&store, offer.clone()).unwrap();
+            finish_recovery_offer(&store, &offer, Some(&saved.id));
+            assert_eq!(store.audio_parts(&saved.id).len(), 1);
+        } else {
+            finish_recovery_offer(&store, &offer, None);
+        }
+    }
+    assert!(keeping.0.lock().unwrap().recovery.is_none());
+    assert!(live_recordings(&data.meetings()).is_empty());
+    let reopened = Store::open(Some(data.meetings()), false);
+    assert_eq!(reopened.read_recovery(), Some(expected));
+}
+
+#[test]
+fn older_offer_cleanup_compares_the_contents_even_without_a_live_capture() {
+    let data = DataFolder::new("changed-checkpoint");
+    let store = Store::open(Some(data.meetings()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
+    write_recovery(&store, &engine);
+    let offer = store.read_recovery().unwrap();
+    let mut updated = offer.clone();
+    updated.content.transcript[0].text = "The crates ship on Monday.".into();
+    store.write_recovery(&updated).unwrap();
+    store.clear_answered_recovery(&offer);
+    assert_eq!(store.read_recovery(), Some(updated.clone()));
+    store.clear_answered_recovery(&updated);
+    assert!(store.read_recovery().is_none());
+}
+
+#[test]
 fn declining_a_crash_recovery_removes_it_and_its_recording_and_nothing_else() {
     let data = DataFolder::new("decline-recovery");
     let store = Store::open(Some(data.meetings()), false);
@@ -574,7 +662,7 @@ fn declining_a_crash_recovery_removes_it_and_its_recording_and_nothing_else() {
         .collect();
 
     let offer = keeping.0.lock().unwrap().recovery.take().unwrap();
-    discard_recovery_offer_in(&store, &state_with(Runtime::default()), &offer);
+    finish_recovery_offer(&store, &offer, None);
 
     assert_eq!(holding(&data.0, RECOVERED), Vec::<PathBuf>::new());
     assert_eq!(live_recordings(&data.meetings()), Vec::<PathBuf>::new());

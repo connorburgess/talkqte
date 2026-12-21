@@ -455,10 +455,33 @@ impl Store {
         // A second crash waits behind the older offer. Shelve it before
         // replacing the checkpoint or deciding the older copy, even when
         // it needs no deletion warning. Never queue this capture's writer.
-        Self::read_recovery_at(root).is_none_or(|r| {
-            self.uncertain_recovery(&r)
-                || (!self.current_capture(&r.content) && root.join(PENDING).is_dir())
-        })
+        Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(root, &r))
+    }
+
+    fn protected_checkpoint(&self, root: &Path, copy: &Recovery) -> bool {
+        self.uncertain_recovery(copy)
+            || (!self.current_capture(&copy.content) && root.join(PENDING).is_dir())
+    }
+
+    /// A launch offer can outlive a later meeting, including its Stop.
+    /// Compare the actual checkpoint in the same form the reader offered,
+    /// holding the writer lock through removal. Never consume a queued copy.
+    pub(crate) fn clear_answered_recovery(&self, offer: &Recovery) {
+        let Some(root) = self.root.as_deref() else {
+            return;
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return;
+        };
+        let Some(copy) = Self::read_recovery_at(root) else {
+            return;
+        };
+        if !self.current_capture(&copy.content)
+            && !self.protected_checkpoint(root, &copy)
+            && &copy.into_offer() == offer
+        {
+            let _ = fs::remove_file(root.join(RECOVERY));
+        }
     }
 
     pub(super) fn protected_recovery(&self) -> bool {
@@ -480,12 +503,9 @@ impl Store {
         let Ok(_guard) = self.lock.lock() else {
             return false;
         };
-        self.pending_copies().into_iter().any(|(_, mut r)| {
-            if let Some(history) = &mut r.content.cue_outcome_history {
-                history.recover();
-            }
-            &r == copy
-        })
+        self.pending_copies()
+            .into_iter()
+            .any(|(_, r)| &r.into_offer() == copy)
     }
 
     pub(crate) fn decide_copy(
@@ -498,12 +518,7 @@ impl Store {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
             self.ensure_current_deletion_epoch(root)?;
             if copy.kept_id.is_some()
-                && Self::read_recovery_at(root).is_some_and(|mut r| {
-                    if let Some(history) = &mut r.content.cue_outcome_history {
-                        history.recover();
-                    }
-                    &r == copy
-                })
+                && Self::read_recovery_at(root).is_some_and(|r| &r.into_offer() == copy)
             {
                 let dir = root.join(PENDING);
                 owner_only_dir(&dir).map_err(|_| Error::Write)?;
@@ -513,13 +528,7 @@ impl Store {
             }
             self.pending_copies()
                 .into_iter()
-                .find(|(_, r)| {
-                    let mut offered = r.clone();
-                    if let Some(h) = &mut offered.content.cue_outcome_history {
-                        h.recover();
-                    }
-                    &offered == copy
-                })
+                .find(|(_, r)| &r.clone().into_offer() == copy)
                 .ok_or(Error::Revision)?
         };
         let id = path
