@@ -62,10 +62,13 @@ export async function command(name: string, args: unknown, current: Snapshot) {
       bound = key;
       conversationTicket = undefined;
     }
-    if (
-      (!stored && !current.live) ||
-      !(stored?.transcript.length ?? current.transcript.length)
-    )
+    // Match saved_lines: filter echoes after assigning raw transcript IDs.
+    const lines = stored
+      ? stored.transcript.flatMap(({ atMs, text, echo }, index) =>
+          echo ? [] : [{ id: `saved-line-${index}`, atMs, text }],
+        )
+      : current.transcript.map(({ id, atMs, text }) => ({ id, atMs, text }));
+    if ((!stored && !current.live) || !lines.length)
       throw 'Wait for transcript lines before asking a question.';
     conversationTicket ??= `conversation-${seq + 1}`;
     scope = {
@@ -73,13 +76,7 @@ export async function command(name: string, args: unknown, current: Snapshot) {
       ticket: `synthetic-${++seq}`,
       providerName: 'Anthropic',
       model: 'fictional-model',
-      lines: stored
-        ? stored.transcript.map(({ atMs, text }, i) => ({
-            id: `saved-line-${i}`,
-            atMs,
-            text,
-          }))
-        : current.transcript.map(({ id, atMs, text }) => ({ id, atMs, text })),
+      lines,
       omitted: false,
       source: selected
         ? { kind: 'saved', ...selected }
