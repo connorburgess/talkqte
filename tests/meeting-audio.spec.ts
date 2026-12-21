@@ -181,6 +181,12 @@ const audioCalls = (page: Page) =>
 test('a meeting with audio has a plain player: both tracks mixed by default, or one', async ({
   page,
 }) => {
+  // Saved notes and the player coexist through every playback update.
+  let duplicateKeys = 0;
+  page.on('console', (message) => {
+    if (message.text().includes('two children with the same key'))
+      duplicateKeys++;
+  });
   await open(page, true);
   const player = page.getByRole('region', { name: 'Audio' });
   await expect(player).toContainText(
@@ -218,6 +224,7 @@ test('a meeting with audio has a plain player: both tracks mixed by default, or 
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(player.getByRole('alert')).toHaveCount(0);
   expect(await audioCalls(page)).toHaveLength(2);
+  expect(duplicateKeys).toBe(0);
 });
 
 test('a line’s time plays from there, in the part of the meeting it belongs to', async ({
