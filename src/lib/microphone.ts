@@ -185,7 +185,12 @@ export function useMicrophone() {
     try {
       // Command acceptance does not mean capture started or teardown finished.
       // Only ordered native snapshots change the displayed microphone state.
-      await invoke<void>(command);
+      await invoke<void>(
+        command,
+        command === 'stop_microphone'
+          ? { observedRevision: state?.revision ?? null }
+          : undefined,
+      );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {

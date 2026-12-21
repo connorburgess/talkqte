@@ -433,8 +433,10 @@ const liveAvailable = ['live', 'cloud'].some((key) =>
 const liveFromKeys = new URLSearchParams(location.search).has('live-from-keys');
 Object.defineProperty(window, 'isTauri', { value: true, configurable: true });
 
+let checkStartRevision = 0;
 async function send(value: Partial<MicrophoneSnapshot>) {
   microphone = { ...microphone, revision: microphone.revision + 1, ...value };
+  if (value.status === 'starting') checkStartRevision = microphone.revision;
   await emit('microphone:changed', microphone);
   const hold = currentUpdateHold();
   if (hold !== lastEmittedUpdateHold) {
@@ -1175,13 +1177,20 @@ mockIPC(
           deviceName: null,
         });
         return;
-      case 'stop_microphone':
+      case 'stop_microphone': {
         if (delayStop) {
           delayStop = false;
           await new Promise<void>((resolve) => {
             releaseStop = resolve;
           });
         }
+        const seen = (args as { observedRevision?: number } | undefined)
+          ?.observedRevision;
+        if (
+          seen != null &&
+          (seen < checkStartRevision || seen > microphone.revision)
+        )
+          return;
         if (rejectStop) {
           rejectStop = false;
           throw new Error(
@@ -1195,6 +1204,7 @@ mockIPC(
           message: null,
         });
         return;
+      }
       case 'note_dictation_snapshot':
         return structuredClone(dictation);
       case 'start_note_dictation': {
