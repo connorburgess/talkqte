@@ -30,13 +30,13 @@ A supplier mentions a fee just as the conversation moves on. Press **Mark** once
 
 ## 3. Catch up after stepping away
 
-You're called to the door during a planning call. On return, choose **Last two minutes** and read a still view of the recent exchange beside the current topic.
+You're called to the door during a planning call. On return, choose **Last two minutes** and read a still view of the recent exchange beside the last topic the live list identified. Its update time is measured from the start of the call. The topic can predate the excerpt.
 
 **Why open it?** Rejoin without asking for a recap or guessing a search term.
 
 **First version** · 2 days · Local. **Proof** · New speech leaves the excerpt still, the excerpt says so when audio is known to have been missed in this session without claiming when, and closing returns to the latest line.
 
-**Built in #860.** The live session reports audio loss without timestamps, so a warning applies to the session as a whole. The excerpt keeps its original wording while open. Lines can disappear when their sources are removed.
+**Built in #860.** The live session reports audio loss without timestamps, so a warning applies to the session as a whole. The excerpt keeps its original wording while open. Lines can disappear when their sources are removed. If the topic disappears or an audio warning arrives while you’re reading farther down, the excerpt keeps a visible line in place when the remaining scroll range allows.
 
 ## 4. Bring last week's loose ends to this call
 

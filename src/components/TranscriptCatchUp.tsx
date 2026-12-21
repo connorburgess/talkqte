@@ -53,12 +53,33 @@ function captureExcerpt(snapshot: Snapshot) {
       ),
     missed: missedAudio(snapshot),
     topic: topic
-      ? { text: topic.text, sources: topic.citations.map((c) => c.id) }
+      ? {
+          text: topic.text,
+          changedAtMs: topic.changedAtMs,
+          sources: topic.citations.map((c) => c.id),
+        }
       : null,
   };
 }
 
 type Excerpt = ReturnType<typeof captureExcerpt>;
+
+// Measure only when the excerpt itself changes. Keep the top of a freshly
+// opened view at the top, including any new audio warning.
+function visibleLine(panel: HTMLDivElement | null, retained: Set<string>) {
+  if (!panel || panel.scrollTop <= 0) return null;
+  const bounds = panel.getBoundingClientRect();
+  for (const row of panel.querySelectorAll<HTMLElement>(
+    '[data-excerpt-line]',
+  )) {
+    const rect = row.getBoundingClientRect();
+    if (rect.top >= bounds.bottom) break;
+    const id = row.dataset.excerptLine;
+    if (rect.bottom > bounds.top && id && retained.has(id))
+      return { row, top: rect.top - bounds.top };
+  }
+  return null;
+}
 
 export function TranscriptCatchUp({
   snapshot,
@@ -77,6 +98,8 @@ export function TranscriptCatchUp({
   const [excerpt, setExcerpt] = useState<Excerpt | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const reading = useRef<ReturnType<typeof visibleLine>>(null);
   const title = useId();
   const open = !!excerpt;
 
@@ -99,6 +122,19 @@ export function TranscriptCatchUp({
       }
     };
   }, [open]);
+
+  // WebKit can move the text when a topic disappears or a warning arrives.
+  // Adjust only the drift left after the browser's own scroll anchoring.
+  useLayoutEffect(() => {
+    const saved = reading.current;
+    reading.current = null;
+    const panel = content.current;
+    if (!saved || !panel?.contains(saved.row)) return;
+    const top =
+      saved.row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    const drift = top - saved.top;
+    if (Math.abs(drift) > 1) panel.scrollTop += drift;
+  }, [excerpt]);
 
   // Keep corrections still, but never infer why an ID disappeared.
   useLayoutEffect(() => {
@@ -131,8 +167,10 @@ export function TranscriptCatchUp({
       hadTranscript !== excerpt.hadTranscript ||
       missed !== excerpt.missed ||
       topic !== excerpt.topic
-    )
+    ) {
+      reading.current = visibleLine(content.current, current);
       setExcerpt({ hadTranscript, lines, missed, topic });
+    }
   }, [snapshot, excerpt]);
 
   return (
@@ -172,6 +210,7 @@ export function TranscriptCatchUp({
             </button>
           </div>
           <div
+            ref={content}
             className="catch-up-content"
             tabIndex={0}
             role="region"
@@ -182,7 +221,10 @@ export function TranscriptCatchUp({
             </p>
             {excerpt.topic && (
               <p>
-                <strong>Topic</strong> {excerpt.topic.text}
+                <strong>Last topic</strong> <bdi>{excerpt.topic.text}</bdi>{' '}
+                <span className="small muted">
+                  · Updated&nbsp;{clockTime(excerpt.topic.changedAtMs)}
+                </span>
               </p>
             )}
             <div role="status">
@@ -193,7 +235,7 @@ export function TranscriptCatchUp({
               <p>No finished transcript lines in the last two minutes.</p>
             )}
             {excerpt.lines.map((line) => (
-              <p key={line.id}>
+              <p key={line.id} data-excerpt-line={line.id}>
                 <time className="small muted">{clockTime(line.atMs)}</time>{' '}
                 <strong>{line.speaker}</strong> <bdi>{line.text}</bdi>
               </p>
