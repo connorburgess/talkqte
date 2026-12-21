@@ -246,12 +246,12 @@ test('session type, focus, and notes persist per prepared calendar meeting and s
   const mode = page.getByRole('combobox', { name: 'Session type' });
   const focusField = page.getByLabel('Focus · optional', { exact: true });
 
-  // Before selecting a calendar meeting, copy explains choices last until quit.
+  // Session type and Focus have different storage rules.
   await expect(page.locator('#session-mode-help')).toContainText(
     'Session type stays selected until you quit.',
   );
   await expect(page.locator('#meeting-focus-help')).toContainText(
-    'word-matched for this session until you quit.',
+    'Saved meetings and local recovery files can include these topics.',
   );
 
   // Set scratch working copy before preparing any meeting.

@@ -283,12 +283,20 @@ impl Engine {
         }
         let part = self.own_part(include_application);
         match &self.resumed {
-            Some(resumed) => Some(merge(
-                &resumed.earlier,
-                part,
-                self.started_at_ms,
-                resumed.reason.clone(),
-            )),
+            Some(resumed) => {
+                let mut content = merge(
+                    &resumed.earlier,
+                    part,
+                    self.started_at_ms,
+                    resumed.reason.clone(),
+                );
+                // An untouched empty part inherits Focus. A listener who
+                // cleared those topics during the continuation chose none.
+                if self.focus_edits > 0 && self.state.focus.is_empty() {
+                    content.focus.clear();
+                }
+                Some(content)
+            }
             None => (!part.transcript.is_empty() || !part.notes.trim().is_empty()).then_some(part),
         }
     }
