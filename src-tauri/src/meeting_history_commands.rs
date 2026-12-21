@@ -1648,14 +1648,15 @@ struct CheckpointMark {
     lines_heard: u64,
     speaker_edits: u64,
     focus_edits: u64,
+    questions_asked: u32,
     notes: String,
     echo_count: usize,
     confirmed_count: usize,
 }
 
-/// Attempts a checkpoint for speech, speaker edits, notes, Focus or echo decisions. A crash
-/// can lose changes since the last successful write. Skips lab runs, unavailable
-/// history stores and Don't save. Releases the runtime lock before writing.
+/// Checks for new speech, speaker edits, notes, Focus, Ask counts or echo decisions.
+/// A crash can lose changes since the last successful write. Skips lab runs,
+/// unavailable history stores and Don't save. Releases the runtime lock before writing.
 pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
     let app = app.clone();
     let _ = std::thread::Builder::new()
@@ -1715,6 +1716,7 @@ fn checkpoint_live_session(
             lines_heard: engine.lines_heard(),
             speaker_edits: engine.speaker_edits(),
             focus_edits: engine.focus_edits(),
+            questions_asked: engine.questions_asked(),
             notes: engine.state.notes.clone(),
             echo_count: echoes.len(),
             confirmed_count: echoes.iter().filter(|echo| echo.kept).count(),
@@ -2738,6 +2740,51 @@ mod stop_path_privacy_tests {
         engine.begin_live_stop();
         assert!(engine.finish_live_stop(current));
         assert!(engine.keepable_meeting(false).unwrap().focus.is_empty());
+    }
+
+    #[test]
+    fn quiet_ask_updates_the_recovered_count_without_keeping_the_question() {
+        let folder = TempFolder::new("quiet-ask");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (engine, _) = live_fictional_session(false);
+        store.begin_capture(&engine);
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let mut last_checked = None;
+        let mut tick = |preference| {
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+        };
+        tick(AfterSessionKeep::Ask);
+        let first = store.read_recovery().unwrap();
+        assert_eq!(first.content.questions_asked, Some(0));
+
+        let ask = |question| {
+            let engine = &mut state.0.lock().unwrap().engine;
+            engine.advance(15_000);
+            let scope = engine.question_scope().unwrap();
+            let target = crate::llm_provider::resolved_cue_model();
+            engine.begin_question(&scope.ticket, question, &target)
+        };
+        assert!(ask("   ").is_err());
+        tick(AfterSessionKeep::Ask);
+        assert_eq!(store.read_recovery().unwrap(), first);
+
+        // A locally accepted question counts before an answer arrives.
+        let question = "What day did the orchard promise?";
+        let _pending = ask(question).unwrap();
+        tick(AfterSessionKeep::Off);
+        assert_eq!(store.read_recovery().unwrap(), first);
+        tick(AfterSessionKeep::Ask);
+        let reopened = Store::open(Some(folder.path().to_path_buf()), false);
+        let recovered = reopened.read_recovery().unwrap().content;
+        assert_eq!(recovered.questions_asked, Some(1));
+        assert_eq!(recovered.transcript, first.content.transcript);
+        assert!(!serde_json::to_string(&recovered)
+            .unwrap()
+            .contains(question));
     }
 
     #[test]
