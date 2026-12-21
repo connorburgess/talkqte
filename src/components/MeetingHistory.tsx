@@ -1603,7 +1603,7 @@ export function MeetingHistory({
 
         {audioParts.length > 0 && (
           <MeetingAudioPlayer
-            key={selected.id}
+            key={`audio-${selected.id}`}
             meetingId={selected.id}
             parts={audioParts}
             seek={audioSeek}

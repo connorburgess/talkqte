@@ -46,6 +46,12 @@ declare global {
     clockTest: ClockProbe;
   }
 }
+
+// Each case measures real-time worklet output while decoding two tracks.
+// Keep the clock probes off one another's render deadlines on the same
+// runner. Default mode still runs later cases independently after a failure.
+test.describe.configure({ mode: 'default' });
+
 for (const rate of [44100, 48000, 24000, 16000, 0])
   test(
     rate === 0

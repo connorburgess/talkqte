@@ -476,10 +476,12 @@ impl Engine {
         let list = &run.list;
         let phase = if self.state.status == Status::Ended || self.live_stopping {
             ListPhase::Ended
+        } else if run.off {
+            // The notebook needs Off to offer Turn on, even if the provider
+            // stopped the list before the person switched it off.
+            ListPhase::Off
         } else if list.stopped() {
             ListPhase::Stopped
-        } else if run.off {
-            ListPhase::Off
         } else if !run.permitted {
             ListPhase::Paused
         } else {
@@ -539,7 +541,10 @@ impl Engine {
         self.state.live_list = Some(LiveListView {
             phase,
             updated_at_ms: list.updated_ms(),
-            stop_reason: list.stop_reason().map(list::StopReason::sentence),
+            stop_reason: list
+                .stop_reason()
+                .filter(|_| phase == ListPhase::Stopped)
+                .map(list::StopReason::sentence),
             sections,
             items,
         });
@@ -1024,6 +1029,12 @@ mod tests {
         );
         h.until(300_000);
         assert!(h.inputs.try_recv().is_err());
+
+        // Without an explicit list switch, resuming cues restarts updates.
+        h.engine.set_live_cues_paused(true).unwrap();
+        h.engine.set_live_cues_paused(false).unwrap();
+        assert_eq!(h.view().phase, ListPhase::Waiting);
+        assert_eq!(h.view().stop_reason, None);
     }
 
     fn check_same_tick_reactivation(pause: bool, closing: bool) {
@@ -1237,6 +1248,51 @@ mod tests {
             serde_json::json!({"listOn": null, "listState": null,
                 "listStopReason": null, "listCount": null})
         );
+    }
+
+    #[test]
+    fn switching_off_a_stopped_list_offers_restart_and_excludes_off_speech() {
+        let mut h = Harness::new();
+        h.say(LineOrigin::Application, Some(0), "Choose a garden plot.");
+        h.until(60_000);
+        let _ = h.sent();
+        h.answer(Err(Failure::SignIn));
+        assert_eq!(h.view().phase, ListPhase::Stopped);
+        assert!(h.view().stop_reason.is_some());
+
+        // The notebook offers Turn on only when the published phase is Off.
+        h.engine.set_live_list_off(true).unwrap();
+        assert_eq!(h.view().phase, ListPhase::Off);
+        assert_eq!(h.view().stop_reason, None);
+        assert_eq!(dock(&h)["listState"], "off");
+        h.engine.set_companion_list_peek(true, false).unwrap();
+        let peek = h.engine.cue_snapshot().list_peek.unwrap();
+        assert_eq!(peek.phase, ListPhase::Off);
+        assert_eq!(peek.stop_reason, None);
+        h.say(LineOrigin::Application, Some(0), "Private gate code.");
+        h.engine.set_live_cues_paused(true).unwrap();
+        h.engine.set_live_cues_paused(false).unwrap();
+        assert_eq!(h.view().phase, ListPhase::Off);
+        h.until(125_000);
+        assert!(h.inputs.try_recv().is_err());
+        assert!(h.engine.has_processing_permission());
+
+        h.engine.set_live_list_off(false).unwrap();
+        assert_eq!(h.view().phase, ListPhase::Waiting);
+        assert_eq!(dock(&h)["listState"], "on");
+        let fresh = h.say_now(LineOrigin::Application, Some(0), "Order seedlings.");
+        h.until(184_000);
+        assert!(h.inputs.try_recv().is_err());
+        h.until(185_000);
+        let sent = h.sent();
+        assert_eq!(
+            sent["events"],
+            serde_json::json!([{
+                "id": fresh, "speaker": "Speaker", "text": "Order seedlings."
+            }])
+        );
+        h.answer(Ok(r#"{"ops":[]}"#.into()));
+        assert_eq!(h.view().phase, ListPhase::Updated);
     }
 
     #[test]
