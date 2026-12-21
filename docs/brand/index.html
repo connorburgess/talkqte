@@ -1770,6 +1770,12 @@
         outline-offset: 3px;
       }
 
+      .sk-transcript-action:focus-visible,
+      .sk-transcript-action.sk-focused {
+        outline: 3px solid var(--g-amber-ink);
+        outline-offset: -3px;
+      }
+
       .sk-entry {
         margin-top: 10px;
         padding: 12px 14px;
@@ -11861,7 +11867,11 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <p>This term already exists. Edit its definition below.</p>
                   <p>
                     Ready for (FOH)?
-                    <button class="sk-btn" aria-label="My definitions at 0:01">
+                    <button
+                      class="sk-btn sk-transcript-action"
+                      aria-label="My definitions at 0:01"
+                      aria-haspopup="dialog"
+                    >
                       <svg
                         width="15"
                         height="15"
@@ -11876,6 +11886,26 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         />
                       </svg>
                     </button>
+                    <button
+                      class="sk-btn sk-transcript-action sk-focused"
+                      aria-label="Mark line at 0:01"
+                      aria-pressed="false"
+                    >
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M5 3h14v18l-7-5-7 5z"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        />
+                      </svg>
+                    </button>
+                    Doors open at noon.
                   </p>
                   <div class="panel-transcript-row">
                     <strong>My definitions</strong>

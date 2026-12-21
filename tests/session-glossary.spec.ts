@@ -29,6 +29,113 @@ async function add(page: Page) {
   return dialog;
 }
 
+const microphone = {
+  id: 'mic-1',
+  atMs: 1000,
+  speaker: 'You',
+  text: 'Please tell the FOH crew about the rehearsal.',
+};
+const application = { ...microphone, id: 'app-1', speaker: 'Them' };
+const reply = {
+  id: 'mic-2',
+  atMs: 3000,
+  speaker: 'You',
+  text: 'FOH doors open at noon.',
+};
+const sources = {
+  microphone: true,
+  application: 'Fictional Call',
+  applicationAttached: true,
+};
+
+async function publishCorrection(page: Page, kept = false) {
+  await page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+    elapsedMs: 6000,
+    sources: {
+      ...sources,
+      echoes: [{ ...microphone, kept }],
+    },
+    transcript: [reply, application],
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(
+    'restoring a likely echo with a glossary match returns to Mark at ' + width,
+    async ({ page }) => {
+      await openLiveTranscript(page, width);
+      await publishCorrection(page);
+      await add(page);
+      await page.keyboard.press('Escape');
+      const panel = page.locator('#transcript-panel');
+      await panel
+        .getByRole('button', { name: 'Show 1 likely echo line' })
+        .press('Enter');
+      await panel.getByRole('button', { name: 'It was me' }).press('Enter');
+      await expect
+        .poll(() => page.evaluate(() => window.captureTest.echoAnswers))
+        .toEqual([{ id: microphone.id, keep: true }]);
+      await publishCorrection(page, true);
+      const line = panel.locator('#transcript-line-mic-1');
+      const mark = line.getByRole('button', { name: /^Mark line/ });
+      await expect(
+        line.getByRole('button', { name: /^My definitions/ }),
+      ).toBeVisible();
+      await expect(mark).toBeFocused();
+      // The next sentence can start immediately beside the restored bookmark.
+      const ring = await mark.evaluate((button) => {
+        const style = getComputedStyle(button);
+        return {
+          visible:
+            button.matches(':focus-visible') && style.outlineStyle !== 'none',
+          overhang:
+            parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+        };
+      });
+      expect(ring.visible).toBe(true);
+      expect(ring.overhang).toBeLessThanOrEqual(0);
+      await page.keyboard.press('Space');
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    },
+  );
+  for (const action of ['Mark line', 'My definitions']) {
+    test(`regrouping a surviving line keeps ${action} focused at ${width}`, async ({
+      page,
+    }) => {
+      await openLiveTranscript(page, width);
+      await page.evaluate((snapshot) => window.liveTest.publish(snapshot), {
+        elapsedMs: 5000,
+        sources,
+        transcript: [microphone, reply],
+      });
+      await add(page);
+      await page.keyboard.press('Escape');
+      const line = page.locator('#transcript-line-mic-2');
+      const control = line.getByRole('button', {
+        name: new RegExp('^' + action),
+      });
+      await control.focus();
+      await page
+        .locator('#transcript-panel')
+        .evaluate((panel) => panel.scrollIntoView({ block: 'center' }));
+      await expect(control).toBeInViewport();
+      await publishCorrection(page);
+      await expect(page.locator('#transcript-line-mic-1')).toHaveCount(0);
+      await expect(control).toBeInViewport();
+      await expect(control).toBeFocused();
+      await page.keyboard.press('Enter');
+      if (action === 'Mark line') {
+        await expect(control).toHaveAttribute('aria-pressed', 'true');
+      } else {
+        await expect(
+          page.getByRole('dialog', { name: 'My definitions' }),
+        ).toContainText(sentinel);
+      }
+    });
+  }
+}
+
 for (const width of [390, 1440]) {
   test(
     'Read and correct a definition without moving the transcript at ' + width,
