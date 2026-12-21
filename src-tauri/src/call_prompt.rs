@@ -20,7 +20,7 @@
 //! Start) or, if auto-start is opted in and a known meeting app or browser
 //! itself holds an active call microphone, as the process list names it, with
 //! keys configured, starts a live session immediately and shows
-//! `Listening · Stop` in the companion. A known app that is only in front
+//! `Live` in the companion bar. Stop is in the notebook. A known app that is only in front
 //! while another process holds the microphone (a virtual machine, a recorder),
 //! a holder that cannot be named (macOS 14.0–14.1, no bundle identifier) and a
 //! camera-only preview/green-room screen only ever show the floating offer
@@ -61,17 +61,16 @@ pub const QUIET_FOR: Duration = Duration::from_secs(20 * 60);
 /// "Call ended" dock prompt, avoiding false triggers on brief mute/unmute.
 pub const CALL_END_GRACE: Duration = Duration::from_secs(12);
 /// How long an unanswered "Call ended" prompt stays before TalkQTE stops and
-/// saves the session automatically, unless the call app resumes or the user
+/// requests a local save, unless device activity resumes or the user
 /// chooses "Keep recording".
 pub const CALL_END_AUTO_SAVE: Duration = Duration::from_secs(45);
 /// The backstop that does not depend on the call detector: a live session in
-/// which no transcript line has arrived from either source for this long
-/// shows the same prompt, whatever the microphone and camera look like.
+/// which no final transcript line has arrived from either source for this long
+/// shows a separate prompt, whatever the microphone and camera look like.
 pub const NO_SPEECH_PROMPT: Duration = Duration::from_secs(10 * 60);
-/// A no-speech prompt left unanswered this long, with still no speech for at
-/// least [`NO_SPEECH_PROMPT`], stops and saves the session by itself. Speech
-/// that arrives at any point withdraws the no-speech prompt instead, so a
-/// session without a detected call hangup is never ended while anyone speaks.
+/// Stop and request a save if this prompt remains unanswered for this long.
+/// A new final line clears it. Stalled transcription can let the timer expire
+/// while people are still speaking.
 pub const AUTO_SAVE_AFTER_PROMPT: Duration = Duration::from_secs(5 * 60);
 
 /// An application identified by macOS metadata (frontmost or active-mic
@@ -423,18 +422,15 @@ pub struct AutoStart {
     pub kind: Kind,
 }
 
-/// Compact companion prompt shown while a live session is running after a
-/// previously active call's camera and non-TalkQTE microphone processes go
-/// inactive for `CALL_END_GRACE`. Metadata only.
+/// Companion stop prompt for inactive call devices or missing final lines.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallEndPrompt {
     /// Identifies this prompt, so a late answer to an earlier one is ignored.
     pub id: u64,
-    /// What raised it: the call looked over, or no one has been heard.
+    /// What raised it: the call looked over, or final lines stopped arriving.
     pub reason: CallEndReason,
-    /// Whole minutes until the session stops and saves by itself if unanswered
-    /// (and without speech for no-speech prompts), counted when raised.
+    /// Initial timeout rounded up to whole minutes, not a countdown.
     pub auto_save_minutes: u64,
 }
 
@@ -444,11 +440,11 @@ pub struct CallEndPrompt {
 pub enum CallEndReason {
     /// The call application's microphone and camera went inactive.
     CallEnded,
-    /// No transcript line from either source for [`NO_SPEECH_PROMPT`].
+    /// No final transcript line from either source for [`NO_SPEECH_PROMPT`].
     NoSpeech,
 }
 
-/// Result of telling the tracker how much speech the session has heard.
+/// Result of telling the tracker the final transcript line count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SpeechObservation {
     /// The prompt appeared or was withdrawn.
@@ -514,7 +510,7 @@ struct LiveCallTracker {
     /// When the prompt on screen appeared.
     prompt_at: Option<Instant>,
     next_id: u64,
-    /// The session's count of transcript lines heard at the last look, and
+    /// The session's count of final transcript lines at the last look, and
     /// when that count last grew (or the session was first seen, or Keep
     /// recording was pressed). Lines only: never their words.
     lines_heard: Option<u64>,
@@ -572,12 +568,8 @@ impl LiveCallTracker {
         true
     }
 
-    /// The session has heard `lines_heard` transcript lines in all. Speech
-    /// withdraws a no-speech prompt (not a `CallEnded` prompt, so trailing
-    /// flushes or room noise do not cancel a hangup), a long quiet raises the
-    /// no-speech prompt, and an unanswered prompt stops and saves after its
-    /// dedicated deadline (`CALL_END_AUTO_SAVE` for `CallEnded`, or
-    /// `AUTO_SAVE_AFTER_PROMPT` while quiet for `NoSpeech`).
+    /// A new final line clears only the missing-lines prompt. A trailing
+    /// line cannot cancel the separate device inactivity deadline.
     fn observe_speech(
         &mut self,
         session_id: u64,
@@ -671,7 +663,7 @@ impl LiveCallTracker {
         if media_active {
             self.inactive_since = None;
             // The call is back. A no-speech prompt is not the detector's to
-            // withdraw: only speech or an answer ends that one.
+            // withdraw: only a final line or an answer ends that one.
             if self
                 .prompt
                 .as_ref()
@@ -843,7 +835,7 @@ impl Watcher {
         self.live_tracker.answer(id, answer)
     }
 
-    /// The running session `session_id` has heard `lines_heard` transcript
+    /// The running session `session_id` has received `lines_heard` final transcript
     /// lines in all, from either source. It does not depend on the call
     /// detector's signals, so it is the backstop for a missed end.
     pub fn observe_speech(

@@ -2,9 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import { firstLine, standIn, startLive } from './fixtures/stand-in';
 
-// Fictional checks that ending a meeting is deliberate: only the notebook
-// ends it, behind a question whose safe answer has focus, and the dock's
-// Call ended card is the one exception, withdrawn by speech.
+// Fictional checks for the notebook confirmation and companion stop prompts.
 
 async function notebook(page: Page) {
   await page.route('**/*', async (route) => {
@@ -94,69 +92,108 @@ test('the menu bar Stop session… opens the question in the notebook and never 
   await expect(question(page)).toHaveCount(0);
 });
 
-test('the dock has no Stop or Turn off, and a no-speech card says it saves by itself unless someone speaks', async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 320, height: 232 });
-  await standIn(page, '/?window=cue&live');
-  await startLive(page);
-  await expect(
-    page.getByRole('button', { name: /Stop|Turn off|End/ }),
-  ).toHaveCount(0);
-  await page.evaluate(
-    (line) =>
-      window.liveTest.publish({
-        callEndPrompt: { id: 21, reason: 'noSpeech', autoSaveMinutes: 5 },
-        transcript: [{ id: 't1-0-0', atMs: 1_500, speaker: 'You', text: line }],
-      }),
-    firstLine,
-  );
-  const card = page.getByRole('region', { name: 'No one heard for a while' });
-  await expect(card).toBeVisible();
-  await expect(card).toHaveAccessibleDescription(
-    'Nothing transcribed for 10 min. Saves itself in about 5 min if no one speaks.',
-  );
-  // Neither answer takes focus when the card appears.
-  await expect(
-    card.getByRole('button', { name: 'Stop & save' }),
-  ).not.toBeFocused();
-  await expect(
-    card.getByRole('button', { name: 'Keep recording' }),
-  ).not.toBeFocused();
-  expect(
+for (const size of ['standard', 'large'] as const) {
+  test(`the ${size} bar has no Stop and the dock explains missing final lines and both stop deadlines`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({
+      width: 320,
+      height: size === 'large' ? 276 : 232,
+    });
+    await standIn(page, '/?window=cue&live');
+    await startLive(page);
+    if (size === 'large')
+      await page.evaluate(() => window.liveTest.setQuestionSize('large'));
+    async function checkFit() {
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      const clipped = await page
+        .locator('.call-end-prompt, .call-end-prompt *')
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((node) => {
+              const rect = node.getBoundingClientRect();
+              return (
+                rect.top < 0 ||
+                rect.left < 0 ||
+                rect.right > innerWidth ||
+                rect.bottom > innerHeight ||
+                (node instanceof HTMLElement &&
+                  (node.scrollWidth > node.clientWidth ||
+                    // A fractional line box can round up by one pixel.
+                    node.scrollHeight > node.clientHeight + 1))
+              );
+            })
+            .map((node) => node.className),
+        );
+      expect(clipped).toEqual([]);
+    }
+    await expect(
+      page.getByRole('button', { name: /Stop|Turn off|End/ }),
+    ).toHaveCount(0);
     await page.evaluate(
-      () =>
-        document.querySelector('main')!.scrollHeight <= innerHeight &&
-        document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
-  // Keep recording is one press.
-  await card.getByRole('button', { name: 'Keep recording' }).click();
-  await expect(card).toHaveCount(0);
-  expect(
-    await page.evaluate(() => window.captureTest.callEndPromptAnswers),
-  ).toEqual([{ id: 21, answer: 'keepRecording' }]);
-  expect(await page.evaluate(() => window.liveTest.session().status)).toBe(
-    'running',
-  );
+      (line) =>
+        window.liveTest.publish({
+          callEndPrompt: { id: 21, reason: 'noSpeech', autoSaveMinutes: 5 },
+          transcript: [
+            { id: 't1-0-0', atMs: 1_500, speaker: 'You', text: line },
+          ],
+        }),
+      firstLine,
+    );
+    const card = page.getByRole('region', {
+      name: 'No final transcript lines',
+    });
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAccessibleDescription(
+      'None in 10 min. Transcription may have stalled. Stops and tries to save after 5 min unless a final line arrives.',
+    );
+    await expect(card.getByRole('status')).toHaveText(
+      'No final transcript lines',
+    );
+    await checkFit();
+    // Neither answer takes focus when the card appears.
+    await expect(
+      card.getByRole('button', { name: 'Stop & save' }),
+    ).not.toBeFocused();
+    await expect(
+      card.getByRole('button', { name: 'Keep recording' }),
+    ).not.toBeFocused();
+    expect(
+      await page.evaluate(
+        () =>
+          document.querySelector('main')!.scrollHeight <= innerHeight &&
+          document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    // Keep recording is one press.
+    await card.getByRole('button', { name: 'Keep recording' }).click();
+    await expect(card).toHaveCount(0);
+    expect(
+      await page.evaluate(() => window.captureTest.callEndPromptAnswers),
+    ).toEqual([{ id: 21, answer: 'keepRecording' }]);
+    expect(await page.evaluate(() => window.liveTest.session().status)).toBe(
+      'running',
+    );
 
-  // A Call ended card withdrawn by the native side (call resumed) leaves
-  // the session running with nothing answered.
-  await page.evaluate(() =>
-    window.liveTest.publish({
-      callEndPrompt: { id: 22, reason: 'callEnded', autoSaveMinutes: 1 },
-    }),
-  );
-  const ended = page.getByRole('region', { name: 'Call ended' });
-  await expect(ended).toContainText(
-    'Camera and mic look inactive. Saves itself in about 1 min unless resumed.',
-  );
-  await page.evaluate(() =>
-    window.liveTest.publish({ callEndPrompt: undefined }),
-  );
-  await expect(ended).toHaveCount(0);
-  expect(await page.evaluate(() => window.liveTest.session().status)).toBe(
-    'running',
-  );
-});
+    // A Call ended card withdrawn by the native side (call resumed) leaves
+    // the session running with nothing answered.
+    await page.evaluate(() =>
+      window.liveTest.publish({
+        callEndPrompt: { id: 22, reason: 'callEnded', autoSaveMinutes: 1 },
+      }),
+    );
+    const ended = page.getByRole('region', { name: 'Call ended' });
+    await expect(ended).toHaveAccessibleDescription(
+      'Camera and mic look inactive. Stops and tries to save after 45 sec unless activity resumes.',
+    );
+    await checkFit();
+    await page.evaluate(() =>
+      window.liveTest.publish({ callEndPrompt: undefined }),
+    );
+    await expect(ended).toHaveCount(0);
+    expect(await page.evaluate(() => window.liveTest.session().status)).toBe(
+      'running',
+    );
+  });
+}

@@ -118,7 +118,7 @@ test('Settings has the dock offer on by default, Start automatically off by defa
     .click();
   const setting = page.getByRole('region', { name: 'When a call starts' });
   await expect(setting).toContainText(
-    'never audio, video, or what is on screen, and that stays on this Mac.',
+    'Detection stays on this Mac and reads no audio, video or screen content.',
   );
   const box = setting.getByRole('checkbox', {
     name: 'Offer in the companion when a call seems to start',

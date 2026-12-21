@@ -358,8 +358,7 @@ pub struct Content {
     pub meeting_notes_original_retained: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_notes_generation: Option<SummaryGeneration>,
-    /// Set when the session stopped and saved itself (no one heard and the
-    /// Call ended prompt unanswered): the fixed sentence saying so.
+    /// For an automatic stop, the explanation of which prompt timed out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_automatically: Option<String>,
     /// Which microphone backend the session's capture opened with, so an

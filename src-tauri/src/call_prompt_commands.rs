@@ -138,11 +138,11 @@ fn observe_live_speech(runtime: &mut crate::Runtime, now: std::time::Instant) ->
     let stop = if speech.auto_save {
         let note = match speech.auto_save_reason {
             Some(crate::call_prompt::CallEndReason::CallEnded) => {
-                "TalkQTE stopped and saved this meeting by itself after the call ended."
+                "TalkQTE stopped automatically because the “Call ended” prompt went unanswered."
                     .to_string()
             }
             _ => format!(
-                "TalkQTE stopped and saved this meeting by itself: no one was heard for at least {} minutes and the Call ended prompt was not answered.",
+                "TalkQTE stopped automatically because the “No final transcript lines” prompt went unanswered. Neither source supplied a new final line for at least {} minutes before the prompt appeared.",
                 crate::call_prompt::NO_SPEECH_PROMPT.as_secs() / 60
             ),
         };
@@ -164,7 +164,7 @@ async fn finish_call_end(app: tauri::AppHandle, live: crate::Live) -> Result<(),
         .map_err(|_| "Could not finish the live session.".into())
 }
 
-/// The companion's answer to a "Call ended" dock prompt `id`.
+/// The companion's answer to a dock stop prompt `id`.
 #[tauri::command]
 pub(crate) async fn respond_to_call_end_prompt(
     app: tauri::AppHandle,
@@ -235,7 +235,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
             // Known-call hangup stops cleanly after CALL_END_AUTO_SAVE unless
             // call media resumes or Keep recording was pressed; the no-speech
             // backstop waits NO_SPEECH_PROMPT + AUTO_SAVE_AFTER_PROMPT and is
-            // withdrawn by speech.
+            // withdrawn by a new final transcript line.
             let speech = if live_session.is_some() {
                 observe_live_speech(&mut runtime, std::time::Instant::now())
             } else {
@@ -319,6 +319,8 @@ mod tests {
 
         let kept = runtime.engine.keepable_meeting(false).unwrap();
         assert_eq!(kept.notes, format!("Fictional session {session}"));
+        let resumed = runtime.engine.resume_point(None, false).unwrap();
+        assert_eq!(resumed.reason, kept.ended_automatically);
         match reason {
             Some(reason) => assert!(kept.ended_automatically.unwrap().contains(reason)),
             None => assert!(kept.ended_automatically.is_none()),
@@ -349,12 +351,17 @@ mod tests {
     }
 
     #[test]
-    fn silence_timeout_claims_the_original_capture_before_unlock() {
+    fn missing_final_lines_timeout_claims_the_original_capture_before_unlock() {
         let mut runtime = crate::Runtime::default();
         let session = start(&mut runtime, 17);
         let (_, at) = quiet_prompt(&mut runtime);
         let update = observe_live_speech(&mut runtime, at + AUTO_SAVE_AFTER_PROMPT);
-        check_claim(&mut runtime, session, update, Some("no one was heard"));
+        check_claim(
+            &mut runtime,
+            session,
+            update,
+            Some("“No final transcript lines” prompt went unanswered"),
+        );
     }
 
     #[test]
@@ -386,6 +393,11 @@ mod tests {
         }
         let update =
             observe_live_speech(&mut runtime, inactive + CALL_END_GRACE + CALL_END_AUTO_SAVE);
-        check_claim(&mut runtime, session, update, Some("after the call ended"));
+        check_claim(
+            &mut runtime,
+            session,
+            update,
+            Some("“Call ended” prompt went unanswered"),
+        );
     }
 }

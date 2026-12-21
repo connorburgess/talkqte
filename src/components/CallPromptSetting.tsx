@@ -101,8 +101,8 @@ export function CallPromptSetting({
               <span>Offer in the companion when a call seems to start</span>
             </label>
             <p id="call-prompt-offer-help" className="small muted">
-              On by default. The offer shows a Start button; nothing is captured
-              until you press it.
+              On by default. The offer itself captures nothing. Choose Start to
+              begin a session.
             </p>
             <label className="processing-option setting-option">
               <input
@@ -118,26 +118,39 @@ export function CallPromptSetting({
               <span>Start automatically when a call begins</span>
             </label>
             <p id="call-prompt-auto-help" className="small muted">
-              Off by default. When a known call app or browser uses your
-              microphone, TalkQTE starts listening and sends your mic and macOS
-              system audio to {transcription ?? 'your transcription service'}{' '}
-              and recent lines to {cueProvider ?? 'your cue service'} until the
-              call ends or you stop the session in the notebook or the menu bar.
+              Off by default. When a known call app or browser uses your mic,
+              TalkQTE can start without asking. It sends your mic and macOS
+              system audio (all apps except TalkQTE) to{' '}
+              {transcription ?? 'your transcription service'} for transcription.
+              It sends transcript lines, cues, the live list if enabled and any
+              session name to {cueProvider ?? 'your cue service'}.<br />
+              TalkQTE can miss the end of a call and keep sending data. Choose
+              Stop live session in the notebook or Stop session… in the menu
+              bar, then confirm in the notebook.
             </p>
           </>
         )}
         <details className="settings-more">
           <summary>More about call detection</summary>
           <p>
-            While TalkQTE is open, it notices when another app starts using your
-            microphone or camera. It reads only which app is using them (its
-            bundle identifier), never audio, video, or what is on screen, and
-            that stays on this Mac. A camera-only preview screen never starts a
-            session. While starting automatically, the companion shows Listening
-            · Stop. During a live session, TalkQTE also offers a Call ended
-            prompt if your call’s camera and microphone go inactive. Choosing
-            Not for an app saves only its bundle identifier. You can also turn
-            the offer off from the offer itself.
+            With either setting on or during a live session, TalkQTE checks mic
+            and camera activity, which app is in front and which apps macOS
+            identifies as using the mic. Detection stays on this Mac and reads
+            no audio, video or screen content. A camera alone never starts a
+            session. Choosing Not for an app saves only its bundle identifier.
+            You can turn off offers from the offer itself.
+          </p>
+          <p>
+            After an automatic start, the companion bar shows Live and has no
+            Stop button. Even with both settings off, a session can stop
+            automatically. “Call ended” can appear after 12 seconds without
+            camera or other-app mic activity. Its timer lasts 45 seconds. “No
+            final transcript lines” can appear after 10 minutes without a final
+            line from either source. Its timer lasts 5 minutes, even if
+            transcription has stalled. Stop & save or an unanswered prompt can
+            request a local save even with Ask each time or Don’t save. Keep
+            recording dismisses the prompt. Timers run even when the companion
+            is hidden.
           </p>
         </details>
         {!!settings?.notFor.length && (

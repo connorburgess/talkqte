@@ -422,8 +422,8 @@ impl Engine {
 
     /// Why this session ended, as a fixed sentence for a gap marker.
     fn end_reason(&self) -> Option<String> {
-        if self.ended_automatically.is_some() {
-            return Some("TalkQTE stopped it after a long stretch with no one heard.".into());
+        if let Some(why) = &self.ended_automatically {
+            return Some(why.clone());
         }
         let code = self.state.transcription.as_ref()?.stopped.as_deref()?;
         let reason = match code {
