@@ -221,18 +221,28 @@ test('non-drag folder picker and reorder failure retain content, keyboard recove
   await expect(
     page.getByRole('combobox', { name: 'Folder for Unfiled Elm', exact: true }),
   ).toHaveValue('Garden');
+  // The folder change can still be refreshing the open commitments count.
+  // Only the reorder should encounter the simulated write failure.
   await page.evaluate(() =>
-    window.historyTest.failNext('The fictional disk is full. Try again.'),
+    window.historyTest.failNextPosition(
+      'The fictional disk is full. Try again.',
+    ),
   );
-  await page
-    .getByRole('button', { name: 'Move Unfiled Elm up', exact: true })
-    .click();
+  const moveUp = page.getByRole('button', {
+    name: 'Move Unfiled Elm up',
+    exact: true,
+  });
+  const gardenTitles = page
+    .getByRole('list', { name: 'Meetings in Garden' })
+    .locator('.history-item-title');
+  await moveUp.click();
   await expect(page.getByRole('alert')).toContainText(
     'The fictional disk is full. Try again.',
   );
   await expect(
     page.getByRole('button', { name: 'Drag Unfiled Elm', exact: true }),
   ).toBeFocused();
+  await expect(gardenTitles).toHaveText(['Garden Fig', 'Unfiled Elm']);
   expect(await page.evaluate(() => window.historyTest.meetings().length)).toBe(
     6,
   );
@@ -243,6 +253,11 @@ test('non-drag folder picker and reorder failure retain content, keyboard recove
   ).toBe(false);
   const axe = await new AxeBuilder({ page }).include('.history').analyze();
   expect(axe.violations).toEqual([]);
+
+  await moveUp.focus();
+  await page.keyboard.press('Enter');
+  await expect(gardenTitles).toHaveText(['Unfiled Elm', 'Garden Fig']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('collapsed Filters chips restore unfiltered results on clear, Escape returns focus, and resting row tools keep readable contrast', async ({
