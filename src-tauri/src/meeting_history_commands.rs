@@ -55,6 +55,19 @@ impl KeepingState {
             .take()
             .expect("checked under the keeping lock"))
     }
+
+    fn finish_decision(&mut self, store: &Store, offer_id: u64, recovery: Recovery, failed: bool) {
+        // Delete all can retire the pending decision while its worker runs.
+        // A single deletion may instead revoke just this offer's parent.
+        if self.offer_id != offer_id + 1 || self.recovery.is_some() {
+            return;
+        }
+        self.recovery = if failed && store.recovery_allowed(&recovery) {
+            Some(recovery)
+        } else {
+            next_offer(store)
+        };
+    }
 }
 
 /// Replacement and local editing both retire a previously reviewed export,
@@ -179,6 +192,7 @@ fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_m
     if let Ok(mut keeping) = keeping.0.lock() {
         keeping.kept = None;
         keeping.export = None;
+        keeping.offer_id += 1;
         keeping.recovery = None;
     }
     if let Some(prepared) = prepared {
@@ -1726,11 +1740,7 @@ pub(crate) async fn answer_recovery(
         })
         .await?;
         if let Ok(mut current) = app.state::<Keeping>().0.lock() {
-            current.recovery = if decision.is_err() {
-                Some(recovery)
-            } else {
-                next_offer(&store)
-            };
+            current.finish_decision(&store, offer_id, recovery, decision.is_err());
         }
         let _ = app.emit_to("main", "meeting-history:changed", ());
         return decision.map_err(message);
@@ -1761,9 +1771,7 @@ pub(crate) async fn answer_recovery(
                 // Offered again: nothing is lost by a failed save.
                 let store = app.state::<Store>();
                 if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                    if store.recovery_allowed(&recovery) {
-                        keeping.recovery = Some(recovery);
-                    }
+                    keeping.finish_decision(&store, offer_id, recovery, true);
                 }
                 let _ = app.emit_to("main", "meeting-history:changed", ());
                 return Err(message(error));

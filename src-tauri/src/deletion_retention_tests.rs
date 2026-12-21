@@ -357,6 +357,80 @@ fn deleting_a_meeting_drops_a_recovered_transcript_that_continues_it() {
 }
 
 #[test]
+fn delayed_decision_after_parent_deletion_retires_the_prompt_and_audio() {
+    let data = DataFolder::new("late-decision");
+    let store = Store::open(Some(data.meetings()), false);
+    let id = keep_meeting(&store, DELETED, false);
+    crashed_session(&store, DELETED, Some(&id));
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = store.read_recovery();
+    let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
+
+    // Delete wins the session lock while the recovery command waits.
+    store.delete(&id).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &id);
+    let result = store.decide_copy(&offer, true);
+    assert!(result.is_err());
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, offer, result.is_err());
+    assert!(current.recovery.is_none());
+    assert!(live_recordings(&data.meetings()).is_empty());
+    assert!(holding(&data.0, DELETED).is_empty());
+    assert!(Store::open(Some(data.meetings()), false)
+        .read_recovery()
+        .is_none());
+}
+
+#[test]
+fn delayed_decision_advances_to_an_independent_recovery_when_the_parent_is_gone() {
+    let data = DataFolder::new("late-sibling");
+    let (store, id, offer) = linked_fixture(&data);
+    let sibling = crashed_session(&store, SIBLING, None);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer);
+    let taken = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    store.delete(&id).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &id);
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, taken, true);
+    assert!(current.take_offer(0).is_err());
+    assert_eq!(current.take_offer(1).unwrap(), sibling);
+    assert_eq!(live_recordings(&data.meetings()).len(), 1);
+}
+
+#[test]
+fn delayed_decision_cannot_restore_a_queue_after_delete_all() {
+    let data = DataFolder::new("late-queue");
+    let (store, _, offer) = linked_fixture(&data);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer);
+    let taken = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    store.delete_all().unwrap();
+    forget_all_meetings_in(&keeping, None);
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, taken, true);
+    assert!(current.recovery.is_none());
+    assert!(store.read_recovery().is_none());
+}
+
+#[test]
+fn delayed_decision_can_retry_a_valid_offer_after_an_unrelated_deletion() {
+    let data = DataFolder::new("late-retry");
+    let (store, _, offer) = linked_fixture(&data);
+    let id = keep_meeting(&store, DELETED, false);
+    let keeping = Keeping::default();
+    keeping.0.lock().unwrap().recovery = Some(offer.clone());
+    let taken = keeping.0.lock().unwrap().take_offer(0).unwrap();
+    store.delete(&id).unwrap();
+    forget_deleted_meeting_in(&store, &keeping, &id);
+    let mut current = keeping.0.lock().unwrap();
+    current.finish_decision(&store, 0, taken, true);
+    assert!(current.take_offer(0).is_err());
+    assert_eq!(current.take_offer(1).unwrap(), offer);
+    assert_eq!(live_recordings(&data.meetings()).len(), 1);
+}
+
+#[test]
 fn deleting_a_meeting_keeps_a_recovered_transcript_of_another_meeting() {
     let data = DataFolder::new("delete-other-offer");
     let store = Store::open(Some(data.meetings()), false);

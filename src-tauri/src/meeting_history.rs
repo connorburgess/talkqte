@@ -2815,7 +2815,12 @@ impl Store {
         self.retire_capture(&deleted);
         self.withdraw_question(Some(id));
         self.audio_metadata.revoke(Some(id));
-        if Self::read_recovery_at(&root).is_some_and(|r| !deleted.permits(&r)) {
+        if let Some(copy) = Self::read_recovery_at(&root).filter(|r| !deleted.permits(r)) {
+            // A pending answer can own the offer instead of the notebook.
+            // Retire the revoked checkpoint's audio even in that interval.
+            if let Some(dir) = copy.recording.and_then(|a| self.recording_dir(&a.folder)) {
+                self.discard_recording(&dir);
+            }
             // A failed unlink is safe: readers and writers consult the same record.
             let _ = fs::remove_file(root.join(RECOVERY));
         }
