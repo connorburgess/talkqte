@@ -65,7 +65,7 @@ async function disclosure(page: Page) {
     'Don’t save skips routine saves and periodic recovery files.',
   );
   await expect(panel(page)).toContainText(
-    'Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save.',
+    'Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. On macOS, leaving “Call ended” or “No final transcript lines” unanswered can also trigger a save.',
   );
   await expect(panel(page)).toContainText(
     'If you resume a saved meeting, Stop updates the original unless it was deleted.',

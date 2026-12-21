@@ -10,7 +10,7 @@ export type HistoryAvailability = 'on' | 'labRun' | 'unavailable' | 'newer';
 export type AfterSessionKeep = 'auto' | 'ask' | 'off';
 
 export const MEETING_SAVE_GUIDANCE =
-  'Save automatically keeps new meetings with content. Ask each time offers Keep meeting and can write an unencrypted recovery file. Don’t save skips routine saves and periodic recovery files. Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. An unanswered call-end or silence prompt can also trigger a save. If you resume a saved meeting, Stop updates the original unless it was deleted.';
+  'Save automatically keeps new meetings with content. Ask each time offers Keep meeting and can write an unencrypted recovery file. Don’t save skips routine saves and periodic recovery files. Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. On macOS, leaving “Call ended” or “No final transcript lines” unanswered can also trigger a save. If you resume a saved meeting, Stop updates the original unless it was deleted.';
 
 export type MeetingSources = 'microphone' | 'application' | 'both';
 
