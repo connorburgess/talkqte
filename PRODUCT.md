@@ -8,11 +8,11 @@ The interface runs in a Tauri desktop shell. macOS is the first target, with Win
 
 ## Stack
 
-Rust application core, Tauri 2, React, TypeScript, and CSS. Ordinary live sessions require [keys](docs/provider-keys.md) for both selected providers. Audio streams directly to Deepgram (default) or ElevenLabs. Anthropic (default), OpenAI or Gemini receives bounded transcript context for cues and separate [live list](docs/own-key-cues.md#live-list) requests when enabled (on by default). Each provider bills the person directly.
+Rust application core, Tauri 2, React, TypeScript, and CSS. Ordinary live sessions require the person’s [own keys](docs/provider-keys.md) for both selected providers. Audio streams directly to Deepgram (default) or ElevenLabs. Anthropic (default), OpenAI or Gemini receives bounded transcript context for cues and separate [live list](docs/own-key-cues.md#live-list) requests when enabled (on by default). The app stores [provider keys](docs/product-readiness.md#cloud-providers-for-a-shipped-product) in the macOS Keychain. Requests go directly to the providers, which bill the person’s accounts.
 
 **Start live session** in the notebook or **Start** on a macOS companion offer enables processing for new speech. The [offer](docs/call-prompt.md) is on by default. Automatic start is a separate opt-in, off by default. Once enabled, a qualifying call can start a session without another confirmation. Lab runs keep their separate review.
 
-**Pause cues** and **Turn off cues** stop cue and list requests. Audio still streams and incurs charges. To end capture, confirm **Stop live session** in the notebook. [Already captured audio](docs/cloud-transcription.md#what-stops-it) can still be sent as streams close, and an active list can make a final update. Prior-note sharing, Ask, meeting notes and dictation each have [separate controls](PRIVACY.md).
+**Pause cues** and **Turn off cues** stop cue and list requests. Audio still streams to the transcription provider and can incur charges. To end capture, confirm **Stop live session** in the notebook. [Already captured audio](docs/cloud-transcription.md#what-stops-it) can still be sent as streams close, and an active list can make a final update. Prior-note sharing, Ask, meeting notes and dictation each have [separate controls](PRIVACY.md).
 
 ## Purpose
 
@@ -24,7 +24,7 @@ Use AI to help a meeting participant follow what is happening and surface releva
 
 People who already use Granola or Fireflies can keep their existing meeting record. TalkQTE saves new non-empty sessions to unencrypted local [Meetings](docs/meeting-history.md) by default. **Settings → Meetings** also offers **Ask each time** and **Don’t save**. Explicit save actions and unanswered macOS [end prompts](docs/call-prompt.md#when-the-meeting-ends) can still request a save with either setting. Lab runs do not write this history.
 
-The intended flow is relevant context, an opportunity to respond, then the cue clears when no longer useful. The live cue offers source disclosure and dismissal. An unused suggestion is not a meeting fact, decision or action item. Including the transcript and cues in a Markdown export is optional. People can separately request [cited meeting notes](docs/meeting-notes.md) and choose whether to keep them. Those notes can be wrong.
+The intended flow is relevant context, an opportunity to respond, then the cue clears when no longer useful. People can inspect the source or dismiss the cue. There is no Save action on a live cue. An unused suggestion should never become a meeting fact, decision or action item automatically. Including the transcript and cues in a Markdown export is optional. People can separately request [cited meeting notes](docs/meeting-notes.md) and choose whether to keep them. Those notes can be wrong. Notes and export remain optional utilities.
 
 ## Explicit live questions
 
