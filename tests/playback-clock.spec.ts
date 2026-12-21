@@ -24,6 +24,11 @@ type ClockProbe = {
   audio: Float32Array;
   scheduled: Float32Array[];
   states: AudioContextState[];
+  beforeClose?: {
+    state: AudioContextState;
+    frame: number;
+    msSinceAction: number;
+  };
   origin: number;
   received: number;
   action: number;
@@ -157,6 +162,17 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
         ctx.addEventListener('statechange', () => {
           if (probe.states.length < 8) probe.states.push(ctx.state);
         });
+        // The player closes an interrupted clock before showing the alert.
+        // Capture whether it was suspended or still reported running.
+        const close = ctx.close.bind(ctx);
+        ctx.close = () => {
+          probe.beforeClose ??= {
+            state: ctx.state,
+            frame: Math.round(ctx.currentTime * ctx.sampleRate),
+            msSinceAction: Math.round(performance.now() - probe.action),
+          };
+          return close();
+        };
         const tapURL = URL.createObjectURL(
           new Blob(
             [
@@ -420,6 +436,9 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
                     .querySelector('.meeting-audio [role=alert]')
                     ?.textContent?.trim() ?? null,
                 state: p.ctx.state,
+                states: p.states,
+                beforeClose: p.beforeClose,
+                scheduledAtFrame: p.replacementScheduledAt,
                 currentTime: p.ctx.currentTime,
                 origin: p.origin,
                 received: p.received,
@@ -641,10 +660,17 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
               () => window.clockTest.received / window.clockTest.ctx.sampleRate,
             ),
           ).toBeGreaterThan(2.95);
-        } else
+        } else {
           await player
             .getByRole('button', { name: 'Pause', exact: true })
             .press('Enter');
+          // Start the next track from a settled Pause. The button changes
+          // before the fade and asynchronous clock suspension finish.
+          // playback-start-sync covers Play during a pending suspension.
+          await expect
+            .poll(() => page.evaluate(() => window.clockTest.ctx.state))
+            .toBe('suspended');
+        }
       }
     },
   );
