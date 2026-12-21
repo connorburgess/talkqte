@@ -394,6 +394,9 @@ fn delayed_decision_advances_to_an_independent_recovery_when_the_parent_is_gone(
     let mut current = keeping.0.lock().unwrap();
     current.finish_decision(&store, 0, taken, true);
     assert!(current.take_offer(0).is_err());
+    let prompt = serde_json::to_value(current.recovery_offer(&store).unwrap()).unwrap();
+    assert_eq!(prompt["offerId"], 1);
+    assert!(prompt.get("retryOf").is_none());
     assert_eq!(current.take_offer(1).unwrap(), sibling);
     assert_eq!(live_recordings(&data.meetings()).len(), 1);
 }
@@ -425,7 +428,11 @@ fn delayed_decision_can_retry_a_valid_offer_after_an_unrelated_deletion() {
     let mut current = keeping.0.lock().unwrap();
     current.finish_decision(&store, 0, taken, true);
     assert!(current.take_offer(0).is_err());
+    let prompt = serde_json::to_value(current.recovery_offer(&store).unwrap()).unwrap();
+    assert_eq!(prompt["offerId"], 1);
+    assert_eq!(prompt["retryOf"], 0);
     assert_eq!(current.take_offer(1).unwrap(), offer);
+    assert!(current.recovery_offer(&store).is_none());
     assert_eq!(live_recordings(&data.meetings()).len(), 1);
 }
 

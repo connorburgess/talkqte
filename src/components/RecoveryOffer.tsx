@@ -27,7 +27,7 @@ export function RecoveryOffer({
   const confirmDiscard = offer?.offerId === confirmId;
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ offerId: number; message: string }>();
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscard = useRef<HTMLButtonElement>(null);
 
@@ -55,7 +55,7 @@ export function RecoveryOffer({
   if (!offer) return null;
   const answer = (keep: boolean) => {
     setBusy(true);
-    setError('');
+    setError(undefined);
     answerRecovery(keep, offer.offerId, offer.uncertainSource)
       .then(() => {
         setOffer((current) =>
@@ -64,12 +64,13 @@ export function RecoveryOffer({
         onAnswered?.();
       })
       .catch((e) =>
-        setError(
-          failure(
+        setError({
+          offerId: offer.offerId,
+          message: failure(
             e,
             'The transcript could not be saved. It is still here to try again.',
           ),
-        ),
+        }),
       )
       .finally(() => setBusy(false));
   };
@@ -138,7 +139,11 @@ export function RecoveryOffer({
           </button>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error &&
+        (error.offerId === offer.offerId ||
+          error.offerId === offer.retryOf) && (
+          <p role="alert">{error.message}</p>
+        )}
     </section>
   );
 }

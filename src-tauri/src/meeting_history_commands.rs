@@ -42,14 +42,32 @@ struct KeepingState {
     /// Held here so a new session's recovery file cannot replace it.
     recovery: Option<Recovery>,
     offer_id: u64,
+    /// A retry gets a new decision ID but can still show the previous error.
+    retry_of: Option<u64>,
 }
 
 impl KeepingState {
+    fn recovery_offer(&self, store: &Store) -> Option<RecoveryOffer> {
+        self.recovery
+            .as_ref()
+            .filter(|r| store.recovery_allowed(r))
+            .map(|recovery| RecoveryOffer {
+                offer_id: self.offer_id,
+                retry_of: self.retry_of,
+                started_at_ms: recovery.content.started_at_ms,
+                duration_ms: recovery.content.duration_ms,
+                lines: recovery.content.transcript.len(),
+                continues_kept: recovery.kept_id.is_some(),
+                uncertain_source: store.uncertain_recovery(recovery),
+            })
+    }
+
     fn take_offer(&mut self, offer_id: u64) -> Result<Recovery, String> {
         if self.offer_id != offer_id || self.recovery.is_none() {
             return Err("This recovery offer has changed. Review the current meeting.".into());
         }
         self.offer_id += 1;
+        self.retry_of = None;
         Ok(self
             .recovery
             .take()
@@ -67,6 +85,7 @@ impl KeepingState {
             return;
         }
         self.recovery = if failed && store.recovery_allowed(&recovery) {
+            self.retry_of = Some(offer_id);
             Some(recovery)
         } else {
             next_offer(store)
@@ -277,6 +296,8 @@ pub(crate) struct Status {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecoveryOffer {
     offer_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_of: Option<u64>,
     started_at_ms: u64,
     duration_ms: u64,
     lines: usize,
@@ -405,18 +426,7 @@ pub(crate) fn meeting_history_status(
                 .keepable_meeting(kept.include_application)
                 .is_some_and(|now| now != kept.content),
         });
-    let recovery = keeping
-        .recovery
-        .as_ref()
-        .filter(|r| store.recovery_allowed(r))
-        .map(|recovery| RecoveryOffer {
-            offer_id: keeping.offer_id,
-            started_at_ms: recovery.content.started_at_ms,
-            duration_ms: recovery.content.duration_ms,
-            lines: recovery.content.transcript.len(),
-            continues_kept: recovery.kept_id.is_some(),
-            uncertain_source: store.uncertain_recovery(recovery),
-        });
+    let recovery = keeping.recovery_offer(&store);
     let folder = store.folder().map(|folder| {
         let path = app.path();
         crate::platform::shown_folder(
