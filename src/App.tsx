@@ -1314,20 +1314,25 @@ function keepTranscriptFocus(line: HTMLElement | null) {
     if (!line.contains(active)) return;
     const panel = line.closest<HTMLElement>('[role="tabpanel"]');
     if (!panel) return;
-    const fromMark = active?.matches('.transcript-mark');
+    // Mark and My definitions share styling, but only Mark toggles a bookmark.
+    const lookup = '.transcript-mark[aria-haspopup="dialog"]';
+    const mark = '.transcript-mark[aria-pressed]';
+    const fromLookup = active?.matches(lookup);
+    const fromAction = fromLookup || active?.matches(mark);
     const wasEcho = line.matches('.is-echo');
     panel.focus({ preventScroll: true });
-    if (!fromMark && !wasEcho) return;
+    if (!fromAction && !wasEcho) return;
     queueMicrotask(() => {
       if (document.activeElement !== panel) return;
       const replacement = document.getElementById(id);
       let target: HTMLElement | null = null;
       if (replacement && panel.contains(replacement)) {
+        // Restoring a likely echo also returns to Mark, even with a glossary match.
         target =
           replacement.querySelector<HTMLButtonElement>(
-            '.transcript-mark, .transcript-echo-actions button',
+            `${fromLookup ? lookup : mark}, .transcript-echo-actions button`,
           ) ?? replacement;
-      } else if (fromMark) {
+      } else if (fromAction) {
         target = panel.querySelector('.transcript-echo-toggle');
       }
       if (!target) return;
