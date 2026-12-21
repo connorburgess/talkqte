@@ -6,7 +6,7 @@ from a real microphone or application.
 
 ## What it does
 
-On macOS, **Offer in the companion when a call seems to start** (**Settings → When a call starts**) is **on by default** (disabled in lab runs, and can be turned off in Settings, the menu bar, or from **Turn off offers** on the offer itself). **Start automatically when a call begins** remains **off by default**, so nothing is ever captured or sent until the person clicks **Start** or explicitly enables auto-start. While either is on, TalkQTE reads local metadata every 500 ms while it is open:
+On macOS, **Offer in the companion when a call seems to start** (**Settings → When a call starts**) is **on by default** (disabled in lab runs, and can be turned off in Settings, the menu bar, or from **Turn off offers** on the offer itself). **Start automatically when a call begins** remains **off by default**, so nothing is ever captured or sent until the person clicks **Start** or explicitly enables auto-start. TalkQTE checks local metadata every 500 ms while either setting is on or a live session is running. It checks the following signals.
 
 - whether another process has a microphone running (using Core Audio's Process
   Object List on macOS 14.2+ to identify background call apps too, falling back
@@ -25,7 +25,8 @@ on:
 
 - **Offer in the companion when a call seems to start** (on by default on macOS; off in lab runs): the companion shows a compact card — Calibrated Cue mark + `"Call in Zoom"` (or `"Start listening?"` for an unknown app) with **Start**, **Not now**, **Not for Zoom**, and **Turn off offers**. A long application name wraps the title to a second line rather than being cut off, and **Not for _App_** shortens so **Turn off offers** keeps its row. Clicking **Start** starts listening and processing in one click (or opens the notebook if keys are missing). It goes away by itself after 45 seconds or when the microphone stops, and appears once per spell of microphone use. After **Not now**, or an offer left to go away, the same application is not offered again for 20 minutes, so a call in which the microphone briefly stops (a mute, a device change) is asked about once. The companion never takes focus, and a companion the person hid stays hidden.
 - **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser is itself among the processes holding the microphone for 1.5 seconds (and keys are configured, no session is running and the application is not under **Not for _App_**), TalkQTE automatically starts a live microphone session and shows **`Live`** in the companion so the session is visible (its title and accessible name say "Listening: the session started when the call began"; the full word did not fit the 320px bar). It is ended from the notebook (**Stop live session**, after a confirmation) or by the **Call ended** card below; the companion has no Stop. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start. Since 7 December 2026 (PR #725) the offer, never an automatic start, is also all that appears when the known application is only in front while another process holds the microphone (on 7 December a Parallels VM taking the microphone with Chrome in front started an unwanted session this way), or when the holder cannot be named (macOS 14.0–14.1, or no bundle identifier). So FaceTime, and Safari calls whose audio runs in a system daemon, get the offer instead of an automatic start; there is no exception list. An automatic start reads the provider keys, which can show a macOS Keychain dialog that does not say why it appeared; suppressing it and falling back to the offer is not built.
-- **Meeting-end detection during a live session** (macOS): while a live session runs, TalkQTE tracks when a known meeting application or browser was active (mic or camera). When both camera and non-TalkQTE active mic processes subsequently go inactive for a 12-second grace window (avoiding false triggers on brief mute/unmute), TalkQTE surfaces a compact **`Call ended`** prompt in the floating companion with one-click **`Stop & save`** and **`Keep recording`** actions. If the call application takes its microphone or camera back, the prompt withdraws automatically; trailing mic flushes or ambient noise while call media remain off do not withdraw it. Left unanswered without choosing **Keep recording**, TalkQTE stops and saves the session by itself after 45 seconds. See [When the meeting ends](#when-the-meeting-ends).
+
+**During a live session**, the companion can offer to stop and save even with both start settings off. See [When the meeting ends](#when-the-meeting-ends).
 
 **Not for _App_** skips that application; **Turn off offers** turns the companion offer off.
 Both, and both settings themselves, are kept in the [settings file](../PRIVACY.md)
@@ -75,9 +76,7 @@ is using the microphone or in front (name and bundle identifier); never audio,
 video frames, window titles or screen content. It stays on the Mac: the
 companion receives only the offer (the application's name, its kind and an
 identifier), and the notebook the name and bundle identifier to preselect.
-The AppKit reads run inside an autorelease pool each poll. Nothing is read
-while the setting is off: the watcher thread checks the setting and returns
-before any read.
+The AppKit reads run inside an autorelease pool each poll. With both start settings off, the watcher skips these reads outside a live session.
 
 ## The app has to be running
 
@@ -110,8 +109,9 @@ back from the menu bar too.
 
 `src-tauri/src/call_prompt.rs` holds the rules (`Watcher`) and the macOS reads
 (`native`); `call_prompt_commands.rs` holds the commands and the watcher
-thread. The companion may only answer an offer (`respond_to_call_prompt`);
-the settings commands are the notebook's (`tests/privacy_boundaries.rs`).
+thread. The companion can answer start and end prompts. Only the notebook
+can change detection settings through the settings commands
+(`tests/privacy_boundaries.rs`).
 Scripted tests cover: on by default for the companion offer (and off in lab runs), nothing offered while turned off; the
 1.5-second preview settle for known meeting apps and browsers vs 3-second
 generic settle; background meeting app holding the microphone while another app
@@ -140,9 +140,27 @@ meeting windows; whether 1.5 s, 3 s and 45 s feel right.
 
 ## When the meeting ends
 
-The companion never ends a session from its bar: it has Pause cues, the notebook,
-prepared notes and Hide. The **Call ended** card is the one place in the companion
-that offers to end, and it can be wrong in both directions.
+On macOS outside lab runs, either prompt can stop capture and request a
+[local save](meeting-history.md#keeping-a-meeting) even with **Ask each time**
+or **Don’t save**. Choose **Stop & save** to end now or **Keep recording** to
+dismiss the prompt and restart the quiet timer. The card shows the initial delay rounded up to whole
+minutes. The timer runs even if the companion is hidden.
+
+- **Call ended** requires a previously active known call app or browser.
+  TalkQTE then looks for 12 seconds with neither camera activity nor
+  microphone use by another app. The 45-second timer starts when TalkQTE raises the prompt.
+  Renewed camera or other-app microphone activity clears it. A late transcript
+  line leaves this timer running.
+- **No one heard for a while** can appear without a detected call after
+  10 minutes without a new final transcript line from either source. A line
+  arriving during the next 5 minutes clears this prompt, even if the speech
+  happened earlier. If transcription stalls, the timer can expire while
+  people are speaking.
+
+If the prompt remains unanswered when its timer expires, TalkQTE stops the
+session and requests the save. Capture and transcription can continue until
+Stop, and final results can still arrive as the session ends. The separate
+[transcription limit](cloud-transcription.md) counts audio across both streams.
 
 **Missed end** (the call is over, capture runs on). The detector watches only
 whether other apps hold the microphone or camera, so it misses an end when:
@@ -154,45 +172,9 @@ whether other apps hold the microphone or camera, so it misses an end when:
 - the call ran in an application the detector does not know, or on a Mac
   where it is unsupported (it runs on macOS only, and not in lab runs).
 
-A **Call ended** card from the detector stops and saves the session by itself
-after **45 seconds** if left unanswered, unless **Keep recording** is clicked or
-the call application takes the microphone or camera again. Trailing mic
-flushes or ambient room sound do not cancel a **Call ended** card.
-
-The backstop does not use the detector. When no transcript line has arrived
-from either source for **10 minutes**, the same card appears, reading "No one
-heard for a while". If no one is heard for a further **5 minutes** after it
-appears, the session stops and saves by itself, and the saved meeting says so
-("TalkQTE stopped and saved this meeting by itself…"). Any transcript line
-withdraws a "No one heard for a while" card, so a quiet stretch without a
-detected call hangup is never ended while people are still speaking. Both
-cards show how many minutes remain before stopping automatically.
-
-Why these numbers: once a known call app releases both the microphone and
-camera for **12 seconds** and stays inactive for another **45 seconds**,
-continuing transcription would capture an empty room or unrelated ambient
-speech. By contrast, when no call app release is detected (the no-speech
-backstop), a quiet stretch in a real call (a long screen share, people reading)
-can pass 5 minutes, so the backstop waits 10 minutes before asking and 5 more
-before saving (at most about 15 minutes of quiet per stream). The session's
-hard ceiling stays: with your own transcription key, 480 minutes of audio per
-session, counted across both streams; the notebook warns as it comes near, and
-reaching it ends the session.
-
 **False end** (the detector says the call ended while it goes on): a device
 switch, the call application releasing and taking the microphone again, a mute
 in an app that releases the device, or switching from one call to another.
-The card waits 12 seconds of inactivity before it appears; a call application
-taking the microphone or camera again withdraws it at once, and **Keep
-recording** dismisses it cleanly. Only a detected **Call ended** card stops on
-the 45-second timer; a **No one heard for a while** card is withdrawn by any
-transcript line.
-
-**Answers.** **Keep recording** is one press; it withdraws the current card,
-re-arms call-end detection only once a known call settles again, and restarts
-the quiet count so **No one heard for a while** returns only after another 10
-quiet minutes. **Stop & save** is drawn as the primary button because, when the
-card is right, it is the likely answer, but neither button takes focus when the
-card appears (the companion never takes focus), so a stray Enter answers
-nothing. The rules and their scripted timelines are in `call_prompt.rs`
-(`observe_speech` and its tests).
+After **Keep recording**, the detector waits for a known call to settle
+again before it can raise another **Call ended** prompt. See the
+[detector](../src-tauri/src/call_prompt.rs) (`observe_speech` and its tests).
