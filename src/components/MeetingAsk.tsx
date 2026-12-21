@@ -191,6 +191,27 @@ function verifiedSource(
     return line;
 }
 
+// The transcript can lose the cited line while either button has focus.
+// Keep the reader at this answer without making its unavailable link usable.
+function keepAnswerFocus(source: HTMLDivElement | null) {
+  if (!source) return;
+  return () => {
+    if (!source.contains(document.activeElement)) return;
+    const group = source.closest<HTMLElement>('.ask-citations');
+    const history = source.closest('.ask-history');
+    queueMicrotask(() => {
+      if (!history?.isConnected || document.activeElement !== document.body)
+        return;
+      if (group?.isConnected) {
+        group.focus({ preventScroll: true });
+      } else {
+        // The ten-answer limit retired the entire focused exchange.
+        history.querySelector<HTMLElement>('.ask-entry h3')?.focus();
+      }
+    });
+  };
+}
+
 // Mounted only for a verified citation, keyed by answer and line. Losing
 // the match unmounts the disclosure, so a restored line starts closed.
 function LiveCitation({
@@ -203,7 +224,7 @@ function LiveCitation({
   const [open, setOpen] = useState(false);
   const time = clockTime(line.atMs);
   return (
-    <div className="ask-source">
+    <div className="ask-source" ref={keepAnswerFocus}>
       <button
         type="button"
         className="text-button"
@@ -296,6 +317,17 @@ export function MeetingAsk({
     const container = history.current;
     const entry = latestEntry.current;
     if (!container || !entry || entries.length === 0) return;
+    // A follow-up may finish while the reader is checking an older answer.
+    // Dropping the oldest entry can shift the focused citation up a row.
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLElement &&
+      focused !== container &&
+      container.contains(focused)
+    ) {
+      focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return;
+    }
     const containerRect = container.getBoundingClientRect();
     const entryRect = entry.getBoundingClientRect();
     const entryTop =
@@ -551,10 +583,10 @@ export function MeetingAsk({
             return (
               <article
                 className="ask-entry"
-                key={`${entry.scope.ticket}-${index}`}
+                key={entry.scope.ticket}
                 ref={isLatest ? latestEntry : undefined}
               >
-                <h3>{entry.question}</h3>
+                <h3 tabIndex={-1}>{entry.question}</h3>
                 <p
                   className="ask-answer-label"
                   ref={isLatest ? latestAnswerLabel : undefined}
@@ -570,9 +602,11 @@ export function MeetingAsk({
                   </p>
                 ))}
                 <div
+                  ref={keepAnswerFocus}
                   className="ask-citations"
                   role="group"
                   aria-label="Answer sources"
+                  tabIndex={-1}
                 >
                   {entry.answer.citations.map((id) => {
                     const line = entry.scope.lines.find(
