@@ -445,3 +445,48 @@ test('the first echo leaves the reader elsewhere in the notebook', async ({
   expect(await position()).toBe(before);
   await expect(panel).not.toBeInViewport();
 });
+
+test('Page Up keeps keyboard reading steady when the first echo arrives at the top of the notebook', async ({
+  page,
+  browserName,
+}) => {
+  await openLiveTranscript(page);
+  await page.setViewportSize({ width: 1440, height: 844 });
+  const lines = Array.from({ length: 60 }, (_, i) => ({
+    ...makeLine(i),
+    speaker: i % 2 ? 'You' : 'Them',
+    speakerId: undefined,
+  }));
+  await publishLines(page, lines);
+  await page.evaluate(() => document.fonts.ready);
+  const panel = page.locator('#transcript-panel');
+  await page.locator('#transcript-tab').focus();
+  await page.keyboard.press(
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Tab'
+      : 'Tab',
+  );
+  await expect(panel).toBeFocused();
+  await page.keyboard.press('PageUp');
+  await expect(panel.locator('.transcript-jump-latest')).toBeVisible();
+  // Wait for the keyboard scroll to settle before measuring the sentence.
+  await panel.evaluate(async (el) => {
+    let last = -1;
+    let settled = 0;
+    for (let frame = 0; frame < 120 && settled < 6; frame++) {
+      await new Promise(requestAnimationFrame);
+      settled = el.scrollTop === last ? settled + 1 : 0;
+      last = el.scrollTop;
+    }
+    if (settled < 6) throw new Error('Page Up did not settle');
+  });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const sentence = page.locator('#transcript-line-lt-52');
+  await expect(sentence).toBeInViewport();
+  const position = () =>
+    sentence.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await position();
+  await publishFirstEcho(page, lines);
+  await expect(panel).toBeFocused();
+  expect(Math.abs((await position()) - before)).toBeLessThanOrEqual(1);
+});

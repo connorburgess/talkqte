@@ -60,7 +60,9 @@ export class TranscriptEchoToggle extends Component<Props, object, Position> {
       return;
     const page = document.scrollingElement;
     const shift = top - position.panelTop;
-    if (page && page.scrollTop > 0 && shift > 1) page.scrollTop += shift;
+    // Page Up can move only the focused transcript, leaving the page at zero.
+    if (page && shift > 1 && (page.scrollTop > 0 || panel.contains(active)))
+      page.scrollTop += shift;
   }
 
   render() {
