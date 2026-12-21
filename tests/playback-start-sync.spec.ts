@@ -205,40 +205,50 @@ test('a refused decode leaves the other voice playing and retry restores both', 
   await expect(player.getByRole('alert')).toHaveCount(0);
 });
 
-async function holdPreparation(page: Page, stage: 'read' | 'index') {
+async function holdPreparation(
+  page: Page,
+  stage: 'read' | 'index',
+  firstOnly = false,
+) {
   const player = await openPlayer(page);
-  await page.evaluate((stage) => {
-    const probe = window.transport;
-    probe.hold = false;
-    const wait = new Promise<void>((resolve) => {
-      probe.release = resolve;
-    });
-    document.body.dataset.waiting = '';
-    if (stage === 'read') {
-      const ipc = (
-        window as unknown as {
-          __TAURI_INTERNALS__: {
-            invoke: (cmd: string, ...args: unknown[]) => Promise<unknown>;
-          };
-        }
-      ).__TAURI_INTERNALS__;
-      const invoke = ipc.invoke.bind(ipc);
-      ipc.invoke = async (cmd, ...args) => {
-        if (cmd === 'kept_meeting_audio') {
-          document.body.dataset.waiting = stage;
-          await wait;
-        }
-        return invoke(cmd, ...args);
-      };
-    } else {
-      const send = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function (data, options) {
-        const worker = this;
+  await page.evaluate(
+    ({ stage, firstOnly }) => {
+      const probe = window.transport;
+      probe.hold = false;
+      const wait = new Promise<void>((resolve) => {
+        probe.release = resolve;
+      });
+      document.body.dataset.waiting = '';
+      function shouldHold() {
+        if (firstOnly && document.body.dataset.waiting) return false;
         document.body.dataset.waiting = stage;
-        void wait.then(() => Reflect.apply(send, worker, [data, options]));
-      };
-    }
-  }, stage);
+        return true;
+      }
+      if (stage === 'read') {
+        const ipc = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (cmd: string, ...args: unknown[]) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = ipc.invoke.bind(ipc);
+        ipc.invoke = async (cmd, ...args) => {
+          if (cmd === 'kept_meeting_audio' && shouldHold()) await wait;
+          return invoke(cmd, ...args);
+        };
+      } else {
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (data, options) {
+          const worker = this;
+          if (!shouldHold())
+            return Reflect.apply(send, worker, [data, options]);
+          void wait.then(() => Reflect.apply(send, worker, [data, options]));
+        };
+      }
+    },
+    { stage, firstOnly },
+  );
   await player
     .getByRole('button', { name: 'Play', exact: true })
     .press('Enter');
@@ -247,6 +257,38 @@ async function holdPreparation(page: Page, stage: 'read' | 'index') {
 }
 
 for (const stage of ['read', 'index'] as const) {
+  test(
+    'Play retries a timed-out ' + stage + ' before the old reply arrives',
+    async ({ page }) => {
+      const player = await holdPreparation(page, stage, true);
+      await expect(player.getByRole('alert')).toContainText(
+        'took too long to load',
+        { timeout: 20000 },
+      );
+      expect(await starts(page)).toEqual([]);
+      const play = player.getByRole('button', { name: 'Play', exact: true });
+      await play.press('Enter');
+      await expect.poll(() => starts(page)).toHaveLength(2);
+      await page.evaluate(() => window.transport.release());
+      await player
+        .getByRole('button', { name: 'Pause', exact: true })
+        .press('Enter');
+      await play.press('Enter');
+      await expect.poll(() => starts(page)).toHaveLength(4);
+      await expect(player.getByRole('alert')).toHaveCount(0);
+      // Two original reads and one retry. The ready track stays cached.
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              window.historyTest.calls.filter(
+                (call) => call.command === 'kept_meeting_audio',
+              ).length,
+          ),
+        )
+        .toBe(3);
+    },
+  );
   for (const action of ['Pause', 'Track', 'Jump']) {
     test(
       action + ' while waiting for ' + stage + ' cancels the previous start',
