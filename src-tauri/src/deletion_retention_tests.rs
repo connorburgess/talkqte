@@ -545,6 +545,41 @@ fn deleting_meetings_waits_for_a_live_session_to_stop_and_leaves_its_recording()
 }
 
 #[test]
+fn older_offer_survives_deletion_of_a_different_queued_parent_and_its_audio() {
+    let data = DataFolder::new("queued-parents");
+    let (store, first, offer) = linked_fixture(&data);
+    let second = keep_meeting(&store, DELETED, false);
+    let later = crashed_session(&store, DELETED, Some(&second));
+
+    // Relaunch with the first offer still pending and checkpoint a third meeting.
+    let store = Store::open(Some(data.meetings()), false);
+    assert_eq!(store.read_recovery(), Some(offer.clone()));
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let (engine, _) = ended_session(&store, &recordings, SIBLING, false);
+    store.begin_capture(&engine);
+    write_recovery(&store, &engine);
+    assert!(store.queued(&later));
+    assert_eq!(live_recordings(&data.meetings()).len(), 2);
+
+    store.delete(&second).unwrap();
+    assert!(holding(&data.0, DELETED).is_empty());
+    assert_eq!(live_recordings(&data.meetings()).len(), 1);
+    assert_eq!(store.decide_copy(&offer, true).unwrap().unwrap().id, first);
+    assert_eq!(store.audio_parts(&first).len(), 1);
+    assert_eq!(store.read_recovery(), recovery_of(&engine));
+}
+
+#[test]
+fn older_offer_linked_keep_after_a_later_ask_checkpoint() {
+    check_older_offer_cleanup(OlderOffer::LinkedKeep);
+}
+
+#[test]
+fn older_offer_linked_discard_after_a_later_ask_checkpoint() {
+    check_older_offer_cleanup(OlderOffer::LinkedDiscard);
+}
+
+#[test]
 fn older_offer_discard_preserves_a_later_ask_checkpoint() {
     check_older_offer_cleanup(OlderOffer::Discard);
 }
@@ -560,6 +595,8 @@ fn older_offer_keep_preserves_a_later_ask_checkpoint() {
 }
 
 enum OlderOffer {
+    LinkedKeep,
+    LinkedDiscard,
     Keep,
     Discard,
     DeleteParent,
@@ -568,8 +605,11 @@ enum OlderOffer {
 fn check_older_offer_cleanup(action: OlderOffer) {
     let data = DataFolder::new("older-offer");
     let store = Store::open(Some(data.meetings()), false);
-    let parent =
-        matches!(action, OlderOffer::DeleteParent).then(|| keep_meeting(&store, DELETED, false));
+    let parent = matches!(
+        action,
+        OlderOffer::DeleteParent | OlderOffer::LinkedKeep | OlderOffer::LinkedDiscard
+    )
+    .then(|| keep_meeting(&store, DELETED, false));
     crashed_session(&store, RECOVERED, parent.as_deref());
     let keeping = Keeping::default();
     keeping.0.lock().unwrap().recovery = store.read_recovery();
@@ -595,11 +635,20 @@ fn check_older_offer_cleanup(action: OlderOffer) {
         ),
         StopOutcome::Publish
     );
-    let expected = store.read_recovery().unwrap();
+    let expected = recovery_of(&state.0.lock().unwrap().engine).unwrap();
     assert!(expected.content.transcript[0].text.contains(SIBLING));
     if let Some(id) = parent {
-        delete_meeting_in(&store, &state, &id).unwrap();
-        forget_deleted_meeting_in(&store, &keeping, &id);
+        if matches!(action, OlderOffer::DeleteParent) {
+            delete_meeting_in(&store, &state, &id).unwrap();
+            forget_deleted_meeting_in(&store, &keeping, &id);
+            assert!(holding(&data.0, RECOVERED).is_empty());
+        } else {
+            let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
+            let keep = matches!(action, OlderOffer::LinkedKeep);
+            let decision = store.decide_copy(&offer, keep).unwrap();
+            assert_eq!(decision.map(|saved| saved.id), keep.then(|| id.clone()));
+            assert_eq!(store.audio_parts(&id).len(), usize::from(keep));
+        }
     } else {
         let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
         assert!(!store.queued(&offer) && !store.uncertain_recovery(&offer));

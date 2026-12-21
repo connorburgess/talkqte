@@ -2819,6 +2819,7 @@ impl Store {
             // A failed unlink is safe: readers and writers consult the same record.
             let _ = fs::remove_file(root.join(RECOVERY));
         }
+        self.remove_linked_offers(&root, id);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
         let _ = prepared.commit();

@@ -459,8 +459,16 @@ impl Store {
     }
 
     fn protected_checkpoint(&self, root: &Path, copy: &Recovery) -> bool {
-        self.uncertain_recovery(copy)
-            || (!self.current_capture(&copy.content) && root.join(PENDING).is_dir())
+        if self.uncertain_recovery(copy) {
+            return true;
+        }
+        // Both answers to a linked offer need the checkpoint on disk.
+        // Protect it from a different capture, never from its own writer.
+        let Ok(capture) = self.capture.lock() else {
+            return true;
+        };
+        let current = capture.as_ref() == Some(&copy.content.recording_ids);
+        !current && (root.join(PENDING).is_dir() || (capture.is_some() && copy.kept_id.is_some()))
     }
 
     /// A launch offer can outlive a later meeting, including its Stop.
@@ -488,6 +496,28 @@ impl Store {
         self.root.as_deref().is_some_and(|root| {
             root.join(PENDING).try_exists().unwrap_or(true) || self.protected_current(root)
         })
+    }
+
+    /// A newer checkpoint may have displaced the deleted parent's offer.
+    /// Retire its queued transcript and audio, without resolving other decisions.
+    pub(super) fn remove_linked_offers(&self, root: &Path, parent: &str) {
+        let dir = root.join(PENDING);
+        if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file())
+                && entry.file_name().to_str().is_some_and(valid_id)
+                && Self::read_copy(&entry.path())
+                    .is_some_and(|r| r.kept_id.as_deref() == Some(parent))
+            {
+                self.finish_discard(&entry.path());
+            }
+        }
+        let _ = fs::remove_dir(dir);
     }
 
     pub(super) fn shelve_uncertain(&self, root: &Path) -> Result<(), Error> {
