@@ -827,10 +827,8 @@ function FloatingQuestion() {
                       <Pause size={16} aria-hidden="true" />
                     )}
                   </button>
-                  {/* Nothing in the companion ends the session or its
-                      transcription: Stop and Turn off cues live in the
-                      notebook, behind a confirmation for Stop. The one
-                      exception is the Call ended prompt below. */}
+                  {/* Only end prompts offer Stop & save in the companion.
+                      The notebook has the general Stop control. */}
                 </>
               ) : microphoneControl ? (
                 <button

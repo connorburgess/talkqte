@@ -319,6 +319,8 @@ mod tests {
 
         let kept = runtime.engine.keepable_meeting(false).unwrap();
         assert_eq!(kept.notes, format!("Fictional session {session}"));
+        let resumed = runtime.engine.resume_point(None, false).unwrap();
+        assert_eq!(resumed.reason, kept.ended_automatically);
         match reason {
             Some(reason) => assert!(kept.ended_automatically.unwrap().contains(reason)),
             None => assert!(kept.ended_automatically.is_none()),
