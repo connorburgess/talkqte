@@ -221,6 +221,46 @@ for (const width of [390, 1440]) {
       await expect(dialog).toContainText('New speech 44');
       await expect(dialog).not.toContainText('First seed');
     });
+    test('a scrolled excerpt keeps the same words in view through topic loss and audio warnings', async ({
+      page,
+    }) => {
+      const { trigger, dialog } = controls(page);
+      const lines = Array.from({ length: 44 }, (_, i) =>
+        line(
+          1000 + i * 2300,
+          'Bed ' + (i + 1) + ' needs a marker by the path.',
+        ),
+      );
+      const item = { ...topic.items[0], citations: [lines[0]] };
+      await publish(page, {
+        elapsedMs: 104000,
+        transcript: lines,
+        liveList: { ...topic, items: [item] },
+      });
+      await trigger.press('Enter');
+      await expect(dialog).toContainText('Spring planting');
+      const excerpt = dialog.getByRole('region', { name: 'Recent transcript' });
+      await page.keyboard.press('Tab');
+      await expect(excerpt).toBeFocused();
+      const reading = excerpt.getByText(lines[22].text, { exact: true });
+      await reading.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await expect(reading).toBeInViewport();
+      await expect(excerpt.getByText('Spring planting')).not.toBeInViewport();
+      const top = () =>
+        reading.evaluate((el) => el.getBoundingClientRect().top);
+      const before = await top();
+      await publish(page, { liveList: { ...topic, phase: 'off', items: [] } });
+      await expect(dialog).not.toContainText('Spring planting');
+      const after = await top();
+      await publish(page, {
+        transcription: { provider: 'Deepgram', droppedAudio: true },
+      });
+      await expect(dialog).toContainText(warning);
+      const warned = await top();
+      await expect(excerpt).toBeFocused();
+      expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+      expect(Math.abs(warned - after)).toBeLessThanOrEqual(1);
+    });
     test('an older topic keeps its own update time as the list changes', async ({
       page,
     }) => {

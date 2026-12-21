@@ -36,7 +36,7 @@ You're called to the door during a planning call. On return, choose **Last two m
 
 **First version** · 2 days · Local. **Proof** · New speech leaves the excerpt still, the excerpt says so when audio is known to have been missed in this session without claiming when, and closing returns to the latest line.
 
-**Built in #860.** The live session reports audio loss without timestamps, so a warning applies to the session as a whole. The excerpt keeps its original wording while open. Lines can disappear when their sources are removed.
+**Built in #860.** The live session reports audio loss without timestamps, so a warning applies to the session as a whole. The excerpt keeps its original wording while open. Lines can disappear when their sources are removed. If the topic disappears or an audio warning arrives while you’re reading farther down, the excerpt keeps a visible line in place when the remaining scroll range allows.
 
 ## 4. Bring last week's loose ends to this call
 
