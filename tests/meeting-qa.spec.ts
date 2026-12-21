@@ -269,6 +269,114 @@ test('explicit dock launcher opens notebook scope only; a main navigation event 
   ).toBe(0);
 });
 
+for (const area of ['history', 'notebook', 'history at its limit']) {
+  test(`a follow-up respects scrolling away from a focused source in the ${area}`, async ({
+    page,
+  }) => {
+    if (area === 'notebook')
+      await page.setViewportSize({ width: 390, height: 560 });
+    await open(page);
+    const entries = page.locator('.ask-entry');
+    const full = area === 'history at its limit';
+    const total = full ? 10 : 5;
+    for (let i = 1; i <= total; i++) {
+      await input(page).fill(`Greenhouse ${i}?`);
+      await send(page).press('Enter');
+      await expect(entries).toHaveCount(i);
+    }
+    await page.evaluate(() => window.qaTest.hold());
+    await input(page).fill('Which bench?');
+    await send(page).press('Enter');
+    await expect(
+      page.getByRole('button', { name: 'Cancel answer' }),
+    ).toBeVisible();
+    const source = entries.first().getByRole('button', { name: /Show source/ });
+    await source.press('Enter');
+    const hide = entries.first().getByRole('button', { name: /Hide source/ });
+    await expect(hide).toBeInViewport();
+    const history = page.locator('.ask-history');
+    if (area !== 'notebook') {
+      await history.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+    } else {
+      // Leave room for the form to shrink when the pending state ends.
+      await page
+        .getByRole('button', { name: 'Cancel answer' })
+        .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    }
+    await expect(hide).toBeFocused();
+    await expect(hide).not.toBeInViewport();
+    const reading = page.getByRole('heading', { name: `Greenhouse ${total}?` });
+    const position = () =>
+      reading.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await position();
+    await page.evaluate(() => window.qaTest.release());
+    await expect(
+      page.getByRole('heading', { name: 'Which bench?' }),
+    ).toHaveCount(1);
+    const target = full ? entries.first().getByRole('heading') : hide;
+    await expect(target).toBeFocused();
+    expect(Math.abs((await position()) - before)).toBeLessThan(1);
+    await expect(target).not.toBeInViewport();
+  });
+}
+
+test('a pending follow-up keeps the cited answer in view as history rolls over', async ({
+  page,
+}) => {
+  await open(page);
+  const entry = (number: number) =>
+    page.locator('.ask-entry').filter({
+      has: page.getByRole('heading', {
+        name: `Greenhouse ${number}?`,
+        exact: true,
+      }),
+    });
+  async function ask(number: number) {
+    await input(page).fill(`Greenhouse ${number}?`);
+    await send(page).press('Enter');
+    await expect(entry(number)).toHaveCount(1);
+  }
+  for (let number = 1; number <= 10; number++) await ask(number);
+  await page.evaluate(() => window.qaTest.hold());
+  await input(page).fill('Greenhouse 11?');
+  await send(page).press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Cancel answer' }),
+  ).toBeVisible();
+  await entry(3)
+    .getByRole('button', { name: /Show source/ })
+    .press('Enter');
+  const hide = entry(3).getByRole('button', { name: /Hide source/ });
+  await expect(hide).toBeFocused();
+  await expect(hide).toBeInViewport();
+  await page.evaluate(() => window.qaTest.release());
+  await expect(entry(11)).toHaveCount(1);
+  await expect(entry(1)).toHaveCount(0);
+  await expect(hide).toBeFocused();
+  await expect(hide).toBeInViewport();
+  await expect(entry(3).locator('blockquote')).toBeVisible();
+
+  // The oldest answer itself is now the one being read.
+  await page.evaluate(() => window.qaTest.hold());
+  await input(page).fill('Greenhouse 12?');
+  await send(page).press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Cancel answer' }),
+  ).toBeVisible();
+  await entry(2)
+    .getByRole('button', { name: /Show source/ })
+    .press('Enter');
+  await page.evaluate(() => window.qaTest.release());
+  await expect(entry(12)).toHaveCount(1);
+  await expect(entry(2)).toHaveCount(0);
+  const first = entry(3).getByRole('heading');
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport();
+  await expect(hide).toBeVisible();
+});
+
 test('new answers scroll to the top of the new answer on first and follow-up turns', async ({
   page,
 }) => {
@@ -877,6 +985,49 @@ for (const width of [390, 1440]) {
 
   test.describe(`Live source inspection at ${width}px`, () => {
     test.use({ hasTouch: true });
+
+    for (const target of ['preview', 'jump', 'draft']) {
+      test(`a removed citation preserves keyboard position at the ${target}`, async ({
+        page,
+        browserName,
+      }) => {
+        const { friday, end, monday, publish, citation, sends } =
+          await askBeforeCorrection(page);
+        const group = page.getByRole('group', { name: 'Answer sources' });
+        const draft = 'What about packing?';
+        await input(page).fill(draft);
+        await group
+          .getByRole('button', { name: 'Show source 12:00' })
+          .press('Enter');
+        await expect(group.locator('blockquote')).toBeVisible();
+        if (target === 'jump') await citation.focus();
+        if (target === 'draft') await input(page).focus();
+
+        // The call-side copy survives under a different ID. Its matching
+        // words do not make it a valid target for the original citation.
+        await publish(
+          { ...friday, id: 'call-side', speaker: 'Them' },
+          end,
+          monday,
+        );
+        await expect(
+          group.getByRole('button', { name: /unavailable/ }),
+        ).toBeDisabled();
+        await expect(group.locator('blockquote')).toHaveCount(0);
+        if (target !== 'draft') {
+          await expect(group).toBeFocused();
+          await expect(group).toHaveCSS('outline-style', 'solid');
+          await page.keyboard.press(
+            browserName === 'webkit' && process.platform === 'darwin'
+              ? 'Alt+Tab'
+              : 'Tab',
+          );
+        }
+        await expect(input(page)).toBeFocused();
+        await expect(input(page)).toHaveValue(draft);
+        expect(await sends()).toBe(1);
+      });
+    }
 
     test('keyboard and touch preserve the draft and hide invalid sources immediately', async ({
       page,

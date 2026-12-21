@@ -183,6 +183,12 @@
   background: var(--hover);
 }
 
+#live-list-title,
+.live-list-citation {
+  scroll-margin-block: var(--space-8);
+}
+
+#live-list-title:focus-visible,
 .live-list-citation:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 1px;

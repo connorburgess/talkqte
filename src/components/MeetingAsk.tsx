@@ -191,6 +191,34 @@ function verifiedSource(
     return line;
 }
 
+// The transcript can lose the cited line while either button has focus.
+// Keep the reader at this answer without making its unavailable link usable.
+function keepAnswerFocus(source: HTMLDivElement | null) {
+  if (!source) return;
+  return () => {
+    const focused = document.activeElement;
+    if (!focused || !source.contains(focused)) return;
+    const { left, top, width, height } = focused.getBoundingClientRect();
+    const visible = focused.contains(
+      document.elementFromPoint(left + width / 2, top + height / 2),
+    );
+    const group = source.closest<HTMLElement>('.ask-citations');
+    const history = source.closest('.ask-history');
+    queueMicrotask(() => {
+      if (!history?.isConnected || document.activeElement !== document.body)
+        return;
+      if (group?.isConnected) {
+        group.focus({ preventScroll: true });
+      } else {
+        // The ten-answer limit retired the entire focused exchange.
+        history
+          .querySelector<HTMLElement>('.ask-entry h3')
+          ?.focus({ preventScroll: !visible });
+      }
+    });
+  };
+}
+
 // Mounted only for a verified citation, keyed by answer and line. Losing
 // the match unmounts the disclosure, so a restored line starts closed.
 function LiveCitation({
@@ -203,7 +231,7 @@ function LiveCitation({
   const [open, setOpen] = useState(false);
   const time = clockTime(line.atMs);
   return (
-    <div className="ask-source">
+    <div className="ask-source" ref={keepAnswerFocus}>
       <button
         type="button"
         className="text-button"
@@ -292,10 +320,49 @@ export function MeetingAsk({
   const history = useRef<HTMLDivElement>(null);
   const latestEntry = useRef<HTMLElement>(null);
   const latestAnswerLabel = useRef<HTMLParagraphElement>(null);
+  // The last existing answer survives both a late history load and a
+  // follow-up at the ten-answer limit. Track it relative to the panel so
+  // removing an earlier answer doesn't move the text being read.
+  const readingPosition = useRef<{ anchor: HTMLElement; top: number } | null>(
+    null,
+  );
+  function rememberReadingPosition() {
+    const container = history.current;
+    const anchor = latestEntry.current;
+    const focused = document.activeElement;
+    readingPosition.current =
+      container &&
+      anchor &&
+      focused !== container &&
+      container.contains(focused)
+        ? {
+            anchor,
+            top:
+              anchor.getBoundingClientRect().top -
+              container.getBoundingClientRect().top,
+          }
+        : null;
+  }
   useLayoutEffect(() => {
+    const position = readingPosition.current;
+    readingPosition.current = null;
     const container = history.current;
     const entry = latestEntry.current;
     if (!container || !entry || entries.length === 0) return;
+    const focused = document.activeElement;
+    // Focus briefly falls to body when the oldest exchange is removed.
+    if (
+      position &&
+      container.contains(position.anchor) &&
+      (focused === document.body || container.contains(focused))
+    ) {
+      const top =
+        position.anchor.getBoundingClientRect().top -
+        container.getBoundingClientRect().top;
+      container.scrollTop += top - position.top;
+      return;
+    }
+    if (focused !== container && container.contains(focused)) return;
     const containerRect = container.getBoundingClientRect();
     const entryRect = entry.getBoundingClientRect();
     const entryTop =
@@ -356,6 +423,7 @@ export function MeetingAsk({
       .questionHistory(saved)
       .then((value) => {
         if (turn === generation.current && value.length) {
+          rememberReadingPosition();
           setEntries((current) => acceptedEntries(value, current));
         }
       })
@@ -419,6 +487,7 @@ export function MeetingAsk({
     try {
       const answer = await qa.askQuestion(scope.ticket, sent, saved);
       if (turn !== generation.current) return;
+      rememberReadingPosition();
       setEntries((old) =>
         acceptedEntries(old, [{ question: sent, answer, scope }]),
       );
@@ -551,10 +620,10 @@ export function MeetingAsk({
             return (
               <article
                 className="ask-entry"
-                key={`${entry.scope.ticket}-${index}`}
+                key={entry.scope.ticket}
                 ref={isLatest ? latestEntry : undefined}
               >
-                <h3>{entry.question}</h3>
+                <h3 tabIndex={-1}>{entry.question}</h3>
                 <p
                   className="ask-answer-label"
                   ref={isLatest ? latestAnswerLabel : undefined}
@@ -570,9 +639,11 @@ export function MeetingAsk({
                   </p>
                 ))}
                 <div
+                  ref={keepAnswerFocus}
                   className="ask-citations"
                   role="group"
                   aria-label="Answer sources"
+                  tabIndex={-1}
                 >
                   {entry.answer.citations.map((id) => {
                     const line = entry.scope.lines.find(

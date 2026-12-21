@@ -1338,3 +1338,111 @@ for (const [width, height] of [
     });
   }
 }
+
+test('silent topic updates preserve keyboard position before activation', async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await openNotebook(page);
+  const tab =
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Tab'
+      : 'Tab';
+  const transcript = Array.from({ length: 7 }, (_, i) => ({
+    id: 's' + (i + 1),
+    atMs: i * 60_000 + 15_000,
+    speaker: 'You',
+    text:
+      'Fictional: the seed exchange will use the greenhouse, round ' + (i + 1),
+  }));
+  const topic = (id: string, current: boolean, ...ids: number[]) =>
+    item({
+      id,
+      current,
+      section: 'topic',
+      sourceRemoved: false,
+      text: id === 'L1' ? 'Seed swap venue' : 'Greenhouse location',
+      addedAtMs: id === 'L1' ? 60_000 : 120_000,
+      changedAtMs: ids[0] * 60_000,
+      citations: ids.map((n) => transcript[n - 1]),
+    });
+  const publish = async (minute: number, ...items: ListItem[]) => {
+    const elapsedMs = minute * 60_000;
+    const liveList: LiveList = {
+      phase: 'updated',
+      updatedAtMs: elapsedMs,
+      sections: ['topic'],
+      items,
+    };
+    await page.evaluate((value) => window.liveTest.publish(value), {
+      elapsedMs,
+      liveList,
+      transcript: transcript.slice(0, minute),
+    });
+    await expect(section(page)).toContainText('Updated ' + minute + ':00');
+  };
+  const venue = section(page).getByRole('button', { name: /Seed swap venue/ });
+  const duplicate = section(page).getByRole('button', {
+    name: /Greenhouse location/,
+  });
+  const reach = async (button: Locator) => {
+    await page.locator('#notes-tab').focus();
+    await tabTo(page, button, tab);
+    await expect(button).toBeFocused();
+  };
+  const check = async (step: string, target: Locator) => {
+    await expect(target, step).toBeFocused();
+    await expect(target, step).toBeInViewport({ ratio: 0.95 });
+    expect
+      .soft(await target.evaluate((el) => el.matches(':focus-visible')), step)
+      .toBe(true);
+  };
+  await publish(1, topic('L1', true, 1));
+  await reach(venue);
+  await publish(2, topic('L1', false, 1), topic('L2', true, 2));
+  await check('unrelated add', venue);
+  await page.keyboard.press(tab);
+  await expect(duplicate).toBeFocused();
+  await publish(3, topic('L1', true, 3, 1), topic('L2', false, 2));
+  await check('moved away from L1', duplicate);
+  await reach(venue);
+  // Releasing Space must not activate a replacement source.
+  await page.keyboard.down('Space');
+  await publish(4, topic('L1', true, 4, 3, 1), topic('L2', false, 2));
+  await expect(venue).toHaveText('3:15');
+  await check('new source before cap', venue);
+  await page.keyboard.up('Space');
+  await expect(page.locator('#notes-tab')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // Scrolling away from the focused source must not pull the reader back.
+  await page.locator('#notes-tab').evaluate((el) => el.scrollIntoView());
+  await expect(venue).not.toBeInViewport();
+  await publish(5, topic('L1', true, 5, 4, 3, 1), topic('L2', false, 2));
+  await expect(venue).toBeFocused();
+  await expect(venue).not.toBeInViewport();
+  await reach(venue);
+  await publish(6, topic('L1', true, 6, 5, 4, 3), topic('L2', false, 2));
+  await expect(venue).toHaveText('5:15');
+  await check('fifth source', venue);
+  await reach(duplicate);
+  await duplicate.evaluate((button) =>
+    button.scrollIntoView({ block: 'start' }),
+  );
+  await expect(duplicate).toBeInViewport({ ratio: 0.95 });
+  await publish(7, { ...topic('L1', true, 2, 6, 5, 4), changedAtMs: 420_000 });
+  await expect(duplicate).toHaveCount(0);
+  await expect(venue).toHaveText('1:15');
+  await check(
+    'merged duplicate',
+    section(page).getByRole('heading', { name: 'Live list' }),
+  );
+  await page.keyboard.press(tab);
+  await expect(venue).toBeFocused();
+  await expect(page.locator('#notes-tab')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});

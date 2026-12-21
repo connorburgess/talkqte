@@ -430,7 +430,11 @@ including its overlap.
 - **Topic sources.** During the call, select the time beside a
   notebook topic to focus and highlight its line in Transcript. With several
   sources, the first surviving one in the supplied order is shown. If none
-  remain, the topic stays readable without a time. Opening the line uses the
+  remain, the topic stays readable without a time. If the time changes while
+  it has keyboard focus, focus follows the new time for that topic. If the
+  topic or its last source disappears, focus moves to the **Live list**
+  heading. Press Tab to reach the first remaining source.
+  Opening the line uses the
   transcript already in the notebook. From Notes, **Back to Notes** returns
   focus to the same time or, if that source has disappeared, to the Notes tab.
   From Ask, **Back to Ask** returns to the question field. A jump within

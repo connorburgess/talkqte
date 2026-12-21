@@ -114,7 +114,9 @@ export function LiveList({
       data-phase={list.phase}
     >
       <div className="companion-heading live-list-heading">
-        <h2 id="live-list-title">Live list</h2>
+        <h2 id="live-list-title" tabIndex={-1}>
+          Live list
+        </h2>
         {ended && <span className="companion-state-tag">Ended</span>}
       </div>
       <p
@@ -195,6 +197,33 @@ export function LiveList({
   );
 }
 
+// Keep the key tied to the cited line so an existing transcript jump cannot
+// return to a different source. Only follow a replacement before activation.
+function keepTopicFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    // Reveal the fallback only if the reader hasn't scrolled away.
+    const { left, top, width, height } = button.getBoundingClientRect();
+    const visible =
+      document.elementFromPoint(left + width / 2, top + height / 2) === button;
+    const topic = button.closest('.live-list-topic');
+    const list = button.closest('.live-list');
+    queueMicrotask(() => {
+      if (!list?.isConnected || document.activeElement !== document.body)
+        return;
+      const next = topic?.isConnected
+        ? topic.querySelector<HTMLButtonElement>('.live-list-citation')
+        : null;
+      const target =
+        next ?? list.querySelector<HTMLElement>('#live-list-title');
+      target?.focus({ preventScroll: true });
+      if (visible)
+        target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  };
+}
+
 function TopicSource({
   item,
   onCitation,
@@ -214,6 +243,7 @@ function TopicSource({
         className="live-list-citation"
         aria-label={`Show source for ${item.text} at ${time}`}
         key={source.id}
+        ref={keepTopicFocus}
         onClick={(event) => onCitation(source.id, event.currentTarget)}
       >
         {time}

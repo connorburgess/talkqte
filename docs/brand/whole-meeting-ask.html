@@ -37,6 +37,8 @@
         width: 100%;
         min-height: 80px;
       }
+      h3:focus-visible,
+      [role='group']:focus-visible,
       button:focus-visible,
       textarea:focus-visible {
         outline: 2px solid var(--accent-ink);
@@ -102,7 +104,7 @@
     <section>
       <h2>Live answer · later speech</h2>
       <article>
-        <h3>When is the delivery?</h3>
+        <h3 tabindex="-1">When is the delivery?</h3>
         <p class="muted">Model answer · Last line sent 12:20 · Newer lines available</p>
         <p>Friday.</p>
         <div class="actions">
@@ -116,8 +118,18 @@
         </div>
         <blockquote>Delivery is Friday.</blockquote>
         <h3>Source changed or missing</h3>
-        <button disabled>Transcript 12:00 · unavailable</button>
+        <div role="group" aria-label="Answer sources" tabindex="-1">
+          <button disabled>Transcript 12:00 · unavailable</button>
+        </div>
+        <p class="muted">
+          If a focused source disappears, focus stays in Answer sources. Tab
+          continues to the next control.
+        </p>
       </article>
+      <p class="muted">
+        If a follow-up pushes a focused answer out of the ten most recent
+        exchanges, focus moves to the first remaining question.
+      </p>
       <h3>After sending a follow-up</h3>
       <p class="muted">Model answer · Last line sent 12:35</p>
       <p>The delivery moved to Monday.</p>

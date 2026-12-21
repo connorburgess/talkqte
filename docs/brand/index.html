@@ -1427,6 +1427,7 @@
         background: transparent;
         color: var(--g-muted);
       }
+      .ll-head [tabindex='-1']:focus-visible,
       .ll-cite:focus-visible {
         outline: 3px solid var(--g-amber-ink);
         outline-offset: 1px;
@@ -7863,7 +7864,9 @@
                 are not shipped: they failed the lab's pre-registered rule.
                 <strong>Topic sources.</strong> During a call, choose an
                 underlined time to check the cited line. Volunteer rota has no
-                surviving source, so it stays plain.
+                surviving source, so it stays plain. Keyboard focus follows a
+                changed time on the same topic. If the topic or its last source
+                disappears, focus returns to the Live list heading.
               </p>
               <div class="panel-section">
                 <div class="ll-head">
@@ -7879,7 +7882,8 @@
               </div>
               <div class="panel-section">
                 <div class="ll-head">
-                  <strong>Live list</strong
+                  <strong role="heading" aria-level="2" tabindex="-1"
+                    >Live list</strong
                   ><span class="mono-label" style="color: var(--g-muted)"
                     >Mid-meeting</span
                   >
