@@ -177,9 +177,23 @@
       <div class="actions">
         <button disabled>Answering…</button><button>Cancel answer</button>
       </div>
+      <p role="status">Waiting for a model answer. You can cancel.</p>
+    </section>
+    <section>
+      <h2>Meeting ended while waiting</h2>
+      <label for="stopped">Your question</label>
+      <textarea id="stopped">Which day?</textarea>
+      <div class="actions">
+        <button class="primary">Send</button>
+        <button>Use latest transcript</button>
+      </div>
       <p role="status">
-        Waiting for a model answer. A sent request may still be billed after
-        cancellation.
+        Meeting ended. Ask stopped waiting. A request already sent may still be
+        billed.
+      </p>
+      <p class="muted">
+        Focus returns to the draft if Cancel answer had focus. Sending again
+        takes a new action.
       </p>
     </section>
     <section>
