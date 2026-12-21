@@ -68,8 +68,6 @@ const ALLOWLIST = {
     '1px neutral hairline separating Keyboard and VoiceOver order blocks.',
   '.km-cue-row':
     '1px neutral hairline separating chronological Shown cues rows.',
-  '.km-summary-sep':
-    '1px neutral hairline separating Keep this meeting from Not built summary.',
   '.tw-points li':
     '1px neutral hairline separating Two ways comparison bullet items.',
   '.up-notes-section':

@@ -1642,11 +1642,9 @@ fn clear_recovery_unless_live_in(state: &AppState, store: &Store) {
 /// How often the running session's recovery file is brought up to date.
 const RECOVERY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Keeps the recovery file up to date while a live session runs, so a crash
-/// or a quit mid-meeting loses at most the last few seconds. Never in a lab
-/// run or without a history folder, and not when the person chose not to
-/// keep meetings. Writes only when lines or notes changed; the runtime lock
-/// is held only to copy the meeting, never for the disk write.
+/// Attempts a local checkpoint when the line count or notes change. A crash
+/// can lose changes since the last successful write. Skips lab runs, unavailable
+/// history stores and Don't save. Releases the runtime lock before writing.
 pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
     let app = app.clone();
     let _ = std::thread::Builder::new()
@@ -2616,19 +2614,24 @@ mod stop_path_privacy_tests {
     fn keeping_a_session_on_stop_clears_recovery_json() {
         let folder = TempFolder::new("keep-clears-recovery");
         let store = Store::open(Some(folder.path().to_path_buf()), false);
-        let (mut engine, session) = live_fictional_session(false);
-
-        store.begin_capture(&engine);
-        // Simulate the periodic recovery writer having persisted recovery.json mid-session.
-        write_recovery(&store, &engine);
-        assert!(folder.path().join("recovery.json").is_file());
-        assert!(store.read_recovery().is_some());
-
-        engine.end();
-        let state = AppState(Mutex::new(Runtime {
+        let (engine, session) = live_fictional_session(false);
+        let mut runtime = Runtime {
             engine,
             ..Runtime::default()
-        }));
+        };
+
+        store.begin_capture(&runtime.engine);
+        // Refusing a live export does not prevent a local recovery checkpoint.
+        assert!(runtime.prepare_export().is_err());
+        write_recovery(&store, &runtime.engine);
+        assert!(folder.path().join("recovery.json").is_file());
+        assert_eq!(
+            store.read_recovery().unwrap().content.transcript[0].text,
+            "We can deliver the fictional crates on Friday."
+        );
+
+        runtime.engine.end();
+        let state = AppState(Mutex::new(runtime));
         let keeping = Keeping::default();
         let notes = crate::saved_meeting_notes::SavedNotes::default();
         let recordings = Mutex::new(recording_lifecycle::State::default());

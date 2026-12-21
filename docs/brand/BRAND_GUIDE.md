@@ -10,7 +10,7 @@ Exported visual sheets in `docs/brand/images/`:
 - [Companion (floating): all states including call-starting offer, 1x](images/dock.png) and [2x](images/dock-2x.png)
 - [Panel (desktop notebook, Your API keys, session sources, echo guard & meeting notes): all states, 1x](images/panel.png) and [2x](images/panel-2x.png)
 - [First-run onboarding (4 steps, 390px, states): 1x](images/onboarding.png) and [2x](images/onboarding-2x.png)
-- [Keeping a meeting (wide layout, Stop states, review dialog, Not built summary): 1x](images/keeping-meeting.png) and [2x](images/keeping-meeting-2x.png)
+- [Keeping a meeting and current Stop states](index.html#keeping-spec)
 - [Two ways to use TalkQTE (website specimen): 1x](images/two-ways.png) and [2x](images/two-ways-2x.png)
 - [Designed, not built (empty; shipped screens moved into Companion and Panel): 1x](images/upcoming-screens.png) and [2x](images/upcoming-screens-2x.png)
 - [Historical comparison with Seatbelt Labs](images/comparison.png)
@@ -294,17 +294,13 @@ export interface ServiceKeysBridge {
 }
 ```
 
-### 9.2 Keeping a Meeting (Design Only)
+### 9.2 Keeping a Meeting
 
-Designed for people who use TalkQTE on its own without a separate note-taker (such as Granola). Behaviour is implemented by the own-key lane. See [images/keeping-meeting.png](images/keeping-meeting.png) ([2x](images/keeping-meeting-2x.png)).
+See the [live notebook](index.html#keeping-spec), [saved meeting](index.html#saved-session-changes) and [unsaved session](index.html#home-cancel-state) specimens.
 
 - **During a session (layout choice & justification):** At wide window widths (`>= 1080px`), `Your notes` and `Live transcript` sit **side-by-side** in two equal bordered panes above a chronological **Shown cues** log (each row listing timestamp, cue kind, and cue text). Below `1080px`, `Your notes` and `Live transcript` collapse back to the existing tabbed layout. _Justification:_ single-app users who do not run a separate note-taker need to scan recent spoken lines while typing notes without toggling tabs mid-call; collapsing below `1080px` preserves comfortable reading widths (`>= 260px`) down to `390px`.
-- **At Stop (off by default):** Every session defaults to keeping nothing, stated plainly verbatim: **`"TalkQTE keeps nothing unless you choose Keep this meeting."`**
-  - **Without keeping (default):** Ended session strip shows the plain notice, notes that data clears on next session or quit, and offers `Keep this meeting` and `Start live session`.
-  - **Review dialog (`Keep this meeting`):** Opens a modal dialog previewing the single combined Markdown document (`# Notes`, `## Shown cues`, `## Transcript`) before the user chooses a file destination (`Cancel` / `Choose destination`).
-  - **With keeping (saved):** Confirms the reviewed Markdown filename written to disk while noting that the next session still defaults to keeping nothing.
-- **Optional later step (`Not built`):** A clearly separated section below a neutral `1px` divider offers **`Summarise with your Anthropic key`**, visibly badged **`Not built`** with a disabled control and plain text stating that live cue decisions never send your notes or full transcript to Anthropic, whereas this separate unbuilt summary step would send the session's transcript and notes to Anthropic using the user's key, and nothing is sent today.
-- **Required documentation & contract update:** Product `main` currently states that the live transcript is never saved or exported. Implementing **Keep this meeting** changes that contract; the own-key lane must update `PRIVACY.md` and `DESIGN.md` alongside the behaviour before shipping.
+- **At Stop.** Show the actual save result. Distinguish a saved meeting from a pending decision, an unsaved session and changes to an existing meeting. Follow the [meeting history rules](../meeting-history.md#keeping-a-meeting) for defaults and exceptions.
+- **Export.** Review the Markdown separately. A local recovery file can already contain the transcript and notes before the person decides whether to keep the meeting. Avoid promising that nothing has been written to disk.
 
 ### 9.3 Two Ways to Use TalkQTE (Free and Pro)
 

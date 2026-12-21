@@ -1810,8 +1810,13 @@ mockIPC(
         });
         return;
       case 'export_preview': {
-        if (session.live && session.status === 'running')
-          throw new Error('Live sessions are not saved or exported.');
+        if (
+          session.live &&
+          (session.status === 'running' || session.status === 'paused')
+        ) {
+          pendingSessionExport = null;
+          throw new Error('End the live session before exporting.');
+        }
         const kept = meetingNotesFixture.keptNotes();
         // Stands in for the engine adding kept meeting notes after the notes.
         const notes = kept
