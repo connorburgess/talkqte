@@ -1,8 +1,7 @@
 # Call-starting prompt
 
-24 November 2026. A first slice of "offer to start when a call starts". It
-has run only against scripted signals and fixtures; nothing here was read
-from a real microphone or application.
+Reviewed 21 December 2026 using scripted signals and fictional meetings.
+Device behavior still needs [native checks](#not-established).
 
 ## What it does
 
@@ -24,7 +23,7 @@ use), with no TalkQTE live session starting or running and no microphone check
 on:
 
 - **Offer in the companion when a call seems to start** (on by default on macOS; off in lab runs): the companion shows a compact card — Calibrated Cue mark + `"Call in Zoom"` (or `"Start listening?"` for an unknown app) with **Start**, **Not now**, **Not for Zoom**, and **Turn off offers**. A long application name wraps the title to a second line rather than being cut off, and **Not for _App_** shortens so **Turn off offers** keeps its row. Clicking **Start** starts listening and processing in one click (or opens the notebook if keys are missing). It goes away by itself after 45 seconds or when the microphone stops, and appears once per spell of microphone use. After **Not now**, or an offer left to go away, the same application is not offered again for 20 minutes, so a call in which the microphone briefly stops (a mute, a device change) is asked about once. The companion never takes focus, and a companion the person hid stays hidden.
-- **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser is itself among the processes holding the microphone for 1.5 seconds (and keys are configured, no session is running and the application is not under **Not for _App_**), TalkQTE automatically starts a live microphone session and shows **`Live`** in the companion so the session is visible (its title and accessible name say "Listening: the session started when the call began"; the full word did not fit the 320px bar). It is ended from the notebook (**Stop live session**, after a confirmation) or by the **Call ended** card below; the companion has no Stop. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start. Since 7 December 2026 (PR #725) the offer, never an automatic start, is also all that appears when the known application is only in front while another process holds the microphone (on 7 December a Parallels VM taking the microphone with Chrome in front started an unwanted session this way), or when the holder cannot be named (macOS 14.0–14.1, or no bundle identifier). So FaceTime, and Safari calls whose audio runs in a system daemon, get the offer instead of an automatic start; there is no exception list. An automatic start reads the provider keys, which can show a macOS Keychain dialog that does not say why it appeared; suppressing it and falling back to the offer is not built.
+- **Start automatically when a call begins** (off by default, disabled in lab runs): when a known meeting application or browser is itself among the processes holding the microphone for 1.5 seconds (and keys are configured, no session is running and the application is not under **Not for _App_**), TalkQTE automatically starts a live session with microphone and available system audio and shows **`Live`** in the companion so the session is visible (its title and accessible name say "Listening: the session started when the call began"; the full word did not fit the 320px bar). To end capture, use **Stop live session** in the notebook and confirm. The live bar has no general Stop button. The [end prompts](#when-the-meeting-ends) can stop and save a meeting, but detection can miss the end of a call. Camera-only preview / green-room screens (when only the camera is active and no active call mic is running yet) only ever show the floating call-starting offer card and never trigger automatic start. Since 7 December 2026 (PR #725) the offer, never an automatic start, is also all that appears when the known application is only in front while another process holds the microphone (on 7 December a Parallels VM taking the microphone with Chrome in front started an unwanted session this way), or when the holder cannot be named (macOS 14.0–14.1, or no bundle identifier). So FaceTime, and Safari calls whose audio runs in a system daemon, get the offer instead of an automatic start; there is no exception list. An automatic start reads the provider keys, which can show a macOS Keychain dialog that does not say why it appeared; suppressing it and falling back to the offer is not built.
 
 **During a live session**, the companion can offer to stop and save even with both start settings off. See [When the meeting ends](#when-the-meeting-ends).
 
@@ -73,9 +72,9 @@ No entitlement or Info.plist usage string is added for this slice.
 
 Only local metadata: whether the microphone or camera is in use and which app
 is using the microphone or in front (name and bundle identifier); never audio,
-video frames, window titles or screen content. It stays on the Mac: the
-companion receives only the offer (the application's name, its kind and an
-identifier), and the notebook the name and bundle identifier to preselect.
+video frames, window titles or screen content. Detection stays on the Mac. The offer can include the application name,
+its kind and an offer ID. Choosing **Start** uses the normal live audio
+sources. It does not select the named app as the sole audio source.
 The AppKit reads run inside an autorelease pool each poll. With both start settings off, the watcher skips these reads outside a live session.
 
 ## The app has to be running
@@ -99,11 +98,11 @@ dependable:
 
 The menu bar item shows whether a session is running and has **Open
 notebook**, **Start session…**, **Stop session…** (only while one runs), the
-prompt's on/off switch and **Quit TalkQTE**. Start session… opens the
-notebook's usual start, as the offer's Start does; nothing is chosen,
-approved or captured from the menu bar. Stop session… opens the notebook's
-**End this meeting?** question; it never ends a meeting in one click. An offer's Start brings the notebook
-back from the menu bar too.
+prompt's on/off switch and **Quit TalkQTE**. In the menu bar, **Start
+session…** opens the notebook. It does not start capture. **Stop session…**
+opens the notebook's **End this meeting?** confirmation. On a companion
+offer, **Start** can begin listening and processing immediately. If keys
+are missing, it opens the notebook instead.
 
 ## Code and tests
 
@@ -123,8 +122,9 @@ withdrawal when signals stop, when TalkQTE listens, or when the prompt is
 turned off; meeting, browser and unknown applications; all expanded provider
 names; stale answers; Not for this app; Don't ask again; and the companion's
 mode. Browser tests cover the companion's wording and buttons at its cue size,
-Start preselecting the application in the notebook without listing, and the
-setting.
+the commands sent by its buttons, the absence of an app picker and the
+settings. The browser fixture records the Start command without opening a
+microphone.
 
 ## Not established
 
@@ -143,15 +143,16 @@ meeting windows; whether 1.5 s, 3 s and 45 s feel right.
 On macOS outside lab runs, either prompt can stop capture and request a
 [local save](meeting-history.md#keeping-a-meeting) even with **Ask each time**
 or **Don’t save**. Choose **Stop & save** to end now or **Keep recording** to
-dismiss the prompt and restart the quiet timer. The card shows the initial delay rounded up to whole
-minutes. The timer runs even if the companion is hidden.
+dismiss the prompt and restart the timer for missing transcript lines.
+The card shows the initial delay, not a countdown. The timer runs even if
+the companion is hidden.
 
 - **Call ended** requires a previously active known call app or browser.
   TalkQTE then looks for 12 seconds with neither camera activity nor
   microphone use by another app. The 45-second timer starts when TalkQTE raises the prompt.
   Renewed camera or other-app microphone activity clears it. A late transcript
   line leaves this timer running.
-- **No one heard for a while** can appear without a detected call after
+- **No final transcript lines** can appear without a detected call after
   10 minutes without a new final transcript line from either source. A line
   arriving during the next 5 minutes clears this prompt, even if the speech
   happened earlier. If transcription stalls, the timer can expire while
