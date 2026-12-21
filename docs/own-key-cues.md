@@ -456,13 +456,15 @@ including its overlap.
   request; at most 6 operations,
   60 items and 4 sources per item; text at most 12 words. Anything else is
   dropped, not repaired.
-- **Failures.** A slow, unreadable or oversized reply skips that minute and
-  the next request covers those lines again. Three failures in a row stop the
-  list for the session; a refused key, a rate or usage limit or a billing
-  refusal stops it at once. A list failure never stops transcription or cues
-  and raises no prompt; only the list's status line changes. Pause cues and
-  **Turn off cues** stop list requests too; speech during a pause is never sent
-  to the list.
+- **Failures.** A slow, unreadable or oversized reply skips that minute.
+  The next request can include those lines again. Three failures in a row stop
+  the list. A refused key, a rate or usage limit or a billing refusal stops it
+  at once. A list failure leaves transcription and cues running. The status
+  line explains why the list stopped. To restart it, choose **Turn off live
+  list**, then **Turn on live list**. Resuming paused cues or turning cue
+  processing back on can also restart a stopped list unless you switched the
+  list off. **Pause cues** and **Turn off cues** stop list requests.
+  After a restart the list skips speech from the pause.
 - **Usage.** List requests count in the session's usage line ("N cue requests
   and M list updates") and in the spend estimate.
 - **After the session.** The notebook can still show a final topic that

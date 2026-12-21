@@ -352,6 +352,7 @@ let sessionKept: {
 } | null = null;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+let nextPositionFailure: string | null = null;
 let holdVerification = false;
 let releaseVerification: (() => void) | undefined;
 let holdOpen = false;
@@ -1295,6 +1296,11 @@ export function command(
       return [...folders];
     }
     case 'position_kept_meeting': {
+      if (nextPositionFailure !== null) {
+        const failure = nextPositionFailure;
+        nextPositionFailure = null;
+        throw failure;
+      }
       if (availability !== 'on')
         throw 'Kept meetings are not available in this launch.';
       const { id, folder, anchorId, placement } = args as {
@@ -2056,6 +2062,7 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      failNextPosition: (message: string) => void;
       reopen: (id: string) => Promise<void>;
       holdNextVerification: () => void;
       verificationHeld: () => boolean;
@@ -2144,6 +2151,9 @@ window.historyTest = {
   },
   failNext: (message) => {
     failNext = message;
+  },
+  failNextPosition: (message) => {
+    nextPositionFailure = message;
   },
   cancelNextExport: () => {
     cancelNextExport = true;

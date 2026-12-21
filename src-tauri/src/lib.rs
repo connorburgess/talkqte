@@ -3512,32 +3512,6 @@ async fn end_live_session(
         .map_err(|_| "Could not finish the live session.".into())
 }
 
-/// Stop microphone during a live session stops the whole session, so the
-/// notebook never shows a live session with nothing listening.
-#[tauri::command]
-async fn stop_microphone(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    microphone: tauri::State<'_, microphone::Controller>,
-) -> Result<(), String> {
-    state
-        .0
-        .lock()
-        .map_err(|_| "The session is unavailable.")?
-        .live_start
-        .cancel();
-    if state.0.lock().is_ok_and(|runtime| runtime.live.is_some()) {
-        // The dock may stop a microphone check, never a live session.
-        if window.label() != "main" {
-            return Err("End the live session from the notebook.".into());
-        }
-        end_live_session(app, state).await
-    } else {
-        microphone::stop_microphone(app, microphone.inner().clone()).await
-    }
-}
-
 fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
     #[cfg(not(feature = "native-acceptance-host"))]
     {
@@ -3751,7 +3725,7 @@ fn run_application() {
             microphone::microphone_snapshot,
             microphone::default_input_device_name,
             microphone::start_microphone,
-            stop_microphone,
+            microphone::stop_microphone,
             camera_check_commands::camera_check_snapshot,
             camera_check_commands::camera_check_start,
             camera_check_commands::camera_check_select_device,
