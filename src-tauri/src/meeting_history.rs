@@ -1521,6 +1521,13 @@ pub struct RecoveredAudio {
 }
 
 impl Recovery {
+    fn into_offer(mut self) -> Self {
+        if let Some(history) = &mut self.content.cue_outcome_history {
+            history.recover();
+        }
+        self
+    }
+
     fn valid(&self) -> bool {
         self.content.valid()
             && self
@@ -2812,6 +2819,7 @@ impl Store {
             // A failed unlink is safe: readers and writers consult the same record.
             let _ = fs::remove_file(root.join(RECOVERY));
         }
+        self.remove_linked_offers(&root, id);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
         let _ = prepared.commit();
@@ -2932,7 +2940,7 @@ impl Store {
     pub fn read_recovery(&self) -> Option<Recovery> {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
-        let mut recovery = self
+        let recovery = self
             .pending_copies()
             .into_iter()
             .find(|(_, r)| self.recovery_allowed(r))
@@ -2942,10 +2950,7 @@ impl Store {
             return None;
         }
 
-        if let Some(history) = &mut recovery.content.cue_outcome_history {
-            history.recover();
-        }
-        Some(recovery)
+        Some(recovery.into_offer())
     }
 
     /// A new, empty owner-only folder for a live session's local audio

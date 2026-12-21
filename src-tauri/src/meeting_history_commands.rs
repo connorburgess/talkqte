@@ -99,9 +99,8 @@ impl Keeping {
 /// meeting and any reviewed export, and lets go of a recovered transcript
 /// offered at launch that continues it. That offer holds the deleted
 /// meeting's whole transcript, and keeping it would write the meeting back,
-/// so it goes with the meeting, with its recording and recovery file (unless
-/// a live session is writing that file now).
-fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, state: &AppState, id: &str) {
+/// so it goes with the meeting, its recording and its matching checkpoint.
+fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, id: &str) {
     let offer = keeping.0.lock().ok().and_then(|mut keeping| {
         if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
             keeping.kept = None;
@@ -116,10 +115,7 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, state: &AppState,
         }
     });
     if let Some(offer) = offer {
-        if let Some(audio) = &offer.recording {
-            crate::recording_lifecycle::discard_recovered(store, audio);
-        }
-        clear_recovery_unless_live_in(state, store);
+        finish_recovery_offer(store, &offer, None);
     }
 }
 
@@ -190,13 +186,16 @@ fn forget_all_meetings_in(keeping: &Keeping, prepared: Option<&crate::prepared_m
     }
 }
 
-/// A recovered transcript was declined: it, its recording and its recovery
-/// file go (the file stays only while a live session is writing it).
-fn discard_recovery_offer_in(store: &Store, state: &AppState, recovery: &Recovery) {
+/// Finish only the launch offer that was answered or deleted.
+fn finish_recovery_offer(store: &Store, recovery: &Recovery, saved_id: Option<&str>) {
     if let Some(audio) = &recovery.recording {
-        crate::recording_lifecycle::discard_recovered(store, audio);
+        if let Some(id) = saved_id {
+            crate::recording_lifecycle::attach_recovered(store, audio, id);
+        } else {
+            crate::recording_lifecycle::discard_recovered(store, audio);
+        }
     }
-    clear_recovery_unless_live_in(state, store);
+    store.clear_answered_recovery(recovery);
 }
 
 struct Kept {
@@ -1040,12 +1039,7 @@ pub(crate) async fn delete_kept_meeting(
         delete_meeting_in(store, &worker.state::<AppState>(), &target)
     })
     .await??;
-    forget_deleted_meeting_in(
-        &app.state::<Store>(),
-        &app.state::<Keeping>(),
-        &app.state::<AppState>(),
-        &id,
-    );
+    forget_deleted_meeting_in(&app.state::<Store>(), &app.state::<Keeping>(), &id);
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         // Auto-selected or chosen, a deleted meeting's notes leave Prior
         // context at once.
@@ -1613,13 +1607,6 @@ fn clear_recovery_unless_live_in(state: &AppState, store: &Store) {
     }
 }
 
-/// Removes the recovery file, unless a live session is writing it now.
-fn clear_recovery_unless_live(app: &tauri::AppHandle) {
-    if let Some(store) = app.try_state::<Store>() {
-        clear_recovery_unless_live_in(&app.state::<AppState>(), &store);
-    }
-}
-
 /// How often the running session's recovery file is brought up to date.
 const RECOVERY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -1763,19 +1750,9 @@ pub(crate) async fn answer_recovery(
         })
         .await?;
         match saved {
-            Ok(summary) => {
-                if let Some(audio) = &recovery.recording {
-                    let store = app.state::<Store>();
-                    crate::recording_lifecycle::attach_recovered(&store, audio, &summary.id);
-                }
-                Some(summary)
-            }
+            Ok(summary) => Some(summary),
             Err(Error::Missing) => {
-                discard_recovery_offer_in(
-                    &app.state::<Store>(),
-                    &app.state::<AppState>(),
-                    &recovery,
-                );
+                finish_recovery_offer(&store, &recovery, None);
                 return Err(
                     "The earlier meeting was deleted. The recovered copy was not saved.".into(),
                 );
@@ -1793,10 +1770,9 @@ pub(crate) async fn answer_recovery(
             }
         }
     } else {
-        discard_recovery_offer_in(&app.state::<Store>(), &app.state::<AppState>(), &recovery);
         None
     };
-    clear_recovery_unless_live(&app);
+    finish_recovery_offer(&store, &recovery, summary.as_ref().map(|s| s.id.as_str()));
     let _ = app.emit_to("main", "meeting-history:changed", ());
     Ok(summary)
 }
@@ -2006,12 +1982,7 @@ pub(crate) async fn respond_to_end_prompt(
             .await?;
             match result {
                 Ok(()) => {
-                    forget_deleted_meeting_in(
-                        &app.state::<Store>(),
-                        &app.state::<Keeping>(),
-                        &state,
-                        &id,
-                    );
+                    forget_deleted_meeting_in(&app.state::<Store>(), &app.state::<Keeping>(), &id);
                     if let Ok(mut runtime) = state.0.lock() {
                         if let Some(cue_changed) = runtime.forget_deleted_meeting(&id) {
                             crate::emit_context(&app, &mut runtime, cue_changed);
