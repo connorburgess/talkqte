@@ -269,6 +269,59 @@ test('explicit dock launcher opens notebook scope only; a main navigation event 
   ).toBe(0);
 });
 
+for (const area of ['history', 'notebook', 'history at its limit']) {
+  test(`a follow-up respects scrolling away from a focused source in the ${area}`, async ({
+    page,
+  }) => {
+    if (area === 'notebook')
+      await page.setViewportSize({ width: 390, height: 560 });
+    await open(page);
+    const entries = page.locator('.ask-entry');
+    const full = area === 'history at its limit';
+    const total = full ? 10 : 5;
+    for (let i = 1; i <= total; i++) {
+      await input(page).fill(`Greenhouse ${i}?`);
+      await send(page).press('Enter');
+      await expect(entries).toHaveCount(i);
+    }
+    await page.evaluate(() => window.qaTest.hold());
+    await input(page).fill('Which bench?');
+    await send(page).press('Enter');
+    await expect(
+      page.getByRole('button', { name: 'Cancel answer' }),
+    ).toBeVisible();
+    const source = entries.first().getByRole('button', { name: /Show source/ });
+    await source.press('Enter');
+    const hide = entries.first().getByRole('button', { name: /Hide source/ });
+    await expect(hide).toBeInViewport();
+    const history = page.locator('.ask-history');
+    if (area !== 'notebook') {
+      await history.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+    } else {
+      // Leave room for the form to shrink when the pending state ends.
+      await page
+        .getByRole('button', { name: 'Cancel answer' })
+        .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    }
+    await expect(hide).toBeFocused();
+    await expect(hide).not.toBeInViewport();
+    const reading = page.getByRole('heading', { name: `Greenhouse ${total}?` });
+    const position = () =>
+      reading.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await position();
+    await page.evaluate(() => window.qaTest.release());
+    await expect(
+      page.getByRole('heading', { name: 'Which bench?' }),
+    ).toHaveCount(1);
+    const target = full ? entries.first().getByRole('heading') : hide;
+    await expect(target).toBeFocused();
+    expect(Math.abs((await position()) - before)).toBeLessThan(1);
+    await expect(target).not.toBeInViewport();
+  });
+}
+
 test('a pending follow-up keeps the cited answer in view as history rolls over', async ({
   page,
 }) => {

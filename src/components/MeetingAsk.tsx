@@ -196,7 +196,12 @@ function verifiedSource(
 function keepAnswerFocus(source: HTMLDivElement | null) {
   if (!source) return;
   return () => {
-    if (!source.contains(document.activeElement)) return;
+    const focused = document.activeElement;
+    if (!focused || !source.contains(focused)) return;
+    const { left, top, width, height } = focused.getBoundingClientRect();
+    const visible = focused.contains(
+      document.elementFromPoint(left + width / 2, top + height / 2),
+    );
     const group = source.closest<HTMLElement>('.ask-citations');
     const history = source.closest('.ask-history');
     queueMicrotask(() => {
@@ -206,7 +211,9 @@ function keepAnswerFocus(source: HTMLDivElement | null) {
         group.focus({ preventScroll: true });
       } else {
         // The ten-answer limit retired the entire focused exchange.
-        history.querySelector<HTMLElement>('.ask-entry h3')?.focus();
+        history
+          .querySelector<HTMLElement>('.ask-entry h3')
+          ?.focus({ preventScroll: !visible });
       }
     });
   };
@@ -313,21 +320,49 @@ export function MeetingAsk({
   const history = useRef<HTMLDivElement>(null);
   const latestEntry = useRef<HTMLElement>(null);
   const latestAnswerLabel = useRef<HTMLParagraphElement>(null);
+  // The last existing answer survives both a late history load and a
+  // follow-up at the ten-answer limit. Track it relative to the panel so
+  // removing an earlier answer doesn't move the text being read.
+  const readingPosition = useRef<{ anchor: HTMLElement; top: number } | null>(
+    null,
+  );
+  function rememberReadingPosition() {
+    const container = history.current;
+    const anchor = latestEntry.current;
+    const focused = document.activeElement;
+    readingPosition.current =
+      container &&
+      anchor &&
+      focused !== container &&
+      container.contains(focused)
+        ? {
+            anchor,
+            top:
+              anchor.getBoundingClientRect().top -
+              container.getBoundingClientRect().top,
+          }
+        : null;
+  }
   useLayoutEffect(() => {
+    const position = readingPosition.current;
+    readingPosition.current = null;
     const container = history.current;
     const entry = latestEntry.current;
     if (!container || !entry || entries.length === 0) return;
-    // A follow-up may finish while the reader is checking an older answer.
-    // Dropping the oldest entry can shift the focused citation up a row.
     const focused = document.activeElement;
+    // Focus briefly falls to body when the oldest exchange is removed.
     if (
-      focused instanceof HTMLElement &&
-      focused !== container &&
-      container.contains(focused)
+      position &&
+      container.contains(position.anchor) &&
+      (focused === document.body || container.contains(focused))
     ) {
-      focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const top =
+        position.anchor.getBoundingClientRect().top -
+        container.getBoundingClientRect().top;
+      container.scrollTop += top - position.top;
       return;
     }
+    if (focused !== container && container.contains(focused)) return;
     const containerRect = container.getBoundingClientRect();
     const entryRect = entry.getBoundingClientRect();
     const entryTop =
@@ -388,6 +423,7 @@ export function MeetingAsk({
       .questionHistory(saved)
       .then((value) => {
         if (turn === generation.current && value.length) {
+          rememberReadingPosition();
           setEntries((current) => acceptedEntries(value, current));
         }
       })
@@ -451,6 +487,7 @@ export function MeetingAsk({
     try {
       const answer = await qa.askQuestion(scope.ticket, sent, saved);
       if (turn !== generation.current) return;
+      rememberReadingPosition();
       setEntries((old) =>
         acceptedEntries(old, [{ question: sent, answer, scope }]),
       );
