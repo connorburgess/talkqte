@@ -152,6 +152,7 @@ impl Host {
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         self.settle_deletion(&mut s, prior_disconnected, &mut failed);
         s.busy = false;
+        self.idle.notify_all();
         s.snapshot += 1;
         let result = if failed.is_empty() {
             Ok(())

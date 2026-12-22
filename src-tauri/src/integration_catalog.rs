@@ -110,10 +110,27 @@ struct Disk {
     retry_not_before_ms: Option<u64>,
 }
 
+/// One owner per catalog folder, across processes. The lock belongs to the open
+/// file, which a child process being started briefly shares, so closing our
+/// descriptor alone could leave the folder locked until that child is running.
+/// Releasing it explicitly frees it for every holder at once.
+struct OwnerLock(fs::File);
+impl OwnerLock {
+    fn acquire(file: fs::File) -> Result<Self, Error> {
+        file.try_lock().map_err(|_| Error::InUse)?;
+        Ok(Self(file))
+    }
+}
+impl Drop for OwnerLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// A caller-supplied app-data directory, never a path derived from source IDs.
 /// Open fails closed on corruption, scope mismatch and newer formats.
 pub struct Catalog {
-    _lock: fs::File,
+    _lock: OwnerLock,
     dir: PathBuf,
     data: Disk,
 }
@@ -179,7 +196,7 @@ impl Catalog {
         let lock = options
             .open(dir.join(".catalog.lock"))
             .map_err(|_| Error::Storage)?;
-        lock.try_lock().map_err(|_| Error::InUse)?;
+        let lock = OwnerLock::acquire(lock)?;
         let path = dir.join("catalog.json");
         let data = match fs::File::open(&path) {
             Ok(file) => {
