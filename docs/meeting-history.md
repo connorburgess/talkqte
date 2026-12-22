@@ -252,13 +252,13 @@ clock does not move for 2.5 seconds, the player starts the same request once on
 a fresh clock. Audio that stops after it began, or a fresh clock that reports
 running without moving, shows the interruption message. If a clock never
 finishes resuming, the 15-second load timeout applies and the message says the
-audio took too long to load.
+audio took too long to load. Seeking, or changing turn or track, while a resumed
+clock is stuck loses that recovery and shows the interruption message.
 
-An earlier WebKit measurement used a constant synthetic signal. It could
-not establish exact seeking for variable-rate recordings. The browser tests
-compare synthetic output against uninterrupted decoding. No native run was
-done for this change. Device output timing and echo already recorded by
-the microphone (**T6**) remain separate checks.
+The browser tests compare synthetic output against uninterrupted decoding.
+Playback, the fresh clock included, has not been checked in the native Mac app.
+Device output timing and echo already recorded by the microphone (**T6**) are
+separate checks.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a

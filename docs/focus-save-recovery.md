@@ -4,7 +4,7 @@ Development acceptance, 11 November 2026. The optional Focus lines influence the
 
 ## Behavior
 
-Leaving the field submits its trimmed, nonblank lines through the existing command queue. A different submission joins the queue while an earlier one is pending. Repeated blurs of the same pending value do not duplicate it. Removing all lines or returning to the previously applied Focus still takes effect after an older pending save.
+Leaving the field submits its trimmed, nonblank lines through the existing command queue. Selecting another calendar meeting submits an unsaved line first, then keeps the field read-only [until that meeting's Focus is shown](prepared-meetings.md#while-a-meeting-opens). A different submission joins the queue while an earlier one is pending. Repeated blurs of the same pending value do not duplicate it. Removing all lines or returning to the previously applied Focus still takes effect after an older pending save.
 
 Clear and accepted Granola suggestions share this save path. Clear discards the current draft without submitting it again. An accepted suggestion cannot overwrite text edited while its save was pending or take keyboard focus back from another control. Suggestions still require explicit selection and acceptance; they do not silently become notes.
 

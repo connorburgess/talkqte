@@ -76,6 +76,7 @@ why, and the reason is part of each field's description throughout.
 - **An event removed once Start is sent:** the meeting stays selected until the
   start has its answer. Your own notes return only if it failed.
 - **Clicking the meeting still shown** while another opens selects it again.
+- **Session type:** a change made meanwhile is refused with the same reason.
 - **Early clicks:** until the reason shows at 0.4 seconds, Dictate, Export, Clear and
   Add suggestions look available but ignore a click.
 - **What it does not wait for:** the meeting's attendees and the ranking of
