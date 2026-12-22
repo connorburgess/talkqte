@@ -108,16 +108,21 @@ impl Store {
             return Err(Error::Unreadable);
         };
         record.check(&meeting.content)?;
+        let mut lost = None;
         if let Some(audio) = &copy.recording {
             let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
             let part = root.join(id).join(AUDIO).join("0");
-            match (source.try_exists(), part.try_exists()) {
+            match (self.recording_present(&source), part.try_exists()) {
+                // It was already gone when this Keep began.
+                (Ok(false), Ok(false)) => lost = Some(audio.offset_ms),
                 (Ok(true), Ok(false)) => {
                     self.attach_audio_locked(id, &source, audio.offset_ms)?;
                 }
                 (Ok(false), Ok(true))
-                    if crate::audio_recording::Manifest::read(&part)
-                        .is_some_and(|m| m.offset_ms == audio.offset_ms) => {}
+                    if real_dir(&part)
+                        && (resumed_audio::holds_only_parts(&part)
+                            || crate::audio_recording::Manifest::read(&part)
+                                .is_some_and(|m| m.offset_ms == audio.offset_ms)) => {}
                 _ => return Err(Error::Unreadable),
             }
         }
@@ -125,6 +130,9 @@ impl Store {
         if let Err(error) = Self::write_index_data(root, index_data) {
             index_data.meetings.remove(0);
             return Err(error);
+        }
+        if let Some(offset) = lost {
+            let _ = self.note_missing_audio_locked(id, offset);
         }
         Ok(())
     }
@@ -167,28 +175,30 @@ impl Store {
         interrupt("before attachment");
         let moved = if let Some(audio) = audio {
             let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-            if !source.is_dir() {
-                return Err(Error::Write);
-            }
-            let mut manifest =
-                crate::audio_recording::Manifest::read(&source).ok_or(Error::Unreadable)?;
-            manifest.offset_ms = audio.offset_ms;
-            manifest.write(&source).map_err(|_| Error::Write)?;
             let dir = root.join(parent).join(AUDIO);
-            owner_only_dir(&dir).map_err(|_| Error::Write)?;
-            Self::available_part(&dir)?;
             let part = dir.join(operation);
             if part.try_exists().map_err(|_| Error::Write)? {
                 return Err(Error::Write);
             }
-            fs::rename(&source, &part).map_err(|_| Error::Write)?;
-            Some((part, source))
+            if self.recording_present(&source)? {
+                resumed_audio::prepare_recording(&source, audio.offset_ms)?;
+                resumed_audio::own_dir(&dir)?;
+                Self::available_part(&dir)?;
+                fs::rename(&source, &part).map_err(|_| Error::Write)?;
+                Some((part, source))
+            } else {
+                None
+            }
         } else {
             None
         };
         #[cfg(test)]
         interrupt("after attachment");
         self.withdraw_question(Some(parent));
+        // The recording is gone: the text can still be kept, and says so.
+        let lost = audio
+            .filter(|_| moved.is_none())
+            .map(|audio| audio.offset_ms);
         if file.commit().is_err() {
             if let Some((part, source)) = moved {
                 let _ = fs::rename(part, source);
@@ -197,6 +207,9 @@ impl Store {
         }
         #[cfg(test)]
         interrupt("after publication");
+        if let Some(offset) = lost {
+            let _ = self.note_missing_audio_locked(parent, offset);
+        }
         // The canonical body now owns the recording and receipt. An index
         // error must not turn this into a second decision.
         let attached = self.reconcile_part(parent, operation, audio, true).is_ok();
@@ -210,8 +223,10 @@ impl Store {
     pub(super) fn available_part(dir: &Path) -> Result<PathBuf, Error> {
         for n in 0..MAX_AUDIO_PARTS {
             let part = dir.join(n.to_string());
-            if !part.try_exists().map_err(|_| Error::Write)? {
-                return Ok(part);
+            match fs::symlink_metadata(&part) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(part),
+                Err(_) => return Err(Error::Write),
+                Ok(_) => {}
             }
         }
         Err(Error::Full)
@@ -235,20 +250,22 @@ impl Store {
             .join(AUDIO);
         let stage = dir.join(operation);
         let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-        let has_source = source.try_exists().map_err(|_| Error::Write)?;
+        let has_source = self.recording_present(&source)?;
         if has_source && !committed {
             return Ok(());
         }
-        if !stage.try_exists().map_err(|_| Error::Write)? {
-            return if committed && !has_source {
-                Ok(())
-            } else {
+        if !real_dir(&dir) || !stage.try_exists().map_err(|_| Error::Write)? {
+            // With no recording left either, the text still can be decided.
+            return if has_source {
                 Err(Error::Write)
+            } else {
+                Ok(())
             };
         }
         if has_source
             || !fs::symlink_metadata(&stage).is_ok_and(|m| m.is_dir())
-            || crate::audio_recording::Manifest::read(&stage).is_none()
+            || (crate::audio_recording::Manifest::read(&stage).is_none()
+                && !resumed_audio::holds_only_parts(&stage))
         {
             return Err(Error::Write);
         }
@@ -289,7 +306,7 @@ impl Store {
                     return;
                 };
                 self.discard_recording(&dir);
-                if dir.try_exists().unwrap_or(true) {
+                if self.recording_present(&dir).unwrap_or(true) {
                     return;
                 }
             }
@@ -318,20 +335,23 @@ impl Store {
     // Deletion of any constituent recording revokes that exception.
     pub(crate) fn begin_capture(&self, engine: &crate::engine::Engine) {
         if let Ok(mut capture) = self.capture.lock() {
-            *capture = engine.capture_ids();
+            let kept = engine.resumed_kept().map(|(id, _)| id.to_owned());
+            *capture = engine.capture_ids().map(|ids| (ids, kept));
         }
     }
 
     pub(super) fn retire_capture(&self, deleted: &Deleted) {
         if let Ok(mut capture) = self.capture.lock() {
-            capture.take_if(|ids| ids.iter().any(|id| deleted.contains(id)));
+            capture.take_if(|(ids, _)| ids.iter().any(|id| deleted.contains(id)));
         }
     }
 
     pub(crate) fn current_capture(&self, content: &Content) -> bool {
-        self.capture
-            .lock()
-            .is_ok_and(|current| current.as_ref() == Some(&content.recording_ids))
+        self.capture.lock().is_ok_and(|current| {
+            current
+                .as_ref()
+                .is_some_and(|(ids, _)| *ids == content.recording_ids)
+        })
     }
 
     pub(super) fn check_capture(&self, root: &Path, content: &Content) -> Result<(), Error> {
@@ -496,9 +516,11 @@ impl Store {
         let Ok(capture) = self.capture.lock() else {
             return true;
         };
-        let current = capture
-            .as_ref()
-            .is_some_and(|ids| Self::holds_all_of(ids, copy));
+        // Nor may a session that updates no kept meeting, or another one,
+        // replace the copy of an update that still has to reach its own.
+        let current = capture.as_ref().is_some_and(|(ids, kept)| {
+            Self::holds_all_of(ids, copy) && (copy.kept_id.is_none() || copy.kept_id == *kept)
+        });
         !current && (root.join(PENDING).is_dir() || (capture.is_some() && copy.kept_id.is_some()))
     }
 

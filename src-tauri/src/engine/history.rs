@@ -60,6 +60,9 @@ pub struct Resumed {
     pub earlier: Content,
     /// The kept meeting the continuation updates, if the earlier part was kept.
     pub kept_id: Option<String>,
+    /// Whether `earlier` holds anything the kept meeting does not: it was
+    /// never kept, or its update failed.
+    pub unsaved: bool,
     pub include_application: bool,
     /// Why the earlier session ended, as a fixed sentence.
     pub reason: Option<String>,
@@ -311,6 +314,16 @@ impl Engine {
         kept: Option<(String, Content)>,
         include_application: bool,
     ) -> Option<Resumed> {
+        // Without a saved copy to read, an update that failed still belongs to
+        // its kept meeting.
+        let failed_update = self
+            .resumed_kept()
+            .filter(|_| kept.is_none())
+            .map(|(id, include)| (id.to_owned(), include));
+        let include_application = failed_update
+            .as_ref()
+            .map_or(include_application, |(_, include)| *include);
+        let unsaved = kept.is_none();
         let so_far = self.keepable_meeting(include_application)?;
         let (kept_id, earlier) = match kept {
             Some((id, mut content)) => {
@@ -322,11 +335,12 @@ impl Engine {
                 }
                 (Some(id), content)
             }
-            None => (None, so_far),
+            None => (failed_update.map(|(id, _)| id), so_far),
         };
         Some(Resumed {
             earlier,
             kept_id,
+            unsaved,
             include_application,
             reason: self.end_reason(),
             title: self.meeting_title().map(str::to_string),

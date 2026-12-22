@@ -1792,7 +1792,7 @@ impl Engine {
             || !self.state.transcript.is_empty()
             || !self.state.notes.trim().is_empty()
             // The unsaved part this session continued still needs an answer.
-            || (self.continues_meeting() && self.resumed_kept().is_none())
+            || self.resumed.as_ref().is_some_and(|resumed| resumed.unsaved)
         {
             return;
         }

@@ -313,12 +313,11 @@ pub(crate) struct RecoveryOffer {
 pub(crate) fn manage(app: &tauri::App) {
     let store = Store::for_app(app.handle());
     // Read once, at launch: a recovery file can only be from an earlier run.
-    let recovery = store.read_recovery();
     let mode = app
         .try_state::<SettingsStore>()
         .map(|settings| settings.saved().after_session_keep)
         .unwrap_or_default();
-    clean_recordings_at_launch(&store, recovery.as_ref(), mode);
+    let recovery = recovery_at_launch(&store, mode);
     app.manage(store);
     app.manage(Keeping(Mutex::new(KeepingState {
         recovery,
@@ -327,17 +326,22 @@ pub(crate) fn manage(app: &tauri::App) {
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
 }
 
-/// Deletes the recordings an earlier run left without a meeting to decide on.
-fn clean_recordings_at_launch(store: &Store, recovery: Option<&Recovery>, mode: AfterSessionKeep) {
+/// The unsaved meeting an earlier run left to decide on, if any. Recordings
+/// it left without one are deleted.
+fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery> {
+    store.finish_saved_recoveries();
+    let recovery = store.read_recovery();
     if mode == AfterSessionKeep::Off {
         store.drop_parts_after_recovery();
     }
     crate::recording_lifecycle::clean_at_launch(
         store,
         recovery
+            .as_ref()
             .and_then(|recovery| recovery.recording.as_ref())
             .map(|audio| audio.folder.as_str()),
     );
+    recovery
 }
 
 /// Same recovery offer ownership as manage(), with no application-path lookup
@@ -345,14 +349,7 @@ fn clean_recordings_at_launch(store: &Store, recovery: Option<&Recovery>, mode: 
 #[cfg(feature = "native-acceptance-host")]
 pub(crate) fn manage_acceptance(app: &tauri::AppHandle) {
     let store = app.state::<Store>();
-    let recovery = store.read_recovery();
-    crate::recording_lifecycle::clean_at_launch(
-        &store,
-        recovery
-            .as_ref()
-            .and_then(|r| r.recording.as_ref())
-            .map(|a| a.folder.as_str()),
-    );
+    let recovery = recovery_at_launch(&store, AfterSessionKeep::Ask);
     app.manage(Keeping(Mutex::new(KeepingState {
         recovery,
         ..Default::default()
@@ -1475,9 +1472,7 @@ fn handle_live_session_ended(
         return outcome;
     }
     if !force_save && mode == AfterSessionKeep::Off {
-        // Don't keep: nothing of the session stays on disk.
-        crate::recording_lifecycle::discard_ended_in(recordings, store);
-        clear_recovery_unless_live_in(state, store);
+        drop_unsaved_session(store, state, recordings, session);
         return StopOutcome::None;
     }
     let (counts, content, meeting_title, allowance) = {
@@ -1570,6 +1565,17 @@ fn handle_live_session_ended(
             StopOutcome::Publish
         }
     }
+}
+
+/// Don't save: nothing of `session` stays on disk.
+fn drop_unsaved_session(
+    store: &Store,
+    state: &AppState,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    session: u64,
+) {
+    crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+    clear_recovery_unless_live_in(state, store);
 }
 
 /// A continuation with a saved parent is update-only. Missing parents

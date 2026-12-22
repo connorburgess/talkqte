@@ -1555,6 +1555,7 @@ mod deletions;
 mod missing_audio;
 mod recovery_guard;
 mod resumed_audio;
+pub(crate) use resumed_audio::real_dir;
 mod series;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
@@ -1592,7 +1593,9 @@ pub struct Store {
     deletion_counter: AtomicU64,
     series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
-    capture: Mutex<Option<Vec<String>>>,
+    /// The running or last session's recording IDs, and the kept meeting it
+    /// updates.
+    capture: Mutex<Option<(Vec<String>, Option<String>)>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -2120,7 +2123,7 @@ impl Store {
             .and_then(|(_, audio)| audio)
             .map(|audio| {
                 let dir = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-                if !dir.try_exists().map_err(|_| Error::Write)? {
+                if !self.recording_present(&dir)? {
                     return Ok(None);
                 }
                 let part = self.attach_audio_locked(&meeting.id, &dir, audio.offset_ms)?;
@@ -2976,7 +2979,7 @@ impl Store {
         }
         self.finish_deleted_recordings();
         let dir = root.join(RECORDINGS).join(new_id()?);
-        owner_only_dir(&root.join(RECORDINGS)).map_err(|_| Error::Write)?;
+        resumed_audio::own_dir(&root.join(RECORDINGS))?;
         owner_only_dir(&dir).map_err(|_| Error::Write)?;
         Ok(dir)
     }
@@ -2990,11 +2993,12 @@ impl Store {
     /// Moves a finished recording folder into kept meeting `id`, as its next
     /// part (`audio/0`, `audio/1`, …), noting where the part starts in the
     /// meeting. The meeting must exist.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-acceptance-host"))]
     pub fn attach_audio(&self, id: &str, recording: &Path, offset_ms: u64) -> Result<(), Error> {
         if !valid_id(id) || !self.is_recording_dir(recording) {
             return Err(Error::Missing);
         }
+        crate::audio_recording::Manifest::read(recording).ok_or(Error::Unreadable)?;
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         self.attach_audio_locked(id, recording, offset_ms)
             .map(|_| ())
@@ -3013,16 +3017,10 @@ impl Store {
         }
         // Parts of an earlier recording come before this one.
         self.settle_audio_locked(id);
-        let mut manifest =
-            crate::audio_recording::Manifest::read(recording).ok_or(Error::Unreadable)?;
-        manifest.offset_ms = offset_ms;
-        manifest.write(recording).map_err(|_| Error::Write)?;
+        resumed_audio::prepare_recording(recording, offset_ms)?;
         let audio = root.join(id).join(AUDIO);
-        owner_only_dir(&audio).map_err(|_| Error::Write)?;
-        let part = (0..MAX_AUDIO_PARTS)
-            .map(|n| audio.join(n.to_string()))
-            .find(|path| !path.exists())
-            .ok_or(Error::Full)?;
+        resumed_audio::own_dir(&audio)?;
+        let part = Self::available_part(&audio)?;
         self.audio_metadata.revoke(Some(id));
         fs::rename(recording, &part).map_err(|_| Error::Write)?;
         Ok(part)
@@ -3040,9 +3038,7 @@ impl Store {
             return Vec::new();
         };
         let audio = root.join(id).join(AUDIO);
-        (0..MAX_AUDIO_PARTS)
-            .map(|n| audio.join(n.to_string()))
-            .take_while(|path| path.exists())
+        resumed_audio::numbered(&audio)
             .filter_map(|path| crate::audio_recording::Manifest::read(&path).map(|m| (path, m)))
             .collect()
     }
@@ -3056,6 +3052,9 @@ impl Store {
         self.finish_deleted_recordings();
         // No orphan cleanup while ownership of a checkpoint is uncertain or this Store is stale.
         if self.protected_recovery() || matches!(self.deletion_state(&root), DeletionState::Stale) {
+            return;
+        }
+        if !real_dir(&root.join(RECORDINGS)) {
             return;
         }
         let Ok(entries) = fs::read_dir(root.join(RECORDINGS)) else {
@@ -3072,7 +3071,10 @@ impl Store {
 
     fn is_recording_dir(&self, path: &Path) -> bool {
         self.root.as_ref().is_some_and(|root| {
-            path.parent() == Some(&root.join(RECORDINGS))
+            let recordings = root.join(RECORDINGS);
+            path.parent() == Some(&recordings)
+                && real_dir(&recordings)
+                && real_dir(path)
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())

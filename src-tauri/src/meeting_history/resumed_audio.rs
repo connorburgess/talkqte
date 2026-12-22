@@ -7,6 +7,10 @@
 //! are then numbered after it (`audio/1`, `audio/2`, …). A crash or a full
 //! disk in between leaves them inside the meeting's own folder, where the
 //! next look at its audio finishes the job.
+//!
+//! A first part that cannot join as it is (a damaged timing file, a disk that
+//! refuses the new one) is set aside as a part of its own before anything
+//! moves, so it is numbered or named exactly as a later part is.
 use super::*;
 use crate::audio_recording::{Manifest, MANIFEST};
 
@@ -15,8 +19,73 @@ const PART: &str = "part-";
 /// retried for as long as the folder exists, and nothing can keep it.
 const DELETED: &str = "deleted-";
 
+/// Whether `path` is itself a folder. Never true for a link to one, so
+/// nothing outside the history folder is read, moved or removed through it.
+pub(crate) fn real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+/// Creates `path` owner-only, or accepts the folder already there.
+pub(super) fn own_dir(path: &Path) -> Result<(), Error> {
+    if fs::symlink_metadata(path).is_ok_and(|meta| !meta.is_dir()) {
+        return Err(Error::Write);
+    }
+    owner_only_dir(path).map_err(|_| Error::Write)
+}
+
+/// A recording's timing. `None` when the file is missing or damaged; an error
+/// when it could not be read and another try may succeed.
+fn timing(dir: &Path) -> Result<Option<Manifest>, Error> {
+    match fs::read(dir.join(MANIFEST)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(Error::Unreadable),
+        _ => Ok(Manifest::read(dir)),
+    }
+}
+
+/// Whether `dir` is a recording whose first part was set aside.
+pub(super) fn holds_only_parts(dir: &Path) -> bool {
+    fs::symlink_metadata(dir.join(MANIFEST)).is_err() && !later_parts(dir).is_empty()
+}
+
+/// Moves a recording's own audio into `part-<offset_ms>/` inside it. The
+/// timing file goes first: from then on every reader skips the folder itself,
+/// and doing this again after a crash moves what is left.
+fn set_first_aside(dir: &Path, offset_ms: u64) -> Result<(), Error> {
+    let aside = dir.join(format!("{PART}{offset_ms}"));
+    own_dir(&aside)?;
+    let parts = later_parts(dir);
+    match fs::rename(dir.join(MANIFEST), aside.join(MANIFEST)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(Error::Write),
+        _ => {}
+    }
+    #[cfg(test)]
+    recovery_guard::interrupt("first part set aside");
+    for entry in fs::read_dir(dir).map_err(|_| Error::Write)? {
+        let entry = entry.map_err(|_| Error::Write)?;
+        if !parts.iter().any(|(_, part)| *part == entry.path()) {
+            fs::rename(entry.path(), aside.join(entry.file_name())).map_err(|_| Error::Write)?;
+        }
+    }
+    Ok(())
+}
+
+/// Readies a recording to join a meeting: notes where it starts, or sets its
+/// first part aside if that can never play.
+pub(super) fn prepare_recording(dir: &Path, offset_ms: u64) -> Result<(), Error> {
+    match timing(dir)? {
+        Some(mut manifest) => {
+            manifest.offset_ms = offset_ms;
+            manifest.write(dir).map_err(|_| Error::Write)
+        }
+        None => set_first_aside(dir, offset_ms),
+    }
+}
+
 /// The later parts inside recording folder `dir`: where each starts, in order.
 fn later_parts(dir: &Path) -> Vec<(u64, PathBuf)> {
+    if !real_dir(dir) {
+        return Vec::new();
+    }
     let mut parts: Vec<_> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -37,17 +106,20 @@ fn later_parts(dir: &Path) -> Vec<(u64, PathBuf)> {
 }
 
 fn remove(path: &Path) {
-    let _ = if path.is_dir() {
+    let _ = if real_dir(path) {
         fs::remove_dir_all(path)
     } else {
         fs::remove_file(path)
     };
 }
 
-fn numbered(audio: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    (0..MAX_AUDIO_PARTS)
+/// A kept meeting's numbered parts, in order.
+pub(super) fn numbered(audio: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    let count = if real_dir(audio) { MAX_AUDIO_PARTS } else { 0 };
+    (0..count)
         .map(|n| audio.join(n.to_string()))
-        .take_while(|path| path.exists())
+        .take_while(|path| fs::symlink_metadata(path).is_ok())
+        .filter(|path| real_dir(path))
 }
 
 impl Store {
@@ -62,7 +134,7 @@ impl Store {
             return Err(Error::Off);
         }
         let dir = recording.join(format!("{PART}{offset_ms}"));
-        if !self.is_recording_dir(recording) || !recording.is_dir() || dir.exists() {
+        if !self.is_recording_dir(recording) || fs::symlink_metadata(&dir).is_ok() {
             return Err(Error::Write);
         }
         owner_only_dir(&dir).map_err(|_| Error::Write)?;
@@ -82,7 +154,7 @@ impl Store {
             self.discard_recording(recording);
         }
         let saved = self.audio_parts(id);
-        expected.retain(|at| !joined || !saved.iter().any(|(_, part)| part.offset_ms == *at));
+        expected.retain(|at| !saved.iter().any(|(_, part)| part.offset_ms == *at));
         for offset in &expected {
             let _ = self.note_missing_audio(id, *offset);
         }
@@ -99,33 +171,11 @@ impl Store {
             if later_parts(recording).is_empty() {
                 return Err(error);
             }
-            self.attach_without_first(id, recording)?;
+            // Its later parts can still join, and it waits with them.
+            set_first_aside(recording, first)?;
+            self.attach_audio_locked(id, recording, first)?;
         }
         self.settle_audio_locked(id);
-        Ok(())
-    }
-
-    /// The first part cannot be saved. The later ones still can: the folder
-    /// joins the meeting for them, and only its own audio is deleted.
-    fn attach_without_first(&self, id: &str, recording: &Path) -> Result<(), Error> {
-        let root = self.root.clone().ok_or(Error::Off)?;
-        self.ensure_current_deletion_epoch(&root)?;
-        if !Self::meeting_path(&root, id).exists() {
-            return Err(Error::Missing);
-        }
-        let audio = root.join(id).join(AUDIO);
-        owner_only_dir(&audio).map_err(|_| Error::Write)?;
-        let holder = Self::available_part(&audio)?;
-        self.audio_metadata.revoke(Some(id));
-        fs::rename(recording, &holder).map_err(|_| Error::Write)?;
-        // Without its timing file the holder is skipped by every reader.
-        remove(&holder.join(MANIFEST));
-        let later = later_parts(&holder);
-        for entry in fs::read_dir(&holder).into_iter().flatten().flatten() {
-            if !later.iter().any(|(_, path)| *path == entry.path()) {
-                remove(&entry.path());
-            }
-        }
         Ok(())
     }
 
@@ -147,13 +197,10 @@ impl Store {
                 waiting.push(offset);
                 continue;
             }
-            let manifest = match fs::read(path.join(MANIFEST)) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    blocked = true;
-                    waiting.push(offset);
-                    continue;
-                }
-                _ => Manifest::read(&path),
+            let Ok(manifest) = timing(&path) else {
+                blocked = true;
+                waiting.push(offset);
+                continue;
             };
             let Some(mut manifest) = manifest else {
                 if self.note_missing_audio_locked(id, offset).is_ok() {
@@ -196,6 +243,78 @@ impl Store {
         }
     }
 
+    /// Whether recording folder `dir` is there. Anything else in its place,
+    /// such as a link, is not a recording.
+    pub(super) fn recording_present(&self, dir: &Path) -> Result<bool, Error> {
+        match fs::symlink_metadata(dir) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(Error::Write),
+            Ok(_) => Ok(self.is_recording_dir(dir)),
+        }
+    }
+
+    /// The kept meeting that already holds all of `copy`. Recording IDs are
+    /// random per session, so a match is this meeting and no other.
+    fn saved_as(&self, root: &Path, copy: &Recovery) -> Option<String> {
+        let _guard = self.lock.lock().ok()?;
+        let mut index_data = self.read_index_data(root).ok()?;
+        let position = index_data.meetings.iter().position(|entry| {
+            copy.kept_id.as_ref().map_or_else(
+                || Self::holds_all_of(&entry.recording_ids, copy),
+                |id| *id == entry.id,
+            )
+        })?;
+        let entry = &index_data.meetings[position];
+        let id = entry.id.clone();
+        let Found::Meeting(mut meeting) = read_meeting(&Self::meeting_path(root, &id), &id) else {
+            return None;
+        };
+        let content = &meeting.content;
+        if !Self::holds_all_of(&content.recording_ids, copy)
+            || content.started_at_ms != copy.content.started_at_ms
+            || content.duration_ms < copy.content.duration_ms
+        {
+            return None;
+        }
+        // An update's crash can also come before the list is written.
+        if entry.revision < meeting.revision {
+            meeting.folder = entry.folder.clone();
+            index_data.meetings[position] = meeting.summary();
+            Self::write_index_data(root, &index_data).ok()?;
+        }
+        Some(id)
+    }
+
+    /// At launch: a crash after a meeting's text was saved, but before its
+    /// audio moved, leaves a recovery copy that still names the recording.
+    /// The audio joins the meeting and the copy goes, so there is nothing to
+    /// discard, or to keep a second time.
+    pub(crate) fn finish_saved_recoveries(&self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        if self.ensure_current_deletion_epoch(&root).is_err() {
+            return;
+        }
+        let mut copies = match self.lock.lock() {
+            Ok(_guard) => self.pending_copies(),
+            Err(_) => return,
+        };
+        copies.extend(Self::read_recovery_at(&root).map(|copy| (root.join(RECOVERY), copy)));
+        for (path, copy) in copies {
+            let Some(id) = self.saved_as(&root, &copy) else {
+                continue;
+            };
+            if let Some(audio) = &copy.recording {
+                if let Some(dir) = self.recording_dir(&audio.folder) {
+                    self.attach_recording(&id, &dir, &[audio.offset_ms]);
+                }
+            }
+            let _ = fs::remove_file(path);
+        }
+        let _ = fs::remove_dir(root.join(recovery_guard::PENDING));
+    }
+
     /// Deletes a recording folder with every part in it, or one later part.
     /// If removal fails, the folder is already marked as deleted: no Keep or
     /// recovery can reach it, and removal is tried again.
@@ -230,11 +349,11 @@ impl Store {
         let Some(root) = &self.root else {
             return;
         };
-        for entry in fs::read_dir(root.join(RECORDINGS))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
+        let recordings = root.join(RECORDINGS);
+        if !real_dir(&recordings) {
+            return;
+        }
+        for entry in fs::read_dir(recordings).into_iter().flatten().flatten() {
             if entry
                 .file_name()
                 .to_str()
@@ -258,6 +377,7 @@ impl Store {
         let Some(dir) = copy
             .recording
             .and_then(|audio| self.recording_dir(&audio.folder))
+            .filter(|dir| self.is_recording_dir(dir))
         else {
             return;
         };

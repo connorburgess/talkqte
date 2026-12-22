@@ -166,11 +166,23 @@ impl App {
         drop(self.recordings);
         drop(self.store);
         let store = Store::open(Some(self.data.meetings()), false);
-        let recovery = store.read_recovery();
-        clean_recordings_at_launch(&store, recovery.as_ref(), mode);
+        let recovery = recovery_at_launch(&store, mode);
         (self.data, store, recovery)
     }
 }
+
+/// Launches again, leaving any offer unanswered.
+fn launch(root: &Path, mode: AfterSessionKeep) -> (Store, Option<Recovery>) {
+    let store = Store::open(Some(root.into()), false);
+    let recovery = recovery_at_launch(&store, mode);
+    (store, recovery)
+}
+
+const MODES: [AfterSessionKeep; 3] = [
+    AfterSessionKeep::Ask,
+    AfterSessionKeep::Auto,
+    AfterSessionKeep::Off,
+];
 
 /// Playable and missing offsets, as a later launch reads them.
 fn audio(root: &Path, id: &str) -> (Vec<u64>, Vec<u64>) {
@@ -643,7 +655,7 @@ fn a_recovery_file_from_the_earlier_version_still_loads_with_its_audio() {
 
 /// A disk that refuses one part's timing file, as a full one does.
 #[test]
-fn a_full_disk_costs_only_the_part_it_refused_and_a_later_part_can_wait() {
+fn a_full_disk_costs_no_part_of_a_resumed_meeting() {
     for first in [false, true] {
         let app = App::unsaved_first_part();
         let second = app.start(Some(SIBLING), true, true);
@@ -658,19 +670,19 @@ fn a_full_disk_costs_only_the_part_it_refused_and_a_later_part_can_wait() {
         let (id, error) = app.keep();
         assert_eq!(error, Some("This session’s audio wasn’t saved."));
         assert!(live_recordings(&root).is_empty());
-        if first {
-            assert_eq!(audio(&root, &id), (vec![second], vec![0]));
-            assert_eq!(audio_files(&root), 1);
-            continue;
-        }
-        // The later part stays inside the meeting, and is named until the
-        // disk lets it be numbered.
-        assert_eq!(audio(&root, &id), (vec![0], vec![second]));
+        // The refused part, and any after it, stay inside the meeting and are
+        // named until the disk lets them be numbered.
+        let (plays, waits, refused) = if first {
+            (vec![], vec![0, second], 0)
+        } else {
+            (vec![0], vec![second], second)
+        };
+        assert_eq!(audio(&root, &id), (plays, waits));
         assert_eq!(audio_files(&root), 2);
         let waiting = root
             .join(&id)
             .join("audio/0")
-            .join(format!("part-{second}"));
+            .join(format!("part-{refused}"));
         fs::remove_dir(waiting.join("audio.tmp")).unwrap();
         assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
         app.store.delete(&id).unwrap();
@@ -710,4 +722,384 @@ fn a_failed_delete_is_finished_later_and_nothing_can_keep_it_meanwhile() {
     fs::write(root.join("undecided").join("ab".repeat(16)), b"{").unwrap();
     recording_lifecycle::clean_at_launch(&app.store, None);
     assert!(live_recordings(&root).is_empty());
+}
+
+/// A kept first part, and a second whose update of it failed at Stop.
+/// Returns the kept meeting and where the second part starts.
+fn failed_update(mode: AfterSessionKeep) -> (App, String, u64) {
+    let app = App::unsaved_first_part();
+    let (id, _) = app.keep();
+    let copy = app.store.open_meeting(&id).unwrap().content;
+    let second = app.start_from(Some(SIBLING), true, true, Some((id.clone(), copy)));
+    let kept = app.root().join(&id).join("meeting.json");
+    let good = fs::read_to_string(&kept).unwrap();
+    // Written by a newer version for as long as the Stop takes.
+    let newer = good.replacen("\"version\": 1", "\"version\": 99", 1);
+    assert_ne!(newer, good);
+    fs::write(&kept, newer).unwrap();
+    assert_eq!(app.stop(mode, false), StopOutcome::ResumedFailed);
+    fs::write(&kept, good).unwrap();
+    app.checkpoint();
+    (app, id, second)
+}
+
+#[test]
+fn resuming_after_a_failed_update_still_updates_the_kept_meeting() {
+    for mode in MODES {
+        for line in [Some("Marlgate"), None] {
+            let (app, id, second) = failed_update(mode);
+            // The app finds no kept meeting for the failed session.
+            let third = app.start(line, true, true);
+            if mode != AfterSessionKeep::Off {
+                app.checkpoint();
+            }
+            assert_eq!(app.stop(mode, false), StopOutcome::Kept);
+            let root = app.root();
+            let (data, ..) = app.relaunch(mode);
+            let (store, offer) = launch(&root, mode);
+            assert!(offer.is_none());
+            assert_eq!(store.list(None).meetings.len(), 1);
+            let lines = store.open_meeting(&id).unwrap().content.transcript.len();
+            assert_eq!(lines, 2 + usize::from(line.is_some()));
+            assert_eq!(audio(&root, &id), (vec![0, second, third], vec![]));
+            assert!(live_recordings(&root).is_empty());
+            drop(data);
+        }
+    }
+}
+
+#[test]
+fn a_failed_update_waits_across_launches_and_a_crash_in_the_next_part() {
+    for mode in MODES {
+        for resumed in [false, true] {
+            for keep in [false, true] {
+                let (app, id, second) = failed_update(mode);
+                let mut offsets = vec![0, second];
+                if resumed {
+                    let third = app.start(Some("Marlgate"), true, true);
+                    if mode != AfterSessionKeep::Off {
+                        app.checkpoint();
+                        offsets.push(third);
+                    }
+                }
+                let root = app.root();
+                let (data, ..) = app.relaunch(mode);
+                let (store, offer) = launch(&root, mode);
+                let offer = offer.unwrap();
+                assert_eq!(offer.kept_id.as_deref(), Some(id.as_str()));
+                store.decide_copy(&offer, keep).unwrap();
+                offsets.truncate(if keep { offsets.len() } else { 1 });
+                assert_eq!(audio(&root, &id), (offsets.clone(), vec![]));
+                let (store, offer) = launch(&root, mode);
+                assert!(offer.is_none());
+                let lines = store.open_meeting(&id).unwrap().content.transcript.len();
+                assert_eq!(lines, offsets.len());
+                assert!(live_recordings(&root).is_empty());
+                drop(data);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_session_without_a_kept_meeting_never_takes_over_a_recovery_that_names_one() {
+    for mode in MODES {
+        let (app, id, _) = failed_update(mode);
+        {
+            let mut runtime = app.state.0.lock().unwrap();
+            let mut point = runtime.engine.resume_point(None, false).unwrap();
+            point.kept_id = None;
+            let mut engine = crate::carry_over(&runtime.engine, Engine::live());
+            engine.start().unwrap();
+            engine.continue_meeting(point);
+            app.store.begin_capture(&engine);
+            runtime.engine = engine;
+        }
+        app.checkpoint();
+        app.store.clear_recovery();
+        let root = app.root();
+        let (data, _, offer) = app.relaunch(mode);
+        let offer = offer.expect("the kept meeting's update still waits");
+        assert_eq!(offer.kept_id, Some(id));
+        assert!(!holding(&root, SIBLING).is_empty());
+        drop(data);
+    }
+}
+
+#[test]
+fn a_crash_between_saving_the_text_and_moving_the_audio_is_finished_at_launch() {
+    for mode in MODES {
+        for update in [false, true] {
+            // Saved, but neither its audio moved nor its checkpoint cleared.
+            let (app, id, offsets) = if update {
+                let (app, id, second) = failed_update(mode);
+                let content = app.state.0.lock().unwrap().engine.keepable_meeting(false);
+                app.store.update(&id, content.unwrap()).unwrap();
+                (app, id, vec![0, second])
+            } else {
+                let app = App::unsaved_first_part();
+                let second = app.start(Some(SIBLING), true, true);
+                app.stop(AfterSessionKeep::Ask, false);
+                let content = app.state.0.lock().unwrap().engine.keepable_meeting(false);
+                let id = app.store.keep("Fictional", content.unwrap()).unwrap().id;
+                (app, id, vec![0, second])
+            };
+            let root = app.root();
+            let (data, store, offer) = app.relaunch(mode);
+            // Nothing is left to discard, or to keep a second time.
+            assert!(offer.is_none());
+            assert_eq!(store.list(None).meetings.len(), 1);
+            assert_eq!(audio(&root, &id), (offsets.clone(), vec![]));
+            let (_, offer) = launch(&root, mode);
+            assert!(offer.is_none());
+            assert_eq!(audio(&root, &id), (offsets, vec![]));
+            assert!(live_recordings(&root).is_empty());
+            drop(data);
+        }
+    }
+}
+
+/// The same crash, with the copy queued behind an older offer since.
+#[test]
+fn a_queued_copy_of_a_saved_meeting_is_finished_too_and_an_unsaved_one_still_waits() {
+    for saved in [false, true] {
+        let app = App::unsaved_first_part();
+        let second = app.start(Some(SIBLING), true, true);
+        app.stop(AfterSessionKeep::Ask, false);
+        let content = app.state.0.lock().unwrap().engine.keepable_meeting(false);
+        let mut content = content.unwrap();
+        if !saved {
+            // A saved meeting that holds only part of what the copy holds.
+            content.recording_ids.truncate(1);
+        }
+        let root = app.root();
+        app.store.begin_capture(&Engine::live());
+        let id = app.store.keep("Fictional", content).unwrap().id;
+        fs::create_dir_all(root.join("undecided")).unwrap();
+        let queued = root.join("undecided").join("ab".repeat(16));
+        fs::rename(root.join("recovery.json"), &queued).unwrap();
+        let (data, _, offer) = app.relaunch(AfterSessionKeep::Ask);
+        assert_eq!(offer.is_none(), saved);
+        assert_eq!(queued.exists(), !saved);
+        let expected = if saved { vec![0, second] } else { vec![] };
+        assert_eq!(audio(&root, &id), (expected, vec![]));
+        assert_eq!(audio_files(&root), 2);
+        drop(data);
+    }
+}
+
+#[test]
+fn a_queued_recovery_with_a_damaged_first_part_keeps_the_text_and_the_other_parts() {
+    for linked in [false, true] {
+        for resumed in [false, true] {
+            for (damage, crash) in [
+                (0, None),
+                (1, None),
+                (2, None),
+                (0, Some(())),
+                (2, Some(())),
+            ] {
+                let (app, first, before) = if linked {
+                    let (app, _, second) = failed_update(AfterSessionKeep::Ask);
+                    (app, second, vec![0])
+                } else {
+                    let app = App::new();
+                    keep_meeting(&app.store, DELETED, false);
+                    app.start(Some(RECOVERED), true, false);
+                    app.stop(AfterSessionKeep::Ask, false);
+                    (app, 0, vec![])
+                };
+                let mut plays = before;
+                if resumed {
+                    plays.push(app.start(Some("Marlgate"), true, true));
+                    app.checkpoint();
+                }
+                let root = app.root();
+                let (data, store, offer) = app.relaunch(AfterSessionKeep::Ask);
+                let offer = offer.unwrap();
+                if !linked {
+                    fs::create_dir_all(root.join("undecided")).unwrap();
+                    let queued = root.join("undecided").join("ab".repeat(16));
+                    fs::rename(root.join("recovery.json"), queued).unwrap();
+                }
+                let dir = live_recordings(&root).pop().unwrap();
+                match damage {
+                    0 => fs::remove_file(dir.join("audio.json")).unwrap(),
+                    1 => fs::write(dir.join("audio.json"), b"{\"version\":1,").unwrap(),
+                    // The whole recording is gone.
+                    _ => fs::remove_dir_all(&dir).unwrap(),
+                }
+                if damage == 2 {
+                    plays.truncate(usize::from(linked));
+                }
+                let before = store.list(None).meetings.len();
+                if crash.is_some() {
+                    store.interrupt_linked_for_test(if linked {
+                        "after attachment"
+                    } else {
+                        "before standalone index commit"
+                    });
+                    let decide = std::panic::AssertUnwindSafe(|| store.decide_copy(&offer, true));
+                    assert!(std::panic::catch_unwind(decide).is_err());
+                    let (store, offer) = launch(&root, AfterSessionKeep::Ask);
+                    if let Some(offer) = offer {
+                        store.decide_copy(&offer, true).unwrap();
+                    }
+                } else {
+                    store.decide_copy(&offer, true).unwrap();
+                }
+                let (store, offer) = launch(&root, AfterSessionKeep::Ask);
+                assert!(offer.is_none());
+                assert_eq!(
+                    store.list(None).meetings.len(),
+                    before + usize::from(!linked)
+                );
+                let saved = store.list(None).meetings.into_iter().find(|meeting| {
+                    let content = store.open_meeting(&meeting.id).unwrap().content;
+                    content.recording_ids.len() == offer_ids(linked, resumed)
+                        && content.transcript[0].text.contains(RECOVERED)
+                });
+                let saved = saved.expect("the text is saved");
+                let (playable, missing) = audio(&root, &saved.id);
+                assert_eq!(playable, plays, "{linked} {resumed} {damage} {crash:?}");
+                assert_eq!(
+                    missing,
+                    vec![first],
+                    "{linked} {resumed} {damage} {crash:?}"
+                );
+                assert_eq!(audio_files(&root), plays.len());
+                assert!(live_recordings(&root).is_empty());
+                drop(data);
+            }
+        }
+    }
+}
+
+fn offer_ids(linked: bool, resumed: bool) -> usize {
+    1 + usize::from(linked) + usize::from(resumed)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_place_of_a_recording_or_a_part_is_never_followed() {
+    use std::os::unix::fs::symlink;
+    for place in ["recording", "part", "recordings", "audio", "kept part"] {
+        for decision in ["keep", "keep queued", "discard", "discard queued", "delete"] {
+            let app = App::unsaved_first_part();
+            let second = app.start(Some(SIBLING), true, true);
+            app.stop(AfterSessionKeep::Ask, false);
+            let root = app.root();
+            let outside = app.data.0.join("fictional-documents");
+            fs::create_dir_all(outside.join("part-7")).unwrap();
+            fs::create_dir_all(outside.join("photos")).unwrap();
+            fs::write(outside.join("letter.txt"), b"fictional").unwrap();
+            fs::write(outside.join("part-7/audio.json"), b"fictional").unwrap();
+            let dir = live_recordings(&root).pop().unwrap();
+            let mut kept = None;
+            let link = match place {
+                "recording" => dir,
+                "part" => dir.join(format!("part-{second}")),
+                "recordings" => {
+                    fs::create_dir(outside.join(dir.file_name().unwrap())).unwrap();
+                    root.join(".recording")
+                }
+                _ => {
+                    let id = app.keep().0;
+                    let audio = root.join(&id).join("audio");
+                    fs::rename(&audio, app.data.0.join("moved")).unwrap();
+                    kept = Some(id);
+                    if place == "audio" {
+                        fs::create_dir(outside.join("0")).unwrap();
+                        fs::rename(outside.join("part-7"), outside.join("0/part-7")).unwrap();
+                        audio
+                    } else {
+                        fs::create_dir(&audio).unwrap();
+                        audio.join("0")
+                    }
+                }
+            };
+            let _ = fs::remove_dir_all(&link);
+            symlink(&outside, &link).unwrap();
+            let before = files(&outside);
+            let folders = fs::read_dir(&outside).unwrap().count();
+            let (data, store, offer) = app.relaunch(AfterSessionKeep::Ask);
+            if let Some(id) = kept {
+                assert!(store.audio_parts(&id).is_empty());
+                store.missing_audio(&id);
+                if decision == "delete" {
+                    store.delete(&id).unwrap();
+                } else {
+                    attach_part(&store, &root, &id, 9_000, false);
+                }
+            } else {
+                let offer = offer.unwrap();
+                if decision.ends_with("queued") {
+                    fs::create_dir_all(root.join("undecided")).unwrap();
+                    let queued = root.join("undecided").join("ab".repeat(16));
+                    fs::rename(root.join("recovery.json"), queued).unwrap();
+                    store
+                        .decide_copy(&offer, decision == "keep queued")
+                        .unwrap();
+                } else if decision == "keep" {
+                    let saved = save_recovery(&store, offer.clone()).unwrap();
+                    finish_recovery_offer(&store, &offer, Some(&saved.id));
+                    store.audio_parts(&saved.id);
+                } else if decision == "discard" {
+                    finish_recovery_offer(&store, &offer, None);
+                } else {
+                    store.delete_all().unwrap();
+                }
+            }
+            launch(&root, AfterSessionKeep::Off);
+            launch(&root, AfterSessionKeep::Ask);
+            assert_eq!(files(&outside), before, "{place}, {decision}");
+            assert_eq!(fs::read_dir(&outside).unwrap().count(), folders);
+            drop(data);
+        }
+    }
+}
+
+/// Resume lands between the Don't save Stop's check and its deletion.
+#[test]
+fn a_delayed_dont_save_stop_leaves_the_part_that_has_since_resumed() {
+    let app = App::unsaved_first_part();
+    let ended = app.state.0.lock().unwrap().engine.session();
+    let second = app.start(Some(SIBLING), true, true);
+    drop_unsaved_session(&app.store, &app.state, &app.recordings, ended);
+    assert_eq!(audio_files(&app.root()), 2);
+    app.stop(AfterSessionKeep::Ask, false);
+    let (id, _) = app.keep();
+    assert_eq!(audio(&app.root(), &id), (vec![0, second], vec![]));
+}
+
+/// A first part that is refused at Keep, with a crash at each step after.
+#[test]
+fn a_crash_while_the_first_part_is_refused_leaves_nothing_unnamed() {
+    for damaged in [false, true] {
+        let app = App::unsaved_first_part();
+        let second = app.start(Some(SIBLING), true, true);
+        app.stop(AfterSessionKeep::Ask, false);
+        let root = app.root();
+        let dir = live_recordings(&root).pop().unwrap();
+        if damaged {
+            fs::write(dir.join("audio.json"), b"{").unwrap();
+        } else {
+            fs::create_dir(dir.join("audio.tmp")).unwrap();
+        }
+        app.store.interrupt_linked_for_test("first part set aside");
+        let keep = std::panic::AssertUnwindSafe(|| app.keep());
+        assert!(std::panic::catch_unwind(keep).is_err());
+        let (data, ..) = app.relaunch(AfterSessionKeep::Ask);
+        let (store, offer) = launch(&root, AfterSessionKeep::Ask);
+        assert!(offer.is_none());
+        let id = store.list(None).meetings[0].id.clone();
+        let (playable, missing) = audio(&root, &id);
+        let mut all = [playable.clone(), missing].concat();
+        all.sort_unstable();
+        assert_eq!(all, [0, second]);
+        // Whatever stays on disk is either playable or named.
+        assert!(damaged == (audio_files(&root) == 1));
+        assert!(live_recordings(&root).is_empty());
+        drop(data);
+    }
 }

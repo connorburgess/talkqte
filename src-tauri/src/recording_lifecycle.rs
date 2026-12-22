@@ -17,7 +17,7 @@
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{RecoveredAudio, Store},
+    meeting_history::{real_dir, RecoveredAudio, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -197,7 +197,7 @@ pub(crate) fn carry_in(state: &Mutex<State>, session: u64, offset_ms: u64) {
         return;
     };
     // Its folder can be gone, for example after Delete all meetings.
-    let gone = guard.ended.take_if(|ended| !ended.dir.is_dir());
+    let gone = guard.ended.take_if(|ended| !real_dir(&ended.dir));
     if let Some(ended) = &mut guard.ended {
         ended.session = session;
         ended.resumed_at = Some(offset_ms);
@@ -338,25 +338,28 @@ fn take_ended_for(state: &mut State, session: u64) -> Option<Ended> {
     state.ended.take_if(|ended| ended.session == session)
 }
 
-/// Deletes `session`'s finished recording in `state` now, when the session
-/// ended with nothing to keep (no transcript and no notes): no meeting or
-/// recovery file will ever name it, so it must not wait on disk for the next
-/// session or launch.
+/// Deletes `session`'s finished recording in `state` now: it ended with
+/// nothing to keep or under Don't save, so the recording must not wait on disk
+/// for the next session or launch. If another session has resumed the meeting
+/// since, the recording is that one's and stays.
 pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session: u64) {
-    let ended = state
-        .lock()
-        .ok()
-        .and_then(|mut guard| take_ended_for(&mut guard, session));
-    if let Some(ended) = ended {
-        store.discard_recording(&ended.dir);
-    }
+    discard_taken(state, store, |state| take_ended_for(state, session));
 }
 
-/// Deletes any finished recording in `state` that will not be kept. Its text
-/// can still be, by Resume or an explicit Keep, so the loss is remembered.
+/// Deletes any finished recording in `state` that will not be kept.
 pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
-    let ended = state.lock().ok().and_then(|mut guard| {
-        let ended = guard.ended.take()?;
+    discard_taken(state, store, |state| state.ended.take());
+}
+
+/// The text can still be kept, by Resume or an explicit Keep, so the loss is
+/// remembered.
+fn discard_taken(
+    state: &Mutex<State>,
+    store: &Store,
+    take: impl FnOnce(&mut State) -> Option<Ended>,
+) {
+    let dir = state.lock().ok().and_then(|mut guard| {
+        let ended = take(&mut guard)?;
         let mut lost = guard
             .lost
             .take()
@@ -366,7 +369,7 @@ pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
         guard.lost = Some((ended.session, lost));
         Some(ended.dir)
     });
-    if let Some(dir) = ended {
+    if let Some(dir) = dir {
         store.discard_recording(&dir);
     }
 }
