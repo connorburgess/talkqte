@@ -1,6 +1,6 @@
 # Notebook Calendar Home — Design & Implementation Contract
 
-**Status: Built (pending native macOS verification).** The bounded local EventKit agenda core ([docs/calendar-agenda.md](calendar-agenda.md)), Notebook Calendar Home (`src/components/CalendarAgenda.tsx`), Live Schedule Glance, and Settings controls (`src/components/CalendarSettings.tsx`) are implemented alongside the Direction C reference prototype ([docs/brand/notebook-calendar.html](brand/notebook-calendar.html)). Native macOS verification with a fictional Apple Calendar and provider dispatch disabled remains the next acceptance gate before marking roadmap completion.
+**Status: Built (pending native macOS verification).** The bounded local EventKit agenda core ([docs/calendar-agenda.md](calendar-agenda.md)), Notebook Calendar Home (`src/components/CalendarAgenda.tsx`), Live Schedule Glance, and Settings controls (`src/components/CalendarSettings.tsx`) are implemented alongside the Direction C reference prototype ([docs/brand/notebook-calendar.html](brand/notebook-calendar.html)). Native macOS verification with a fictional Apple Calendar and provider dispatch disabled remains the next acceptance gate before marking roadmap completion. The sections below record the design before the build; [direct calendar sign-in](direct-calendars.md) was added later.
 
 ---
 
@@ -178,6 +178,6 @@ Commands (main window only):
 
 ## 8. Confirmed Routine Defaults
 
-1. **Separate opt-in toggles:** Keep **Show upcoming meetings on Notebook Home** (`calendarAgenda`) and **Offer pre-call companion prompt** (`calendarPrompts`) as two independent checkboxes in Settings → Calendar, preventing silent scope expansion for existing pre-call prompt users.
+1. **Separate opt-in toggles:** Keep **Show upcoming meetings on Notebook Home** (`calendarAgenda`) and **Offer pre-call companion prompt** (`calendarPrompts`) as two independent checkboxes in Settings → Capture & prompts, preventing silent scope expansion for existing pre-call prompt users.
 2. **Bounded 14-day forward horizon:** Default local horizon is yesterday through +14 days (`[-1d, +14d]`, 250-event cap) with a 7-day strip on Notebook Home.
 3. **Title-matched Prior context suggestions only:** Selecting a calendar event may surface title-matched kept local Meetings as **suggestions** under `Prior context`, but must **never** silently select, import, or send them to any cue provider without explicit user selection and session processing approval.
