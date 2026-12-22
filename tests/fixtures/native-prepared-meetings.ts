@@ -21,6 +21,9 @@ let freeCopy: {
 } | null = null;
 let pendingStart: string | null = null;
 let started: { session: number; key: string } | null = null;
+/** The preparation the session started from, still stored if it is never
+ * saved. */
+let startedFrom: Entry | null = null;
 let current = {
   notes: '',
   focus: [] as string[],
@@ -161,8 +164,12 @@ export function handle(command: string, args: unknown): unknown {
 /** Start: a prepared meeting's session is tied to it once it runs. */
 export function beginStart() {
   pendingStart = selected?.key ?? null;
+  startedFrom = null;
+  if (pendingStart)
+    startedFrom = structuredClone(entries.get(pendingStart) ?? null);
   selected = null;
 }
+export const preparationStarted = () => startedFrom;
 /** A free draft set aside earlier, which a session without a prepared meeting
  * begins with instead of the text on screen. */
 export function takeFreeCopyForStart() {

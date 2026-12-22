@@ -174,6 +174,7 @@ fn unless_live<T>(
         return Err(DELETE_WHILE_LIVE.into());
     }
     let result = delete().map_err(message)?;
+    runtime.engine.forget_stored_text(deleted);
     if runtime.engine.delete_notes_source(deleted) {
         runtime.export = None;
     }
@@ -481,6 +482,15 @@ pub(crate) async fn set_auto_prior_context(
     Ok(())
 }
 
+/// Saved meeting `id` now holds the session's notes and focus.
+fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) {
+    engine.text_stored(
+        Some(id.to_owned()),
+        content.notes.clone(),
+        content.focus.clone(),
+    );
+}
+
 // Generation, successful publication and deletion are serialized by the
 // runtime lock. Never await, read a key or contact a provider under it.
 // The engine generation exists before the first save. Reject an old worker
@@ -518,6 +528,7 @@ fn publish_session(
     let audio_save_error = attach(&summary.id);
     store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
+    text_stored(&mut runtime.engine, &summary.id, &content);
     current.kept = Some(Kept {
         audio_save_error,
         session,
@@ -567,6 +578,7 @@ pub(crate) async fn keep_meeting_in_history(
             )?;
             runtime.engine.mark_detached_saved();
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
+            text_stored(&mut runtime.engine, &summary.id, &content);
             current.kept = Some(Kept {
                 audio_save_error: None,
                 session,
@@ -675,6 +687,11 @@ pub(crate) async fn update_kept_session_meeting(
     let summary = blocking(&app, move |store| store.update(&target, stored))
         .await?
         .map_err(message)?;
+    if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
+        if runtime.engine.history_session() == session {
+            text_stored(&mut runtime.engine, &id, &content);
+        }
+    }
     if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
         if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
             kept.content = content;
@@ -1587,6 +1604,7 @@ fn update_resumed_meeting_in(
     match result {
         Ok(summary) => {
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
+            text_stored(&mut runtime.engine, &summary.id, &content);
             let audio_save_error =
                 crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
@@ -2653,6 +2671,42 @@ mod stop_path_privacy_tests {
             assert_eq!(engine.state.meeting_notes, Phase::None);
             assert!(engine.state.cleared_working_copy.is_some());
             assert!(engine.meeting_notes().draft().is_none());
+        }
+    }
+
+    #[test]
+    fn notes_count_as_stored_only_as_the_saved_meeting_holds_them() {
+        for (later, stored) in [(None, true), (Some("Added after the save."), false)] {
+            let folder = TempFolder::new("text-stored");
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            engine.update_notes("Fictional crates.".into()).unwrap();
+            engine.end();
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            assert_eq!(
+                handle_live_session_ended(
+                    &store,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &Keeping::default(),
+                    &crate::saved_meeting_notes::SavedNotes::default(),
+                    &Mutex::new(recording_lifecycle::State::default()),
+                    session,
+                    false,
+                ),
+                StopOutcome::Kept
+            );
+            let mut runtime = state.0.lock().unwrap();
+            if let Some(notes) = later {
+                runtime.engine.update_notes(notes.into()).unwrap();
+            }
+            let free = crate::working_copy(&Engine::default());
+            let mut next = Engine::default();
+            next.open_text(&runtime.engine, free);
+            assert_eq!(next.state.replaced[0].notes_stored, stored);
         }
     }
 

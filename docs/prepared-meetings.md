@@ -48,7 +48,8 @@ They come back when you press **Unselect**, **Ad-hoc session** or **Clear**, and
 editing the title keeps the meeting selected. Switching straight from one meeting
 to another keeps the first free copy. If you start a prepared meeting's session,
 the free copy returns at the next session that does not start from a prepared
-meeting. Like other working notes, the free copy stays in memory until you quit.
+meeting, whether you start it here or it starts from a call or automatically.
+Notes, Focus and Session type show it from that moment. Like other working notes, the free copy stays in memory until you quit.
 
 ## While a meeting opens
 
@@ -89,10 +90,28 @@ Known gaps:
   through a switch.
 - A Focus line typed just before clicking Dictate is lost if nothing is said and
   another meeting is then selected.
-- A session that starts from an ended meeting still shows that meeting's text
-  although it holds the free copy.
+- A key pressed in the notebook at the moment a session starts by itself or from a
+  call can still save the ended meeting's text over the free copy.
 - A waiting Start still goes ahead after a session started from the companion has
   both begun and ended meanwhile.
+
+## When a start opens other text
+
+A start after a prepared meeting has ended brings the free working copy back in
+place of the ended meeting's notes and focus.
+
+- **While it is pending**, a Start pressed in the notebook makes Notes and Focus
+  read-only from when it is sent until it begins, fails or is cancelled, and says
+  so. What you typed before is the ended meeting's. **Resume this meeting** and a
+  start that is not from an ended session do not do this.
+- **Not saved.** If the ended meeting's notes or focus hold anything that is in
+  neither its saved meeting nor its preparation, that field goes on showing it,
+  read-only and marked **Not saved**, with **Copy text** and **Show current
+  notes** (or focus). This includes changes made after the meeting was saved, and
+  sessions that are not kept. The session already has its own notes meanwhile.
+- **Deletion.** Deleting that saved meeting, or all of them, takes the text off
+  the screen. Reloading the window or quitting loses it.
+- The companion is sent none of this.
 
 ## Markers and prior context
 

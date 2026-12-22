@@ -290,6 +290,17 @@
         background: var(--paper);
       }
 
+      .unsaved-mock {
+        display: grid;
+        gap: 8px;
+        margin-top: 8px;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-panel);
+      }
+      .unsaved-mock p {
+        margin: 0;
+      }
       .editor-mock textarea {
         width: 100%;
         min-height: 74px;
@@ -577,6 +588,70 @@ Fictional: confirm the launch date.</textarea>
               <div class="editor-footer">
                 <span>Kept for this meeting</span>
                 <span>35 / 20,000</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- State 4: text of an ended meeting that is stored nowhere -->
+      <section class="sheet" aria-labelledby="state-unsaved">
+        <div class="sheet-head">
+          <h2 id="state-unsaved">
+            4. A start opened other notes, and these are not saved
+          </h2>
+          <span class="chip">Not saved</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>The session has a title</h3>
+            <div class="editor-mock">
+              <textarea
+                aria-label="Meeting notes (from the ended meeting)"
+                readonly
+              >
+Fictional: confirm the launch date. Ask Priya.</textarea>
+              <div
+                class="unsaved-mock"
+                role="group"
+                aria-labelledby="unsaved-notes"
+              >
+                <p id="unsaved-notes">
+                  These notes are from Northwind Q4 launch readiness and were
+                  not saved. This session has its own notes.
+                </p>
+                <div class="prepared-actions">
+                  <button type="button" class="btn">Copy text</button>
+                  <button type="button" class="btn">Show current notes</button>
+                </div>
+              </div>
+              <div class="editor-footer">
+                <span>Not saved</span>
+                <span>46 / 20,000</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Focus, untitled, after copying</h3>
+            <div class="editor-mock">
+              <textarea aria-label="Focus (from the ended meeting)" readonly>
+Agree the launch plan</textarea>
+              <div
+                class="unsaved-mock"
+                role="group"
+                aria-labelledby="unsaved-focus"
+              >
+                <p id="unsaved-focus">
+                  This focus is from the meeting before and was not saved. This
+                  session has its own focus.
+                </p>
+                <div class="prepared-actions">
+                  <button type="button" class="btn">Copy text</button>
+                  <button type="button" class="btn">Show current focus</button>
+                  <span class="prepared-note">Copied to clipboard.</span>
+                </div>
               </div>
             </div>
           </article>

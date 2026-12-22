@@ -421,10 +421,34 @@ async function beginStart(
   }
   // Native aborts a dictation the notebook did not end first.
   if (dictation.status !== 'off') await dictationOff();
+  // What the text on screen is also stored in, before this start replaces it.
+  const stored =
+    historyFixture.savedText(historySession) ??
+    preparedFixture.preparationStarted();
   // A refused start leaves the prepared meeting selected.
   if (!resuming) preparedFixture.beginStart();
   startedFrom.push({ notes: session.notes, focus: [...session.focus] });
-  await startLive({ meetingTitle }, preparedFixture.takeFreeCopyForStart());
+  const old = session;
+  const savedId = historyFixture.currentSavedId(historySession);
+  const draft = resuming ? null : preparedFixture.takeFreeCopyForStart();
+  const text = (old.text ?? 0) + 1;
+  if (draft) replacedMeetings.set(text, savedId ?? null);
+  await startLive(
+    { meetingTitle },
+    draft && {
+      ...draft,
+      text,
+      replaced: [
+        ...(old.replaced ?? []),
+        {
+          title: old.meetingTitle,
+          text,
+          notesStored: stored?.notes === old.notes,
+          focusStored: stored?.focus.join('\n') === old.focus.join('\n'),
+        },
+      ],
+    },
+  );
   if (heldPermission) {
     heldPermission = false;
     await send({
@@ -498,6 +522,8 @@ async function sendDictation(value: Partial<DictationSnapshot>) {
 // Stands in for the Rust live session: no device, stream, or transcription.
 /** Counts sessions, as Rust's session number does, for kept meetings. */
 let historySession = 0;
+/** The saved meetings that text replaced by a start came from, by number. */
+const replacedMeetings = new Map<number, string | null>();
 let storedPreparedNotes: DockPreparedNotes | null = null;
 let notesPeekOpen = false;
 let notesPeekCueId: string | null = null;
@@ -758,7 +784,7 @@ async function simulate(value: Partial<Snapshot> = {}) {
 }
 async function startLive(
   options?: { autoStarted?: boolean; meetingTitle?: string },
-  draft?: Pick<Snapshot, 'notes' | 'focus' | 'sessionMode'> | null,
+  draft?: Partial<Snapshot> | null,
 ) {
   const labRun = new URLSearchParams(location.search).has('lab');
   const autoApprove = !!processing.processor && !labRun;
@@ -867,6 +893,17 @@ mockIPC(
         throw 'Delete meetings when no live session is running.';
       const activeSaved = historyFixture.currentSavedId(historySession);
       const hadPrompt = !!session.endPrompt;
+      if (
+        command === 'delete_all_kept_meetings' ||
+        command === 'delete_kept_meeting'
+      )
+        await publish({
+          replaced: session.replaced?.filter(
+            ({ text }) =>
+              command === 'delete_kept_meeting' &&
+              replacedMeetings.get(text) !== (args as { id: string }).id,
+          ),
+        });
       const result = historyFixture.command(
         command,
         args,
@@ -2115,8 +2152,8 @@ preview.connect((value) => {
     });
     return;
   }
-  session = value;
-  void emit('session:changed', value);
+  session = { ...value, text: 0 };
+  void emit('session:changed', session);
   void emit('cue:changed', value);
 });
 
@@ -2173,6 +2210,8 @@ declare global {
       savedSettings: () => typeof savedSettings;
       presence: () => typeof presence;
       /** The menu bar's Start session…, as the native side relays it. */
+      /** A session started without the notebook, as an automatic start is. */
+      startElsewhere: () => Promise<void>;
       menuBarStart: () => Promise<void>;
       /** The menu bar's Stop session…: it only asks in the notebook. */
       menuBarStop: () => Promise<void>;
@@ -2299,6 +2338,7 @@ window.calendarTest = {
 };
 window.captureTest = {
   presence: () => structuredClone(presence),
+  startElsewhere: () => beginStart(),
   menuBarStart: () => emit('menu-bar:start-session'),
   menuBarStop: () => emit('menu-bar:stop-session'),
   menuBarOffer: (enabled: boolean) => {

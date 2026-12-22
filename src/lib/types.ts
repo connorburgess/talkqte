@@ -250,6 +250,18 @@ export interface ExportSelection {
 }
 export interface Snapshot extends CueSnapshot {
   clearedWorkingCopy?: number;
+  /** Goes up each time a start opens other notes and focus than those the
+   * notebook showed. */
+  text?: number;
+  /** The text before each of those, by the `text` that replaced it, until its
+   * meeting is deleted: what is stored nowhere else, the notebook goes on
+   * showing. */
+  replaced?: {
+    title?: string;
+    text: number;
+    notesStored: boolean;
+    focusStored: boolean;
+  }[];
   /** Settings: the agenda time check near the end of a calendar meeting
    * (on unless turned off). */
   timeCheck?: boolean;

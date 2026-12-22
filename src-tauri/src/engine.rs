@@ -539,11 +539,42 @@ struct NoteTerms {
     terms: Vec<String>,
 }
 
+/// Text the notebook showed until a start opened other text in its place:
+/// where it came from, and which of it is also stored in a saved meeting or a
+/// meeting's preparation. The main window keeps showing the rest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplacedText {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The value of `Snapshot::text` from which other text was open.
+    pub text: u64,
+    #[serde(skip)]
+    meeting: Option<String>,
+    pub notes_stored: bool,
+    pub focus_stored: bool,
+}
+
+/// This session's notes and focus as last stored, and the saved meeting that
+/// holds them; none when it is a meeting's preparation.
+#[derive(Clone, Debug)]
+struct StoredText {
+    meeting: Option<String>,
+    notes: String,
+    focus: Vec<String>,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleared_working_copy: Option<u64>,
+    /// How many times a start has opened other notes and focus than those the
+    /// notebook showed.
+    pub text: u64,
+    /// The text before each of those, until its meeting is deleted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<ReplacedText>,
     pub revision: u64,
     /// Main-window session token for commands that edit meeting identity.
     pub session: String,
@@ -1009,6 +1040,7 @@ pub struct Engine {
     still_open_shown: bool,
     /// The calendar meeting this session started from, for the time check.
     meeting_window: Option<MeetingWindow>,
+    stored_text: Option<StoredText>,
     /// Whether this meeting's time check was shown; then Still open is not,
     /// and the reverse.
     time_check_shown: bool,
@@ -1125,6 +1157,8 @@ impl Engine {
             speaker_suggestions: Default::default(),
             state: Snapshot {
                 cleared_working_copy: None,
+                text: 0,
+                replaced: Vec::new(),
                 revision: 0,
                 session: "0".into(),
                 title: script.title.clone(),
@@ -1208,6 +1242,7 @@ impl Engine {
             reminders_shown: 0,
             still_open_shown: false,
             meeting_window: None,
+            stored_text: None,
             time_check_shown: false,
             #[cfg(test)]
             fake_epoch_ms: None,
@@ -3342,6 +3377,46 @@ impl Engine {
         self.state.notes = notes;
         self.changed();
         Ok(())
+    }
+
+    /// This session's notes and focus are now stored, in saved meeting
+    /// `meeting` or, without one, in the preparation it started from.
+    pub(crate) fn text_stored(
+        &mut self,
+        meeting: Option<String>,
+        notes: String,
+        focus: Vec<String>,
+    ) {
+        self.stored_text = Some(StoredText {
+            meeting,
+            notes,
+            focus,
+        });
+    }
+
+    /// Saved meeting `deleted`, or every one, is gone, and its text with it.
+    pub(crate) fn forget_stored_text(&mut self, deleted: Option<&str>) {
+        let gone =
+            |meeting: &Option<String>| deleted.is_none_or(|id| meeting.as_deref() == Some(id));
+        self.stored_text.take_if(|text| gone(&text.meeting));
+        self.state.replaced.retain(|text| !gone(&text.meeting));
+    }
+
+    /// Opens other notes, focus and session type than `previous` showed.
+    pub(crate) fn open_text(&mut self, previous: &Engine, text: crate::WorkingCopy) {
+        let (old, stored) = (&previous.state, &previous.stored_text);
+        self.state.text = old.text + 1;
+        self.state.replaced = old.replaced.clone();
+        self.state.replaced.push(ReplacedText {
+            text: self.state.text,
+            title: old.meeting_title.clone(),
+            meeting: stored.as_ref().and_then(|text| text.meeting.clone()),
+            notes_stored: stored.as_ref().is_some_and(|text| text.notes == old.notes),
+            focus_stored: stored.as_ref().is_some_and(|text| text.focus == old.focus),
+        });
+        let _ = self.update_notes(text.notes);
+        let _ = self.set_focus(text.focus);
+        let _ = self.set_session_mode(text.session_mode);
     }
 
     /// Synchronizes the validated, explicitly selected context store. Preserve

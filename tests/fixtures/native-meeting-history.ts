@@ -351,6 +351,7 @@ function topicText(snapshot: Snapshot) {
 let sessionKept: {
   id: string;
   notes: string;
+  focus: string[];
   topics: string;
   session: number;
   audioSaveError?: string;
@@ -523,6 +524,11 @@ export function resetAfterSessionKeep() {
   autoPriorContext = true;
 }
 
+/** Which of the session's text its saved meeting holds. */
+export function savedText(session: number) {
+  return sessionKept?.session === session ? sessionKept : null;
+}
+
 export function currentSavedId(session: number) {
   return sessionKept?.session === session ? sessionKept.id : null;
 }
@@ -564,6 +570,7 @@ function saveSessionMeeting(
   sessionKept = {
     id: meeting.id,
     notes: current.notes,
+    focus: [...current.focus],
     topics: topicText(current),
     session,
     audioSaveError: audioAttachFails
@@ -922,6 +929,7 @@ export function command(
       meeting.notes = current().notes;
       meeting.revision += 1;
       sessionKept!.notes = current().notes;
+      sessionKept!.focus = [...current().focus];
       sessionKept!.topics = topicText(current());
       return summary(meeting);
     }

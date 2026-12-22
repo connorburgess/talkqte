@@ -661,6 +661,8 @@ fn carry_over(previous: &Engine, mut next: Engine) -> Engine {
     // it never receives.
     next.state.revision = state.revision;
     next.state.cleared_working_copy = state.cleared_working_copy;
+    next.state.text = state.text;
+    next.state.replaced = state.replaced.clone();
     next.set_sensitivity(state.sensitivity);
     next.set_overlay(state.overlay_enabled);
     next.set_companion_position(state.companion_position);
@@ -3094,6 +3096,10 @@ async fn start_live_session_with(
             if let Some(selected) = runtime.prepared.take() {
                 let history = runtime.engine.history_session();
                 if let Some(store) = app.try_state::<prepared_meetings::Store>() {
+                    // Still stored there if this session is never saved.
+                    if let Ok(Some(entry)) = store.get(&selected.key, prepared_meetings::now_s()) {
+                        runtime.engine.text_stored(None, entry.notes, entry.focus);
+                    }
                     store.started(history, selected.key);
                 }
             }
