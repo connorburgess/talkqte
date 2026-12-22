@@ -63,6 +63,27 @@ export function command<K extends keyof Commands>(
   return result;
 }
 
+/** A command that replaces the text in Notes and Focus, in order with their
+ * saves. It gives up if its turn does not come within five seconds, and is
+ * then never sent. Once sent, it is waited for: the text is native's by then. */
+export function replaceText<K extends keyof Commands>(
+  name: K,
+  args?: Commands[K],
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const late = new Error('TalkQTE is still busy. Try again.');
+    let waiting = true;
+    const timer = window.setTimeout(() => {
+      waiting = false;
+      reject(late);
+    }, 5_000);
+    command(name, args, () => {
+      if (!waiting) throw late;
+      window.clearTimeout(timer);
+    }).then(resolve, reject);
+  });
+}
+
 /** Returns an ended session to default Notebook Home and returns the active
  * working copy (notes, focus, and session type). */
 export async function returnToNotebookHome(): Promise<{
@@ -70,12 +91,7 @@ export async function returnToNotebookHome(): Promise<{
   focus: string[];
   sessionMode: SessionMode;
 } | null> {
-  const result = queue.then(async () => {
-    if (preview) return (await preview).command('return_to_notebook_home');
-    return invoke<unknown>('return_to_notebook_home');
-  });
-  queue = result.catch(() => {});
-  const value: unknown = await result;
+  const value = await replaceText('return_to_notebook_home');
   const v = value as Partial<{
     notes: unknown;
     focus: unknown;

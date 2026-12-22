@@ -42,6 +42,10 @@ email the Google connection already reads. No new OAuth scope or macOS
 permission is needed: `calendar.events.readonly` and the existing Calendar
 access already cover the list, which current code discards.
 
+The list is read in the background after the meeting opens. If you start the
+session before it arrives, that session has no attendee-based suggestions; a list
+that arrives late is dropped and never reaches another meeting or session.
+
 ## Where it stays
 
 On this Mac. The name and domain list is held in memory for that prepared
