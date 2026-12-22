@@ -31,6 +31,12 @@ const drops: { session: number; savedNotes: string; hadNotes: string }[] = [];
 declare global {
   interface Window {
     preparedTest: {
+      /** The next command that replaces the text does so, but its answer
+       * waits for `answer`. */
+      holdAnswer: () => void;
+      answer: () => void;
+      /** The next such command is refused and changes nothing. */
+      refuse: (message: string) => void;
       entries: () => Record<string, Entry>;
       drops: () => typeof drops;
       put: (
@@ -88,6 +94,20 @@ export function focusChanged(lines: string[], live: boolean) {
 export function sessionModeChanged(mode: SessionMode, live: boolean) {
   current.sessionMode = mode;
   if (!live) save();
+}
+
+let refusal = '';
+let held: Promise<void> | null = null;
+let answer = () => {};
+export function refuseIfAsked() {
+  const message = refusal;
+  refusal = '';
+  if (message) throw message;
+}
+export async function answered() {
+  const waiting = held;
+  held = null;
+  await waiting;
 }
 
 export function handle(command: string, args: unknown): unknown {
@@ -209,6 +229,13 @@ export function resetToHome(): {
 }
 
 window.preparedTest = {
+  holdAnswer: () => {
+    held = new Promise((resolve) => (answer = resolve));
+  },
+  answer: () => answer(),
+  refuse: (message) => {
+    refusal = message;
+  },
   entries: () => structuredClone(Object.fromEntries(entries)),
   drops: () => structuredClone(drops),
   put: (occurrenceKey, startEpochS, entry) =>

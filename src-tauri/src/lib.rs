@@ -256,6 +256,11 @@ struct Runtime {
     /// Source IDs of kept meetings explicitly removed during this session,
     /// so auto-selection never re-adds them.
     pub(crate) dismissed_auto_context_ids: std::collections::HashSet<String>,
+    /// The latest ranking of prior context asked for, and the latest one
+    /// applied. An older ranking never replaces a newer one, and a start
+    /// waits for the one still out.
+    auto_context_asked: u64,
+    auto_context_done: u64,
     /// A listed note source kept for selection, retry, or cancellation.
     pending_import: Option<context_import::PendingImport>,
     /// Identity of the latest explicit file read; cancellation/replacement wins.
@@ -306,6 +311,8 @@ impl Default for Runtime {
             context: context::ContextStore::default(),
             auto_context_ids: std::collections::HashSet::new(),
             dismissed_auto_context_ids: std::collections::HashSet::new(),
+            auto_context_asked: 0,
+            auto_context_done: 0,
             pending_import: None,
             pending_file_pick: None,
             refresh: context_refresh::Refresh::default(),
@@ -785,7 +792,7 @@ async fn set_focus(
 ) -> Result<(), String> {
     change(&app, &state, |e| e.set_focus(lines))?;
     save_prepared(&app);
-    refresh_auto_prior_context(&app).await;
+    refresh_auto_prior_context_soon(&app);
     Ok(())
 }
 
@@ -943,6 +950,8 @@ fn save_prepared(app: &tauri::AppHandle) {
 /// Selecting a Home agenda meeting: its saved notes, focus, and session type
 /// become the notebook's, and the free working copy is set aside (once;
 /// switching between meetings keeps the first free copy). Before a session only.
+/// Answers as soon as the text is swapped, since the notebook holds its fields
+/// until then: attendees and prior context are read afterwards.
 #[tauri::command]
 async fn select_prepared_meeting(
     app: tauri::AppHandle,
@@ -974,8 +983,16 @@ async fn select_prepared_meeting(
         publish(&app, &mut runtime);
         copy
     };
-    read_prepared_attendees(&app, key, occurrence_key).await;
-    refresh_auto_prior_context(&app).await;
+    if speaker_sides_on(&app) {
+        let reader = app.clone();
+        drop(read_prepared_attendees(
+            &app,
+            key,
+            move || direct_calendar_commands::prepared_attendees(&reader, &occurrence_key),
+            speaker_sides_on,
+        ));
+    }
+    refresh_auto_prior_context_soon(&app);
     Ok(copy)
 }
 
@@ -986,33 +1003,31 @@ fn speaker_sides_on(app: &tauri::AppHandle) -> bool {
 
 /// Reads the attendees of the meeting just prepared, when it comes from a
 /// connected Google calendar and the setting is on, and keeps them for that
-/// meeting only if it is still the one prepared. Any failure reads nothing.
-async fn read_prepared_attendees(app: &tauri::AppHandle, key: String, occurrence_key: String) {
-    if !speaker_sides_on(app) {
-        return;
-    }
-    let epoch = {
-        let state = app.state::<AppState>();
-        let Ok(runtime) = state.0.lock() else {
+/// meeting only if it is still the one prepared: not once its session has
+/// started. Returns at once; the read may take as long as the network does.
+/// Any failure reads nothing.
+fn read_prepared_attendees<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    key: String,
+    read: impl FnOnce() -> Option<speaker_name_suggestions::attendees::Roster> + Send + 'static,
+    wanted: impl FnOnce(&tauri::AppHandle<R>) -> bool + Send + 'static,
+) -> tauri::async_runtime::JoinHandle<()> {
+    let state = app.state::<AppState>();
+    let epoch = state.0.lock().ok().map(|r| r.attendee_clear_epoch());
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some((epoch, roster)) = epoch.zip(read()) else {
             return;
         };
-        runtime.attendee_clear_epoch()
-    };
-    let worker = app.clone();
-    let Ok(Some(roster)) = tauri::async_runtime::spawn_blocking(move || {
-        direct_calendar_commands::prepared_attendees(&worker, &occurrence_key)
+        let wanted = wanted(&app);
+        let state = app.state::<AppState>();
+        let Ok(mut runtime) = state.0.lock() else {
+            return;
+        };
+        // The setting may have been turned off, a calendar disconnected,
+        // another meeting prepared or this one started while the read was out.
+        runtime.install_prepared_attendees(key, roster, epoch, wanted);
     })
-    .await
-    else {
-        return;
-    };
-    let state = app.state::<AppState>();
-    let Ok(mut runtime) = state.0.lock() else {
-        return;
-    };
-    // The setting may have been turned off, a calendar disconnected, or
-    // another meeting prepared while the read was out.
-    runtime.install_prepared_attendees(key, roster, epoch, speaker_sides_on(app));
 }
 
 /// Drops every attendee held, prepared or in the live session's
@@ -1042,7 +1057,7 @@ async fn unselect_prepared_meeting(
         }
         copy
     };
-    refresh_auto_prior_context(&app).await;
+    refresh_auto_prior_context_soon(&app);
     Ok(copy)
 }
 
@@ -1102,7 +1117,7 @@ async fn return_to_notebook_home(
         copy
     };
     recording_lifecycle::discard_ended(&app);
-    refresh_auto_prior_context(&app).await;
+    refresh_auto_prior_context_soon(&app);
     companion::refresh(&app);
     Ok(copy)
 }
@@ -1925,6 +1940,19 @@ fn context_views(runtime: &Runtime) -> Vec<ContextItemView> {
 }
 
 impl Runtime {
+    /// Applies a ranking unless a later one was asked for meanwhile.
+    fn apply_ranked_prior_context(
+        &mut self,
+        asked: u64,
+        candidates: Option<Vec<context::ContextItem>>,
+    ) -> Option<(bool, bool)> {
+        if asked != self.auto_context_asked {
+            return None;
+        }
+        self.auto_context_done = asked;
+        Some(self.apply_auto_prior_context(candidates))
+    }
+
     /// Updates auto-selected kept meetings while preserving manual imports and
     /// respecting per-session removals. Returns `(context_changed, cue_changed)`.
     pub(crate) fn apply_auto_prior_context(
@@ -2062,9 +2090,46 @@ pub(crate) fn refresh_auto_prior_context_sync(app: &tauri::AppHandle) {
 }
 
 pub(crate) async fn refresh_auto_prior_context(app: &tauri::AppHandle) {
-    if settings::lab_run() {
-        return;
+    if let Some(asked) = ask_for_auto_prior_context(app) {
+        rank_auto_prior_context(app, asked).await;
     }
+}
+
+/// As `refresh_auto_prior_context`, for a command that must answer at once.
+/// A start that comes before it is done ranks again itself.
+fn refresh_auto_prior_context_soon(app: &tauri::AppHandle) {
+    if let Some(asked) = ask_for_auto_prior_context(app) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { rank_auto_prior_context(&app, asked).await });
+    }
+}
+
+fn ask_for_auto_prior_context(app: &tauri::AppHandle) -> Option<u64> {
+    if settings::lab_run() {
+        return None;
+    }
+    let state = app.state::<AppState>();
+    let mut runtime = state.0.lock().ok()?;
+    runtime.auto_context_asked += 1;
+    Some(runtime.auto_context_asked)
+}
+
+/// Before a session begins: its meeting's earlier meetings may still be being
+/// ranked, and a ranking that finishes after the start is dropped.
+async fn finish_prior_context<F: std::future::Future<Output = ()>>(
+    state: &AppState,
+    rank: impl FnOnce() -> F,
+) {
+    let ranking = state
+        .0
+        .lock()
+        .is_ok_and(|runtime| runtime.auto_context_asked != runtime.auto_context_done);
+    if ranking {
+        rank().await;
+    }
+}
+
+async fn rank_auto_prior_context(app: &tauri::AppHandle, asked: u64) {
     let enabled = app
         .try_state::<settings::Store>()
         .is_none_or(|store| store.saved().auto_prior_context);
@@ -2114,7 +2179,9 @@ pub(crate) async fn refresh_auto_prior_context(app: &tauri::AppHandle) {
     {
         return;
     }
-    let (changed, cue_changed) = runtime.apply_auto_prior_context(candidates);
+    let Some((changed, cue_changed)) = runtime.apply_ranked_prior_context(asked, candidates) else {
+        return;
+    };
     if changed {
         emit_context(app, &mut runtime, cue_changed);
     }
@@ -3001,6 +3068,7 @@ async fn start_live_session_with(
         else {
             return Ok(());
         };
+        finish_prior_context(&state, || refresh_auto_prior_context(&app)).await;
         let budget = streams.budget();
         let (opener, reopener) = streams.into_parts();
         let (session, session_started_at) = {
@@ -6179,6 +6247,101 @@ mod session_key_tests {
 mod prepared_meeting_lifecycle_tests {
     use super::*;
     use crate::cue_evaluator::SessionMode;
+
+    fn prepare(runtime: &mut Runtime, key: &str) {
+        runtime
+            .apply_selected_prepared(
+                key.into(),
+                (1_796_000_000, 1_796_003_600),
+                format!("Fictional {key}"),
+                prepared_meetings::Entry::default(),
+                true,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn preparing_does_not_wait_for_attendees_and_a_late_answer_stays_out_of_other_meetings() {
+        use speaker_name_suggestions::attendees::{clean_name, email_domain, Attendee, Roster};
+        use std::sync::mpsc;
+
+        let app = tauri::test::mock_builder()
+            .manage(AppState(Mutex::new(Runtime::default())))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let state = app.state::<AppState>();
+        for meanwhile in ["nothing", "another meeting", "a start"] {
+            *state.0.lock().unwrap() = Runtime::default();
+            prepare(&mut state.0.lock().unwrap(), "garden");
+            let (answer, answered) = mpsc::channel::<()>();
+            // Returns while the calendar has not answered.
+            let read = read_prepared_attendees(
+                app.handle(),
+                "garden".into(),
+                move || {
+                    answered.recv_timeout(Duration::from_secs(5)).unwrap();
+                    Some(Roster::classify(
+                        Some("northwind.example"),
+                        vec![Attendee {
+                            name: clean_name("Ada Park"),
+                            domain: email_domain("ada.park@northwind.example"),
+                            is_self: false,
+                        }],
+                    ))
+                },
+                |_| true,
+            );
+            match meanwhile {
+                "another meeting" => prepare(&mut state.0.lock().unwrap(), "orchard"),
+                "a start" => {
+                    let mut runtime = state.0.lock().unwrap();
+                    let ticket = runtime.begin_live_start().unwrap();
+                    runtime.install_live_start(&ticket).unwrap();
+                    runtime.prepared = None;
+                }
+                _ => {}
+            }
+            answer.send(()).unwrap();
+            tauri::async_runtime::block_on(read).unwrap();
+            let runtime = state.0.lock().unwrap();
+            assert_eq!(
+                runtime.prepared_attendees.is_some(),
+                meanwhile == "nothing",
+                "{meanwhile}"
+            );
+            assert!(!runtime.engine.holds_speaker_attendees(), "{meanwhile}");
+        }
+    }
+
+    #[test]
+    fn a_start_waits_for_prior_context_that_is_still_being_ranked() {
+        let state = AppState(Mutex::new(Runtime::default()));
+        let ranked = std::cell::Cell::new(0);
+        for still_out in [true, false] {
+            state.0.lock().unwrap().auto_context_asked += u64::from(still_out);
+            tauri::async_runtime::block_on(finish_prior_context(&state, || async {
+                let mut runtime = state.0.lock().unwrap();
+                let asked = runtime.auto_context_asked;
+                runtime.apply_ranked_prior_context(asked, None).unwrap();
+                ranked.set(ranked.get() + 1);
+            }));
+            let runtime = state.0.lock().unwrap();
+            assert_eq!(runtime.auto_context_done, runtime.auto_context_asked);
+        }
+        assert_eq!(ranked.get(), 1, "nothing is ranked again without need");
+    }
+
+    #[test]
+    fn an_older_ranking_never_replaces_the_newer_one() {
+        let mut runtime = Runtime {
+            auto_context_asked: 2,
+            ..Runtime::default()
+        };
+        assert!(runtime.apply_ranked_prior_context(1, None).is_none());
+        assert_ne!(runtime.auto_context_done, 2, "a start still waits");
+        assert!(runtime.apply_ranked_prior_context(2, None).is_some());
+        assert_eq!(runtime.auto_context_done, 2);
+    }
 
     #[test]
     fn switching_prepared_meetings_persists_and_restores_session_mode_with_free_copy() {

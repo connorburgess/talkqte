@@ -528,6 +528,60 @@ Fictional: ask who owns the launch checklist.</textarea>
           </article>
         </div>
       </section>
+
+      <!-- State 3: the fields while other text opens -->
+      <section class="sheet" aria-labelledby="state-hold">
+        <div class="sheet-head">
+          <h2 id="state-hold">
+            3. Notes and Focus while another meeting opens
+          </h2>
+          <span class="chip">Read-only, usually unnoticed</span>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Opening takes a moment</h3>
+            <div class="editor-mock">
+              <textarea
+                aria-label="Meeting notes (opening takes a moment)"
+                readonly
+              >
+Fictional: confirm the launch date.</textarea>
+              <div class="editor-footer">
+                <span
+                  >Read-only while Solstice partner architecture review
+                  opens.</span
+                >
+                <span>35 / 20,000</span>
+              </div>
+            </div>
+            <p class="prepared-note">
+              Focus and the meeting title are read-only too. Buttons that change
+              this text dim with the message, never before it, and keep keyboard
+              focus.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>The meeting did not open</h3>
+            <p class="prepared-note" role="alert">
+              Solstice partner architecture review did not open. TalkQTE is
+              still busy. Try again.
+            </p>
+            <div class="editor-mock">
+              <textarea
+                aria-label="Meeting notes (the meeting did not open)"
+                readonly
+              >
+Fictional: confirm the launch date.</textarea>
+              <div class="editor-footer">
+                <span>Kept for this meeting</span>
+                <span>35 / 20,000</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
     </main>
   </body>
 </html>
