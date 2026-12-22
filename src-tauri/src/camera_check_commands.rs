@@ -13,10 +13,7 @@ use crate::{
     },
     AppState,
 };
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Instant};
 use tauri::{Emitter, Manager};
 
 const EVENT_CHANGED: &str = "camera-check:changed";
@@ -27,7 +24,7 @@ fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
         .ok_or_else(|| "Only the notebook window can use camera preview.".into())
 }
 
-fn emit_changed(app: &tauri::AppHandle, snapshot: &Snapshot) {
+fn emit_changed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, snapshot: &Snapshot) {
     let _ = app.emit_to("main", EVENT_CHANGED, snapshot);
 }
 
@@ -169,7 +166,11 @@ fn spawn_start(app: tauri::AppHandle, controller: Controller, work: StartWork) {
     });
 }
 
-fn spawn_cleanup(app: tauri::AppHandle, controller: Controller, work: CleanupWork) {
+fn spawn_cleanup<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    controller: Controller,
+    work: CleanupWork,
+) {
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(snap) = camera_check::execute_cleanup_work(&controller, work) {
             emit_changed(&app, &snap);
@@ -293,35 +294,21 @@ pub(crate) fn open_camera_settings(window: tauri::WebviewWindow) -> Result<(), S
     Ok(())
 }
 
-/// Retires any active camera preview and waits for hardware cleanup outside
-/// `AppState` before a live session checks atomic admission.
-pub(crate) async fn stop_for_live_session(app: &tauri::AppHandle) -> Result<(), String> {
+/// Asks any active camera preview to stop. Returns at once: the camera is
+/// released when `Controller::try_not_capturing` says so. Call only once a
+/// live start holds the start gate, which keeps a new preview from being
+/// admitted.
+pub(crate) fn release_for_live_session<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), String> {
     let controller = app.state::<Controller>().inner().clone();
     if controller.try_not_capturing() == Some(true) {
         return Ok(());
     }
-    if let Ok((snap, cleanup)) = controller.request_stop(StopTarget::Lifecycle) {
-        emit_changed(app, &snap);
-        if let Some(work) = cleanup {
-            let cleanup_app = app.clone();
-            let cleanup_ctrl = controller.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                if let Some(done) = camera_check::execute_cleanup_work(&cleanup_ctrl, work) {
-                    emit_changed(&cleanup_app, &done);
-                }
-            })
-            .await;
-        }
-    }
-    let waiter = controller.clone();
-    let released =
-        tauri::async_runtime::spawn_blocking(move || waiter.wait_released(Duration::from_secs(3)))
-            .await
-            .unwrap_or(false);
-    if !released {
-        return Err(
-            "Camera preview is still stopping. Wait a moment and try starting again.".into(),
-        );
+    let (snap, cleanup) = controller.request_stop(StopTarget::Lifecycle)?;
+    emit_changed(app, &snap);
+    if let Some(work) = cleanup {
+        spawn_cleanup(app.clone(), controller, work);
     }
     Ok(())
 }
@@ -374,7 +361,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::camera_check::{
         ActiveStream, CameraBackend, CleanupOutcome, NativeDevice, OpenError, Permission, State,
@@ -383,6 +370,7 @@ mod tests {
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Mutex,
     };
+    use std::time::Duration;
 
     struct CountingStream {
         stops: Arc<AtomicUsize>,
@@ -458,6 +446,38 @@ mod tests {
         fn on_frame(&self, _: u32, _: u32, _: &[u8]) {}
         fn on_disconnected(&self) {}
         fn on_runtime_error(&self, _: String) {}
+    }
+
+    /// A camera check showing its preview, on a fictional camera. Returns its
+    /// controller and the count of released cameras.
+    pub(crate) fn previewing() -> (Controller, Arc<AtomicUsize>) {
+        let stops = Arc::new(AtomicUsize::new(0));
+        let controller = Controller::new(TestCameraBackend::new(Arc::clone(&stops)));
+        let (_, work) = controller
+            .begin_start(None, None, None, Instant::now())
+            .unwrap();
+        camera_check::execute_start_work(&controller, work.unwrap(), |_| Arc::new(NoopSink));
+        assert_eq!(controller.snapshot().state, State::Previewing);
+        (controller, stops)
+    }
+
+    /// As `previewing`, on a camera that closes only once told to.
+    pub(crate) fn previewing_until() -> (Controller, mpsc::Sender<bool>) {
+        let backend = TestCameraBackend::new(Arc::default());
+        let (entered, _) = mpsc::channel();
+        let (close, closing) = mpsc::channel();
+        *backend.drain_gate.lock().unwrap() = Some((entered, closing));
+        let controller = Controller::new(backend);
+        let (_, work) = controller
+            .begin_start(None, None, None, Instant::now())
+            .unwrap();
+        camera_check::execute_start_work(&controller, work.unwrap(), |_| Arc::new(NoopSink));
+        (controller, close)
+    }
+
+    /// No camera check, and no camera hardware behind it.
+    pub(crate) fn no_camera() -> Controller {
+        Controller::new(TestCameraBackend::new(Arc::default()))
     }
 
     #[test]

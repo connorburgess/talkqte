@@ -45,11 +45,15 @@ export const TRANSCRIPT_PEEK_MIN_HEIGHT = 232;
 export const TRANSCRIPT_PEEK_TALL_HEIGHT = 392;
 export const TRANSCRIPT_PEEK_MAX_HEIGHT = 520;
 
+/** `beforeSend` runs when the command leaves the queue; throwing there keeps
+ * it from being sent. */
 export function command<K extends keyof Commands>(
   name: K,
   args?: Commands[K],
+  beforeSend?: () => void,
 ): Promise<void> {
   const result = queue.then(async () => {
+    beforeSend?.();
     if (preview) {
       return (await preview).command(name, args) as unknown as void;
     }
