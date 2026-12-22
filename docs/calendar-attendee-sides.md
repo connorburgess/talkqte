@@ -79,7 +79,7 @@ anyone, and suggestions can be wrong (aliases, shared domains, contractors).
 
 ## How to turn it off
 
-One setting in **Settings → Calendar**: **Suggest speaker sides from
+One setting in **Settings → Capture & prompts**: **Suggest speaker sides from
 attendees**. Proposed default: **on** for calendars you have already chosen,
 in line with the owner's "defaults should just work" rule; the owner may
 choose off instead. Turning it off stops all attendee reads at once and clears

@@ -8,7 +8,7 @@ The current public objective is to explain the idea with a clearly labeled ficti
 
 ## Reading, Stop and recovery — 22 December 2026
 
-Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932. This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
+Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932, then [#935 to #940](https://github.com/connorburgess/talkqte/compare/fdc9f441...32fdf479). This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
 
 **Keeping your place (U7, U11).** [Last two minutes](../tests/transcript-catch-up.spec.ts) shows when the last topic changed. It may predate the excerpt. The tests track a visible line as a topic disappears or a warning arrives, and [earlier speech](../tests/live-transcript-autoscroll.spec.ts) as the first echo control appears. After regrouping, [Mark and glossary lookup](../tests/session-glossary.spec.ts) retain their separate keyboard targets. If a cited line disappears, [Back to Ask](../tests/live-list.spec.ts) remains reachable from the transcript panel. Identical replacement text gets no citation. After a provider failure, [turning the list off and back on](../src-tauri/src/engine/live_list.rs) starts with new speech and skips lines from the gap.
 
@@ -20,11 +20,20 @@ Reviewed source and fictional test cases across [20 first-parent merges](https:/
 
 **Hearing both voices (U6).** [Saved playback](meeting-history.md#storage) uses one Web Audio clock. A [distinct player key](../src/components/MeetingHistory.tsx) lets saved notes and audio share the same view. The [tone tests](../tests/playback-clock.spec.ts) compare rendered output with reference timing and use scheduled samples to diagnose failures. They wait for Pause to settle before switching tracks and compare each track with uninterrupted decoding. At three points in the mixed output, the test requires the two timing errors to differ by at most 5 ms. [Separate cases](../tests/playback-start-sync.spec.ts) exercise rapid restart during suspension, stalled clocks, interrupted turns and retry before a cancelled or timed-out read or index operation returns. The older two-player measurements below describe retired code. None of these checks establishes audible device alignment or removes microphone bleed (**T6**).
 
+**After Stop (T4, P3, U6).** [Resume](../src-tauri/src/live_control.rs) is refused if another meeting started and ended while the saved copy loaded (#935). If the text saves but its recording cannot be attached, the ended notebook and the companion card [say so](meeting-history.md#storage) (#936). That warning lasts only for the ended session: a reopened meeting does not show that audio is missing. **Open** on the companion's saved card now [shows that meeting](../tests/dock-end-prompt.spec.ts) (#938).
+
+**Calendar sync (P3).** When Google rejects cached access, sync [refreshes once without asking for sign-in](direct-calendars.md#ongoing-sync-and-quota-behavior) and treats Google's rate-limit refusals as a wait (#937). Google's seven-day sign-in limit in Testing still applies. [Tests added in #939](../src-tauri/src/direct_calendar/tests.rs) cover a refresh that fails temporarily, the 403 rule and Microsoft staying separate; they change no behavior. Only fictional transports were used.
+
+**Windows call audio (D3, T4).** Stop during a pending start [no longer starts the audio client](platforms.md#windows-application-and-call-audio) (#940). [Fake clients](../src-tauri/src/application_audio/windows_loopback/tests.rs) and CI cover this. No device run has timed a Stop during activation, so both items stay open.
+
 **Next check.** Use an isolated macOS profile, fictional material and separate authorization.
 
 1. Leave a recovered continuation with audio undecided. In a second recorded meeting under **Ask each time**, correct an echo, rename a speaker, clear Focus and submit one valid question during silence. Force one checkpoint write to fail. Verify the next eligible check saves the edits without further speech, before Stop can write its own snapshot.
 2. Simulate a session ending without a save request (the notebook’s **End and save** would override the setting). Delay Keep on the first recovery until deletion of its parent succeeds. Relaunch and verify only the second recovery remains, with the corrected lines, speaker label, empty Focus and count of one, no chat text and no first recording.
 3. Keep it once and check both voices after a seek, interruption and retry. Repeat the pending Ask focus paths with keyboard and VoiceOver.
+4. Resume a meeting with playable audio and fail only the new attachment. Verify the warning in both windows, dismiss the card, reopen the meeting and play the earlier part. Choose **Open** from both **Meeting saved** and **Kept**. Then delay a Resume while a second session starts and ends, and verify no capture starts.
+
+Real Google accounts have their own [check beyond day seven](direct-calendars.md#ongoing-sync-and-quota-behavior).
 
 Device release, provider traffic, cost, timing and a comparison of listening and timely responses with and without assistance remain open.
 
@@ -858,7 +867,5 @@ verify saved text, attachment and reopen/playback. No native acceptance closes.
 A separate [temporary-store test](../src-tauri/src/deletion_retention_tests.rs)
 blocks attachment after the encoder finishes. It checks saved text, the current
 session warning and the earlier audio part on resume. [Browser cases](../tests/dock-end-prompt.spec.ts)
-cover both companion confirmations and the ended notebook. On macOS, resume
-a fictional meeting with playable audio, fail only the new attachment and
-verify both windows report the loss. Dismiss the card, reopen the meeting
-and play the earlier part. The warning itself is session-only.
+cover both companion confirmations and the ended notebook. The native check is
+step 4 of the [22 December review](#reading-stop-and-recovery--22-december-2026).

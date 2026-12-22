@@ -1415,7 +1415,7 @@ mod tests {
             session,
             0,
             tap_feed,
-            move |_| Ok((tap_chunker, Box::new(CountingTap(tap_stopped_open)))),
+            move |_, _| Ok((tap_chunker, Box::new(CountingTap(tap_stopped_open)))),
             move || {
                 let _ = attached_tx.send(());
             },

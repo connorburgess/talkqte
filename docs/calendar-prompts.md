@@ -1,7 +1,7 @@
 # Calendar pre-call prompts
 
 Calendar prompts are off by default and available only on macOS outside lab runs.
-Enable **Settings → Calendar & call prompts → Use macOS Calendar for upcoming
+Enable **Settings → Capture & prompts → Use macOS Calendar for upcoming
 meetings** to request EventKit access. Apple Calendar must already sync the
 Google Calendar, iCloud, or Outlook/Exchange account; TalkQTE adds no cloud OAuth
 connection. If permission is denied, the setting links to **System Settings →

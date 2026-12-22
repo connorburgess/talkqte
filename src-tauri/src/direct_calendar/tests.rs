@@ -2179,3 +2179,134 @@ fn in_flight_attendee_read_is_rejected_when_account_disconnects() {
     // The stale in-flight attendee read must be rejected after disconnect.
     assert_eq!(reader.join().unwrap().err(), Some(Error::Cancelled));
 }
+
+#[test]
+fn google_401_then_a_temporary_refresh_failure_recovers_on_the_next_sync() {
+    // An empty script fails the token request as a network error.
+    for refresh_failure in [None, Some((503, Value::Null))] {
+        let mut pages = vec![(401, Value::Null)];
+        pages.extend(refresh_failure);
+        let script = scripted(pages);
+        let (h, store, _) = fixture(script.clone());
+        let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+
+        assert_eq!(h.sync_auto(&id, PREPARE_AT), Err(Error::Network));
+        assert_eq!(script.posts.lock().unwrap().len(), 1);
+        assert_eq!(*script.used_fresh.lock().unwrap(), [false]);
+        let status = h.status().unwrap();
+        assert_eq!(
+            serde_json::to_value(status.accounts[0].state).unwrap(),
+            "stale"
+        );
+        assert!(status.accounts[0].auto_sync_enabled);
+        assert_eq!(store.values.lock().unwrap()[&id], "fictional-refresh");
+
+        // The rejected access has not expired by the next sync.
+        let next = PREPARE_AT + 300_000;
+        assert_eq!(h.due(next).unwrap(), vec![id.clone()]);
+        script.responses.lock().unwrap().extend([
+            (200, json!({"token_type":"Bearer","access_token":"fresh","refresh_token":"rotated","expires_in":3600})),
+            (200, json!({"sub":"fictional-subject"})),
+            (200, google_calendars()),
+            (200, json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"first"})),
+        ]);
+        h.sync_auto(&id, next).unwrap();
+        assert_eq!(script.posts.lock().unwrap().len(), 2);
+        assert_eq!(
+            *script.used_fresh.lock().unwrap(),
+            [false, true, true, true]
+        );
+        assert_eq!(store.values.lock().unwrap()[&id], "rotated");
+        let status = h.status().unwrap();
+        assert_eq!(
+            serde_json::to_value(status.accounts[0].state).unwrap(),
+            "ready"
+        );
+        assert_eq!(status.events.len(), 1);
+    }
+}
+
+thread_local! {
+    static CLIENT_REPLY: std::cell::RefCell<Option<(u16, String)>> =
+        const { std::cell::RefCell::new(None) };
+}
+/// Installed in the real HTTP client under test. Never calls `next`, which
+/// would open a connection; without a prepared reply the request fails.
+pub(super) fn answer_in_process(
+    _request: ureq::http::Request<ureq::SendBody>,
+    _next: ureq::middleware::MiddlewareNext,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let (status, body) = CLIENT_REPLY.take().ok_or(ureq::Error::ConnectionFailed)?;
+    Ok(ureq::http::Response::builder()
+        .status(status)
+        .header("retry-after", "120")
+        .body(ureq::Body::builder().data(body))?)
+}
+
+#[test]
+fn the_network_client_applies_the_quota_rule_to_the_requested_url() {
+    let body = json!({"error":{"errors":[{"domain":"usageLimits","reason":"rateLimitExceeded"}]}})
+        .to_string();
+    for (provider, url, expected) in [
+        (
+            Provider::Google,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            Error::RateLimited(120),
+        ),
+        (
+            Provider::Google,
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            Error::Authentication,
+        ),
+        (
+            Provider::Microsoft,
+            "https://graph.microsoft.com/v1.0/me/calendars",
+            Error::Authentication,
+        ),
+    ] {
+        CLIENT_REPLY.set(Some((403, body.clone())));
+        let reply = oauth::Network
+            .get(provider, url, "fictional-access")
+            .unwrap();
+        assert_eq!(oauth::success(reply), Err(expected), "{url}");
+    }
+}
+
+#[test]
+fn microsoft_cached_access_syncs_without_a_refresh() {
+    let script = Script::with(vec![
+        json!({"value":[{"id":"fictional-calendar","name":"Fictional planning"}]}),
+        json!({"value":[{"id":"evt-1","subject":"Fictional orchard review","start":{"dateTime":"2026-11-29T10:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-29T11:00:00.0000000","timeZone":"UTC"}}]}),
+    ]);
+    let (h, _, _) = fixture(script.clone());
+    let id = prepared_account(&h, Provider::Microsoft, "Fictional person");
+    h.sync_auto(&id, PREPARE_AT).unwrap();
+    assert!(script.posts.lock().unwrap().is_empty());
+    assert_eq!(script.urls.lock().unwrap().len(), 2);
+    let status = h.status().unwrap();
+    assert_eq!(
+        serde_json::to_value(status.accounts[0].state).unwrap(),
+        "ready"
+    );
+    assert_eq!(status.events.len(), 1);
+}
+
+#[test]
+fn microsoft_cached_access_401_does_not_enter_the_google_retry() {
+    // Replies that would let a refresh and replay succeed if one were tried.
+    let script = scripted(vec![
+        (401, Value::Null),
+        (
+            200,
+            json!({"token_type":"Bearer","access_token":"fresh","refresh_token":"rotated","expires_in":3600}),
+        ),
+        (200, json!({"id":"fictional-subject"})),
+        (200, json!({"value":[]})),
+    ]);
+    let (h, store, _) = fixture(script.clone());
+    let id = prepared_account(&h, Provider::Microsoft, "Fictional person");
+    assert_eq!(h.sync_auto(&id, PREPARE_AT), Err(Error::Authentication));
+    assert!(script.posts.lock().unwrap().is_empty());
+    assert_eq!(script.urls.lock().unwrap().len(), 1);
+    assert_eq!(store.values.lock().unwrap()[&id], "fictional-refresh");
+}

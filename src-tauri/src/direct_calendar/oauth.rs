@@ -36,13 +36,15 @@ pub trait Transport: Send + Sync {
 }
 pub struct Network;
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into()
+        .timeout_global(Some(Duration::from_secs(30)));
+    // Unit tests answer inside the client, so none can reach a provider.
+    #[cfg(test)]
+    let config = config.middleware(super::tests::answer_in_process);
+    config.build().into()
 }
 pub fn allowed_api(provider: Provider, value: &str) -> Result<Url, Error> {
     let u = Url::parse(value).map_err(|_| Error::Invalid)?;

@@ -82,8 +82,8 @@ local build, are in [calendar sign-in setup](calendar-signin-setup.md).
   error is named in the message ("Google refused the sign-in: …", with its
   code) and the card shows Sign-in failed with Retry; provider text is never
   shown or stored. Public use of
-  sensitive scopes needs the applicable verification; testing refresh grants may
-  expire after seven days. Workspace policy can prevent consent.
+  sensitive scopes needs the applicable verification. Workspace policy can
+  prevent consent.
 - Microsoft: register a public **Mobile and desktop application**, choose intended
   audience (work/school and personal accounts for this implementation), configure
   the exact loopback callback and delegated Calendars.Read/offline_access. Supply
@@ -91,8 +91,6 @@ local build, are in [calendar sign-in setup](calendar-signin-setup.md).
   Organization consent restrictions remain possible. This slice targets global
   cloud endpoints, not sovereign-cloud authorities.
 
-No registration/account was accessed or created during implementation. Missing
-client IDs are an explicit setup-needed state, not a simulated successful sign-in.
 Account authorization, credential-store prompts/restart durability, recurrence,
 DST, limits and revocation must be checked on separately authorized fictional
 calendars before release. Automated fictional transport tests are not those gates.
@@ -116,7 +114,8 @@ calendars before release. Automated fictional transport tests are not those gate
 The Rust host, fixed-origin transport, PKCE browser callback, account identity,
 OS refresh-token store, explicit selection, bounded pagination and generation
 guards are implemented. Events/cursors are memory-only and reset on restart;
-account/calendar selection persists locally, with no automatic startup sync.
+account/calendar selection persists locally, and each account syncs again at
+launch.
 The status event is main-only `direct-calendar:changed`. `lastSyncedAt` uses epoch
 milliseconds; `connectingProvider` identifies the active browser flow. Per-account
 `resultsLimited` is true on overflow; an error retains the previous cache marked
@@ -135,8 +134,7 @@ Outlook calendars added to the Mac) with a button that moves to it. Accounts
 already stored for a hidden provider stay listed and can still be disconnected;
 reconnecting them waits until that provider is configured again.
 
-The next blocker is configuring and verifying the shipped registrations, followed
-by authorized account-level and native UI tests.
+The next blocker is authorized account-level and native UI tests.
 Concrete acceptance: connect two fictional accounts, select different calendars,
 verify unselected exclusion, recurrence/DST/all-day/deletion, limit refusal, token
 rotation across restart, denial/cancel/disconnect races and removal of consent.
@@ -154,8 +152,8 @@ session without touching capture or model scope. Returning to the window syncs
 any account not synced in the last five minutes. A suspended machine resumes
 due work when the worker next runs; no background OS service or closed-app
 sync is installed. An account that needs reconnecting stops syncing until it
-is reconnected. The card shows only "Synced HH:MM" with a small refresh button
-for an immediate sync. `direct_calendar_set_auto_sync` remains in the host but
+is reconnected; relaunching tries its stored grant again. The card shows only
+"Synced HH:MM" with a small refresh button for an immediate sync. `direct_calendar_set_auto_sync` remains in the host but
 Settings no longer offers it. What sync reads is unchanged: calendar lists,
 and upcoming titles, times and recognised meeting links for ticked calendars;
 a new connection still has no calendar ticked.
@@ -165,7 +163,10 @@ with HTTP 401, TalkQTE tries one silent refresh. It checks the Google account
 identity and saves any rotated refresh token before retrying that page.
 Subsequent pages use the new access token. The refresh and retry share the
 original sync budget. There is no second refresh on a repeated refusal or
-when this sync already refreshed before reading the calendar.
+when this sync already refreshed before reading the calendar. If the refresh
+fails for a network or Google server error, the account stays connected and a
+later sync refreshes again. Microsoft accounts and attendee reads do not use
+this retry.
 
 A refused refresh grant still requires sign-in. In Google's **External / Testing**
 mode, [Calendar authorization expires seven days after consent](https://support.google.com/cloud/answer/15549945).
@@ -177,13 +178,14 @@ one account and check that only that account needs reconnection.
 Google Calendar can return [HTTP 403 for a request limit](https://developers.google.com/workspace/calendar/api/guides/errors).
 TalkQTE treats `rateLimitExceeded`, `userRateLimitExceeded` and `quotaExceeded`
 in the `usageLimits` domain like HTTP 429. The previous schedule stays visible
-while sync waits. After a restart, or for a calendar ticked during the wait,
-nothing is loaded until the next sync, and Notebook says so. `calendarsNotLoaded`
-counts those ticked calendars. A permission refusal does not qualify for this retry.
+while sync waits. Events are held in memory only, so after a restart, or for a
+calendar ticked during the wait, nothing is loaded until the next sync; Notebook
+says so rather than showing an empty day. Any other HTTP 403 asks for sign-in.
 
-`autoSyncEnabled` and `nextSyncAt` expose that policy to Settings. `waitUntil` is
-the provider's own deadline; Settings and Notebook show it only while it is ahead.
-`nextSyncAt` can be later, because it also follows the five-minute schedule. HTTP 429 captures
+The status carries `waitUntil`, the provider's deadline, which Settings and
+Notebook show while it is ahead, and `calendarsNotLoaded`, the ticked calendars
+with nothing loaded. `nextSyncAt` can be later than the deadline, because it also
+follows the five-minute schedule, and is not shown. HTTP 429 captures
 Retry-After (seconds or HTTP date; absent header means 60 seconds). A conservative
 provider-wide deadline is saved with account settings, survives disconnect and
 restart, and blocks both manual clicks and scheduled requests until due. Content
@@ -239,15 +241,8 @@ date controls or week strip, Left/Right move by one day and Home/End select the
 first/last visible day. Tab enters the week strip once; shortcuts leave text
 editing and controls outside the calendar unchanged.
 
-Direct sign-in requires shipped OAuth client registrations. A provider without
-one is not shown at all; with neither, Settings says calendar sign-in is not
-available yet and points to **Use macOS Calendar for upcoming meetings**. Normal
-users will sign in rather than create a Cloud project. Maintainers create the
-registrations with [calendar sign-in setup](calendar-signin-setup.md);
-Google comes first and Microsoft is optional. Connected accounts sync
-automatically while TalkQTE is open. See [ongoing sync and limits](#ongoing-sync-and-quota-behavior)
-for scope, limits and outstanding real-account/native acceptance. Full guided
-onboarding remains planned.
+See [ongoing sync and limits](#ongoing-sync-and-quota-behavior) for the
+schedule, provider waits and Google's seven-day limit.
 
 ## Google Calendar privacy boundary checks
 
