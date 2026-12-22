@@ -107,14 +107,18 @@ jobs:
 
   frontend-projects:
     if: (github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == '')) && (github.event_name != 'workflow_dispatch' || inputs.lab_native_sha == '')
-    name: Browser behavior (${{ matrix.browser }})
+    name: Browser behavior (${{ matrix.browser }}, part ${{ matrix.part }} of 3)
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         browser: [chromium, webkit]
+        # Playwright splits by test count, not by time. Change the number of
+        # parts here, in the job name and in the three uses of "3" below;
+        # scripts/browser-project-ci.test.mjs checks that they agree.
+        part: [1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # The slowest part is expected to take about 13 minutes.
+    timeout-minutes: 20
     container:
       # Match the Playwright version resolved in package-lock.json.
       image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
@@ -130,29 +134,41 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run test:contributions
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run test:cue-lab
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab-hosted-artifact.test.py
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run test:cue-cases
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run test:docs
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run test:borders
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run check:borders
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run test:release
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run format:check
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: npm run build
-      - if: matrix.browser == 'chromium'
+      - if: matrix.browser == 'chromium' && matrix.part == 1
         run: node --test scripts/browser-project-ci.test.mjs
-      - run: npm test -- --project=${{ matrix.browser }} --workers=2
+      - id: browser
+        run: npm test -- --project=${{ matrix.browser }} --shard=${{ matrix.part }}/3 --workers=2 --reporter=list,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: browser-results/${{ matrix.browser }}-${{ matrix.part }}-of-3-attempt-${{ github.run_attempt }}.json
+      # The required check below combines these and fails if one is missing.
+      - name: Save the results of this part
+        if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-results-${{ matrix.browser }}-${{ matrix.part }}-of-3-attempt-${{ github.run_attempt }}
+          path: browser-results/
+          if-no-files-found: error
+          retention-days: 7
       # playwright.config.ts keeps a trace for each failed test. Save them so a
       # failure can be opened with `npx playwright show-trace` instead of being
       # guessed from the log. Tests use only fictional content.
@@ -160,13 +176,14 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-traces-${{ matrix.browser }}-${{ github.run_attempt }}
+          name: playwright-traces-${{ matrix.browser }}-${{ matrix.part }}-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
 
-  # Preserve the required check name and fail closed if either browser lane
-  # fails, is cancelled, or never runs. Lab-only dispatches still skip frontend.
+  # Preserve the required check name and fail closed if any browser part
+  # fails, is cancelled, or never runs, or if the parts together are not the
+  # full test list. Lab-only dispatches still skip frontend.
   frontend:
     name: Frontend and browser behavior
     needs: frontend-projects
@@ -174,12 +191,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require both browser projects
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci
+      - name: Download the results of every part
+        uses: actions/download-artifact@d3f86a106a0bac45b975a6288c6c904e5c4877e4 # v4
+        with:
+          pattern: browser-results-*
+          path: browser-results
+          merge-multiple: true
+      - name: Total each engine and prove that every test ran once
+        run: |
+          npx playwright test --list --reporter=json > full-list.json
+          node scripts/browser-parts.mjs full-list.json browser-results
+      - name: Require every browser part
+        if: always()
         env:
           BROWSER_RESULT: ${{ needs.frontend-projects.result }}
         run: |
           if [ "$BROWSER_RESULT" != "success" ]; then
-            echo "Browser project jobs did not all succeed: $BROWSER_RESULT"
+            echo "Browser parts did not all succeed: $BROWSER_RESULT"
             exit 1
           fi
 
