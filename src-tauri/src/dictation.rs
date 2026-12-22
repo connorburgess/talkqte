@@ -1341,12 +1341,14 @@ pub(crate) mod tests {
     pub(crate) enum Words {
         /// While the last audio is flushed, after this long.
         AtFinish(Duration),
-        /// As soon as a stop is requested, before the device has closed.
+        /// As soon as `Listening::stop` is called, before the device has closed.
         WhileClosing,
     }
 
+    /// Never takes the controller's lock: `Controller::poll` skips its turn
+    /// while the lock is held, and `Listening::with` polls only once.
     struct OneLine {
-        controller: Controller,
+        stopping: Arc<AtomicBool>,
         line: Option<&'static str>,
         when: Words,
     }
@@ -1372,8 +1374,7 @@ pub(crate) mod tests {
             Ok(())
         }
         fn poll(&mut self) -> Vec<SttEvent> {
-            let stopping = self.controller.snapshot().unwrap().status == Status::Stopping;
-            if self.when == Words::WhileClosing && stopping {
+            if self.when == Words::WhileClosing && self.stopping.load(Ordering::Acquire) {
                 return self.take();
             }
             Vec::new()
@@ -1393,6 +1394,7 @@ pub(crate) mod tests {
         sink: Arc<FakeSink>,
         drops: Arc<AtomicUsize>,
         close: Option<std::sync::mpsc::Sender<()>>,
+        stopping: Arc<AtomicBool>,
         _input: crate::audio_tap::TapInput,
     }
 
@@ -1417,8 +1419,9 @@ pub(crate) mod tests {
                 drops: drops.clone(),
                 fail_play: false,
             };
+            let stopping = Arc::new(AtomicBool::new(false));
             let words = OneLine {
-                controller: controller.clone(),
+                stopping: stopping.clone(),
                 line: Some("Bring the ladder."),
                 when,
             };
@@ -1448,6 +1451,7 @@ pub(crate) mod tests {
                 sink,
                 drops,
                 close: Some(close),
+                stopping,
                 _input: input,
             }
         }
@@ -1467,6 +1471,7 @@ pub(crate) mod tests {
         /// The person presses Stop dictating.
         pub(crate) fn stop(&self, controller: &Controller) {
             let cleanup = controller.request_stop(false).unwrap().unwrap();
+            self.stopping.store(true, Ordering::Release);
             spawn_cleanup(controller.clone(), self.sink.clone(), cleanup);
         }
     }

@@ -50,6 +50,50 @@ to another keeps the first free copy. If you start a prepared meeting's session,
 the free copy returns at the next session that does not start from a prepared
 meeting. Like other working notes, the free copy stays in memory until you quit.
 
+## While a meeting opens
+
+Notes, Focus and the meeting title are read-only from the moment you select a meeting, unselect it
+or return to Notebook home until the other text is shown, so nothing typed for
+one meeting is saved for another. This is normally too short to notice. After
+0.4 seconds the Notes footer, the Focus help and a screen reader announcement say
+why, and the reason is part of each field's description throughout.
+
+- **Before the switch:** dictation is ended and its last words are saved where
+  they were spoken, for up to eight seconds, and an unsaved Focus line is submitted
+  once, before the first of several switches.
+- **Together:** the meeting's name, notes and focus change at the same moment.
+- **If it fails:** nothing changes, the reason is shown and the fields are free
+  again. A switch that is still behind earlier saves after five seconds fails this
+  way and is never sent. Once sent, it is waited for however long it takes,
+  because the notebook may already hold the other text; Stop and Cancel start keep
+  working and the text can still be copied.
+- **Start pressed meanwhile:** it waits and can be cancelled. It is for the meeting,
+  or your own notes, chosen when you pressed it, or chosen by you since, such as by
+  answering a calendar prompt. Just before it is sent this is checked: if a
+  calendar sync, a disconnected account or a deletion took that meeting away,
+  nothing starts and the reason is shown. Nothing starts either if the meeting
+  does not open. The same holds while Start waits for dictation to end.
+- **An event removed once Start is sent:** the meeting stays selected until the
+  start has its answer. Your own notes return only if it failed.
+- **Clicking the meeting still shown** while another opens selects it again.
+- **Early clicks:** until the reason shows at 0.4 seconds, Dictate, Export, Clear and
+  Add suggestions look available but ignore a click.
+- **What it does not wait for:** the meeting's attendees and the ranking of
+  earlier meetings for prior context are read afterwards. A start waits for the
+  ranking but not for the attendees, so its session can go without
+  [speaker sides](calendar-attendee-sides.md).
+
+Known gaps:
+
+- Focus lines that were refused (more than five, for example) are not carried
+  through a switch.
+- A Focus line typed just before clicking Dictate is lost if nothing is said and
+  another meeting is then selected.
+- A session that starts from an ended meeting still shows that meeting's text
+  although it holds the free copy.
+- A waiting Start still goes ahead after a session started from the companion has
+  both begun and ended meanwhile.
+
 ## Markers and prior context
 
 - **Markers.** A row reads **Prepared** only when its meeting has notes, focus,

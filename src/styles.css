@@ -29,7 +29,8 @@ button {
     background-color 150ms ease-out,
     border-color 150ms ease-out;
 }
-button:disabled {
+button:disabled,
+button[data-held] {
   opacity: 0.5;
   cursor: not-allowed;
 }

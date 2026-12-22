@@ -312,6 +312,7 @@ export function CalendarAgenda({
   onOpenSettings: () => void;
   onOpenDirectCalendars?: () => void;
   onOpenSystemSettings: () => void;
+  /** A click on a meeting: selects it, or unselects the one selected. */
   onPrepare: (event: CalendarAgendaEvent | MergedAgendaEvent) => void;
   onClearPrepared: () => void;
   preparedStart?: PreparedStart;
@@ -1037,9 +1038,7 @@ export function CalendarAgenda({
                           type="button"
                           className={`calendar-allday-chip${prepared ? ' is-prepared' : ''}`}
                           aria-pressed={prepared}
-                          onClick={() =>
-                            prepared ? onClearPrepared() : onPrepare(event)
-                          }
+                          onClick={() => onPrepare(event)}
                         >
                           <span>{event.title}</span>
                           <PreparedTag marker={markers[event.occurrenceKey]} />
@@ -1088,11 +1087,7 @@ export function CalendarAgenda({
                             type="button"
                             className={`calendar-event-row${ongoing ? ' is-now' : ''}${prepared ? ' is-prepared' : ''}`}
                             aria-pressed={prepared}
-                            onClick={() =>
-                              prepared
-                                ? onClearPrepared()
-                                : onPrepare(mergedEvent)
-                            }
+                            onClick={() => onPrepare(mergedEvent)}
                           >
                             <span className="calendar-event-time">
                               {ongoing ? (
