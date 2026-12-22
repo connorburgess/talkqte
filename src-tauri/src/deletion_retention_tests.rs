@@ -244,6 +244,86 @@ fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
     }
 }
 
+/// The save and attachment behind the dock's Keep meeting, in Ask mode. The
+/// command around them needs a running desktop app, so its prompt and status
+/// reply are not covered here.
+#[test]
+fn ask_mode_keep_saves_the_text_and_records_the_missing_audio() {
+    for blocked in [false, true] {
+        let data = DataFolder::new("ask-attachment-notice");
+        let root = data.meetings();
+        let store = Store::open(Some(root.clone()), false);
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (engine, session) = ended_session(&store, &recordings, RECOVERED, true);
+        store.begin_capture(&engine);
+        let state = state_with(Runtime {
+            engine,
+            ..Runtime::default()
+        });
+        let keeping = Keeping::default();
+        let notes = crate::saved_meeting_notes::SavedNotes::default();
+        assert_eq!(
+            handle_live_session_ended(
+                &store,
+                AfterSessionKeep::Ask,
+                &state,
+                &keeping,
+                &notes,
+                &recordings,
+                session,
+                false,
+            ),
+            StopOutcome::Publish
+        );
+        // Asking neither saves the meeting nor gives up its recording.
+        assert!(store.list(None).meetings.is_empty());
+        let recovery = store.read_recovery().unwrap();
+        assert_eq!(recovery.content.transcript.len(), 1);
+        let dir = live_recordings(&root).pop().unwrap();
+        if blocked {
+            fs::create_dir(dir.join("audio.tmp")).unwrap();
+        }
+
+        let mut runtime = state.0.lock().unwrap();
+        let prompt = runtime.end_prompt.as_ref().unwrap();
+        assert_eq!(prompt.state, EndPromptState::Ask);
+        assert_eq!(prompt.error, None);
+        let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
+        let (saved, audio_save_error) = publish_session(
+            &mut runtime,
+            &keeping,
+            &store,
+            &notes,
+            session,
+            "Fictional planning",
+            false,
+            content,
+            allowance,
+            |id| recording_lifecycle::attach_in(&recordings, &store, session, id),
+        )
+        .unwrap();
+        let expected = blocked.then_some("This session’s audio wasn’t saved.");
+        assert_eq!(audio_save_error, expected);
+        let kept = keeping.0.lock().unwrap();
+        let kept = kept.kept.as_ref().unwrap();
+        assert_eq!((kept.session, &kept.id), (session, &saved.id));
+        assert_eq!(kept.audio_save_error, expected);
+        assert!(live_recordings(&root).is_empty());
+        let reopened = Store::open(Some(root), false);
+        assert!(reopened.read_recovery().is_none());
+        assert_eq!(
+            reopened
+                .open_meeting(&saved.id)
+                .unwrap()
+                .content
+                .transcript
+                .len(),
+            1
+        );
+        assert_eq!(reopened.audio_parts(&saved.id).len(), usize::from(!blocked));
+    }
+}
+
 /// A recovery file left by a crash mid-session, with its recording folder,
 /// carrying `marker`; `kept_id` when the crashed session continued a kept
 /// meeting.

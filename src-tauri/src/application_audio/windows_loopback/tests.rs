@@ -183,17 +183,21 @@ fn every_readable_format_decodes_to_floats_and_others_are_refused() {
 /// What a fake client was asked to do, shared with the test.
 #[derive(Clone, Default)]
 struct Calls {
+    starts: Arc<AtomicU64>,
     reads: Arc<AtomicU64>,
     stops: Arc<AtomicU64>,
     released: Arc<AtomicBool>,
     exited: Arc<AtomicBool>,
     fail_read: Arc<AtomicBool>,
+    refuse_start: Arc<AtomicBool>,
 }
 
 /// A client that hands over 10 ms of fictional stereo audio per read.
 struct Fake {
     calls: Calls,
     stop_ok: bool,
+    read: Option<mpsc::SyncSender<()>>,
+    dropped: Option<mpsc::SyncSender<()>>,
 }
 
 impl Fake {
@@ -201,6 +205,8 @@ impl Fake {
         Self {
             calls: calls.clone(),
             stop_ok: true,
+            read: None,
+            dropped: None,
         }
     }
 }
@@ -214,12 +220,21 @@ impl Client for Fake {
         }
     }
 
+    fn start(&mut self) -> bool {
+        self.calls.starts.fetch_add(1, Ordering::SeqCst);
+        !self.calls.refuse_start.load(Ordering::SeqCst)
+    }
+
     fn read(&mut self, input: &mut TapInput) -> Result<(), Problem> {
+        assert_eq!(self.calls.starts.load(Ordering::SeqCst), 1);
         assert!(
             !self.calls.released.load(Ordering::SeqCst),
             "read after release"
         );
         self.calls.reads.fetch_add(1, Ordering::SeqCst);
+        if let Some(read) = &self.read {
+            let _ = read.try_send(());
+        }
         if self.calls.fail_read.load(Ordering::SeqCst) {
             return Err(Problem::SourceGone);
         }
@@ -240,6 +255,9 @@ impl Client for Fake {
 impl Drop for Fake {
     fn drop(&mut self) {
         self.calls.released.store(true, Ordering::SeqCst);
+        if let Some(dropped) = &self.dropped {
+            let _ = dropped.try_send(());
+        }
     }
 }
 
@@ -314,10 +332,9 @@ fn a_refused_stop_still_releases_and_a_refused_open_holds_nothing() {
     let (mut owner, _chunker) = Owner::begin(
         start,
         |_, _| {
-            Ok(Fake {
-                calls: calls.clone(),
-                stop_ok: false,
-            })
+            let mut fake = Fake::new(&calls);
+            fake.stop_ok = false;
+            Ok(fake)
         },
         100,
     )
@@ -333,6 +350,32 @@ fn a_refused_stop_still_releases_and_a_refused_open_holds_nothing() {
     let snapshot = gate.snapshot().unwrap();
     assert_eq!(snapshot.phase, Phase::Failed);
     assert_eq!(snapshot.failure, Some(Failure::StartFailed));
+
+    // Opened, but Windows refused to start it: released without a read.
+    let calls = Calls::default();
+    calls.refuse_start.store(true, Ordering::SeqCst);
+    let refused = Owner::begin(approved(&gate), |_, _| Ok(Fake::new(&calls)), 100);
+    assert!(matches!(refused, Err(Failure::StartFailed)));
+    assert!(calls.released.load(Ordering::SeqCst));
+    assert_eq!(calls.reads.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn an_application_stopped_while_it_opens_is_released_without_starting() {
+    let gate = Gate::default();
+    let calls = Calls::default();
+    let stopped = Owner::begin(
+        approved(&gate),
+        |_, control| {
+            assert!(gate.stop(control).unwrap());
+            Ok(Fake::new(&calls))
+        },
+        100,
+    );
+    assert!(matches!(stopped, Err(Failure::Cancelled)));
+    assert_eq!(calls.starts.load(Ordering::SeqCst), 0);
+    assert!(calls.released.load(Ordering::SeqCst));
+    assert_eq!(gate.snapshot().unwrap().phase, Phase::Idle);
 }
 
 #[test]
@@ -352,8 +395,9 @@ fn call_audio_runs_on_its_own_thread_until_stop_releases_the_client() {
     let calls = Calls::default();
     let opened = calls.clone();
     let (mut chunker, mut stream) = spawn_paced(
-        move || Ok(Fake::new(&opened)),
+        move |_| Ok(Fake::new(&opened)),
         100,
+        Arc::default(),
         Duration::from_millis(1),
     )
     .unwrap();
@@ -382,7 +426,7 @@ fn call_audio_runs_on_its_own_thread_until_stop_releases_the_client() {
 #[test]
 fn call_audio_that_cannot_open_reports_why_and_leaves_no_thread() {
     for error in [TapError::Unsupported, TapError::StartFailed] {
-        let result = spawn_stream::<Fake, _>(move || Err(error), 100);
+        let result = spawn_stream::<Fake, _>(move |_| Err(error), 100, Arc::default());
         assert!(matches!(result, Err(e) if e == error));
     }
     // A read failure ends the thread, marks the stream failed, and releases
@@ -391,8 +435,9 @@ fn call_audio_that_cannot_open_reports_why_and_leaves_no_thread() {
     calls.fail_read.store(true, Ordering::SeqCst);
     let opened = calls.clone();
     let (_chunker, mut stream) = spawn_paced(
-        move || Ok(Fake::new(&opened)),
+        move |_| Ok(Fake::new(&opened)),
         100,
+        Arc::default(),
         Duration::from_millis(1),
     )
     .unwrap();
@@ -406,6 +451,110 @@ fn call_audio_that_cannot_open_reports_why_and_leaves_no_thread() {
     assert!(stop_started.elapsed() < Duration::from_secs(1));
     assert!(calls.released.load(Ordering::SeqCst));
     assert_eq!(calls.stops.load(Ordering::SeqCst), 1);
+}
+
+/// Stop returns while session A's client is still opening, and session B
+/// starts. When A's open then completes, its client is released without ever
+/// being started or read, and B keeps its own client.
+#[test]
+fn call_audio_that_opens_after_stop_never_starts_and_leaves_the_next_session_running() {
+    use crate::{
+        system_audio_tap::{Attachment, Handle},
+        transcription::cloud::CloudFeed,
+    };
+    use mpsc::RecvTimeoutError::Disconnected;
+
+    /// The handle, and what its worker reported. Every callback owns a
+    /// sender, so a disconnect means the worker has ended and nothing more
+    /// can be reported, even though Stop did not wait for it.
+    fn start(
+        session: u64,
+        open: impl FnOnce(&AtomicBool) -> Result<Fake, TapError> + Send + 'static,
+    ) -> (Handle, mpsc::Receiver<&'static str>) {
+        let (events, observed) = mpsc::sync_channel(3);
+        let attached = events.clone();
+        let unavailable = events.clone();
+        let opener = streams(&Arc::default()).into_parts().0;
+        let feed = CloudFeed::new(
+            session,
+            1,
+            Box::new(move || {
+                let _ = events.send("feed opened");
+                opener()
+            }),
+            || Some(0),
+            |_, _| Ok(()),
+        );
+        let handle = Handle::start_with(
+            session,
+            0,
+            feed,
+            move |chunk_ms, cancelled| spawn_stream(open, chunk_ms, cancelled),
+            move || {
+                let _ = attached.send("attached");
+            },
+            move |_| {
+                let _ = unavailable.send("unavailable");
+            },
+        );
+        (handle, observed)
+    }
+
+    let a = Calls::default();
+    let client = a.clone();
+    let (entered, opening) = mpsc::sync_channel(1);
+    let (resume, gate) = mpsc::sync_channel::<()>(1);
+    let (signal, signalled) = mpsc::sync_channel(1);
+    let (dropped, released_a) = mpsc::sync_channel(2);
+    let (pending, events_a) = start(1, move |cancelled| {
+        entered.send(()).unwrap();
+        gate.recv_timeout(WAIT * 3).unwrap();
+        // Activation completes anyway, as if it had just missed the signal.
+        signal.send(cancelled.load(Ordering::SeqCst)).unwrap();
+        let mut fake = Fake::new(&client);
+        fake.dropped = Some(dropped);
+        Ok(fake)
+    });
+    opening.recv_timeout(WAIT).unwrap();
+    assert_eq!(pending.attachment(), Attachment::Starting);
+    let stopping = Instant::now();
+    pending.stop(true);
+    assert!(stopping.elapsed() < Duration::from_secs(1));
+
+    let b = Calls::default();
+    let client = b.clone();
+    let (read, reads) = mpsc::sync_channel(1);
+    let (dropped, released_b) = mpsc::sync_channel(2);
+    let (replacement, events_b) = start(2, move |_| {
+        let mut fake = Fake::new(&client);
+        fake.read = Some(read);
+        fake.dropped = Some(dropped);
+        Ok(fake)
+    });
+    assert_eq!(events_b.recv_timeout(WAIT), Ok("attached"));
+    reads.recv_timeout(WAIT).unwrap();
+
+    resume.send(()).unwrap();
+    assert_eq!(signalled.recv_timeout(WAIT), Ok(true), "the open sees Stop");
+    released_a.recv_timeout(WAIT).unwrap();
+    assert_eq!(released_a.recv_timeout(WAIT), Err(Disconnected));
+    assert_eq!(events_a.recv_timeout(WAIT), Err(Disconnected));
+    assert_eq!(a.starts.load(Ordering::SeqCst), 0, "started after Stop");
+    assert_eq!(a.reads.load(Ordering::SeqCst), 0, "read after Stop");
+    assert_eq!(a.stops.load(Ordering::SeqCst), 0, "nothing ran to stop");
+
+    // One notice may have been waiting since before A was released; the
+    // second is a read made after it.
+    reads.recv_timeout(WAIT).unwrap();
+    reads.recv_timeout(WAIT).unwrap();
+    assert_eq!(b.stops.load(Ordering::SeqCst), 0);
+    assert!(!b.released.load(Ordering::SeqCst));
+    replacement.stop(true);
+    assert_eq!(b.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(b.stops.load(Ordering::SeqCst), 1);
+    released_b.try_recv().unwrap();
+    assert_eq!(released_b.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert!(events_b.try_iter().all(|event| event == "feed opened"));
 }
 
 /// A cloud stream that returns one final per second of audio received.

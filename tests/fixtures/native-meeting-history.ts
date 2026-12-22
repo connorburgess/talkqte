@@ -17,6 +17,7 @@ import {
   speakerLabel as resolveSpeakerLabel,
 } from '../../src/lib/speakerMerges';
 import fictionalTone from './audio/fictional-tone.aac?url';
+import openMeetingEvent from './open-meeting-event.json';
 import type {
   AfterSessionKeep,
   AudioPart,
@@ -349,10 +350,9 @@ let sessionKept: {
   notes: string;
   topics: string;
   session: number;
+  audioSaveError?: string;
 } | null = null;
-const audioSaveError = location.search.includes('audio-attach-failed')
-  ? 'This session’s audio wasn’t saved.'
-  : undefined;
+let audioAttachFails = location.search.includes('audio-attach-failed');
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
 let nextPositionFailure: string | null = null;
@@ -560,6 +560,9 @@ function saveSessionMeeting(
     notes: current.notes,
     topics: topicText(current),
     session,
+    audioSaveError: audioAttachFails
+      ? 'This session’s audio wasn’t saved.'
+      : undefined,
   };
   // Like the native keep paths: only after the saved meeting is recorded,
   // with the notes it holds.
@@ -613,7 +616,7 @@ export function onSessionEnded(
         transcriptLines,
         hasNotes,
         keptId: meeting.id,
-        error: audioSaveError,
+        error: sessionKept?.audioSaveError,
       };
       return { endPrompt: currentEndPrompt(session), changed: true };
     } catch (problem) {
@@ -636,6 +639,15 @@ export function onSessionEnded(
     keptId: null,
   };
   return { endPrompt: currentEndPrompt(session), changed: false };
+}
+
+/** Sends the payload the Rust test holds the native command to, for `id`. */
+export function emitOpenMeeting(id: string) {
+  const { event, payload } = openMeetingEvent;
+  return emit(
+    event,
+    JSON.parse(JSON.stringify(payload).replace('fictional-meeting', id)),
+  );
 }
 
 export function respondToEndPrompt(
@@ -699,7 +711,7 @@ export function respondToEndPrompt(
         ...endPrompt,
         state: 'kept',
         keptId: meeting.id,
-        error: audioSaveError,
+        error: sessionKept?.audioSaveError,
       };
       return { endPrompt: currentEndPrompt(activeSession), changed: true };
     } catch (problem) {
@@ -786,7 +798,7 @@ export function command(
         autoPriorContext: availability === 'labRun' ? false : autoPriorContext,
         session: session(),
         kept: kept && {
-          audioSaveError,
+          audioSaveError: sessionKept!.audioSaveError,
           id: kept.id,
           title: kept.title,
           changed:
@@ -2069,6 +2081,7 @@ declare global {
       failNext: (message: string) => void;
       failNextPosition: (message: string) => void;
       reopen: (id: string) => Promise<void>;
+      setAudioAttachFails: (fails: boolean) => void;
       holdNextVerification: () => void;
       verificationHeld: () => boolean;
       releaseVerification: () => void;
@@ -2090,7 +2103,10 @@ declare global {
 
 window.historyTest = {
   calls,
-  reopen: (id) => emit('end-prompt:open-meeting', { id }),
+  reopen: emitOpenMeeting,
+  setAudioAttachFails: (fails) => {
+    audioAttachFails = fails;
+  },
   holdNextVerification: () => {
     holdVerification = true;
   },

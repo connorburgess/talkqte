@@ -1,0 +1,4 @@
+{
+  "event": "end-prompt:open-meeting",
+  "payload": { "id": "fictional-meeting" }
+}

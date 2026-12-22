@@ -1630,8 +1630,7 @@ mockIPC(
         await publish({ endPrompt: res.endPrompt ?? undefined });
         if (res.changed) await emit('meeting-history:changed');
         if (res.writeNotes) await emit('end-prompt:write-notes');
-        if (res.openId)
-          await emit('end-prompt:open-meeting', { id: res.openId });
+        if (res.openId) await historyFixture.emitOpenMeeting(res.openId);
         return;
       }
       case 'calendar_settings': {
