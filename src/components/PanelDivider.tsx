@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { GripVertical } from 'lucide-react';
 import './panels.css';
 
@@ -9,9 +10,16 @@ export function useElementWidth() {
     if (!element) return;
     const measure = () => setWidth(element.clientWidth);
     measure();
+    // An observer's update renders after the frame is shown, so a narrower
+    // window would show the old column widths once. This event comes before.
+    const resized = () => flushSync(measure);
+    window.addEventListener('resize', resized);
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      window.removeEventListener('resize', resized);
+      observer.disconnect();
+    };
   }, [element]);
   return [setElement, width] as const;
 }

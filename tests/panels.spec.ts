@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { overflowWhenResized } from './fixtures/painted-overflow';
 import { standIn } from './fixtures/stand-in';
 
 const size = async (locator: Locator) => (await locator.boundingBox())!.width;
@@ -115,6 +116,15 @@ test('default columns stay equal across wide sizes and return after narrow stack
       ),
     )
     .toBeLessThanOrEqual(1);
+});
+
+test('the first frame after the window narrows already fits', async ({
+  page,
+}) => {
+  expect(await overflowWhenResized(page, { width: 420, height: 880 })).toEqual({
+    firstFrame: 0,
+    settled: 0,
+  });
 });
 
 test('a saved custom split survives loading and dragging; reset restores equal columns', async ({
