@@ -860,6 +860,21 @@ tauriInternals.invoke = async (
       });
       setTimeout(async () => {
         if (await refusedByWait(accountId)) return;
+        // `dcOverLimit=true`: the new selection holds too many events, so the
+        // host refuses the update and keeps only what had already loaded.
+        if (
+          new URLSearchParams(location.search).get('dcOverLimit') === 'true'
+        ) {
+          void publishStatus({
+            ...status,
+            accounts: status.accounts.map((account) =>
+              account.id === accountId
+                ? { ...account, resultsLimited: true, lastIssue: LIMIT_MESSAGE }
+                : account,
+            ),
+          });
+          return;
+        }
         status.accounts.filter((a) => a.id === accountId).forEach(markLoaded);
         const synced = status.accounts.map((account) =>
           account.id === accountId
