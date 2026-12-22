@@ -217,6 +217,9 @@ using any completed indexes. A timeout or clock interruption preserves
 the selected turn for retry. Otherwise **Play** resumes continuous playback. Move the slider first to choose
 another position. Pause and natural completion
 suspend the clock after a short fade. Play after the end starts over.
+If that clock does not move within 2.5 seconds of the next **Play**, the player
+starts the same request on a fresh one. Audio that stops after it began, or a
+fresh clock that never starts, shows the interruption message.
 
 An earlier WebKit measurement used a constant synthetic signal. It could
 not establish exact seeking for variable-rate recordings. The browser tests

@@ -279,6 +279,16 @@ export function MeetingAudioPlayer({
           : 'Audio was interrupted. Try Play again.',
       );
     };
+    // A suspended clock can report "running" after resume() and never move
+    // (seen in WebKit on Linux). Nothing has been heard yet, so start the
+    // same request on a fresh clock. A fresh one that sticks is reported.
+    const restartOnFreshClock = () => {
+      stop(false);
+      const old = ctxRef.current;
+      ctxRef.current = null;
+      if (old && old.state !== 'closed') void old.close();
+      void playAt(atMs, which, range);
+    };
     const timeout = window.setTimeout(() => interrupt(true), 15000);
     cancel.current = () => {
       cancelled = true;
@@ -304,6 +314,8 @@ export function MeetingAudioPlayer({
       if (ctxRef.current?.state !== 'running') interrupt();
     }
     try {
+      const restarting =
+        ctxRef.current?.state === 'suspended' || suspending.current !== null;
       const ctx = (ctxRef.current ??= new AudioContext());
       // Resume in the gesture even if an earlier Pause has not landed.
       const pending = suspending.current;
@@ -454,11 +466,17 @@ export function MeetingAudioPlayer({
               setPlaying(true);
               setBusy(false);
               let previous = ctx.currentTime,
+                moved = false,
                 lastProgress = performance.now();
               timer = window.setInterval(() => {
-                if (previous !== ctx.currentTime)
+                if (previous !== ctx.currentTime) {
+                  moved = true;
                   lastProgress = performance.now();
-                if (performance.now() - lastProgress > 2500) return interrupt();
+                }
+                if (performance.now() - lastProgress > 2500)
+                  return restarting && !moved
+                    ? restartOnFreshClock()
+                    : interrupt();
                 previous = ctx.currentTime;
                 const elapsed = Math.max(0, ctx.currentTime - origin!);
                 warnAt(start + elapsed);
