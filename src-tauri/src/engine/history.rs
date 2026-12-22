@@ -306,8 +306,9 @@ impl Engine {
 
     /// Where this ended session stands, to continue it in a new session:
     /// the meeting so far (or `kept`, the kept meeting as saved, which holds
-    /// any renames and edits made since), the kept meeting it updates, and a
-    /// fixed sentence saying why it ended. `None` unless an ended live
+    /// any renames and edits made since; if the update of it failed, the
+    /// meeting so far with the saved speaker labels), the kept meeting it
+    /// updates, and a fixed sentence saying why it ended. `None` unless an ended live
     /// session has something to continue.
     pub fn resume_point(
         &self,
@@ -316,15 +317,24 @@ impl Engine {
     ) -> Option<Resumed> {
         // Without a saved copy to read, an update that failed still belongs to
         // its kept meeting.
-        let failed_update = self
-            .resumed_kept()
+        let updates = self.resumed_kept();
+        let include_application = updates
             .filter(|_| kept.is_none())
-            .map(|(id, include)| (id.to_owned(), include));
-        let include_application = failed_update
-            .as_ref()
-            .map_or(include_application, |(_, include)| *include);
+            .map_or(include_application, |(_, include)| include);
+        let mut so_far = self.keepable_meeting(include_application)?;
+        let failed_update = updates.map(|(id, _)| id.to_owned()).filter(|id| {
+            kept.as_ref().is_none_or(|(saved_id, saved)| {
+                saved_id == id && saved.recording_ids != so_far.recording_ids
+            })
+        });
+        let kept = match (&failed_update, kept) {
+            (Some(_), Some((_, saved))) => {
+                so_far.take_saved_speakers(&saved);
+                None
+            }
+            (_, kept) => kept,
+        };
         let unsaved = kept.is_none();
-        let so_far = self.keepable_meeting(include_application)?;
         let (kept_id, earlier) = match kept {
             Some((id, mut content)) => {
                 // User edits remain authoritative; overlay only newer diagnostic
@@ -335,7 +345,7 @@ impl Engine {
                 }
                 (Some(id), content)
             }
-            None => (failed_update.map(|(id, _)| id), so_far),
+            None => (failed_update, so_far),
         };
         Some(Resumed {
             earlier,

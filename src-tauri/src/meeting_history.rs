@@ -432,6 +432,29 @@ impl ListItem {
 }
 
 impl Content {
+    /// Once this meeting continues `saved`, the speakers `saved` holds can
+    /// only be renamed, joined or split in Meetings, so its labels win. The
+    /// speakers heard since are not in it and keep this copy's.
+    pub(crate) fn take_saved_speakers(&mut self, saved: &Content) {
+        if saved.recording_ids.is_empty()
+            || saved.recording_ids.len() >= self.recording_ids.len()
+            || !self.recording_ids.starts_with(&saved.recording_ids)
+        {
+            return;
+        }
+        let known: std::collections::HashSet<u32> = saved
+            .transcript
+            .iter()
+            .filter_map(|line| line.speaker_id)
+            .chain(saved.speaker_names.keys().copied())
+            .chain(saved.speaker_merges.keys().copied())
+            .collect();
+        self.speaker_names.retain(|id, _| !known.contains(id));
+        self.speaker_names.extend(saved.speaker_names.clone());
+        self.speaker_merges.retain(|id, _| !known.contains(id));
+        self.speaker_merges.extend(saved.speaker_merges.clone());
+    }
+
     pub(crate) fn normalize_cue_history(&mut self) {
         if let Some(history) = &mut self.cue_outcome_history {
             history.normalize(self.duration_ms);
@@ -1124,6 +1147,10 @@ pub enum Placement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     PendingRecovery,
+    /// The answered recovery copy belongs to the session open now.
+    CurrentMeeting,
+    /// It belongs to a saved meeting, and only its audio still has to follow.
+    AlreadySaved,
     /// A lab run, or no Application Support directory.
     Off,
     /// The history was written by a newer TalkQTE and is read-only here.
@@ -1160,6 +1187,8 @@ pub enum Error {
 impl Error {
     pub fn message(self) -> &'static str {
         match self {
+            Error::CurrentMeeting => "The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.",
+            Error::AlreadySaved => "The recovery you answered is already saved in Meetings, so nothing was changed. Any audio still waiting is added when TalkQTE next opens.",
             Error::Off => "Kept meetings are not available in this launch.",
             Error::Newer => "Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.",
             Error::Full => "You have kept 1,000 meetings. Delete one to keep another.",
@@ -1553,6 +1582,7 @@ struct RecoveryFileOut<'a> {
 mod commitments;
 mod deletions;
 mod missing_audio;
+mod ownership;
 mod recovery_guard;
 mod resumed_audio;
 pub(crate) use resumed_audio::real_dir;
@@ -1593,9 +1623,7 @@ pub struct Store {
     deletion_counter: AtomicU64,
     series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
-    /// The running or last session's recording IDs, and the kept meeting it
-    /// updates.
-    capture: Mutex<Option<(Vec<String>, Option<String>)>>,
+    capture: Mutex<Option<ownership::Capture>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -2385,6 +2413,7 @@ impl Store {
         let mut content = content;
         self.check_capture(self.root.as_deref().ok_or(Error::Off)?, &content)?;
         content.normalize_timing();
+        content.take_saved_speakers(&meeting.content);
         let incoming = content.clone();
         if meeting
             .content
@@ -2835,7 +2864,7 @@ impl Store {
             // A failed unlink is safe: readers and writers consult the same record.
             let _ = fs::remove_file(root.join(RECOVERY));
         }
-        self.remove_linked_offers(&root, id);
+        self.remove_deleted_copies(&root, &deleted);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
         let _ = prepared.commit();
@@ -2952,7 +2981,20 @@ impl Store {
         Some(recovery)
     }
 
+    /// The next copy the person can decide on, oldest queued one first.
+    pub(crate) fn next_offer(&self) -> Option<Recovery> {
+        let root = self.root.clone()?;
+        let _guard = self.lock.lock().ok()?;
+        self.pending_copies()
+            .into_iter()
+            .map(|(_, copy)| copy)
+            .chain(Self::read_recovery_at(&root))
+            .find(|copy| self.can_offer(copy))
+            .map(Recovery::into_offer)
+    }
+
     /// Recovering progress cannot invent terminal worker outcomes.
+    #[cfg(test)]
     pub fn read_recovery(&self) -> Option<Recovery> {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
@@ -3096,7 +3138,7 @@ impl Store {
             return;
         };
         if copy.kept_id.is_none()
-            && Self::holds_all_of(&saved.recording_ids, &copy)
+            && self.in_session(&copy)
             && copy.content.started_at_ms == saved.started_at_ms
             && copy.content.duration_ms <= saved.duration_ms
             && self.current_capture(saved)

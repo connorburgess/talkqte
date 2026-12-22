@@ -2,6 +2,7 @@
 //! A pending file's random name is also its one explicit save destination,
 //! so retry after an interrupted audio move cannot create a second meeting.
 use super::*;
+use ownership::Owner;
 
 pub(super) const PENDING: &str = "undecided";
 
@@ -330,30 +331,6 @@ impl Store {
         Ok(())
     }
 
-    // A damaged journal cannot establish trust in a previous run. Only
-    // the exact chain admitted for this capture may continue writing.
-    // Deletion of any constituent recording revokes that exception.
-    pub(crate) fn begin_capture(&self, engine: &crate::engine::Engine) {
-        if let Ok(mut capture) = self.capture.lock() {
-            let kept = engine.resumed_kept().map(|(id, _)| id.to_owned());
-            *capture = engine.capture_ids().map(|ids| (ids, kept));
-        }
-    }
-
-    pub(super) fn retire_capture(&self, deleted: &Deleted) {
-        if let Ok(mut capture) = self.capture.lock() {
-            capture.take_if(|(ids, _)| ids.iter().any(|id| deleted.contains(id)));
-        }
-    }
-
-    pub(crate) fn current_capture(&self, content: &Content) -> bool {
-        self.capture.lock().is_ok_and(|current| {
-            current
-                .as_ref()
-                .is_some_and(|(ids, _)| *ids == content.recording_ids)
-        })
-    }
-
     pub(super) fn check_capture(&self, root: &Path, content: &Content) -> Result<(), Error> {
         match self.deletion_state(root) {
             DeletionState::Current(record) => record.check(content),
@@ -378,7 +355,7 @@ impl Store {
         };
         let record = match self.deletion_state(root) {
             DeletionState::Current(record) => record,
-            DeletionState::Damaged => return !self.current_capture(&copy.content),
+            DeletionState::Damaged => return !self.in_session(copy),
             DeletionState::Stale => return true,
         };
         if let Some(id) = &copy.kept_id {
@@ -499,31 +476,6 @@ impl Store {
         Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(root, &r))
     }
 
-    /// Whether the meeting recorded as `ids` is the one `copy` holds, or has
-    /// continued it since: its own checkpoint then replaces this copy. Queued
-    /// beside it, the copy would be a second owner of the same recording.
-    pub(super) fn holds_all_of(ids: &[String], copy: &Recovery) -> bool {
-        let earlier = &copy.content.recording_ids;
-        !earlier.is_empty() && ids.starts_with(earlier)
-    }
-
-    fn protected_checkpoint(&self, root: &Path, copy: &Recovery) -> bool {
-        if self.uncertain_recovery(copy) {
-            return true;
-        }
-        // Both answers to a linked offer need the checkpoint on disk.
-        // Protect it from a different capture, never from its own writer.
-        let Ok(capture) = self.capture.lock() else {
-            return true;
-        };
-        // Nor may a session that updates no kept meeting, or another one,
-        // replace the copy of an update that still has to reach its own.
-        let current = capture.as_ref().is_some_and(|(ids, kept)| {
-            Self::holds_all_of(ids, copy) && (copy.kept_id.is_none() || copy.kept_id == *kept)
-        });
-        !current && (root.join(PENDING).is_dir() || (capture.is_some() && copy.kept_id.is_some()))
-    }
-
     /// A launch offer can outlive a later meeting, including its Stop.
     /// Compare the actual checkpoint in the same form the reader offered,
     /// holding the writer lock through removal. Never consume a queued copy.
@@ -537,10 +489,13 @@ impl Store {
         let Some(copy) = Self::read_recovery_at(root) else {
             return;
         };
-        if !self.current_capture(&copy.content)
-            && !self.protected_checkpoint(root, &copy)
-            && &copy.into_offer() == offer
-        {
+        // Saved just now, by the answer itself, counts as answered.
+        let answered = match self.owner(&copy) {
+            Owner::Session => false,
+            Owner::Meeting => true,
+            Owner::Undecided => !self.protected_checkpoint(root, &copy),
+        };
+        if answered && &copy.into_offer() == offer {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
     }
@@ -551,9 +506,10 @@ impl Store {
         })
     }
 
-    /// A newer checkpoint may have displaced the deleted parent's offer.
-    /// Retire its queued transcript and audio, without resolving other decisions.
-    pub(super) fn remove_linked_offers(&self, root: &Path, parent: &str) {
+    /// A newer checkpoint may have displaced the deleted meeting's offer, or
+    /// the copy whose audio still had to follow it. Retire its queued
+    /// transcript and audio, without resolving other decisions.
+    pub(super) fn remove_deleted_copies(&self, root: &Path, deleted: &Deleted) {
         let dir = root.join(PENDING);
         if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
             return;
@@ -564,8 +520,7 @@ impl Store {
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file())
                 && entry.file_name().to_str().is_some_and(valid_id)
-                && Self::read_copy(&entry.path())
-                    .is_some_and(|r| r.kept_id.as_deref() == Some(parent))
+                && Self::read_copy(&entry.path()).is_some_and(|copy| !deleted.permits(&copy))
             {
                 self.finish_discard(&entry.path());
             }

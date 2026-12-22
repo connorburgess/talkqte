@@ -1080,8 +1080,9 @@ fn older_offer_can_still_be_kept_when_delete_all_is_refused() {
         delete_all_in(&store, &state, &keeping, None).unwrap_err(),
         DELETE_WHILE_LIVE
     );
-    let saved = save_pending_recovery(&store, &state, &keeping, 0, offer.clone(), false).unwrap();
-    finish_recovery_offer(&store, &offer, Some(&saved.id));
+    let saved = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false)
+        .unwrap()
+        .unwrap();
     let reopened = Store::open(Some(data.meetings()), false);
     assert_eq!(reopened.audio_parts(&saved.id).len(), 1);
     assert_eq!(
@@ -1159,7 +1160,7 @@ fn check_older_offer_cleanup(action: OlderOffer) {
             // Ask checkpoint is the only transcript Delete all sees on disk.
             assert_eq!(store.read_recovery(), Some(expected));
             delete_all_in(&store, &state, &keeping, None).unwrap();
-            let result = save_pending_recovery(&store, &state, &keeping, 0, offer, false);
+            let result = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false);
             let reopened = Store::open(Some(data.meetings()), false);
             assert!(reopened.list(None).meetings.is_empty());
             assert!(reopened.read_recovery().is_none());
@@ -1168,12 +1169,12 @@ fn check_older_offer_cleanup(action: OlderOffer) {
             return;
         }
         if matches!(action, OlderOffer::Keep) {
-            let saved =
-                save_pending_recovery(&store, &state, &keeping, 0, offer.clone(), false).unwrap();
-            finish_recovery_offer(&store, &offer, Some(&saved.id));
+            let saved = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false)
+                .unwrap()
+                .unwrap();
             assert_eq!(store.audio_parts(&saved.id).len(), 1);
         } else {
-            finish_recovery_offer(&store, &offer, None);
+            decide_recovery_in(&store, &state, &keeping, 0, &offer, false, false).unwrap();
         }
     }
     assert!(keeping.0.lock().unwrap().recovery.is_none());
@@ -1866,7 +1867,7 @@ fn second_crash_survives_both_decisions_autosave_and_launch_cleanup() {
         let data = DataFolder::new("queue");
         let (store, old, newer) = queued_crash(&data);
         store.decide_copy(&old, keep).unwrap();
-        let next = next_offer(&store).expect("second crash must be offered");
+        let next = store.next_offer().expect("second crash must be offered");
         assert_eq!(next.recording, newer.recording);
         assert!(!store.uncertain_recovery(&next));
         let recordings = Mutex::new(recording_lifecycle::State::default());
@@ -1901,7 +1902,7 @@ fn second_crash_survives_both_decisions_autosave_and_launch_cleanup() {
         if let Some(saved) = saved {
             assert_eq!(disk.audio_parts(&saved.id).len(), 1);
         }
-        assert!(next_offer(&disk).is_none());
+        assert!(disk.next_offer().is_none());
         assert!(live_recordings(&data.meetings()).is_empty());
     }
 }
@@ -2006,9 +2007,9 @@ fn active_checkpoint_is_never_offered_after_an_older_decision() {
     let active = recovery_of(&engine).unwrap();
     store.write_recovery(&active).unwrap();
     store.decide_copy(&old, false).unwrap();
-    let next = next_offer(&store).unwrap();
+    let next = store.next_offer().unwrap();
     store.decide_copy(&next, false).unwrap();
-    assert!(next_offer(&store).is_none());
+    assert!(store.next_offer().is_none());
     assert_eq!(
         store.read_recovery().unwrap().content.recording_ids,
         active.content.recording_ids
@@ -2062,7 +2063,7 @@ fn review_linked_unlink() {
     assert_eq!(result.unwrap().unwrap().id, id);
     assert_eq!(s.audio_parts(&id).len(), 1);
     let disk = Store::open(Some(data.meetings()), false);
-    assert!(next_offer(&disk).is_none());
+    assert!(disk.next_offer().is_none());
     assert_eq!(disk.audio_parts(&id).len(), 1);
 }
 
@@ -2430,7 +2431,7 @@ fn followup_unreadable_copy_protects_recording() {
 fn interrupt_standalone(data: &DataFolder, point: &'static str) -> (String, Recovery) {
     let (s, old, newer) = queued_crash(data);
     s.decide_copy(&old, false).unwrap();
-    let r = next_offer(&s).unwrap();
+    let r = s.next_offer().unwrap();
     assert_eq!(r.recording, newer.recording);
     assert!(!s.uncertain_recovery(&r));
     assert!(s.queued(&r));
@@ -2588,7 +2589,7 @@ fn standalone_known_failure_allows_retry_and_interrupted_rollback_keeps_proof() 
         let data = DataFolder::new("rollback");
         let (store, old, _) = queued_crash(&data);
         store.decide_copy(&old, false).unwrap();
-        let copy = next_offer(&store).unwrap();
+        let copy = store.next_offer().unwrap();
         let op = fs::read_dir(data.meetings().join("undecided"))
             .unwrap()
             .next()

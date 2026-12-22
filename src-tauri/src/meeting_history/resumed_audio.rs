@@ -253,38 +253,6 @@ impl Store {
         }
     }
 
-    /// The kept meeting that already holds all of `copy`. Recording IDs are
-    /// random per session, so a match is this meeting and no other.
-    fn saved_as(&self, root: &Path, copy: &Recovery) -> Option<String> {
-        let _guard = self.lock.lock().ok()?;
-        let mut index_data = self.read_index_data(root).ok()?;
-        let position = index_data.meetings.iter().position(|entry| {
-            copy.kept_id.as_ref().map_or_else(
-                || Self::holds_all_of(&entry.recording_ids, copy),
-                |id| *id == entry.id,
-            )
-        })?;
-        let entry = &index_data.meetings[position];
-        let id = entry.id.clone();
-        let Found::Meeting(mut meeting) = read_meeting(&Self::meeting_path(root, &id), &id) else {
-            return None;
-        };
-        let content = &meeting.content;
-        if !Self::holds_all_of(&content.recording_ids, copy)
-            || content.started_at_ms != copy.content.started_at_ms
-            || content.duration_ms < copy.content.duration_ms
-        {
-            return None;
-        }
-        // An update's crash can also come before the list is written.
-        if entry.revision < meeting.revision {
-            meeting.folder = entry.folder.clone();
-            index_data.meetings[position] = meeting.summary();
-            Self::write_index_data(root, &index_data).ok()?;
-        }
-        Some(id)
-    }
-
     /// At launch: a crash after a meeting's text was saved, but before its
     /// audio moved, leaves a recovery copy that still names the recording.
     /// The audio joins the meeting and the copy goes, so there is nothing to
@@ -302,17 +270,54 @@ impl Store {
         };
         copies.extend(Self::read_recovery_at(&root).map(|copy| (root.join(RECOVERY), copy)));
         for (path, copy) in copies {
-            let Some(id) = self.saved_as(&root, &copy) else {
+            let Some(meeting) = self.saved_as(&copy) else {
                 continue;
             };
-            if let Some(audio) = &copy.recording {
-                if let Some(dir) = self.recording_dir(&audio.folder) {
-                    self.attach_recording(&id, &dir, &[audio.offset_ms]);
-                }
+            let audio = copy.recording.as_ref();
+            if self.list_saved(&root, &meeting)
+                && audio.is_none_or(|audio| self.finish_move(&meeting.id, audio))
+            {
+                let _ = fs::remove_file(path);
             }
-            let _ = fs::remove_file(path);
         }
         let _ = fs::remove_dir(root.join(recovery_guard::PENDING));
+    }
+
+    /// An update's crash can also come before the list was written. False
+    /// when it could not be written now either.
+    fn list_saved(&self, root: &Path, meeting: &Meeting) -> bool {
+        let Ok(_guard) = self.lock.lock() else {
+            return false;
+        };
+        let Ok(mut index_data) = self.read_index_data(root) else {
+            return false;
+        };
+        let entry = index_data.meetings.iter_mut().find(|e| e.id == meeting.id);
+        if let Some(entry) = entry.filter(|entry| entry.revision < meeting.revision) {
+            *entry = meeting.summary();
+            return Self::write_index_data(root, &index_data).is_ok();
+        }
+        true
+    }
+
+    /// Moves `audio` into kept meeting `id`. False when the disk refused, so
+    /// that the next launch tries again: only audio that is gone or can never
+    /// play is given up, and only once the meeting names it.
+    fn finish_move(&self, id: &str, audio: &RecoveredAudio) -> bool {
+        let Some(dir) = self.recording_dir(&audio.folder) else {
+            return true;
+        };
+        let offset = audio.offset_ms;
+        match self.recording_present(&dir) {
+            Ok(true) if self.join_recording(id, &dir, &[offset]).is_ok() => {}
+            Ok(false) => {}
+            _ => return false,
+        }
+        self.audio_parts(id)
+            .iter()
+            .any(|(_, part)| part.offset_ms == offset)
+            || self.missing_audio(id).contains(&offset)
+            || self.note_missing_audio(id, offset).is_ok()
     }
 
     /// Deletes a recording folder with every part in it, or one later part.
@@ -371,7 +376,8 @@ impl Store {
         let Some(root) = &self.root else {
             return;
         };
-        let Some(copy) = Self::read_recovery_at(root) else {
+        // A saved meeting's parts are all its own.
+        let Some(copy) = Self::read_recovery_at(root).filter(|copy| self.can_offer(copy)) else {
             return;
         };
         let Some(dir) = copy

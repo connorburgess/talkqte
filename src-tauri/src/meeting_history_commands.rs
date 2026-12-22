@@ -50,7 +50,7 @@ impl KeepingState {
     fn recovery_offer(&self, store: &Store) -> Option<RecoveryOffer> {
         self.recovery
             .as_ref()
-            .filter(|r| store.recovery_allowed(r))
+            .filter(|r| store.can_offer(r))
             .map(|recovery| RecoveryOffer {
                 offer_id: self.offer_id,
                 retry_of: self.retry_of,
@@ -84,11 +84,14 @@ impl KeepingState {
         if !self.decision_pending(offer_id) {
             return;
         }
-        self.recovery = if failed && store.recovery_allowed(&recovery) {
+        // A refused answer is explained beside the next offer, if any.
+        if failed && store.recovery_allowed(&recovery) {
             self.retry_of = Some(offer_id);
+        }
+        self.recovery = if failed && store.can_offer(&recovery) {
             Some(recovery)
         } else {
-            next_offer(store)
+            store.next_offer()
         };
     }
 }
@@ -330,7 +333,7 @@ pub(crate) fn manage(app: &tauri::App) {
 /// it left without one are deleted.
 fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery> {
     store.finish_saved_recoveries();
-    let recovery = store.read_recovery();
+    let recovery = store.next_offer();
     if mode == AfterSessionKeep::Off {
         store.drop_parts_after_recovery();
     }
@@ -1790,12 +1793,6 @@ fn checkpoint_live_session(
     *last_checked = Some(mark);
 }
 
-fn next_offer(store: &Store) -> Option<Recovery> {
-    store
-        .read_recovery()
-        .filter(|r| !store.current_capture(&r.content))
-}
-
 fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
     if store.uncertain_recovery(&recovery) && store.recovery_allowed(&recovery) {
         return Err(Error::PendingRecovery);
@@ -1832,20 +1829,40 @@ fn with_pending_offer<T>(
     decide()
 }
 
-fn save_pending_recovery(
+/// One answer to a recovery offer, decided whole under the session lock: a
+/// session cannot start, and take over its recording, halfway through.
+fn decide_recovery_in(
     store: &Store,
     state: &AppState,
     keeping: &Keeping,
     offer_id: u64,
-    recovery: Recovery,
+    recovery: &Recovery,
+    keep: bool,
     saw_source_warning: bool,
-) -> Result<Summary, Error> {
+) -> Result<Option<Summary>, Error> {
     with_pending_offer(state, keeping, offer_id, || {
-        if store.uncertain_recovery(&recovery) && !saw_source_warning {
-            return Err(Error::Revision);
+        store.check_decision(recovery)?;
+        if keep && store.uncertain_recovery(recovery) && !saw_source_warning {
+            return Err(Error::PendingRecovery);
         }
-        save_recovery(store, recovery)
+        if decided_in_queue(store, recovery) {
+            return store.decide_copy(recovery, keep);
+        }
+        let saved = keep
+            .then(|| save_recovery(store, recovery.clone()))
+            .transpose();
+        // Offered again after any other error: nothing is lost by a failed save.
+        if matches!(saved, Ok(_) | Err(Error::Missing)) {
+            let id = saved.as_ref().ok().and_then(Option::as_ref);
+            finish_recovery_offer(store, recovery, id.map(|saved| saved.id.as_str()));
+        }
+        saved
     })
+}
+
+/// Whether the answer needs the copy on disk, rather than the offer in memory.
+fn decided_in_queue(store: &Store, recovery: &Recovery) -> bool {
+    recovery.kept_id.is_some() || store.uncertain_recovery(recovery) || store.queued(recovery)
 }
 
 /// The notebook's answer to the recovery offer: keep the unsaved transcript
@@ -1868,72 +1885,33 @@ pub(crate) async fn answer_recovery(
             .map_err(|_| "Kept meetings are unavailable.")?;
         keeping.take_offer(offer_id)?
     };
-    let store = app.state::<Store>();
-    if recovery.kept_id.is_some() || store.uncertain_recovery(&recovery) || store.queued(&recovery)
-    {
-        let worker = app.clone();
-        let copy = recovery.clone();
-        let decision = blocking(&app, move |store| {
-            with_pending_offer(
-                &worker.state::<AppState>(),
-                &worker.state::<Keeping>(),
-                offer_id,
-                || {
-                    if keep
-                        && store.uncertain_recovery(&copy)
-                        && !saw_source_warning.unwrap_or(false)
-                    {
-                        return Err(Error::PendingRecovery);
-                    }
-                    store.decide_copy(&copy, keep)
-                },
-            )
-        })
-        .await?;
-        if let Ok(mut current) = app.state::<Keeping>().0.lock() {
-            current.finish_decision(&store, offer_id, recovery, decision.is_err());
+    let worker = app.clone();
+    let (recovery, queued, decision) = blocking(&app, move |store| {
+        let queued = decided_in_queue(store, &recovery);
+        let decision = decide_recovery_in(
+            store,
+            &worker.state::<AppState>(),
+            &worker.state::<Keeping>(),
+            offer_id,
+            &recovery,
+            keep,
+            saw_source_warning.unwrap_or(false),
+        );
+        (recovery, queued, decision)
+    })
+    .await?;
+    if queued || decision.is_err() {
+        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+            keeping.finish_decision(&app.state::<Store>(), offer_id, recovery, decision.is_err());
         }
-        let _ = app.emit_to("main", "meeting-history:changed", ());
-        return decision.map_err(message);
     }
-    let summary = if keep {
-        let kept = recovery.clone();
-        let worker = app.clone();
-        let saved = blocking(&app, move |store| {
-            save_pending_recovery(
-                store,
-                &worker.state::<AppState>(),
-                &worker.state::<Keeping>(),
-                offer_id,
-                kept,
-                saw_source_warning.unwrap_or(false),
-            )
-        })
-        .await?;
-        match saved {
-            Ok(summary) => Some(summary),
-            Err(Error::Missing) => {
-                finish_recovery_offer(&store, &recovery, None);
-                return Err(
-                    "The earlier meeting was deleted. The recovered copy was not saved.".into(),
-                );
-            }
-            Err(error) => {
-                // Offered again: nothing is lost by a failed save.
-                let store = app.state::<Store>();
-                if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-                    keeping.finish_decision(&store, offer_id, recovery, true);
-                }
-                let _ = app.emit_to("main", "meeting-history:changed", ());
-                return Err(message(error));
-            }
-        }
-    } else {
-        None
-    };
-    finish_recovery_offer(&store, &recovery, summary.as_ref().map(|s| s.id.as_str()));
     let _ = app.emit_to("main", "meeting-history:changed", ());
-    Ok(summary)
+    decision.map_err(|error| match error {
+        Error::Missing if keep && !queued => {
+            "The earlier meeting was deleted. The recovered copy was not saved.".into()
+        }
+        error => message(error),
+    })
 }
 
 /// Asks the notebook to show kept meeting `id`.
@@ -2208,15 +2186,24 @@ fn sync_ended_speaker_merges(
     linked
 }
 
-/// The kept meeting of `session`, and whether it keeps the application's
-/// name: what Resume this meeting continues.
-pub(crate) fn kept_for_session(app: &tauri::AppHandle, session: u64) -> Option<(String, bool)> {
-    app.state::<Keeping>().0.lock().ok().and_then(|keeping| {
+/// The kept meeting that resuming `engine`'s ended session continues, and
+/// whether it keeps the application's name: the one it was kept as, or the one
+/// it could not update.
+pub(crate) fn kept_to_resume(
+    engine: &crate::engine::Engine,
+    keeping: &Keeping,
+) -> Option<(String, bool)> {
+    let session = engine.history_session();
+    keeping.0.lock().ok().and_then(|keeping| {
         keeping
             .kept
             .as_ref()
             .filter(|kept| kept.session == session)
             .map(|kept| (kept.id.clone(), kept.include_application))
+            .or_else(|| {
+                let (id, include_application) = engine.resumed_kept()?;
+                Some((id.to_owned(), include_application))
+            })
     })
 }
 
@@ -3443,7 +3430,7 @@ mod stop_path_privacy_tests {
             ),
             StopOutcome::Publish
         );
-        let checkpoint = next_offer(&reopen()).unwrap();
+        let checkpoint = reopen().next_offer().unwrap();
         let topics = checkpoint.content.live_list.unwrap();
         assert_eq!(topics.len(), 1);
         assert!(store.list(None).meetings.is_empty());

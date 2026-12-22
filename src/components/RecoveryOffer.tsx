@@ -30,6 +30,7 @@ export function RecoveryOffer({
   const [error, setError] = useState<{ offerId: number; message: string }>();
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscard = useRef<HTMLButtonElement>(null);
+  const withdrawn = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -52,7 +53,18 @@ export function RecoveryOffer({
     if (confirmDiscard) cancelDiscard.current?.focus();
   }, [confirmDiscard]);
 
-  if (!offer) return null;
+  // The answered offer is gone, so its card cannot say why.
+  const unexplained = !offer && error?.message;
+  useEffect(() => {
+    if (unexplained) withdrawn.current?.focus();
+  }, [unexplained]);
+
+  if (!offer)
+    return unexplained ? (
+      <p role="alert" ref={withdrawn} tabIndex={-1}>
+        {unexplained}
+      </p>
+    ) : null;
   const answer = (keep: boolean) => {
     setBusy(true);
     setError(undefined);
