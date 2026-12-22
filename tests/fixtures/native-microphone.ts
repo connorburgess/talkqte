@@ -932,12 +932,12 @@ mockIPC(
         ) {
           historySession += 1;
           meetingNotesFixture.meetingNotesTest.reset();
+          // The person's own waiting notes come back.
           await publish({
             status: 'ready',
             live: false,
             transcript: [],
-            notes: '',
-            focus: [],
+            ...preparedFixture.resetToHome(),
             meetingNotes: 'none',
             meetingTitle: undefined,
             clearedWorkingCopy: session.revision + 1,

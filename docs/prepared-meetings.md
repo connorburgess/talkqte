@@ -115,7 +115,9 @@ place of the ended meeting's notes and focus.
   that text.
 - **Choosing another meeting** also keeps refused Focus lines on screen this way.
 - **Deletion.** Deleting the saved meeting the text came from, or all of them,
-  takes it off the screen. Reloading the window or quitting loses it.
+  takes it off the screen. If the ended meeting is among them, your own waiting
+  notes come back; they are not part of it. Reloading the window or quitting loses
+  text that is not saved.
 - The companion is sent none of this.
 
 ## Markers and prior context

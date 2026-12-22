@@ -186,7 +186,8 @@ fn unless_live<T>(
     if continued || removed {
         runtime.export = None;
         runtime.end_prompt = None;
-        runtime.free_copy = None;
+        // The person's own waiting notes are no part of any saved meeting:
+        // home shows them now, a continuation's answer or next start later.
         runtime.prepared = None;
         runtime.pending_calendar_title = None;
         if continued && !removed {
@@ -2872,6 +2873,159 @@ mod stop_path_privacy_tests {
             }
             assert!(next.take_last_edits().is_none(), "once");
         }
+    }
+
+    /// A saved, ended meeting with notes and focus, while a free draft waits.
+    struct Ended {
+        folder: TempFolder,
+        store: Store,
+        keeping: Keeping,
+        state: AppState,
+        id: String,
+    }
+
+    impl Ended {
+        const NOTES: &'static str = "Fictional crates.";
+        const DRAFT: &'static str = "My own draft.";
+
+        fn new(name: &str) -> Self {
+            let folder = TempFolder::new(name);
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            engine.update_notes(Self::NOTES.into()).unwrap();
+            engine
+                .set_focus(vec!["agree the crate order".into()])
+                .unwrap();
+            engine.end();
+            let mut ended = Self {
+                folder,
+                store,
+                keeping: Keeping::default(),
+                state: AppState(Mutex::new(Runtime {
+                    engine,
+                    free_copy: Some(crate::WorkingCopy {
+                        notes: Self::DRAFT.into(),
+                        focus: vec![],
+                        session_mode: Default::default(),
+                    }),
+                    ..Runtime::default()
+                })),
+                id: String::new(),
+            };
+            assert_eq!(ended.stop(session), StopOutcome::Kept);
+            ended.id = ended.keeping.source_for_session(session).unwrap().unwrap();
+            ended
+        }
+
+        fn stop(&self, session: u64) -> StopOutcome {
+            handle_live_session_ended(
+                &self.store,
+                AfterSessionKeep::Auto,
+                &self.state,
+                &self.keeping,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                &Mutex::new(recording_lifecycle::State::default()),
+                session,
+                false,
+            )
+        }
+
+        /// The meeting is resumed, and saving it again fails at Stop.
+        fn resumed_and_not_updated(name: &str) -> Self {
+            let ended = Self::new(name);
+            let session = {
+                let mut runtime = ended.state.0.lock().unwrap();
+                let point = runtime
+                    .engine
+                    .resume_point(Some((ended.id.clone(), ended.saved())), false)
+                    .unwrap();
+                let mut next = crate::carry_over(&runtime.engine, Engine::live());
+                next.start().unwrap();
+                next.continue_meeting(point);
+                let session = next.history_session();
+                next.end();
+                runtime.engine = next;
+                session
+            };
+            ended.store.fail_next_summary_commit_for_test(&ended.id);
+            assert_eq!(ended.stop(session), StopOutcome::ResumedFailed);
+            ended
+        }
+
+        fn engine<T>(&self, act: impl FnOnce(&mut Engine) -> T) -> T {
+            act(&mut self.state.0.lock().unwrap().engine)
+        }
+
+        fn saved(&self) -> Content {
+            self.store.open_meeting(&self.id).unwrap().content
+        }
+
+        fn draft(&self) -> Option<String> {
+            let runtime = self.state.0.lock().unwrap();
+            runtime.free_copy.as_ref().map(|free| free.notes.clone())
+        }
+    }
+
+    #[test]
+    fn deleting_the_ended_meeting_brings_the_waiting_draft_back() {
+        for all in [false, true] {
+            let ended = Ended::new("draft-back");
+            if all {
+                delete_all_in(&ended.store, &ended.state, &ended.keeping, None).unwrap();
+            } else {
+                delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+            }
+            assert!(ended.store.list(None).meetings.is_empty());
+            ended.engine(|engine| {
+                assert_eq!(engine.state.notes, Ended::DRAFT, "all: {all}");
+                assert_eq!(engine.state.status, crate::engine::Status::Ready);
+            });
+        }
+    }
+
+    #[test]
+    fn deleting_another_meeting_changes_neither_text() {
+        let ended = Ended::new("other-deleted");
+        let (mut engine, _) = live_fictional_session(false);
+        engine.end();
+        let other = ended
+            .store
+            .keep("Fictional other", engine.keepable_meeting(false).unwrap())
+            .unwrap();
+        delete_meeting_in(&ended.store, &ended.state, &other.id).unwrap();
+        assert_eq!(
+            ended.engine(|engine| engine.state.notes.clone()),
+            Ended::NOTES
+        );
+        assert_eq!(ended.draft().as_deref(), Some(Ended::DRAFT));
+    }
+
+    #[test]
+    fn deleting_waits_for_a_pending_start_which_then_opens_the_draft() {
+        let ended = Ended::new("pending-start");
+        let ticket = ended.state.0.lock().unwrap().begin_live_start().unwrap();
+        for refused in [
+            delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap_err(),
+            delete_all_in(&ended.store, &ended.state, &ended.keeping, None).unwrap_err(),
+        ] {
+            assert_eq!(refused, DELETE_WHILE_LIVE);
+        }
+        let mut runtime = ended.state.0.lock().unwrap();
+        runtime.install_live_start(&ticket).unwrap();
+        assert_eq!(runtime.engine.state.notes, Ended::DRAFT);
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+    }
+
+    #[test]
+    fn deleting_a_resumed_meeting_that_was_not_updated_leaves_the_draft_waiting() {
+        let ended = Ended::resumed_and_not_updated("resumed-draft");
+        delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+        let shown = ended.engine(|engine| engine.state.notes.clone());
+        assert_ne!(shown, Ended::NOTES);
+        assert!(
+            shown == Ended::DRAFT || ended.draft().as_deref() == Some(Ended::DRAFT),
+            "shown {shown:?}"
+        );
     }
 
     #[test]

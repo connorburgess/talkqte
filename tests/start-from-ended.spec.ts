@@ -371,6 +371,24 @@ test('Copy text copies the unsaved notes', async ({ page }) => {
   ).toBe(`${MEETING} Ask Priya.`);
 });
 
+for (const all of [false, true])
+  test(`deleting the ended meeting${all ? ' with all others' : ''} brings the person’s own notes back`, async ({
+    page,
+  }) => {
+    await endMeeting(page);
+    const saved = await page.evaluate(
+      () => window.historyTest.meetings()[0].id,
+    );
+    await deleteMeeting(page, all ? null : saved);
+    await expect(notes(page)).toHaveValue(OWN);
+    await expect(focus(page)).toHaveValue(OWN_FOCUS);
+    await notes(page).press('ControlOrMeta+End');
+    await page.keyboard.type(' More.');
+    await expect
+      .poll(async () => (await native(page)).notes)
+      .toBe(`${OWN} More.`);
+  });
+
 test('focus stored nowhere stays in its own field', async ({ page }) => {
   await endMeeting(page);
   await changeSaved(page);
