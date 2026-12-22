@@ -40,6 +40,7 @@ import {
   directEventRef,
   formatDirectProviderName,
   hasCalendarsNotLoaded,
+  hasLoadedCalendar,
   isJoinableMeetingUrl,
   formatDirectProviderShort,
   mergeAgendaEvents,
@@ -828,8 +829,10 @@ export function CalendarAgenda({
         <div className="calendar-stale-bar" role="status">
           <span>
             Results limited on {directLimitedAccounts[0].label}: calendar cap
-            exceeded, so the update was refused and the prior cached schedule is
-            retained.
+            exceeded, so the update was refused and{' '}
+            {hasLoadedCalendar(directLimitedAccounts[0])
+              ? 'the prior cached schedule is retained.'
+              : 'no meetings have loaded.'}
           </span>
           <button
             type="button"

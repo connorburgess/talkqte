@@ -196,6 +196,10 @@ const WAIT_MESSAGE =
 const STORAGE_MESSAGE =
   'Calendar settings could not be saved. Check local storage and retry.';
 
+/** Error::Limit in the same file. */
+const LIMIT_MESSAGE =
+  "Calendar results exceeded this connection's limits. Narrow the calendar selection.";
+
 const HOST_LIFETIME = 'host-run-fictional-1';
 
 function makeInitialStatus(): DirectCalendarStatus {
@@ -549,6 +553,14 @@ function withOverrides(base: DirectCalendarStatus): DirectCalendarStatus {
   if (params.get('dcNoneTicked') === 'true') {
     for (const account of next.accounts)
       for (const calendar of account.calendars) calendar.selected = false;
+    next.events = [];
+  }
+  // With `dcMode=issues`: the limit was reached before anything loaded.
+  if (params.get('dcNoneLoaded') === 'true') {
+    for (const account of next.accounts) {
+      account.lastSyncedAt = null;
+      if (account.resultsLimited) account.lastIssue = LIMIT_MESSAGE;
+    }
     next.events = [];
   }
   if (configured !== null) {

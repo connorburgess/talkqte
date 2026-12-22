@@ -9,6 +9,7 @@ import {
   directAccountWait,
   directProviderScopeSummary,
   formatDirectProviderName,
+  hasLoadedCalendar,
   readSpeakerSidesFromAttendees,
   selectedCalendarCount,
   setSpeakerSidesFromAttendees,
@@ -509,12 +510,13 @@ export function DirectCalendarSettings({
                   {account.resultsLimited && (
                     <div className="dc-banner is-amber" role="status">
                       <p className="dc-banner-title">
-                        Update refused — calendar limit reached (prior cache
-                        retained)
+                        Update refused — calendar limit reached
+                        {hasLoadedCalendar(account) &&
+                          ' (prior cache retained)'}
                       </p>
                       <p>
                         {account.lastIssue ||
-                          `This account exceeded TalkQTE’s bounded sync caps (up to ${status.limits.maxCalendars} calendars or ${status.limits.maxEvents.toLocaleString()} events across this account). The partial update was rejected and your previous cached schedule is retained without claiming completeness.`}
+                          `This account exceeded TalkQTE’s bounded sync caps (up to ${status.limits.maxCalendars} calendars or ${status.limits.maxEvents.toLocaleString()} events across this account). The partial update was rejected.`}
                       </p>
                     </div>
                   )}
@@ -526,7 +528,7 @@ export function DirectCalendarSettings({
                     <div className="dc-banner is-amber" role="status">
                       <p className="dc-banner-title">
                         {account.calendarsNotLoaded > 0
-                          ? account.calendarsNotLoaded < selectedCount
+                          ? hasLoadedCalendar(account)
                             ? 'Some calendars haven’t loaded yet'
                             : 'Meetings haven’t loaded yet'
                           : waitUntil !== null || selectedCount === 0

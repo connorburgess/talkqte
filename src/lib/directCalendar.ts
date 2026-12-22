@@ -367,9 +367,7 @@ export function directAccountNotLoaded(
 
 export function notLoadedText(account: DirectCalendarAccount): string {
   return `${
-    account.calendarsNotLoaded < selectedCalendarCount(account)
-      ? 'Some calendars'
-      : 'Meetings'
+    hasLoadedCalendar(account) ? 'Some calendars' : 'Meetings'
   } from ${account.label} haven’t loaded yet.`;
 }
 
@@ -399,6 +397,12 @@ export function isProviderConfigured(
 
 export function selectedCalendarCount(account: DirectCalendarAccount): number {
   return account.calendars.filter((calendar) => calendar.selected).length;
+}
+
+/** Whether a ticked calendar has loaded, so there is a schedule to keep when
+ * an update is refused. */
+export function hasLoadedCalendar(account: DirectCalendarAccount): boolean {
+  return account.calendarsNotLoaded < selectedCalendarCount(account);
 }
 
 export function directAccountHasVisibleEvents(
