@@ -72,6 +72,7 @@ export const commands = [
   'answer_recovery',
   'kept_meeting_audio_parts',
   'kept_meeting_audio',
+  'kept_meeting_missing_audio',
   'kept_meetings',
   'open_kept_meeting',
   'rename_kept_meeting',
@@ -113,6 +114,8 @@ const preloaded = window as typeof window & {
   standInRecovery?: Omit<KeptMeeting, 'id' | 'revision'>;
   /** Fictional audio parts, by meeting title. */
   standInAudio?: Record<string, AudioPart[]>;
+  /** Where recorded audio was lost, by meeting title. */
+  standInMissingAudio?: Record<string, number[]>;
   standInAutoPriorContext?: boolean;
 };
 
@@ -353,6 +356,8 @@ let sessionKept: {
   audioSaveError?: string;
 } | null = null;
 let audioAttachFails = location.search.includes('audio-attach-failed');
+/** Meetings whose own session could not attach its audio. */
+const lostSessionAudio = new Set<string>();
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
 let nextPositionFailure: string | null = null;
@@ -555,6 +560,7 @@ function saveSessionMeeting(
     ...fromSession(current, includeApplication),
   };
   meetings.unshift(meeting);
+  if (audioAttachFails) lostSessionAudio.add(meeting.id);
   sessionKept = {
     id: meeting.id,
     notes: current.notes,
@@ -823,6 +829,14 @@ export function command(
       );
       return structuredClone(
         (meeting && preloaded.standInAudio?.[meeting.title]) ?? [],
+      );
+    }
+    case 'kept_meeting_missing_audio': {
+      const { id } = args as { id: string };
+      const meeting = meetings.find((item) => item.id === id);
+      if (lostSessionAudio.has(id)) return [0];
+      return structuredClone(
+        (meeting && preloaded.standInMissingAudio?.[meeting.title]) ?? [],
       );
     }
     case 'kept_meeting_audio': {

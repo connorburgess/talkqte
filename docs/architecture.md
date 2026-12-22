@@ -41,7 +41,7 @@ slot (zero accumulating push event queue), bounded at `<= 640x480`, `<= 64 KiB`
 JPEG (`<= 88 KiB` data URL), and `<= 15 fps`. No audio is captured, no files are
 written, nothing is persisted, and no frame leaves the local main window. Native
 lifecycle hooks (`CloseRequested`, `Destroyed`, `hide_notebook`, `ExitRequested`,
-`Exit`, live-session start) plus a 500 ms watchdog checking main-window visibility,
+`Exit`, an [admitted live-session start](live-start-cancellation.md#dictation-and-the-camera-check)) plus a 500 ms watchdog checking main-window visibility,
 a 10 s heartbeat/pull lease, and a 15-minute hard cap request camera release.
 The controller retains `stopping` and blocks new preview/live admission until
 teardown and serial callback drain are confirmed. An unconfirmed cleanup retains

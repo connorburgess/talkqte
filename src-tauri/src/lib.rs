@@ -110,6 +110,8 @@ pub mod integration_catalog;
 ))]
 mod lab_evaluator;
 pub mod live;
+#[cfg(not(feature = "native-acceptance-host"))]
+mod live_admission;
 mod live_control;
 pub mod live_list;
 mod live_source;
@@ -2864,13 +2866,16 @@ fn stop_after_cloud_failure(
 /// processing is enabled for the session in one step (except in lab runs,
 /// which keep their explicit manual review). A build or launch without cloud
 /// transcription refuses the start; nothing is transcribed on this device.
+/// `check_only` says whether the start would be refused, and starts nothing.
 #[tauri::command]
 async fn start_live_session(
     app: tauri::AppHandle,
     application: Option<String>,
     title: Option<String>,
+    check_only: Option<bool>,
 ) -> Result<(), String> {
-    start_live_session_now(app, application, false, title).await
+    let check_only = check_only.unwrap_or(false);
+    start_live_session_with(app, application, false, title, None, check_only).await
 }
 
 /// Resume this meeting: a new live session that continues the meeting that
@@ -2881,6 +2886,7 @@ async fn start_live_session(
 async fn resume_live_session(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
+    check_only: Option<bool>,
 ) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Resume the meeting from the notebook.".into());
@@ -2912,6 +2918,7 @@ async fn resume_live_session(
             kept,
             include_application,
         }),
+        check_only.unwrap_or(false),
     )
     .await
 }
@@ -2922,7 +2929,7 @@ pub(crate) async fn start_live_session_now(
     auto_started: bool,
     title: Option<String>,
 ) -> Result<(), String> {
-    start_live_session_with(app, application, auto_started, title, None).await
+    start_live_session_with(app, application, auto_started, title, None, false).await
 }
 
 #[cfg(feature = "native-acceptance-host")]
@@ -2932,6 +2939,7 @@ async fn start_live_session_with(
     auto_started: bool,
     title: Option<String>,
     resume: Option<live_control::ResumeRequest>,
+    check_only: bool,
 ) -> Result<(), String> {
     if application.is_some()
         || auto_started
@@ -2940,6 +2948,9 @@ async fn start_live_session_with(
             .is_some_and(|t| t != "Fictional Orchard planning")
     {
         return Err("Only the fixed synthetic source/title is accepted.".into());
+    }
+    if check_only {
+        return Ok(());
     }
     native_acceptance::start(&app, resume)
 }
@@ -2951,6 +2962,7 @@ async fn start_live_session_with(
     auto_started: bool,
     title: Option<String>,
     resume: Option<live_control::ResumeRequest>,
+    check_only: bool,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let microphone = app.state::<microphone::Controller>();
@@ -2958,69 +2970,38 @@ async fn start_live_session_with(
         if let Some(reason) = live_unavailable() {
             return Err(reason.into());
         }
-        // Release any active note dictation or pre-call camera preview before
-        // starting a live session so capture stays cleanly isolated.
-        dictation::stop_for_live_session(&app).await;
-        // The application under review, if the person chose one beside the
-        // microphone. The session declares it, so its review names both.
-        let joining = match application {
-            None => None,
-            Some(review) => Some(application_source::reviewed(&app, &review)?),
-        };
-        let explicit_title = title.map(|raw| {
-            let trimmed = raw.trim();
-            (!trimmed.is_empty()).then(|| trimmed.to_string())
-        });
-        let (start, use_system_audio) = {
-            let mut admitted = None;
-            for _ in 0..4 {
-                camera_check_commands::stop_for_live_session(&app).await?;
-                let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
-                runtime.check_resume_origin(resume.as_ref())?;
-                let camera_idle = app
-                    .state::<camera_check::Controller>()
-                    .is_idle_for_live_admission()?;
-                if !camera_idle {
-                    drop(runtime);
-                    continue;
-                }
-                let has_joining = joining.is_some() || runtime.dev_join_application.is_some();
-                let use_system_audio = start_hears_system_audio() && !has_joining;
-                let sources = if use_system_audio {
-                    engine::SessionSources::system_audio()
-                } else {
-                    runtime.next_microphone_sources(joining.as_ref().map(|(app, _)| app))
-                };
-                admitted = Some((
-                    runtime
-                        .begin_live_start()?
-                        .with_sources(sources)
-                        .with_meeting_title(explicit_title.clone())
-                        .with_resume(resume.clone()),
-                    use_system_audio,
-                ));
-                break;
-            }
-            admitted.ok_or_else(|| {
-                "Camera preview is still stopping. Wait a moment and try starting again."
-                    .to_string()
-            })?
-        };
-        // Made only once this start holds the gate, so a refused second
-        // start can never replace or reuse this session's minute budget.
-        let streams = transcription::cloud::streams()
-            .map_err(|_| "The cloud transcription settings are not usable.")?;
-        let budget = streams.budget();
-        // Keys are read here, before capture, while the start can still be
-        // cancelled: a Keychain dialog appears now, not mid-meeting.
-        let (start, streams) = tauri::async_runtime::spawn_blocking(move || {
-            start.load(|| {
+        let admitted = live_admission::admit(
+            &app,
+            live_admission::Request {
+                application,
+                title,
+                resume,
+                check_only,
+            },
+            || {
+                // Made only once this start holds the gate, so a refused
+                // second start can never replace or reuse this session's
+                // minute budget.
+                let streams = transcription::cloud::streams()
+                    .map_err(|_| "The cloud transcription settings are not usable.")?;
+                // Keys are read here, before capture, while the start can
+                // still be cancelled: a Keychain dialog appears now, not
+                // mid-meeting.
                 prepare_session_keys()?;
                 Ok(streams)
-            })
-        })
-        .await
-        .map_err(|_| "Could not start the live session.")??;
+            },
+        )
+        .await?;
+        let Some(live_admission::Admitted {
+            ticket: start,
+            loaded: streams,
+            joining,
+            use_system_audio,
+        }) = admitted
+        else {
+            return Ok(());
+        };
+        let budget = streams.budget();
         let (opener, reopener) = streams.into_parts();
         let (session, session_started_at) = {
             let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
@@ -3446,8 +3427,8 @@ mod application_source {
     /// The name of the application under `review`, and the review, if that
     /// review is the host's current one.
     #[cfg(any(target_os = "macos", windows))]
-    pub(crate) fn reviewed(
-        app: &tauri::AppHandle,
+    pub(crate) fn reviewed<R: tauri::Runtime>(
+        app: &tauri::AppHandle<R>,
         review: &str,
     ) -> Result<(crate::application_audio::Application, String), String> {
         use tauri::Manager;
@@ -3468,8 +3449,8 @@ mod application_source {
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    pub(crate) fn reviewed(
-        _: &tauri::AppHandle,
+    pub(crate) fn reviewed<R: tauri::Runtime>(
+        _: &tauri::AppHandle<R>,
         _: &str,
     ) -> Result<(crate::application_audio::Application, String), String> {
         Err("This build cannot hear another application.".into())
@@ -3635,6 +3616,7 @@ fn run_application() {
             meeting_history_commands::answer_recovery,
             meeting_history_commands::kept_meeting_audio_parts,
             meeting_history_commands::kept_meeting_audio,
+            meeting_history_commands::kept_meeting_missing_audio,
             meeting_history_commands::kept_meetings,
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,

@@ -512,7 +512,9 @@ export function DirectCalendarSettings({
                       <p className="dc-banner-title">
                         Update refused — calendar limit reached
                         {hasLoadedCalendar(account) &&
-                          ' (prior cache retained)'}
+                          (account.calendarsNotLoaded > 0
+                            ? ' (some calendars haven’t loaded)'
+                            : ' (prior cache retained)')}
                       </p>
                       <p>
                         {account.lastIssue ||

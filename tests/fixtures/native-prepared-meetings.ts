@@ -143,6 +143,15 @@ export function beginStart() {
   pendingStart = selected?.key ?? null;
   selected = null;
 }
+/** A free draft set aside earlier, which a session without a prepared meeting
+ * begins with instead of the text on screen. */
+export function takeFreeCopyForStart() {
+  const draft = pendingStart ? null : freeCopy;
+  if (!draft) return null;
+  freeCopy = null;
+  setEngine(draft.notes, draft.focus, draft.sessionMode);
+  return draft;
+}
 export function sessionRunning(session: number) {
   if (pendingStart) started = { session, key: pendingStart };
   pendingStart = null;

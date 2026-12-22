@@ -166,6 +166,13 @@ impl StartTicket {
         self
     }
 
+    pub(crate) fn check_cancelled(&self) -> Result<(), String> {
+        if self.guard.0.load(Ordering::Acquire) {
+            return Err(CANCELLED.into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn guard(&self) -> StartGuard {
         self.guard.clone()
     }
@@ -271,6 +278,16 @@ impl Runtime {
         Ok(())
     }
 
+    /// Whether an admitted start may still become the session: not cancelled,
+    /// and nothing changed since that would refuse it.
+    pub(crate) fn check_admitted_start(&self, ticket: &StartTicket) -> Result<(), String> {
+        if !self.live_start.accepts(&ticket.guard) {
+            return Err(CANCELLED.into());
+        }
+        self.check_live_start()?;
+        self.check_resume_origin(ticket.resume.as_ref())
+    }
+
     #[cfg(test)]
     pub(crate) fn install_live_start(&mut self, ticket: &StartTicket) -> Result<u64, String> {
         self.install_live_start_with(ticket, false)
@@ -300,11 +317,7 @@ impl Runtime {
         next: engine::Engine,
         auto_started: bool,
     ) -> Result<u64, String> {
-        if !self.live_start.accepts(&ticket.guard) {
-            return Err(CANCELLED.into());
-        }
-        self.check_live_start()?;
-        self.check_resume_origin(ticket.resume.as_ref())?;
+        self.check_admitted_start(ticket)?;
         #[cfg(all(
             debug_assertions,
             target_os = "macos",

@@ -119,7 +119,8 @@ launch.
 The status event is main-only `direct-calendar:changed`. `lastSyncedAt` uses epoch
 milliseconds; `connectingProvider` identifies the active browser flow. Per-account
 `resultsLimited` is true on overflow; an error retains the previous cache marked
-stale. There are no partial-complete or native acceptance claims.
+stale. Settings and Notebook say an earlier schedule is kept only when every
+ticked calendar has loaded; otherwise they say that some, or none, have. There are no partial-complete or native acceptance claims.
 
 The Settings connection controls and Notebook/Schedule glance integration are
 implemented alongside the host. The UI accepts ordered snapshots from one host
