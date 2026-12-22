@@ -2114,6 +2114,21 @@ fn ask_for_auto_prior_context(app: &tauri::AppHandle) -> Option<u64> {
     Some(runtime.auto_context_asked)
 }
 
+/// Before a session begins: its meeting's earlier meetings may still be being
+/// ranked, and a ranking that finishes after the start is dropped.
+async fn finish_prior_context<F: std::future::Future<Output = ()>>(
+    state: &AppState,
+    rank: impl FnOnce() -> F,
+) {
+    let ranking = state
+        .0
+        .lock()
+        .is_ok_and(|runtime| runtime.auto_context_asked != runtime.auto_context_done);
+    if ranking {
+        rank().await;
+    }
+}
+
 async fn rank_auto_prior_context(app: &tauri::AppHandle, asked: u64) {
     let enabled = app
         .try_state::<settings::Store>()
@@ -3053,14 +3068,7 @@ async fn start_live_session_with(
         else {
             return Ok(());
         };
-        // The prepared meeting's earlier meetings may still be being ranked.
-        let ranking = state
-            .0
-            .lock()
-            .is_ok_and(|runtime| runtime.auto_context_asked != runtime.auto_context_done);
-        if ranking {
-            refresh_auto_prior_context(&app).await;
-        }
+        finish_prior_context(&state, || refresh_auto_prior_context(&app)).await;
         let budget = streams.budget();
         let (opener, reopener) = streams.into_parts();
         let (session, session_started_at) = {
@@ -6303,6 +6311,24 @@ mod prepared_meeting_lifecycle_tests {
             );
             assert!(!runtime.engine.holds_speaker_attendees(), "{meanwhile}");
         }
+    }
+
+    #[test]
+    fn a_start_waits_for_prior_context_that_is_still_being_ranked() {
+        let state = AppState(Mutex::new(Runtime::default()));
+        let ranked = std::cell::Cell::new(0);
+        for still_out in [true, false] {
+            state.0.lock().unwrap().auto_context_asked += u64::from(still_out);
+            tauri::async_runtime::block_on(finish_prior_context(&state, || async {
+                let mut runtime = state.0.lock().unwrap();
+                let asked = runtime.auto_context_asked;
+                runtime.apply_ranked_prior_context(asked, None).unwrap();
+                ranked.set(ranked.get() + 1);
+            }));
+            let runtime = state.0.lock().unwrap();
+            assert_eq!(runtime.auto_context_done, runtime.auto_context_asked);
+        }
+        assert_eq!(ranked.get(), 1, "nothing is ranked again without need");
     }
 
     #[test]

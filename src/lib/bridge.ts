@@ -54,56 +54,34 @@ export function command<K extends keyof Commands>(
 ): Promise<void> {
   const result = queue.then(async () => {
     beforeSend?.();
-    return send(name, args);
+    if (preview) {
+      return (await preview).command(name, args) as unknown as void;
+    }
+    return invoke<void>(name, args);
   });
   queue = result.catch(() => {});
   return result;
 }
 
-async function send<K extends keyof Commands>(
+/** A command that replaces the text in Notes and Focus, in order with their
+ * saves. It gives up if its turn does not come within five seconds, and is
+ * then never sent. Once sent, it is waited for: the text is native's by then. */
+export function replaceText<K extends keyof Commands>(
   name: K,
   args?: Commands[K],
-): Promise<void> {
-  if (preview) return (await preview).command(name, args) as unknown as void;
-  return invoke<void>(name, args);
-}
-
-/** How long the notebook waits for other text before it gives up. */
-const SWITCH_LIMIT_MS = 5_000;
-const SWITCH_TOO_SLOW = 'TalkQTE did not answer in time. Try again.';
-
-export type Sent = { [K in keyof Commands]: [K, Commands[K]?] }[keyof Commands];
-
-/** Sends a command that replaces the text in Notes and Focus, in order with
- * their saves. Past the limit it fails and the old text stays: not sent if it
- * was still waiting its turn, otherwise undone by `undo` before any later save
- * goes out. Without `undo`, a command already sent is waited for. */
-export function replaceText(command: Sent, undo?: Sent): Promise<unknown> {
-  let late = false;
-  const turn = queue.then(async () => {
-    if (late) return;
-    if (!undo) limit.lift();
-    const reply: unknown = await send(...(command as [keyof Commands]));
-    if (late && undo) await send(...(undo as [keyof Commands]));
-    return reply;
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const late = new Error('TalkQTE is still busy. Try again.');
+    let waiting = true;
+    const timer = window.setTimeout(() => {
+      waiting = false;
+      reject(late);
+    }, 5_000);
+    command(name, args, () => {
+      if (!waiting) throw late;
+      window.clearTimeout(timer);
+    }).then(resolve, reject);
   });
-  queue = turn.catch(() => {});
-  const limit = withinLimit(turn, () => (late = true));
-  return limit.result;
-}
-
-/** Fails if the work is not done within the limit, which `lift` removes. */
-export function withinLimit<T>(work: Promise<T>, onLate?: () => void) {
-  let timer = 0;
-  const lift = () => window.clearTimeout(timer);
-  const result = new Promise<T>((resolve, reject) => {
-    timer = window.setTimeout(() => {
-      onLate?.();
-      reject(new Error(SWITCH_TOO_SLOW));
-    }, SWITCH_LIMIT_MS);
-    void work.then(resolve, reject).finally(lift);
-  });
-  return { result, lift };
 }
 
 /** Returns an ended session to default Notebook Home and returns the active
@@ -113,7 +91,7 @@ export async function returnToNotebookHome(): Promise<{
   focus: string[];
   sessionMode: SessionMode;
 } | null> {
-  const value = await replaceText(['return_to_notebook_home']);
+  const value = await replaceText('return_to_notebook_home');
   const v = value as Partial<{
     notes: unknown;
     focus: unknown;

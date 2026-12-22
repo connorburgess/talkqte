@@ -89,9 +89,10 @@ test('a refused switch changes nothing and says why', async ({ page }) => {
   await expect
     .poll(() => entries(page))
     .toEqual(['Fictional: confirm the new date.']);
-  // The same meeting can be asked for again.
+  // The same meeting can be asked for again, and the error goes once it opens.
   await row(page, SOLSTICE).click();
   await expect(preparing(page, SOLSTICE)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('the field keeps the keyboard and cursor, and says why it is read-only', async ({
@@ -130,26 +131,227 @@ test('the field keeps the keyboard and cursor, and says why it is read-only', as
   expect(await entries(page)).toEqual(['Fictional: confirm the launch date.']);
 });
 
-test('a meeting that takes too long does not open, even if it answers later', async ({
+const REASON = `Read-only while ${SOLSTICE} opens.`;
+const startCard = (page: Page) =>
+  preparing(page, NORTHWIND).getByRole('button', {
+    name: 'Start live session',
+  });
+const starts = (page: Page) =>
+  page.evaluate(() => window.captureTest.liveStarts);
+async function openFocus(page: Page) {
+  const focus = page.locator('#meeting-focus');
+  if (!(await focus.isVisible()))
+    await page.locator('.focus-disclosure > summary').press('Enter');
+  return focus;
+}
+
+test('two switches in a row leave the meeting between with its own notes and focus', async ({
+  page,
+}) => {
+  await prepareNorthwind(page);
+  const focus = await openFocus(page);
+  await focus.fill('Agree the launch plan');
+  await notes(page).focus();
+  for (const field of [focus, notes(page)]) {
+    await holdAnswer(page);
+    await row(page, SOLSTICE).click();
+    await expect(field).toHaveJSProperty('readOnly', true);
+    await field.focus();
+    // A call prompt brings the free copy back before Solstice has answered.
+    await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+    await answer(page);
+    await expect(notes(page)).toHaveJSProperty('readOnly', false);
+    await expect(notes(page)).toHaveValue('');
+    await expect(focus).toHaveValue('');
+    const saved = await page.evaluate(() =>
+      Object.values(window.preparedTest.entries()).map((entry) => [
+        entry.notes,
+        entry.focus,
+      ]),
+    );
+    expect(saved).toEqual([
+      ['Fictional: confirm the launch date.', ['Agree the launch plan']],
+    ]);
+    await row(page, NORTHWIND).click();
+    await expect(notes(page)).toHaveValue(
+      'Fictional: confirm the launch date.',
+    );
+  }
+});
+
+test('a switch still behind an earlier save after five seconds is never sent', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await prepareNorthwind(page);
+  await page.evaluate(() => window.captureTest.holdNotes());
+  await notes(page).fill('Fictional: confirm the new date.');
+  await row(page, SOLSTICE).click();
+  await expect(notes(page)).toHaveJSProperty('readOnly', true);
+  await startCard(page).click();
+  await page.clock.runFor(5_100);
+  await expect(page.getByRole('alert')).toContainText(
+    `${SOLSTICE} did not open. TalkQTE is still busy. Try again.`,
+  );
+  await expect(notes(page)).toHaveJSProperty('readOnly', false);
+  await page.evaluate(() => window.captureTest.releaseNotes());
+  await expect
+    .poll(() => entries(page))
+    .toEqual(['Fictional: confirm the new date.']);
+  await expect(preparing(page, NORTHWIND)).toBeVisible();
+  expect(await starts(page)).toEqual([]);
+});
+
+test('a sent switch is waited for, with the reason shown and the text still selectable', async ({
   page,
 }) => {
   await page.clock.install();
   await prepareNorthwind(page);
   await holdAnswer(page);
   await row(page, SOLSTICE).click();
+  await page.clock.runFor(60_000);
+  await expect(page.locator('.editor-footer-label')).toHaveText(REASON);
   await expect(notes(page)).toHaveJSProperty('readOnly', true);
-  await page.clock.runFor(5_100);
-  await expect(page.getByRole('alert')).toContainText(
-    `${SOLSTICE} did not open. TalkQTE did not answer in time. Try again.`,
-  );
-  await expect(notes(page)).toHaveJSProperty('readOnly', false);
-  await notes(page).fill('Fictional: confirm the new date.');
+  await notes(page).focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  expect(
+    await notes(page).evaluate((field: HTMLTextAreaElement) =>
+      field.value.slice(field.selectionStart, field.selectionEnd),
+    ),
+  ).toBe('Fictional: confirm the launch date.');
   await answer(page);
+  await expect(preparing(page, SOLSTICE)).toBeVisible();
+  await expect(notes(page)).toHaveValue('');
+  await expect(notes(page)).toHaveJSProperty('readOnly', false);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Stop works while a meeting is still opening', async ({ page }) => {
+  await prepareNorthwind(page);
+  await holdAnswer(page);
+  await row(page, SOLSTICE).click();
+  await expect(notes(page)).toHaveJSProperty('readOnly', true);
+  // A companion or automatic start does not wait for the notebook.
+  await page.evaluate(() =>
+    window.liveTest.publish({ live: true, status: 'running' }),
+  );
+  await page
+    .getByRole('button', { name: 'Stop live session', exact: true })
+    .click();
+  await page.getByRole('button', { name: /^End (and save|meeting)$/ }).click();
   await expect
-    .poll(() => entries(page))
-    .toEqual(['Fictional: confirm the new date.']);
-  await expect(preparing(page, NORTHWIND)).toBeVisible();
-  await expect(notes(page)).toHaveValue('Fictional: confirm the new date.');
+    .poll(() => page.evaluate(() => window.captureTest.targets.length))
+    .toBe(1);
+  await answer(page);
+  await expect(notes(page)).toHaveJSProperty('readOnly', false);
+});
+
+test('the meeting title is read-only while another meeting opens', async ({
+  page,
+}) => {
+  await prepareNorthwind(page);
+  const title = page.getByRole('textbox', { name: /^Meeting title/ });
+  await holdAnswer(page);
+  await row(page, SOLSTICE).click();
+  await expect(title).toHaveJSProperty('readOnly', true);
+  await expect(title).toHaveAccessibleDescription(REASON);
+  await title.focus();
+  await page.keyboard.type('Too early');
+  await expect(title).toHaveValue(NORTHWIND);
+  await answer(page);
+  await expect(title).toHaveValue(SOLSTICE);
+  await title.fill('Fictional diagram review');
+  await expect(title).toHaveValue('Fictional diagram review');
+  await expect(preparing(page, SOLSTICE)).toBeVisible();
+});
+
+test('Start pressed while a meeting opens starts that meeting', async ({
+  page,
+}) => {
+  await prepareNorthwind(page);
+  await holdAnswer(page);
+  await row(page, SOLSTICE).click();
+  await startCard(page).click();
+  await expect(
+    page.getByRole('button', { name: 'Cancel start' }),
+  ).toBeEnabled();
+  expect(await starts(page)).toEqual([]);
+  await answer(page);
+  await expect(
+    page.getByRole('button', { name: 'Stop live session', exact: true }),
+  ).toBeEnabled();
+  expect(await starts(page)).toEqual([{ title: SOLSTICE }]);
+});
+
+test('that Start can be cancelled before the meeting has opened', async ({
+  page,
+}) => {
+  await prepareNorthwind(page);
+  await holdAnswer(page);
+  await row(page, SOLSTICE).click();
+  await startCard(page).click();
+  await page.getByRole('button', { name: 'Cancel start' }).click();
+  await expect(startCard(page)).toBeEnabled();
+  await answer(page);
+  await expect(preparing(page, SOLSTICE)).toBeVisible();
+  expect(await starts(page)).toEqual([]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Unselect works after a deletion clears the text of a meeting that is opening', async ({
+  page,
+}) => {
+  await prepareNorthwind(page);
+  await holdAnswer(page);
+  await row(page, SOLSTICE).click();
+  await expect(notes(page)).toHaveJSProperty('readOnly', true);
+  await page.evaluate(() =>
+    window.liveTest.publish({ clearedWorkingCopy: 77 }),
+  );
+  await expect(preparing(page, NORTHWIND)).toHaveCount(0);
+  await answer(page);
+  await preparing(page, SOLSTICE)
+    .getByRole('button', { name: 'Unselect' })
+    .click();
+  await expect(preparing(page, SOLSTICE)).toHaveCount(0);
+});
+
+test('a short hold dims no button, and a long one leaves the keyboard on it', async ({
+  page,
+}) => {
+  await prepareNorthwind(page);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { dimmed: seen });
+    new MutationObserver((changes) => {
+      for (const { target } of changes)
+        if ((target as HTMLElement).matches('button:disabled, [data-held]'))
+          seen.push((target as HTMLElement).outerHTML);
+    }).observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'data-held'],
+    });
+  });
+  await row(page, SOLSTICE).click();
+  await expect(preparing(page, SOLSTICE)).toBeVisible();
+  await expect(notes(page)).toHaveJSProperty('readOnly', false);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { dimmed: string[] }).dimmed,
+    ),
+  ).toEqual([]);
+  const dictate = page.getByRole('button', { name: 'Dictate note' });
+  await dictate.focus();
+  await holdAnswer(page);
+  await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+  await expect(dictate).toHaveAttribute('aria-disabled', 'true');
+  await expect(dictate).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.dictationTest.calls())).toEqual([]);
+  await answer(page);
+  await expect(dictate).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(dictate).toBeFocused();
 });
 
 test('a reload while a meeting opens leaves the field editable', async ({

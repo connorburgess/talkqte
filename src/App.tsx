@@ -1423,6 +1423,7 @@ function Notebook() {
     'unsent' | 'cancelled' | { asked: string | null } | null
   >(null);
   const startCancelled = useRef(false);
+  const cancelQueuedStart = useRef(() => {});
   const shownOperation = useRef<string | null>(null);
   shownOperation.current = capture.state?.stopTarget.operation ?? null;
   const speakerSuggestions = useSpeakerNameSuggestions(state);
@@ -1477,6 +1478,7 @@ function Notebook() {
   // Pre-filled meeting title from an opt-in calendar pre-call prompt or Calendar Home.
   type PendingTitleOrigin = 'agenda' | 'precall' | 'manual' | null;
   const [meetingTitle, setMeetingTitle] = useState<string | null>(null);
+  const meetingTitleRef = useRef<string | null>(null);
   const [pendingTitleOrigin, setPendingTitleOrigin] =
     useState<PendingTitleOrigin>(null);
   const pendingTitleOriginRef = useRef<PendingTitleOrigin>(null);
@@ -1484,6 +1486,7 @@ function Notebook() {
     (title: string | null, origin: PendingTitleOrigin) => {
       pendingTitleOriginRef.current = origin;
       setPendingTitleOrigin(origin);
+      meetingTitleRef.current = title;
       setMeetingTitle(title);
     },
     [],
@@ -1780,26 +1783,43 @@ function Notebook() {
   const [holdNoticed, setHoldNoticed] = useState(false);
   const opening = useRef(0);
   const lastOpening = useRef<Promise<unknown>>(Promise.resolve());
+  const openError = useRef('');
   const holdFields = (reason: string, open: () => Promise<void>) => {
+    // Notes are saved with each key, Focus on leaving it. Only the first hold
+    // submits it: by the next, native may hold another meeting's text.
+    if (
+      opening.current === 0 &&
+      document.activeElement === focusField.current &&
+      !(dictationRunning.current && lastDictationTarget.current === 'focus')
+    )
+      submitFocus.current();
     opening.current++;
     setHold(reason);
-    const done = lastOpening.current.then(async () => {
-      try {
-        // What was dictated or typed so far is saved where it was meant for.
-        if (dictationRunning.current)
-          await finishDictation(
-            'Dictation is still stopping. Wait a moment and try again.',
-          );
-        if (document.activeElement === focusField.current)
-          submitFocus.current();
-        await open();
-      } finally {
-        if (--opening.current === 0) setHold('');
-      }
-    });
-    lastOpening.current = done.catch(() => {});
+    const done = lastOpening.current
+      .catch(() => {})
+      .then(async () => {
+        try {
+          // The last dictated words are saved where they were spoken.
+          if (dictationRunning.current)
+            await finishDictation(
+              'Dictation is still stopping. Wait a moment and try again.',
+            );
+          await open();
+        } finally {
+          if (--opening.current === 0) setHold('');
+        }
+      });
+    lastOpening.current = done;
     return done;
   };
+  // Buttons that change this text do nothing meanwhile. They look it, and say
+  // so, only once the reason is shown, and never lose the keyboard to it.
+  const whenFree = (act: () => void) => () => {
+    if (opening.current === 0) act();
+  };
+  const heldButton = holdNoticed
+    ? { 'aria-disabled': true, 'data-held': '' }
+    : {};
   // Usually over before anyone could notice; said and shown only if not.
   useEffect(() => {
     if (!hold) return;
@@ -1830,21 +1850,25 @@ function Notebook() {
     void holdFields(
       `Read-only while ${next ? next.title : 'your own notes'} ${next ? 'opens' : 'open'}.`,
       async () => {
-        const copy = await openPreparedMeeting(
-          next,
-          preparedCalendarEventRef.current,
-        );
-        if (copy) applyWorkingCopy(copy);
-        // A session that started meanwhile already has this text.
-        if (prevLiveRunning.current) return;
-        setPreparedCalendar(next);
-        onShown();
+        const copy = await openPreparedMeeting(next);
+        // Rendered now: what comes next reads the text from the render.
+        flushSync(() => {
+          if (copy) applyWorkingCopy(copy);
+          setError((shown) => (shown === openError.current ? '' : shown));
+          // A session that started meanwhile already has this text.
+          if (prevLiveRunning.current) return;
+          // A deletion may have cleared this while the meeting opened.
+          if (opening.current === 1) wantedCalendarEvent.current = next;
+          setPreparedCalendar(next);
+          onShown();
+        });
       },
     )
       .catch((problem: unknown) => {
         if (wantedCalendarEvent.current === next)
           wantedCalendarEvent.current = preparedCalendarEventRef.current;
-        setError(`${name} did not open. ${failure(problem, 'Try again.')}`);
+        openError.current = `${name} did not open. ${failure(problem, 'Try again.')}`;
+        setError(openError.current);
       })
       .finally(() => setPreparedMarkersRevision((n) => n + 1));
   };
@@ -2091,8 +2115,6 @@ function Notebook() {
     };
   }, [setPendingTitle]);
   const startLive = () => {
-    // The meeting to start is still opening.
-    if (opening.current > 0) return;
     if (
       state?.status === 'ended' &&
       sessionHistory?.deletedContinuation &&
@@ -2111,7 +2133,7 @@ function Notebook() {
   // pending Start holds back every other save.
   const endDictationFor = async (
     start: 'start_live_session' | 'resume_live_session',
-    request?: { title: string },
+    request: { title: string } | undefined,
   ) => {
     await bridge.command(start, { ...request, checkOnly: true });
     if (startCancelled.current || !dictationRunning.current) return;
@@ -2121,8 +2143,12 @@ function Notebook() {
   };
   /** Stops dictation and waits until its last words are saved. */
   const finishDictation = async (tooLong: string) => {
+    const alsoWaiting = dictationSaved.current;
     const saved = new Promise<void>((resolve) => {
-      dictationSaved.current = resolve;
+      dictationSaved.current = () => {
+        alsoWaiting?.();
+        resolve();
+      };
     });
     const late = new Promise<never>((_, reject) =>
       window.setTimeout(() => reject(tooLong), 8_000),
@@ -2134,11 +2160,31 @@ function Notebook() {
       dictationSaved.current = null;
     }
   };
+  /** A Start pressed while a meeting opens waits for it, and is dropped if the
+   * meeting does not open: the reason is on screen then. */
+  const meetingOpened = async () => {
+    while (opening.current > 0)
+      await Promise.race([
+        lastOpening.current,
+        new Promise((_, reject) => {
+          cancelQueuedStart.current = () => reject(START_CANCELLED);
+        }),
+      ]).catch(() => {
+        throw new Error(START_CANCELLED);
+      });
+  };
   const sendStart = async (
     start: 'start_live_session' | 'resume_live_session',
-    request?: { title: string },
+    title: () => { title: string } | undefined = () => undefined,
   ) => {
     startCancelled.current = false;
+    if (opening.current > 0) {
+      setStartStep('unsent');
+      await meetingOpened();
+      if (!dictationRunning.current) flushSync(() => setStartStep(null));
+    }
+    // Read only now: the meeting that just opened brought its own.
+    const request = title();
     if (!dictationRunning.current) return bridge.command(start, request);
     setStartStep('unsent');
     try {
@@ -2159,13 +2205,14 @@ function Notebook() {
     setStartInstalled(false);
     setStartPending(true);
     setScheduleGlanceOpen(false);
-    const explicitTitle = meetingTitle === null ? undefined : meetingTitle;
-    const request =
-      explicitTitle !== undefined ? { title: explicitTitle } : undefined;
     void run(async () => {
       setNotice('');
       try {
-        await sendStart('start_live_session', request);
+        await sendStart('start_live_session', () =>
+          meetingTitleRef.current === null
+            ? undefined
+            : { title: meetingTitleRef.current },
+        );
         leavePreparedCalendar();
         setPendingTitle(null, null);
       } catch (e) {
@@ -3514,7 +3561,6 @@ function Notebook() {
         visibleHint: false,
       };
     }
-    if (hold) return { reason: hold, visibleHint: false };
     if (microphone.active) {
       return {
         reason: 'Stop the microphone check before dictating.',
@@ -3834,10 +3880,9 @@ function Notebook() {
     setError('');
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
-        if (saveFirst)
-          await bridge.withinLimit(updateKeptSessionMeeting()).result;
+        if (saveFirst) await updateKeptSessionMeeting();
         const copy = await bridge.returnToNotebookHome();
-        if (copy) applyWorkingCopy(copy);
+        if (copy) flushSync(() => applyWorkingCopy(copy));
       });
       setConfirmReturnHome(false);
       setShowEchoes(false);
@@ -3907,7 +3952,7 @@ function Notebook() {
     state.transcript.length > 0 ||
     state.meetingNotes === 'kept';
   const showExport = !live && !preparing && !finishing && hasExportableContent;
-  const canExport = !busy && !hold && showExport;
+  const canExport = !busy && showExport;
   const exportLabel = 'Export Markdown…';
   const notebookStateClass = isActive
     ? 'is-live'
@@ -4044,6 +4089,7 @@ function Notebook() {
                   document.activeElement === cancelButton.current;
                 if (startStep === 'unsent') {
                   startCancelled.current = true;
+                  cancelQueuedStart.current();
                   setStartStep('cancelled');
                 } else void capture.stop();
               }}
@@ -4594,11 +4640,16 @@ function Notebook() {
                               maxLength={120}
                               value={meetingTitle}
                               disabled={busy}
-                              onChange={(e) =>
-                                // Renaming keeps the selected meeting and
-                                // its notes; Clear or Ad-hoc session ends it.
-                                setPendingTitle(e.target.value, 'manual')
+                              readOnly={!!hold}
+                              aria-describedby={
+                                hold ? 'fields-held' : undefined
                               }
+                              // Renaming keeps the selected meeting and
+                              // its notes; Clear or Ad-hoc session ends it.
+                              onChange={(e) => {
+                                if (opening.current > 0) return;
+                                setPendingTitle(e.target.value, 'manual');
+                              }}
                             />
                             <button
                               type="button"
@@ -4799,7 +4850,8 @@ function Notebook() {
                             ref={exportButton}
                             type="button"
                             className="secondary-button export-button"
-                            onClick={prepareExport}
+                            {...heldButton}
+                            onClick={whenFree(prepareExport)}
                             disabled={!canExport}
                           >
                             <ArrowUpRight size={16} aria-hidden="true" />
@@ -4830,11 +4882,10 @@ function Notebook() {
                             }
                             ref={startButton}
                             disabled={busy || startPending || micCheckActive}
-                            aria-disabled={!!hold || undefined}
                             title={
                               micCheckActive
                                 ? 'Stop the microphone check first.'
-                                : hold || undefined
+                                : undefined
                             }
                             onClick={startLive}
                           >
@@ -4943,8 +4994,7 @@ function Notebook() {
                   liveStatus?.available && !live && !preparing && !finishing
                     ? {
                         onStart: startLive,
-                        disabled:
-                          busy || startPending || micCheckActive || !!hold,
+                        disabled: busy || startPending || micCheckActive,
                         disabledReason: micCheckActive
                           ? 'Stop the microphone check first.'
                           : undefined,
@@ -5167,7 +5217,8 @@ function Notebook() {
                             ref={exportButton}
                             type="button"
                             className="secondary-button notebook-export"
-                            onClick={prepareExport}
+                            {...heldButton}
+                            onClick={whenFree(prepareExport)}
                             disabled={!canExport}
                           >
                             <ArrowUpRight size={15} aria-hidden="true" />
@@ -5196,7 +5247,8 @@ function Notebook() {
                               ? 'Stop dictating'
                               : (notesDictationBlock?.reason ?? 'Dictate note')
                           }
-                          onClick={() => toggleDictation('notes')}
+                          {...heldButton}
+                          onClick={whenFree(() => toggleDictation('notes'))}
                         >
                           {notesDictating ? (
                             <Square size={14} aria-hidden="true" />
@@ -6049,11 +6101,13 @@ function Notebook() {
                     <div className="meeting-focus-heading">
                       <div>
                         <p id="meeting-focus-help" className="small muted">
-                          {isEnded
-                            ? 'Up to 5 short topics, word-matched for cues during this session.'
-                            : preparedCalendarEvent && !sessionLive
-                              ? `Up to 5 short topics you want to cover, word-matched and kept for this meeting on ${thisDevice(platform)}.`
-                              : 'Add up to 5 topics to match cues. Saved meetings and local recovery files can include these topics.'}
+                          {holdNoticed
+                            ? hold
+                            : isEnded
+                              ? 'Up to 5 short topics, word-matched for cues during this session.'
+                              : preparedCalendarEvent && !sessionLive
+                                ? `Up to 5 short topics you want to cover, word-matched and kept for this meeting on ${thisDevice(platform)}.`
+                                : 'Add up to 5 topics to match cues. Saved meetings and local recovery files can include these topics.'}
                         </p>
                       </div>
                       {focus.trim().length > 0 && (
@@ -6061,8 +6115,9 @@ function Notebook() {
                           ref={clearButton}
                           type="button"
                           className="text-button"
-                          disabled={busy || !!hold}
-                          onClick={clearFocus}
+                          disabled={busy}
+                          {...heldButton}
+                          onClick={whenFree(clearFocus)}
                         >
                           Clear
                         </button>
@@ -6100,6 +6155,8 @@ function Notebook() {
                               skipFocusBlur.current = false;
                               return;
                             }
+                            // Submitted when the fields were held.
+                            if (opening.current > 0) return;
                             if (
                               !clearButton.current ||
                               e.relatedTarget !== clearButton.current
@@ -6134,9 +6191,10 @@ function Notebook() {
                               skipFocusBlur.current = true;
                             }
                           }}
+                          {...heldButton}
                           onClick={() => {
                             skipFocusBlur.current = false;
-                            toggleDictation('focus');
+                            whenFree(() => toggleDictation('focus'))();
                           }}
                         >
                           {focusDictating ? (
@@ -6271,8 +6329,9 @@ function Notebook() {
                             <button
                               type="button"
                               className="primary-button"
-                              disabled={busy || !!hold || ticked.length === 0}
-                              onClick={acceptSuggestions}
+                              disabled={busy || ticked.length === 0}
+                              {...heldButton}
+                              onClick={whenFree(acceptSuggestions)}
                             >
                               Add {ticked.length || ''} to the focus
                             </button>
