@@ -543,6 +543,22 @@ test('surfaces honest stale/resultsLimited, reconnectRequired preserving selecti
   await expect(failCard).toHaveCount(0);
 });
 
+test('a calendar limit reached before anything loaded does not claim an earlier schedule', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=issues&dcNoneLoaded=true');
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(agenda).toContainText(
+    'Results limited on alex@northwind.example: calendar cap exceeded, so the update was refused and no meetings have loaded.',
+  );
+  await expect(agenda).not.toContainText('retained');
+
+  await openCaptureSettings(page);
+  const card = page.locator('article[data-account-id="acc-google-work"]');
+  await expect(card).toContainText('Update refused — calendar limit reached');
+  await expect(card).not.toContainText('retained');
+});
+
 test('direct calendar Settings and merged Notebook Home pass axe-core with zero horizontal overflow at 1280px and 390px', async ({
   page,
 }) => {

@@ -115,14 +115,14 @@ impl Error {
     pub fn message(self) -> &'static str {
         match self {
         Self::Revocation => "The local connection was removed, but Google grant revocation could not be confirmed. Remove TalkQTE access in your Google account if needed.",
-        Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait. Sync is paused until the displayed retry time.",
+        Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait before trying again.",
         Self::Refused(provider, refusal) => refusal.message(provider),
         Self::Setup => "Signing in to this calendar isn't available in this version of TalkQTE yet.",
         Self::Busy => "A calendar operation is still finishing. Try again shortly.",
         Self::Cancelled => "The calendar operation was cancelled or its selection changed.",
-        Self::Invalid => "The calendar provider returned unsupported or invalid data. The previous copy was retained.",
-        Self::Limit => "Calendar results exceeded this connection's limits. The previous copy was retained; narrow the calendar selection.",
-        Self::Network => "The calendar provider could not be reached. The previous copy may be out of date. Try syncing again.",
+        Self::Invalid => "The calendar provider returned unsupported or invalid data.",
+        Self::Limit => "Calendar results exceeded this connection's limits. Narrow the calendar selection.",
+        Self::Network => "The calendar provider could not be reached. Try syncing again.",
         Self::Authentication => "Calendar authorization expired or was refused. Sign in again to reconnect.",
         Self::Denied => "Calendar sign-in was not approved. Nothing was connected.",
         Self::Storage => "Calendar settings could not be saved. Check local storage and retry.",

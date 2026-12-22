@@ -455,8 +455,8 @@
           multiple accounts, automatic background sync with quiet refresh icon,
           explicit calendar selection (up to 10 per account), browser PKCE
           connect/cancel, merged Notebook Home agenda with in-place preparation,
-          and honest unconfigured, stale/results-limited, reconnect-required,
-          and disconnect-failed states. Calendar access never starts capture or
+          and honest unconfigured, stale/results-limited, provider-wait,
+          not-loaded, reconnect-required, and disconnect-failed states. Calendar access never starts capture or
           shares data with AI cue models.
         </p>
       </header>
@@ -712,6 +712,18 @@
           </p>
         </div>
 
+        <p class="spec-copy">
+          The same limit before anything has loaded: no earlier schedule is
+          claimed.
+        </p>
+        <div class="dc-banner is-amber">
+          <p class="dc-banner-title">Update refused — calendar limit reached</p>
+          <p>
+            Calendar results exceeded this connection’s limits. Narrow the
+            calendar selection.
+          </p>
+        </div>
+
         <div class="dc-banner is-danger" role="alert">
           <div class="dc-row">
             <div>
@@ -743,6 +755,61 @@
             </div>
             <button type="button" class="btn-danger">Retry disconnect</button>
           </div>
+        </div>
+      </section>
+
+      <!-- State 5: Provider wait and calendars not loaded -->
+      <section class="sheet" aria-labelledby="state-wait">
+        <div class="sheet-head">
+          <h2 id="state-wait">5. Provider wait &amp; calendars not loaded</h2>
+          <span class="dc-chip dc-chip-amber">Waiting states</span>
+        </div>
+        <p class="spec-copy">
+          Settings, on the account’s card. The time is the provider’s own
+          deadline, shown once per account and only while it is ahead; the date
+          is added when it falls on another day. The title says what is loaded.
+        </p>
+        <div class="dc-banner is-amber">
+          <p class="dc-banner-title">Waiting to sync</p>
+          <p>
+            Google Calendar asked TalkQTE to wait. Sync can resume after 14:02.
+          </p>
+        </div>
+        <div class="dc-banner is-amber">
+          <p class="dc-banner-title">Meetings haven’t loaded yet</p>
+          <p>
+            Google Calendar asked TalkQTE to wait. Sync can resume after 14:01
+            on Wed, Dec 23.
+          </p>
+        </div>
+        <div class="dc-banner is-amber">
+          <p class="dc-banner-title">Some calendars haven’t loaded yet</p>
+          <p>The calendar provider asked TalkQTE to wait before trying again.</p>
+        </div>
+        <hr class="dc-rule" />
+        <p class="spec-copy">
+          Notebook Home; the not-loaded lines also appear in the live Schedule
+          glance. An empty day then says “No meetings shown.”, never “No meetings
+          scheduled.” Sync now is hidden while the account waits, and Refresh is
+          off when nothing else can refresh.
+        </p>
+        <div class="dc-banner is-amber">
+          <p>
+            Showing a cached schedule for alex@northwind.example. Sync can resume
+            after 14:02.
+          </p>
+        </div>
+        <div class="dc-banner is-amber">
+          <p>
+            Meetings from alex@northwind.example haven’t loaded yet. Sync can
+            resume after 14:02.
+          </p>
+        </div>
+        <div class="dc-banner is-amber">
+          <p>
+            Some calendars from alex@northwind.example haven’t loaded yet. Sync
+            can resume after 14:02.
+          </p>
         </div>
       </section>
     </main>

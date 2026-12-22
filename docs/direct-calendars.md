@@ -178,11 +178,14 @@ one account and check that only that account needs reconnection.
 Google Calendar can return [HTTP 403 for a request limit](https://developers.google.com/workspace/calendar/api/guides/errors).
 TalkQTE treats `rateLimitExceeded`, `userRateLimitExceeded` and `quotaExceeded`
 in the `usageLimits` domain like HTTP 429. The previous schedule stays visible
-while sync waits. Events are held in memory only, so after a restart the schedule
-is empty until the wait ends. Any other HTTP 403 asks for sign-in.
+while sync waits. Events are held in memory only, so after a restart, or for a
+calendar ticked during the wait, nothing is loaded until the next sync; Notebook
+says so rather than showing an empty day. Any other HTTP 403 asks for sign-in.
 
-The status carries `autoSyncEnabled` and `nextSyncAt`; Settings shows neither, so
-it says sync is waiting but not until when. HTTP 429 captures
+The status carries `waitUntil`, the provider's deadline, which Settings and
+Notebook show while it is ahead, and `calendarsNotLoaded`, the ticked calendars
+with nothing loaded. `nextSyncAt` can be later than the deadline, because it also
+follows the five-minute schedule, and is not shown. HTTP 429 captures
 Retry-After (seconds or HTTP date; absent header means 60 seconds). A conservative
 provider-wide deadline is saved with account settings, survives disconnect and
 restart, and blocks both manual clicks and scheduled requests until due. Content

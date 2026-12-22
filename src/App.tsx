@@ -183,11 +183,13 @@ import {
 import {
   cancelDirectCalendarConnect,
   connectDirectCalendar,
+  directAccountWait,
   directEventRef,
   disconnectDirectCalendarAccount,
   formatDirectProviderName,
   isDirectOccurrenceKey,
   mergeAgendaEvents,
+  refreshableDirectAccounts,
   openMeetingLink,
   readDirectCalendarStatus,
   selectDirectCalendars,
@@ -1876,6 +1878,24 @@ function Notebook() {
         }
       });
   };
+  /** After a failed sync: whether every failure is only a provider's wait,
+   * which the account's own message explains and clears. Any other error, or a
+   * status that cannot be read, still needs the alert. */
+  const waitExplains = async (
+    failures: { accountId: string; error: unknown }[],
+  ): Promise<boolean> => {
+    const { status, backendRegistered } = await readDirectCalendarStatus();
+    if (!backendRegistered || !directMountedRef.current) return false;
+    applyDirectCalendarStatus(status);
+    return failures.every(({ accountId, error }) => {
+      const account = status.accounts.find((a) => a.id === accountId);
+      return (
+        !!account &&
+        directAccountWait(account, Date.now()) !== null &&
+        /asked TalkQTE to wait/.test(directErrorText(error, ''))
+      );
+    });
+  };
   const handleSyncDirectAccount = (accountId: string) => {
     const seq = nextDirectAccountSeq(accountId);
     setDirectAccountBusy(accountId, true);
@@ -1885,8 +1905,9 @@ function Notebook() {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         applyDirectCalendarStatus(next);
       })
-      .catch((err) => {
-        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
+      .catch(async (err) => {
+        const waiting = await waitExplains([{ accountId, error: err }]);
+        if (waiting || !isCurrentDirectAccountSeq(accountId, seq)) return;
         setDirectActionError(
           directErrorText(err, 'Could not sync calendar account. Try again.'),
         );
@@ -1909,6 +1930,7 @@ function Notebook() {
           account.state === 'syncing' ||
           account.state === 'reconnectRequired' ||
           account.state === 'disconnectFailed' ||
+          directAccountWait(account, Date.now()) !== null ||
           directBusyAccountIds[account.id]
         )
           continue;
@@ -1919,10 +1941,9 @@ function Notebook() {
     5000,
   );
   const handleSyncAllDirectAccounts = () => {
-    const syncable = directCalendarStatus.accounts.filter(
-      (a) =>
-        (a.state === 'ready' || a.state === 'stale') &&
-        a.calendars.some((c) => c.selected),
+    const syncable = refreshableDirectAccounts(
+      directCalendarStatus,
+      Date.now(),
     );
     if (syncable.length === 0) return;
     setCalendarBusy(true);
@@ -1930,17 +1951,20 @@ function Notebook() {
     void Promise.allSettled(
       syncable.map((account) => syncDirectCalendarAccount(account.id)),
     )
-      .then((results) => {
+      .then(async (results) => {
         if (!directMountedRef.current) return;
-        let hadFailure = false;
-        for (const result of results) {
+        const failed: { accountId: string; error: unknown }[] = [];
+        results.forEach((result, index) => {
           if (result.status === 'fulfilled') {
             applyDirectCalendarStatus(result.value);
           } else {
-            hadFailure = true;
+            failed.push({
+              accountId: syncable[index].id,
+              error: result.reason,
+            });
           }
-        }
-        if (hadFailure) {
+        });
+        if (failed.length > 0 && !(await waitExplains(failed))) {
           setCalendarError('One or more calendar accounts could not sync.');
         }
       })
@@ -6680,6 +6704,7 @@ function Notebook() {
                 directBackendRegistered={directBackendRegistered}
                 directBusyAccountIds={directBusyAccountIds}
                 directActionError={directActionError}
+                nowEpochS={nowEpochS}
                 directConnectFailure={directConnectFailure}
                 onConnectDirect={handleConnectDirectCalendar}
                 onCancelDirectConnect={handleCancelDirectConnect}

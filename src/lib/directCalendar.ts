@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import { desktop } from './bridge';
 import {
   addDays,
+  formatClockTime,
+  formatWeekDayParts,
   localTodayIso,
   type CalendarAgendaEvent,
 } from './calendarAgenda';
@@ -53,7 +55,13 @@ export interface DirectCalendarAccount {
   lastIssue: string | null;
   resultsLimited: boolean;
   autoSyncEnabled: boolean;
+  /** The next automatic sync: the later of the five-minute schedule and any
+   * wait the provider asked for. */
   nextSyncAt: number | null;
+  /** When the provider's last requested wait ends; may have passed. */
+  waitUntil: number | null;
+  /** Ticked calendars with nothing loaded yet, not even an empty schedule. */
+  calendarsNotLoaded: number;
 }
 
 export type DirectCalendarTime = { date: string } | { dateTime: string };
@@ -177,7 +185,9 @@ function isDirectCalendarAccount(
     (v.lastIssue === null || typeof v.lastIssue === 'string') &&
     typeof v.resultsLimited === 'boolean' &&
     typeof v.autoSyncEnabled === 'boolean' &&
-    (v.nextSyncAt === null || typeof v.nextSyncAt === 'number')
+    (v.nextSyncAt === null || typeof v.nextSyncAt === 'number') &&
+    (v.waitUntil === null || typeof v.waitUntil === 'number') &&
+    typeof v.calendarsNotLoaded === 'number'
   );
 }
 
@@ -302,6 +312,79 @@ export function describeDirectAccountState(account: DirectCalendarAccount): {
   }
 }
 
+/** When this account's provider lets TalkQTE sync again, while that is still
+ * ahead; null when the account is not waiting or needs something else first. */
+export function directAccountWait(
+  account: DirectCalendarAccount,
+  nowMs: number,
+): number | null {
+  if (
+    account.state === 'reconnectRequired' ||
+    account.state === 'disconnectFailed'
+  )
+    return null;
+  return account.waitUntil !== null && account.waitUntil > nowMs
+    ? account.waitUntil
+    : null;
+}
+
+/** "Sync can resume after 14:31.", with the date when that is another day.
+ * Rounded up to the minute so the time shown is never too early, and "can"
+ * because the next automatic sync may come a few minutes later. */
+export function syncResumeText(waitUntil: number, nowMs: number): string {
+  const at = Math.ceil(waitUntil / 60_000) * 60_000;
+  const day = localTodayIso(new Date(at));
+  const on =
+    day === localTodayIso(new Date(nowMs))
+      ? ''
+      : ` on ${formatWeekDayParts(day).fullLabel}`;
+  return `Sync can resume after ${formatClockTime(at)}${on}.`;
+}
+
+/** Whether a ticked calendar has nothing loaded, so an empty day may not be
+ * a free one. */
+export function hasCalendarsNotLoaded(
+  status: DirectCalendarStatus | null,
+): boolean {
+  return (status?.accounts ?? []).some(
+    (a) => a.state !== 'disconnectFailed' && a.calendarsNotLoaded > 0,
+  );
+}
+
+/** The account to name for calendars that have not loaded. A sync under way
+ * and an account to reconnect have their own messages. */
+export function directAccountNotLoaded(
+  status: DirectCalendarStatus | null,
+  nowMs: number,
+): DirectCalendarAccount | undefined {
+  return status?.accounts.find(
+    (a) =>
+      a.calendarsNotLoaded > 0 &&
+      (a.state === 'stale' ||
+        (a.state === 'ready' && directAccountWait(a, nowMs) !== null)),
+  );
+}
+
+export function notLoadedText(account: DirectCalendarAccount): string {
+  return `${
+    hasLoadedCalendar(account) ? 'Some calendars' : 'Meetings'
+  } from ${account.label} haven’t loaded yet.`;
+}
+
+/** The accounts a refresh can sync now: connected, with a calendar ticked,
+ * and not waiting. */
+export function refreshableDirectAccounts(
+  status: DirectCalendarStatus | null,
+  nowMs: number,
+): DirectCalendarAccount[] {
+  return (status?.accounts ?? []).filter(
+    (a) =>
+      (a.state === 'ready' || a.state === 'stale') &&
+      selectedCalendarCount(a) > 0 &&
+      directAccountWait(a, nowMs) === null,
+  );
+}
+
 export function isProviderConfigured(
   status: DirectCalendarStatus,
   provider: DirectCalendarProvider,
@@ -314,6 +397,12 @@ export function isProviderConfigured(
 
 export function selectedCalendarCount(account: DirectCalendarAccount): number {
   return account.calendars.filter((calendar) => calendar.selected).length;
+}
+
+/** Whether a ticked calendar has loaded, so there is a schedule to keep when
+ * an update is refused. */
+export function hasLoadedCalendar(account: DirectCalendarAccount): boolean {
+  return account.calendarsNotLoaded < selectedCalendarCount(account);
 }
 
 export function directAccountHasVisibleEvents(

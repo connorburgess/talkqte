@@ -35,11 +35,19 @@ import {
 import {
   configuredDirectProviders,
   connectableProvidersPhrase,
+  directAccountNotLoaded,
+  directAccountWait,
   directEventRef,
   formatDirectProviderName,
+  hasCalendarsNotLoaded,
+  hasLoadedCalendar,
   isJoinableMeetingUrl,
   formatDirectProviderShort,
   mergeAgendaEvents,
+  notLoadedText,
+  refreshableDirectAccounts,
+  selectedCalendarCount,
+  syncResumeText,
   type DirectCalendarStatus,
   type MergedAgendaEvent,
 } from '../lib/directCalendar';
@@ -546,8 +554,20 @@ export function CalendarAgenda({
     directStatus?.accounts.filter((a) => a.resultsLimited) ?? [];
   const directStaleAccounts =
     directStatus?.accounts.filter(
-      (a) => a.state === 'stale' && !a.resultsLimited,
+      (a) =>
+        a.state === 'stale' &&
+        !a.resultsLimited &&
+        selectedCalendarCount(a) > 0,
     ) ?? [];
+  const nowMs = nowEpochS * 1000;
+  // Name an account with calendars not loaded first: it can leave the day empty.
+  const notLoadedAccount = directAccountNotLoaded(directStatus, nowMs);
+  const staleAccount = notLoadedAccount ?? directStaleAccounts[0];
+  const staleWait = staleAccount
+    ? directAccountWait(staleAccount, nowMs)
+    : null;
+  const canRefresh =
+    appleEnabled || refreshableDirectAccounts(directStatus, nowMs).length > 0;
   const directSyncing =
     directStatus?.accounts.some((a) => a.state === 'syncing') ?? false;
   const alertMessage = error || (appleEnabled ? snapshot?.error : '') || '';
@@ -595,7 +615,7 @@ export function CalendarAgenda({
     directReconnectAccounts.length > 0 ||
     directDisconnectFailedAccounts.length > 0 ||
     directLimitedAccounts.length > 0 ||
-    directStaleAccounts.length > 0;
+    !!staleAccount;
   const handleRefreshAll = () => {
     if (appleEnabled) onRefresh();
     if (hasDirectAccounts) onSyncDirectAccounts?.();
@@ -723,7 +743,10 @@ export function CalendarAgenda({
               aria-label="Refresh calendar agenda"
               title="Refresh calendars"
               disabled={
-                busy || snapshot?.syncState === 'refreshing' || directSyncing
+                busy ||
+                !canRefresh ||
+                snapshot?.syncState === 'refreshing' ||
+                directSyncing
               }
               onClick={handleRefreshAll}
             >
@@ -759,7 +782,7 @@ export function CalendarAgenda({
             <button
               type="button"
               className="secondary-button calendar-compact-btn"
-              disabled={busy}
+              disabled={busy || !canRefresh}
               onClick={handleRefreshAll}
             >
               Retry
@@ -806,8 +829,10 @@ export function CalendarAgenda({
         <div className="calendar-stale-bar" role="status">
           <span>
             Results limited on {directLimitedAccounts[0].label}: calendar cap
-            exceeded, so the update was refused and the prior cached schedule is
-            retained.
+            exceeded, so the update was refused and{' '}
+            {hasLoadedCalendar(directLimitedAccounts[0])
+              ? 'the prior cached schedule is retained.'
+              : 'no meetings have loaded.'}
           </span>
           <button
             type="button"
@@ -819,21 +844,29 @@ export function CalendarAgenda({
         </div>
       )}
 
-      {directStaleAccounts.length > 0 && directLimitedAccounts.length === 0 && (
+      {staleAccount && directLimitedAccounts.length === 0 && (
         <div className="calendar-stale-bar" role="status">
           <span>
-            Showing a cached schedule for {directStaleAccounts[0].label}.{' '}
-            {directStaleAccounts[0].lastIssue ||
-              'Sync to check for recent changes.'}
+            {staleAccount === notLoadedAccount
+              ? notLoadedText(staleAccount)
+              : `Showing a cached schedule for ${staleAccount.label}.`}{' '}
+            {staleWait !== null
+              ? syncResumeText(staleWait, nowMs)
+              : staleAccount.lastIssue ||
+                (staleAccount === notLoadedAccount
+                  ? null
+                  : 'Sync to check for recent changes.')}
           </span>
-          <button
-            type="button"
-            className="secondary-button calendar-compact-btn"
-            disabled={busy || directSyncing}
-            onClick={handleRefreshAll}
-          >
-            Sync now
-          </button>
+          {staleWait === null && (
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy || directSyncing}
+              onClick={handleRefreshAll}
+            >
+              Sync now
+            </button>
+          )}
         </div>
       )}
 
@@ -1033,7 +1066,9 @@ export function CalendarAgenda({
 
               {timed.length === 0 && allDay.length === 0 ? (
                 <p className="calendar-agenda-none">
-                  {snapshot?.truncated || directLimitedAccounts.length > 0
+                  {snapshot?.truncated ||
+                  directLimitedAccounts.length > 0 ||
+                  hasCalendarsNotLoaded(directStatus)
                     ? 'No meetings shown.'
                     : 'No meetings scheduled.'}
                 </p>
@@ -1257,6 +1292,13 @@ export function LiveScheduleGlance({
     : appleAllHidden;
   const directSyncing =
     directStatus?.accounts.some((a) => a.state === 'syncing') ?? false;
+  const nowMs = nowEpochS * 1000;
+  const notLoadedAccount = directAccountNotLoaded(directStatus, nowMs);
+  const notLoadedWait = notLoadedAccount
+    ? directAccountWait(notLoadedAccount, nowMs)
+    : null;
+  const canRefresh =
+    appleEnabled || refreshableDirectAccounts(directStatus, nowMs).length > 0;
   const glanceFreshness =
     hasDirectAccounts && directStatus
       ? directSourceSummary(
@@ -1292,7 +1334,10 @@ export function LiveScheduleGlance({
             type="button"
             className="secondary-button calendar-compact-btn"
             disabled={
-              busy || snapshot?.syncState === 'refreshing' || directSyncing
+              busy ||
+              !canRefresh ||
+              snapshot?.syncState === 'refreshing' ||
+              directSyncing
             }
             onClick={handleGlanceRefresh}
           >
@@ -1325,12 +1370,23 @@ export function LiveScheduleGlance({
             <button
               type="button"
               className="secondary-button calendar-compact-btn"
-              disabled={busy}
+              disabled={busy || !canRefresh}
               onClick={handleGlanceRefresh}
             >
               Retry
             </button>
           )}
+        </div>
+      )}
+
+      {notLoadedAccount && (
+        <div className="calendar-stale-bar" role="status">
+          <span>
+            {notLoadedText(notLoadedAccount)}{' '}
+            {notLoadedWait !== null
+              ? syncResumeText(notLoadedWait, nowMs)
+              : notLoadedAccount.lastIssue}
+          </span>
         </div>
       )}
 
@@ -1411,9 +1467,11 @@ export function LiveScheduleGlance({
         </div>
       ) : displayTimed.length === 0 && allDay.length === 0 ? (
         <p className="calendar-agenda-none">
-          {appleEnabled && snapshot?.truncated
-            ? `No more meetings shown on today’s cached schedule. ${CALENDAR_RESULTS_LIMITED_SHORT}`
-            : 'No more meetings on today’s cached schedule.'}
+          {hasCalendarsNotLoaded(directStatus)
+            ? 'No meetings shown.'
+            : appleEnabled && snapshot?.truncated
+              ? `No more meetings shown on today’s cached schedule. ${CALENDAR_RESULTS_LIMITED_SHORT}`
+              : 'No more meetings on today’s cached schedule.'}
         </p>
       ) : (
         <>
