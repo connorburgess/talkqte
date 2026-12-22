@@ -74,6 +74,7 @@ const FICTIONAL_GOOGLE_WORK_ACCOUNT: DirectCalendarAccount = {
   resultsLimited: false,
   autoSyncEnabled: false,
   nextSyncAt: null,
+  waitUntil: null,
 };
 
 const FICTIONAL_GOOGLE_PERSONAL_ACCOUNT: DirectCalendarAccount = {
@@ -90,6 +91,7 @@ const FICTIONAL_GOOGLE_PERSONAL_ACCOUNT: DirectCalendarAccount = {
   resultsLimited: false,
   autoSyncEnabled: false,
   nextSyncAt: null,
+  waitUntil: null,
 };
 
 const FICTIONAL_MICROSOFT_ACCOUNT: DirectCalendarAccount = {
@@ -107,6 +109,7 @@ const FICTIONAL_MICROSOFT_ACCOUNT: DirectCalendarAccount = {
   resultsLimited: false,
   autoSyncEnabled: false,
   nextSyncAt: null,
+  waitUntil: null,
 };
 
 const FICTIONAL_EVENTS: DirectCalendarEvent[] = [
@@ -181,6 +184,10 @@ const FICTIONAL_EVENTS: DirectCalendarEvent[] = [
     meetingUrl: 'https://meet.google.com/xyz-uvwx-rst',
   },
 ];
+
+/** Error::RateLimited in src-tauri/src/direct_calendar/mod.rs. */
+const WAIT_MESSAGE =
+  'The calendar provider asked TalkQTE to wait before trying again.';
 
 const HOST_LIFETIME = 'host-run-fictional-1';
 
@@ -262,6 +269,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           resultsLimited: false,
           autoSyncEnabled: false,
           nextSyncAt: null,
+          waitUntil: null,
         },
       ],
       events: [],
@@ -298,6 +306,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           resultsLimited: false,
           autoSyncEnabled: false,
           nextSyncAt: null,
+          waitUntil: null,
         },
         {
           id: 'acc-failed-disc',
@@ -312,6 +321,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           resultsLimited: false,
           autoSyncEnabled: false,
           nextSyncAt: null,
+          waitUntil: null,
         },
       ],
       events: [
@@ -411,6 +421,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           state: 'stale',
           resultsLimited: true,
           nextSyncAt: Date.now() + 12 * 60 * 1000,
+          waitUntil: null,
           lastIssue:
             'Calendar "Product Launches" exceeded 5,000 events in the 31-day window; update refused and prior cached schedule retained.',
         },
@@ -428,6 +439,42 @@ function makeInitialStatus(): DirectCalendarStatus {
         },
       ],
       events: FICTIONAL_EVENTS.filter((e) => e.accountId === 'acc-google-work'),
+      connecting: false,
+      connectingProvider: null,
+      limits: { ...LIMITS },
+    };
+  }
+
+  // Google asked TalkQTE to wait. `waiting`: refused after an earlier sync,
+  // with a wait shorter than the five-minute schedule. `waitingRestart`: the
+  // same wait after a restart, when the host has the saved deadline but no
+  // events, sync time or issue. `dcWaitSeconds` sets the wait.
+  if (mode === 'waiting' || mode === 'waitingRestart') {
+    const restarted = mode === 'waitingRestart';
+    const waitUntil =
+      Date.now() + Number(params.get('dcWaitSeconds') ?? 90) * 1000;
+    const accounts: DirectCalendarAccount[] = [
+      {
+        ...structuredClone(FICTIONAL_GOOGLE_WORK_ACCOUNT),
+        state: 'stale',
+        lastSyncedAt: restarted ? null : Date.now() - 6 * 60 * 1000,
+        lastIssue: restarted ? null : WAIT_MESSAGE,
+        autoSyncEnabled: true,
+        nextSyncAt: restarted
+          ? waitUntil
+          : Math.max(waitUntil, Date.now() + 5 * 60 * 1000),
+        waitUntil,
+      },
+    ];
+    return {
+      lifetime: HOST_LIFETIME,
+      revision: 1,
+      providers: [
+        { provider: 'google', configured: true },
+        { provider: 'microsoft', configured: false },
+      ],
+      accounts,
+      events: restarted ? [] : filterEventsForAccounts(accounts),
       connecting: false,
       connectingProvider: null,
       limits: { ...LIMITS },
@@ -500,6 +547,7 @@ function withOverrides(base: DirectCalendarStatus): DirectCalendarStatus {
 
 let status: DirectCalendarStatus = withOverrides(makeInitialStatus());
 let refusedOnce = false;
+let limitedOnce = false;
 let disconnectShouldFail = false;
 let holdNextSyncFlag = false;
 let heldSyncRelease: (() => void) | null = null;
@@ -727,6 +775,31 @@ tauriInternals.invoke = async (
 
     case 'direct_calendar_sync': {
       const accountId = String(args.accountId ?? '');
+      // Like the host: no request during a wait. `dcSyncLimited=true` has the
+      // provider ask for one on the first sync.
+      const limitNow =
+        !limitedOnce &&
+        new URLSearchParams(location.search).get('dcSyncLimited') === 'true';
+      if (limitNow) {
+        limitedOnce = true;
+        const provider = status.accounts.find(
+          (a) => a.id === accountId,
+        )?.provider;
+        await publishStatus({
+          ...status,
+          accounts: status.accounts.map((account) => ({
+            ...account,
+            ...(account.id === accountId
+              ? { state: 'stale' as const, lastIssue: WAIT_MESSAGE }
+              : {}),
+            ...(account.provider === provider
+              ? { waitUntil: Date.now() + 90_000 }
+              : {}),
+          })),
+        });
+      }
+      const wait = status.accounts.find((a) => a.id === accountId)?.waitUntil;
+      if (wait != null && wait > Date.now()) throw WAIT_MESSAGE;
       if (heldSyncAccounts.has(accountId)) {
         heldSyncAccounts.delete(accountId);
         return new Promise<DirectCalendarStatus>((resolve) => {

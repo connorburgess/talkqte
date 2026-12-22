@@ -84,6 +84,7 @@ export function CalendarSettings({
   directBackendRegistered = false,
   directBusyAccountIds = {},
   directActionError = '',
+  nowEpochS,
   directConnectFailure = null,
   onConnectDirect,
   onCancelDirectConnect,
@@ -97,6 +98,7 @@ export function CalendarSettings({
   directBackendRegistered?: boolean;
   directBusyAccountIds?: Readonly<Record<string, boolean>>;
   directActionError?: string;
+  nowEpochS: number;
   directConnectFailure?: {
     provider: DirectCalendarProvider;
     message: string;
@@ -281,6 +283,7 @@ export function CalendarSettings({
       backendRegistered={directBackendRegistered}
       busyAccountIds={directBusyAccountIds}
       actionError={directActionError}
+      nowEpochS={nowEpochS}
       connectFailure={directConnectFailure}
       onConnect={(provider) => onConnectDirect?.(provider)}
       onCancelConnect={() => onCancelDirectConnect?.()}

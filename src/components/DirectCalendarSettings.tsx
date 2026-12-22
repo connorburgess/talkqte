@@ -6,11 +6,13 @@ import {
   configuredDirectProviders,
   connectableProvidersPhrase,
   describeDirectAccountState,
+  directAccountWait,
   directProviderScopeSummary,
   formatDirectProviderName,
   readSpeakerSidesFromAttendees,
   selectedCalendarCount,
   setSpeakerSidesFromAttendees,
+  syncResumeText,
   type DirectCalendarAccount,
   type DirectCalendarProvider,
   type DirectCalendarStatus,
@@ -106,6 +108,7 @@ export function DirectCalendarSettings({
   backendRegistered,
   busyAccountIds,
   actionError,
+  nowEpochS,
   connectFailure = null,
   onConnect,
   onCancelConnect,
@@ -117,6 +120,7 @@ export function DirectCalendarSettings({
   backendRegistered: boolean;
   busyAccountIds: Readonly<Record<string, boolean>>;
   actionError: string;
+  nowEpochS: number;
   /** The last sign-in that failed, shown on that provider's card. */
   connectFailure?: { provider: DirectCalendarProvider; message: string } | null;
   onConnect: (provider: DirectCalendarProvider) => void;
@@ -129,6 +133,7 @@ export function DirectCalendarSettings({
     null,
   );
   const platform = usePlatform();
+  const nowMs = nowEpochS * 1000;
 
   const atAccountCap = status.accounts.length >= status.limits.maxAccounts;
   // Only providers this build can sign in to are offered; one without a
@@ -374,6 +379,7 @@ export function DirectCalendarSettings({
             {status.accounts.map((account) => {
               const providerName = formatDirectProviderName(account.provider);
               const stateMeta = describeDirectAccountState(account);
+              const waitUntil = directAccountWait(account, nowMs);
               const selectedCount = selectedCalendarCount(account);
               const atSelectedCap =
                 selectedCount >= status.limits.maxSelectedCalendars;
@@ -420,7 +426,7 @@ export function DirectCalendarSettings({
                               className="icon-button dc-sync-icon"
                               aria-label={`Sync ${account.label} now`}
                               title="Sync now"
-                              disabled={accountBusy}
+                              disabled={accountBusy || waitUntil !== null}
                               onClick={() => onSyncAccount(account.id)}
                             >
                               <RefreshCw
@@ -513,16 +519,25 @@ export function DirectCalendarSettings({
                     </div>
                   )}
 
-                  {!account.resultsLimited &&
-                    account.state === 'stale' &&
-                    account.lastIssue && (
-                      <div className="dc-banner is-amber" role="status">
-                        <p className="dc-banner-title">
-                          Showing prior cached schedule
-                        </p>
-                        <p>{account.lastIssue}</p>
-                      </div>
-                    )}
+                  {(waitUntil !== null ||
+                    (!account.resultsLimited &&
+                      account.state === 'stale' &&
+                      account.lastIssue)) && (
+                    <div className="dc-banner is-amber" role="status">
+                      <p className="dc-banner-title">
+                        {account.lastSyncedAt === null
+                          ? 'Meetings haven’t loaded yet'
+                          : waitUntil !== null
+                            ? 'Waiting to sync'
+                            : 'Showing prior cached schedule'}
+                      </p>
+                      <p>
+                        {waitUntil !== null
+                          ? `${providerName} asked TalkQTE to wait. ${syncResumeText(waitUntil, nowMs)}`
+                          : account.lastIssue}
+                      </p>
+                    </div>
+                  )}
 
                   {confirmingDisconnect && (
                     <div

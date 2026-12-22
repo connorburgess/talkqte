@@ -108,7 +108,11 @@ pub struct AccountStatus {
     pub last_issue: Option<String>,
     pub results_limited: bool,
     pub auto_sync_enabled: bool,
+    /// The next automatic sync: the later of the schedule and any wait.
     pub next_sync_at: Option<u64>,
+    /// When the provider's last requested wait ends. Kept once it has passed,
+    /// so the reader compares it with the current time.
+    pub wait_until: Option<u64>,
 }
 #[derive(Serialize)]
 pub struct ProviderStatus {
@@ -383,6 +387,8 @@ impl Host {
                     } else {
                         None
                     },
+                    wait_until: Some(s.rate_until[provider_index(a.saved.provider)])
+                        .filter(|until| *until > 0),
                 })
                 .collect(),
             events: s

@@ -1958,6 +1958,52 @@ fn google_calendar_quota_403_preserves_sync_and_recovers_without_sign_in() {
     }
 }
 
+/// A wait shorter than the five-minute schedule: status carries the wait's own
+/// deadline, apart from the next automatic sync, and a restart keeps the
+/// deadline but not the events.
+#[test]
+fn status_gives_the_wait_deadline_apart_from_the_schedule_and_after_a_restart() {
+    let limit = json!({"error":{"code":403,"errors":[{"domain":"usageLimits","reason":"rateLimitExceeded"}]}});
+    let script = scripted(vec![
+        (200, google_calendars()),
+        (
+            200,
+            json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"first"}),
+        ),
+        (403, limit),
+    ]);
+    let (h, store, disk) = fixture(script);
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    let account =
+        |h: &Host| serde_json::to_value(h.status().unwrap()).unwrap()["accounts"][0].clone();
+    h.sync(&id, PREPARE_AT).unwrap();
+    assert_eq!(account(&h)["waitUntil"], Value::Null);
+
+    let now = PREPARE_AT + 300_000;
+    assert_eq!(h.sync_auto(&id, now), Err(Error::RateLimited(60)));
+    let waiting = account(&h);
+    assert_eq!(waiting["nextSyncAt"], json!(now + 300_000));
+    let until = waiting["waitUntil"].as_u64().expect("a wait deadline");
+    assert!((now + 60_000..now + 90_000).contains(&until));
+    assert!(!waiting["lastIssue"].as_str().unwrap().contains("displayed"));
+
+    let restarted = Host::new(
+        Box::new(store),
+        Box::new(disk),
+        Box::new(scripted(vec![])),
+        vec![registration(Provider::Google)],
+    )
+    .unwrap();
+    let after = account(&restarted);
+    assert!(restarted.status().unwrap().events.is_empty());
+    assert_eq!(after["state"], "stale");
+    assert_eq!(after["lastSyncedAt"], Value::Null);
+    assert_eq!(after["lastIssue"], Value::Null);
+    assert_eq!(after["waitUntil"], json!(until));
+    assert!(restarted.due(until - 1).unwrap().is_empty());
+    assert_eq!(restarted.due(until).unwrap(), vec![id]);
+}
+
 #[test]
 fn a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more() {
     let s = scripted(vec![

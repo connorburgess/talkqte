@@ -115,7 +115,7 @@ impl Error {
     pub fn message(self) -> &'static str {
         match self {
         Self::Revocation => "The local connection was removed, but Google grant revocation could not be confirmed. Remove TalkQTE access in your Google account if needed.",
-        Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait. Sync is paused until the displayed retry time.",
+        Self::RateLimited(_) => "The calendar provider asked TalkQTE to wait before trying again.",
         Self::Refused(provider, refusal) => refusal.message(provider),
         Self::Setup => "Signing in to this calendar isn't available in this version of TalkQTE yet.",
         Self::Busy => "A calendar operation is still finishing. Try again shortly.",

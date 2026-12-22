@@ -183,6 +183,7 @@ import {
 import {
   cancelDirectCalendarConnect,
   connectDirectCalendar,
+  directAccountWait,
   directEventRef,
   disconnectDirectCalendarAccount,
   formatDirectProviderName,
@@ -1887,9 +1888,13 @@ function Notebook() {
       })
       .catch((err) => {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        setDirectActionError(
-          directErrorText(err, 'Could not sync calendar account. Try again.'),
+        const message = directErrorText(
+          err,
+          'Could not sync calendar account. Try again.',
         );
+        // The account's own card explains a wait and clears when it ends.
+        if (!/asked TalkQTE to wait/.test(message))
+          setDirectActionError(message);
       })
       .finally(() => {
         if (isCurrentDirectAccountSeq(accountId, seq)) {
@@ -1909,6 +1914,7 @@ function Notebook() {
           account.state === 'syncing' ||
           account.state === 'reconnectRequired' ||
           account.state === 'disconnectFailed' ||
+          directAccountWait(account, Date.now()) !== null ||
           directBusyAccountIds[account.id]
         )
           continue;
@@ -6680,6 +6686,7 @@ function Notebook() {
                 directBackendRegistered={directBackendRegistered}
                 directBusyAccountIds={directBusyAccountIds}
                 directActionError={directActionError}
+                nowEpochS={nowEpochS}
                 directConnectFailure={directConnectFailure}
                 onConnectDirect={handleConnectDirectCalendar}
                 onCancelDirectConnect={handleCancelDirectConnect}

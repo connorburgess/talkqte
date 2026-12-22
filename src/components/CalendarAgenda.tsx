@@ -35,11 +35,14 @@ import {
 import {
   configuredDirectProviders,
   connectableProvidersPhrase,
+  directAccountsNotLoaded,
+  directAccountWait,
   directEventRef,
   formatDirectProviderName,
   isJoinableMeetingUrl,
   formatDirectProviderShort,
   mergeAgendaEvents,
+  syncResumeText,
   type DirectCalendarStatus,
   type MergedAgendaEvent,
 } from '../lib/directCalendar';
@@ -548,6 +551,14 @@ export function CalendarAgenda({
     directStatus?.accounts.filter(
       (a) => a.state === 'stale' && !a.resultsLimited,
     ) ?? [];
+  // Name an account with nothing loaded first: it can leave the day empty.
+  const directNotLoaded = directAccountsNotLoaded(directStatus);
+  const staleAccount =
+    directStaleAccounts.find((a) => directNotLoaded.includes(a)) ??
+    directStaleAccounts[0];
+  const staleWait = staleAccount
+    ? directAccountWait(staleAccount, nowEpochS * 1000)
+    : null;
   const directSyncing =
     directStatus?.accounts.some((a) => a.state === 'syncing') ?? false;
   const alertMessage = error || (appleEnabled ? snapshot?.error : '') || '';
@@ -819,21 +830,26 @@ export function CalendarAgenda({
         </div>
       )}
 
-      {directStaleAccounts.length > 0 && directLimitedAccounts.length === 0 && (
+      {staleAccount && directLimitedAccounts.length === 0 && (
         <div className="calendar-stale-bar" role="status">
           <span>
-            Showing a cached schedule for {directStaleAccounts[0].label}.{' '}
-            {directStaleAccounts[0].lastIssue ||
-              'Sync to check for recent changes.'}
+            {directNotLoaded.includes(staleAccount)
+              ? `Meetings from ${staleAccount.label} haven’t loaded yet.`
+              : `Showing a cached schedule for ${staleAccount.label}.`}{' '}
+            {staleWait !== null
+              ? syncResumeText(staleWait, nowEpochS * 1000)
+              : staleAccount.lastIssue || 'Sync to check for recent changes.'}
           </span>
-          <button
-            type="button"
-            className="secondary-button calendar-compact-btn"
-            disabled={busy || directSyncing}
-            onClick={handleRefreshAll}
-          >
-            Sync now
-          </button>
+          {staleWait === null && (
+            <button
+              type="button"
+              className="secondary-button calendar-compact-btn"
+              disabled={busy || directSyncing}
+              onClick={handleRefreshAll}
+            >
+              Sync now
+            </button>
+          )}
         </div>
       )}
 
@@ -1033,7 +1049,9 @@ export function CalendarAgenda({
 
               {timed.length === 0 && allDay.length === 0 ? (
                 <p className="calendar-agenda-none">
-                  {snapshot?.truncated || directLimitedAccounts.length > 0
+                  {snapshot?.truncated ||
+                  directLimitedAccounts.length > 0 ||
+                  directNotLoaded.length > 0
                     ? 'No meetings shown.'
                     : 'No meetings scheduled.'}
                 </p>
@@ -1257,6 +1275,10 @@ export function LiveScheduleGlance({
     : appleAllHidden;
   const directSyncing =
     directStatus?.accounts.some((a) => a.state === 'syncing') ?? false;
+  const notLoaded = directAccountsNotLoaded(directStatus)[0];
+  const notLoadedWait = notLoaded
+    ? directAccountWait(notLoaded, nowEpochS * 1000)
+    : null;
   const glanceFreshness =
     hasDirectAccounts && directStatus
       ? directSourceSummary(
@@ -1411,9 +1433,11 @@ export function LiveScheduleGlance({
         </div>
       ) : displayTimed.length === 0 && allDay.length === 0 ? (
         <p className="calendar-agenda-none">
-          {appleEnabled && snapshot?.truncated
-            ? `No more meetings shown on today’s cached schedule. ${CALENDAR_RESULTS_LIMITED_SHORT}`
-            : 'No more meetings on today’s cached schedule.'}
+          {notLoaded
+            ? `Meetings from ${notLoaded.label} haven’t loaded yet.${notLoadedWait !== null ? ` ${syncResumeText(notLoadedWait, nowEpochS * 1000)}` : ''}`
+            : appleEnabled && snapshot?.truncated
+              ? `No more meetings shown on today’s cached schedule. ${CALENDAR_RESULTS_LIMITED_SHORT}`
+              : 'No more meetings on today’s cached schedule.'}
         </p>
       ) : (
         <>

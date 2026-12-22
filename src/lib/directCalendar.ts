@@ -53,7 +53,11 @@ export interface DirectCalendarAccount {
   lastIssue: string | null;
   resultsLimited: boolean;
   autoSyncEnabled: boolean;
+  /** The next automatic sync: the later of the five-minute schedule and any
+   * wait the provider asked for. */
   nextSyncAt: number | null;
+  /** When the provider's last requested wait ends; may have passed. */
+  waitUntil: number | null;
 }
 
 export type DirectCalendarTime = { date: string } | { dateTime: string };
@@ -177,7 +181,8 @@ function isDirectCalendarAccount(
     (v.lastIssue === null || typeof v.lastIssue === 'string') &&
     typeof v.resultsLimited === 'boolean' &&
     typeof v.autoSyncEnabled === 'boolean' &&
-    (v.nextSyncAt === null || typeof v.nextSyncAt === 'number')
+    (v.nextSyncAt === null || typeof v.nextSyncAt === 'number') &&
+    (v.waitUntil === null || typeof v.waitUntil === 'number')
   );
 }
 
@@ -300,6 +305,50 @@ export function describeDirectAccountState(account: DirectCalendarAccount): {
     case 'disconnectFailed':
       return { label: 'Disconnect failed', tone: 'danger' };
   }
+}
+
+/** When this account's provider lets TalkQTE sync again, while that is still
+ * ahead; null when the account is not waiting or needs something else first. */
+export function directAccountWait(
+  account: DirectCalendarAccount,
+  nowMs: number,
+): number | null {
+  if (
+    account.state === 'reconnectRequired' ||
+    account.state === 'disconnectFailed'
+  )
+    return null;
+  return account.waitUntil !== null && account.waitUntil > nowMs
+    ? account.waitUntil
+    : null;
+}
+
+/** "Sync can resume after 2:31 PM.", in the person's locale and time zone.
+ * Rounded up to the minute so the time shown is never too early, and "can"
+ * because the next automatic sync may come a few minutes later. */
+export function syncResumeText(waitUntil: number, nowMs: number): string {
+  const at = new Date(Math.ceil(waitUntil / 60_000) * 60_000);
+  if (Number.isNaN(at.getTime())) return '';
+  const sameDay = at.toDateString() === new Date(nowMs).toDateString();
+  const time = at.toLocaleString(undefined, {
+    ...(sameDay ? {} : { month: 'short', day: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `Sync can resume after ${time}.`;
+}
+
+/** Accounts with ticked calendars but no meetings loaded since launch: events
+ * stay in memory, so an empty day here does not mean a free one. */
+export function directAccountsNotLoaded(
+  status: DirectCalendarStatus | null,
+): DirectCalendarAccount[] {
+  return (status?.accounts ?? []).filter(
+    (account) =>
+      account.state !== 'disconnectFailed' &&
+      account.lastSyncedAt === null &&
+      selectedCalendarCount(account) > 0,
+  );
 }
 
 export function isProviderConfigured(
