@@ -311,8 +311,8 @@ pub(crate) trait Client {
 
 /// Start a client that has just opened, unless its start was cancelled while
 /// it was opening. A client that is not started is released here, unread.
-/// Cancellation after the check cannot recall the start; the caller then
-/// stops the client as it would any running one.
+/// Cancellation after the check cannot recall the start: call audio is then
+/// stopped and released, and a chosen application is released.
 fn start_opened<C: Client>(mut client: C, cancelled: impl Fn() -> bool) -> Option<C> {
     (!cancelled() && client.start()).then_some(client)
 }
@@ -575,7 +575,7 @@ impl Drop for Running {
 /// ring whose reader is returned. Waits for that to succeed or fail; a failure
 /// ends the thread and is returned, so the session carries on with the
 /// microphone. `cancelled` is set by a Stop that did not wait for this open:
-/// `open` should give up on it, and a client that opens anyway is released
+/// `open` should go no further than it must, and a client that opens anyway is released
 /// without being started.
 pub(crate) fn spawn_stream<C, F>(
     open: F,

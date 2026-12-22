@@ -227,7 +227,7 @@ impl Handle {
     /// Starts the tap worker with an explicit `open_tap` factory, allowing
     /// offline tests to drive the full lifecycle without touching Core Audio.
     /// The factory also receives this handle's stop flag: Stop does not wait
-    /// for an open still in progress, so an open that can give up watches it.
+    /// for an open still in progress, so an open checks it before starting to capture.
     pub fn start_with<F>(
         session: u64,
         session_start_ms: u64,
