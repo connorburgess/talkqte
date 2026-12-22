@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
+import { overflowWhenResized } from './fixtures/painted-overflow';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -537,16 +538,13 @@ test('desktop and narrow layout (420px) touch targets and axe-core checks pass',
   expect(checklistAxe.violations).toEqual([]);
 
   // Narrow viewport (420px): >= 44px touch targets and zero horizontal overflow.
-  await page.setViewportSize({ width: 420, height: 820 });
+  const overflow = await overflowWhenResized(page, { width: 420, height: 820 });
+  expect(overflow.firstFrame).toBeLessThanOrEqual(1);
+  expect(overflow.settled).toBeLessThanOrEqual(1);
   const removeBtn = page.getByRole('button', {
     name: 'Remove loose end: Will the pier signage ship before Friday?',
   });
   const removeBox = await removeBtn.boundingBox();
   expect(removeBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(removeBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(1);
 });
