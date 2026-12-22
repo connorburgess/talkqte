@@ -27,11 +27,15 @@ pub(crate) struct State {
     /// A finished recording not yet kept or deleted: session, folder, and
     /// where it starts in its meeting.
     ended: Option<(u64, PathBuf, u64)>,
+    /// Recordings deleted while their text could still be kept: the session
+    /// that would keep it, and where each started in the meeting.
+    lost: Option<(u64, Vec<u64>)>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     live: None,
     ended: None,
+    lost: None,
 });
 
 #[cfg(test)]
@@ -131,8 +135,13 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
         };
         runtime.engine.state.record_audio && runtime.engine.session() == session
     };
+    let continues = app
+        .state::<AppState>()
+        .0
+        .lock()
+        .is_ok_and(|runtime| runtime.engine.continues_meeting());
     let stop_app = app.clone();
-    match start_in(
+    let outcome = start_in(
         &STATE,
         &store,
         session,
@@ -142,7 +151,9 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
         move |reason| {
             set_state(&stop_app, session, false, Some(reason));
         },
-    ) {
+    );
+    carry_lost_in(&STATE, session, continues);
+    match outcome {
         StartOutcome::Off => {}
         StartOutcome::Started(tee) => {
             audio_recording::set_current(Some((session, tee)));
@@ -151,6 +162,18 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
         StartOutcome::Failed => {
             set_state(app, session, false, Some(NOT_STARTED.into()));
         }
+    }
+}
+
+/// `session` has started and any earlier recording is gone. If it continues
+/// that meeting, what was lost is still said when the meeting is kept.
+pub(crate) fn carry_lost_in(state: &Mutex<State>, session: u64, continues: bool) {
+    if let Ok(mut guard) = state.lock() {
+        guard.lost = guard
+            .lost
+            .take()
+            .filter(|_| continues)
+            .map(|(_, offsets)| (session, offsets));
     }
 }
 
@@ -232,13 +255,21 @@ pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
 }
 
 /// Moves `session`'s finished recording in `state` into kept meeting `id`.
-/// Only a failed attachment needs a warning. Recording can be off.
+/// Only a failed attachment needs a warning. Recording can be off. Parts lost
+/// before this session are noted with the meeting only.
 pub(crate) fn attach_in(
     state: &Mutex<State>,
     store: &Store,
     session: u64,
     id: &str,
 ) -> Option<&'static str> {
+    let lost = state
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.lost.take_if(|(lost, _)| *lost == session));
+    for offset in lost.into_iter().flat_map(|(_, offsets)| offsets) {
+        let _ = store.note_missing_audio(id, offset);
+    }
     let ended = state.lock().ok().and_then(|mut guard| {
         if guard
             .ended
@@ -302,9 +333,20 @@ pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session:
     }
 }
 
-/// Deletes any finished recording in `state` that will not be kept.
+/// Deletes any finished recording in `state` that will not be kept. Its text
+/// can still be, by Resume or an explicit Keep, so the loss is remembered.
 pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
-    let ended = state.lock().ok().and_then(|mut guard| guard.ended.take());
+    let ended = state.lock().ok().and_then(|mut guard| {
+        let (session, dir, offset) = guard.ended.take()?;
+        let mut lost = guard
+            .lost
+            .take()
+            .filter(|(lost, _)| *lost == session)
+            .map_or_else(Vec::new, |(_, offsets)| offsets);
+        lost.push(offset);
+        guard.lost = Some((session, lost));
+        Some((session, dir, offset))
+    });
     if let Some((_, dir, _)) = ended {
         store.discard_recording(&dir);
     }
@@ -356,6 +398,7 @@ mod tests {
         let mut state = State {
             live: None,
             ended: Some((7, PathBuf::from("/history/.recording/a"), 0)),
+            lost: None,
         };
         assert_eq!(take_ended_for(&mut state, 8), None);
         assert!(state.ended.is_some());

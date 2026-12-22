@@ -325,14 +325,34 @@ fn a_damaged_or_newer_missing_audio_note_claims_nothing_and_hides_no_meeting() {
     fs::write(&path, b"{\"version\":1,\"offs").unwrap();
     assert!(store.missing_audio(&id).is_empty());
     assert!(store.open_meeting(&id).is_ok());
-    assert!(attach_part(&store, &root, &id, 0, true));
-    assert_eq!(store.missing_audio(&id), [0]);
 
-    let newer = br#"{"version":2,"offsetsMs":[0]}"#;
-    fs::write(&path, newer).unwrap();
-    assert!(store.missing_audio(&id).is_empty());
-    assert!(attach_part(&store, &root, &id, 5_000, true));
-    assert_eq!(fs::read(&path).unwrap(), newer);
+    // A later loss leaves a file this build cannot use exactly as it is.
+    let oversized = format!(
+        r#"{{"version":1,"offsetsMs":[0],"pad":"{}"}}"#,
+        "x".repeat(17_000)
+    );
+    for unusable in [
+        r#"{"version":1,"offs"#,
+        r#"{"version":2,"offsetsMs":[0]}"#,
+        r#"{"version":2,"parts":[]}"#,
+        &oversized,
+    ] {
+        fs::write(&path, unusable).unwrap();
+        assert!(store.missing_audio(&id).is_empty());
+        assert!(attach_part(&store, &root, &id, 5_000, true));
+        assert_eq!(fs::read(&path).unwrap(), unusable.as_bytes());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let earlier = br#"{"version":1,"offsetsMs":[0]}"#;
+        fs::write(&path, earlier).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(attach_part(&store, &root, &id, 9_000, true));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), earlier);
+        assert_eq!(store.missing_audio(&id), [0]);
+    }
     assert_eq!(store.list(None).unreadable, 0);
 }
 
@@ -344,6 +364,8 @@ fn deleting_a_meeting_removes_its_missing_audio_note_for_good() {
         let store = Store::open(Some(root.clone()), false);
         let id = keep_meeting(&store, DELETED, false);
         assert!(attach_part(&store, &root, &id, 0, true));
+        assert!(root.join(&id).join("audio-missing.json").is_file());
+        assert_eq!(store.missing_audio(&id), [0]);
         let recordings = Mutex::new(recording_lifecycle::State::default());
         let (_, session) = ended_session(&store, &recordings, SIBLING, true);
         if all {
@@ -359,6 +381,134 @@ fn deleting_a_meeting_removes_its_missing_audio_note_for_good() {
             .keys()
             .any(|path| path.ends_with("audio-missing.json")));
     }
+}
+
+/// Stops a first part without saving it, resumes, stops and keeps, through
+/// the same stop handler the app uses. Returns the kept meeting's playable
+/// and missing offsets, and where the second part started.
+fn keep_after_unsaved_resume(
+    mode: AfterSessionKeep,
+    record_second: bool,
+    block_second: bool,
+) -> (Vec<u64>, Vec<u64>, u64) {
+    let data = DataFolder::new("unsaved-resume");
+    let root = data.meetings();
+    let store = Store::open(Some(root.clone()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    let notes = crate::saved_meeting_notes::SavedNotes::default();
+    let keeping = Keeping::default();
+    let stop = |engine: Engine, session| {
+        store.begin_capture(&engine);
+        let state = state_with(Runtime {
+            engine,
+            ..Runtime::default()
+        });
+        handle_live_session_ended(
+            &store,
+            mode,
+            &state,
+            &keeping,
+            &notes,
+            &recordings,
+            session,
+            false,
+        );
+        state
+    };
+    let (first, session) = ended_session(&store, &recordings, RECOVERED, true);
+    let first = stop(first, session);
+    assert!(store.list(None).meetings.is_empty());
+
+    // Starting the continuation deletes the first part's recording.
+    let (mut second, session) = ended_session(&store, &recordings, SIBLING, record_second);
+    if !record_second {
+        let off = recording_lifecycle::start_in(
+            &recordings,
+            &store,
+            session,
+            false,
+            false,
+            Some(synthetic_encoder()),
+            |_| {},
+        );
+        assert!(matches!(off, StartOutcome::Off));
+    }
+    second.continue_meeting(
+        first
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .resume_point(None, false)
+            .unwrap(),
+    );
+    recording_lifecycle::carry_lost_in(&recordings, session, second.continues_meeting());
+    let offset = second.meeting_offset_ms();
+    recordings.lock().unwrap().set_ended_offset_for_test(offset);
+    assert_eq!(live_recordings(&root).len(), usize::from(record_second));
+    if block_second {
+        block_attachment(&root);
+    }
+    let second = stop(second, session);
+    let mut runtime = second.0.lock().unwrap();
+    let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
+    assert_eq!(content.transcript.len(), 2);
+    let (saved, _) = publish_session(
+        &mut runtime,
+        &keeping,
+        &store,
+        &notes,
+        session,
+        "Fictional planning",
+        false,
+        content,
+        allowance,
+        |id| recording_lifecycle::attach_in(&recordings, &store, session, id),
+    )
+    .unwrap();
+    let reopened = Store::open(Some(root), false);
+    let playable = reopened
+        .audio_parts(&saved.id)
+        .iter()
+        .map(|(_, part)| part.offset_ms)
+        .collect();
+    (playable, reopened.missing_audio(&saved.id), offset)
+}
+
+#[test]
+fn an_unsaved_first_part_lost_to_resume_is_named_once_the_meeting_is_kept() {
+    let (playable, missing, offset) = keep_after_unsaved_resume(AfterSessionKeep::Ask, true, false);
+    assert!(offset > 0);
+    assert_eq!((playable, missing), (vec![offset], vec![0]));
+
+    let (playable, missing, offset) = keep_after_unsaved_resume(AfterSessionKeep::Ask, true, true);
+    assert_eq!((playable, missing), (vec![], vec![0, offset]));
+
+    let (playable, missing, _) = keep_after_unsaved_resume(AfterSessionKeep::Ask, false, false);
+    assert_eq!((playable, missing), (vec![], vec![0]));
+
+    // Don't save deletes each recording at Stop; keeping the text anyway
+    // names both.
+    let (playable, missing, offset) = keep_after_unsaved_resume(AfterSessionKeep::Off, true, false);
+    assert_eq!((playable, missing), (vec![], vec![0, offset]));
+}
+
+#[test]
+fn an_unrelated_new_session_inherits_no_missing_audio() {
+    let data = DataFolder::new("unrelated-session");
+    let store = Store::open(Some(data.meetings()), false);
+    let recordings = Mutex::new(recording_lifecycle::State::default());
+    ended_session(&store, &recordings, RECOVERED, true);
+    let (engine, session) = ended_session(&store, &recordings, SIBLING, true);
+    recording_lifecycle::carry_lost_in(&recordings, session, engine.continues_meeting());
+    let content = engine.keepable_meeting(false).unwrap();
+    let id = store.keep("Fictional", content).unwrap().id;
+    assert_eq!(
+        recording_lifecycle::attach_in(&recordings, &store, session, &id),
+        None
+    );
+    assert_eq!(store.audio_parts(&id).len(), 1);
+    assert!(store.missing_audio(&id).is_empty());
 }
 
 #[test]

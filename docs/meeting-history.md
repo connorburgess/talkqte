@@ -153,19 +153,30 @@ The saved meeting keeps a quieter notice where its audio would play:
 such as **The recording that started at 12:00 wasn’t saved.** Other parts still
 play above it. A later recording that is saved doesn’t clear the notice for the
 earlier one. The notice also appears when a transcript recovered after a restart
-is kept but its recording can’t be. A meeting held with local audio recording
+is kept but its recording can’t be. If you stop without saving, choose
+**Resume this meeting** and keep the result, the first part’s recording has
+already been deleted, so the notice names it. A meeting held with local audio recording
 off has no notice.
 
 `audio-missing.json` (`src-tauri/src/meeting_history/missing_audio.rs`) holds
 `{"version":1,"offsetsMs":[720000]}`: start times only, no meeting content or
 paths. It sits beside `meeting.json` because older builds drop fields they don’t
 know when they rewrite a meeting. They ignore this file and leave it in place.
-A missing or damaged file shows no notice, and a newer version is left unchanged.
+A missing file shows no notice. A file this build can’t use (damaged, oversized,
+unreadable or from a newer version) shows none either and is left unchanged.
 Deleting the meeting deletes it. Exports, Ask, Prior context and provider
-requests never include it. If the notice itself can’t be written, only the
-session warning appears. Losses from before this version aren’t known. An
+requests never include it. If the notice itself can’t be written, a live session
+still shows its own warning, but a kept recovery shows nothing. Losses from before this version aren’t known. An
 encoder that stops partway, or a recording that never starts, still shows only
 the session’s recording warning.
+
+Known limits after a crash:
+
+- Between attaching the audio and clearing the recovery copy: keeping the
+  offered duplicate can claim a loss, although the first copy has the audio.
+- Between saving a queued recovery and writing its notice: no notice appears.
+- After resuming an unsaved meeting: the recovered copy doesn’t name the first
+  part’s deleted recording.
 
 For a queued recovery or a recovered continuation, attachment can
 fail before the save completes. The recovery and its recording can remain

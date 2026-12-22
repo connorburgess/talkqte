@@ -18,20 +18,17 @@ struct MissingAudio {
     offsets_ms: Vec<u64>,
 }
 
-/// The recorded offsets. `None` when a newer version wrote the file: it is
-/// neither shown nor replaced. No file, or a damaged one, claims nothing.
+/// The recorded offsets, empty without a file. `None` when the file cannot be
+/// used (newer, damaged, oversized or unreadable): it claims nothing, and is
+/// left as it is.
 fn read(path: &Path) -> Option<Vec<u64>> {
-    let Some(value) = read_bounded(path, MAX_BYTES)
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-    else {
-        return Some(Vec::new());
-    };
-    if version_of(&value).is_some_and(|version| version > FILE_VERSION) {
-        return None;
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+        Ok(_) => {}
     }
-    let mut offsets = serde_json::from_value::<MissingAudio>(value)
-        .map(|file| file.offsets_ms)
-        .unwrap_or_default();
+    let file: MissingAudio = serde_json::from_slice(&read_bounded(path, MAX_BYTES)?).ok()?;
+    let mut offsets = (file.version == FILE_VERSION).then_some(file.offsets_ms)?;
     offsets.truncate(MAX_AUDIO_PARTS);
     Some(offsets)
 }
@@ -55,7 +52,7 @@ impl Store {
             return Err(Error::Missing);
         }
         let path = root.join(id).join(FILE);
-        let mut offsets_ms = read(&path).ok_or(Error::Newer)?;
+        let mut offsets_ms = read(&path).ok_or(Error::Unreadable)?;
         if offsets_ms.contains(&offset_ms) {
             return Ok(());
         }
