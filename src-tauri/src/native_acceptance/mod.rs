@@ -74,7 +74,8 @@ fn access(command: &str, seed: bool) -> Result<Access, String> {
         | "meeting_history_status"
         | "settings_status"
         | "open_kept_meeting"
-        | "kept_meeting_audio_parts" => Access::Query,
+        | "kept_meeting_audio_parts"
+        | "kept_meeting_missing_audio" => Access::Query,
         "kept_meeting_audio" => Access::AudioRead,
         _ => return Err("Unclassified isolated command refused.".into()),
     })
@@ -1420,6 +1421,7 @@ pub(super) fn run() {
         crate::meeting_history_commands::open_kept_meeting,
         crate::meeting_history_commands::kept_meeting_audio_parts,
         crate::meeting_history_commands::kept_meeting_audio,
+        crate::meeting_history_commands::kept_meeting_missing_audio,
         crate::meeting_history_commands::edit_kept_meeting_notes,
         crate::settings_commands::settings_status,
     ];
@@ -1554,7 +1556,7 @@ mod tests {
 
     #[test]
     fn every_acl_command_is_classified_without_expansion() {
-        assert_eq!(manifest::COMMANDS.len(), 28);
+        assert_eq!(manifest::COMMANDS.len(), 29);
         for command in manifest::COMMANDS {
             assert!(access(command, false).is_ok(), "{command}");
         }

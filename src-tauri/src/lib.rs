@@ -3635,6 +3635,7 @@ fn run_application() {
             meeting_history_commands::answer_recovery,
             meeting_history_commands::kept_meeting_audio_parts,
             meeting_history_commands::kept_meeting_audio,
+            meeting_history_commands::kept_meeting_missing_audio,
             meeting_history_commands::kept_meetings,
             meeting_history_commands::open_kept_meeting,
             meeting_history_commands::rename_kept_meeting,

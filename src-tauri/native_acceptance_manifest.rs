@@ -26,6 +26,7 @@ pub const COMMANDS: &[&str] = &[
     "open_kept_meeting",
     "kept_meeting_audio_parts",
     "kept_meeting_audio",
+    "kept_meeting_missing_audio",
     "edit_kept_meeting_notes",
     "settings_status",
 ];

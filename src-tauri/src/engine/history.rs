@@ -342,6 +342,11 @@ impl Engine {
         self.changed();
     }
 
+    /// Whether this session continues an earlier part, kept or not.
+    pub(crate) fn continues_meeting(&self) -> bool {
+        self.resumed.is_some()
+    }
+
     /// Where this session starts in its meeting, in milliseconds: zero, or
     /// for a resumed session the same offset its lines are moved by.
     pub fn meeting_offset_ms(&self) -> u64 {
