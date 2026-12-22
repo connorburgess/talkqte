@@ -47,8 +47,12 @@ Selecting a meeting sets the notebook's notes, focus, and session type aside.
 They come back when you press **Unselect**, **Ad-hoc session** or **Clear**, and
 editing the title keeps the meeting selected. Switching straight from one meeting
 to another keeps the first free copy. If you start a prepared meeting's session,
-the free copy returns at the next session that does not start from a prepared
-meeting, whether you start it here or it starts from a call or automatically.
+the free copy returns when you go back to Notebook home, or at the next session
+that does not start from a prepared meeting, whether you start it here or it
+starts from a call or automatically. If a session ends with nothing heard and no
+notes, the notebook is ready again and shows the free copy at once.
+Whenever the notebook is ready with no meeting selected, the notes on screen are
+your own and no other copy waits.
 Notes, Focus and Session type show it from that moment. Like other working notes, the free copy stays in memory until you quit.
 
 ## While a meeting opens
@@ -109,11 +113,12 @@ place of the ended meeting's notes and focus.
   not be updated, it goes on showing that, read-only and marked
   **Not saved**, with **Copy text** and **Show current notes** (or focus). This
   includes sessions that are not kept, words typed at the moment a session starts
-  by itself or from a call, and Focus lines that were refused. The session
-  already has its own notes meanwhile.
+  by itself or from a call, Focus lines that were refused, and Focus typed in a
+  session that ended with nothing heard and no notes. The session, or the
+  notebook, already has its own notes meanwhile.
 - **Late saves.** Every save of Notes, Focus or Session type names the text it is
-  for. The app refuses one that arrives after a start or a deletion has replaced
-  that text.
+  for. The app refuses one that arrives after a start, a deletion or the end of a
+  session with nothing in it has replaced that text.
 - **Choosing another meeting** or returning to Notebook home also keeps refused
   Focus lines on screen this way.
 - **Deletion.** Deleting the saved meeting the text came from takes it off the

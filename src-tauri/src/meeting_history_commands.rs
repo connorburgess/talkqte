@@ -2549,6 +2549,7 @@ mod cue_history_status_tests {
 mod stop_path_privacy_tests {
     use super::*;
     use crate::{
+        application_audio::Application,
         audio_recording::{self, Encoder, OpenEncoder, Track},
         engine::{Engine, LineOrigin, Segment, SessionSources},
         recording_lifecycle::{self, StartOutcome},
@@ -3016,6 +3017,216 @@ mod stop_path_privacy_tests {
                 assert_eq!(engine.state.status, crate::engine::Status::Ready);
             });
         }
+    }
+
+    /// The person's own draft waits while a meeting with nothing prepared is
+    /// selected.
+    fn selected() -> Runtime {
+        let mut runtime = Runtime::default();
+        runtime
+            .engine
+            .edit_notes(0, Ended::DRAFT.to_string())
+            .unwrap();
+        select(&mut runtime, "b");
+        runtime
+    }
+
+    fn select(runtime: &mut Runtime, key: &str) {
+        let title = format!("Fictional {key}");
+        runtime
+            .apply_selected_prepared(key.into(), (0, 1), title, Default::default(), true)
+            .unwrap();
+    }
+
+    /// As a microphone start does: the meeting is no longer selected.
+    fn begin(runtime: &mut Runtime) -> u64 {
+        let title = runtime.engine.meeting_title().map(str::to_string);
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_meeting_title(Some(title));
+        let session = runtime.install_live_start(&ticket).unwrap();
+        runtime.prepared = None;
+        session
+    }
+
+    /// Stop, or a capture that failed: both end here.
+    fn finish(runtime: &mut Runtime, session: u64) {
+        drop(runtime.take_live_for_stop());
+        assert!(runtime.finish_live_session(session));
+    }
+
+    /// Ready again after nothing was heard.
+    fn empty_session() -> Runtime {
+        let mut runtime = selected();
+        let session = begin(&mut runtime);
+        finish(&mut runtime, session);
+        runtime
+    }
+
+    fn into_runtime(ended: Ended) -> Runtime {
+        ended.state.0.into_inner().unwrap()
+    }
+
+    /// Every way back to a ready notebook with no meeting selected shows the
+    /// person's own notes, and leaves none waiting unseen.
+    #[test]
+    fn a_ready_notebook_with_no_meeting_selected_shows_the_persons_own_notes() {
+        type Way = (&'static str, fn() -> Runtime);
+        let ways: [Way; 13] = [
+            ("unselect", || {
+                let mut runtime = selected();
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("another meeting, then unselect", || {
+                let mut runtime = selected();
+                select(&mut runtime, "c");
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("a cancelled start, then unselect", || {
+                let mut runtime = selected();
+                let ticket = runtime.begin_live_start().unwrap();
+                runtime.live_start.cancel();
+                assert!(runtime.install_live_start(&ticket).is_err());
+                drop(ticket);
+                assert!(runtime.prepared.is_some());
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("an empty session", empty_session),
+            ("an empty session, then home", || {
+                let mut runtime = empty_session();
+                runtime.reset_to_notebook_home().unwrap();
+                runtime
+            }),
+            ("an empty session, another meeting, then unselect", || {
+                let mut runtime = empty_session();
+                select(&mut runtime, "c");
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("an empty session of an application alone", || {
+                let mut runtime = selected();
+                let gate = crate::application_audio::Gate::default();
+                let player = Application::new("fictional-player".into(), "Fictional player".into());
+                let review = gate.review(player.unwrap()).unwrap();
+                let control = review.control();
+                let session = runtime.begin_source_session(&control).unwrap();
+                finish(&mut runtime, session);
+                runtime
+            }),
+            ("an ended session, then home", || {
+                let ended = Ended::new("way-home");
+                let mut runtime = into_runtime(ended);
+                runtime.reset_to_notebook_home().unwrap();
+                runtime
+            }),
+            ("deleting the ended meeting", || {
+                let ended = Ended::new("way-delete");
+                delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+                into_runtime(ended)
+            }),
+            ("deleting every meeting", || {
+                let ended = Ended::new("way-delete-all");
+                delete_all_in(&ended.store, &ended.state, &ended.keeping, None).unwrap();
+                into_runtime(ended)
+            }),
+            ("Reset settings, then home", || {
+                let ended = Ended::new("way-reset");
+                let mut runtime = into_runtime(ended);
+                runtime.engine.forget_prepared_text();
+                runtime.reset_to_notebook_home().unwrap();
+                runtime
+            }),
+            (
+                "deleting a resumed meeting that was not updated, then home",
+                || {
+                    let ended = Ended::resumed_and_not_updated("way-resumed");
+                    delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+                    let mut runtime = into_runtime(ended);
+                    runtime.reset_to_notebook_home().unwrap();
+                    runtime
+                },
+            ),
+            (
+                "an empty resumed session, then deleting its meeting",
+                || {
+                    let ended = Ended::new("way-resumed-empty");
+                    resume_without_notes(&ended);
+                    delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+                    into_runtime(ended)
+                },
+            ),
+        ];
+        for (way, back) in ways {
+            let runtime = back();
+            let state = &runtime.engine.state;
+            assert_eq!(state.status, crate::engine::Status::Ready, "{way}");
+            assert!(!state.live && runtime.prepared.is_none(), "{way}");
+            assert_eq!(state.notes, Ended::DRAFT, "{way}");
+            assert_eq!(state.meeting_title, None, "{way}");
+            assert_eq!(runtime.free_copy, None, "{way}");
+        }
+    }
+
+    /// Resumes a meeting saved without notes, and stops before anything is
+    /// heard.
+    fn resume_without_notes(ended: &Ended) {
+        let mut runtime = ended.state.0.lock().unwrap();
+        runtime.engine.edit_notes(0, String::new()).unwrap();
+        let mut content = ended.saved();
+        content.notes.clear();
+        let request = crate::live_control::ResumeRequest {
+            origin_session: runtime.engine.history_session(),
+            kept: Some((ended.id.clone(), content)),
+            include_application: false,
+        };
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(request));
+        let session = runtime.install_live_start(&ticket).unwrap();
+        assert!(runtime.free_copy.is_some());
+        finish(&mut runtime, session);
+    }
+
+    #[test]
+    fn notes_typed_after_an_empty_session_belong_to_the_next_start() {
+        let mut runtime = selected();
+        let session = begin(&mut runtime);
+        let during = runtime.engine.state.text;
+        finish(&mut runtime, session);
+        assert_eq!(
+            runtime.engine.edit_notes(during, "late".into()),
+            Err(crate::engine::TEXT_REPLACED.into())
+        );
+        let text = runtime.engine.state.text;
+        runtime
+            .engine
+            .edit_notes(text, "Typed at home since.".into())
+            .unwrap();
+        begin(&mut runtime);
+        assert_eq!(runtime.engine.state.notes, "Typed at home since.");
+        assert_eq!(runtime.engine.state.text, text);
+    }
+
+    #[test]
+    fn focus_typed_in_an_empty_session_is_reported_as_stored_nowhere() {
+        let mut runtime = selected();
+        let session = begin(&mut runtime);
+        let text = runtime.engine.state.text;
+        runtime.engine.text_stored(None, String::new(), vec![]);
+        let line = vec!["agree the crate order".to_string()];
+        runtime.engine.edit_focus(text, line).unwrap();
+        finish(&mut runtime, session);
+        let state = &runtime.engine.state;
+        assert!(state.focus.is_empty());
+        let replaced = state.replaced.last().unwrap();
+        assert_eq!(replaced.text, state.text);
+        assert_eq!(replaced.title.as_deref(), Some("Fictional b"));
+        assert_eq!(replaced.focus, Some(vec![]));
     }
 
     #[test]

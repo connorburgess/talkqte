@@ -358,6 +358,12 @@ if (new URLSearchParams(location.search).has('processor'))
 async function endLivePublish() {
   const empty =
     session.transcript.length === 0 && session.notes.trim().length === 0;
+  // As native: ready again shows the person's own waiting notes, as other text.
+  const old = session;
+  const draft = empty ? preparedFixture.takeFreeCopyForStart() : null;
+  const text = (old.text ?? 0) + 1;
+  if (draft) replacedMeetings.set(text, null);
+  const stored = preparedFixture.preparationStarted();
   await publish(
     empty
       ? {
@@ -371,6 +377,20 @@ async function endLivePublish() {
           cuesPaused: false,
           cue: null,
           sources: undefined,
+          ...(draft && {
+            ...draft,
+            text,
+            meetingTitle: undefined,
+            replaced: [
+              ...(old.replaced ?? []),
+              {
+                title: old.meetingTitle,
+                text,
+                notes: stored?.notes,
+                focus: stored?.focus && [...stored.focus],
+              },
+            ],
+          }),
         }
       : { status: 'ended', cue: null, cuesPaused: false },
   );

@@ -403,6 +403,14 @@ impl Runtime {
         let session = self
             .install_live_start_with(&ticket, false)
             .map_err(|_| Failure::Unavailable)?;
+        // As for a microphone start, the meeting is no longer selected. Its
+        // preparation was saved with every edit and stays for it.
+        if self.prepared.take().is_some() {
+            self.prepared_attendees = None;
+            let state = &self.engine.state;
+            let (notes, focus) = (state.notes.clone(), state.focus.clone());
+            self.engine.text_stored(None, notes, focus);
+        }
         // The ticket ends here, so startup reads idle; the operation it set
         // stays current for the source's attachment and for Stop.
         drop(ticket);

@@ -3439,6 +3439,11 @@ function Notebook() {
     setTicked([]);
     if (lostNotes === undefined && lostFocus === undefined) return;
     const until = state.text ?? 0;
+    // A session that heard nothing goes back to the notebook's own text.
+    const inSession = state.live;
+    // Said together: the notice of its end alone would replace the other.
+    const ended = !inSession && sessionWas.current === 'running';
+    if (ended) sessionWas.current = null;
     setUnsavedTexts((shown) => [
       ...shown,
       ...(lostNotes === undefined
@@ -3451,8 +3456,9 @@ function Notebook() {
     if (lostFocus !== undefined) setFocusExpanded(true);
     setNotice(
       [
-        lostNotes !== undefined && unsavedReason('notes', title, true),
-        lostFocus !== undefined && unsavedReason('focus', title, true),
+        ended && 'Live session ended.',
+        lostNotes !== undefined && unsavedReason('notes', title, inSession),
+        lostFocus !== undefined && unsavedReason('focus', title, inSession),
       ]
         .filter(Boolean)
         .join(' '),

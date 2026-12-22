@@ -541,12 +541,20 @@ fn change(
     state: &AppState,
     action: impl FnOnce(&mut Engine) -> Result<(), String>,
 ) -> Result<(), String> {
+    change_runtime(app, state, |runtime| action(&mut runtime.engine))
+}
+
+fn change_runtime(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    action: impl FnOnce(&mut Runtime) -> Result<(), String>,
+) -> Result<(), String> {
     let mut runtime = state
         .0
         .lock()
         .map_err(|_| "The session is unavailable. Please restart TalkQTE.")?;
     runtime.sync();
-    let result = action(&mut runtime.engine);
+    let result = action(&mut runtime);
     let Runtime {
         engine,
         processing_reviews,
@@ -824,6 +832,14 @@ fn working_copy(engine: &Engine) -> WorkingCopy {
     }
 }
 
+/// Shows `copy` in the order the window asked for it, so its saves keep their
+/// place and the text its number.
+fn apply_working_copy(engine: &mut Engine, copy: WorkingCopy) {
+    let _ = engine.update_notes(copy.notes);
+    let _ = engine.set_focus(copy.focus);
+    let _ = engine.set_session_mode(copy.session_mode);
+}
+
 impl Runtime {
     fn prepared_entry_snapshot(&self) -> Option<(String, prepared_meetings::Entry)> {
         if self.engine.state.live || self.engine.state.status != engine::Status::Ready {
@@ -920,6 +936,34 @@ impl Runtime {
         }
     }
 
+    /// The notebook is ready with no meeting selected, and the person's own
+    /// notes are the text shown: nothing waits unseen. Every way back to the
+    /// ready notebook goes through here.
+    fn show_own_text(&mut self, open: impl FnOnce(&mut Engine, WorkingCopy)) {
+        if self.engine.state.live
+            || self.engine.state.status != engine::Status::Ready
+            || self.prepared.is_some()
+        {
+            return;
+        }
+        if let Some(free) = self.free_copy.take() {
+            open(&mut self.engine, free);
+            self.engine.set_meeting_title(None);
+        }
+    }
+
+    /// Ends `session` once its capture has been released, if it is still the
+    /// one stopping. If nothing was heard or written the notebook is ready
+    /// again, and a save still on its way for that session's text is refused.
+    fn finish_live_session(&mut self, session: u64) -> bool {
+        let ended = self.engine.finish_live_stop(session);
+        if ended {
+            self.engine.return_to_ready_if_empty();
+            self.show_own_text(Engine::open_text_here);
+        }
+        ended
+    }
+
     fn apply_unselect_prepared(&mut self) -> Result<(WorkingCopy, bool), String> {
         let mut changed = false;
         self.prepared_attendees = None;
@@ -927,11 +971,7 @@ impl Runtime {
             && !self.engine.state.live
             && self.engine.state.status == engine::Status::Ready
         {
-            if let Some(free) = self.free_copy.take() {
-                self.engine.update_notes(free.notes)?;
-                let _ = self.engine.set_focus(free.focus);
-                let _ = self.engine.set_session_mode(free.session_mode);
-            }
+            self.show_own_text(apply_working_copy);
             self.engine.set_meeting_title(None);
             changed = true;
         }
@@ -1080,19 +1120,14 @@ impl Runtime {
             return Err("Stop the live session before returning to Notebook home.".into());
         }
         if !self.engine.state.live && self.engine.state.status == engine::Status::Ready {
+            self.show_own_text(apply_working_copy);
             return Ok(working_copy(&self.engine));
         }
         self.engine.cancel_meeting_notes();
         let mut next = carry_over(&self.engine, Engine::default());
-        if let Some(free) = self.free_copy.take() {
-            let _ = next.update_notes(free.notes);
-            let _ = next.set_focus(free.focus);
-            let _ = next.set_session_mode(free.session_mode);
-        } else {
-            next.state.notes.clear();
-            let _ = next.set_focus(Vec::new());
-            let _ = next.set_session_mode(cue_evaluator::SessionMode::Meeting);
-        }
+        next.state.notes.clear();
+        let _ = next.set_focus(Vec::new());
+        let _ = next.set_session_mode(cue_evaluator::SessionMode::Meeting);
         next.next_session_slot();
         self.export = None;
         self.end_prompt = None;
@@ -1104,6 +1139,7 @@ impl Runtime {
         self.pending_calendar_title = None;
         self.pending_calendar_window = None;
         self.engine = next;
+        self.show_own_text(apply_working_copy);
         Ok(working_copy(&self.engine))
     }
 }
@@ -2878,11 +2914,8 @@ fn finish_live_with(app: &tauri::AppHandle, live: Live, flush: bool, force_save:
     recording_lifecycle::finish(app, live.session);
     let state = app.state::<AppState>();
     let mut ended = false;
-    let finished = change(app, &state, |e| {
-        ended = e.finish_live_stop(live.session);
-        if ended {
-            e.return_to_ready_if_empty();
-        }
+    let finished = change_runtime(app, &state, |runtime| {
+        ended = runtime.finish_live_session(live.session);
         Ok(())
     })
     .is_ok();

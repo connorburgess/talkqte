@@ -250,8 +250,8 @@ export interface ExportSelection {
 }
 export interface Snapshot extends CueSnapshot {
   clearedWorkingCopy?: number;
-  /** Goes up each time a start opens other notes and focus than those the
-   * notebook showed. */
+  /** Goes up each time a start, a deletion or the end of a session that heard
+   * nothing opens other notes and focus than those the notebook showed. */
   text?: number;
   /** The text before each of those, by the `text` that replaced it, until its
    * meeting is deleted: what is stored nowhere else, the notebook goes on

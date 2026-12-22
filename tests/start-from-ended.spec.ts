@@ -496,6 +496,68 @@ test('refused Focus lines stay on returning home, and Delete all takes them away
   await expect(notes(page)).toHaveValue(OWN);
 });
 
+/** A meeting with nothing prepared, stopped before anything was heard. */
+async function emptySession(page: Page, typedFocus = '') {
+  await open(page);
+  await notes(page).fill(OWN);
+  await page.locator('.focus-disclosure > summary').press('Enter');
+  await focus(page).fill(OWN_FOCUS);
+  await notes(page).focus();
+  await page.locator('.calendar-event-row', { hasText: NORTHWIND }).click();
+  await expect(notes(page)).toHaveValue('');
+  await start(page).click();
+  await running(page);
+  if (typedFocus) {
+    await focus(page).fill(typedFocus);
+    await notes(page).focus();
+    await expect
+      .poll(async () => (await native(page)).focus)
+      .toEqual([typedFocus]);
+  }
+  await page
+    .getByRole('button', { name: 'Stop live session', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'End meeting', exact: true }).click();
+  await expect(start(page)).toBeEnabled();
+}
+
+test('after a session that heard nothing, the person’s own notes are back and choosing another meeting keeps them', async ({
+  page,
+}) => {
+  await emptySession(page);
+  await expect(notes(page)).toHaveValue(OWN);
+  await expect(focus(page)).toHaveValue(OWN_FOCUS);
+  await expect(page.getByText(/not saved\. The/)).toHaveCount(0);
+  await page.locator('.calendar-event-row', { hasText: OTHER }).click();
+  await expect(notes(page)).toHaveValue('');
+  await page.getByRole('button', { name: 'Unselect' }).first().click();
+  await expect(notes(page)).toHaveValue(OWN);
+  await notes(page).fill(`${OWN} More.`);
+  await start(page).click();
+  await running(page);
+  await expect(notes(page)).toHaveValue(`${OWN} More.`);
+  await expect(notes(page)).toHaveJSProperty('readOnly', false);
+  expect((await native(page)).notes).toBe(`${OWN} More.`);
+});
+
+test('Focus typed in a session that heard nothing stays on screen', async ({
+  page,
+}) => {
+  await emptySession(page, MEETING_FOCUS);
+  await expect(notes(page)).toHaveValue(OWN);
+  await expect(focus(page)).toHaveValue(MEETING_FOCUS);
+  await expect(page.locator('#focus-unsaved')).toHaveText(
+    `This focus is from ${NORTHWIND} and was not saved. The notebook has its own focus.`,
+  );
+  await expect(
+    page.getByRole('status').filter({
+      hasText: /^Live session ended\. .* The notebook has its own focus\.$/,
+    }),
+  ).toHaveCount(1);
+  await page.getByRole('button', { name: 'Show current focus' }).click();
+  await expect(focus(page)).toHaveValue(OWN_FOCUS);
+});
+
 test('focus stored nowhere stays in its own field', async ({ page }) => {
   await endMeeting(page);
   await changeSaved(page);

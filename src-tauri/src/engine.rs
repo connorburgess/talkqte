@@ -542,7 +542,8 @@ struct NoteTerms {
 /// What a save for text that is no longer open is told.
 pub const TEXT_REPLACED: &str = "Other notes are open now.";
 
-/// Text the notebook showed until a start opened other text in its place:
+/// Text the notebook showed until a session's start, or the end of one with
+/// nothing in it, opened other text in its place:
 /// where it came from, and what its saved meeting or its preparation holds of
 /// it. The main window goes on showing a field that says anything else.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -585,8 +586,8 @@ pub(crate) struct StoredText {
 pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleared_working_copy: Option<u64>,
-    /// Names the notes and focus open now: it changes when a start or a
-    /// deletion replaces them. A save says which text it is for, and is
+    /// Names the notes and focus open now: it changes when a start, a deletion
+    /// or the end of a session with nothing in it replaces them. A save says which text it is for, and is
     /// refused for any other. Selecting a meeting does not change it: the
     /// notebook sends that in order with its saves.
     pub text: u64,
@@ -1862,6 +1863,9 @@ impl Engine {
         self.state.description.clear();
         self.state.auto_started = false;
         self.state.sources = None;
+        // What is on screen is no longer the meeting it continued: deleting
+        // that one must not clear it.
+        self.resumed = None;
         self.changed();
     }
 
@@ -3476,27 +3480,50 @@ impl Engine {
 
     /// Opens other notes, focus and session type than `previous` showed.
     pub(crate) fn open_text(&mut self, previous: &Engine, text: crate::WorkingCopy) {
-        let (old, stored) = (&previous.state, &previous.stored_text);
-        self.state.text = old.text + 1;
-        self.state.replaced = old.replaced.clone();
-        for earlier in &mut self.state.replaced {
+        let (replaced, last_edits) = previous.closed_text();
+        self.show_text(replaced, last_edits, text);
+    }
+
+    /// As `open_text`, over the text this engine shows itself.
+    pub(crate) fn open_text_here(&mut self, text: crate::WorkingCopy) {
+        let (replaced, last_edits) = self.closed_text();
+        self.stored_text = None;
+        self.show_text(replaced, last_edits, text);
+    }
+
+    /// What is known of the text shown here once other text opens.
+    fn closed_text(&self) -> (Vec<ReplacedText>, Option<LastEdits>) {
+        let (old, stored) = (&self.state, &self.stored_text);
+        let mut replaced = old.replaced.clone();
+        for earlier in &mut replaced {
             earlier.notes = None;
             earlier.focus = None;
         }
-        self.state.replaced.push(ReplacedText {
-            text: self.state.text,
+        replaced.push(ReplacedText {
+            text: old.text + 1,
             title: old.meeting_title.clone(),
             meeting: stored.as_ref().and_then(|text| text.meeting.clone()),
             notes: stored.as_ref().map(|text| text.notes.clone()),
             focus: stored.as_ref().map(|text| text.focus.clone()),
         });
         // Not for a session saved as its transcript only, by choice.
-        self.last_edits = (!previous.detached_saved).then(|| LastEdits {
-            session: previous.history_session(),
-            notes: (previous.notes_emptied || !old.notes.trim().is_empty())
-                .then(|| old.notes.clone()),
-            focus: (previous.focus_emptied || !old.focus.is_empty()).then(|| old.focus.clone()),
+        let last_edits = (!self.detached_saved).then(|| LastEdits {
+            session: self.history_session(),
+            notes: (self.notes_emptied || !old.notes.trim().is_empty()).then(|| old.notes.clone()),
+            focus: (self.focus_emptied || !old.focus.is_empty()).then(|| old.focus.clone()),
         });
+        (replaced, last_edits)
+    }
+
+    fn show_text(
+        &mut self,
+        replaced: Vec<ReplacedText>,
+        last_edits: Option<LastEdits>,
+        text: crate::WorkingCopy,
+    ) {
+        self.state.text = replaced.last().map_or(self.state.text, |last| last.text);
+        self.state.replaced = replaced;
+        self.last_edits = last_edits;
         let _ = self.update_notes(text.notes);
         let _ = self.set_focus(text.focus);
         let _ = self.set_session_mode(text.session_mode);
