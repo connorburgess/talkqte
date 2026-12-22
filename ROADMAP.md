@@ -65,7 +65,7 @@ The [proof priorities and ownership](docs/product-readiness.md#technical-proof-p
 
 **Keeping documents current.** `npm run check:docs` runs in CI on every pull request. It fails on a broken relative link or heading anchor in any Markdown file, and when a number a document quotes from the source (cue lifetimes, companion window sizes) no longer matches the source. It also posts a reminder when app source changes and no document does. It cannot judge whether prose is still true, so the review above still applies.
 
-The [13 December roadmap renewal](docs/product-readiness.md#roadmap-renewal--13-december-2026) explains the priorities. The [22 December review](docs/product-readiness.md#reading-stop-and-recovery--22-december-2026) covers reading during a call, Stop, recovery and calendar sync through #932 and in #935 to #940. It gives the next native check for two overlapping recovery decisions.
+The [13 December roadmap renewal](docs/product-readiness.md#roadmap-renewal--13-december-2026) explains the priorities. The [22 December review](docs/product-readiness.md#reading-stop-and-recovery--22-december-2026) covers reading during a call, Stop, recovery and calendar sync through #932, in #935 to #940 and in #942. It gives the next native check for two overlapping recovery decisions.
 
 ## Development milestones
 
