@@ -29,8 +29,14 @@ use std::{
 
 #[cfg(windows)]
 use crate::application_audio::windows_loopback::native::open_call_audio as open_native;
+/// The Core Audio tap has no cancellable step, so it ignores the signal.
 #[cfg(target_os = "macos")]
-use native::open as open_native;
+fn open_native(
+    chunk_ms: u64,
+    _: Arc<AtomicBool>,
+) -> Result<(Chunker, Box<dyn TapStream>), TapError> {
+    native::open(chunk_ms)
+}
 
 /// Whether this system offers call audio, so Start can say what it will
 /// hear: Windows 10 version 2004 or later (an unreadable build counts, as
@@ -220,6 +226,8 @@ impl Handle {
 
     /// Starts the tap worker with an explicit `open_tap` factory, allowing
     /// offline tests to drive the full lifecycle without touching Core Audio.
+    /// The factory also receives this handle's stop flag: Stop does not wait
+    /// for an open still in progress, so an open checks it before starting to capture.
     pub fn start_with<F>(
         session: u64,
         session_start_ms: u64,
@@ -229,7 +237,9 @@ impl Handle {
         on_unavailable: impl FnOnce(TapError) + Send + 'static,
     ) -> Self
     where
-        F: FnOnce(u64) -> Result<(Chunker, Box<dyn TapStream>), TapError> + Send + 'static,
+        F: FnOnce(u64, Arc<AtomicBool>) -> Result<(Chunker, Box<dyn TapStream>), TapError>
+            + Send
+            + 'static,
     {
         let stop = Arc::new(AtomicBool::new(false));
         let flush = Arc::new(AtomicBool::new(false));
@@ -245,7 +255,7 @@ impl Handle {
                     feed.end();
                     return;
                 }
-                let (mut chunker, mut stream) = match open_tap(CLOUD_CHUNK_MS) {
+                let (mut chunker, mut stream) = match open_tap(CLOUD_CHUNK_MS, stop_flag.clone()) {
                     Ok(opened) => opened,
                     Err(err) => {
                         let was_starting = state_flag
@@ -1086,7 +1096,7 @@ mod tests {
             session,
             session_start_ms,
             feed,
-            move |_| Ok((chunker, Box::new(FakeStream(state_for_open)))),
+            move |_, _| Ok((chunker, Box::new(FakeStream(state_for_open)))),
             move || {
                 let _ = attached_tx.send(());
             },
@@ -1211,7 +1221,7 @@ mod tests {
                 session,
                 0,
                 feed,
-                move |_| Err(err),
+                move |_, _| Err(err),
                 || panic!("should not attach on error"),
                 move |tap_err| {
                     eng_err
@@ -1332,7 +1342,7 @@ mod tests {
             session,
             0,
             feed,
-            move |_| Ok((chunker, Box::new(FakeStream(state_for_open)))),
+            move |_, _| Ok((chunker, Box::new(FakeStream(state_for_open)))),
             move || {
                 let _ = attached_tx.send(());
             },
@@ -1454,7 +1464,7 @@ mod tests {
             1,
             0,
             feed,
-            move |_| Ok((chunker, Box::new(FakeStream(state_for_open)))),
+            move |_, _| Ok((chunker, Box::new(FakeStream(state_for_open)))),
             move || {
                 let _ = attached_tx.send(());
             },
@@ -1521,7 +1531,7 @@ mod tests {
             1,
             0,
             feed,
-            move |_| {
+            move |_, _| {
                 let _ = entered_tx.send(());
                 let _ = release_rx.recv_timeout(Duration::from_secs(5));
                 Ok((
