@@ -830,9 +830,11 @@ export function CalendarAgenda({
           <span>
             Results limited on {directLimitedAccounts[0].label}: calendar cap
             exceeded, so the update was refused and{' '}
-            {hasLoadedCalendar(directLimitedAccounts[0])
-              ? 'the prior cached schedule is retained.'
-              : 'no meetings have loaded.'}
+            {!hasLoadedCalendar(directLimitedAccounts[0])
+              ? 'no meetings have loaded.'
+              : directLimitedAccounts[0].calendarsNotLoaded > 0
+                ? 'some calendars have not loaded.'
+                : 'the prior cached schedule is retained.'}
           </span>
           <button
             type="button"

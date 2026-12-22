@@ -559,6 +559,28 @@ test('a calendar limit reached before anything loaded does not claim an earlier 
   await expect(card).not.toContainText('retained');
 });
 
+test('ticking a calendar that reaches the limit says it has not loaded, not that the schedule is simply kept', async ({
+  page,
+}) => {
+  await openDirectApp(page, 'dcMode=connected&dcOverLimit=true');
+  await openCaptureSettings(page);
+  const card = page.locator('article[data-account-id="acc-google-work"]');
+  await card.getByRole('checkbox', { name: 'Team PTO' }).check();
+  await expect(card).toContainText(
+    'Update refused — calendar limit reached (some calendars haven’t loaded)',
+  );
+  await expect(card).not.toContainText('retained');
+
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  const agenda = page.getByRole('region', { name: 'Calendar agenda' });
+  await expect(agenda).toContainText(
+    'Results limited on alex@northwind.example: calendar cap exceeded, so the update was refused and some calendars have not loaded.',
+  );
+  await expect(agenda).not.toContainText('retained');
+  // What had loaded is still shown.
+  await expect(agenda).toContainText('Northwind Q4 launch readiness');
+});
+
 test('direct calendar Settings and merged Notebook Home pass axe-core with zero horizontal overflow at 1280px and 390px', async ({
   page,
 }) => {
