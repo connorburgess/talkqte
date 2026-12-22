@@ -2194,6 +2194,20 @@ function Notebook() {
     id: string;
     seq: number;
   } | null>(null);
+  const openKeptMeeting = (id: string) => {
+    setMeetingsTab('saved');
+    setOpenMeetingRequest((prev) => ({
+      id,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    setView('meetings');
+  };
+  // Spent once Saved meetings is left, so coming back shows the list. While
+  // the page is up it stays, for Strict Mode to reissue its read.
+  const showsSaved = view === 'meetings' && meetingsTab === 'saved';
+  useEffect(() => {
+    if (!showsSaved) setOpenMeetingRequest(null);
+  }, [showsSaved]);
   // The menu bar's Start session…: the notebook with its ordinary start in
   // reach. Nothing is chosen, listed or started.
   const [startRequested, setStartRequested] = useState(0);
@@ -2236,11 +2250,7 @@ function Notebook() {
     sub<{ id?: string }>('end-prompt:open-meeting', (payload) => {
       if (!payload?.id) return;
       setHistoryRevision((count) => count + 1);
-      setOpenMeetingRequest((prev) => ({
-        id: payload.id!,
-        seq: (prev?.seq ?? 0) + 1,
-      }));
-      setView('meetings');
+      openKeptMeeting(payload.id);
     });
     return () => {
       disposed = true;
@@ -3660,14 +3670,6 @@ function Notebook() {
       )}
     </>
   ) : null;
-  const openKeptMeeting = (id: string) => {
-    setMeetingsTab('saved');
-    setOpenMeetingRequest((prev) => ({
-      id,
-      seq: (prev?.seq ?? 0) + 1,
-    }));
-    setView('meetings');
-  };
   const executeReturnToNotebookHome = async (saveFirst = false) => {
     if (returningHome) return;
     setReturningHome(true);

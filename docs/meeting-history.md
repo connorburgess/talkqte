@@ -363,6 +363,10 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
   delete confirmation, narrow layout, unreadable/newer/lab-run notices), and
   **Delete meeting…** / **Delete all meetings…** disabled with their reason
   during a running or paused live session and available again after Stop.
+- `tests/fixtures/open-meeting-event.json` holds the event **Open** sends to the
+  notebook. A Rust test (macOS and Windows) compares it with what the native
+  sender emits, and the browser stand-in sends the same payload to the
+  notebook's listener.
 - `tests/accessibility.spec.ts`: automated axe-core checks on the **Meetings**
   list, opened meeting detail and export review dialog.
 

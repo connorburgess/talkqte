@@ -130,7 +130,7 @@ for (const mode of ['auto', 'ask'] as const) {
   });
 }
 
-test('the notebook reports missing audio beside Saved until a new session starts', async ({
+test('a missing-audio warning does not follow the notebook into the next saved session', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -150,6 +150,17 @@ test('the notebook reports missing audio beside Saved until a new session starts
     }),
   );
   await expect(warning).toHaveCount(0);
+
+  // The next session's audio is saved, so its own ended view has no warning.
+  await page.evaluate(() => window.historyTest.setAudioAttachFails(false));
+  await endLiveSession(page, { notes: 'Label the spare gate key.' });
+  await expect(
+    page.getByRole('button', { name: 'Open in Meetings' }),
+  ).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
 });
 
 test('auto-saved notes-only live session hides Write notes and supports Dismiss', async ({
@@ -295,4 +306,61 @@ test('Notebook opens the kept meeting on Open and opens confirmation before send
   });
   await expect(page.getByRole('heading', { name: second.title })).toBeVisible();
   await expect(page.getByText('Confirm gate key pickup.')).toBeVisible();
+});
+
+async function savedInNotebook(page: Page) {
+  await openNotebook(page);
+  await endLiveSession(page, { notes: 'Confirm gate key pickup.' });
+  await expect(
+    page.getByRole('button', { name: 'Open in Meetings' }),
+  ).toBeVisible();
+  const [saved] = await page.evaluate(() => window.historyTest.meetings());
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  return {
+    open: () => page.evaluate((id) => window.historyTest.reopen(id), saved.id),
+    meetings: nav.getByRole('button', { name: 'Meetings' }),
+    notebook: nav.getByRole('button', { name: 'Notebook' }),
+    back: page.getByRole('button', { name: 'Back to meetings' }),
+    search: page.getByRole('searchbox', { name: 'Search meetings' }),
+    heading: page.getByRole('heading', { name: saved.title }),
+  };
+}
+
+test('Open shows the saved meeting when Meetings was left on Imported context', async ({
+  page,
+}) => {
+  const { open, meetings, heading } = await savedInNotebook(page);
+  await meetings.click();
+  const tabs = page.getByRole('navigation', { name: 'Meetings views' });
+  await tabs.getByRole('button', { name: 'Imported context' }).click();
+  await open();
+  await expect(heading).toBeVisible();
+  await expect(
+    tabs.getByRole('button', { name: 'Saved meetings' }),
+  ).toHaveAttribute('aria-current', 'page');
+});
+
+test('returning to Meetings after Open shows the list, and Open works again', async ({
+  page,
+}) => {
+  const { open, meetings, notebook, back, search } =
+    await savedInNotebook(page);
+  await open();
+  await expect(back).toBeVisible();
+  const reads = () =>
+    page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          ({ command }) => command === 'open_kept_meeting',
+        ).length,
+    );
+  const before = await reads();
+  await notebook.click();
+  await meetings.click();
+  await expect(search).toBeVisible();
+  // Counted, because a replayed read could finish after the list appears.
+  expect(await reads()).toBe(before);
+  await expect(back).toHaveCount(0);
+  await open();
+  await expect(back).toBeVisible();
 });
