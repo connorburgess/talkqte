@@ -1,5 +1,5 @@
 // Google-only calendar sign-in (the alpha state): before Connect, one plain
-// note says what Google's testing stage will show. Fictional fixture only:
+// note says what Google may show and what happens if access ends. Fictional fixture only:
 // no Google account, browser sign-in or network request.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -25,7 +25,7 @@ async function openCapture(page: Page, mode: string) {
 }
 
 for (const width of [1280, 390]) {
-  test(`Google-only: the testing-stage note sits before Connect and describes it at ${width}px`, async ({
+  test(`Google-only: the sign-in note sits before Connect and describes it at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -39,7 +39,10 @@ for (const width of [1280, 390]) {
       name: 'Connect Google Calendar',
     });
     await expect(note).toBeVisible();
-    await expect(note).toContainText('every seven days');
+    await expect(note).toContainText(
+      'If access ends later, TalkQTE shows Reconnect.',
+    );
+    await expect(note).not.toContainText(/seven days|testing/i);
     await expect(connect).toHaveAccessibleDescription(
       /choose Advanced, then continue/,
     );
