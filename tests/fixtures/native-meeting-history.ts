@@ -529,6 +529,19 @@ export function savedText(session: number) {
   return sessionKept?.session === session ? sessionKept : null;
 }
 
+/** As a start does: an ended session's last edits go to its saved meeting, if
+ * that still holds what the session stored. Returns what is stored then. */
+export function addLastEdits(session: number, old: Snapshot) {
+  const stored = savedText(session);
+  const meeting = meetings.find((item) => item.id === stored?.id);
+  if (stored && meeting && meeting.notes === stored.notes) {
+    meeting.notes = stored.notes = old.notes.trim() ? old.notes : stored.notes;
+    if (old.focus.length > 0) stored.focus = [...old.focus];
+    if (meeting.focus) meeting.focus = [...stored.focus];
+  }
+  return stored;
+}
+
 export function currentSavedId(session: number) {
   return sessionKept?.session === session ? sessionKept.id : null;
 }
@@ -2090,6 +2103,8 @@ declare global {
     historyTest: {
       calls: typeof calls;
       meetings: () => KeptMeeting[];
+      /** The newest meeting's notes, as if edited in Meetings. */
+      editNotes: (notes: string) => void;
       folders: () => string[];
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
@@ -2166,6 +2181,9 @@ window.historyTest = {
     release?.();
   },
   meetings: () => structuredClone(meetings),
+  editNotes: (notes) => {
+    meetings[0].notes = notes;
+  },
   folders: () => [...folders],
   exports: () => [...exported],
   add: (meeting) => {

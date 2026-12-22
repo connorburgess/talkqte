@@ -56,13 +56,13 @@ const key = (occurrenceKey: string, startEpochS: number) =>
 
 function setEngine(notes: string, focus: string[], sessionMode: SessionMode) {
   current = { notes, focus: [...focus], sessionMode };
-  preview.command('update_notes', { notes });
+  preview.command('update_notes', { notes, text: 0 });
   try {
-    preview.command('set_focus', { lines: focus });
+    preview.command('set_focus', { lines: focus, text: 0 });
   } catch {
-    preview.command('set_focus', { lines: [] });
+    preview.command('set_focus', { lines: [], text: 0 });
   }
-  preview.command('set_session_mode', { mode: sessionMode });
+  preview.command('set_session_mode', { mode: sessionMode, text: 0 });
 }
 
 function save() {

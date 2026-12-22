@@ -43,6 +43,10 @@ const unsaved = (field: 'notes' | 'focus') =>
     ? `These notes are from ${NORTHWIND} and were not saved. This session has its own notes.`
     : `This focus is from ${NORTHWIND} and was not saved. This session has its own focus.`;
 
+/** The newest saved meeting's notes, edited in Meetings meanwhile. */
+const CHANGED = 'Fictional: edited in Meetings.';
+const changeSaved = (page: Page) =>
+  page.evaluate((text) => window.historyTest.editNotes(text), CHANGED);
 /** Deletes one saved meeting, or all of them, as Meetings does. */
 const deleteMeeting = (page: Page, id: string | null) =>
   page.evaluate(
@@ -60,12 +64,7 @@ const deleteMeeting = (page: Page, id: string | null) =>
     id,
   );
 
-/** The person's own notes and focus, then a prepared meeting that has ended.
- * `during` is typed in the meeting. */
-async function endMeeting(
-  page: Page,
-  { save = true, during = '' }: { save?: boolean; during?: string } = {},
-) {
+async function open(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route(/:\d+\/(\?.*)?$/, async (route) => {
     if (route.request().resourceType() !== 'document') return route.continue();
@@ -82,6 +81,15 @@ async function endMeeting(
   await page.waitForFunction(
     () => !!window.directCalendarTest && !!window.preparedTest,
   );
+}
+
+/** The person's own notes and focus, then a prepared meeting that has ended.
+ * `during` is typed in the meeting. */
+async function endMeeting(
+  page: Page,
+  { save = true, during = '' }: { save?: boolean; during?: string } = {},
+) {
+  await open(page);
   if (!save)
     await page.evaluate(() => window.historyTest.setAfterSessionKeep('off'));
   await notes(page).fill(OWN);
@@ -173,10 +181,26 @@ test('a Start that carries the text on does not hold the fields', async ({
   await expect(notes(page)).toHaveValue(MEETING);
 });
 
-test('a line added after the meeting was saved stays on screen, and the notes current now are one click away', async ({
+test('a line added after the meeting was saved goes into its saved meeting', async ({
   page,
 }) => {
   await endMeeting(page);
+  await notes(page).fill(`${MEETING} Ask Priya.`);
+  await start(page).click();
+  await running(page);
+  await expect(notes(page)).toHaveValue(OWN);
+  await expect(page.getByText(/not saved\. This/)).toHaveCount(0);
+  const saved = await page.evaluate(() => window.historyTest.meetings());
+  expect(saved.map((meeting) => meeting.notes)).toEqual([
+    `${MEETING} Ask Priya.`,
+  ]);
+});
+
+test('if that saved meeting was changed since, the line stays on screen, and the notes current now are one click away', async ({
+  page,
+}) => {
+  await endMeeting(page);
+  await changeSaved(page);
   await notes(page).fill(`${MEETING} Ask Priya.`);
   await start(page).click();
   await running(page);
@@ -200,12 +224,107 @@ test('a line added after the meeting was saved stays on screen, and the notes cu
     .poll(async () => (await native(page)).notes)
     .toBe(`${OWN} More.`);
   await expect(page.getByText(unsaved('notes'))).toHaveCount(0);
+  const saved = await page.evaluate(() => window.historyTest.meetings());
+  expect(saved.map((meeting) => meeting.notes)).toEqual([CHANGED]);
+});
+
+test('a key pressed as a session starts by itself never reaches the notes it opens', async ({
+  page,
+}) => {
+  await endMeeting(page);
+  await page.evaluate(() => window.captureTest.holdNotes());
+  await notes(page).fill(`${MEETING} Late.`);
+  await page.evaluate(() => window.captureTest.startElsewhere());
+  await running(page);
+  await expect(notes(page)).toHaveValue(`${MEETING} Late.`);
+  await expect(notes(page)).toHaveAccessibleDescription(unsaved('notes'));
+  await page.evaluate(() => window.captureTest.releaseNotes());
+  await expect
+    .poll(() => page.evaluate(() => window.captureTest.refusedSaves()))
+    .toBe(1);
+  expect((await native(page)).notes).toBe(OWN);
+  await page.getByRole('button', { name: 'Show current notes' }).click();
+  await page.keyboard.type(' More.');
+  await expect
+    .poll(async () => (await native(page)).notes)
+    .toBe(`${OWN} More.`);
+  await expect(page.getByText('Other notes are open now.')).toHaveCount(0);
+});
+
+test('nor does Focus submitted then, and its late answer changes nothing', async ({
+  page,
+}) => {
+  await endMeeting(page);
+  await page.evaluate(() => window.focusTest.hold());
+  await focus(page).fill('Review the printing budget');
+  await notes(page).focus();
+  await page.evaluate(() => window.captureTest.startElsewhere());
+  await running(page);
+  await expect(focus(page)).toHaveValue('Review the printing budget');
+  await page.evaluate(() => window.focusTest.release());
+  await page.getByRole('button', { name: 'Show current focus' }).click();
+  await expect(focus(page)).toHaveValue(OWN_FOCUS);
+  await expect(page.locator('#meeting-focus-error')).toHaveCount(0);
+  expect((await native(page)).focus).toEqual([OWN_FOCUS]);
+  // The same words are saved when they are meant for this text.
+  await focus(page).fill('Review the printing budget');
+  await notes(page).focus();
+  await expect
+    .poll(async () => (await native(page)).focus)
+    .toEqual(['Review the printing budget']);
+});
+
+test('Focus lines that were refused stay when another meeting opens', async ({
+  page,
+}) => {
+  await open(page);
+  const row = (title: string) =>
+    page.locator('.calendar-event-row', { hasText: title });
+  await row(NORTHWIND).click();
+  await page.locator('.focus-disclosure > summary').press('Enter');
+  await focus(page).fill('budget');
+  await notes(page).focus();
+  await expect(page.locator('#meeting-focus-error')).toBeVisible();
+  await row(OTHER).click();
+  await expect(focus(page)).toHaveValue('budget');
+  await expect(focus(page)).toHaveJSProperty('readOnly', true);
+  await expect(page.locator('#focus-unsaved')).toHaveText(
+    `This focus is from ${NORTHWIND} and was not saved. The notebook has its own focus.`,
+  );
+  await page.getByRole('button', { name: 'Show current focus' }).click();
+  await expect(focus(page)).toHaveValue('');
+  // The heading, notes and saves are all the other meeting's.
+  await notes(page).fill('Fictional review note.');
+  await row(NORTHWIND).click();
+  await expect(notes(page)).toHaveValue('');
+  await expect(page.locator('#focus-unsaved')).toHaveCount(0);
+});
+
+test('typing while a prepared meeting’s Start is pending, and just after, stays', async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator('.calendar-event-row', { hasText: NORTHWIND }).click();
+  await notes(page).fill(MEETING);
+  await page.evaluate(() => window.captureTest.holdStart());
+  await start(page).click();
+  await notes(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' During.');
+  await page.evaluate(() => window.captureTest.releaseStart());
+  await page.keyboard.type(' After.');
+  await running(page);
+  await page.keyboard.type(' Later.');
+  await expect(notes(page)).toHaveValue(`${MEETING} During. After. Later.`);
+  await expect
+    .poll(async () => (await native(page)).notes)
+    .toBe(`${MEETING} During. After. Later.`);
 });
 
 test('unsaved text of two meetings keeps each one’s name, and deleting one leaves the other', async ({
   page,
 }) => {
   await endMeeting(page);
+  await changeSaved(page);
   await notes(page).fill(`${MEETING} Ask Priya.`);
   const first = await page.evaluate(() => window.historyTest.meetings()[0].id);
   await start(page).click();
@@ -254,6 +373,7 @@ test('Copy text copies the unsaved notes', async ({ page }) => {
 
 test('focus stored nowhere stays in its own field', async ({ page }) => {
   await endMeeting(page);
+  await changeSaved(page);
   await focus(page).fill(`${MEETING_FOCUS}\nReview the printing budget`);
   await notes(page).focus();
   await start(page).click();
@@ -285,6 +405,7 @@ for (const all of [false, true])
     page,
   }) => {
     await endMeeting(page);
+    await changeSaved(page);
     await notes(page).fill(`${MEETING} Ask Priya.`);
     const saved = await page.evaluate(
       () => window.historyTest.meetings()[0].id,

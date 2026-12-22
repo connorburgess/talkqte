@@ -1014,14 +1014,20 @@ mod tests {
         let session = start(&mut runtime);
         assert_eq!(crate::working_copy(&runtime.engine), free);
         assert_eq!(runtime.engine.state.text, 1);
+        // A save sent for the old text comes too late; one for this does not.
+        assert_eq!(
+            runtime.engine.check_text(0),
+            Err(engine::TEXT_REPLACED.into())
+        );
+        assert_eq!(runtime.engine.check_text(1), Ok(()));
         let shown = serde_json::to_value(&runtime.engine.state).unwrap();
         assert_eq!(
             shown["replaced"],
             serde_json::json!([{
                 "title": "Northwind launch",
                 "text": 1,
-                "notesStored": false,
-                "focusStored": true,
+                "notes": ended.notes,
+                "focus": ended.focus,
             }])
         );
         // The companion is told nothing of it.

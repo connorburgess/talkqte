@@ -1363,6 +1363,14 @@ function keepTranscriptFocus(line: HTMLElement | null) {
   };
 }
 
+/** What native answers a save for text that is no longer open. */
+const TEXT_REPLACED = 'Other notes are open now.';
+const focusLines = (focus: string) =>
+  focus
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 function Notebook() {
   const [measureShell, shellWidth] = useElementWidth();
   const [measureGrid, gridWidth] = useElementWidth();
@@ -1794,6 +1802,8 @@ function Notebook() {
   const [hold, setHold] = useState('');
   const [holdNoticed, setHoldNoticed] = useState(false);
   const opening = useRef(0);
+  /** `state.text` as Notes and Focus show it: which text a save is for. */
+  const shownText = useRef<number | undefined>(undefined);
   const lastOpening = useRef<Promise<unknown>>(Promise.resolve());
   const openError = useRef('');
   // A Start that replaces an ended session's text holds the fields too, from
@@ -1885,7 +1895,14 @@ function Notebook() {
     void holdFields(
       `Read-only while ${next ? next.title : 'your own notes'} ${next ? 'opens' : 'open'}.`,
       async () => {
+        const from =
+          preparedCalendarEventRef.current?.title ?? 'your own notes';
         const copy = await openPreparedMeeting(next);
+        // Lines that were refused are stored nowhere.
+        const typed = focusNow.current;
+        const refused =
+          focusLines(typed).length > 0 &&
+          focusLines(typed).join('\n') !== confirmedFocus.current;
         // Rendered now: what comes next reads the text from the render.
         flushSync(() => {
           if (copy) applyWorkingCopy(copy);
@@ -1896,6 +1913,14 @@ function Notebook() {
           if (opening.current === 1) wantedCalendarEvent.current = next;
           setPreparedCalendar(next);
           onShown();
+          if (!copy || !refused) return;
+          setUnsavedTexts((shown) => [
+            ...shown,
+            { field: 'focus', from, text: typed },
+          ]);
+          setFocusError('');
+          setFocusExpanded(true);
+          setNotice(unsavedReason('focus', from, false));
         });
       },
     )
@@ -3032,10 +3057,12 @@ function Notebook() {
       setFocusError('');
       return Promise.resolve(true);
     }
+    const text = shownText.current ?? 0;
     const promise = bridge
-      .command('set_focus', { lines })
+      .command('set_focus', { lines, text })
       .then(() => {
-        confirmedFocus.current = value;
+        // Other text may have opened before this answer.
+        if (shownText.current === text) confirmedFocus.current = value;
         if (pendingFocusSave.current?.promise === promise) setFocusError('');
         return true;
       })
@@ -3125,11 +3152,7 @@ function Notebook() {
     if (document.hasFocus() && document.activeElement === document.body)
       suggestionList.current?.focus();
   }, [suggestions]);
-  const currentFocusLines = () =>
-    focus
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
+  const currentFocusLines = () => focusLines(focus);
   // The engine keeps five lines; the ticks are capped to what still fits.
   const roomForSuggestions = Math.max(0, 5 - currentFocusLines().length);
   const suggestFocus = async () => {
@@ -3365,29 +3388,45 @@ function Notebook() {
   // oldest first. It stays in its field, read-only, until the person has seen
   // it; `notes` and `focus` are already the current text.
   const [unsavedTexts, setUnsavedTexts] = useState<
-    { field: 'notes' | 'focus'; from?: string; until: number; text: string }[]
+    {
+      field: 'notes' | 'focus';
+      from?: string;
+      /** The number of the text a start opened over it. */
+      until?: number;
+      text: string;
+    }[]
   >([]);
   const unsaved = {
     notes: unsavedTexts.find(({ field }) => field === 'notes'),
     focus: unsavedTexts.find(({ field }) => field === 'focus'),
   };
-  const shownText = useRef<number | undefined>(undefined);
+  const focusNow = useRef(focus);
+  focusNow.current = focus;
+  /** Refused only because other text opened: that is shown by then. */
+  const notesNotSaved = (problem: unknown) => {
+    if (!String(problem).includes(TEXT_REPLACED)) setError(String(problem));
+  };
   // In the same frame as the new text: no key can fall between the two.
   useLayoutEffect(() => {
     if (!state) return;
     const before = shownText.current;
     shownText.current = state.text;
     if (before === undefined || before === state.text) return;
-    const { title, notesStored, focusStored } =
-      state.replaced?.find(({ text }) => text === state.text) ?? {};
+    // Not there if the text was deleted: then it goes.
+    const old = state.replaced?.find(({ text }) => text === state.text);
+    const title = old?.title;
     const lostNotes =
-      notes.trim() && notes !== state.notes && !notesStored ? notes : undefined;
+      old && notes.trim() && ![old.notes, state.notes].includes(notes)
+        ? notes
+        : undefined;
+    const lines = focusLines(focus).join('\n');
     const lostFocus =
-      focus.trim() &&
-      focus !== state.focus.join('\n') &&
-      !(focusStored && focus === confirmedFocus.current)
+      old &&
+      lines &&
+      ![old.focus, state.focus].some((f) => f?.join('\n') === lines)
         ? focus
         : undefined;
+    pendingFocusSave.current = null;
     applyWorkingCopy({
       notes: state.notes,
       focus: state.focus,
@@ -3415,8 +3454,10 @@ function Notebook() {
   // Deleting the meeting it came from takes it off the screen too.
   useEffect(() => {
     setUnsavedTexts((shown) =>
-      shown.filter(({ until }) =>
-        state?.replaced?.some(({ text }) => text === until),
+      shown.filter(
+        ({ until }) =>
+          until === undefined ||
+          state?.replaced?.some(({ text }) => text === until),
       ),
     );
   }, [state?.replaced?.length]);
@@ -3456,15 +3497,22 @@ function Notebook() {
     );
     return () => window.clearTimeout(timer);
   }, [notes, focus, state?.sessionMode, preparedCalendarEvent]);
+  const dictatedInto = useRef<number | undefined>(undefined);
   const dictation = useDictation((event) => {
+    // Words spoken for text that a start has since replaced.
+    // (Unknown after a reload, when they are for the text on screen.)
+    if (![undefined, shownText.current].includes(dictatedInto.current)) return;
     if (event.target === 'notes') {
       setNotes((current) => {
         const next = appendDictatedText(current, event.text, 20_000);
         if (next === current) return current;
         engineNotes.current = next;
         void bridge
-          .command('update_notes', { notes: next })
-          .catch((e: unknown) => setError(String(e)));
+          .command('update_notes', {
+            notes: next,
+            text: shownText.current ?? 0,
+          })
+          .catch(notesNotSaved);
         return next;
       });
     } else {
@@ -3782,6 +3830,7 @@ function Notebook() {
       void dictation.stop();
     } else {
       lastDictationTarget.current = target;
+      dictatedInto.current = shownText.current;
       void dictation.start(target);
     }
   };
@@ -3934,7 +3983,10 @@ function Notebook() {
   const prepareExport = () =>
     void run(async () => {
       engineNotes.current = notes;
-      await bridge.command('update_notes', { notes });
+      await bridge.command('update_notes', {
+        notes,
+        text: shownText.current ?? 0,
+      });
       setPreview(await bridge.exportPreview());
     });
   const copyExport = async () => {
@@ -5366,8 +5418,11 @@ function Notebook() {
                         setNotes(value);
                         engineNotes.current = value;
                         void bridge
-                          .command('update_notes', { notes: value })
-                          .catch((e: unknown) => setError(String(e)));
+                          .command('update_notes', {
+                            notes: value,
+                            text: shownText.current ?? 0,
+                          })
+                          .catch(notesNotSaved);
                       }}
                     />
                     {unsaved.notes !== undefined && (
@@ -6277,7 +6332,10 @@ function Notebook() {
                       onChange={async (mode) => {
                         if (held())
                           throw new Error(hold || 'Try again in a moment.');
-                        await bridge.command('set_session_mode', { mode });
+                        await bridge.command('set_session_mode', {
+                          mode,
+                          text: shownText.current ?? 0,
+                        });
                         if (preparedCalendarEventRef.current && !sessionLive) {
                           setPreparedMarkersRevision((n) => n + 1);
                         }

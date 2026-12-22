@@ -2377,6 +2377,25 @@ impl Store {
         self.change(id, |meeting, _| self.apply_update(meeting, content))
     }
 
+    /// Replaces a kept meeting's own notes and focus, and nothing else, if
+    /// they are still `stored`.
+    pub(crate) fn replace_own_text(
+        &self,
+        id: &str,
+        stored: &(String, Vec<String>),
+        text: &(String, Vec<String>),
+    ) -> Result<Summary, Error> {
+        self.change(id, |meeting, _| {
+            let content = &mut meeting.content;
+            if (&content.notes, &content.focus) != (&stored.0, &stored.1) {
+                return Err(Error::Revision);
+            }
+            content.notes.clone_from(&text.0);
+            content.focus.clone_from(&text.1);
+            Ok(())
+        })
+    }
+
     fn apply_update(&self, meeting: &mut Meeting, content: Content) -> Result<(), Error> {
         let mut content = content;
         self.check_capture(self.root.as_deref().ok_or(Error::Off)?, &content)?;

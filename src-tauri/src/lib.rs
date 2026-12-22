@@ -434,6 +434,8 @@ fn sample_lab_clock(state: &Mutex<Runtime>) -> Option<lab_evaluator::ClockSample
 
 // Emit while holding the state lock, preserving revision order across commands/ticks.
 fn publish(app: &tauri::AppHandle, runtime: &mut Runtime) {
+    // Every start comes through here before the notebook sees its text.
+    meeting_history_commands::keep_last_edits(app, runtime);
     runtime.engine.sync_audio_approved();
     let _ = app.emit_to("main", "session:changed", &runtime.engine.state);
     let cue_state = runtime.cue_snapshot();
@@ -755,8 +757,12 @@ fn update_notes(
     app: tauri::AppHandle,
     state: tauri::State<AppState>,
     notes: String,
+    text: u64,
 ) -> Result<(), String> {
-    change(&app, &state, |e| e.update_notes(notes))?;
+    change(&app, &state, |e| {
+        e.check_text(text)?;
+        e.update_notes(notes)
+    })?;
     save_prepared(&app);
     Ok(())
 }
@@ -778,11 +784,15 @@ fn set_session_mode(
     app: tauri::AppHandle,
     state: tauri::State<AppState>,
     mode: cue_evaluator::SessionMode,
+    text: u64,
 ) -> Result<(), String> {
     if settings::lab_run() || cfg!(feature = "claude-cli") {
         return Err("Session types require the standard own-key cue provider.".into());
     }
-    change(&app, &state, |e| e.set_session_mode(mode))?;
+    change(&app, &state, |e| {
+        e.check_text(text)?;
+        e.set_session_mode(mode)
+    })?;
     save_prepared(&app);
     Ok(())
 }
@@ -791,8 +801,12 @@ async fn set_focus(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     lines: Vec<String>,
+    text: u64,
 ) -> Result<(), String> {
-    change(&app, &state, |e| e.set_focus(lines))?;
+    change(&app, &state, |e| {
+        e.check_text(text)?;
+        e.set_focus(lines)
+    })?;
     save_prepared(&app);
     refresh_auto_prior_context_soon(&app);
     Ok(())

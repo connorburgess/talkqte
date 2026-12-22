@@ -195,6 +195,8 @@ fn unless_live<T>(
             runtime.reset_to_notebook_home()?;
         }
         runtime.engine.state.cleared_working_copy = Some(runtime.engine.state.revision);
+        // A save still on its way for the deleted text is refused.
+        runtime.engine.state.text += 1;
     }
     Ok(result)
 }
@@ -489,6 +491,57 @@ fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) 
         content.notes.clone(),
         content.focus.clone(),
     );
+}
+
+/// Adds what was changed in an ended session's notes and focus after it was
+/// saved to its saved meeting, once a start has replaced them.
+pub(crate) fn keep_last_edits(app: &tauri::AppHandle, runtime: &mut crate::Runtime) {
+    let Some(edits) = runtime.engine.take_last_edits() else {
+        return;
+    };
+    let (Some(store), Some(keeping)) = (app.try_state::<Store>(), app.try_state::<Keeping>())
+    else {
+        return;
+    };
+    if keep_last_edits_in(&store, &keeping, &mut runtime.engine, edits) {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+}
+
+/// Whether anything was written: only over the notes and focus this session
+/// itself stored last. It never saves a meeting that is not saved, and a
+/// field emptied since keeps what is stored.
+fn keep_last_edits_in(
+    store: &Store,
+    keeping: &Keeping,
+    engine: &mut crate::engine::Engine,
+    edits: crate::engine::LastEdits,
+) -> bool {
+    let Ok(mut keeping) = keeping.0.lock() else {
+        return false;
+    };
+    let Some(kept) = keeping
+        .kept
+        .as_mut()
+        .filter(|kept| kept.session == edits.session)
+    else {
+        return false;
+    };
+    let mut text = (edits.notes, edits.focus);
+    let stored = (kept.content.notes.clone(), kept.content.focus.clone());
+    if text.0.trim().is_empty() {
+        text.0.clone_from(&stored.0);
+    }
+    if text.1.is_empty() {
+        text.1.clone_from(&stored.1);
+    }
+    if text == stored || store.replace_own_text(&kept.id, &stored, &text).is_err() {
+        return false;
+    }
+    kept.content.notes.clone_from(&text.0);
+    kept.content.focus.clone_from(&text.1);
+    engine.replaced_text_stored(text.0, text.1);
+    true
 }
 
 // Generation, successful publication and deletion are serialized by the
@@ -2670,6 +2723,7 @@ mod stop_path_privacy_tests {
             ));
             assert_eq!(engine.state.meeting_notes, Phase::None);
             assert!(engine.state.cleared_working_copy.is_some());
+            assert_eq!(engine.state.text, 1, "a save still on its way is refused");
             assert!(engine.meeting_notes().draft().is_none());
         }
     }
@@ -2706,7 +2760,117 @@ mod stop_path_privacy_tests {
             let free = crate::working_copy(&Engine::default());
             let mut next = Engine::default();
             next.open_text(&runtime.engine, free);
-            assert_eq!(next.state.replaced[0].notes_stored, stored);
+            assert_eq!(
+                (next.state.replaced[0].notes.as_ref() == Some(&runtime.engine.state.notes)),
+                stored
+            );
+        }
+    }
+
+    #[test]
+    fn a_start_adds_the_last_edits_only_over_what_the_session_stored() {
+        #[derive(PartialEq, Debug)]
+        enum Before {
+            Nothing,
+            Title,
+            Notes,
+            Deleted,
+            Unsaved,
+        }
+        for before in [
+            Before::Nothing,
+            Before::Title,
+            Before::Notes,
+            Before::Deleted,
+            Before::Unsaved,
+        ] {
+            let folder = TempFolder::new("last-edits");
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let keeping = Keeping::default();
+            let (mut engine, session) = live_fictional_session(false);
+            engine.update_notes("Fictional crates.".into()).unwrap();
+            engine
+                .set_focus(vec!["agree the crate order".into()])
+                .unwrap();
+            engine.end();
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            let keep = if before == Before::Unsaved {
+                AfterSessionKeep::Off
+            } else {
+                AfterSessionKeep::Auto
+            };
+            handle_live_session_ended(
+                &store,
+                keep,
+                &state,
+                &keeping,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                &Mutex::new(recording_lifecycle::State::default()),
+                session,
+                false,
+            );
+            let id = keeping
+                .0
+                .lock()
+                .unwrap()
+                .kept
+                .as_ref()
+                .map(|k| k.id.clone());
+            let mut runtime = state.0.lock().unwrap();
+            // The person adds a line and empties Focus.
+            let added = "Fictional crates. Ask Priya.";
+            runtime.engine.update_notes(added.into()).unwrap();
+            runtime.engine.set_focus(Vec::new()).unwrap();
+            match before {
+                Before::Title => drop(store.rename(id.as_ref().unwrap(), "Orchard").unwrap()),
+                Before::Notes => {
+                    let stored = (
+                        "Fictional crates.".into(),
+                        vec!["agree the crate order".into()],
+                    );
+                    let elsewhere = ("Changed in Meetings.".into(), stored.1.clone());
+                    store
+                        .replace_own_text(id.as_ref().unwrap(), &stored, &elsewhere)
+                        .unwrap();
+                }
+                Before::Deleted => store.delete(id.as_ref().unwrap()).unwrap(),
+                _ => {}
+            }
+            let free = crate::working_copy(&Engine::default());
+            let mut next = Engine::default();
+            next.open_text(&runtime.engine, free);
+            let edits = next.take_last_edits().unwrap();
+            let written = keep_last_edits_in(&store, &keeping, &mut next, edits);
+            assert_eq!(
+                written,
+                matches!(before, Before::Nothing | Before::Title),
+                "{before:?}"
+            );
+            let replaced = &next.state.replaced[0];
+            assert_eq!(replaced.notes.as_deref() == Some(added), written);
+            let saved = store.list(None).meetings;
+            assert_eq!(
+                saved.len(),
+                usize::from(id.is_some() && before != Before::Deleted)
+            );
+            if let (Some(id), true) = (&id, before != Before::Deleted) {
+                let meeting = store.open_meeting(id).unwrap();
+                assert_eq!(meeting.content.focus, ["agree the crate order"]);
+                assert_eq!(meeting.title == "Orchard", before == Before::Title);
+                assert_eq!(
+                    meeting.content.notes,
+                    if written {
+                        added
+                    } else {
+                        "Changed in Meetings."
+                    }
+                );
+                assert!(!meeting.content.transcript.is_empty());
+            }
+            assert!(next.take_last_edits().is_none(), "once");
         }
     }
 

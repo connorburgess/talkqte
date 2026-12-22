@@ -539,9 +539,12 @@ struct NoteTerms {
     terms: Vec<String>,
 }
 
+/// What a save for text that is no longer open is told.
+pub const TEXT_REPLACED: &str = "Other notes are open now.";
+
 /// Text the notebook showed until a start opened other text in its place:
-/// where it came from, and which of it is also stored in a saved meeting or a
-/// meeting's preparation. The main window keeps showing the rest.
+/// where it came from, and what its saved meeting or its preparation holds of
+/// it. The main window goes on showing a field that says anything else.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplacedText {
@@ -551,8 +554,20 @@ pub struct ReplacedText {
     pub text: u64,
     #[serde(skip)]
     meeting: Option<String>,
-    pub notes_stored: bool,
-    pub focus_stored: bool,
+    /// What is stored of it. Only the latest has these: the window compares
+    /// them once, at the start that replaced it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Vec<String>>,
+}
+
+/// An ended session's notes and focus when a start replaced them.
+#[derive(Debug)]
+pub(crate) struct LastEdits {
+    pub(crate) session: u64,
+    pub(crate) notes: String,
+    pub(crate) focus: Vec<String>,
 }
 
 /// This session's notes and focus as last stored, and the saved meeting that
@@ -569,8 +584,10 @@ struct StoredText {
 pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleared_working_copy: Option<u64>,
-    /// How many times a start has opened other notes and focus than those the
-    /// notebook showed.
+    /// Names the notes and focus open now: it changes when a start or a
+    /// deletion replaces them. A save says which text it is for, and is
+    /// refused for any other. Selecting a meeting does not change it: the
+    /// notebook sends that in order with its saves.
     pub text: u64,
     /// The text before each of those, until its meeting is deleted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1041,6 +1058,7 @@ pub struct Engine {
     /// The calendar meeting this session started from, for the time check.
     meeting_window: Option<MeetingWindow>,
     stored_text: Option<StoredText>,
+    last_edits: Option<LastEdits>,
     /// Whether this meeting's time check was shown; then Still open is not,
     /// and the reverse.
     time_check_shown: bool,
@@ -1243,6 +1261,7 @@ impl Engine {
             still_open_shown: false,
             meeting_window: None,
             stored_text: None,
+            last_edits: None,
             time_check_shown: false,
             #[cfg(test)]
             fake_epoch_ms: None,
@@ -3402,17 +3421,48 @@ impl Engine {
         self.state.replaced.retain(|text| !gone(&text.meeting));
     }
 
+    /// Refuses a save meant for text that is no longer open.
+    pub fn check_text(&self, text: u64) -> Result<(), String> {
+        if text == self.state.text {
+            Ok(())
+        } else {
+            Err(TEXT_REPLACED.into())
+        }
+    }
+
+    pub(crate) fn take_last_edits(&mut self) -> Option<LastEdits> {
+        self.last_edits.take()
+    }
+
+    /// The text the last start replaced is now stored as this.
+    pub(crate) fn replaced_text_stored(&mut self, notes: String, focus: Vec<String>) {
+        if let Some(replaced) = self.state.replaced.last_mut() {
+            replaced.notes = Some(notes);
+            replaced.focus = Some(focus);
+        }
+    }
+
     /// Opens other notes, focus and session type than `previous` showed.
     pub(crate) fn open_text(&mut self, previous: &Engine, text: crate::WorkingCopy) {
         let (old, stored) = (&previous.state, &previous.stored_text);
         self.state.text = old.text + 1;
         self.state.replaced = old.replaced.clone();
+        for earlier in &mut self.state.replaced {
+            earlier.notes = None;
+            earlier.focus = None;
+        }
         self.state.replaced.push(ReplacedText {
             text: self.state.text,
             title: old.meeting_title.clone(),
             meeting: stored.as_ref().and_then(|text| text.meeting.clone()),
-            notes_stored: stored.as_ref().is_some_and(|text| text.notes == old.notes),
-            focus_stored: stored.as_ref().is_some_and(|text| text.focus == old.focus),
+            notes: stored.as_ref().map(|text| text.notes.clone()),
+            focus: stored.as_ref().map(|text| text.focus.clone()),
+        });
+        // Not for a session saved as its transcript only, by choice.
+        self.last_edits = (!previous.detached_saved).then(|| LastEdits {
+            session: previous.history_session(),
+            notes: old.notes.clone(),
+            focus: old.focus.clone(),
         });
         let _ = self.update_notes(text.notes);
         let _ = self.set_focus(text.focus);

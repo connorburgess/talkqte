@@ -259,8 +259,9 @@ export interface Snapshot extends CueSnapshot {
   replaced?: {
     title?: string;
     text: number;
-    notesStored: boolean;
-    focusStored: boolean;
+    /** What is stored of it. Only the latest has these. */
+    notes?: string;
+    focus?: string[];
   }[];
   /** Settings: the agenda time check near the end of a calendar meeting
    * (on unless turned off). */
@@ -325,13 +326,14 @@ export type Commands = {
   inspect_cue: { id: string };
   set_companion_position: { value: CueSnapshot['companionPosition'] };
   set_question_size: { value: CueSnapshot['questionSize'] };
-  update_notes: { notes: string };
+  /** This and the two below name the text they are for (`Snapshot.text`). */
+  update_notes: { notes: string; text: number };
   set_sensitivity: { value: Snapshot['sensitivity'] };
   set_mention_cues: { enabled: boolean };
   set_time_check: { enabled: boolean };
   set_record_audio: { enabled: boolean };
   set_user_name: { name: string | null };
-  set_focus: { lines: string[] };
+  set_focus: { lines: string[]; text: number };
   /** Makes a Home agenda meeting's saved notes, focus, and session type the
    * notebook's; returns them. */
   select_prepared_meeting: {
@@ -346,7 +348,7 @@ export type Commands = {
   prepared_meeting_markers: {
     meetings: { occurrenceKey: string; startEpochS: number }[];
   };
-  set_session_mode: { mode: SessionMode };
+  set_session_mode: { mode: SessionMode; text: number };
   set_overlay: { enabled: boolean };
   set_companion_notes_peek: { open: boolean };
   set_companion_transcript_peek: { open: boolean };

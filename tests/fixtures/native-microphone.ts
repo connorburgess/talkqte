@@ -421,10 +421,7 @@ async function beginStart(
   }
   // Native aborts a dictation the notebook did not end first.
   if (dictation.status !== 'off') await dictationOff();
-  // What the text on screen is also stored in, before this start replaces it.
-  const stored =
-    historyFixture.savedText(historySession) ??
-    preparedFixture.preparationStarted();
+  const preparation = preparedFixture.preparationStarted();
   // A refused start leaves the prepared meeting selected.
   if (!resuming) preparedFixture.beginStart();
   startedFrom.push({ notes: session.notes, focus: [...session.focus] });
@@ -433,6 +430,8 @@ async function beginStart(
   const draft = resuming ? null : preparedFixture.takeFreeCopyForStart();
   const text = (old.text ?? 0) + 1;
   if (draft) replacedMeetings.set(text, savedId ?? null);
+  const stored =
+    draft && (historyFixture.addLastEdits(historySession, old) ?? preparation);
   await startLive(
     { meetingTitle },
     draft && {
@@ -443,8 +442,8 @@ async function beginStart(
         {
           title: old.meetingTitle,
           text,
-          notesStored: stored?.notes === old.notes,
-          focusStored: stored?.focus.join('\n') === old.focus.join('\n'),
+          notes: stored?.notes,
+          focus: stored?.focus && [...stored.focus],
         },
       ],
     },
@@ -522,6 +521,13 @@ async function sendDictation(value: Partial<DictationSnapshot>) {
 // Stands in for the Rust live session: no device, stream, or transcription.
 /** Counts sessions, as Rust's session number does, for kept meetings. */
 let historySession = 0;
+/** Native refuses a save for text that is no longer open. */
+function checkText(text: number) {
+  if (text === (session?.text ?? 0)) return;
+  refusedSaves += 1;
+  throw 'Other notes are open now.';
+}
+let refusedSaves = 0;
 /** The saved meetings that text replaced by a start came from, by number. */
 const replacedMeetings = new Map<number, string | null>();
 let storedPreparedNotes: DockPreparedNotes | null = null;
@@ -935,6 +941,7 @@ mockIPC(
             meetingNotes: 'none',
             meetingTitle: undefined,
             clearedWorkingCopy: session.revision + 1,
+            text: (session.text ?? 0) + 1,
             endPrompt: undefined,
           });
         } else if (hadPrompt) {
@@ -1345,17 +1352,18 @@ mockIPC(
           throw new Error('Session type could not be changed. Try again.');
         if (session.status === 'running' || session.status === 'paused')
           throw new Error('Stop the session before changing its mode.');
-        const mode = (args as Commands['set_session_mode']).mode;
+        const { mode, text } = args as Commands['set_session_mode'];
+        checkText(text);
         preparedFixture.sessionModeChanged(
           mode,
           !!(session && session.revision >= 1_000 && session.live),
         );
-        preview.command('set_session_mode', { mode });
+        preview.command('set_session_mode', { mode, text });
         if (session.revision >= 1_000) await publish({ sessionMode: mode });
         return;
       }
       case 'set_focus': {
-        const { lines } = args as Commands['set_focus'];
+        const { lines, text } = args as Commands['set_focus'];
         focusSubmissions.push([...lines]);
         if (heldFocus) {
           heldFocus = false;
@@ -1364,7 +1372,8 @@ mockIPC(
           });
         }
         try {
-          const out = preview.command('set_focus', { lines });
+          checkText(text);
+          const out = preview.command('set_focus', { lines, text });
           preparedFixture.focusChanged(lines, !!session?.live);
           if (
             historyFixture.refreshAutoContext(
@@ -2114,6 +2123,8 @@ mockIPC(
       case 'save_notes':
         await heldNotes;
         if (command === 'update_notes')
+          checkText((args as Commands['update_notes']).text);
+        if (command === 'update_notes')
           preparedFixture.noteChanged(
             (args as { notes: string }).notes,
             !!(session && session.revision >= 1_000 && session.live),
@@ -2233,6 +2244,8 @@ declare global {
       holdStatus: () => void;
       releaseStatus: () => Promise<void>;
       holdNotes: () => void;
+      /** Saves refused because other text had opened. */
+      refusedSaves: () => number;
       releaseNotes: () => void;
       failStart: (message: string) => void;
       holdStop: () => void;
@@ -2388,6 +2401,7 @@ window.captureTest = {
     heldStatus = false;
     await sendProcessing({});
   },
+  refusedSaves: () => refusedSaves,
   holdNotes: () => {
     heldNotes = new Promise<void>((resolve) => {
       releaseNotes = resolve;

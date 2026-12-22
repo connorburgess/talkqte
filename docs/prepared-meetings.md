@@ -88,10 +88,6 @@ Known gaps:
 
 - Focus lines that were refused (more than five, for example) are not carried
   through a switch.
-- A Focus line typed just before clicking Dictate is lost if nothing is said and
-  another meeting is then selected.
-- A key pressed in the notebook at the moment a session starts by itself or from a
-  call can still save the ended meeting's text over the free copy.
 - A waiting Start still goes ahead after a session started from the companion has
   both begun and ended meanwhile.
 
@@ -104,13 +100,22 @@ place of the ended meeting's notes and focus.
   read-only from when it is sent until it begins, fails or is cancelled, and says
   so. What you typed before is the ended meeting's. **Resume this meeting** and a
   start that is not from an ended session do not do this.
-- **Not saved.** If the ended meeting's notes or focus hold anything that is in
-  neither its saved meeting nor its preparation, that field goes on showing it,
-  read-only and marked **Not saved**, with **Copy text** and **Show current
-  notes** (or focus). This includes changes made after the meeting was saved, and
-  sessions that are not kept. The session already has its own notes meanwhile.
-- **Deletion.** Deleting that saved meeting, or all of them, takes the text off
-  the screen. Reloading the window or quitting loses it.
+- **Last edits.** What you changed in the ended meeting's notes and focus after it
+  was saved goes into its saved meeting, which is otherwise left alone. Nothing
+  is written if the meeting is not saved, or if its notes or focus no longer say
+  what the session stored there. A field you emptied keeps what is saved.
+- **Not saved.** If a field holds anything that is then in neither the saved
+  meeting nor its preparation, it goes on showing that, read-only and marked
+  **Not saved**, with **Copy text** and **Show current notes** (or focus). This
+  includes sessions that are not kept, words typed at the moment a session starts
+  by itself or from a call, and Focus lines that were refused. The session
+  already has its own notes meanwhile.
+- **Late saves.** Every save of Notes, Focus or Session type names the text it is
+  for. The app refuses one that arrives after a start or a deletion has replaced
+  that text.
+- **Choosing another meeting** also keeps refused Focus lines on screen this way.
+- **Deletion.** Deleting the saved meeting the text came from, or all of them,
+  takes it off the screen. Reloading the window or quitting loses it.
 - The companion is sent none of this.
 
 ## Markers and prior context
