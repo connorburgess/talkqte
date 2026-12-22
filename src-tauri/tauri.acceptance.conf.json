@@ -43,6 +43,7 @@
             "allow-open-kept-meeting",
             "allow-kept-meeting-audio-parts",
             "allow-kept-meeting-audio",
+            "allow-kept-meeting-missing-audio",
             "allow-edit-kept-meeting-notes",
             "allow-settings-status",
             "allow-stop-capture",

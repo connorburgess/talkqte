@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { desktop } from './bridge';
 import type { MicrophoneBackend } from './microphone';
 import type { CueOutcomes } from './processing';
-import type { ExportSelection } from './types';
+import { clockTime, type ExportSelection } from './types';
 
 /** Whether kept meetings can be used in this launch. */
 export type HistoryAvailability = 'on' | 'labRun' | 'unavailable' | 'newer';
@@ -214,6 +214,28 @@ export type AudioTrackName = 'microphone' | 'call';
 export function keptMeetingAudioParts(id: string): Promise<AudioPart[]> {
   if (!desktop) return Promise.resolve([]);
   return invoke<AudioPart[]>('kept_meeting_audio_parts', { id });
+}
+
+/** Where each part starts whose audio was recorded but not saved. Empty when
+ * nothing is known to be missing, including with recording off. */
+export function keptMeetingMissingAudio(id: string): Promise<number[]> {
+  if (!desktop) return Promise.resolve([]);
+  return invoke<number[]>('kept_meeting_missing_audio', { id });
+}
+
+/** What the saved meeting says about audio it lost, or null. A resumed
+ * meeting names the part: the rest may play, or may never have been recorded. */
+export function missingAudioText(
+  offsetsMs: number[],
+  resumed: boolean,
+): string | null {
+  if (offsetsMs.length === 0) return null;
+  if (!resumed && offsetsMs.length === 1)
+    return 'This meeting’s audio wasn’t saved.';
+  const starts = new Intl.ListFormat('en').format(offsetsMs.map(clockTime));
+  return offsetsMs.length === 1
+    ? `The recording that started at ${starts} wasn’t saved.`
+    : `The recordings that started at ${starts} weren’t saved.`;
 }
 
 /** One track of one part, as bytes for the player only. */

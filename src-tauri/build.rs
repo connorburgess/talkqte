@@ -133,6 +133,7 @@ fn main() {
             "answer_recovery",
             "kept_meeting_audio_parts",
             "kept_meeting_audio",
+            "kept_meeting_missing_audio",
             "kept_meetings",
             "open_kept_meeting",
             "rename_kept_meeting",

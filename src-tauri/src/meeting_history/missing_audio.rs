@@ -1,0 +1,87 @@
+//! Which parts of a kept meeting were recorded but not saved, so the meeting
+//! can still say so when it is reopened.
+//!
+//! Kept beside `meeting.json`, not in it: an older build drops fields it does
+//! not know whenever it rewrites a meeting, but never touches this file.
+//! Deleting the meeting removes its whole folder, this file included.
+//! It holds only where each lost part starts, never content, names or paths.
+use super::*;
+
+const FILE: &str = "audio-missing.json";
+const FILE_VERSION: u64 = 1;
+const MAX_BYTES: u64 = 16 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MissingAudio {
+    version: u64,
+    offsets_ms: Vec<u64>,
+}
+
+/// The recorded offsets. `None` when a newer version wrote the file: it is
+/// neither shown nor replaced. No file, or a damaged one, claims nothing.
+fn read(path: &Path) -> Option<Vec<u64>> {
+    let Some(value) = read_bounded(path, MAX_BYTES)
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    else {
+        return Some(Vec::new());
+    };
+    if version_of(&value).is_some_and(|version| version > FILE_VERSION) {
+        return None;
+    }
+    let mut offsets = serde_json::from_value::<MissingAudio>(value)
+        .map(|file| file.offsets_ms)
+        .unwrap_or_default();
+    offsets.truncate(MAX_AUDIO_PARTS);
+    Some(offsets)
+}
+
+impl Store {
+    /// Records that the audio starting at `offset_ms` in kept meeting `id`
+    /// was recorded but could not be saved with it.
+    pub(crate) fn note_missing_audio(&self, id: &str, offset_ms: u64) -> Result<(), Error> {
+        if !valid_id(id) {
+            return Err(Error::Missing);
+        }
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        self.note_missing_audio_locked(id, offset_ms)
+    }
+
+    pub(super) fn note_missing_audio_locked(&self, id: &str, offset_ms: u64) -> Result<(), Error> {
+        let root = self.root.clone().ok_or(Error::Off)?;
+        self.ensure_current_deletion_epoch(&root)?;
+        // Writing creates the folder, so a deleted meeting must stop here.
+        if !Self::meeting_path(&root, id).exists() {
+            return Err(Error::Missing);
+        }
+        let path = root.join(id).join(FILE);
+        let mut offsets_ms = read(&path).ok_or(Error::Newer)?;
+        if offsets_ms.contains(&offset_ms) {
+            return Ok(());
+        }
+        if offsets_ms.len() >= MAX_AUDIO_PARTS {
+            return Err(Error::Full);
+        }
+        offsets_ms.push(offset_ms);
+        offsets_ms.sort_unstable();
+        let file = MissingAudio {
+            version: FILE_VERSION,
+            offsets_ms,
+        };
+        write_atomic(&path, &render(&file)).map_err(|_| Error::Write)
+    }
+
+    /// Where each part of kept meeting `id` starts whose audio was recorded
+    /// but not saved. A part that was attached after all is not missing.
+    pub fn missing_audio(&self, id: &str) -> Vec<u64> {
+        let Some(root) = self.root.clone().filter(|_| valid_id(id)) else {
+            return Vec::new();
+        };
+        let mut offsets = read(&root.join(id).join(FILE)).unwrap_or_default();
+        if !offsets.is_empty() {
+            let saved = self.audio_parts(id);
+            offsets.retain(|offset| !saved.iter().any(|(_, part)| part.offset_ms == *offset));
+        }
+        offsets
+    }
+}

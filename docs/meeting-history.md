@@ -108,6 +108,8 @@ meetings/                 mode 700
   <id>/meeting.json       mode 600: version and the whole meeting (including
                           optional folder, `notesRevision`, and optional
                           confirmed commitments)
+  <id>/audio-missing.json mode 600, only if recorded audio could not be saved:
+                          version and where each lost part starts
   <id>/audio/<part>/      mode 700, only with the local audio recording on:
     microphone.aac        mode 600, AAC-LC mono 16 kHz in ADTS
     call.aac              mode 600, the same, for system or application audio
@@ -145,8 +147,25 @@ recording. For a live session, **Saved** in the notebook then appears with
 **This session’s audio wasn’t saved.** The companion shows the same warning
 after automatic save or **Keep meeting**. The **Kept** card stays open for
 you to dismiss. Earlier recordings of a resumed meeting can still play.
-The warning belongs to the ended session. Reopening the saved meeting won’t
-show which recording failed.
+
+The saved meeting keeps a quieter notice where its audio would play:
+**This meeting’s audio wasn’t saved.** For a resumed meeting it names the part,
+such as **The recording that started at 12:00 wasn’t saved.** Other parts still
+play above it. A later recording that is saved doesn’t clear the notice for the
+earlier one. The notice also appears when a transcript recovered after a restart
+is kept but its recording can’t be. A meeting held with local audio recording
+off has no notice.
+
+`audio-missing.json` (`src-tauri/src/meeting_history/missing_audio.rs`) holds
+`{"version":1,"offsetsMs":[720000]}`: start times only, no meeting content or
+paths. It sits beside `meeting.json` because older builds drop fields they don’t
+know when they rewrite a meeting. They ignore this file and leave it in place.
+A missing or damaged file shows no notice, and a newer version is left unchanged.
+Deleting the meeting deletes it. Exports, Ask, Prior context and provider
+requests never include it. If the notice itself can’t be written, only the
+session warning appears. Losses from before this version aren’t known. An
+encoder that stops partway, or a recording that never starts, still shows only
+the session’s recording warning.
 
 For a queued recovery or a recovered continuation, attachment can
 fail before the save completes. The recovery and its recording can remain
@@ -299,6 +318,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `meeting_history_status`         | Availability, `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session, saved meeting, audio warning, changes, recovery |
 | `answer_recovery`                | Keep or discard the specified offer by ID, including whether the user saw a source warning                                            |
+| `kept_meeting_missing_audio`     | Where each part starts whose audio was recorded but not saved                                                                         |
 | `kept_meeting_audio`             | Read one track by meeting ID, part and track for notebook playback                                                                    |
 | `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                 |
 | `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                              |

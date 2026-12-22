@@ -40,6 +40,14 @@ impl State {
     pub(crate) fn ended_folder_for_test(&self) -> Option<String> {
         self.ended.as_ref().and_then(|(_, dir, _)| folder_name(dir))
     }
+
+    /// Where the waiting recording starts, as `finish` reads it for a
+    /// resumed session.
+    pub(crate) fn set_ended_offset_for_test(&mut self, offset_ms: u64) {
+        if let Some((_, _, offset)) = &mut self.ended {
+            *offset = offset_ms;
+        }
+    }
 }
 
 pub(crate) fn state() -> &'static Mutex<State> {
@@ -243,11 +251,22 @@ pub(crate) fn attach_in(
         }
     });
     let (_, dir, offset) = ended?;
-    if store.attach_audio(id, &dir, offset).is_err() {
-        store.discard_recording(&dir);
+    if !attach_or_note(store, id, &dir, offset) {
         return Some("This session’s audio wasn’t saved.");
     }
     None
+}
+
+/// Moves a recording into kept meeting `id`. If that fails, deletes it and
+/// leaves a note with the meeting, so reopening it still says audio is
+/// missing. Deleting first frees the space the note may need.
+fn attach_or_note(store: &Store, id: &str, dir: &std::path::Path, offset: u64) -> bool {
+    if store.attach_audio(id, dir, offset).is_ok() {
+        return true;
+    }
+    store.discard_recording(dir);
+    let _ = store.note_missing_audio(id, offset);
+    false
 }
 
 /// Attach the current recording using the same store that saved the text.
@@ -317,9 +336,7 @@ pub(crate) fn recovered_audio(session: u64, offset_ms: u64) -> Option<RecoveredA
 /// A recovered transcript was kept as meeting `id`: its recording joins it.
 pub(crate) fn attach_recovered(store: &Store, audio: &RecoveredAudio, id: &str) {
     if let Some(dir) = store.recording_dir(&audio.folder) {
-        if store.attach_audio(id, &dir, audio.offset_ms).is_err() {
-            store.discard_recording(&dir);
-        }
+        attach_or_note(store, id, &dir, audio.offset_ms);
     }
 }
 
