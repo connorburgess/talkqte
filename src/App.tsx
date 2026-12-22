@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   countTextMatches,
   splitHighlightMatches,
@@ -241,6 +242,9 @@ const LIST_STATE_WORDS = {
   paused: 'paused with cues',
   stopped: 'stopped',
 } as const;
+
+/** Native cancellation is an expected result, not a startup failure. */
+const START_CANCELLED = 'Live session start was cancelled.';
 
 const floating = new URLSearchParams(location.search).get('window') === 'cue';
 
@@ -1414,6 +1418,14 @@ function Notebook() {
   const sourceApp = sourceOnlyApplication(capture.state, microphone.state);
   const [startPending, setStartPending] = useState(false);
   const [startInstalled, setStartInstalled] = useState(false);
+  // A start that ends dictation first: not sent yet, cancelled before it was
+  // sent, or sent while the status still showed the operation in `asked`.
+  const [startStep, setStartStep] = useState<
+    'unsent' | 'cancelled' | { asked: string | null } | null
+  >(null);
+  const startCancelled = useRef(false);
+  const shownOperation = useRef<string | null>(null);
+  shownOperation.current = capture.state?.stopTarget.operation ?? null;
   const speakerSuggestions = useSpeakerNameSuggestions(state);
   const [editingSpeaker, setEditingSpeaker] = useState<{
     key: string;
@@ -1455,7 +1467,13 @@ function Notebook() {
     capture.state?.startup === 'loading' ||
     capture.state?.startup === 'cancelling' ||
     (startPending && !startInstalled);
-  const cancelling = capture.state?.startup === 'cancelling';
+  const cancelling =
+    capture.state?.startup === 'cancelling' || startStep === 'cancelled';
+  const canCancelStart =
+    startStep === 'unsent' ||
+    (capture.state?.startup === 'loading' &&
+      startStep !== 'cancelled' &&
+      startStep?.asked !== (capture.state.stopTarget.operation ?? null));
   const finishing = capture.state?.phase === 'stopping';
   // Pre-filled meeting title from an opt-in calendar pre-call prompt or Calendar Home.
   type PendingTitleOrigin = 'agenda' | 'precall' | 'manual' | null;
@@ -2035,9 +2053,8 @@ function Notebook() {
     start: 'start_live_session' | 'resume_live_session',
     request?: { title: string },
   ) => {
-    if (!dictationRunning.current) return;
     await bridge.command(start, { ...request, checkOnly: true });
-    if (!dictationRunning.current) return;
+    if (startCancelled.current || !dictationRunning.current) return;
     const saved = new Promise<void>((resolve) => {
       dictationSaved.current = resolve;
     });
@@ -2057,6 +2074,25 @@ function Notebook() {
       dictationSaved.current = null;
     }
   };
+  const sendStart = async (
+    start: 'start_live_session' | 'resume_live_session',
+    request?: { title: string },
+  ) => {
+    startCancelled.current = false;
+    if (!dictationRunning.current) return bridge.command(start, request);
+    setStartStep('unsent');
+    try {
+      await endDictationFor(start, request);
+    } catch (e) {
+      if (!startCancelled.current) throw e;
+    }
+    await bridge.command(start, request, () => {
+      if (startCancelled.current) throw new Error(START_CANCELLED);
+      // Rendered before Start is sent: from here Cancel is the native side's,
+      // and a click must not name the question that has already ended.
+      flushSync(() => setStartStep({ asked: shownOperation.current }));
+    });
+  };
   const launchNewSession = () => {
     focusCancel.current = document.activeElement === startButton.current;
     capture.clearError();
@@ -2069,18 +2105,15 @@ function Notebook() {
     void run(async () => {
       setNotice('');
       try {
-        await endDictationFor('start_live_session', request);
-        await bridge.command('start_live_session', request);
+        await sendStart('start_live_session', request);
         setPreparedCalendar(null);
         setPendingTitle(null, null);
       } catch (e) {
         // Native cancellation is an expected result, not a startup failure.
-        if (
-          (e instanceof Error ? e.message : String(e)) !==
-          'Live session start was cancelled.'
-        )
+        if ((e instanceof Error ? e.message : String(e)) !== START_CANCELLED)
           throw e;
       } finally {
+        setStartStep(null);
         setStartPending(false);
       }
     });
@@ -2096,15 +2129,12 @@ function Notebook() {
     void run(async () => {
       setNotice('');
       try {
-        await endDictationFor('resume_live_session');
-        await bridge.command('resume_live_session');
+        await sendStart('resume_live_session');
       } catch (e) {
-        if (
-          (e instanceof Error ? e.message : String(e)) !==
-          'Live session start was cancelled.'
-        )
+        if ((e instanceof Error ? e.message : String(e)) !== START_CANCELLED)
           throw e;
       } finally {
+        setStartStep(null);
         setStartPending(false);
       }
     });
@@ -2317,15 +2347,10 @@ function Notebook() {
     button.focus();
   }, [startRequested, view]);
   useEffect(() => {
-    if (
-      !preparing ||
-      capture.state?.startup !== 'loading' ||
-      !focusCancel.current
-    )
-      return;
+    if (!preparing || !canCancelStart || !focusCancel.current) return;
     focusCancel.current = false;
     if (document.activeElement === document.body) cancelButton.current?.focus();
-  }, [preparing, capture.state?.startup]);
+  }, [preparing, canCancelStart]);
   const [panelFocus, setPanelFocus] = useState<{
     panel: 'ask' | 'transcript';
     seq: number;
@@ -3367,11 +3392,7 @@ function Notebook() {
   useEffect(() => {
     if (!restoreStartFocus.current || capture.busy) return;
     if (preparing) {
-      if (
-        !cancelling &&
-        capture.state?.startup === 'loading' &&
-        document.activeElement === document.body
-      )
+      if (canCancelStart && document.activeElement === document.body)
         cancelButton.current?.focus();
       return;
     }
@@ -3383,9 +3404,8 @@ function Notebook() {
     else if (view !== 'settings') notebookNav.current?.focus();
   }, [
     preparing,
-    cancelling,
+    canCancelStart,
     capture.busy,
-    capture.state?.startup,
     busy,
     live,
     finishing,
@@ -3941,15 +3961,14 @@ function Notebook() {
             <button
               ref={rememberCancel}
               className="secondary-button"
-              disabled={
-                capture.busy ||
-                cancelling ||
-                capture.state?.startup !== 'loading'
-              }
+              disabled={capture.busy || !canCancelStart}
               onClick={() => {
                 restoreStartFocus.current =
                   document.activeElement === cancelButton.current;
-                void capture.stop();
+                if (startStep === 'unsent') {
+                  startCancelled.current = true;
+                  setStartStep('cancelled');
+                } else void capture.stop();
               }}
             >
               {cancelling ? 'Cancelling…' : 'Cancel start'}

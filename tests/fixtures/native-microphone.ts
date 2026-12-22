@@ -322,13 +322,21 @@ function hostAction(action: ApplicationAudioAction) {
 }
 /** The notebook's answers about lines marked as a likely echo. */
 const echoAnswers: unknown[] = [];
+/** Native reports its status on a tick, so the window can still show a start
+ * as loading after it ended. */
+let heldStatus = false;
+let heldNotes: Promise<void> | undefined;
+let releaseNotes: (() => void) | undefined;
 async function sendProcessing(value: Partial<ProcessingSnapshot>) {
   processing = {
     ...processing,
     ...value,
     revision: value.revision ?? processing.revision + 1,
   };
-  if (!new URLSearchParams(location.search).has('no-processing-events'))
+  if (
+    !heldStatus &&
+    !new URLSearchParams(location.search).has('no-processing-events')
+  )
     await emit('processing:changed', structuredClone(processing));
 }
 const permissionFixture = fictionalPermissions(
@@ -992,6 +1000,9 @@ mockIPC(
           target.microphone !== processing.stopTarget.microphone
         )
           throw new Error('capture_changed');
+        // As native: accepted, with nothing starting or live to stop.
+        if (heldStatus && processing.startup === 'idle' && !session.live)
+          return;
         if (failCaptureStop) {
           failCaptureStop = false;
           throw new Error('unavailable');
@@ -2055,6 +2066,7 @@ mockIPC(
         return;
       case 'update_notes':
       case 'save_notes':
+        await heldNotes;
         if (command === 'update_notes')
           preparedFixture.noteChanged(
             (args as { notes: string }).notes,
@@ -2169,6 +2181,11 @@ declare global {
       echoAnswers: unknown[];
       releaseStart: () => void;
       holdStart: () => void;
+      /** The window stops hearing status changes until released. */
+      holdStatus: () => void;
+      releaseStatus: () => Promise<void>;
+      holdNotes: () => void;
+      releaseNotes: () => void;
       failStart: (message: string) => void;
       holdStop: () => void;
       releaseStop: () => void;
@@ -2315,6 +2332,22 @@ window.captureTest = {
     heldStart = true;
   },
   releaseStart: () => releaseStart?.(),
+  holdStatus: () => {
+    heldStatus = true;
+  },
+  releaseStatus: async () => {
+    heldStatus = false;
+    await sendProcessing({});
+  },
+  holdNotes: () => {
+    heldNotes = new Promise<void>((resolve) => {
+      releaseNotes = resolve;
+    });
+  },
+  releaseNotes: () => {
+    heldNotes = undefined;
+    releaseNotes?.();
+  },
   failStart: (message) => {
     startFailure = message;
   },

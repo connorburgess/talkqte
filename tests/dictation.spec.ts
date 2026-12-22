@@ -378,6 +378,150 @@ test('Resume asks before it ends dictation, as Start does', async ({
   ).toBe('Bring the ladder.');
 });
 
+const cancelStart = (page: Page) =>
+  page.getByRole('button', { name: 'Cancel start', exact: true });
+
+for (const name of ['Start live session', 'Resume this meeting']) {
+  const begin = (page: Page) => page.getByRole('button', { name, exact: true });
+  /** Dictating into Notes, with this test's start or resume on offer. */
+  async function dictating(page: Page) {
+    await openNotebook(page);
+    if (name === 'Resume this meeting') {
+      await startLive(page);
+      await page.evaluate(async () => {
+        await window.liveTest.publish({
+          status: 'ended',
+          elapsedMs: 600_000,
+          cue: null,
+          transcript: [
+            { id: 't1-0-0', atMs: 5_000, speaker: 'You', text: 'Fictional.' },
+          ],
+        });
+        await window.microphoneTest.send({ status: 'off', canStart: true });
+      });
+    }
+    await page.getByRole('button', { name: 'Dictate note' }).click();
+    await expect(stopDictating(page)).toBeVisible();
+    await page.evaluate(() =>
+      window.dictationTest.lastWords('Bring the ladder.'),
+    );
+    return sent(page);
+  }
+  const sent = (page: Page) =>
+    page.evaluate(
+      () =>
+        window.captureTest.liveStarts.length +
+        window.captureTest.resumes.length,
+    );
+  /** Nothing began, nothing is reported as wrong, and it can begin again. */
+  async function notStarted(page: Page, before: number) {
+    await expect(begin(page)).toBeEnabled();
+    expect(await sent(page)).toBe(before);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  }
+
+  test(`${name}: Cancel while the question still shows as loading is not lost`, async ({
+    page,
+  }) => {
+    const before = await dictating(page);
+    await page.evaluate(() => {
+      window.captureTest.holdStart();
+      window.dictationTest.holdStop();
+    });
+    await begin(page).click();
+    await expect(cancelStart(page)).toBeEnabled();
+    // The question ends, and the window has not heard yet.
+    await page.evaluate(() => {
+      window.captureTest.holdStatus();
+      window.captureTest.releaseStart();
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.dictationTest.state().status))
+      .toBe('stopping');
+    await cancelStart(page).click();
+    await expect(
+      page.getByRole('button', { name: 'Cancelling…' }),
+    ).toBeDisabled();
+    await page.evaluate(async () => {
+      await window.captureTest.releaseStatus();
+      window.dictationTest.releaseStop();
+    });
+    await notStarted(page, before);
+    await expect(field(page, 'notes')).toHaveValue('Bring the ladder.');
+
+    await begin(page).click();
+    await running(page);
+    expect(await sent(page)).toBe(before + 1);
+    expect(
+      (await page.evaluate(() => window.dictationTest.startedFrom())).at(-1)
+        ?.notes,
+    ).toBe('Bring the ladder.');
+  });
+
+  test(`${name}: Cancel during the question leaves dictation listening`, async ({
+    page,
+  }) => {
+    const before = await dictating(page);
+    await page.evaluate(() => window.captureTest.holdStart());
+    await begin(page).click();
+    await cancelStart(page).click();
+    await page.evaluate(() => window.captureTest.releaseStart());
+    await notStarted(page, before);
+    await expect(stopDictating(page)).toBeVisible();
+  });
+
+  test(`${name}: Cancel while the last words are being saved keeps them`, async ({
+    page,
+  }) => {
+    const before = await dictating(page);
+    await page.evaluate(() => window.captureTest.holdNotes());
+    await begin(page).click();
+    await expect(field(page, 'notes')).toHaveValue('Bring the ladder.');
+    await expect(stopDictating(page)).toHaveCount(0);
+    await cancelStart(page).click();
+    await page.evaluate(() => window.captureTest.releaseNotes());
+    await notStarted(page, before);
+    await begin(page).click();
+    await running(page);
+    expect(
+      (await page.evaluate(() => window.dictationTest.startedFrom())).at(-1)
+        ?.notes,
+    ).toBe('Bring the ladder.');
+  });
+
+  test(`${name}: once sent, Cancel waits until the status shows that start`, async ({
+    page,
+  }) => {
+    const before = await dictating(page);
+    await page.evaluate(() => {
+      window.captureTest.holdStart();
+      window.dictationTest.holdStop();
+    });
+    await begin(page).click();
+    await expect(cancelStart(page)).toBeEnabled();
+    await page.evaluate(() => {
+      window.captureTest.holdStatus();
+      window.captureTest.releaseStart();
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.dictationTest.state().status))
+      .toBe('stopping');
+    await page.evaluate(() => {
+      window.captureTest.holdStart();
+      window.dictationTest.releaseStop();
+    });
+    await expect.poll(() => sent(page)).toBe(before + 1);
+    await expect(cancelStart(page)).toBeDisabled();
+    await page.evaluate(() => window.captureTest.releaseStatus());
+    await cancelStart(page).click();
+    await expect(
+      page.getByRole('button', { name: 'Cancelling…' }),
+    ).toBeDisabled();
+    await page.evaluate(() => window.captureTest.releaseStart());
+    await notStarted(page, before + 1);
+  });
+}
+
 test('a dictation that never finishes stopping ends the Start with a plain message', async ({
   page,
 }) => {
