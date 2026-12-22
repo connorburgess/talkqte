@@ -119,7 +119,8 @@ launch.
 The status event is main-only `direct-calendar:changed`. `lastSyncedAt` uses epoch
 milliseconds; `connectingProvider` identifies the active browser flow. Per-account
 `resultsLimited` is true on overflow; an error retains the previous cache marked
-stale. There are no partial-complete or native acceptance claims.
+stale. Settings and Notebook say an earlier schedule is kept only when every
+ticked calendar has loaded; otherwise they say that some, or none, have. There are no partial-complete or native acceptance claims.
 
 The Settings connection controls and Notebook/Schedule glance integration are
 implemented alongside the host. The UI accepts ordered snapshots from one host
@@ -332,8 +333,9 @@ the person renames or deletes it.
   sync, gone on Disconnect or quit. Descriptions, attendees, organizers and
   attachments are discarded while parsing.
 - `accounts.json` (`integrations/direct-calendars` in the app data folder, mode
-  600): account ID, provider, account label, calendar names, IDs and selection,
-  and provider retry deadlines, until Disconnect.
+  600): account ID, provider, account label (the Google address), calendar names,
+  IDs and selection, until Disconnect. Each provider's last retry deadline is
+  also there and stays after Disconnect.
 - Attendee names and email domains for one prepared event: memory only, cleared
   at Stop, on preparing another event, on Disconnect and when the setting is
   turned off (existing tests in `speaker_name_suggestions` and `lib.rs`).
@@ -350,7 +352,9 @@ the person renames or deletes it.
   (`a_google_calendar_title_and_its_attendees_reach_neither_the_cue_nor_the_list_request`):
   with a session prepared from a fictional event title and attendee roster,
   neither the cue request nor the live list request contains the title, an
-  attendee's name or a domain. The cue request type has no title field.
+  attendee's name or a domain. A saved meeting's notes later approved under
+  **Cue processing → Review prior-note sharing** do go to the cue provider with
+  that meeting's title and date, and the title may have come from an event.
 - *Anthropic (Generate notes and Ask):* upheld by code: the notes request is
   built from transcript lines, optional notes and accepted speaker labels, and
   Ask from transcript lines, the question and the earlier questions and answers
