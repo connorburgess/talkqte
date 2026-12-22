@@ -1878,16 +1878,22 @@ function Notebook() {
         }
       });
   };
-  /** After a refused sync: whether every account is now waiting for its
-   * provider, which its own message explains and clears. A status that cannot
-   * be read explains nothing. */
-  const waitExplains = async (accountIds: string[]): Promise<boolean> => {
+  /** After a failed sync: whether every failure is only a provider's wait,
+   * which the account's own message explains and clears. Any other error, or a
+   * status that cannot be read, still needs the alert. */
+  const waitExplains = async (
+    failures: { accountId: string; error: unknown }[],
+  ): Promise<boolean> => {
     const { status, backendRegistered } = await readDirectCalendarStatus();
     if (!backendRegistered || !directMountedRef.current) return false;
     applyDirectCalendarStatus(status);
-    return accountIds.every((id) => {
-      const account = status.accounts.find((a) => a.id === id);
-      return !!account && directAccountWait(account, Date.now()) !== null;
+    return failures.every(({ accountId, error }) => {
+      const account = status.accounts.find((a) => a.id === accountId);
+      return (
+        !!account &&
+        directAccountWait(account, Date.now()) !== null &&
+        /asked TalkQTE to wait/.test(directErrorText(error, ''))
+      );
     });
   };
   const handleSyncDirectAccount = (accountId: string) => {
@@ -1900,7 +1906,7 @@ function Notebook() {
         applyDirectCalendarStatus(next);
       })
       .catch(async (err) => {
-        const waiting = await waitExplains([accountId]);
+        const waiting = await waitExplains([{ accountId, error: err }]);
         if (waiting || !isCurrentDirectAccountSeq(accountId, seq)) return;
         setDirectActionError(
           directErrorText(err, 'Could not sync calendar account. Try again.'),
@@ -1947,12 +1953,15 @@ function Notebook() {
     )
       .then(async (results) => {
         if (!directMountedRef.current) return;
-        const failed: string[] = [];
+        const failed: { accountId: string; error: unknown }[] = [];
         results.forEach((result, index) => {
           if (result.status === 'fulfilled') {
             applyDirectCalendarStatus(result.value);
           } else {
-            failed.push(syncable[index].id);
+            failed.push({
+              accountId: syncable[index].id,
+              error: result.reason,
+            });
           }
         });
         if (failed.length > 0 && !(await waitExplains(failed))) {

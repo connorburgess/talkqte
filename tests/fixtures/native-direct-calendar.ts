@@ -192,6 +192,10 @@ const FICTIONAL_EVENTS: DirectCalendarEvent[] = [
 const WAIT_MESSAGE =
   'The calendar provider asked TalkQTE to wait before trying again.';
 
+/** Error::Storage in the same file. */
+const STORAGE_MESSAGE =
+  'Calendar settings could not be saved. Check local storage and retry.';
+
 const HOST_LIFETIME = 'host-run-fictional-1';
 
 function makeInitialStatus(): DirectCalendarStatus {
@@ -861,7 +865,11 @@ tauriInternals.invoke = async (
 
     case 'direct_calendar_sync': {
       const accountId = String(args.accountId ?? '');
-      if (await refusedByWait(accountId)) throw WAIT_MESSAGE;
+      // `dcSaveFails=true`: the host could not save the wait's deadline.
+      if (await refusedByWait(accountId))
+        throw new URLSearchParams(location.search).get('dcSaveFails') === 'true'
+          ? STORAGE_MESSAGE
+          : WAIT_MESSAGE;
       if (heldSyncAccounts.has(accountId)) {
         heldSyncAccounts.delete(accountId);
         return new Promise<DirectCalendarStatus>((resolve) => {

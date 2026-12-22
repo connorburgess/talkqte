@@ -150,6 +150,40 @@ test.describe('wait states', () => {
     await expect(agenda(page)).not.toContainText('loaded yet');
   });
 
+  test('a failure that is not the wait keeps its alert during one', async ({
+    page,
+  }) => {
+    await openApp(page, 'dcMode=connected&dcSyncLimited=true&dcSaveFails=true');
+    await agenda(page)
+      .getByRole('button', { name: 'Refresh calendar agenda' })
+      .click();
+    await expect(agenda(page)).toContainText('Sync can resume after 14:02.');
+    await expect(agenda(page).getByRole('alert')).toContainText(
+      'One or more calendar accounts could not sync.',
+    );
+
+    await openApp(page, 'dcMode=connected&dcSyncLimited=true&dcSaveFails=true');
+    await openCalendars(page);
+    await syncButton(page).click();
+    await expect(card(page)).toContainText('Sync can resume after 14:02.');
+    await expect(
+      page
+        .getByRole('region', { name: 'Connected calendars' })
+        .getByRole('alert'),
+    ).toContainText('Calendar settings could not be saved.');
+  });
+
+  test('calendars not loaded, with no wait or error, are not offered recent changes', async ({
+    page,
+  }) => {
+    await openApp(page, 'dcMode=waitingRestart&dcWaitSeconds=-60');
+    await expect(agenda(page)).toContainText('haven’t loaded yet.');
+    await expect(agenda(page)).not.toContainText('recent changes');
+    await expect(
+      agenda(page).getByRole('button', { name: 'Sync now' }),
+    ).toBeEnabled();
+  });
+
   test('a refusal whose status cannot be read keeps the alert', async ({
     page,
   }) => {

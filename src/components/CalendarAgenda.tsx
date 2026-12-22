@@ -849,7 +849,10 @@ export function CalendarAgenda({
               : `Showing a cached schedule for ${staleAccount.label}.`}{' '}
             {staleWait !== null
               ? syncResumeText(staleWait, nowMs)
-              : staleAccount.lastIssue || 'Sync to check for recent changes.'}
+              : staleAccount.lastIssue ||
+                (staleAccount === notLoadedAccount
+                  ? null
+                  : 'Sync to check for recent changes.')}
           </span>
           {staleWait === null && (
             <button
