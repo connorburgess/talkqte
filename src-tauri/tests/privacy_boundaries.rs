@@ -13,7 +13,7 @@ use std::{
 };
 use talkqte_lib::{
     context::{ContextItem, Provider},
-    engine::{Engine, Segment, TRANSCRIPT_PEEK_LINES},
+    engine::{CloudTranscription, Engine, Segment, TRANSCRIPT_PEEK_LINES},
     granola::{Connection, Tokens},
 };
 
@@ -348,10 +348,21 @@ fn the_companion_receives_the_cue_and_display_state_but_no_notebook_content() {
         .unwrap();
     assert_eq!(engine.state.transcript.len(), 2);
 
-    let payload = serde_json::to_value(engine.cue_snapshot()).unwrap();
-    assert_eq!(
-        keys(&payload),
-        set(&[
+    // `start` sets the transcription status only when this machine has a
+    // transcription key stored, so both cases are set here instead.
+    let transcribing = CloudTranscription {
+        provider: "Deepgram".into(),
+        stopped: None,
+        dropped_audio: false,
+        reconnects: 0,
+        lost_ms: 0,
+        minutes_left: None,
+        audio_approved: true,
+    };
+    for transcription in [None, Some(transcribing)] {
+        engine.state.transcription = transcription.clone();
+        let payload = serde_json::to_value(engine.cue_snapshot()).unwrap();
+        let mut expected = set(&[
             "revision",
             "status",
             "live",
@@ -363,42 +374,51 @@ fn the_companion_receives_the_cue_and_display_state_but_no_notebook_content() {
             "sensitivity",
             "hasPreparedNotes",
             "transcriptCount",
-        ])
-    );
-    assert_eq!(payload["hasPreparedNotes"], json!(true));
-    // A count, so the bar can show transcription is working; no line text.
-    assert_eq!(payload["transcriptCount"], json!(2));
-    let cue = &payload["cue"];
-    assert_eq!(cue["question"], "Who will take the first draft?");
-    assert_eq!(cue["sourceId"], "l2");
-    assert_eq!(cue["evidence"], "Someone should send the checklist.");
-    assert!(keys(cue).is_subset(&set(&[
-        "id",
-        "kind",
-        "question",
-        "evidence",
-        "sources",
-        "sourceId",
-        "remainingMs",
-        "totalMs",
-        "held",
-        "resolvedBy",
-        "note",
-        "aboutFocus",
-    ])));
-    // Only the line the question came from: not the rest of the transcript,
-    // the notebook, the name, the focus lines, or an unrelated imported note.
-    let sent = payload.to_string();
-    for private in [
-        "blue tin",
-        "seed budget",
-        "Marisol",
-        "seating chart",
-        "Compost rota",
-        "padlock code",
-        "compost-1",
-    ] {
-        assert!(!sent.contains(private), "the companion received {private}");
+        ]);
+        if transcription.is_some() {
+            expected.insert("transcription".into());
+            // Which provider transcribes and how that is going; never a key.
+            assert_eq!(
+                payload["transcription"],
+                json!({"provider": "Deepgram", "lostMs": 0, "audioApproved": true})
+            );
+        }
+        assert_eq!(keys(&payload), expected);
+        assert_eq!(payload["hasPreparedNotes"], json!(true));
+        // A count, so the bar can show transcription is working; no line text.
+        assert_eq!(payload["transcriptCount"], json!(2));
+        let cue = &payload["cue"];
+        assert_eq!(cue["question"], "Who will take the first draft?");
+        assert_eq!(cue["sourceId"], "l2");
+        assert_eq!(cue["evidence"], "Someone should send the checklist.");
+        assert!(keys(cue).is_subset(&set(&[
+            "id",
+            "kind",
+            "question",
+            "evidence",
+            "sources",
+            "sourceId",
+            "remainingMs",
+            "totalMs",
+            "held",
+            "resolvedBy",
+            "note",
+            "aboutFocus",
+        ])));
+        // Only the line the question came from: not the rest of the transcript,
+        // the notebook, the name, the focus lines, or an unrelated imported note.
+        let sent = payload.to_string();
+        for private in [
+            "blue tin",
+            "seed budget",
+            "Marisol",
+            "seating chart",
+            "Compost rota",
+            "padlock code",
+            "compost-1",
+        ] {
+            assert!(!sent.contains(private), "the companion received {private}");
+        }
     }
     // The notebook window does hold them, so the check above is not vacuous.
     let notebook = serde_json::to_string(&engine.state).unwrap();
