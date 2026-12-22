@@ -360,10 +360,12 @@ export type Commands = {
   };
   /** `application`: the review of an application to hear beside the
    * microphone; the session declares it, and its review names both. */
-  start_live_session: { application?: string; title?: string } | undefined;
+  /** `checkOnly` rejects if the start would be refused, and starts nothing. */
+  start_live_session:
+    { application?: string; title?: string; checkOnly?: boolean } | undefined;
   stop_live_session: undefined;
   /** Continue the meeting that just ended, into the same saved meeting. */
-  resume_live_session: undefined;
+  resume_live_session: { checkOnly?: boolean } | undefined;
   /** Dismiss the ended session and return to default Notebook Home (Ready). */
   return_to_notebook_home: undefined;
   turn_off_processing: undefined;

@@ -198,6 +198,203 @@ test('dictation is disabled during a live session and during microphone monitori
   );
 });
 
+const startButton = (page: Page) =>
+  page.getByRole('button', { name: 'Start live session', exact: true });
+const stopDictating = (page: Page) =>
+  page.getByRole('button', { name: 'Stop dictating' });
+const field = (page: Page, target: 'notes' | 'focus') =>
+  page.locator(`#meeting-${target}`);
+const running = (page: Page) =>
+  expect(
+    page.getByRole('button', { name: 'Stop live session', exact: true }),
+  ).toBeEnabled();
+async function dictateInto(page: Page, target: 'notes' | 'focus') {
+  await openNotebook(page);
+  await page.locator('.focus-disclosure > summary').press('Enter');
+  await field(page, target).fill('Confirm greenhouse');
+  await page
+    .getByRole('button', {
+      name: target === 'notes' ? 'Dictate note' : 'Dictate focus',
+    })
+    .click();
+  await expect(stopDictating(page)).toBeVisible();
+}
+
+for (const reason of [
+  'The application changed. Review it again.',
+  'A live session is already running.',
+  'The fictional key could not be read.',
+]) {
+  test(`a Start refused with “${reason}” leaves dictation listening`, async ({
+    page,
+  }) => {
+    await dictateInto(page, 'notes');
+    await page.evaluate((why) => window.captureTest.failStart(why), reason);
+    await startButton(page).click();
+    await expect(page.getByRole('alert')).toContainText(reason);
+    await expect(stopDictating(page)).toBeVisible();
+    await page.evaluate(() =>
+      window.dictationTest.deliverText('notes', 'key handover'),
+    );
+    await expect(field(page, 'notes')).toHaveValue(
+      'Confirm greenhouse key handover',
+    );
+    expect(
+      await page.evaluate(() => ({
+        commands: window.dictationTest.calls().map((call) => call.command),
+        starts: window.captureTest.liveStarts.length,
+      })),
+    ).toEqual({ commands: ['start_note_dictation'], starts: 0 });
+  });
+}
+
+for (const target of ['notes', 'focus'] as const) {
+  test(`an admitted Start saves the last words in ${target} once, before the session begins`, async ({
+    page,
+  }) => {
+    await dictateInto(page, target);
+    await page.evaluate(() => window.dictationTest.lastWords('key handover'));
+    await startButton(page).click();
+    await running(page);
+    const all = 'Confirm greenhouse key handover';
+    await expect(field(page, target)).toHaveValue(all);
+    expect(
+      await page.evaluate(() => window.dictationTest.startedFrom()),
+    ).toEqual([
+      target === 'notes'
+        ? { notes: all, focus: [] }
+        : { notes: '', focus: [all] },
+    ]);
+    expect(
+      await page.evaluate(() => ({
+        checks: window.dictationTest.startChecks(),
+        starts: window.captureTest.liveStarts.length,
+      })),
+    ).toEqual({ checks: 1, starts: 1 });
+  });
+
+  test(`dictated ${target} words deleted before Start stay deleted`, async ({
+    page,
+  }) => {
+    await dictateInto(page, target);
+    await page.evaluate(
+      (into) => window.dictationTest.deliverText(into, 'key handover'),
+      target,
+    );
+    await stopDictating(page).click();
+    await expect(stopDictating(page)).toHaveCount(0);
+    await field(page, target).fill('');
+    await startButton(page).click();
+    await running(page);
+    expect(
+      await page.evaluate(() => window.dictationTest.startedFrom()),
+    ).toEqual([{ notes: '', focus: [] }]);
+    // Nothing was listening, so there was nothing to ask about first.
+    expect(await page.evaluate(() => window.dictationTest.startChecks())).toBe(
+      0,
+    );
+  });
+}
+
+test('Start waits for a dictation the person already stopped, with the cursor back in Focus', async ({
+  page,
+}) => {
+  await dictateInto(page, 'focus');
+  await page.evaluate(() => {
+    window.dictationTest.lastWords('key handover');
+    window.dictationTest.holdStop();
+  });
+  await stopDictating(page).click();
+  await startButton(page).click();
+  await field(page, 'focus').click();
+  await expect
+    .poll(() => page.evaluate(() => window.dictationTest.startChecks()))
+    .toBe(1);
+  expect(await page.evaluate(() => window.captureTest.liveStarts)).toEqual([]);
+  await page.evaluate(() => window.dictationTest.releaseStop());
+  await running(page);
+  expect(await page.evaluate(() => window.dictationTest.startedFrom())).toEqual(
+    [{ notes: '', focus: ['Confirm greenhouse key handover'] }],
+  );
+});
+
+test('a Start refused after it was asked about still keeps the last words', async ({
+  page,
+}) => {
+  await dictateInto(page, 'notes');
+  await page.evaluate(() => {
+    window.dictationTest.lastWords('key handover');
+    window.dictationTest.holdStop();
+  });
+  await startButton(page).click();
+  await expect
+    .poll(() => page.evaluate(() => window.dictationTest.state().status))
+    .toBe('stopping');
+  await page.evaluate(() => {
+    window.captureTest.failStart('A live session is already running.');
+    window.dictationTest.releaseStop();
+  });
+  await expect(page.getByRole('alert')).toContainText('already running');
+  await expect(stopDictating(page)).toHaveCount(0);
+  await expect(field(page, 'notes')).toHaveValue(
+    'Confirm greenhouse key handover',
+  );
+});
+
+test('Resume asks before it ends dictation, as Start does', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  await startLive(page);
+  await page.evaluate(async () => {
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 600_000,
+      cue: null,
+      transcript: [
+        { id: 't1-0-0', atMs: 5_000, speaker: 'You', text: 'Fictional line.' },
+      ],
+    });
+    await window.microphoneTest.send({ status: 'off', canStart: true });
+  });
+  await page.getByRole('button', { name: 'Dictate note' }).click();
+  await expect(stopDictating(page)).toBeVisible();
+  await page.evaluate(() => {
+    window.dictationTest.lastWords('Bring the ladder.');
+    window.captureTest.failStart('The meeting changed.');
+  });
+  const resume = page.getByRole('button', { name: 'Resume this meeting' });
+  await resume.click();
+  await expect(page.getByRole('alert')).toContainText('The meeting changed.');
+  await expect(stopDictating(page)).toBeVisible();
+  expect(await page.evaluate(() => window.captureTest.resumes)).toEqual([]);
+
+  await resume.click();
+  await running(page);
+  expect(await page.evaluate(() => window.captureTest.resumes)).toHaveLength(1);
+  expect(
+    (await page.evaluate(() => window.dictationTest.startedFrom())).at(-1)
+      ?.notes,
+  ).toBe('Bring the ladder.');
+});
+
+test('a dictation that never finishes stopping ends the Start with a plain message', async ({
+  page,
+}) => {
+  await dictateInto(page, 'notes');
+  await page.evaluate(() => window.dictationTest.holdStop());
+  await startButton(page).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Dictation is still stopping. Wait a moment and try starting again.',
+    { timeout: 10_000 },
+  );
+  expect(await page.evaluate(() => window.captureTest.liveStarts)).toEqual([]);
+  await page.evaluate(() => window.dictationTest.releaseStop());
+  await expect(stopDictating(page)).toHaveCount(0);
+  await startButton(page).click();
+  await running(page);
+});
+
 test('missing Deepgram key disables dictation with a plain explanation', async ({
   page,
 }) => {

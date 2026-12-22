@@ -66,6 +66,12 @@ let dictation: DictationSnapshot = {
   message: null,
 };
 let dictationSeq = 0;
+let dictationLastWords: string | null = null;
+let heldDictationStop: Promise<void> | null = null;
+let releaseDictationStop: (() => void) | undefined;
+let startChecks = 0;
+/** Notes and Focus as each session began, before a free draft replaced them. */
+const startedFrom: { notes: string; focus: string[] }[] = [];
 let dictationHoldStart = false;
 let dictationRejectStart: string | null = null;
 let dictationRejectStop: string | null = null;
@@ -376,7 +382,7 @@ async function completeCaptureStop() {
     scopeRevision: processing.scopeRevision + 1,
   });
 }
-async function beginStart(meetingTitle?: string) {
+async function beginStart(meetingTitle?: string, checkOnly = false) {
   operation += 1;
   const id = operation.toString(16).padStart(64, '0');
   await sendProcessing({
@@ -397,7 +403,14 @@ async function beginStart(meetingTitle?: string) {
     startFailure = '';
     throw new Error(failure);
   }
-  await startLive({ meetingTitle });
+  if (checkOnly) {
+    startChecks += 1;
+    return;
+  }
+  // Native aborts a dictation the notebook did not end first.
+  if (dictation.status !== 'off') await dictationOff();
+  startedFrom.push({ notes: session.notes, focus: [...session.focus] });
+  await startLive({ meetingTitle }, preparedFixture.takeFreeCopyForStart());
   if (heldPermission) {
     heldPermission = false;
     await send({
@@ -443,6 +456,19 @@ async function send(value: Partial<MicrophoneSnapshot>) {
     lastEmittedUpdateHold = hold;
     await emitUpdates();
   }
+}
+
+const dictationOff = () =>
+  sendDictation({
+    status: 'off',
+    target: null,
+    canStart: true,
+    message: null,
+  });
+
+async function sendDictated(target: DictationTarget, text: string) {
+  dictationSeq += 1;
+  await emit('dictation:text', { target, seq: dictationSeq, text });
 }
 
 async function sendDictation(value: Partial<DictationSnapshot>) {
@@ -716,14 +742,15 @@ async function simulate(value: Partial<Snapshot> = {}) {
     cue: null,
   });
 }
-async function startLive(options?: {
-  autoStarted?: boolean;
-  meetingTitle?: string;
-}) {
+async function startLive(
+  options?: { autoStarted?: boolean; meetingTitle?: string },
+  draft?: Pick<Snapshot, 'notes' | 'focus' | 'sessionMode'> | null,
+) {
   const labRun = new URLSearchParams(location.search).has('lab');
   const autoApprove = !!processing.processor && !labRun;
   const cleanTitle = options?.meetingTitle?.trim() || undefined;
   await publish({
+    ...draft,
     live: true,
     simulated: false,
     cuesPaused: false,
@@ -1249,12 +1276,13 @@ mockIPC(
           dictationRejectStop = null;
           throw new Error(msg);
         }
-        await sendDictation({
-          status: 'off',
-          target: null,
-          canStart: true,
-          message: null,
-        });
+        if (dictation.status !== 'listening') return;
+        await sendDictation({ status: 'stopping' });
+        await heldDictationStop;
+        if (dictation.target && dictationLastWords)
+          await sendDictated(dictation.target, dictationLastWords);
+        dictationLastWords = null;
+        await dictationOff();
         return;
       case 'set_session_mode': {
         if (new URLSearchParams(location.search).has('reject-session-mode'))
@@ -1726,6 +1754,8 @@ mockIPC(
         return;
       }
       case 'start_live_session':
+        if ((args as Commands['start_live_session'])?.checkOnly)
+          return beginStart(undefined, true);
         liveStarts.push(structuredClone(args ?? null));
         preparedFixture.beginStart();
         await beginStart((args as { title?: string } | undefined)?.title);
@@ -1736,6 +1766,8 @@ mockIPC(
             'TalkQTE cannot verify the deletion record, so it cannot safely resume this meeting. Start a new meeting instead.',
           );
         // Starts as Start does; the native side continues the meeting.
+        if ((args as Commands['resume_live_session'])?.checkOnly)
+          return beginStart(undefined, true);
         resumes.push(session.meetingTitle ?? null);
         await beginStart(session.meetingTitle ?? undefined);
         return;
@@ -2200,6 +2232,13 @@ declare global {
     dictationTest: {
       send: typeof sendDictation;
       deliverText: (target: DictationTarget, text: string) => Promise<void>;
+      /** Words the provider returns while dictation is being stopped. */
+      lastWords: (text: string) => void;
+      holdStop: () => void;
+      releaseStop: () => void;
+      /** Starts the notebook only asked about, that were not refused. */
+      startChecks: () => number;
+      startedFrom: () => { notes: string; focus: string[] }[];
       state: () => DictationSnapshot;
       calls: () => { command: string; target?: DictationTarget }[];
       holdStart: () => void;
@@ -2375,10 +2414,18 @@ window.microphoneTest = {
 };
 window.dictationTest = {
   send: sendDictation,
-  deliverText: async (target, text) => {
-    dictationSeq += 1;
-    await emit('dictation:text', { target, seq: dictationSeq, text });
+  deliverText: sendDictated,
+  lastWords: (text) => {
+    dictationLastWords = text;
   },
+  holdStop: () => {
+    heldDictationStop = new Promise((resolve) => {
+      releaseDictationStop = resolve;
+    });
+  },
+  releaseStop: () => releaseDictationStop?.(),
+  startChecks: () => startChecks,
+  startedFrom: () => structuredClone(startedFrom),
   state: () => structuredClone(dictation),
   calls: () => structuredClone(dictationCalls),
   holdStart: () => {

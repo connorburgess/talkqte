@@ -23,7 +23,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     thread::JoinHandle,
@@ -144,6 +144,8 @@ struct RunnerHandle {
 struct State {
     snapshot: Snapshot,
     generation: u64,
+    /// The dictation a normal stop is finishing: its words still count.
+    finishing: Option<u64>,
     provider: SttProvider,
     capture: Option<ActiveCapture>,
     runner: Option<RunnerHandle>,
@@ -185,19 +187,62 @@ struct StopCleanup {
     runner: Option<RunnerHandle>,
 }
 
+/// Counts the microphone streams dictation is opening or still holds. The
+/// status alone cannot say: a stop during `build_stream` reads Off while the
+/// device is still being opened.
+#[derive(Clone, Default)]
+struct DeviceUse(Arc<AtomicUsize>);
+
+impl DeviceUse {
+    fn hold(&self) -> DeviceHold {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        DeviceHold(self.clone())
+    }
+
+    fn held(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+struct DeviceHold(DeviceUse);
+
+impl Drop for DeviceHold {
+    fn drop(&mut self) {
+        self.0 .0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A stream with its hold. Fields drop in order, so the hold ends only once
+/// the device is released.
+struct HeldStream {
+    stream: Box<dyn CaptureStream>,
+    _hold: DeviceHold,
+}
+
+impl CaptureStream for HeldStream {
+    fn play(&self) -> Result<(), Failure> {
+        self.stream.play()
+    }
+
+    fn device_name(&self) -> Option<&str> {
+        self.stream.device_name()
+    }
+}
+
 /// Core dictation state machine, independent of Tauri so unit tests can
 /// exercise capture, streaming, stopping, safety caps, and failures offline.
 #[derive(Clone, Default)]
 pub struct Controller {
     state: Arc<Mutex<State>>,
     active: Arc<AtomicBool>,
+    device: DeviceUse,
 }
 
 impl Controller {
     /// Lock-free check of whether dictation is starting, listening, stopping,
     /// or waiting on device cleanup.
     pub fn is_active(&self) -> bool {
-        self.active.load(Ordering::Acquire)
+        self.active.load(Ordering::Acquire) || self.device.held()
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, String> {
@@ -212,10 +257,10 @@ impl Controller {
             .store(state.is_actively_holding(), Ordering::Release);
     }
 
-    fn is_generation(&self, generation: u64) -> bool {
-        self.state
-            .lock()
-            .is_ok_and(|state| state.generation == generation)
+    fn accepts_words(&self, generation: u64) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            state.generation == generation || state.finishing == Some(generation)
+        })
     }
 
     fn is_starting(&self, generation: u64) -> bool {
@@ -238,7 +283,7 @@ impl Controller {
             .state
             .lock()
             .map_err(|_| "Dictation controls are unavailable.")?;
-        if state.cleanup_pending {
+        if state.cleanup_pending || self.device.held() {
             return Err(
                 "Dictation is still stopping. Wait for it to finish, then try again.".into(),
             );
@@ -473,6 +518,7 @@ impl Controller {
                 runner.stop.store(true, Ordering::Release);
             }
         }
+        state.finishing = (!abort).then_some(state.generation);
         state.generation += 1;
         state.cleanup_pending = true;
         state.update(
@@ -495,6 +541,7 @@ impl Controller {
     fn finish_cleanup(&self, outcome: FinishOutcome) -> Option<Snapshot> {
         let mut state = self.state.lock().ok()?;
         state.cleanup_pending = false;
+        state.finishing = None;
         let target = state.snapshot.target;
         let snapshot = match state.snapshot.status {
             Status::Stopping => {
@@ -689,7 +736,7 @@ fn run_transcriber(
         for event in transcriber.poll() {
             match event {
                 SttEvent::Final { seq, text, .. } => {
-                    if !abort.load(Ordering::Acquire) && core.is_generation(generation) {
+                    if !abort.load(Ordering::Acquire) && core.accepts_words(generation) {
                         sink.emit_text(&TextEvent { target, seq, text });
                     }
                 }
@@ -738,7 +785,7 @@ fn run_transcriber(
         for event in transcriber.finish(FINISH_WAIT) {
             match event {
                 SttEvent::Final { seq, text, .. } => {
-                    if !abort.load(Ordering::Acquire) && core.is_generation(generation) {
+                    if !abort.load(Ordering::Acquire) && core.accepts_words(generation) {
                         sink.emit_text(&TextEvent { target, seq, text });
                     }
                 }
@@ -1041,6 +1088,9 @@ pub async fn start_note_dictation<R: tauri::Runtime>(
             let sink = sink.clone();
             let opener_slot = opener_slot.clone();
             tauri::async_runtime::spawn_blocking(move || {
+                // Held before the last check, so a live start that stops
+                // this dictation either prevents the open or waits for it.
+                let hold = controller.device.hold();
                 if !controller.is_starting(generation) {
                     return;
                 }
@@ -1050,6 +1100,13 @@ pub async fn start_note_dictation<R: tauri::Runtime>(
                 let meter = Arc::new(Meter::default());
                 let built = permission.and_then(|()| {
                     microphone::native::build_stream(meter.clone(), Some(CLOUD_CHUNK_MS))
+                });
+                let built = built.map(|(stream, chunker)| {
+                    let held: Box<dyn CaptureStream> = Box::new(HeldStream {
+                        stream,
+                        _hold: hold,
+                    });
+                    (held, chunker)
                 });
                 if let Some(cleanup) = controller.complete_start(
                     StartSpec {
@@ -1094,23 +1151,19 @@ pub async fn stop_note_dictation<R: tauri::Runtime>(
     Ok(())
 }
 
-/// Immediately aborts any active dictation so a live session can take the
-/// microphone without fighting over the device.
-pub async fn stop_for_live_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+/// Aborts any dictation so a live session can take the microphone. The
+/// notebook ends its own first, so its last words are kept; a dictation the
+/// person has already stopped still finishes sending. Returns at once: the
+/// microphone is free once `is_active` is false. Call only once the start
+/// holds the start gate, which keeps a new dictation from beginning.
+pub(crate) fn release_for_live_session<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), String> {
     let controller = app.state::<Controller>().inner().clone();
-    if !controller.is_active() {
-        return;
+    if let Some(cleanup) = controller.request_stop(true)? {
+        spawn_cleanup(controller, Arc::new(TauriSink(app.clone())), cleanup);
     }
-    let stopper = controller.clone();
-    if let Ok(Ok(Some(cleanup))) =
-        tauri::async_runtime::spawn_blocking(move || stopper.request_stop(true)).await
-    {
-        let sink: Arc<dyn Sink> = Arc::new(TauriSink(app.clone()));
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            perform_cleanup(controller, sink, cleanup);
-        })
-        .await;
-    }
+    Ok(())
 }
 
 /// Non-blocking exit cleanup so quitting never stalls behind a device.
@@ -1136,7 +1189,7 @@ pub fn refresh<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         audio_tap::tap,
@@ -1145,7 +1198,6 @@ mod tests {
             SAMPLE_RATE,
         },
     };
-    use std::sync::atomic::AtomicUsize;
 
     #[derive(Default)]
     struct FakeSink {
@@ -1269,6 +1321,162 @@ mod tests {
         }
     }
 
+    /// A device that closes only when told to, or when the test ends.
+    struct SlowClose(FakeStream, Mutex<std::sync::mpsc::Receiver<()>>);
+
+    impl CaptureStream for SlowClose {
+        fn play(&self) -> Result<(), Failure> {
+            self.0.play()
+        }
+    }
+
+    impl Drop for SlowClose {
+        fn drop(&mut self) {
+            let _ = self.1.lock().unwrap().recv();
+        }
+    }
+
+    /// When the provider returns the one line that was spoken.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(crate) enum Words {
+        /// While the last audio is flushed, after this long.
+        AtFinish(Duration),
+        /// As soon as a stop is requested, before the device has closed.
+        WhileClosing,
+    }
+
+    struct OneLine {
+        controller: Controller,
+        line: Option<&'static str>,
+        when: Words,
+    }
+
+    impl OneLine {
+        fn take(&mut self) -> Vec<SttEvent> {
+            self.line
+                .take()
+                .map(|line| SttEvent::Final {
+                    seq: 1,
+                    text: line.into(),
+                    start_ms: 0,
+                    end_ms: 500,
+                    untrusted_speaker: None,
+                })
+                .into_iter()
+                .collect()
+        }
+    }
+
+    impl StreamingTranscriber for OneLine {
+        fn push(&mut self, _: &[f32]) -> Result<(), Full> {
+            Ok(())
+        }
+        fn poll(&mut self) -> Vec<SttEvent> {
+            let stopping = self.controller.snapshot().unwrap().status == Status::Stopping;
+            if self.when == Words::WhileClosing && stopping {
+                return self.take();
+            }
+            Vec::new()
+        }
+        fn finish(&mut self, _: Duration) -> Vec<SttEvent> {
+            if let Words::AtFinish(after) = self.when {
+                std::thread::sleep(after);
+                return self.take();
+            }
+            Vec::new()
+        }
+        fn abort(&mut self) {}
+    }
+
+    /// A dictation that is listening, on a fictional device.
+    pub(crate) struct Listening {
+        sink: Arc<FakeSink>,
+        drops: Arc<AtomicUsize>,
+        close: Option<std::sync::mpsc::Sender<()>>,
+        _input: crate::audio_tap::TapInput,
+    }
+
+    impl Listening {
+        /// The words are spoken but not returned yet.
+        pub(crate) fn begin(controller: &Controller) -> Self {
+            let mut dictating = Self::with(controller, Words::AtFinish(Duration::ZERO));
+            dictating.close();
+            dictating
+        }
+
+        /// The device stays open after a stop until `close`.
+        pub(crate) fn with(controller: &Controller, when: Words) -> Self {
+            let target = Target::Notes;
+            let sink = Arc::new(FakeSink::default());
+            let drops = Arc::new(AtomicUsize::new(0));
+            let (close, closing) = std::sync::mpsc::channel();
+            let (generation, _) = controller.begin_start(target).unwrap();
+            let (input, chunker) = tap(16_000, 1, CLOUD_CHUNK_MS);
+            let meter = Arc::new(Meter::default());
+            let device = FakeStream {
+                drops: drops.clone(),
+                fail_play: false,
+            };
+            let words = OneLine {
+                controller: controller.clone(),
+                line: Some("Bring the ladder."),
+                when,
+            };
+            controller
+                .complete_start(
+                    StartSpec {
+                        generation,
+                        target,
+                        meter: meter.clone(),
+                        opener: Box::new(|| Ok(Box::new(words))),
+                        sink: sink.clone(),
+                        now: Instant::now(),
+                        max_duration: MAX_DURATION,
+                    },
+                    Ok((
+                        Box::new(HeldStream {
+                            stream: Box::new(SlowClose(device, Mutex::new(closing))),
+                            _hold: controller.device.hold(),
+                        }),
+                        Some(chunker),
+                    )),
+                )
+                .unwrap();
+            meter.observe([0.2f32; 160].into_iter());
+            controller.poll(Instant::now()).unwrap();
+            Self {
+                sink,
+                drops,
+                close: Some(close),
+                _input: input,
+            }
+        }
+
+        pub(crate) fn close(&mut self) {
+            self.close = None;
+        }
+
+        pub(crate) fn device_released(&self) -> bool {
+            self.drops.load(Ordering::SeqCst) == 1
+        }
+
+        pub(crate) fn words(&self) -> Vec<String> {
+            self.sink.texts().into_iter().map(|e| e.text).collect()
+        }
+
+        /// The person presses Stop dictating.
+        pub(crate) fn stop(&self, controller: &Controller) {
+            let cleanup = controller.request_stop(false).unwrap().unwrap();
+            spawn_cleanup(controller.clone(), self.sink.clone(), cleanup);
+        }
+    }
+
+    /// A dictation whose microphone is still being opened, until dropped.
+    pub(crate) fn begin_opening(controller: &Controller) -> impl Drop {
+        controller.begin_start(Target::Notes).unwrap();
+        controller.device.hold()
+    }
+
     #[test]
     fn start_captures_transcribes_and_stop_flushes_final_text() {
         let controller = Controller::default();
@@ -1342,7 +1550,7 @@ mod tests {
             vec![TextEvent {
                 target: Target::Notes,
                 seq: 1,
-                text: "Confirm the greenhouse key handover.".into(),
+                text: "Confirm the greenhouse key handover.".into()
             }]
         );
 
@@ -1363,12 +1571,12 @@ mod tests {
                 TextEvent {
                     target: Target::Notes,
                     seq: 1,
-                    text: "Confirm the greenhouse key handover.".into(),
+                    text: "Confirm the greenhouse key handover.".into()
                 },
                 TextEvent {
                     target: Target::Notes,
                     seq: 2,
-                    text: "Check with Priya.".into(),
+                    text: "Check with Priya.".into()
                 },
             ]
         );
@@ -1431,7 +1639,7 @@ mod tests {
             vec![TextEvent {
                 target: Target::Focus,
                 seq: 1,
-                text: "Agree the launch plan".into(),
+                text: "Agree the launch plan".into()
             }]
         );
     }

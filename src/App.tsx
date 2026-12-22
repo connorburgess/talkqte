@@ -2028,6 +2028,35 @@ function Notebook() {
     }
     launchNewSession();
   };
+  // Before a start: a refused one leaves dictation listening. Otherwise it is
+  // stopped here, and its last words are saved before Start is sent, since a
+  // pending Start holds back every other save.
+  const endDictationFor = async (
+    start: 'start_live_session' | 'resume_live_session',
+    request?: { title: string },
+  ) => {
+    if (!dictationRunning.current) return;
+    await bridge.command(start, { ...request, checkOnly: true });
+    if (!dictationRunning.current) return;
+    const saved = new Promise<void>((resolve) => {
+      dictationSaved.current = resolve;
+    });
+    const late = new Promise<never>((_, reject) =>
+      window.setTimeout(
+        () =>
+          reject(
+            'Dictation is still stopping. Wait a moment and try starting again.',
+          ),
+        8_000,
+      ),
+    );
+    void dictation.stop();
+    try {
+      await Promise.race([saved, late]);
+    } finally {
+      dictationSaved.current = null;
+    }
+  };
   const launchNewSession = () => {
     focusCancel.current = document.activeElement === startButton.current;
     capture.clearError();
@@ -2035,14 +2064,13 @@ function Notebook() {
     setStartPending(true);
     setScheduleGlanceOpen(false);
     const explicitTitle = meetingTitle === null ? undefined : meetingTitle;
+    const request =
+      explicitTitle !== undefined ? { title: explicitTitle } : undefined;
     void run(async () => {
       setNotice('');
-      if (dictation.active) await dictation.stop();
       try {
-        await bridge.command(
-          'start_live_session',
-          explicitTitle !== undefined ? { title: explicitTitle } : undefined,
-        );
+        await endDictationFor('start_live_session', request);
+        await bridge.command('start_live_session', request);
         setPreparedCalendar(null);
         setPendingTitle(null, null);
       } catch (e) {
@@ -2067,8 +2095,8 @@ function Notebook() {
     setScheduleGlanceOpen(false);
     void run(async () => {
       setNotice('');
-      if (dictation.active) await dictation.stop();
       try {
+        await endDictationFor('resume_live_session');
         await bridge.command('resume_live_session');
       } catch (e) {
         if (
@@ -2774,6 +2802,8 @@ function Notebook() {
   const clearButton = useRef<HTMLButtonElement>(null);
   const skipFocusBlur = useRef(false);
   const focusDictationTouched = useRef(false);
+  const dictationRunning = useRef(false);
+  const dictationSaved = useRef<(() => void) | null>(null);
   const lastDictationTarget = useRef<DictationTarget | null>(null);
   // All Focus writes share the command queue and latest-request error state.
   const applyFocus = (lines: string[]): Promise<boolean> => {
@@ -3147,6 +3177,8 @@ function Notebook() {
   }
   const dictationTarget =
     dictation.state?.target ?? lastDictationTarget.current;
+  // Whether dictation runs, and who waits for its last words. Both follow the
+  // render that shows those words, so Notes and Focus are saved by then.
   useEffect(() => {
     if (
       focusDictationTouched.current &&
@@ -3155,10 +3187,15 @@ function Notebook() {
       (dictation.state.status === 'off' || dictation.state.status === 'error')
     ) {
       focusDictationTouched.current = false;
-      if (document.activeElement !== focusField.current) {
+      if (
+        document.activeElement !== focusField.current ||
+        dictationSaved.current
+      ) {
         saveFocus();
       }
     }
+    dictationRunning.current = dictation.active;
+    if (!dictation.active) dictationSaved.current?.();
   }, [dictation.active, dictation.state?.status]);
   const notesFieldVisible =
     view === 'notebook' && !showOnboarding && tab === 'notes';

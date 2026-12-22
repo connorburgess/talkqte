@@ -349,3 +349,62 @@ test('session type, focus, and notes persist per prepared calendar meeting and s
     .poll(() => page.evaluate(() => Object.keys(window.preparedTest.entries())))
     .toHaveLength(1);
 });
+
+for (const target of ['notes', 'focus'] as const) {
+  test(`last words dictated into an ended meeting’s ${target} are saved there, not in the free draft`, async ({
+    page,
+  }) => {
+    await open(page);
+    await notes(page).fill('Fictional free working note.');
+    await row(page, NORTHWIND).click();
+    await notes(page).fill('Fictional: confirm the launch date.');
+    await page
+      .getByRole('group', { name: `Preparing ${NORTHWIND}` })
+      .getByRole('button', { name: 'Start live session' })
+      .click();
+    const stop = page.getByRole('button', {
+      name: 'Stop live session',
+      exact: true,
+    });
+    await expect(stop).toBeEnabled();
+    await page.evaluate(async () => {
+      await window.liveTest.publish({
+        status: 'ended',
+        elapsedMs: 600_000,
+        cue: null,
+      });
+      await window.microphoneTest.send({ status: 'off', canStart: true });
+    });
+    if (target === 'focus')
+      await page.locator('.focus-disclosure > summary').press('Enter');
+    await page
+      .getByRole('button', {
+        name: target === 'notes' ? 'Dictate note' : 'Dictate focus',
+      })
+      .click();
+    await expect(
+      page.getByRole('button', { name: 'Stop dictating' }),
+    ).toBeVisible();
+    await page.evaluate(() =>
+      window.dictationTest.lastWords('Bring the garden ladder.'),
+    );
+    await page
+      .getByRole('button', { name: 'Start live session', exact: true })
+      .click();
+    await expect(stop).toBeEnabled();
+    const spoken = 'Bring the garden ladder.';
+    const ended = 'Fictional: confirm the launch date.';
+    expect(
+      (await page.evaluate(() => window.dictationTest.startedFrom())).at(-1),
+    ).toEqual(
+      target === 'notes'
+        ? { notes: `${ended} ${spoken}`, focus: [] }
+        : { notes: ended, focus: [spoken] },
+    );
+    const held = await page.evaluate(() => {
+      const { notes, focus } = window.liveTest.session();
+      return { notes, focus };
+    });
+    expect(held).toEqual({ notes: 'Fictional free working note.', focus: [] });
+  });
+}
