@@ -50,6 +50,30 @@ to another keeps the first free copy. If you start a prepared meeting's session,
 the free copy returns at the next session that does not start from a prepared
 meeting. Like other working notes, the free copy stays in memory until you quit.
 
+## While a meeting opens
+
+Notes and Focus are read-only from the moment you select a meeting, unselect it
+or return to Notebook home until the other text is shown, so nothing typed for
+one meeting is saved for another. This is normally too short to notice. After
+0.4 seconds the footer and a screen reader announcement say why, and the reason
+is part of each field's description throughout.
+
+- **Before the switch:** dictation is ended and its last words are saved where
+  they were spoken, for up to eight seconds, and an unsaved Focus line is submitted.
+- **Together:** the meeting's name, notes and focus change at the same moment.
+- **If it fails:** nothing changes, the reason is shown and the fields are free
+  again. This includes no answer within five seconds; an answer that comes later is
+  undone before anything typed since is saved. Returning home cannot be undone,
+  so once it has been sent the notebook waits for its answer.
+- **What it does not wait for:** the meeting's attendees and the ranking of
+  earlier meetings for prior context are read afterwards. A start waits for the
+  ranking but not for the attendees, so its session can go without
+  [speaker sides](calendar-attendee-sides.md).
+
+Known gaps: Focus lines that were refused (more than five, for example) are not
+carried through a switch, and a session that starts from an ended meeting still
+shows that meeting's text although it holds the free copy.
+
 ## Markers and prior context
 
 - **Markers.** A row reads **Prepared** only when its meeting has notes, focus,

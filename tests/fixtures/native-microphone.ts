@@ -930,6 +930,7 @@ mockIPC(
       command === 'select_prepared_meeting' ||
       command === 'unselect_prepared_meeting'
     ) {
+      preparedFixture.refuseIfAsked();
       const copy = preparedFixture.handle(command, args) as {
         notes: string;
         focus: string[];
@@ -953,6 +954,7 @@ mockIPC(
           sessionMode: copy.sessionMode,
         });
       }
+      await preparedFixture.answered();
       return copy;
     }
     switch (command) {
@@ -1798,6 +1800,7 @@ mockIPC(
             sessionMode: session.sessionMode,
           };
         }
+        preparedFixture.refuseIfAsked();
         historySession += 1;
         const copy = preparedFixture.resetToHome();
         historyFixture.clearEndPrompt();
@@ -1834,6 +1837,7 @@ mockIPC(
             ...historyFixture.selectedContextItems(),
           ]);
         }
+        await preparedFixture.answered();
         return copy;
       }
       case 'stop_live_session':

@@ -206,8 +206,7 @@ import {
 import { SavedSettings } from './components/SavedSettings';
 import {
   preparedMeetingMarkers,
-  selectPreparedMeeting,
-  unselectPreparedMeeting,
+  openPreparedMeeting,
   type WorkingCopy,
 } from './lib/preparedMeetings';
 import { MenuBarSettings } from './components/MenuBarSettings';
@@ -1492,6 +1491,8 @@ function Notebook() {
   const [preparedCalendarEvent, setPreparedCalendarEvent] =
     useState<PreparedCalendarEvent | null>(null);
   const preparedCalendarEventRef = useRef<PreparedCalendarEvent | null>(null);
+  // The meeting asked for last: the one shown, or the one still opening.
+  const wantedCalendarEvent = useRef<PreparedCalendarEvent | null>(null);
   // Bumped when a meeting's saved notes or focus may have changed, so the
   // agenda's markers are read again.
   const [preparedMarkersRevision, setPreparedMarkersRevision] = useState(0);
@@ -1502,6 +1503,18 @@ function Notebook() {
     },
     [],
   );
+  /** The meeting is no longer prepared and the text on screen stays: its
+   * session has started, or native has already cleared it. */
+  const leavePreparedCalendar = useCallback(() => {
+    wantedCalendarEvent.current = null;
+    setPreparedCalendar(null);
+    setPreparedMarkersRevision((n) => n + 1);
+  }, [setPreparedCalendar]);
+  /** Brings the free working copy back. */
+  const closePreparedCalendar = useRef<(onShown: () => void) => void>(() => {});
+  const forgetAgendaTitle = useCallback(() => {
+    if (pendingTitleOriginRef.current === 'agenda') setPendingTitle(null, null);
+  }, [setPendingTitle]);
   const [calendarSnap, setCalendarSnap] =
     useState<CalendarAgendaSnapshot | null>(null);
   const [directCalendarStatus, setDirectCalendarStatus] =
@@ -1568,19 +1581,15 @@ function Notebook() {
         next.permission === 'denied' ||
         next.permission === 'off'
       ) {
-        const currentPrepared = preparedCalendarEventRef.current;
+        const currentPrepared = wantedCalendarEvent.current;
         if (
           !currentPrepared ||
           !isDirectOccurrenceKey(currentPrepared.occurrenceKey)
-        ) {
-          setPreparedCalendar(null);
-          if (pendingTitleOriginRef.current === 'agenda') {
-            setPendingTitle(null, null);
-          }
-        }
+        )
+          closePreparedCalendar.current(forgetAgendaTitle);
       }
     },
-    [setPendingTitle, setPreparedCalendar],
+    [forgetAgendaTitle],
   );
   const applyDirectCalendarStatus = useCallback(
     (next: DirectCalendarStatus): boolean => {
@@ -1595,7 +1604,7 @@ function Notebook() {
         revision: next.revision,
       };
       setDirectCalendarStatus(next);
-      const currentPrepared = preparedCalendarEventRef.current;
+      const currentPrepared = wantedCalendarEvent.current;
       if (
         currentPrepared &&
         isDirectOccurrenceKey(currentPrepared.occurrenceKey)
@@ -1603,16 +1612,11 @@ function Notebook() {
         const stillPresent = mergeAgendaEvents([], next).some(
           (event) => event.occurrenceKey === currentPrepared.occurrenceKey,
         );
-        if (!stillPresent) {
-          setPreparedCalendar(null);
-          if (pendingTitleOriginRef.current === 'agenda') {
-            setPendingTitle(null, null);
-          }
-        }
+        if (!stillPresent) closePreparedCalendar.current(forgetAgendaTitle);
       }
       return true;
     },
-    [setPendingTitle, setPreparedCalendar],
+    [forgetAgendaTitle],
   );
   useEffect(() => {
     let disposed = false;
@@ -1688,7 +1692,7 @@ function Notebook() {
     prevLiveRunning.current = liveSessionRunning;
     if (liveSessionRunning && !wasLive) {
       setScheduleGlanceOpen(false);
-      setPreparedCalendar(null);
+      leavePreparedCalendar();
     } else if (!liveSessionRunning && wasLive) {
       setScheduleGlanceOpen(false);
       void calendarAgenda()
@@ -1697,7 +1701,7 @@ function Notebook() {
         })
         .catch(() => {});
     }
-  }, [liveSessionRunning, applyCalendarSnapshot]);
+  }, [liveSessionRunning, applyCalendarSnapshot, leavePreparedCalendar]);
   const enableCalendarAgenda = () => {
     setCalendarBusy(true);
     setCalendarError('');
@@ -1769,6 +1773,83 @@ function Notebook() {
     setScheduleGlanceOpen(false);
     requestAnimationFrame(() => scheduleGlanceTrigger.current?.focus());
   }, []);
+  // While other text opens, Notes and Focus are read-only, so nothing typed
+  // can be saved into it. Several openings run one after another; the fields
+  // are free again after the last, whatever became of it.
+  const [hold, setHold] = useState('');
+  const [holdNoticed, setHoldNoticed] = useState(false);
+  const opening = useRef(0);
+  const lastOpening = useRef<Promise<unknown>>(Promise.resolve());
+  const holdFields = (reason: string, open: () => Promise<void>) => {
+    opening.current++;
+    setHold(reason);
+    const done = lastOpening.current.then(async () => {
+      try {
+        // What was dictated or typed so far is saved where it was meant for.
+        if (dictationRunning.current)
+          await finishDictation(
+            'Dictation is still stopping. Wait a moment and try again.',
+          );
+        if (document.activeElement === focusField.current)
+          submitFocus.current();
+        await open();
+      } finally {
+        if (--opening.current === 0) setHold('');
+      }
+    });
+    lastOpening.current = done.catch(() => {});
+    return done;
+  };
+  // Usually over before anyone could notice; said and shown only if not.
+  useEffect(() => {
+    if (!hold) return;
+    const timer = window.setTimeout(() => {
+      setHoldNoticed(true);
+      setNotice(hold);
+    }, 400);
+    return () => {
+      window.clearTimeout(timer);
+      setHoldNoticed(false);
+      setNotice((said) => (said === hold ? '' : said));
+    };
+  }, [hold]);
+  // Selecting a meeting makes its saved notes and focus the notebook's (and
+  // gives the engine its title for prior context); null brings the free
+  // working copy back. Its name and its text show together, or neither does.
+  const openCalendarMeeting = (
+    next: PreparedCalendarEvent | null,
+    onShown: () => void,
+  ) => {
+    const wanted = wantedCalendarEvent.current;
+    if (next?.occurrenceKey === wanted?.occurrenceKey) {
+      if (wanted === preparedCalendarEventRef.current) onShown();
+      return;
+    }
+    wantedCalendarEvent.current = next;
+    const name = next ? next.title : 'Your own notes';
+    void holdFields(
+      `Read-only while ${next ? next.title : 'your own notes'} ${next ? 'opens' : 'open'}.`,
+      async () => {
+        const copy = await openPreparedMeeting(
+          next,
+          preparedCalendarEventRef.current,
+        );
+        if (copy) applyWorkingCopy(copy);
+        // A session that started meanwhile already has this text.
+        if (prevLiveRunning.current) return;
+        setPreparedCalendar(next);
+        onShown();
+      },
+    )
+      .catch((problem: unknown) => {
+        if (wantedCalendarEvent.current === next)
+          wantedCalendarEvent.current = preparedCalendarEventRef.current;
+        setError(`${name} did not open. ${failure(problem, 'Try again.')}`);
+      })
+      .finally(() => setPreparedMarkersRevision((n) => n + 1));
+  };
+  closePreparedCalendar.current = (onShown) =>
+    openCalendarMeeting(null, onShown);
   const prepareCalendarMeeting = (
     event: CalendarAgendaEvent | MergedAgendaEvent,
   ) => {
@@ -1778,44 +1859,22 @@ function Notebook() {
       merged.sourceProvider === 'microsoft'
         ? formatDirectProviderName(merged.sourceProvider)
         : 'Apple Calendar';
-    setPreparedCalendar({
-      occurrenceKey: event.occurrenceKey,
-      title: event.title,
-      sourceLabel,
-      startEpochS: event.startEpochS,
-      endEpochS: event.endEpochS,
-    });
-    setPendingTitle(event.title, 'agenda');
-    setNotice(
-      'Calendar meeting prepared. Press Start live session when ready.',
+    openCalendarMeeting(
+      {
+        occurrenceKey: event.occurrenceKey,
+        title: event.title,
+        sourceLabel,
+        startEpochS: event.startEpochS,
+        endEpochS: event.endEpochS,
+      },
+      () => {
+        setPendingTitle(event.title, 'agenda');
+        setNotice(
+          'Calendar meeting prepared. Press Start live session when ready.',
+        );
+      },
     );
   };
-  // Selecting a meeting makes its saved notes and focus the notebook's (and
-  // gives the engine its title for prior context); unselecting, by any
-  // route, brings the free working copy back. Only before a session; the
-  // native side refuses otherwise and Start takes the selection itself.
-  const preparedKey = preparedCalendarEvent?.occurrenceKey ?? null;
-  const lastPreparedKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (preparedKey === lastPreparedKey.current) return;
-    lastPreparedKey.current = preparedKey;
-    const selected = preparedCalendarEventRef.current;
-    const request = selected
-      ? selectPreparedMeeting({
-          occurrenceKey: selected.occurrenceKey,
-          startEpochS: selected.startEpochS,
-          endEpochS: selected.endEpochS,
-          title: selected.title,
-        })
-      : unselectPreparedMeeting();
-    void request
-      .then((copy) => {
-        if (!copy || lastPreparedKey.current !== preparedKey) return;
-        applyWorkingCopy(copy);
-      })
-      .catch(() => {})
-      .finally(() => setPreparedMarkersRevision((n) => n + 1));
-  }, [preparedKey]);
   // Join: the native side opens the event's own link after checking its
   // host; the window only names the event.
   const joinCalendarMeeting = (event: MergedAgendaEvent) => {
@@ -1829,10 +1888,8 @@ function Notebook() {
       ),
     );
   };
-  const clearPreparedMeeting = () => {
-    setPreparedCalendar(null);
-    setPendingTitle(null, null);
-  };
+  const clearPreparedMeeting = () =>
+    openCalendarMeeting(null, () => setPendingTitle(null, null));
   const directErrorText = (err: unknown, fallback: string) =>
     typeof err === 'string' && err.trim()
       ? err
@@ -2019,8 +2076,9 @@ function Notebook() {
     let stop: (() => void) | undefined;
     void listen<{ title?: string }>('calendar-prompt:start', ({ payload }) => {
       setView('notebook');
-      setPreparedCalendar(null);
-      if (payload?.title) setPendingTitle(payload.title, 'precall');
+      closePreparedCalendar.current(() => {
+        if (payload?.title) setPendingTitle(payload.title, 'precall');
+      });
     })
       .then((unlisten) => {
         if (disposed) unlisten();
@@ -2033,6 +2091,8 @@ function Notebook() {
     };
   }, [setPendingTitle]);
   const startLive = () => {
+    // The meeting to start is still opening.
+    if (opening.current > 0) return;
     if (
       state?.status === 'ended' &&
       sessionHistory?.deletedContinuation &&
@@ -2055,17 +2115,17 @@ function Notebook() {
   ) => {
     await bridge.command(start, { ...request, checkOnly: true });
     if (startCancelled.current || !dictationRunning.current) return;
+    await finishDictation(
+      'Dictation is still stopping. Wait a moment and try starting again.',
+    );
+  };
+  /** Stops dictation and waits until its last words are saved. */
+  const finishDictation = async (tooLong: string) => {
     const saved = new Promise<void>((resolve) => {
       dictationSaved.current = resolve;
     });
     const late = new Promise<never>((_, reject) =>
-      window.setTimeout(
-        () =>
-          reject(
-            'Dictation is still stopping. Wait a moment and try starting again.',
-          ),
-        8_000,
-      ),
+      window.setTimeout(() => reject(tooLong), 8_000),
     );
     void dictation.stop();
     try {
@@ -2106,7 +2166,7 @@ function Notebook() {
       setNotice('');
       try {
         await sendStart('start_live_session', request);
-        setPreparedCalendar(null);
+        leavePreparedCalendar();
         setPendingTitle(null, null);
       } catch (e) {
         // Native cancellation is an expected result, not a startup failure.
@@ -2829,6 +2889,7 @@ function Notebook() {
   const focusDictationTouched = useRef(false);
   const dictationRunning = useRef(false);
   const dictationSaved = useRef<(() => void) | null>(null);
+  const submitFocus = useRef(() => {});
   const lastDictationTarget = useRef<DictationTarget | null>(null);
   // All Focus writes share the command queue and latest-request error state.
   const applyFocus = (lines: string[]): Promise<boolean> => {
@@ -3141,9 +3202,22 @@ function Notebook() {
   // change the editor takes from a snapshot; a snapshot that lags typing is
   // ignored, and nothing typed meanwhile is lost.
   const engineNotes = useRef('');
+  // Where the cursor was in a field whose text is being replaced.
+  const cursor = useRef<[HTMLTextAreaElement, number, number] | null>(null);
+  useLayoutEffect(() => {
+    const [field, start, end] = cursor.current ?? [];
+    cursor.current = null;
+    if (field && field === document.activeElement)
+      field.setSelectionRange(start!, end!);
+  });
   /** Shows the notes, focus, and session type the native side now holds,
    * after a meeting is selected or unselected. */
   const applyWorkingCopy = (copy: WorkingCopy) => {
+    const field = [notesEditor.current, focusField.current].find(
+      (each) => each && each === document.activeElement,
+    );
+    if (field)
+      cursor.current = [field, field.selectionStart, field.selectionEnd];
     engineNotes.current = copy.notes;
     setNotes(copy.notes);
     const lines = copy.focus.join('\n');
@@ -3169,7 +3243,7 @@ function Notebook() {
       sessionMode: state.sessionMode ?? 'meeting',
     });
     setPendingTitle(null, null);
-    setPreparedCalendar(null);
+    leavePreparedCalendar();
   }, [state?.clearedWorkingCopy]);
   // While a meeting is selected, its markers follow what is typed or chosen.
   useEffect(() => {
@@ -3440,6 +3514,7 @@ function Notebook() {
         visibleHint: false,
       };
     }
+    if (hold) return { reason: hold, visibleHint: false };
     if (microphone.active) {
       return {
         reason: 'Stop the microphone check before dictating.',
@@ -3648,6 +3723,7 @@ function Notebook() {
     // Keep rejected lines and newer drafts editable; replies never replace them.
     void applyFocus(lines);
   };
+  submitFocus.current = saveFocus;
   const prepareExport = () =>
     void run(async () => {
       engineNotes.current = notes;
@@ -3757,11 +3833,12 @@ function Notebook() {
     setEndedUpdateError('');
     setError('');
     try {
-      if (saveFirst) {
-        await updateKeptSessionMeeting();
-      }
-      const copy = await bridge.returnToNotebookHome();
-      if (copy) applyWorkingCopy(copy);
+      await holdFields('Read-only while Notebook home opens.', async () => {
+        if (saveFirst)
+          await bridge.withinLimit(updateKeptSessionMeeting()).result;
+        const copy = await bridge.returnToNotebookHome();
+        if (copy) applyWorkingCopy(copy);
+      });
       setConfirmReturnHome(false);
       setShowEchoes(false);
       setJump(null);
@@ -3830,7 +3907,7 @@ function Notebook() {
     state.transcript.length > 0 ||
     state.meetingNotes === 'kept';
   const showExport = !live && !preparing && !finishing && hasExportableContent;
-  const canExport = !busy && showExport;
+  const canExport = !busy && !hold && showExport;
   const exportLabel = 'Export Markdown…';
   const notebookStateClass = isActive
     ? 'is-live'
@@ -4528,8 +4605,9 @@ function Notebook() {
                               className="secondary-button"
                               disabled={busy}
                               onClick={() => {
-                                setPreparedCalendar(null);
-                                setPendingTitle('', 'manual');
+                                openCalendarMeeting(null, () =>
+                                  setPendingTitle('', 'manual'),
+                                );
                               }}
                             >
                               Clear
@@ -4752,10 +4830,11 @@ function Notebook() {
                             }
                             ref={startButton}
                             disabled={busy || startPending || micCheckActive}
+                            aria-disabled={!!hold || undefined}
                             title={
                               micCheckActive
                                 ? 'Stop the microphone check first.'
-                                : undefined
+                                : hold || undefined
                             }
                             onClick={startLive}
                           >
@@ -4864,7 +4943,8 @@ function Notebook() {
                   liveStatus?.available && !live && !preparing && !finishing
                     ? {
                         onStart: startLive,
-                        disabled: busy || startPending || micCheckActive,
+                        disabled:
+                          busy || startPending || micCheckActive || !!hold,
                         disabledReason: micCheckActive
                           ? 'Stop the microphone check first.'
                           : undefined,
@@ -5058,8 +5138,12 @@ function Notebook() {
                       className="note-editor"
                       placeholder="What would you like to remember?"
                       value={notes}
+                      readOnly={!!hold}
+                      aria-describedby={hold ? 'fields-held' : undefined}
                       maxLength={20_000}
                       onChange={(e) => {
+                        // A key pressed just before the field turned read-only.
+                        if (opening.current > 0) return;
                         const value = e.target.value;
                         setNotes(value);
                         engineNotes.current = value;
@@ -5070,9 +5154,11 @@ function Notebook() {
                     />
                     <div className="editor-footer">
                       <span className="editor-footer-label">
-                        {preparedCalendarEvent && !sessionLive
-                          ? 'Kept for this meeting'
-                          : 'Working copy'}
+                        {holdNoticed
+                          ? hold
+                          : preparedCalendarEvent && !sessionLive
+                            ? 'Kept for this meeting'
+                            : 'Working copy'}
                       </span>
                       <div className="editor-footer-actions">
                         <span>{notes.length.toLocaleString()} / 20,000</span>
@@ -5952,6 +6038,8 @@ function Notebook() {
                       busy={busy || startPending}
                       prepared={!!preparedCalendarEvent && !sessionLive}
                       onChange={async (mode) => {
+                        if (opening.current > 0)
+                          throw new Error(hold || 'Try again in a moment.');
                         await bridge.command('set_session_mode', { mode });
                         if (preparedCalendarEventRef.current && !sessionLive) {
                           setPreparedMarkersRevision((n) => n + 1);
@@ -5973,7 +6061,7 @@ function Notebook() {
                           ref={clearButton}
                           type="button"
                           className="text-button"
-                          disabled={busy}
+                          disabled={busy || !!hold}
                           onClick={clearFocus}
                         >
                           Clear
@@ -5995,15 +6083,15 @@ function Notebook() {
                         <textarea
                           id="meeting-focus"
                           ref={focusField}
-                          aria-describedby={
-                            focusError
-                              ? 'meeting-focus-help meeting-focus-error'
-                              : 'meeting-focus-help'
-                          }
+                          aria-describedby={`${hold ? 'fields-held ' : ''}meeting-focus-help${
+                            focusError ? ' meeting-focus-error' : ''
+                          }`}
+                          readOnly={!!hold}
                           value={focus}
                           rows={3}
                           spellCheck={false}
                           onChange={(e) => {
+                            if (opening.current > 0) return;
                             focusEdit.current++;
                             setFocus(e.target.value);
                           }}
@@ -6183,7 +6271,7 @@ function Notebook() {
                             <button
                               type="button"
                               className="primary-button"
-                              disabled={busy || ticked.length === 0}
+                              disabled={busy || !!hold || ticked.length === 0}
                               onClick={acceptSuggestions}
                             >
                               Add {ticked.length || ''} to the focus
@@ -6819,11 +6907,8 @@ function Notebook() {
                   setUserName('');
                   confirmedName.current = '';
                   setNameError('');
-                  setPreparedCalendar(null);
+                  closePreparedCalendar.current(forgetAgendaTitle);
                   setScheduleGlanceOpen(false);
-                  if (pendingTitleOriginRef.current === 'agenda') {
-                    setPendingTitle(null, null);
-                  }
                   setSettingsEpoch((epoch) => epoch + 1);
                 }}
               />
@@ -6918,6 +7003,9 @@ function Notebook() {
         <div className="visually-hidden" role="status">
           {notice}
         </div>
+        <p id="fields-held" className="visually-hidden">
+          {hold}
+        </p>
         <div className="visually-hidden" role="status" aria-label="Cue">
           {cueNotice}
         </div>

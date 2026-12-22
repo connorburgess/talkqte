@@ -1,7 +1,7 @@
 // Notes, focus, and session type kept for one calendar meeting before it starts
 // (src-tauri/src/prepared_meetings.rs). Calls go through the bridge's queue,
 // so they stay in order with note, focus, and session-type edits.
-import { command } from './bridge';
+import { command, replaceText, type Sent } from './bridge';
 import type { SessionMode } from './types';
 
 /** The notebook's notes, focus, and session type after selecting or unselecting. */
@@ -31,17 +31,29 @@ function workingCopy(value: unknown): WorkingCopy | null {
     : null;
 }
 
-export async function selectPreparedMeeting(meeting: {
+export interface PreparedMeeting {
   occurrenceKey: string;
   startEpochS: number;
   endEpochS: number;
   title: string;
-}): Promise<WorkingCopy | null> {
-  return workingCopy(await command('select_prepared_meeting', meeting));
 }
 
-export async function unselectPreparedMeeting(): Promise<WorkingCopy | null> {
-  return workingCopy(await command('unselect_prepared_meeting'));
+/** Opens a meeting's notes, focus, and session type, or the free working copy
+ * for null. If that takes too long, `shown` is what stays open. */
+export async function openPreparedMeeting(
+  next: PreparedMeeting | null,
+  shown: PreparedMeeting | null,
+): Promise<WorkingCopy | null> {
+  return workingCopy(await replaceText(opening(next), opening(shown)));
+}
+
+function opening(meeting: PreparedMeeting | null): Sent {
+  if (!meeting) return ['unselect_prepared_meeting'];
+  const { occurrenceKey, startEpochS, endEpochS, title } = meeting;
+  return [
+    'select_prepared_meeting',
+    { occurrenceKey, startEpochS, endEpochS, title },
+  ];
 }
 
 export async function preparedMeetingMarkers(
