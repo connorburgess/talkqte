@@ -207,7 +207,7 @@ impl Store {
         Ok((meeting.summary(), indexed))
     }
 
-    fn available_part(dir: &Path) -> Result<PathBuf, Error> {
+    pub(super) fn available_part(dir: &Path) -> Result<PathBuf, Error> {
         for n in 0..MAX_AUDIO_PARTS {
             let part = dir.join(n.to_string());
             if !part.try_exists().map_err(|_| Error::Write)? {
@@ -253,6 +253,7 @@ impl Store {
             return Err(Error::Write);
         }
         let target = if committed {
+            self.settle_audio_locked(parent);
             Self::available_part(&dir)?
         } else {
             source
@@ -261,9 +262,29 @@ impl Store {
         fs::rename(stage, target).map_err(|_| Error::Write)
     }
 
+    /// Whether an undecided copy other than the one at `path` still needs
+    /// this recording. A damaged deletion record can queue an earlier
+    /// checkpoint of a meeting beside its later one.
+    fn named_by_another(&self, path: &Path, audio: &RecoveredAudio) -> bool {
+        let Some(root) = &self.root else {
+            return false;
+        };
+        let queued = fs::read_dir(root.join(PENDING))
+            .into_iter()
+            .flatten()
+            .flatten();
+        queued
+            .filter(|entry| entry.file_name().to_str().is_some_and(valid_id))
+            .map(|entry| entry.path())
+            .chain([root.join(RECOVERY)])
+            .filter(|other| other != path)
+            .filter_map(|other| Self::read_copy(&other))
+            .any(|copy| copy.recording.is_some_and(|a| a.folder == audio.folder))
+    }
+
     fn finish_discard(&self, path: &Path) {
         if let Some(copy) = Self::read_copy(path) {
-            if let Some(audio) = copy.recording {
+            if let Some(audio) = copy.recording.filter(|a| !self.named_by_another(path, a)) {
                 let Some(dir) = self.recording_dir(&audio.folder) else {
                     return;
                 };
@@ -458,6 +479,14 @@ impl Store {
         Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(root, &r))
     }
 
+    /// Whether the meeting recorded as `ids` is the one `copy` holds, or has
+    /// continued it since: its own checkpoint then replaces this copy. Queued
+    /// beside it, the copy would be a second owner of the same recording.
+    pub(super) fn holds_all_of(ids: &[String], copy: &Recovery) -> bool {
+        let earlier = &copy.content.recording_ids;
+        !earlier.is_empty() && ids.starts_with(earlier)
+    }
+
     fn protected_checkpoint(&self, root: &Path, copy: &Recovery) -> bool {
         if self.uncertain_recovery(copy) {
             return true;
@@ -467,7 +496,9 @@ impl Store {
         let Ok(capture) = self.capture.lock() else {
             return true;
         };
-        let current = capture.as_ref() == Some(&copy.content.recording_ids);
+        let current = capture
+            .as_ref()
+            .is_some_and(|ids| Self::holds_all_of(ids, copy));
         !current && (root.join(PENDING).is_dir() || (capture.is_some() && copy.kept_id.is_some()))
     }
 

@@ -1791,6 +1791,8 @@ impl Engine {
             || self.state.status != Status::Ended
             || !self.state.transcript.is_empty()
             || !self.state.notes.trim().is_empty()
+            // The unsaved part this session continued still needs an answer.
+            || (self.continues_meeting() && self.resumed_kept().is_none())
         {
             return;
         }

@@ -314,19 +314,30 @@ pub(crate) fn manage(app: &tauri::App) {
     let store = Store::for_app(app.handle());
     // Read once, at launch: a recovery file can only be from an earlier run.
     let recovery = store.read_recovery();
-    crate::recording_lifecycle::clean_at_launch(
-        &store,
-        recovery
-            .as_ref()
-            .and_then(|recovery| recovery.recording.as_ref())
-            .map(|audio| audio.folder.as_str()),
-    );
+    let mode = app
+        .try_state::<SettingsStore>()
+        .map(|settings| settings.saved().after_session_keep)
+        .unwrap_or_default();
+    clean_recordings_at_launch(&store, recovery.as_ref(), mode);
     app.manage(store);
     app.manage(Keeping(Mutex::new(KeepingState {
         recovery,
         ..KeepingState::default()
     })));
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
+}
+
+/// Deletes the recordings an earlier run left without a meeting to decide on.
+fn clean_recordings_at_launch(store: &Store, recovery: Option<&Recovery>, mode: AfterSessionKeep) {
+    if mode == AfterSessionKeep::Off {
+        store.drop_parts_after_recovery();
+    }
+    crate::recording_lifecycle::clean_at_launch(
+        store,
+        recovery
+            .and_then(|recovery| recovery.recording.as_ref())
+            .map(|audio| audio.folder.as_str()),
+    );
 }
 
 /// Same recovery offer ownership as manage(), with no application-path lookup
@@ -1445,6 +1456,15 @@ fn handle_live_session_ended(
     force_save: bool,
 ) -> StopOutcome {
     if store.availability() != Availability::On {
+        return StopOutcome::None;
+    }
+    // Nothing was heard or written, so the notebook is ready again and there
+    // is no meeting to keep: the session's audio recording goes now.
+    if state.0.lock().is_ok_and(|runtime| {
+        runtime.engine.history_session() == session
+            && runtime.engine.state.status == crate::engine::Status::Ready
+    }) {
+        crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
         return StopOutcome::None;
     }
     // A resumed session continues a kept meeting: it updates that meeting,

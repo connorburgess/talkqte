@@ -50,6 +50,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **Appended:** the new session's transcript lines, cues and gaps, with times counted from the meeting's original start; one **gap marker** (`gaps` in the meeting file: where transcription stopped, where it resumed, and a fixed reason such as "the transcription service refused the key.") shown between the two parts in Meetings and in an export ("Not transcribed for 02:10: … The meeting was resumed."). Remote speakers of the new part are numbered after the earlier ones, because a new transcription stream numbers them afresh.
   - **Not appended:** nothing of the earlier part is sent anywhere again. Its lines stay out of the live transcript a cue model reads, so cues use only new speech. The single-session `cueOutcomes` count remains absent from merged meetings; optional bounded [per-session outcome evidence](cue-outcome-history.md) retains distinct snapshots without inventing a combined count.
   - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If that meeting was deleted before the update, nothing is saved automatically. Review the new lines in the notebook and choose **Keep new transcript only** to create a separate meeting without notes, earlier lines or audio. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
+  - **Audio of an earlier part that was not kept:** with local audio recording on, it stays on this Mac until you decide about the meeting, however often you resume it. Keeping the meeting saves every recorded part in order. Discarding a recovered copy, returning to Notebook home, starting a different session or **Delete all meetings** deletes every part. A Resume that is refused or cancelled deletes nothing. With **Don’t save** chosen when the resumed part stops, every part is deleted at that Stop unless you ask to save. A part that itself stopped under **Don’t save** was deleted then, and Resume cannot bring it back.
 - **Recovery after a crash.** With history available, TalkQTE checks every 15 seconds during capture for new speech, notes, Focus edits, speaker changes, echo decisions or a changed [live Ask count](live-questions.md#follow-ups-and-retention). It can write the meeting so far, title, parent meeting ID and recording folder name to unencrypted `meetings/recovery.json` (mode 600 in the mode-700 folder on macOS and Linux). Audio stays separate. Lab runs skip recovery.
   - **During silence.** The next successful checkpoint reflects speaker renames, resets, joins and splits. **Remove** drops a likely echo and **It was me** keeps it as speech. On resume, an untouched empty Focus inherits earlier topics. Clearing Focus during the continuation clears them in the combined meeting.
   - **After a disk write fails.** The previous snapshot survives. The next eligible check retries with current content even if nobody speaks or edits again. Invalid or oversized snapshots wait for a change. You can lose edits since the last successful write. Stop ends periodic retries. **Don’t save** skips periodic writes, though a failed resumed update can still leave a recovery file.
@@ -115,7 +116,8 @@ meetings/                 mode 700
     call.aac              mode 600, the same, for system or application audio
     audio.json            mode 600, timing and format only (see below)
   .recording/<id>/        a live session's recording, the same three files,
-                          until it is kept or deleted
+                          until it is kept or deleted; `part-<offsetMs>/`
+                          holds each part resumed before the first was kept
   recovery.json           mode 600, latest checkpoint, possibly from Stop
   undecided/              recovery copies awaiting a decision
 ```
@@ -153,10 +155,25 @@ The saved meeting keeps a quieter notice where its audio would play:
 such as **The recording that started at 12:00 wasn’t saved.** Other parts still
 play above it. A later recording that is saved doesn’t clear the notice for the
 earlier one. The notice also appears when a transcript recovered after a restart
-is kept but its recording can’t be. If you stop without saving, choose
-**Resume this meeting** and keep the result, the first part’s recording has
-already been deleted, so the notice names it. A meeting held with local audio recording
-off has no notice.
+is kept but its recording can’t be. If a part stopped under **Don’t save** and
+you later keep the resumed meeting, that part’s recording is already deleted, so
+the notice names it. A meeting held with local audio recording off has no notice.
+
+**Before a resumed meeting is saved** (`src-tauri/src/meeting_history/resumed_audio.rs`),
+its first part owns one folder, `.recording/<id>/`. Each later part records into
+`part-<offsetMs>/` inside it. `recovery.json` keeps its format: it names that one
+folder, which holds every part. Keep moves the folder into the meeting, then
+numbers the later parts after it. If a crash or a full disk interrupts the
+numbering, the parts wait inside the meeting’s own folder, and opening the
+meeting finishes it. Until then the notice names them. A part whose timing file
+is missing or damaged is named and deleted, and the others still play. An older
+build that opens such a recovery plays the first part only.
+
+After a crash, recovery offers the transcript up to the last checkpoint and every
+recorded part. If **Don’t save** is chosen at the next launch, a part the
+checkpoint does not reach is deleted. Deleting a recording first renames its folder to
+`.recording/deleted-<id>`, so no recovery can keep it. If files remain, TalkQTE
+tries again when it next deletes or starts a recording, and at launch.
 
 `audio-missing.json` (`src-tauri/src/meeting_history/missing_audio.rs`) holds
 `{"version":1,"offsetsMs":[720000]}`: start times only, no meeting content or

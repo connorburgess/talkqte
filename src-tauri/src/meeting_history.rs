@@ -1554,6 +1554,7 @@ mod commitments;
 mod deletions;
 mod missing_audio;
 mod recovery_guard;
+mod resumed_audio;
 mod series;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
@@ -2973,6 +2974,7 @@ impl Store {
         if self.availability() != Availability::On {
             return Err(Error::Off);
         }
+        self.finish_deleted_recordings();
         let dir = root.join(RECORDINGS).join(new_id()?);
         owner_only_dir(&root.join(RECORDINGS)).map_err(|_| Error::Write)?;
         owner_only_dir(&dir).map_err(|_| Error::Write)?;
@@ -2988,6 +2990,7 @@ impl Store {
     /// Moves a finished recording folder into kept meeting `id`, as its next
     /// part (`audio/0`, `audio/1`, …), noting where the part starts in the
     /// meeting. The meeting must exist.
+    #[cfg(test)]
     pub fn attach_audio(&self, id: &str, recording: &Path, offset_ms: u64) -> Result<(), Error> {
         if !valid_id(id) || !self.is_recording_dir(recording) {
             return Err(Error::Missing);
@@ -3008,6 +3011,8 @@ impl Store {
         if !Self::meeting_path(&root, id).exists() {
             return Err(Error::Missing);
         }
+        // Parts of an earlier recording come before this one.
+        self.settle_audio_locked(id);
         let mut manifest =
             crate::audio_recording::Manifest::read(recording).ok_or(Error::Unreadable)?;
         manifest.offset_ms = offset_ms;
@@ -3026,6 +3031,11 @@ impl Store {
     /// The parts of kept meeting `id`'s local audio recording, in order, with
     /// each part's folder. Empty when it has none.
     pub fn audio_parts(&self, id: &str) -> Vec<(PathBuf, crate::audio_recording::Manifest)> {
+        self.settle_audio(id);
+        self.read_audio_parts(id)
+    }
+
+    fn read_audio_parts(&self, id: &str) -> Vec<(PathBuf, crate::audio_recording::Manifest)> {
         let Some(root) = self.root.clone().filter(|_| valid_id(id)) else {
             return Vec::new();
         };
@@ -3037,19 +3047,13 @@ impl Store {
             .collect()
     }
 
-    /// Deletes a live recording folder that will not be kept.
-    pub fn discard_recording(&self, recording: &Path) {
-        if self.is_recording_dir(recording) {
-            let _ = fs::remove_dir_all(recording);
-        }
-    }
-
     /// Deletes every live recording folder except `keep`: what a session
     /// that ended without being kept, or a crash, left behind.
     pub fn clean_recordings(&self, keep: Option<&str>) {
         let Some(root) = self.root.clone() else {
             return;
         };
+        self.finish_deleted_recordings();
         // No orphan cleanup while ownership of a checkpoint is uncertain or this Store is stale.
         if self.protected_recovery() || matches!(self.deletion_state(&root), DeletionState::Stale) {
             return;
@@ -3090,7 +3094,7 @@ impl Store {
             return;
         };
         if copy.kept_id.is_none()
-            && copy.content.recording_ids == saved.recording_ids
+            && Self::holds_all_of(&saved.recording_ids, &copy)
             && copy.content.started_at_ms == saved.started_at_ms
             && copy.content.duration_ms <= saved.duration_ms
             && self.current_capture(saved)
