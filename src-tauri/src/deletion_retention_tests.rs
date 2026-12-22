@@ -277,6 +277,8 @@ fn ask_mode_keep_saves_the_text_and_records_the_missing_audio() {
         );
         // Asking neither saves the meeting nor gives up its recording.
         assert!(store.list(None).meetings.is_empty());
+        let recovery = store.read_recovery().unwrap();
+        assert_eq!(recovery.content.transcript.len(), 1);
         let dir = live_recordings(&root).pop().unwrap();
         if blocked {
             fs::create_dir(dir.join("audio.tmp")).unwrap();
