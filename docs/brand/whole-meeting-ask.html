@@ -216,6 +216,35 @@
       </p>
     </section>
     <section>
+      <h2>Refreshing the transcript</h2>
+      <label for="updating">Your question</label>
+      <textarea id="updating">Which day?</textarea>
+      <div class="actions">
+        <button class="primary" disabled>Send</button>
+        <button disabled>Updating…</button>
+      </div>
+      <p class="muted">
+        Use latest transcript and Try again return focus to the editable
+        question. Sending takes a separate action.
+      </p>
+    </section>
+    <section>
+      <h2>Transcript check failed</h2>
+      <label for="retry">Your question</label>
+      <textarea id="retry">Which day?</textarea>
+      <div class="actions">
+        <button class="primary" disabled>Send</button>
+        <button>Use latest transcript</button>
+      </div>
+      <div role="alert" tabindex="-1">
+        <p class="error">Transcript unavailable.</p>
+        <button>Try again</button>
+      </div>
+      <p class="muted">
+        Focus moves to the error only if the question still has focus.
+      </p>
+    </section>
+    <section>
       <h2>Error · editable retry</h2>
       <p class="error">
         The selected saved meeting changed or is unavailable. Reopen it before

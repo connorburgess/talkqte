@@ -38,6 +38,8 @@ If the meeting ends while Ask is waiting, the draft stays editable. Focus return
 
 After **Cancel answer**, you can edit the draft immediately. Ask tries to refresh the transcript scope even if cancellation reports an error. Check the prepared lines before sending again, especially if the meeting continued.
 
+**Use latest transcript** and **Try again** return focus to your question. You can keep typing while Ask checks the transcript. If the check fails, focus moves to the error only if you’re still in the question field. Neither action sends your question.
+
 To retry, wait until **Send** is available, then choose it or press **Command+Enter** or **Ctrl+Enter** in the question field. Holding Enter during the refresh does not queue a question. Release it and press the shortcut again to send.
 
 ## Evidence and remaining acceptance
