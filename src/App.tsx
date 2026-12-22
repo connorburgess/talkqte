@@ -189,6 +189,7 @@ import {
   formatDirectProviderName,
   isDirectOccurrenceKey,
   mergeAgendaEvents,
+  refreshableDirectAccounts,
   openMeetingLink,
   readDirectCalendarStatus,
   selectDirectCalendars,
@@ -1877,6 +1878,18 @@ function Notebook() {
         }
       });
   };
+  /** After a refused sync: whether every account is now waiting for its
+   * provider, which its own message explains and clears. A status that cannot
+   * be read explains nothing. */
+  const waitExplains = async (accountIds: string[]): Promise<boolean> => {
+    const { status, backendRegistered } = await readDirectCalendarStatus();
+    if (!backendRegistered || !directMountedRef.current) return false;
+    applyDirectCalendarStatus(status);
+    return accountIds.every((id) => {
+      const account = status.accounts.find((a) => a.id === id);
+      return !!account && directAccountWait(account, Date.now()) !== null;
+    });
+  };
   const handleSyncDirectAccount = (accountId: string) => {
     const seq = nextDirectAccountSeq(accountId);
     setDirectAccountBusy(accountId, true);
@@ -1886,15 +1899,12 @@ function Notebook() {
         if (!isCurrentDirectAccountSeq(accountId, seq)) return;
         applyDirectCalendarStatus(next);
       })
-      .catch((err) => {
-        if (!isCurrentDirectAccountSeq(accountId, seq)) return;
-        const message = directErrorText(
-          err,
-          'Could not sync calendar account. Try again.',
+      .catch(async (err) => {
+        const waiting = await waitExplains([accountId]);
+        if (waiting || !isCurrentDirectAccountSeq(accountId, seq)) return;
+        setDirectActionError(
+          directErrorText(err, 'Could not sync calendar account. Try again.'),
         );
-        // The account's own card explains a wait and clears when it ends.
-        if (!/asked TalkQTE to wait/.test(message))
-          setDirectActionError(message);
       })
       .finally(() => {
         if (isCurrentDirectAccountSeq(accountId, seq)) {
@@ -1925,10 +1935,9 @@ function Notebook() {
     5000,
   );
   const handleSyncAllDirectAccounts = () => {
-    const syncable = directCalendarStatus.accounts.filter(
-      (a) =>
-        (a.state === 'ready' || a.state === 'stale') &&
-        a.calendars.some((c) => c.selected),
+    const syncable = refreshableDirectAccounts(
+      directCalendarStatus,
+      Date.now(),
     );
     if (syncable.length === 0) return;
     setCalendarBusy(true);
@@ -1936,17 +1945,17 @@ function Notebook() {
     void Promise.allSettled(
       syncable.map((account) => syncDirectCalendarAccount(account.id)),
     )
-      .then((results) => {
+      .then(async (results) => {
         if (!directMountedRef.current) return;
-        let hadFailure = false;
-        for (const result of results) {
+        const failed: string[] = [];
+        results.forEach((result, index) => {
           if (result.status === 'fulfilled') {
             applyDirectCalendarStatus(result.value);
           } else {
-            hadFailure = true;
+            failed.push(syncable[index].id);
           }
-        }
-        if (hadFailure) {
+        });
+        if (failed.length > 0 && !(await waitExplains(failed))) {
           setCalendarError('One or more calendar accounts could not sync.');
         }
       })

@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import { desktop } from './bridge';
 import {
   addDays,
+  formatClockTime,
+  formatWeekDayParts,
   localTodayIso,
   type CalendarAgendaEvent,
 } from './calendarAgenda';
@@ -58,6 +60,8 @@ export interface DirectCalendarAccount {
   nextSyncAt: number | null;
   /** When the provider's last requested wait ends; may have passed. */
   waitUntil: number | null;
+  /** Ticked calendars with nothing loaded yet, not even an empty schedule. */
+  calendarsNotLoaded: number;
 }
 
 export type DirectCalendarTime = { date: string } | { dateTime: string };
@@ -182,7 +186,8 @@ function isDirectCalendarAccount(
     typeof v.resultsLimited === 'boolean' &&
     typeof v.autoSyncEnabled === 'boolean' &&
     (v.nextSyncAt === null || typeof v.nextSyncAt === 'number') &&
-    (v.waitUntil === null || typeof v.waitUntil === 'number')
+    (v.waitUntil === null || typeof v.waitUntil === 'number') &&
+    typeof v.calendarsNotLoaded === 'number'
   );
 }
 
@@ -323,31 +328,62 @@ export function directAccountWait(
     : null;
 }
 
-/** "Sync can resume after 2:31 PM.", in the person's locale and time zone.
+/** "Sync can resume after 14:31.", with the date when that is another day.
  * Rounded up to the minute so the time shown is never too early, and "can"
  * because the next automatic sync may come a few minutes later. */
 export function syncResumeText(waitUntil: number, nowMs: number): string {
-  const at = new Date(Math.ceil(waitUntil / 60_000) * 60_000);
-  if (Number.isNaN(at.getTime())) return '';
-  const sameDay = at.toDateString() === new Date(nowMs).toDateString();
-  const time = at.toLocaleString(undefined, {
-    ...(sameDay ? {} : { month: 'short', day: 'numeric' }),
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-  return `Sync can resume after ${time}.`;
+  const at = Math.ceil(waitUntil / 60_000) * 60_000;
+  const day = localTodayIso(new Date(at));
+  const on =
+    day === localTodayIso(new Date(nowMs))
+      ? ''
+      : ` on ${formatWeekDayParts(day).fullLabel}`;
+  return `Sync can resume after ${formatClockTime(at)}${on}.`;
 }
 
-/** Accounts with ticked calendars but no meetings loaded since launch: events
- * stay in memory, so an empty day here does not mean a free one. */
-export function directAccountsNotLoaded(
+/** Whether a ticked calendar has nothing loaded, so an empty day may not be
+ * a free one. */
+export function hasCalendarsNotLoaded(
   status: DirectCalendarStatus | null,
+): boolean {
+  return (status?.accounts ?? []).some(
+    (a) => a.state !== 'disconnectFailed' && a.calendarsNotLoaded > 0,
+  );
+}
+
+/** The account to name for calendars that have not loaded. A sync under way
+ * and an account to reconnect have their own messages. */
+export function directAccountNotLoaded(
+  status: DirectCalendarStatus | null,
+  nowMs: number,
+): DirectCalendarAccount | undefined {
+  return status?.accounts.find(
+    (a) =>
+      a.calendarsNotLoaded > 0 &&
+      (a.state === 'stale' ||
+        (a.state === 'ready' && directAccountWait(a, nowMs) !== null)),
+  );
+}
+
+export function notLoadedText(account: DirectCalendarAccount): string {
+  return `${
+    account.calendarsNotLoaded < selectedCalendarCount(account)
+      ? 'Some calendars'
+      : 'Meetings'
+  } from ${account.label} haven’t loaded yet.`;
+}
+
+/** The accounts a refresh can sync now: connected, with a calendar ticked,
+ * and not waiting. */
+export function refreshableDirectAccounts(
+  status: DirectCalendarStatus | null,
+  nowMs: number,
 ): DirectCalendarAccount[] {
   return (status?.accounts ?? []).filter(
-    (account) =>
-      account.state !== 'disconnectFailed' &&
-      account.lastSyncedAt === null &&
-      selectedCalendarCount(account) > 0,
+    (a) =>
+      (a.state === 'ready' || a.state === 'stale') &&
+      selectedCalendarCount(a) > 0 &&
+      directAccountWait(a, nowMs) === null,
   );
 }
 

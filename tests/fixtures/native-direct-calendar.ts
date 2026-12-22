@@ -75,6 +75,7 @@ const FICTIONAL_GOOGLE_WORK_ACCOUNT: DirectCalendarAccount = {
   autoSyncEnabled: false,
   nextSyncAt: null,
   waitUntil: null,
+  calendarsNotLoaded: 0,
 };
 
 const FICTIONAL_GOOGLE_PERSONAL_ACCOUNT: DirectCalendarAccount = {
@@ -92,6 +93,7 @@ const FICTIONAL_GOOGLE_PERSONAL_ACCOUNT: DirectCalendarAccount = {
   autoSyncEnabled: false,
   nextSyncAt: null,
   waitUntil: null,
+  calendarsNotLoaded: 0,
 };
 
 const FICTIONAL_MICROSOFT_ACCOUNT: DirectCalendarAccount = {
@@ -110,6 +112,7 @@ const FICTIONAL_MICROSOFT_ACCOUNT: DirectCalendarAccount = {
   autoSyncEnabled: false,
   nextSyncAt: null,
   waitUntil: null,
+  calendarsNotLoaded: 0,
 };
 
 const FICTIONAL_EVENTS: DirectCalendarEvent[] = [
@@ -270,6 +273,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           autoSyncEnabled: false,
           nextSyncAt: null,
           waitUntil: null,
+          calendarsNotLoaded: 0,
         },
       ],
       events: [],
@@ -307,6 +311,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           autoSyncEnabled: false,
           nextSyncAt: null,
           waitUntil: null,
+          calendarsNotLoaded: 0,
         },
         {
           id: 'acc-failed-disc',
@@ -322,6 +327,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           autoSyncEnabled: false,
           nextSyncAt: null,
           waitUntil: null,
+          calendarsNotLoaded: 0,
         },
       ],
       events: [
@@ -422,6 +428,7 @@ function makeInitialStatus(): DirectCalendarStatus {
           resultsLimited: true,
           nextSyncAt: Date.now() + 12 * 60 * 1000,
           waitUntil: null,
+          calendarsNotLoaded: 0,
           lastIssue:
             'Calendar "Product Launches" exceeded 5,000 events in the 31-day window; update refused and prior cached schedule retained.',
         },
@@ -448,7 +455,9 @@ function makeInitialStatus(): DirectCalendarStatus {
   // Google asked TalkQTE to wait. `waiting`: refused after an earlier sync,
   // with a wait shorter than the five-minute schedule. `waitingRestart`: the
   // same wait after a restart, when the host has the saved deadline but no
-  // events, sync time or issue. `dcWaitSeconds` sets the wait.
+  // events, sync time or issue. `dcWaitSeconds` sets the wait; `dcAlso` adds
+  // a healthy Outlook account (`microsoft`) or a second Google account, which
+  // shares Google's wait (`google`).
   if (mode === 'waiting' || mode === 'waitingRestart') {
     const restarted = mode === 'waitingRestart';
     const waitUntil =
@@ -466,12 +475,22 @@ function makeInitialStatus(): DirectCalendarStatus {
         waitUntil,
       },
     ];
+    const also = params.get('dcAlso');
+    if (also === 'microsoft')
+      accounts.push(structuredClone(FICTIONAL_MICROSOFT_ACCOUNT));
+    if (also === 'google')
+      accounts.push({
+        ...structuredClone(FICTIONAL_GOOGLE_PERSONAL_ACCOUNT),
+        state: restarted ? 'stale' : 'ready',
+        lastSyncedAt: restarted ? null : Date.now() - 60_000,
+        waitUntil,
+      });
     return {
       lifetime: HOST_LIFETIME,
       revision: 1,
       providers: [
         { provider: 'google', configured: true },
-        { provider: 'microsoft', configured: false },
+        { provider: 'microsoft', configured: also === 'microsoft' },
       ],
       accounts,
       events: restarted ? [] : filterEventsForAccounts(accounts),
@@ -517,12 +536,17 @@ function filterEventsForAccounts(
 
 /** `dcConfigured=google`, `none` or `google,microsoft` overrides which
  * providers the fictional build has a client ID for; `dcAccountState` sets
- * every stored account's state. */
+ * every stored account's state; `dcNoneTicked=true` unticks every calendar. */
 function withOverrides(base: DirectCalendarStatus): DirectCalendarStatus {
   const params = new URLSearchParams(location.search);
   const configured = params.get('dcConfigured');
   const accountState = params.get('dcAccountState');
   let next = base;
+  if (params.get('dcNoneTicked') === 'true') {
+    for (const account of next.accounts)
+      for (const calendar of account.calendars) calendar.selected = false;
+    next.events = [];
+  }
   if (configured !== null) {
     const on = new Set(configured.split(','));
     next = {
@@ -545,7 +569,28 @@ function withOverrides(base: DirectCalendarStatus): DirectCalendarStatus {
   return next;
 }
 
-let status: DirectCalendarStatus = withOverrides(makeInitialStatus());
+/** Like the host's copies: the ticked calendars each account has loaded. */
+const loaded = new Map<string, Set<string>>();
+function markLoaded(account: DirectCalendarAccount) {
+  loaded.set(
+    account.id,
+    new Set(account.calendars.filter((c) => c.selected).map((c) => c.id)),
+  );
+}
+function withNotLoaded(next: DirectCalendarStatus): DirectCalendarStatus {
+  for (const account of next.accounts) {
+    if (!loaded.has(account.id)) markLoaded(account);
+    account.calendarsNotLoaded = account.calendars.filter(
+      (c) => c.selected && !loaded.get(account.id)!.has(c.id),
+    ).length;
+  }
+  return next;
+}
+
+const initial = withOverrides(makeInitialStatus());
+for (const account of initial.accounts)
+  if (account.lastSyncedAt === null) loaded.set(account.id, new Set());
+let status: DirectCalendarStatus = withNotLoaded(initial);
 let refusedOnce = false;
 let limitedOnce = false;
 let disconnectShouldFail = false;
@@ -564,14 +609,40 @@ async function publishStatus(
   },
 ): Promise<DirectCalendarStatus> {
   const nextRevision = status.revision + 1;
-  status = structuredClone({
-    ...next,
-    lifetime: next.lifetime ?? status.lifetime,
-    revision: nextRevision,
-  });
+  status = withNotLoaded(
+    structuredClone({
+      ...next,
+      lifetime: next.lifetime ?? status.lifetime,
+      revision: nextRevision,
+    }),
+  );
   const copy = structuredClone(status);
   await emit('direct-calendar:changed', copy);
   return copy;
+}
+
+/** Like the host: no request during a wait. `dcSyncLimited=true` has the
+ * provider ask for one on the first sync. */
+async function refusedByWait(accountId: string): Promise<boolean> {
+  const params = new URLSearchParams(location.search);
+  if (!limitedOnce && params.get('dcSyncLimited') === 'true') {
+    limitedOnce = true;
+    const provider = status.accounts.find((a) => a.id === accountId)?.provider;
+    await publishStatus({
+      ...status,
+      accounts: status.accounts.map((account) => ({
+        ...account,
+        ...(account.id === accountId
+          ? { state: 'stale' as const, lastIssue: WAIT_MESSAGE }
+          : {}),
+        ...(account.provider === provider
+          ? { waitUntil: Date.now() + 90_000 }
+          : {}),
+      })),
+    });
+  }
+  const wait = status.accounts.find((a) => a.id === accountId)?.waitUntil;
+  return wait != null && wait > Date.now();
 }
 
 const tauriInternals = (
@@ -625,6 +696,12 @@ tauriInternals.invoke = async (
 
   switch (cmd) {
     case 'direct_calendar_status':
+      // `dcStatusFails=true`: no status can be read once a sync is refused.
+      if (
+        limitedOnce &&
+        new URLSearchParams(location.search).get('dcStatusFails') === 'true'
+      )
+        throw new Error('Fictional status failure.');
       return structuredClone(status);
 
     case 'direct_calendar_connect': {
@@ -740,6 +817,8 @@ tauriInternals.invoke = async (
         account.id === accountId
           ? {
               ...account,
+              state: 'stale' as const,
+              lastIssue: null,
               calendars: account.calendars.map((cal) => ({
                 ...cal,
                 selected: selectedSet.has(cal.id),
@@ -753,12 +832,19 @@ tauriInternals.invoke = async (
         if (event.accountId !== accountId) return true;
         return selectedSet.has(event.calendarId);
       });
+      const kept = loaded.get(accountId) ?? new Set<string>();
+      loaded.set(
+        accountId,
+        new Set([...kept].filter((id) => selectedSet.has(id))),
+      );
       const saved = await publishStatus({
         ...status,
         accounts: nextAccounts,
         events: nextEvents,
       });
-      setTimeout(() => {
+      setTimeout(async () => {
+        if (await refusedByWait(accountId)) return;
+        status.accounts.filter((a) => a.id === accountId).forEach(markLoaded);
         const synced = status.accounts.map((account) =>
           account.id === accountId
             ? { ...account, state: 'ready' as const, lastSyncedAt: Date.now() }
@@ -775,36 +861,15 @@ tauriInternals.invoke = async (
 
     case 'direct_calendar_sync': {
       const accountId = String(args.accountId ?? '');
-      // Like the host: no request during a wait. `dcSyncLimited=true` has the
-      // provider ask for one on the first sync.
-      const limitNow =
-        !limitedOnce &&
-        new URLSearchParams(location.search).get('dcSyncLimited') === 'true';
-      if (limitNow) {
-        limitedOnce = true;
-        const provider = status.accounts.find(
-          (a) => a.id === accountId,
-        )?.provider;
-        await publishStatus({
-          ...status,
-          accounts: status.accounts.map((account) => ({
-            ...account,
-            ...(account.id === accountId
-              ? { state: 'stale' as const, lastIssue: WAIT_MESSAGE }
-              : {}),
-            ...(account.provider === provider
-              ? { waitUntil: Date.now() + 90_000 }
-              : {}),
-          })),
-        });
-      }
-      const wait = status.accounts.find((a) => a.id === accountId)?.waitUntil;
-      if (wait != null && wait > Date.now()) throw WAIT_MESSAGE;
+      if (await refusedByWait(accountId)) throw WAIT_MESSAGE;
       if (heldSyncAccounts.has(accountId)) {
         heldSyncAccounts.delete(accountId);
         return new Promise<DirectCalendarStatus>((resolve) => {
           heldSyncResolvers.set(accountId, () => {
             heldSyncResolvers.delete(accountId);
+            status.accounts
+              .filter((a) => a.id === accountId)
+              .forEach(markLoaded);
             const nextAccounts = status.accounts.map((account) =>
               account.id === accountId
                 ? {
@@ -837,6 +902,7 @@ tauriInternals.invoke = async (
           };
         });
       }
+      status.accounts.filter((a) => a.id === accountId).forEach(markLoaded);
       const nextAccounts = status.accounts.map((account) =>
         account.id === accountId
           ? {

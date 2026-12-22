@@ -525,9 +525,11 @@ export function DirectCalendarSettings({
                       account.lastIssue)) && (
                     <div className="dc-banner is-amber" role="status">
                       <p className="dc-banner-title">
-                        {account.lastSyncedAt === null
-                          ? 'Meetings haven’t loaded yet'
-                          : waitUntil !== null
+                        {account.calendarsNotLoaded > 0
+                          ? account.calendarsNotLoaded < selectedCount
+                            ? 'Some calendars haven’t loaded yet'
+                            : 'Meetings haven’t loaded yet'
+                          : waitUntil !== null || selectedCount === 0
                             ? 'Waiting to sync'
                             : 'Showing prior cached schedule'}
                       </p>

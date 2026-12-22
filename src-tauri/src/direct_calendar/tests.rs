@@ -2004,6 +2004,53 @@ fn status_gives_the_wait_deadline_apart_from_the_schedule_and_after_a_restart() 
     assert_eq!(restarted.due(until).unwrap(), vec![id]);
 }
 
+/// A new connection syncs with nothing ticked, so a sync time does not mean a
+/// ticked calendar has loaded. A loaded calendar with no events counts.
+#[test]
+fn status_counts_ticked_calendars_not_loaded_and_accounts_share_a_wait() {
+    let lists = json!({"items":[
+        {"id":"fictional-calendar","summary":"Fictional planning","accessRole":"reader"},
+        {"id":"fictional-garden","summary":"Fictional garden","accessRole":"reader"}]});
+    let empty = json!({"items":[],"nextSyncToken":"first"});
+    let limit = json!({"error":{"code":403,"errors":[{"domain":"usageLimits","reason":"rateLimitExceeded"}]}});
+    let script = scripted(vec![
+        (200, lists.clone()),
+        (403, limit.clone()),
+        (200, lists.clone()),
+        (200, empty),
+        (403, limit),
+    ]);
+    let (h, _, _) = fixture(script);
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    connected(&h, Provider::Google, "fictional-other-subject");
+    h.select(&id, &[]).unwrap();
+    let accounts = || serde_json::to_value(h.status().unwrap()).unwrap()["accounts"].clone();
+    h.sync(&id, PREPARE_AT).unwrap();
+    assert_eq!(accounts()[0]["lastSyncedAt"], json!(PREPARE_AT));
+    assert_eq!(accounts()[0]["calendarsNotLoaded"], json!(0));
+
+    h.select(&id, &["fictional-calendar".into()]).unwrap();
+    assert_eq!(h.sync_auto(&id, PREPARE_AT), Err(Error::RateLimited(60)));
+    let waiting = accounts();
+    assert_eq!(waiting[0]["lastSyncedAt"], json!(PREPARE_AT));
+    assert_eq!(waiting[0]["calendarsNotLoaded"], json!(1));
+    assert!(waiting[0]["waitUntil"].is_u64());
+    assert_eq!(waiting[0]["waitUntil"], waiting[1]["waitUntil"]);
+
+    let later = PREPARE_AT + 300_000;
+    h.sync(&id, later).unwrap();
+    assert!(h.status().unwrap().events.is_empty());
+    assert_eq!(accounts()[0]["calendarsNotLoaded"], json!(0));
+
+    h.select(
+        &id,
+        &["fictional-calendar".into(), "fictional-garden".into()],
+    )
+    .unwrap();
+    assert_eq!(h.sync_auto(&id, later), Err(Error::RateLimited(60)));
+    assert_eq!(accounts()[0]["calendarsNotLoaded"], json!(1));
+}
+
 #[test]
 fn a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more() {
     let s = scripted(vec![

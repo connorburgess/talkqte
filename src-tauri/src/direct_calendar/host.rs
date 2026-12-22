@@ -113,6 +113,9 @@ pub struct AccountStatus {
     /// When the provider's last requested wait ends. Kept once it has passed,
     /// so the reader compares it with the current time.
     pub wait_until: Option<u64>,
+    /// Selected calendars with no copy yet. A loaded calendar with no events
+    /// has one, so this tells an unloaded day from an empty one.
+    pub calendars_not_loaded: usize,
 }
 #[derive(Serialize)]
 pub struct ProviderStatus {
@@ -389,6 +392,12 @@ impl Host {
                     },
                     wait_until: Some(s.rate_until[provider_index(a.saved.provider)])
                         .filter(|until| *until > 0),
+                    calendars_not_loaded: a
+                        .saved
+                        .calendars
+                        .iter()
+                        .filter(|c| c.selected && !a.copies.contains_key(&c.id))
+                        .count(),
                 })
                 .collect(),
             events: s
