@@ -160,7 +160,26 @@ Settings no longer offers it. What sync reads is unchanged: calendar lists,
 and upcoming titles, times and recognised meeting links for ticked calendars;
 a new connection still has no calendar ticked.
 
-`autoSyncEnabled` and `nextSyncAt` expose that policy to Settings. HTTP429 captures
+When a Google Calendar list or event page rejects a cached access token
+with HTTP 401, TalkQTE tries one silent refresh. It checks the Google account
+identity and saves any rotated refresh token before retrying that page.
+Subsequent pages use the new access token. The refresh and retry share the
+original sync budget. There is no second refresh on a repeated refusal or
+when this sync already refreshed before reading the calendar.
+
+A refused refresh grant still requires sign-in. In Google's **External / Testing**
+mode, [Calendar authorization expires seven days after consent](https://support.google.com/cloud/answer/15549945).
+The app cannot extend that limit. To check longer-lived access, use an approved
+production configuration, connect two test accounts with different selections
+and confirm new events sync after a restart and beyond day seven. Then revoke
+one account and check that only that account needs reconnection.
+
+Google Calendar can return [HTTP 403 for a request limit](https://developers.google.com/workspace/calendar/api/guides/errors).
+TalkQTE treats `rateLimitExceeded`, `userRateLimitExceeded` and `quotaExceeded`
+in the `usageLimits` domain like HTTP 429. The previous schedule stays visible
+while sync waits. A permission refusal does not qualify for this retry.
+
+`autoSyncEnabled` and `nextSyncAt` expose that policy to Settings. HTTP 429 captures
 Retry-After (seconds or HTTP date; absent header means 60 seconds). A conservative
 provider-wide deadline is saved with account settings, survives disconnect and
 restart, and blocks both manual clicks and scheduled requests until due. Content
@@ -191,7 +210,7 @@ work after the account is disabled or disconnected. The two-minute dispatch budg
 120-second wall-clock promise. Deadline/cancel checks reject an over-budget reply
 before content acceptance; fictional clock tests exercise that boundary without
 waiting real minutes. Retry deadlines also gate sign-in/reconnect and retain a
-late sign-in429 even when that connection was cancelled. A monotonic sign-in
+late sign-in 429 even when that connection was cancelled. A monotonic sign-in
 retirement floor prevents an older browser response from recreating an account
 after completed disconnect; an explicit new sign-in is a new operation.
 
