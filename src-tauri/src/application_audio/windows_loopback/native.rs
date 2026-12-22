@@ -20,7 +20,10 @@ use crate::{
 };
 use std::{
     mem::ManuallyDrop,
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     time::{Duration, Instant},
 };
 use windows::{
@@ -328,7 +331,7 @@ impl Drop for Event {
     }
 }
 
-/// An activated, started process loopback client. Fields drop in order:
+/// An activated, initialised process loopback client. Fields drop in order:
 /// the capture service and client first, then the event, the process
 /// handle, and COM last.
 pub(crate) struct Loopback {
@@ -351,6 +354,21 @@ fn problem(error: &windows::core::Error) -> Problem {
 impl Client for Loopback {
     fn format(&self) -> PcmFormat {
         self.format
+    }
+
+    fn start(&mut self) -> bool {
+        // SAFETY: an initialised client with its event set, started once on
+        // its own thread.
+        match unsafe { self.client.Start() } {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!(
+                    "TalkQTE: process loopback did not start, code {:#x}.",
+                    error.code().0
+                );
+                false
+            }
+        }
     }
 
     fn read(&mut self, input: &mut TapInput) -> Result<(), Problem> {
@@ -396,9 +414,9 @@ impl Client for Loopback {
     }
 }
 
-/// Activate, initialise and start a loopback client for `pid` in `mode`.
-/// Waits for activation, giving up when `cancelled` says so or after
-/// `ACTIVATE_WAIT`.
+/// Activate and initialise a loopback client for `pid` in `mode`, without
+/// starting it. Waits for activation, giving up when `cancelled` says so,
+/// even if activation has just finished, or after `ACTIVATE_WAIT`.
 fn open(
     com: Com,
     pid: u32,
@@ -446,10 +464,10 @@ fn open(
     let began = Instant::now();
     let activated = loop {
         match answer.recv_timeout(ACTIVATE_POLL) {
-            Ok(result) => break result?,
+            Ok(result) if !cancelled() => break result?,
             Err(mpsc::RecvTimeoutError::Timeout)
                 if !cancelled() && began.elapsed() < ACTIVATE_WAIT => {}
-            Err(_) => {
+            _ => {
                 return Err(windows::core::Error::new(
                     AUDCLNT_E_DEVICE_INVALIDATED,
                     "process loopback activation did not finish",
@@ -494,7 +512,6 @@ fn open(
         let event = Event(CreateEventW(None, false, false, PCWSTR::null())?);
         client.SetEventHandle(event.0)?;
         let capture: IAudioCaptureClient = client.GetService()?;
-        client.Start()?;
         Ok(Loopback {
             capture,
             client,
@@ -537,10 +554,14 @@ pub(crate) fn open_application(
 
 /// A live session's call audio: every application except TalkQTE's own
 /// process tree, so nothing TalkQTE plays is heard. For
-/// `system_audio_tap::Handle`.
-pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStream>), TapError> {
+/// `system_audio_tap::Handle`, whose Stop sets `cancelled`.
+pub(crate) fn open_call_audio(
+    chunk_ms: u64,
+    cancelled: Arc<AtomicBool>,
+) -> Result<(Chunker, Box<dyn TapStream>), TapError> {
     spawn_stream(
-        || {
+        |cancelled| {
+            let cancelled = || cancelled.load(Ordering::Acquire);
             let com = Com::new().ok_or(TapError::StartFailed)?;
             if !supported(build()) {
                 return Err(TapError::Unsupported);
@@ -552,17 +573,20 @@ pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStre
                 own,
                 PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
                 None,
-                &|| false,
+                &cancelled,
             )
             .map_err(|error| {
-                eprintln!(
-                    "TalkQTE call audio: process loopback refused, code {:#x}.",
-                    error.code().0
-                );
+                if !cancelled() {
+                    eprintln!(
+                        "TalkQTE call audio: process loopback refused, code {:#x}.",
+                        error.code().0
+                    );
+                }
                 TapError::StartFailed
             })
         },
         chunk_ms,
+        cancelled,
     )
 }
 
@@ -582,7 +606,7 @@ mod tests {
     /// service), only the refusal is checked; the CI Windows runners start it.
     #[test]
     fn call_audio_starts_and_stops_within_four_seconds_without_ending_the_process() {
-        match open_call_audio(100) {
+        match open_call_audio(100, Arc::default()) {
             Ok((chunker, mut stream)) => {
                 thread::sleep(Duration::from_secs(3));
                 stream.stop();
@@ -595,5 +619,13 @@ mod tests {
             drop(churn);
             thread::sleep(Duration::from_millis(25));
         }
+    }
+
+    /// A start already cancelled gives up around activation: nothing is
+    /// started or returned, and the process survives releasing what opened.
+    #[test]
+    fn call_audio_cancelled_before_it_opens_is_refused() {
+        let result = open_call_audio(100, Arc::new(AtomicBool::new(true)));
+        assert!(matches!(result, Err(TapError::StartFailed)));
     }
 }

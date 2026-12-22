@@ -293,10 +293,13 @@ pub(crate) fn decode(format: PcmFormat, bytes: &[u8]) -> impl Iterator<Item = f3
 // ---------------------------------------------------------------------------
 // The capture client and its owner
 
-/// One activated loopback capture client. Dropping it releases every
-/// Windows object it holds. All calls are on the thread that opened it.
+/// One activated loopback capture client, opened but not yet started.
+/// Dropping it releases every Windows object it holds. All calls are on the
+/// thread that opened it.
 pub(crate) trait Client {
     fn format(&self) -> PcmFormat;
+    /// Start the stream, once, before any read. False if Windows refused.
+    fn start(&mut self) -> bool;
     /// Move every waiting packet into `input`. Never blocks.
     fn read(&mut self, input: &mut TapInput) -> Result<(), Problem>;
     /// The listed process has exited. Always false for call audio.
@@ -304,6 +307,14 @@ pub(crate) trait Client {
     /// Stop the stream. False if Windows reported a failure; the client is
     /// released either way.
     fn stop(&mut self) -> bool;
+}
+
+/// Start a client that has just opened, unless its start was cancelled while
+/// it was opening. A client that is not started is released here, unread.
+/// Cancellation after the check cannot recall the start; the caller then
+/// stops the client as it would any running one.
+fn start_opened<C: Client>(mut client: C, cancelled: impl Fn() -> bool) -> Option<C> {
+    (!cancelled() && client.start()).then_some(client)
 }
 
 fn record(problem: Problem, detail: Option<String>) {
@@ -337,7 +348,7 @@ pub(crate) struct Owner<C: Client> {
 }
 
 impl<C: Client> Owner<C> {
-    /// Open the client for the approved operation. The gate reads Capturing
+    /// Open and start the client for the approved operation. The gate reads Capturing
     /// once this returns. Also returns the reader for the client's audio,
     /// already converted to 16 kHz mono.
     pub(crate) fn begin(
@@ -346,7 +357,10 @@ impl<C: Client> Owner<C> {
         chunk_ms: u64,
     ) -> Result<(Self, Chunker), Failure> {
         let control = start.control();
-        let mut capture = start.run(open)?;
+        let mut capture = start.run(|application, control| {
+            start_opened(open(application, control)?, || control.is_cancelled())
+                .ok_or(Failure::StartFailed)
+        })?;
         let format = capture.stream_mut().format();
         let (input, chunker) = tap(format.rate, format.channels, chunk_ms);
         Ok((
@@ -557,28 +571,33 @@ impl Drop for Running {
     }
 }
 
-/// Open a client on a new thread and keep reading it there into a ring whose
-/// reader is returned. Waits for the open to succeed or fail; a failure ends
-/// the thread and is returned, so the session carries on with the microphone.
+/// Open and start a client on a new thread and keep reading it there into a
+/// ring whose reader is returned. Waits for that to succeed or fail; a failure
+/// ends the thread and is returned, so the session carries on with the
+/// microphone. `cancelled` is set by a Stop that did not wait for this open:
+/// `open` should give up on it, and a client that opens anyway is released
+/// without being started.
 pub(crate) fn spawn_stream<C, F>(
     open: F,
     chunk_ms: u64,
+    cancelled: Arc<AtomicBool>,
 ) -> Result<(Chunker, Box<dyn TapStream>), TapError>
 where
     C: Client,
-    F: FnOnce() -> Result<C, TapError> + Send + 'static,
+    F: FnOnce(&AtomicBool) -> Result<C, TapError> + Send + 'static,
 {
-    spawn_paced(open, chunk_ms, POLL)
+    spawn_paced(open, chunk_ms, cancelled, POLL)
 }
 
 fn spawn_paced<C, F>(
     open: F,
     chunk_ms: u64,
+    cancelled: Arc<AtomicBool>,
     poll: Duration,
 ) -> Result<(Chunker, Box<dyn TapStream>), TapError>
 where
     C: Client,
-    F: FnOnce() -> Result<C, TapError> + Send + 'static,
+    F: FnOnce(&AtomicBool) -> Result<C, TapError> + Send + 'static,
 {
     let stop = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
@@ -588,7 +607,11 @@ where
     let thread = thread::Builder::new()
         .name("talkqte-windows-loopback".into())
         .spawn(move || {
-            let mut client = match open() {
+            let started = open(&cancelled).and_then(|client| {
+                start_opened(client, || cancelled.load(Ordering::Acquire))
+                    .ok_or(TapError::StartFailed)
+            });
+            let mut client = match started {
                 Ok(client) => client,
                 Err(error) => {
                     let _ = opened.send(Err(error));
