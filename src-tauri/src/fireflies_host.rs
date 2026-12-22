@@ -8,7 +8,7 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
@@ -192,18 +192,22 @@ struct State {
     /// Kinds of local archive file the last deletion could not remove; empty
     /// after a complete deletion. Never paths or record content.
     delete_failures: Vec<&'static str>,
+    /// Set once an update restart asked for the archive; admits no new work.
+    released: bool,
 }
 impl State {
     fn fence_reads(&mut self) {
         self.read_fence = self.revision;
     }
     fn can_admit(&self) -> bool {
-        self.revision < ADMISSION_MAX_REVISION
+        !self.released && self.revision < ADMISSION_MAX_REVISION
     }
     fn can_admit_start(&self) -> bool {
-        self.revision
-            .checked_add(1)
-            .is_some_and(|next| next < ADMISSION_MAX_REVISION)
+        !self.released
+            && self
+                .revision
+                .checked_add(1)
+                .is_some_and(|next| next < ADMISSION_MAX_REVISION)
     }
     fn bump_admission(&mut self) -> Result<(), Error> {
         let next = self
@@ -278,6 +282,8 @@ pub struct Host {
     lifetime: String,
     root: PathBuf,
     state: Mutex<State>,
+    /// Signalled whenever an operation stops being in flight.
+    idle: Condvar,
     credential_gate: Mutex<()>,
     store: Box<dyn KeyStore>,
     factory: Box<dyn Factory>,
@@ -339,7 +345,9 @@ impl Host {
                 disconnect_retired,
                 read_fence: 0,
                 delete_failures: Vec::new(),
+                released: false,
             }),
+            idle: Condvar::new(),
             credential_gate: Mutex::new(()),
             store,
             factory,
@@ -519,6 +527,7 @@ impl Host {
         }
         let mut s = self.state.lock().map_err(|_| Error::Storage)?;
         s.busy = false;
+        self.idle.notify_all();
         // The credential gate still belongs to this attempt, so it must release
         // busy even after retirement. Only the current generation may publish
         // its setup error; a late quota was persisted independently above.
@@ -731,6 +740,7 @@ impl Host {
             .as_mut()
             .map(|sync| sync.finish(&ticket, result, finished));
         s.busy = false;
+        self.idle.notify_all();
         s.snapshot += 1;
         // Even a retired ticket's quota is committed by Sync::finish above.
         if s.verified {
@@ -978,6 +988,7 @@ impl KeyStore for SystemKeyStore {
 }
 mod archive;
 mod body;
+mod release;
 pub use body::{BodyPart, BodyRead, BodyReadRequest, SummarySection, MAX_BODY_READ_CHARS};
 #[cfg(test)]
 mod tests;

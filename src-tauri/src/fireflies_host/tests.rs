@@ -1807,3 +1807,137 @@ fn delete_without_any_archive_succeeds_and_keeps_a_disconnected_state() {
     assert_eq!(sync_status.retained_count, 0);
     assert!(catalogs_on_disk(&f).is_empty());
 }
+
+/// A second copy of the app starting on the same folder, as an update restart
+/// does while this copy is still running.
+fn new_copy_opens(f: &Fixture) -> Result<usize, Error> {
+    let host = Host::open(
+        f.root.clone(),
+        Box::new(f.store.clone()),
+        Box::new(f.script.clone()),
+    )?;
+    let total = host.list(&owned("fictional-a"), 0, 10, None)?.total;
+    Ok(total)
+}
+
+#[test]
+fn an_update_restart_hands_the_archive_to_the_new_copy_while_this_one_still_runs() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page("fictional-a", None))],
+    )]);
+    let host = imported(&f);
+    host.start(true, 1000).unwrap();
+    assert_eq!(new_copy_opens(&f), Err(Error::Storage));
+
+    assert!(host.release_for_restart(Duration::ZERO));
+    // Nothing in the closing copy can take the archive back or fetch again.
+    assert_eq!(host.start(true, 400_000), Err(Error::Unavailable));
+    assert_eq!(connect(&host, None), Err(Error::Unavailable));
+    assert_eq!(
+        host.delete_archive_status().unwrap().0,
+        Err(Error::Unavailable)
+    );
+    assert!(!host.tick(400_000, || 400_000));
+    assert_eq!(new_copy_opens(&f), Ok(1));
+}
+
+#[test]
+fn a_deferred_restart_reopens_the_archive_paused_and_keeps_an_idle_connection() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![
+            Ok(summary_page("fictional-a", None)),
+            Ok(summary_page("fictional-a", None)),
+        ],
+    )]);
+    let host = imported(&f);
+    let before = host.status().unwrap();
+    assert!(host.release_for_restart(Duration::ZERO));
+    host.reclaim_after_deferred_restart();
+
+    assert_eq!(new_copy_opens(&f), Err(Error::Storage));
+    let status = host.status().unwrap();
+    assert!(status.revision > before.revision);
+    assert!(status.credential_verified && !status.auto_sync_opt_in);
+    assert_eq!(status.status.unwrap().state, catalog::SyncState::Paused);
+    assert_eq!(
+        host.list(&owned("fictional-a"), 0, 10, None).unwrap().total,
+        1
+    );
+    host.start(false, 400_000).unwrap();
+    assert!(host.tick(400_000, || 400_000));
+}
+
+#[test]
+fn an_update_restart_cancels_a_page_in_flight_without_touching_the_saved_archive() {
+    let gate = Arc::new(Gate::default());
+    let mut p = plan(
+        "fictional-a",
+        vec![Ok(summary_page(
+            "fictional-a",
+            Some(summary_json("Fictional late page.")),
+        ))],
+    );
+    p.page_gate = Some(gate.clone());
+    let f = Fixture::new(vec![p]);
+    let host = f.open();
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(true, 1000).unwrap();
+    let worker = host.clone();
+    let page = std::thread::spawn(move || worker.tick(1000, || 1000));
+    gate.entered();
+
+    // Still busy when the wait runs out: the archive stays with this copy.
+    assert!(!host.release_for_restart(Duration::ZERO));
+    assert_eq!(new_copy_opens(&f), Err(Error::Storage));
+
+    let closing = host.clone();
+    let release = std::thread::spawn(move || closing.release_for_restart(Duration::from_secs(30)));
+    gate.release();
+    assert!(release.join().unwrap());
+    page.join().unwrap();
+    assert!(
+        catalogs_on_disk(&f).is_empty(),
+        "the late page was discarded"
+    );
+    assert_eq!(new_copy_opens(&f), Ok(0));
+}
+
+static REMOVAL: std::sync::LazyLock<Gate> = std::sync::LazyLock::new(Gate::default);
+fn held_remove(path: &Path) -> std::io::Result<()> {
+    REMOVAL.block();
+    fs::remove_file(path)
+}
+
+#[test]
+fn an_update_restart_waits_for_a_confirmed_deletion_to_finish() {
+    let f = Fixture::new(vec![plan(
+        "fictional-a",
+        vec![Ok(summary_page("fictional-a", None))],
+    )]);
+    let mut host = Host::open(
+        f.root.clone(),
+        Box::new(f.store.clone()),
+        Box::new(f.script.clone()),
+    )
+    .unwrap();
+    host.remove_file = held_remove;
+    let host = Arc::new(host);
+    connect(&host, Some("fictional-key-a")).unwrap();
+    host.start(false, 1000).unwrap();
+    assert!(host.tick(1000, || 1000));
+    let worker = host.clone();
+    let deletion = std::thread::spawn(move || worker.delete_archive_status().unwrap().0);
+    REMOVAL.entered();
+    assert!(!host.release_for_restart(Duration::ZERO));
+    assert_eq!(catalogs_on_disk(&f).len(), 1);
+
+    let closing = host.clone();
+    let release = std::thread::spawn(move || closing.release_for_restart(Duration::from_secs(30)));
+    REMOVAL.release();
+    assert!(release.join().unwrap());
+    deletion.join().unwrap().unwrap();
+    assert!(catalogs_on_disk(&f).is_empty());
+    assert_eq!(new_copy_opens(&f), Ok(0));
+}

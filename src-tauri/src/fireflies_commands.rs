@@ -72,6 +72,29 @@ pub(crate) fn manage(app: &tauri::App) {
     }
     app.manage(Controller(result));
 }
+/// A little over one Fireflies request's own timeout, so a cancelled page or
+/// setup always settles within it.
+const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(35);
+/// Before an update restart; false means the restart must wait. Blocking.
+pub(crate) fn release_for_restart<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    match app.try_state::<Controller>().as_deref() {
+        Some(Controller(Ok(host))) => host.release_for_restart(RELEASE_WAIT),
+        _ => true,
+    }
+}
+pub(crate) fn reclaim_after_deferred_restart<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(Controller(Ok(host))) = app.try_state::<Controller>().as_deref() {
+        host.reclaim_after_deferred_restart();
+        if let Ok(status) = host.status() {
+            let _ = app.emit_to("main", "fireflies:status_changed", &status);
+            let _ = app.emit_to(
+                "main",
+                "fireflies:catalog_changed",
+                catalog_changed(&status),
+            );
+        }
+    }
+}
 #[tauri::command]
 pub(crate) fn fireflies_status(
     window: tauri::WebviewWindow,
