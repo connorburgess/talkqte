@@ -33,8 +33,8 @@ pending refresh/sync; failed token deletion stays fail-closed and is reported.
 Bounds: eight accounts; 100 calendars/account; ten selected calendars/account;
 31-day window; 20 pages/calendar and 5,000 retained events/account; 1 MiB/page; 30-second network
 requests; one in-flight operation/account. Only complete pagination commits a
-new cache/cursor. Overflow/error retains the prior copy marked stale; no partial
-result is described as complete. Dates preserve all-day exclusive end dates and
+new cache/cursor. Overflow or an error refuses the update and keeps what had
+already loaded, marked stale; no partial result is described as complete. Dates preserve all-day exclusive end dates and
 explicit UTC timestamps; invalid/unknown timezones are refused, not guessed.
 Descriptions, attendees, organizers, attachments and response bodies are discarded.
 The one exception is a Google event a session is prepared from: with **Suggest
@@ -118,9 +118,11 @@ account/calendar selection persists locally, and each account syncs again at
 launch.
 The status event is main-only `direct-calendar:changed`. `lastSyncedAt` uses epoch
 milliseconds; `connectingProvider` identifies the active browser flow. Per-account
-`resultsLimited` is true on overflow; an error retains the previous cache marked
-stale. Settings and Notebook say an earlier schedule is kept only when every
-ticked calendar has loaded; otherwise they say that some, or none, have. There are no partial-complete or native acceptance claims.
+`resultsLimited` is true on overflow. Settings and Notebook say an earlier
+schedule is kept only when every ticked calendar has loaded; otherwise they say
+that some, or none, have. Notebook names only the first account over its limit,
+and while that notice shows it leaves out the one about another account whose
+calendars have not loaded.
 
 The Settings connection controls and Notebook/Schedule glance integration are
 implemented alongside the host. The UI accepts ordered snapshots from one host
@@ -199,8 +201,7 @@ window across token refresh, profile verification, calendar pages, event pages,
 410 reset and original-zone rereads. An already in-flight request remains bounded
 at 30 seconds; a reply after the operation deadline cannot publish new content.
 The 5,000 retained-event ceiling also applies across all selected calendars in
-one account, not 5,000 multiplied by the selection count. Overflow refuses the
-new copy and explicitly marks the previous copy stale.
+one account, not 5,000 multiplied by the selection count.
 
 Microsoft all-day dates are not taken from converted UTC timestamps. The view
 selects original start/end timezones; a bounded read of that exact event requests
@@ -232,18 +233,14 @@ metadata-only addition.
 
 **Settings → Capture & prompts** includes direct **Google Calendar** and
 **Microsoft Outlook** connections for each provider the build has a client ID
-for, explicit per-account calendar selection, automatic sync (at connect,
-launch, return to the window and every five minutes), an optional manual
-refresh, and disconnect. Selected events appear
+for, explicit per-account calendar selection, a manual refresh and disconnect.
+Accounts [sync on their own](#ongoing-sync-and-quota-behavior). Selected events appear
 in the Notebook calendar and Schedule glance; preparing a meeting stays local
 and does not start capture or approve calendar data for model processing.
 **Calendars on this Mac** remains an optional separate connection. In the calendar
 date controls or week strip, Left/Right move by one day and Home/End select the
 first/last visible day. Tab enters the week strip once; shortcuts leave text
 editing and controls outside the calendar unchanged.
-
-See [ongoing sync and limits](#ongoing-sync-and-quota-behavior) for the
-schedule, provider waits and Google's seven-day limit.
 
 ## Google Calendar privacy boundary checks
 
